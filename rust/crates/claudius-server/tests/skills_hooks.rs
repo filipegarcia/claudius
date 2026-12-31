@@ -404,7 +404,15 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
         let before = world.snapshot();
         let out_from = std::fs::metadata(&out).map_or(0, |m| m.len() as usize);
         let mut answer = request(server.port, method, &url, body.as_deref());
-        if common::refused_as_stale(&answer.2, step["got"]["status"].as_u64()) {
+        if answer.2.contains(r#""code":"stale""#) {
+            // CLAUDE.md became a dangling link since it was opened: the TS
+            // doesn't compare (GF368). Sent again, the save goes on.
+            assert!(
+                req["body"]
+                    .as_str()
+                    .unwrap()
+                    .contains("through the dangling link")
+            );
             answer = request(server.port, method, &url, body.as_deref());
         }
         let (status, ctype, text) = answer;

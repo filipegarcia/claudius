@@ -306,6 +306,9 @@ pub fn write_agent(
     }
     let key = guard_key(&p);
     if raw == TEMPLATE.replacen("name: my-agent", &format!("name: {name_text}"), 1) {
+        if std::fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
+            return Ok(());
+        }
         // Exclusive, so that `rev` doesn't replace `Rev.md` on a disk that
         // ignores case.
         auto_memory::write_new(&p, raw).map_err(|e| match e.code.as_deref() {

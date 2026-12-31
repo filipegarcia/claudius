@@ -75,8 +75,8 @@ pub fn empty_state() -> Value {
 /// The folder whose caps apply to work done in `cwd` (GF512). The TS reads
 /// them by the session's own folder, so a worktree had none. A workspace's
 /// own folder, and one with caps of its own, is itself. Else it is the
-/// workspace a fork's worktree was made from, the one `cwd` lies in, or the
-/// repository a git worktree belongs to.
+/// workspace a fork's or git's worktree there was made from, or the one `cwd`
+/// lies in.
 pub fn caps_folder(home: &str, cwd: &str) -> String {
     // By their text: no other workspace's folder is asked, as one on a disk
     // that doesn't answer would hold this up (GF887).
@@ -94,29 +94,46 @@ pub fn caps_folder(home: &str, cwd: &str) -> String {
         return cwd.to_owned();
     }
     let str_at = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-    let forked = crate::fork_worktrees::read_index().ok().and_then(|forks| {
-        let forks = forks.as_object()?;
-        forks
-            .values()
-            .find(|f| str_at(f, "cwd").is_some_and(|c| c == cwd))
-            .and_then(|f| str_at(f, "sourceCwd"))
-    });
-    let holding = |dir: &str| {
-        let inside = roots
-            .iter()
-            .filter(|r| dir == r.as_str() || dir.starts_with(&format!("{r}/")));
-        inside.max_by_key(|r| r.len()).cloned()
+    // A fork's index names the repository its source was in, which for a fork
+    // of a fork is another worktree.
+    let forks = crate::fork_worktrees::read_index().unwrap_or_default();
+    let forked = |dir: &str| {
+        let mut entries = forks.as_object()?.values();
+        let entry = entries.find(|f| str_at(f, "cwd").is_some_and(|c| c == dir))?;
+        str_at(entry, "sourceCwd").filter(|source| source != dir)
     };
     // A worktree's `.git` is a file: `gitdir: <repository>/.git/worktrees/<name>`.
-    let repository = || {
+    let linked = |dir: &str| {
         let link = std::fs::read_to_string(format!("{dir}/.git")).ok()?;
-        let dir = node_path::resolve(&[&dir, link.trim().strip_prefix("gitdir:")?.trim()]);
-        let (repo, _) = dir.rsplit_once("/.git/worktrees/")?;
-        holding(repo)
+        let git = node_path::resolve(&[dir, link.trim().strip_prefix("gitdir:")?.trim()]);
+        let (repo, _) = git.rsplit_once("/.git/worktrees/")?;
+        Some(repo.to_owned())
     };
-    forked
+    let below = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}/"));
+    let holding = |dir: &str| {
+        let around = roots.iter().filter(|r| below(dir, r));
+        around.max_by_key(|r| r.len()).cloned()
+    };
+    let mut at = dir.clone();
+    for _ in 0..16 {
+        if roots.contains(&at) {
+            return at;
+        }
+        match forked(&at).or_else(|| linked(&at)) {
+            Some(source) => at = source,
+            None => break,
+        }
+    }
+    // The index and git name the repository; the workspace can be a folder of
+    // it, if there is only one.
+    let within = || {
+        let mut inside = roots.iter().filter(|r| below(r, &at));
+        let only = inside.next().filter(|_| inside.next().is_none());
+        only.filter(|_| at != dir).cloned()
+    };
+    holding(&at)
+        .or_else(within)
         .or_else(|| holding(&dir))
-        .or_else(repository)
         .unwrap_or_else(|| cwd.to_owned())
 }
 

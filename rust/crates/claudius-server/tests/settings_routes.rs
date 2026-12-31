@@ -410,11 +410,7 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         };
         let before = world.snapshot();
         let out_from = std::fs::metadata(&out).map_or(0, |m| m.len() as usize);
-        let mut answer = request(server.port, method, &url, &body);
-        if common::refused_as_stale(&answer.2, step["got"]["status"].as_u64()) {
-            answer = request(server.port, method, &url, &body);
-        }
-        let (status, ctype, text) = answer;
+        let (status, ctype, text) = request(server.port, method, &url, &body);
         let after = world.snapshot();
         let want_error = step["got"]["threw"].as_str().map(|t| world.sub(t));
         let logged = want_error.as_ref().map(|t| {

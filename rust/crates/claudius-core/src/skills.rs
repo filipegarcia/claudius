@@ -402,6 +402,9 @@ pub fn write_skill(
     let creating = raw == TEMPLATE.replacen("name: my-skill", &format!("name: {name}"), 1);
     // The folder counts as well: it may be a link, or hold no readable
     // SKILL.md, and then the page doesn't list it.
+    if creating && std::fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
+        return Ok(());
+    }
     if creating && (std::fs::symlink_metadata(&p).is_ok() || std::fs::read_link(&folder).is_ok()) {
         return Err(Refusal::with_code(
             409,

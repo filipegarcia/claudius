@@ -201,7 +201,7 @@ pub fn write_rule(
         if let Err(e) = auto_memory::write_encoded(&target, body, encoding, &base) {
             return Ok(Err(Refusal::new(500, e.message)));
         }
-        save_guard::opened(&guard_key(&target), Some(body));
+        save_guard::saved(&guard_key(&target), body, encoding);
         return Ok(Ok(written()));
     }
     if let Err(e) = auto_memory::write_new(&target, body) {

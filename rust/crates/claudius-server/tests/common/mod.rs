@@ -592,10 +592,3 @@ pub fn extra_ids_by_position(answer: &str) -> String {
     }
     out
 }
-
-/// Whether `answer` is the refusal of a save over a file that changed since
-/// it was opened (GF368, GF984). The TS has none for these: a replay sends
-/// the request again, which then replaces the file as the TS does.
-pub fn refused_as_stale(answer: &str, want_status: Option<u64>) -> bool {
-    want_status != Some(409) && answer.contains(r#""code":"stale""#)
-}

@@ -205,6 +205,54 @@ fn a_save_over_a_changed_file_is_refused() {
         });
     }
 
+    // No refusal without a change, whatever the encoding; nor for the save
+    // after that.
+    let utf16 = [
+        vec![0xff, 0xfe],
+        "one\r\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect(),
+    ];
+    for (n, bytes) in [
+        b"\xef\xbb\xbfone\r\n".to_vec(),
+        b"one\r\n\n".to_vec(),
+        Vec::new(),
+        utf16.concat(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (file, files) = (
+            format!("e{n}.txt"),
+            format!("/api/workspaces/{id}/files?path=e{n}.txt"),
+        );
+        let rule_url = format!("{rule}&file=e{n}.md");
+        for f in [
+            world.project.join(&file),
+            claude.join(format!("rules/e{n}.md")),
+            world.project.join("CLAUDE.md"),
+        ] {
+            fs::write(f, bytes).unwrap();
+        }
+        for url in [files.as_str(), &rule_url, "/api/claudemd"] {
+            assert_eq!(call(port, "GET", url, &Value::Null).0, 200, "{url} {n}");
+        }
+        for text in ["two\r\n", "\u{feff}three", "four\n"] {
+            assert_eq!(
+                call(port, "PUT", &files, &json!(text)).0,
+                200,
+                "{n} {text:?}"
+            );
+            let saved = json!({ "scope": "project", "content": text });
+            let got = call(port, "PUT", "/api/claudemd", &saved);
+            assert_eq!(got.0, 200, "{n} {text:?}: {got:?}");
+            let url = format!("{rule}&filename=e{n}.md");
+            let got = call(port, "PATCH", &url, &json!({ "body": text }));
+            assert_eq!(got.0, 200, "{n} {text:?}: {got:?}");
+        }
+    }
+
     // Deleted meanwhile, then through Claudius: only the first is a surprise.
     let file = world.project.join("n.txt");
     fs::remove_file(&file).unwrap();
@@ -248,6 +296,12 @@ fn a_setting_saved_keeps_the_entries_added_meanwhile() {
     // The page never saw B: its next save doesn't remove it either.
     assert_eq!(save(json!({ "unset": ["env"] })).0, 200);
     assert_eq!(settings(), json!({ "env": { "B": "2" } }));
+
+    // A switch turned elsewhere: the page's choice counts, as in the TS.
+    put(&file, r#"{"env":{"B":"2"},"auto":true}"#);
+    assert_eq!(save(json!({ "set": { "auto": false } })).0, 200);
+    assert_eq!(settings()["auto"], false);
+    assert_eq!(save(json!({ "unset": ["auto"] })).0, 200);
 
     // The same entry on both sides, by what this page says it read.
     let both = json!({ "set": { "env": { "B": "mine" } }, "base": { "env": { "B": "1" } } });
@@ -352,7 +406,8 @@ fn a_project_folder_that_is_gone_is_not_made_again() {
         ("GET", &format!("/api/agents/db?cwd={cwd}"), Value::Null),
         ("GET", &format!("/api/cost?cwd={cwd}"), Value::Null),
     ] {
-        call(port, method, url, &body);
+        let (status, _) = call(port, method, url, &body);
+        assert!(method == "GET" || status >= 400, "{method} {url}: {status}");
         assert!(!root.exists(), "{method} {url} made the folder");
     }
 }
@@ -508,6 +563,36 @@ fn a_worktree_has_its_workspaces_caps() {
         let got = call(port, "GET", &limits(dir), &Value::Null);
         assert_eq!(got.1["limits"], caps, "{dir:?}: {got:?}");
     }
+    // A fork of a fork, and a workspace that is a folder of the repository.
+    let (first, second) = (root.join("fork-1"), root.join("fork-2"));
+    let index = json!({ "version": 1, "forks": {
+        "a": { "cwd": second, "sourceCwd": first },
+        "b": { "cwd": first, "sourceCwd": root.join("repo") },
+        "c": { "cwd": root.join("loop"), "sourceCwd": root.join("loop-2") },
+        "d": { "cwd": root.join("loop-2"), "sourceCwd": root.join("loop") },
+    } });
+    put(
+        &world
+            .home
+            .join(".claude/.claudius/fork-worktrees/index.json"),
+        &index.to_string(),
+    );
+    let app = root.join("repo/app");
+    fs::create_dir_all(&app).unwrap();
+    let ws = json!({ "name": "app", "rootPath": app });
+    assert!(call(port, "POST", "/api/workspaces", &ws).0 < 300);
+    let home = world.home.to_str().unwrap();
+    claudius_core::paths::set_home_override(world.home.clone());
+    let caps_of = |dir: &str| {
+        let dir = root.join(dir).display().to_string();
+        claudius_core::limits_store::caps_folder(home, &dir)
+    };
+    assert_eq!(caps_of("fork-1"), app.display().to_string());
+    assert_eq!(caps_of("fork-2"), app.display().to_string());
+    let below = |dir: &str| root.join(dir).display().to_string();
+    assert_eq!(caps_of("elsewhere"), below("elsewhere"));
+    assert_eq!(caps_of("loop"), below("loop"));
+
     // The server's own folder isn't one of its worktrees.
     let got = call(port, "GET", "/api/limits", &Value::Null);
     assert_eq!(got.1["limits"], json!({}));

@@ -533,7 +533,7 @@ pub fn write_scope(
     // Temp file + rename (CC 2.1.354): a write the disk can't complete
     // fails the save and keeps the old file.
     write_file_replacing::write(&path, &encoded, &node_path::dirname(&path))?;
-    save_guard::opened(&key, Some(content));
+    save_guard::saved(&key, content, encoding);
     Ok(path)
 }
 

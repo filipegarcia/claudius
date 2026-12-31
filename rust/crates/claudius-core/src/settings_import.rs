@@ -1327,6 +1327,10 @@ mod tests {
             "permissions": { "allow": ["x", "x"] },
         });
         assert_eq!(merge_settings(&here, &here), here);
+        assert_eq!(merge_settings(&json!({}), &here), here);
+        let other = json!({ "mcpServers": { "z": { "command": "z" } } });
+        let both = merge_settings(&other, &here);
+        assert_eq!(both["mcpServers"]["s"], here["mcpServers"]["s"]);
 
         let backup = json!({
             "mcpServers": {

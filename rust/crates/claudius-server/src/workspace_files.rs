@@ -527,7 +527,7 @@ fn put_in(root: &str, target: &str, text: &str, base_hash: Option<&str>) -> Resp
         &base,
     ) {
         Ok(()) => {
-            save_guard::opened(&key, Some(text));
+            save_guard::saved(&key, text, encoding);
             ok()
         }
         Err(e) => fs_error(e.message()),

@@ -582,11 +582,7 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
         while last.elapsed() < Duration::from_millis(2) {
             std::thread::sleep(Duration::from_millis(1));
         }
-        let mut answer = request(server.port, method, &url, body.as_deref());
-        if common::refused_as_stale(&answer.2, step["got"]["status"].as_u64()) {
-            answer = request(server.port, method, &url, body.as_deref());
-        }
-        let (status, ctype, text) = answer;
+        let (status, ctype, text) = request(server.port, method, &url, body.as_deref());
         last = std::time::Instant::now();
         let after = world.snapshot();
         let what = format!(

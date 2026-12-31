@@ -637,11 +637,7 @@ fn replay(name: &str) {
                 (_, Some(h)) => unhex(h.as_str().unwrap()),
                 _ => Vec::new(),
             };
-            let mut got = request(server.port, method, &world.real(url), &body);
-            let answer = String::from_utf8_lossy(&got.body);
-            if common::refused_as_stale(&answer, step["got"]["status"].as_u64()) {
-                got = request(server.port, method, &world.real(url), &body);
-            }
+            let got = request(server.port, method, &world.real(url), &body);
             let known = KNOWN
                 .iter()
                 .find(|k| k.group == name && k.method == method && k.url == url);

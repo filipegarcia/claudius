@@ -9,8 +9,9 @@
 //! against that instead, which also holds with several windows open. A file
 //! nobody opened since the server started saves as before.
 //!
-//! A refused save changes nothing. The same save sent again goes through:
-//! that is how a page without an "Overwrite" button replaces the file.
+//! A refused save changes nothing. The next one goes through if the disk is
+//! still as it was then: that is how a page without an "Overwrite" button
+//! replaces the file.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -21,7 +22,8 @@ use crate::auto_memory::Refusal;
 use crate::node_path;
 use crate::reminders::sha256_hex;
 use crate::settings;
-use crate::settings_patch::{self, SettingsPatch};
+use crate::settings_patch::{self, Clash, SettingsPatch};
+use crate::text_encoding::{self, Editable};
 
 /// The 409 for a file whose text changed since it was opened.
 pub const CHANGED: &str = "This file changed on disk since it was opened, so nothing was saved. Reload to see the new version (your unsaved edits will be discarded), or save again to replace it.";
@@ -90,6 +92,15 @@ pub fn opened(key: &str, text: Option<&str>) {
             ..Opened::default()
         },
     );
+}
+
+/// [`opened`] after a save of `text` in `encoding`: as the next read gives it,
+/// which for a text that starts with U+FEFF is without it.
+pub fn saved(key: &str, text: &str, encoding: Editable) {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let bytes = text_encoding::encode_text(&units, encoding);
+    let read = text_encoding::content(&bytes, text_encoding::detect(&bytes));
+    opened(key, Some(&read));
 }
 
 /// The file or folder was deleted or renamed through Claudius.
@@ -205,7 +216,12 @@ pub fn merge_settings(
     let again = known
         .and_then(|k| k.refused.as_ref())
         .is_some_and(|(p, c)| p == patch && c == current);
-    let merged = settings_patch::merge_settings_patch(current, patch, base, again);
+    let clash = match (again, &patch.base) {
+        (true, _) => Clash::Replace,
+        (false, Some(_)) => Clash::Refuse,
+        (false, None) => Clash::RefuseLists,
+    };
+    let merged = settings_patch::merge_settings_patch(current, patch, base, clash);
     match merged {
         Ok(next) => {
             // The page goes on from what it sent, not from the merge.

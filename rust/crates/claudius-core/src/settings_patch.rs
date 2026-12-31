@@ -114,15 +114,28 @@ pub fn apply_settings_patch(current: &Value, patch: &SettingsPatch) -> Map<Strin
     out
 }
 
+/// What to do with a value changed on both sides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clash {
+    /// Refuse: what the page read is known.
+    Refuse,
+    /// Refuse to replace a list or a group. A single value (a switch, a name)
+    /// is the user's choice and loses nothing else, so it is saved as the TS
+    /// saves it: what the page read is only guessed.
+    RefuseLists,
+    /// The page's value wins.
+    Replace,
+}
+
 /// One value merged three ways: what the page read (`base`), what it saves
 /// (`mine`) and what the file holds (`theirs`), each `None` when absent.
 /// Objects are merged entry by entry; anything else changed on both sides is
-/// `Err`, or `mine` with `force`.
+/// `Err`, or `mine` as `clash` says.
 fn merge_value(
     base: Option<&Value>,
     mine: Option<&Value>,
     theirs: Option<&Value>,
-    force: bool,
+    clash: Clash,
 ) -> Result<Option<Value>, ()> {
     let eq = |a: Option<&Value>, b: Option<&Value>| match (a, b) {
         (None, None) => true,
@@ -141,11 +154,17 @@ fn merge_value(
         Some(_) => None,
     };
     let (Some(b), Some(m), Some(t)) = (entries(base), entries(mine), entries(theirs)) else {
-        return if force { Ok(mine.cloned()) } else { Err(()) };
+        let single = |v: Option<&Value>| !v.is_some_and(|v| v.is_object() || v.is_array());
+        let wins = match clash {
+            Clash::Refuse => false,
+            Clash::RefuseLists => single(mine) && single(theirs),
+            Clash::Replace => true,
+        };
+        return if wins { Ok(mine.cloned()) } else { Err(()) };
     };
     let mut out = Map::new();
     for k in t.keys().chain(m.keys().filter(|k| !t.contains_key(*k))) {
-        if let Some(v) = merge_value(b.get(k), m.get(k), t.get(k), force)? {
+        if let Some(v) = merge_value(b.get(k), m.get(k), t.get(k), clash)? {
             out.insert(k.clone(), v);
         }
     }
@@ -156,12 +175,12 @@ fn merge_value(
 /// [`apply_settings_patch`] that keeps what changed in the file since the
 /// page read `base` (GF984): the TS replaces a grouped setting as a whole, so
 /// an entry added to it meanwhile is lost. `Err` names the key that changed
-/// on both sides; with `force` the page's value wins there.
+/// on both sides, where `clash` doesn't let the page's value win.
 pub fn merge_settings_patch(
     current: &Value,
     patch: &SettingsPatch,
     base: &Map<String, Value>,
-    force: bool,
+    clash: Clash,
 ) -> Result<Map<String, Value>, String> {
     let now = settings::spread_twin(current);
     let mut merged = SettingsPatch::default();
@@ -182,7 +201,7 @@ pub fn merge_settings_patch(
             }
             continue;
         }
-        match merge_value(base.get(k), mine, now.get(k), force).map_err(|()| k.clone())? {
+        match merge_value(base.get(k), mine, now.get(k), clash).map_err(|()| k.clone())? {
             Some(v) => {
                 merged.set.insert(k.clone(), v);
             }
@@ -272,7 +291,13 @@ mod tests {
     #[test]
     fn a_grouped_setting_is_merged_entry_by_entry() {
         let merge = |base: Value, set: Value, unset: &[&str], now: Value, force| {
-            merge_settings_patch(&now, &patch(set, unset), &map(base), force).map(Value::Object)
+            merge_settings_patch(
+                &now,
+                &patch(set, unset),
+                &map(base),
+                if force { Clash::Replace } else { Clash::Refuse },
+            )
+            .map(Value::Object)
         };
         let env = |v: Value| json!({ "env": v });
         let (a, ab) = (json!({"A": "1"}), json!({"A": "1", "B": "2"}));
