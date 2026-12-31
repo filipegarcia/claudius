@@ -647,7 +647,7 @@ struct Shared {
 
 impl Shared {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.st.lock().unwrap_or_else(|e| e.into_inner())
+        crate::blocking::lock(&self.st).unwrap_or_else(|e| e.into_inner())
     }
 
     /// The timer callback: `emitStateSync` if the flush is still pending.

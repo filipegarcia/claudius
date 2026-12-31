@@ -1892,7 +1892,7 @@ impl Session {
     /// agree with each other, so the chat ends here; its next message starts
     /// it again from the transcript (GF871).
     fn state(&self) -> MutexGuard<'_, State> {
-        self.st.lock().unwrap_or_else(|e| {
+        crate::blocking::lock(&self.st).unwrap_or_else(|e| {
             self.st.clear_poison();
             let mut st = e.into_inner();
             tracing::error!(target: log::SESSION, "[session] {} ended after a panic", self.id);
@@ -1919,7 +1919,7 @@ impl Session {
     /// See [`Session::order`]'s field. It guards no data, so a panic under it
     /// leaves nothing to distrust.
     fn ordered(&self) -> Ordered<'_> {
-        self.order.lock().unwrap_or_else(PoisonError::into_inner)
+        crate::blocking::lock(&self.order).unwrap_or_else(PoisonError::into_inner)
     }
 
     fn handle(&self) -> Option<QueryHandle> {

@@ -23,6 +23,7 @@ pub mod auto_mode_disabled;
 pub mod background_agent_keepalive;
 pub mod base_divergence;
 pub mod bash_mode;
+pub mod blocking;
 mod chain_rules;
 pub mod claude_config_dir;
 pub mod claude_global_config;

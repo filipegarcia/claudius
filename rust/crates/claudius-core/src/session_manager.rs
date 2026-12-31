@@ -561,7 +561,7 @@ impl SessionManager {
     /// A panic under this lock must not take every chat with it: each step
     /// leaves the maps as they can be read.
     fn inner_unpoisoned(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+        crate::blocking::lock(&self.inner).unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `register(session)`: publish a started session and wire its idle

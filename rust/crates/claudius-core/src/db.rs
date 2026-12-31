@@ -43,7 +43,7 @@ impl Db {
     /// `Transaction` rolls back as it's dropped, and one begun by hand is
     /// rolled back here.
     fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|e| {
+        crate::blocking::lock(&self.conn).unwrap_or_else(|e| {
             self.conn.clear_poison();
             let conn = e.into_inner();
             if !conn.is_autocommit() {
@@ -167,14 +167,30 @@ pub fn open_path(path: &Path, mode: Mode) -> anyhow::Result<Connection> {
     })
 }
 
+/// SQLite's own wait for a database another connection holds, 5 s in all
+/// with its delays, but not on an async worker ([`crate::blocking`]).
+fn busy(tries: i32) -> bool {
+    const DELAYS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
+    let at = |i: usize| DELAYS[i.min(DELAYS.len() - 1)];
+    let tries = usize::try_from(tries).unwrap_or(0);
+    let waited: u64 = (0..tries).map(at).sum();
+    let left = 5000u64.saturating_sub(waited);
+    if left == 0 {
+        return false;
+    }
+    let delay = std::time::Duration::from_millis(at(tries).min(left));
+    crate::blocking::wait(|| std::thread::sleep(delay));
+    true
+}
+
 fn open_conn(path: &Path, mode: Mode) -> rusqlite::Result<Connection> {
     let mut conn = match mode {
         Mode::ReadOnly => Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
         Mode::ReadWrite => Connection::open(path)?,
     };
+    conn.busy_handler(Some(busy))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     if mode == Mode::ReadWrite {
         apply_migrations(&mut conn)?;
     }
@@ -204,7 +220,7 @@ pub fn open_db(cwd: &str, mode: Mode) -> anyhow::Result<Arc<Db>> {
     // deferred transactions can fail with SQLITE_BUSY. TS's one thread runs
     // each open and transaction to the end, so they never interleave.
     static OPENING: Mutex<()> = Mutex::new(());
-    let _opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+    let _opening = crate::blocking::lock(&OPENING).unwrap_or_else(|e| e.into_inner());
     if let Some(db) = handles().get(&key) {
         return Ok(db.clone());
     }
