@@ -643,6 +643,10 @@ impl PromptOverlays {
                 _ => answer_digit_index(digit_key, digit_modified, opt_count)
                     .map(|idx| AskKey::Digit((idx + 1) as u8)),
             };
+            // A held Enter answers one question, not the next one too.
+            if key == Some(AskKey::Enter) && event.is_held {
+                return handled || self.enter_taken;
+            }
             if let Some(key) = key {
                 let taken = v.update(cx, |v, cx| {
                     v.key_in_window(key, in_field, arrow_modified, window, cx)
@@ -681,14 +685,13 @@ impl Render for PromptOverlays {
         // The resurrected modal's first option takes focus once per
         // request, "so the keyboard shortcuts and a paste have an anchor
         // inside the card", unless the user is typing in a field
-        // (AskUserQuestionPrompt.tsx:180–186): here the card's focus.
+        // (AskUserQuestionPrompt.tsx:253).
         if !self.split_ask && self.focus_ask {
             self.focus_ask = false;
             if let Some(v) = &self.resurrected_view
                 && !self.typing(window, cx)
             {
-                let handle = v.read(cx).focus_handle(cx);
-                window.focus(&handle, cx);
+                v.update(cx, |v, cx| v.focus_highlighted_option(window, cx));
             }
         }
         let has_modal = self.permission.is_some() || self.elicitation.is_some();
@@ -774,8 +777,7 @@ impl Render for PromptAskLayer {
                 if let Some(v) = &o.resurrected_view
                     && !o.typing(window, cx)
                 {
-                    let handle = v.read(cx).focus_handle(cx);
-                    window.focus(&handle, cx);
+                    v.update(cx, |v, cx| v.focus_highlighted_option(window, cx));
                 }
             }
             o.resurrected_view.clone()

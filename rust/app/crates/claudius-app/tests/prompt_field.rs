@@ -28,9 +28,9 @@ use claudius_prompts::target::samples;
 use claudius_prompts::view::AskView;
 use claudius_prompts::{ChatPrompts, FixturePromptSource, FixturePrompts, PromptSource};
 use gpui::{
-    ClipboardItem, Entity, ExternalPaths, FileDropEvent, Focusable as _, Image, ImageFormat,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, Point, TestAppContext, TestDispatcher,
-    VisualTestContext, px, size,
+    AppContext as _, ClipboardItem, Entity, ExternalPaths, FileDropEvent, Focusable as _, Image,
+    ImageFormat, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, Point, TestAppContext,
+    TestDispatcher, VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -66,18 +66,26 @@ fn open<'a>(app: &'a mut TestAppContext, kinds: &str) -> Page<'a> {
     }
     let source: Arc<dyn PromptSource> = source;
     let transcripts: Arc<dyn TranscriptSource> = src;
-    let (shell, cx) = app.add_window_view(|window, cx| {
-        let mut shell = Shell::with_transcripts(
-            data,
-            transcripts,
-            Appearance::Fixed(ThemeName::Dark),
-            window,
-            cx,
-        );
-        shell.set_status_target(status, cx);
-        shell.set_prompt_source(source, cx);
-        shell
-    });
+    // The app's own window root, which walks the focus on Tab.
+    let (handle, shell) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = Shell::with_transcripts(
+                        data,
+                        transcripts,
+                        Appearance::Fixed(ThemeName::Dark),
+                        window,
+                        cx,
+                    );
+                    shell.set_status_target(status, cx);
+                    shell.set_prompt_source(source, cx);
+                    shell
+                })
+            })
+        })
+        .unwrap();
+    let cx = Box::leak(Box::new(VisualTestContext::from_window(handle, app)));
     cx.simulate_resize(size(px(1440.), px(900.)));
     shell.update(cx, |s, cx| s.set_composer_target(fx, cx));
     settle(cx);
@@ -257,12 +265,6 @@ impl Page<'_> {
             .expect("the live ask")
     }
 
-    fn focused(&mut self, v: &Entity<AskView>) -> bool {
-        let v = v.clone();
-        self.cx
-            .update(|window, cx| v.read(cx).focus_handle(cx).is_focused(window))
-    }
-
     /// The focus is in the card: its own, or a control's in it (a pressed
     /// option holds it, as the TS's option `<button>` does,
     /// AskUserQuestionPrompt.tsx:126-127, 489).
@@ -347,7 +349,14 @@ fn the_resurrected_ask_takes_the_focus_unless_the_box_has_a_draft() {
     let mut p = open(&mut a, "");
     p.focus_box();
     let v = p.reopen();
-    assert!(p.focused(&v), "the card has the focus");
+    assert_eq!(p.at(&v), (0, 0));
+    let first =
+        p.cx.read(|cx| v.read(cx).option_handle(0).cloned())
+            .unwrap();
+    assert!(
+        p.cx.update(|window, _| first.is_focused(window)),
+        "its first option has the focus"
+    );
     assert!(!p.box_focused());
 
     let mut a = app();
@@ -355,8 +364,76 @@ fn the_resurrected_ask_takes_the_focus_unless_the_box_has_a_draft() {
     p.focus_box();
     p.typed("x");
     let v = p.reopen();
-    assert!(!p.focused(&v));
+    assert!(!p.within(&v));
     assert!(p.box_focused());
+}
+
+impl Page<'_> {
+    /// Tab until the control named `name` has the focus.
+    fn tab_to(&mut self, name: &str) {
+        let mut seen = Vec::new();
+        for _ in 0..60 {
+            self.press("tab");
+            let tree = self
+                .cx
+                .update(|window, _| claudius_a11y::Tree::of(window))
+                .expect("a tree");
+            let node = tree.node(tree.focus());
+            let now = node.and_then(|n| n.label()).unwrap_or_default().to_owned();
+            if now == name {
+                return;
+            }
+            seen.push(now);
+        }
+        panic!("Tab never reached {name}: {seen:?}");
+    }
+}
+
+/// The shell's keys reach the cards as the cards' own tests send them
+/// (GF626, GF83, GF620).
+#[test]
+fn the_cards_keys_work_in_the_shell() {
+    let mut a = app();
+    let mut p = open(&mut a, "");
+    assert!(p.cx.simulate_a11y_activation());
+    let v = p.reopen();
+    p.tab_to("In memory");
+    assert_eq!(p.at(&v), (0, 1));
+    assert!(p.picked(&v).is_empty());
+    p.press("enter");
+    assert_eq!(p.at(&v), (1, 0), "picked, and on to the next question");
+    // From the shown question's chip (Shift+Tab is the permission mode's).
+    p.click("ask-tab-1");
+    p.tab_to("Minimize");
+    p.press("enter");
+    assert!(p.cx.debug_bounds("ask-backdrop").is_none());
+    assert!(p.prompts.posts().is_empty(), "Minimize sends nothing");
+    let picked =
+        p.cx.read(|cx| v.read(cx).form().working[0].selected_labels.clone());
+    assert_eq!(picked, ["In memory"]);
+
+    let mut a = app();
+    let mut p = open(&mut a, "");
+    assert!(p.cx.simulate_a11y_activation());
+    p.cx.simulate_resize(size(px(800.), px(600.)));
+    let mut ask = samples::permission_bash("p1");
+    ask["description"] = json!("About the command. ".repeat(80));
+    ask["input"] = json!({ "command": "echo one\n".repeat(80) });
+    p.prompts.event(ask);
+    settle(p.cx);
+    p.click("permission-input-toggle");
+    p.tab_to("Allow once");
+    let card = p.cards();
+    let scroll = p.cx.read(|cx| {
+        let v = card.overlays.read(cx).permission().cloned().unwrap();
+        v.read(cx).scroll().clone()
+    });
+    p.press("home");
+    assert_eq!(scroll.offset().y, px(0.));
+    p.press("end");
+    assert_eq!(scroll.offset().y, -scroll.max_offset().y);
+    assert!(scroll.max_offset().y > px(0.));
+    assert!(p.prompts.posts().is_empty());
 }
 
 #[test]
@@ -463,7 +540,7 @@ fn the_sudo_field_answers_masked_and_counts_as_a_field() {
     // The resurrected ask doesn't take the focus from it, and its keys
     // stand back while it has the focus (`inField`, :268).
     let v = p.reopen();
-    assert!(!p.focused(&v));
+    assert!(!p.within(&v));
     p.keys("1");
     assert!(p.picked(&v).is_empty());
     assert_eq!(p.cx.read(|cx| sudo.read(cx).value().to_string()), "pw d1");
@@ -600,7 +677,7 @@ fn the_resurrected_ask_takes_a_paste_once_it_opens() {
     let mut p = open(&mut a, "");
     p.blur();
     let v = p.reopen();
-    assert!(p.focused(&v));
+    assert!(p.within(&v));
     p.paste(ClipboardItem::new_string("from the clipboard".into()));
     assert_eq!(p.other(&v), (true, "from the clipboard".into()));
 }

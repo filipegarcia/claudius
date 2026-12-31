@@ -375,6 +375,13 @@ impl AskForm {
         !cur.selected_labels.is_empty()
     }
 
+    /// "Other" is open and holds an answer.
+    pub fn other_typed(&self) -> bool {
+        self.working
+            .get(self.active)
+            .is_some_and(|w| w.show_other && !js::trim(&w.custom).is_empty())
+    }
+
     pub fn all_ready(&self) -> bool {
         (0..self.working.len()).all(|i| self.is_ready(i))
     }

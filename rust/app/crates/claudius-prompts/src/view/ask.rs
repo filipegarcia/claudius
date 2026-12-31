@@ -7,14 +7,16 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, BoxShadow, ClipboardEntry, ClipboardItem, Context, Div,
     Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement as _, Render, ScrollEvent, ScrollHandle,
+    MouseMoveEvent, ParentElement as _, Pixels, Render, ScrollEvent, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, hsla, point, px,
 };
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Pressable as _, Role, field, scroll_by_key, tab_leaves,
+};
 use claudius_gpui_theme::density;
 use claudius_gpui_theme::tab_text::tab_text;
-use claudius_gpui_theme::thin_scroll::thin_scroll;
+use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
 use claudius_theme::chat::ChatSize;
 
 use super::preview::HtmlPreview;
@@ -29,6 +31,37 @@ use crate::ask::{
 
 /// The preview pane's padding (`p-4`).
 const PANE_PX: f32 = 16.0;
+
+/// Tailwind's `sm`, `md` and `lg` window widths: the number badges show
+/// from the first, the pane beside the options from the second (the options
+/// take half, AskUserQuestionPrompt.tsx:579), and from the third they take
+/// two fifths.
+const SM_PX: f32 = 640.0;
+const MD_PX: f32 = 768.0;
+const LG_PX: f32 = 1024.0;
+
+/// The options' share of the card beside a pane in a window `width` wide;
+/// `None` where the pane is hidden and they take it all.
+fn options_share(width: Pixels) -> Option<f32> {
+    if width < px(MD_PX) {
+        None
+    } else if width < px(LG_PX) {
+        Some(0.5)
+    } else {
+        Some(0.4)
+    }
+}
+
+/// What has the keyboard, for the modal's Enter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Holder {
+    /// An option row or the "Other" row.
+    Row(OptionRow),
+    /// Another control: its own Enter.
+    Control,
+    /// Nothing that takes Enter (the card, the page).
+    Page,
+}
 
 /// What the card asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,6 +117,14 @@ pub struct AskView {
     /// The focused option's HTML preview, parsed (U08b); kept while another
     /// kind of preview shows.
     html_preview: Option<HtmlPreview>,
+    /// The question's and its options' scroll. Its children are the
+    /// question, one per option, "Other", and the field under it.
+    options_scroll: ScrollHandle,
+    /// The question chips' sideways scroll.
+    tabs_scroll: ScrollHandle,
+    /// The question last drawn, and whether it showed "Other"'s field: a
+    /// change moves the focus ([`Self::sync_focus`]).
+    shown: Option<(usize, bool)>,
     /// The preview pane's scroll, both axes (U08p).
     preview_scroll: ScrollHandle,
     /// The plain-text preview's sideways scroll (U08t).
@@ -142,6 +183,9 @@ impl AskView {
             pointer_row: None,
             backdrop_press: false,
             html_preview: None,
+            options_scroll: ScrollHandle::new(),
+            tabs_scroll: ScrollHandle::new(),
+            shown: None,
             preview_scroll: ScrollHandle::new(),
             preview_text_scroll: ScrollHandle::new(),
             preview_for: None,
@@ -190,6 +234,11 @@ impl AskView {
         &self.preview_scroll
     }
 
+    /// The options' scroll.
+    pub fn options_scroll(&self) -> &ScrollHandle {
+        &self.options_scroll
+    }
+
     /// The plain-text preview's sideways scroll (U08t).
     pub fn preview_text_scroll(&self) -> &ScrollHandle {
         &self.preview_text_scroll
@@ -218,9 +267,129 @@ impl AskView {
         }
     }
 
-    fn focus_highlighted_option(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(h) = self.option_handles.get(self.form.focused_option) {
+    /// Focuses the highlighted option and scrolls it into view, as
+    /// `focus()` does in a browser. The modal's focus starts there, unless
+    /// the user is typing elsewhere (AskUserQuestionPrompt.tsx:253).
+    pub fn focus_highlighted_option(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_option_handles(cx);
+        let i = self.form.focused_option;
+        let n = self.form.question().map_or(0, |q| q.options.len());
+        if i < n
+            && let Some(h) = self.option_handles.get(i)
+        {
             window.focus(h, cx);
+            self.reveal(i + 1, window, cx);
+        }
+    }
+
+    /// Scrolls the options' child `ix` into view: now, and once more after
+    /// the next frame, when a card just opened or resized has its new
+    /// height.
+    fn reveal(&self, ix: usize, window: &Window, cx: &mut Context<Self>) {
+        self.options_scroll.scroll_to_item(ix);
+        cx.defer_in(window, move |this, _, cx| {
+            this.options_scroll.scroll_to_item(ix);
+            cx.notify();
+        });
+    }
+
+    /// The option row that has the focus.
+    fn focused_option_row(&self, window: &Window) -> Option<usize> {
+        let n = self.form.question().map_or(0, |q| q.options.len());
+        self.option_handles
+            .iter()
+            .take(n)
+            .position(|h| h.is_focused(window))
+    }
+
+    fn holder(&self, window: &Window, cx: &App) -> Holder {
+        if let Some(i) = self.focused_option_row(window) {
+            Holder::Row(OptionRow::Option(i))
+        } else if self.other_button.is_focused(window) {
+            Holder::Row(OptionRow::Other)
+        } else if self.primary.is_focused(window) || window.focused(cx).is_some_and(|f| f.tab_stop)
+        {
+            // Next / Submit keeps its place while disabled, as no Tab stop.
+            Holder::Control
+        } else {
+            Holder::Page
+        }
+    }
+
+    /// The highlighted option is the one with the focus while a row has it
+    /// (`onFocus={() => setFocusedOption(i)}`, AskUserQuestionPrompt.tsx:628).
+    fn highlight_focused_option(&mut self, window: &Window) {
+        if let Some(i) = self.focused_option_row(window) {
+            self.form.focused_option = i;
+        }
+    }
+
+    /// Keeps the focus and the highlight one state. Another question first
+    /// moves the focus (the effects at AskUserQuestionPrompt.tsx:144 and
+    /// :253): to its "Other" field when that holds a typed answer, else, in
+    /// the modal, to its highlighted option; the live card only follows
+    /// "Other" being revealed.
+    fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let w = self.form.working();
+        let now = (self.form.active, w.show_other);
+        let before = self.shown.replace(now);
+        if let Some((active, other_shown)) = before
+            && active != now.0
+        {
+            self.options_scroll.set_offset(point(px(0.), px(0.)));
+            let row = self
+                .option_handles
+                .iter()
+                .chain([&self.other_button])
+                .any(|h| h.is_focused(window));
+            let typed = self.form.other_typed();
+            if self.mode == AskMode::Modal || row {
+                if typed {
+                    self.form.focus_other += 1;
+                } else {
+                    self.focus_highlighted_option(window, cx);
+                }
+            } else if w.show_other && !other_shown {
+                self.form.focus_other += 1;
+            }
+        }
+        self.highlight_focused_option(window);
+    }
+
+    /// The pointer moved over option `i`: it is highlighted
+    /// (`onMouseEnter`), and takes the focus along when another row has it,
+    /// so Enter and Space act on the row that is marked.
+    fn hover_option(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.form.focused_option == i {
+            return;
+        }
+        if let Some(from) = self.focused_option_row(window) {
+            if self.pointer_row == Some(OptionRow::Option(from)) {
+                self.pointer_row = Some(OptionRow::Option(i));
+            }
+            if let Some(h) = self.option_handles.get(i) {
+                window.focus(h, cx);
+            }
+        }
+        self.form.focused_option = i;
+        cx.notify();
+    }
+
+    /// A scroll key on one of the card's controls scrolls the question and
+    /// its options, as Chromium scrolls the box around the focus: long text
+    /// can be read by keyboard. In the modal the plain arrows walk the
+    /// options.
+    fn scroll_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let ks = &e.keystroke;
+        let arrow = matches!(ks.key.as_str(), "up" | "down") && !ks.modifiers.modified();
+        if self.other_focused(window, cx) || (self.mode == AskMode::Modal && arrow) {
+            return;
+        }
+        if scroll_by_key(&self.options_scroll, ks, window) {
+            if arrow {
+                self.pointer_row = None;
+            }
+            cx.stop_propagation();
         }
     }
 
@@ -247,8 +416,9 @@ impl AskView {
 
     /// Window-aware modal keyboard handler (CC 2.1.330): moves real focus with
     /// the highlight, lets ArrowUp/ArrowDown leave the "Other" textarea at its
-    /// edges, steps Up from the Other row to the last option, and preserves
-    /// Enter's button meaning when focus is on a non-option control.
+    /// edges and steps Up from the Other row to the last option. Enter on an
+    /// option picks it and goes on; on another control it is that control's
+    /// (not taken here).
     pub fn key_in_window(
         &mut self,
         key: AskKey,
@@ -303,6 +473,7 @@ impl AskView {
             }
             return false;
         }
+        self.highlight_focused_option(window);
         let n = self.form.question().map_or(0, |q| q.options.len());
         match key {
             AskKey::Up | AskKey::Down => {
@@ -329,8 +500,23 @@ impl AskView {
                 true
             }
             AskKey::Enter => {
-                let on_other_control = self.other_button.is_focused(window);
-                let step = self.form.key_with_control(key, false, on_other_control);
+                let step = match self.holder(window, cx) {
+                    Holder::Control => return false,
+                    Holder::Row(OptionRow::Other) => {
+                        if !self.form.working().show_other {
+                            self.pick_other(cx);
+                            return true;
+                        }
+                        if !self.form.other_typed() {
+                            // Nothing typed yet: into the field.
+                            self.form.focus_other += 1;
+                            cx.notify();
+                            return true;
+                        }
+                        self.form.key_with_control(key, false, true)
+                    }
+                    Holder::Row(OptionRow::Option(_)) | Holder::Page => self.form.key(key, false),
+                };
                 self.step(step, cx);
                 true
             }
@@ -568,6 +754,20 @@ impl AskView {
             self.focused_gen = self.form.focus_other;
             let handle = other.focus_handle(cx);
             window.focus(&handle, cx);
+            if self.pane(window) != RightPane::Other {
+                // The field under the "Other" row.
+                let n = self.form.question().map_or(0, |q| q.options.len());
+                self.reveal(n + 2, window, cx);
+            }
+        }
+    }
+
+    /// The pane beside the options: none in a window under
+    /// [`MD_PX`] wide (`hidden md:flex`).
+    fn pane(&self, window: &Window) -> RightPane {
+        match options_share(window.viewport_size().width) {
+            Some(_) => self.form.right_pane(),
+            None => RightPane::Empty,
         }
     }
 
@@ -608,13 +808,15 @@ impl AskView {
             .children(on.then(|| icon("Check", 12., white())).flatten())
     }
 
-    fn other_box(&self, selector: &'static str, height: f32) -> Option<AnyElement> {
+    /// "Other"'s field, `height` tall, or less where the card is short.
+    fn other_box(&self, selector: &'static str, height: f32) -> Option<Div> {
         let other = self.other.as_ref()?;
         Some(
             tab_leaves(div())
                 .debug_selector(move || selector.into())
-                .child(Textarea::new(other).h(px(height)))
-                .into_any_element(),
+                .h(px(height))
+                .min_h_0()
+                .child(field(Textarea::new(other).h_full())),
         )
     }
 
@@ -622,7 +824,10 @@ impl AskView {
         let c = self.colors;
         let green = tint(&c, "emerald-300", "emerald-700");
         let mut row = div()
+            .debug_selector(|| "ask-header".into())
+            .on_key_down(cx.listener(Self::scroll_key))
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(12.))
             .border_b_1()
@@ -633,6 +838,7 @@ impl AskView {
             .line_height(gpui_kit::relative(4. / 3.))
             .child(
                 div()
+                    .flex_none()
                     .rounded(px(6.))
                     .bg(a(c.accent, 15.))
                     .px(px(8.))
@@ -646,6 +852,7 @@ impl AskView {
                 div()
                     .debug_selector(|| "ask-session-label".into())
                     .max_w(px(256.))
+                    .min_w_0()
                     .truncate()
                     .rounded(px(6.))
                     .border_1()
@@ -659,6 +866,7 @@ impl AskView {
         row = row.child(
             div()
                 .debug_selector(|| "ask-position".into())
+                .flex_none()
                 .text_color(h(c.muted))
                 .child(self.form.position()),
         );
@@ -667,6 +875,7 @@ impl AskView {
                 div()
                     .debug_selector(|| "ask-multiselect-badge".into())
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap(px(4.))
                     .rounded(px(6.))
@@ -684,7 +893,12 @@ impl AskView {
         }
         let chips = self.form.chips();
         if !chips.is_empty() {
-            let mut strip = div().ml(px(8.)).flex().flex_1().items_center().gap(px(4.));
+            let mut strip = div()
+                .debug_selector(|| "ask-tabs".into())
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(4.));
             for (i, chip) in chips.into_iter().enumerate() {
                 let active = i == self.form.active;
                 let ready = self.form.is_ready(i);
@@ -723,7 +937,15 @@ impl AskView {
                         .a11y(),
                 );
             }
-            row = row.child(strip);
+            row = row.child(
+                thin_scroll("ask-tabs", strip)
+                    .handle(self.tabs_scroll.clone())
+                    .frame(|f| f.ml(px(8.)).min_w_0().flex_1())
+                    .bar_selector("ask-tabs-scrollbar")
+                    .wrap_scroller(|body, handle| {
+                        body.scroll_focus_into_view(handle).into_any_element()
+                    }),
+            );
         }
         let mut first_right = true;
         if self.has_minimize {
@@ -731,6 +953,7 @@ impl AskView {
             row = row.child(
                 header_button("ask-minimize", "Minus", &c)
                     .ml_auto()
+                    .flex_none()
                     .pressable(Role::Button, "Minimize", c.accent)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Dismiss)))
                     .a11y(),
@@ -739,13 +962,24 @@ impl AskView {
         row.child(
             header_button("ask-cancel", "X", &c)
                 .when(first_right, |d| d.ml_auto())
+                .flex_none()
                 .pressable(Role::Button, "Cancel", c.accent)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Cancel)))
                 .a11y(),
         )
     }
 
-    fn options(&self, q: &AskQuestion, pane: RightPane, cx: &mut Context<Self>) -> Div {
+    /// The options column (`flex w-full min-w-0 shrink-0 flex-col
+    /// overflow-y-auto scroll-thin`, AskUserQuestionPrompt.tsx:579): the
+    /// question and its rows scroll together. The rows are the scroll box's
+    /// own children, for [`Self::focus_highlighted_option`].
+    fn options(
+        &self,
+        q: &AskQuestion,
+        pane: RightPane,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let c = self.colors;
         let w = self.form.working();
         let green = tint(&c, "emerald-300", "emerald-700");
@@ -787,7 +1021,13 @@ impl AskView {
                     .children(count.map(|n| div().text_color(h(c.muted)).child(n))),
             );
         }
-        let mut list = div().flex_1().px(px(8.)).pb(px(8.));
+        let mut list = div()
+            .debug_selector(|| "ask-options".into())
+            .flex_1()
+            .min_h_0()
+            .pb(px(8.))
+            .child(intro);
+        let item = || div().px(px(8.)).pb(px(4.));
         for (i, opt) in q.options.iter().enumerate() {
             let selected = w.selected_labels.contains(&opt.label);
             let focused = i == self.form.focused_option;
@@ -805,85 +1045,86 @@ impl AskView {
             };
             let opt_handle = self.option_handles.get(i).cloned();
             list = list.child(
-                clickable(format!("ask-option-{i}"))
-                    .mb(px(4.))
-                    .flex()
-                    .items_start()
-                    .gap(px(12.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(border)
-                    .bg(bg)
-                    .px(px(12.))
-                    .py(px(8.))
-                    .child(Self::tick(selected, q.multi_select, &c))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .debug_selector(move || format!("ask-option-label-{i}"))
-                                    .text_size(px(14.))
-                                    .line_height(px(20.))
-                                    .truncate()
-                                    .when(is_rtl_text(&opt.label), |d| d.text_right())
-                                    .child(opt.label.clone()),
-                            )
-                            .when(!opt.description.is_empty(), |d| {
-                                d.child(
+                item().child(
+                    clickable(format!("ask-option-{i}"))
+                        .flex()
+                        .items_start()
+                        .gap(px(12.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(border)
+                        .bg(bg)
+                        .px(px(12.))
+                        .py(px(8.))
+                        .child(Self::tick(selected, q.multi_select, &c))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .child(
                                     div()
-                                        .debug_selector(move || {
-                                            format!("ask-option-description-{i}")
-                                        })
-                                        .mt(px(2.))
-                                        .text_size(px(11.))
-                                        .line_height(px(15.125))
-                                        .text_color(h(c.muted))
-                                        .when(is_rtl_text(&opt.description), |d| d.text_right())
-                                        .child(opt.description.clone()),
+                                        .debug_selector(move || format!("ask-option-label-{i}"))
+                                        .text_size(px(14.))
+                                        .line_height(px(20.))
+                                        .truncate()
+                                        .when(is_rtl_text(&opt.label), |d| d.text_right())
+                                        .child(opt.label.clone()),
                                 )
+                                .when(!opt.description.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .debug_selector(move || {
+                                                format!("ask-option-description-{i}")
+                                            })
+                                            .mt(px(2.))
+                                            .text_size(px(11.))
+                                            .line_height(px(15.125))
+                                            .text_color(h(c.muted))
+                                            .when(is_rtl_text(&opt.description), |d| d.text_right())
+                                            .child(opt.description.clone()),
+                                    )
+                                }),
+                        )
+                        // `hidden sm:inline-block`.
+                        .when(width >= px(SM_PX), |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(move || format!("ask-option-kbd-{i}"))
+                                    .ml(px(8.))
+                                    .mt(px(2.))
+                                    .flex_none()
+                                    .rounded(px(3.))
+                                    .border_1()
+                                    .border_color(h(c.border))
+                                    .bg(h(c.panel_2))
+                                    .px(px(4.))
+                                    .font_family(claudius_gpui_theme::fonts::MONO)
+                                    .text_size(px(10.))
+                                    .line_height(px(15.))
+                                    .text_color(h(c.muted))
+                                    .child(format!("{}", i + 1)),
+                            )
+                        })
+                        // `onMouseEnter`, on a real move only: the preview beside
+                        // the rows changes the card's height, which slides the
+                        // rows under a still pointer. GPUI re-hovers on every
+                        // layout, so hover-to-focus flipped between two rows'
+                        // previews each frame.
+                        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, window, cx| {
+                            this.hover_option(i, window, cx)
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, _| {
+                                this.pointer_row = Some(OptionRow::Option(i));
                             }),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(move || format!("ask-option-kbd-{i}"))
-                            .ml(px(8.))
-                            .mt(px(2.))
-                            .flex_none()
-                            .rounded(px(3.))
-                            .border_1()
-                            .border_color(h(c.border))
-                            .bg(h(c.panel_2))
-                            .px(px(4.))
-                            .font_family(claudius_gpui_theme::fonts::MONO)
-                            .text_size(px(10.))
-                            .line_height(px(15.))
-                            .text_color(h(c.muted))
-                            .child(format!("{}", i + 1)),
-                    )
-                    // `onMouseEnter`, on a real move only: the preview beside
-                    // the rows changes the card's height, which slides the
-                    // rows under a still pointer. GPUI re-hovers on every
-                    // layout, so hover-to-focus flipped between two rows'
-                    // previews each frame.
-                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                        if this.form.focused_option != i {
-                            this.form.focused_option = i;
-                            cx.notify();
-                        }
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, _| {
-                            this.pointer_row = Some(OptionRow::Option(i));
-                        }),
-                    )
-                    .pressable(role, opt.label.clone(), c.accent)
-                    .when_some(opt_handle, |d, fh| d.track_focus(&fh))
-                    .toggle(selected)
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick(i, cx)))
-                    .a11y(),
+                        )
+                        .pressable(role, opt.label.clone(), c.accent)
+                        .when_some(opt_handle, |d, fh| d.track_focus(&fh))
+                        .toggle(selected)
+                        .on_click(cx.listener(move |this, _, _, cx| this.pick(i, cx)))
+                        .a11y(),
+                ),
             );
         }
         let (border, bg) = if w.show_other {
@@ -897,75 +1138,82 @@ impl AskView {
             Role::RadioButton
         };
         list = list.child(
-            clickable("ask-option-other")
-                .when(!w.show_other, |d| d.hover(move |s| s.bg(a(c.panel_2, 60.))))
-                .mb(px(4.))
-                .flex()
-                .items_start()
-                .gap(px(12.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(border)
-                .bg(bg)
-                .px(px(12.))
-                .py(px(8.))
-                .child(Self::tick(w.show_other, q.multi_select, &c))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(
-                            div()
-                                .debug_selector(|| "ask-option-other-label".into())
-                                .text_size(px(14.))
-                                .line_height(px(20.))
-                                .child("Other"),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "ask-option-other-description".into())
-                                .mt(px(2.))
-                                .text_size(px(11.))
-                                .line_height(px(15.125))
-                                .text_color(h(c.muted))
-                                .child("Provide your own answer"),
-                        ),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, _| {
-                        this.pointer_row = Some(OptionRow::Other);
-                    }),
-                )
-                .pressable(other_role, "Other", c.accent)
-                .track_focus(&self.other_button)
-                .toggle(w.show_other)
-                .on_click(cx.listener(|this, _, window, cx| this.pick_other_in_window(window, cx)))
-                .a11y(),
+            item().child(
+                clickable("ask-option-other")
+                    .when(!w.show_other, |d| d.hover(move |s| s.bg(a(c.panel_2, 60.))))
+                    .flex()
+                    .items_start()
+                    .gap(px(12.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .px(px(12.))
+                    .py(px(8.))
+                    .child(Self::tick(w.show_other, q.multi_select, &c))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                div()
+                                    .debug_selector(|| "ask-option-other-label".into())
+                                    .text_size(px(14.))
+                                    .line_height(px(20.))
+                                    .child("Other"),
+                            )
+                            .child(
+                                div()
+                                    .debug_selector(|| "ask-option-other-description".into())
+                                    .mt(px(2.))
+                                    .text_size(px(11.))
+                                    .line_height(px(15.125))
+                                    .text_color(h(c.muted))
+                                    .child("Provide your own answer"),
+                            ),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, _, _| {
+                            this.pointer_row = Some(OptionRow::Other);
+                        }),
+                    )
+                    .pressable(other_role, "Other", c.accent)
+                    .track_focus(&self.other_button)
+                    .toggle(w.show_other)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.pick_other_in_window(window, cx)),
+                    )
+                    .a11y(),
+            ),
         );
         // The field under "Other" when the right pane holds a preview.
         if w.show_other && pane != RightPane::Other {
             list = list.children(
                 self.other_box("ask-other-input-inline", 56.)
-                    .map(|b| div().mb(px(8.)).px(px(12.)).child(b)),
+                    .map(|b| div().pb(px(8.)).px(px(20.)).child(b)),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .map(|d| {
-                if pane == RightPane::Empty {
-                    d.w_full()
-                } else {
-                    d.w(gpui_kit::relative(0.4))
-                        .flex_none()
-                        .border_r_1()
-                        .border_color(h(c.border))
-                }
+        thin_scroll_y("ask-options", list)
+            .handle(self.options_scroll.clone())
+            .bar_selector("ask-options-scrollbar")
+            .frame(|f| {
+                f.flex()
+                    .flex_col()
+                    .min_w_0()
+                    .min_h_0()
+                    .on_key_down(cx.listener(Self::scroll_key))
+                    .map(|d| match options_share(width) {
+                        Some(share) if pane != RightPane::Empty => d
+                            .w(gpui_kit::relative(share))
+                            .flex_none()
+                            .border_r_1()
+                            .border_color(h(c.border)),
+                        _ => d.w_full(),
+                    })
             })
-            .child(intro)
-            .child(list)
+            .wrap_scroller(|body, handle| body.scroll_focus_into_view(handle).into_any_element())
+            .into_any_element()
     }
 
     fn right(&self, pane: RightPane, window: &Window) -> Option<AnyElement> {
@@ -1133,7 +1381,12 @@ impl AskView {
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors;
         let ready = self.form.is_ready(self.form.active);
-        let mut right = div().ml_auto().flex().items_center().gap(px(8.));
+        let mut right = div()
+            .ml_auto()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.));
         if self.form.active > 0 {
             right = right.child(
                 button("ask-prev", "Back", Look::Secondary, true, false, &c).on_click(cx.listener(
@@ -1170,7 +1423,10 @@ impl AskView {
             )
         };
         div()
+            .debug_selector(|| "ask-footer".into())
+            .on_key_down(cx.listener(Self::scroll_key))
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(8.))
             .border_t_1()
@@ -1187,6 +1443,7 @@ impl AskView {
             .child(
                 div()
                     .debug_selector(|| "ask-hint".into())
+                    .min_w_0()
                     .text_color(h(c.muted))
                     .child(self.form.hint(self.mode, self.has_minimize)),
             )
@@ -1200,11 +1457,13 @@ impl Render for AskView {
             return div().into_any_element();
         };
         self.sync_option_handles(cx);
+        self.sync_focus(window, cx);
         self.sync_other(window, cx);
         self.sync_preview(window, cx);
         let c = self.colors;
         let inline = self.mode == AskMode::Inline;
-        let pane = self.form.right_pane();
+        let width = window.viewport_size().width;
+        let pane = self.pane(window);
 
         let mut card = div()
             .debug_selector(|| "ask-user-question".into())
@@ -1245,6 +1504,7 @@ impl Render for AskView {
             card = card.child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap(px(8.))
                     .border_b_1()
@@ -1278,11 +1538,14 @@ impl Render for AskView {
         card = card
             .child(self.header(&q, cx))
             .child(
+                // Clipped: a row out of view takes no click.
                 div()
+                    .debug_selector(|| "ask-body".into())
                     .flex()
                     .min_h_0()
                     .flex_1()
-                    .child(self.options(&q, pane, cx))
+                    .overflow_hidden()
+                    .child(self.options(&q, pane, width, cx))
                     .children(self.right(pane, window)),
             )
             .child(self.footer(cx));
