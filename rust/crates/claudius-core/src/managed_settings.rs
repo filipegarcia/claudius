@@ -107,6 +107,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
+use crate::js_string;
+
 /// The keys this module validates and returns.
 pub const MANAGED_KEYS: [&str; 3] = ["availableModelsMatch", "deniedModels", "modelPricing"];
 
@@ -732,6 +734,44 @@ fn read_plist(path: &Path) -> PlistRead {
     }
 }
 
+/// The key of a profile that may hold its settings (`Ks`): the name of the
+/// registry's value.
+const PLIST_SETTINGS: &str = REG_VALUE_NAME;
+
+/// The settings a profile's `Settings` keeps to itself (`Xh`).
+const NESTED_ONLY: [&str; 2] = ["cleanupPeriodDays", "desktopSessionCleanupPeriodDays"];
+
+/// `e_(.., {isPlist: true})` (SDK 0.3.358): a profile's document with what
+/// its `Settings` holds (an object, or the JSON text of one) under its own
+/// keys, and which of [`NESTED_ONLY`] came from there alone. Any other
+/// `Settings` stays as it is.
+fn unwrap_plist(mut doc: Map<String, Value>) -> (Map<String, Value>, Vec<&'static str>) {
+    let nested = match doc.get(PLIST_SETTINGS) {
+        Some(Value::Object(o)) => Some(o.clone()),
+        Some(Value::String(s)) => parse_document(s),
+        _ => None,
+    };
+    let Some(mut merged) = nested else {
+        return (doc, Vec::new());
+    };
+    doc.shift_remove(PLIST_SETTINGS);
+    let only_there = |k: &&str| !doc.contains_key(*k);
+    let nested_only = NESTED_ONLY.into_iter().filter(only_there).collect();
+    merged.extend(doc);
+    (merged, nested_only)
+}
+
+/// Move `keys` back under `Settings`, once validated.
+fn nest_again(settings: &mut Map<String, Value>, keys: &[&str]) {
+    let nested: Map<String, Value> = keys
+        .iter()
+        .filter_map(|k| settings.shift_remove_entry(*k))
+        .collect();
+    if !nested.is_empty() {
+        settings.insert(PLIST_SETTINGS.into(), Value::Object(nested));
+    }
+}
+
 /// The macOS MDM tier read from `root` (normally
 /// [`MANAGED_PREFERENCES_DIR`]): `lv()` keeps the plists up to the first
 /// readable one, and `uv` takes that one if it has policy content (the
@@ -764,11 +804,17 @@ pub fn read_mdm_tier(root: &Path, user: Option<&str>) -> Tier {
         }
     }
     let per_user = readable.as_ref().is_some_and(|(_, per_user)| *per_user);
-    let raw = readable.as_ref().map(|(json, _)| parse_document(json));
+    let raw = readable
+        .as_ref()
+        .map(|(json, _)| parse_document(json).map(unwrap_plist));
     let unparsed = matches!(raw, Some(None));
     let Some(doc) = raw
         .flatten()
-        .map(|raw| validate_document(&raw))
+        .map(|(raw, nested)| {
+            let mut doc = validate_document(&raw);
+            nest_again(&mut doc.settings, &nested);
+            doc
+        })
         .filter(|d| d.has_policy_content)
     else {
         return Tier {
@@ -1721,22 +1767,20 @@ fn resolve_tiers_opt_keys(
 
 /// `UZe`/`Ay` text → document. A leading BOM is stripped. Text that isn't a
 /// JSON object (including blank text, comments, or trailing commas) gives
-/// `None`. `JSON.parse` reads out-of-range literals (`1e400`) as ±Infinity,
-/// while serde_json rejects the whole text. On that error they're rewritten
-/// to ±`f64::MAX`, which every check here treats like ±Infinity: it isn't a
-/// string, and it's outside every range. These values are validated, never
-/// re-serialized.
+/// `None`. All that `JSON.parse` reads is read: lone-surrogate escapes (as
+/// U+FFFD), and out-of-range literals (`1e400`), ±Infinity there and
+/// ±`f64::MAX` here, which every check treats alike: it isn't a string, and
+/// it's outside every range. Nesting too deep to keep
+/// ([`claudius_agent::js::MAX_READ_DEPTH`]) counts as unreadable: a policy
+/// isn't taken in part.
 fn parse_document(text: &str) -> Option<Map<String, Value>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let parsed = serde_json::from_str::<Value>(text).or_else(|e| {
-        if e.to_string().starts_with("number out of range") {
-            serde_json::from_str(&clamp_overflowing_numbers(text))
-        } else {
-            Err(e)
-        }
-    });
-    match parsed {
-        Ok(Value::Object(doc)) => Some(doc),
+    let read = js_string::read(&clamp_overflowing_numbers(text)).ok()?;
+    if read.cut {
+        return None;
+    }
+    match js_string::lossy_value(&read.value) {
+        Value::Object(doc) => Some(doc),
         _ => None,
     }
 }
@@ -2045,6 +2089,55 @@ mod tests {
         assert!(parse_document("{\"x\":1e400,}").is_none());
         assert!(parse_document("").is_none());
         assert!(parse_document("[1]").is_none());
+    }
+
+    /// GF166: what `JSON.parse` reads.
+    #[test]
+    fn documents_read_as_the_sdk_reads_them() {
+        let deep = |n: usize| {
+            let (open, close) = ("[".repeat(n), "]".repeat(n));
+            parse_document(&format!(r#"{{"x":{open}{close},"deniedModels":["a"]}}"#))
+        };
+        assert_eq!(deep(200).unwrap()["deniedModels"], json!(["a"]));
+        assert!(deep(5000).is_none());
+        let doc = parse_document(r#"{"x":"a\ud800","\udc00":1,"n":-1e400}"#).unwrap();
+        assert_eq!(doc["x"], "a\u{fffd}");
+        assert_eq!(doc["\u{fffd}"], 1);
+        assert!(doc["n"].as_f64().unwrap() < -1e300);
+    }
+
+    /// GF166: a profile's `Settings`.
+    #[test]
+    fn a_profiles_settings_key() {
+        let read = |doc: Value| {
+            let (raw, nested) = unwrap_plist(serde_json::from_value(doc).unwrap());
+            let mut doc = validate_document(&raw);
+            nest_again(&mut doc.settings, &nested);
+            (
+                Value::Object(doc.settings).to_string(),
+                doc.has_policy_content,
+            )
+        };
+        let is = |v: Value| (v.to_string(), true);
+        let inner = json!({"deniedModels": ["in"], "cleanupPeriodDays": 5});
+        for inner in [inner.clone(), json!(inner.to_string())] {
+            assert_eq!(
+                read(json!({"Settings": inner, "model": "x"})),
+                is(
+                    json!({"deniedModels": ["in"], "model": "x", "Settings": {"cleanupPeriodDays": 5}})
+                )
+            );
+            // A key of the profile's own wins whole.
+            assert_eq!(
+                read(json!({"cleanupPeriodDays": 9, "Settings": inner, "deniedModels": ["own"]})),
+                is(json!({"deniedModels": ["own"], "cleanupPeriodDays": 9}))
+            );
+        }
+        for other in [json!("not json"), json!("[1]"), json!(["a"]), json!(5)] {
+            let doc = json!({"Settings": other, "cleanupPeriodDays": 9});
+            assert_eq!(read(doc.clone()), is(doc));
+        }
+        assert_eq!(read(json!({"Settings": {}})), ("{}".into(), false));
     }
 
     fn tier(v: Value, only_substitutes: bool) -> Tier {
