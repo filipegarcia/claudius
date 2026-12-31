@@ -1205,7 +1205,8 @@ async fn host(
         if waking.is_some() && boot_settled(&m.driver.state) {
             let w = waking.take().expect("checked");
             if let Some((seq, _)) = w.held.back() {
-                applied = *seq;
+                // The strip may have asked for this tab again meanwhile.
+                applied = applied.max(*seq);
             }
             if m.session() == Some(w.session.as_str()) {
                 for (seq, call) in w.held {

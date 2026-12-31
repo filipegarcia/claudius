@@ -442,3 +442,40 @@ fn a_refusal_after_the_page_is_gone_brings_the_message_back() {
         id.as_deref() == Some(A) && text == "keep me"
     });
 }
+
+/// Left while it woke and woken again on return, a tab whose session comes
+/// back under another id: the strip moves to that session.
+#[test]
+fn the_strip_follows_a_tab_left_while_it_woke() {
+    const C: &str = "c176c000-0000-4000-8000-00000000000c";
+    let server = Gated::new();
+    server.answer(|r| {
+        (r.url == "/api/sessions" && r.body["resume"] == A).then(|| (200, json!({ "id": C })))
+    });
+    let wake = server.hold_wake(A);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    let bound = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let strip = shell.read(cx).state().strip(HERE)?;
+            strip.bound().map(str::to_owned)
+        })
+    };
+    type_in(&shell, cx, "x");
+    submit(&shell, cx);
+    wait(cx, "the wake", |_| {
+        server.seen("POST", "/api/sessions").len() == 1
+    });
+    tab(&shell, cx, 2);
+    assert_eq!(bound(&shell, cx).as_deref(), Some(B));
+    tab(&shell, cx, 1);
+    assert_eq!(bound(&shell, cx).as_deref(), Some(A));
+    wait(cx, "the message in A's box", |cx| {
+        cx.read(|cx| box_of(shell.read(cx), cx)).1 == "x"
+    });
+    submit(&shell, cx);
+    wake.open();
+    wait(cx, "the strip on C", |cx| {
+        bound(&shell, cx).as_deref() == Some(C)
+    });
+}

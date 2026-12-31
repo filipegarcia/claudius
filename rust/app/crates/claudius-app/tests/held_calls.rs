@@ -7,7 +7,7 @@ mod gate;
 
 use std::sync::Arc;
 
-use claudius_app::chat::LiveChat;
+use claudius_app::chat::{ChatSync, LiveChat};
 use claudius_app::tab_store::TabPage;
 use claudius_app::targets::LiveComposer;
 use claudius_app::transcripts::LiveTranscripts;
@@ -206,6 +206,38 @@ fn leaving_a_waking_tab_sends_its_messages_nowhere() {
             until("no caller left", || page.composer.waiting() == 0);
         }
     }
+}
+
+/// Back on a tab left while it woke, and selected again while it wakes: the
+/// strip still follows the chat, here to the session the server resumed the
+/// tab as.
+#[test]
+fn the_strip_follows_a_tab_selected_again_while_it_wakes() {
+    const C: &str = "c176c000-0000-4000-8000-00000000000c";
+    let rt = runtime(4);
+    let server = Gated::new();
+    server.answer(|r| {
+        (r.url == "/api/sessions" && r.body["resume"] == A).then(|| (200, json!({ "id": C })))
+    });
+    let wake = server.hold_wake(A);
+    let page = resting(&rt, &server, A);
+    let first = page.composer.call(A, message("x"));
+    until("the wake", || !page.chat.is_resting());
+    let mut strip = ChatSync::new(Some(A.into()));
+    assert_eq!(strip.on_strip(Some(B)).as_deref(), Some(B));
+    strip.switching(page.chat.rest_on(B));
+    assert_eq!(strip.on_strip(Some(A)).as_deref(), Some(A));
+    strip.switching(page.chat.rest_on(A));
+    assert_eq!(result("the first send", first), no_session());
+    let second = page.composer.call(A, message("y"));
+    until("the second wake", || !page.chat.is_resting());
+    strip.switching(page.chat.rest_on(A));
+    wake.open();
+    assert_eq!(result("the second send", second), no_session());
+    until("the chat on C", || {
+        page.chat.session_id().as_deref() == Some(C)
+    });
+    assert_eq!(strip.on_snapshot(&page.chat.snapshot()).as_deref(), Some(C));
 }
 
 /// GF176: the crash-loop guard is about a page that boots by itself. A
