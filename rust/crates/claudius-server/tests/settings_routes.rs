@@ -51,6 +51,11 @@ fn fixture() -> Value {
 /// a fix shows up here.
 const GAPS: &[(&str, &str, &str)] = &[
     (
+        "full-patch",
+        "outside edit",
+        "an entry added to a grouped setting by hand stays, where the TS drops it (GF984)",
+    ),
+    (
         "gaps",
         "nested past 128 levels / user",
         "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
@@ -405,7 +410,11 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         };
         let before = world.snapshot();
         let out_from = std::fs::metadata(&out).map_or(0, |m| m.len() as usize);
-        let (status, ctype, text) = request(server.port, method, &url, &body);
+        let mut answer = request(server.port, method, &url, &body);
+        if common::refused_as_stale(&answer.2, step["got"]["status"].as_u64()) {
+            answer = request(server.port, method, &url, &body);
+        }
+        let (status, ctype, text) = answer;
         let after = world.snapshot();
         let want_error = step["got"]["threw"].as_str().map(|t| world.sub(t));
         let logged = want_error.as_ref().map(|t| {
@@ -542,6 +551,7 @@ fn settings_patch_of(text: &str) -> SettingsPatch {
             .iter()
             .map(|k| k.as_str().unwrap().to_owned())
             .collect(),
+        base: None,
     }
 }
 

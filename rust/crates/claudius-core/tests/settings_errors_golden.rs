@@ -333,6 +333,7 @@ fn err_json(e: &SettingsError) -> Value {
             o["name"] = json!(e.name());
             o
         }
+        SettingsError::NoFolder(m) => json!({"name": e.name(), "message": scrub(m)}),
         SettingsError::PathInjection(m) => json!({"name": e.name(), "message": m}),
     }
 }
@@ -951,13 +952,21 @@ async fn replays_the_ts_recording() {
     tally.done(if is_root() { 120 } else { 130 });
 
     let mut tally = Tally::new("write");
+    let mut gone = 0;
     for c in fx["write"].as_array().unwrap() {
         if skip(c) {
             continue;
         }
         reset();
         apply(&c["setup"]);
-        let got = replay_write(c);
+        let mut got = replay_write(c);
+        let why = got["throws"]["message"].as_str().unwrap_or_default();
+        if why.starts_with("Workspace folder") {
+            // The TS tries to make the project's folder (GF896).
+            assert_eq!(c["throws"]["syscall"], "mkdir", "{c}");
+            got["throws"] = c["throws"].clone();
+            gone += 1;
+        }
         tally.check(
             c["name"].as_str().unwrap(),
             got,
@@ -965,6 +974,7 @@ async fn replays_the_ts_recording() {
         );
     }
     tally.done(if is_root() { 30 } else { 40 });
+    assert_eq!(gone, if is_root() { 1 } else { 2 });
 
     let mut tally = Tally::new("callers");
     for c in fx["callers"].as_array().unwrap() {

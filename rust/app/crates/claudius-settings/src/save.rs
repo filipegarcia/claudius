@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use claudius_core::settings_patch::{SettingsPatch, diff_settings, is_empty_patch};
+use claudius_core::settings_patch::{SettingsPatch, diff_settings, is_empty_patch, with_base};
 use serde_json::{Map, Value};
 
 use crate::data::Scope;
@@ -85,9 +85,15 @@ impl Baselines {
     }
 
     /// The save of `next` for `scope`. A scope never read has an empty
-    /// baseline (the page's `useState({})`).
+    /// baseline (the page's `useState({})`). What the changed keys were goes
+    /// with it, so the server keeps the entries this page never saw (GF984);
+    /// the web page doesn't send that.
     pub fn plan(&self, scope: Scope, next: &Value) -> SavePlan {
         let empty = Value::Object(Map::new());
-        plan_save(self.by_scope.get(&scope).unwrap_or(&empty), next)
+        let baseline = self.by_scope.get(&scope).unwrap_or(&empty);
+        match plan_save(baseline, next) {
+            SavePlan::Patch(p) => SavePlan::Patch(with_base(p, &keys_of(baseline))),
+            nothing => nothing,
+        }
     }
 }

@@ -6,7 +6,8 @@
 //!   cwd (400 `unknown cwd` otherwise) and, for a live session, the CLI's
 //!   status list (`status`, left out when the CLI's reply has none) or why
 //!   it failed (`statusError`). A file that doesn't load is Next's empty 500.
-//! * `POST /api/mcp {scope, name, config, cwd?}`: add or replace a server.
+//! * `POST /api/mcp {scope, name, config, cwd?}`: add a server (409
+//!   when the scope has another one of that name; the TS replaces it, GF365).
 //! * `DELETE /api/mcp/:name?scope=&cwd=`: 404 `not found` when the scope's
 //!   file doesn't have it.
 //!
@@ -157,12 +158,14 @@ async fn upsert(body: Bytes) -> Response {
     };
     // `[name]: config`: the key is `String(name)`, which can throw.
     let upserted = match mcp_config::property_key(&checked["name"]) {
-        Ok(name) => mcp_config::upsert_server(scope, &cwd, &name, &b["config"]).await,
+        Ok(name) => mcp_config::add_server(scope, &cwd, &name, &b["config"]).await,
         Err(e) => Err(e),
     };
     match upserted {
         Ok(()) => ok(),
-        Err(e @ McpConfigError::JsonShape) => error(StatusCode::CONFLICT, &e.message()),
+        Err(e @ (McpConfigError::JsonShape | McpConfigError::Exists(_))) => {
+            error(StatusCode::CONFLICT, &e.message())
+        }
         Err(e) => failed_json("mcp", StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }

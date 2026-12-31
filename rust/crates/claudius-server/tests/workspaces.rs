@@ -860,7 +860,7 @@ fn replays_the_ts_golden() {
             }
             if let Some(w) = want.get("body") {
                 let w = map.json(w.as_str().unwrap());
-                let g = String::from_utf8_lossy(&got.body);
+                let g = common::extra_ids_by_position(&String::from_utf8_lossy(&got.body));
                 if g != w {
                     fail(i, format!("{label}: body\n got {g}\nwant {w}"));
                 }

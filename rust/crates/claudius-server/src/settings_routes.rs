@@ -15,7 +15,9 @@
 //!   scope's file ([`settings_patch::apply_settings_patch`]: the top-level
 //!   keys set, except `__proto__` / `constructor` / `prototype`, then the
 //!   `unset` ones deleted), so a hand edit made since the page loaded is
-//!   kept. Without a `patch`, `PUT {scope, cwd?, settings}` writes
+//!   kept, entry by entry in a grouped setting; an entry changed on both
+//!   sides is a 409 (GF984, [`save_guard::merge_settings`]; the TS replaces the
+//!   group). Without a `patch`, `PUT {scope, cwd?, settings}` writes
 //!   `settings` (any object or array) over the file as it is.
 //! * `GET /api/settings/permissions?cwd=`: each scope's `permissions ?? {}`.
 //!   `POST {scope, cwd?, ruleDelta}` (CC 2.1.323; `{kind, add?, remove?}`,
@@ -62,7 +64,7 @@ use claudius_core::permission_rule_lint::{
 };
 use claudius_core::settings::{self, Scope, UpdateError};
 use claudius_core::{
-    db_agents, js_string, log, model_pricing_override, settings_patch, trusted_cwd,
+    db_agents, js_string, log, model_pricing_override, save_guard, settings_patch, trusted_cwd,
 };
 use serde_json::{Map, Value, json};
 
@@ -203,11 +205,17 @@ async fn get_full(RawQuery(query): RawQuery) -> Response {
     let mut out = Vec::new();
     for (scope, name) in SCOPES {
         match settings::read_settings_twin(scope, &cwd) {
-            Ok(v) => out.push(json!({
-                "scope": name,
-                "path": settings::path_for(scope, &cwd).to_string_lossy(),
-                "settings": settings::plain(&v),
-            })),
+            Ok(v) => {
+                let path = settings::path_for(scope, &cwd)
+                    .to_string_lossy()
+                    .into_owned();
+                save_guard::settings_opened(&path, &v);
+                out.push(json!({
+                    "scope": name,
+                    "path": path,
+                    "settings": settings::plain(&v),
+                }));
+            }
             Err(e) => return failed("settings/full", e.name(), &e),
         }
     }
@@ -249,12 +257,24 @@ async fn put_full(bytes: Bytes) -> Response {
     // can't be written) returns a message naming the file instead of a bare 500.
     let written = match patch {
         // CC 2.1.323 + CC 2.1.330: merged into a fresh read under the file's lock.
-        Some(patch) => settings::with_settings_lock(scope, &cwd, || {
-            settings::read_settings_twin(scope, &cwd).and_then(|current| {
-                let next = settings_patch::apply_settings_patch(&current, &patch);
-                settings::write_settings_value(scope, &cwd, &settings::plain(&Value::Object(next)))
-            })
-        }),
+        Some(patch) => {
+            let path = settings::path_for(scope, &cwd)
+                .to_string_lossy()
+                .into_owned();
+            let merged = settings::with_settings_lock(scope, &cwd, || {
+                let current = settings::read_settings_twin(scope, &cwd)?;
+                let next = match save_guard::merge_settings(&path, &current, &patch) {
+                    Ok(next) => settings::plain(&Value::Object(next)),
+                    Err(refused) => return Ok(Err(refused)),
+                };
+                settings::write_settings_value(scope, &cwd, &next).map(Ok)
+            });
+            match merged {
+                Ok(Err(refused)) => return crate::body::refused(&refused),
+                Ok(Ok(())) => Ok(()),
+                Err(e) => Err(e),
+            }
+        }
         None => settings::write_settings_value(scope, &cwd, &settings::plain(&b["settings"])),
     };
     match written {

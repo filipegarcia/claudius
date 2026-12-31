@@ -498,7 +498,12 @@ pub fn parse_frontmatter(raw: &str) -> Option<Parsed> {
     if name.is_empty() {
         return None;
     }
-    let t = front_matter_get(fm, "type");
+    // Claude Code nests it under `metadata:`; the web page shows "user".
+    let t = match front_matter_get(fm, "type") {
+        t if t.is_empty() => claudius_core::auto_memory::nested_metadata(fm, "type"),
+        t => Some(t),
+    }
+    .unwrap_or_default();
     let type_ = if t.is_empty() {
         MemoryType::User
     } else {

@@ -18,7 +18,7 @@ use axum::routing::{delete, get};
 use claudius_agent::js;
 use claudius_core::agents::{self, AgentScope};
 use claudius_core::session_manager::SessionManager;
-use claudius_core::{db_agents, log, trusted_cwd};
+use claudius_core::{db_agents, log, save_guard, trusted_cwd};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -108,7 +108,10 @@ async fn list_or_read(uri: Uri) -> Response {
             Err(e) => failed(ROUTE, &e.0),
             Ok(None) => err(StatusCode::NOT_FOUND, "not found"),
             Ok(Some(file)) => match file.to_json() {
-                Some(v) => json_text(StatusCode::OK, &v),
+                Some(v) => {
+                    opened(&file);
+                    json_text(StatusCode::OK, &v)
+                }
                 None => failed(ROUTE, "Converting circular structure to JSON"),
             },
         };
@@ -119,6 +122,7 @@ async fn list_or_read(uri: Uri) -> Response {
             Ok(f) => f,
             Err(e) => return failed(ROUTE, &e.0),
         };
+        files.iter().for_each(opened);
         let Some(files) = files
             .iter()
             .map(agents::AgentFile::to_json)
@@ -129,6 +133,11 @@ async fn list_or_read(uri: Uri) -> Response {
         scopes.push(json!({ "scope": scope.as_str(), "files": files }));
     }
     json_text(StatusCode::OK, &json!({ "cwd": cwd, "scopes": scopes }))
+}
+
+/// The page was answered with this file (see [`save_guard`]).
+fn opened(file: &agents::AgentFile) {
+    save_guard::opened(&agents::guard_key(&file.path), Some(&file.raw));
 }
 
 /// `PUT /api/agents {scope, cwd?, name, raw}`: write the file, then reload
@@ -154,8 +163,9 @@ async fn write(State(app): State<AppState>, bytes: Bytes) -> Response {
     let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)) else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
-    if let Err(msg) = agents::write_agent(scope, &cwd, name, raw) {
-        return err(StatusCode::BAD_REQUEST, &msg);
+    let base = field(&body, "baseHash").and_then(db_agents::as_str);
+    if let Err(r) = agents::write_agent(scope, &cwd, name, raw, base) {
+        return crate::body::refused(&r);
     }
     let reloaded = reload_for_cwd(&app.mgr, &cwd).await;
     json_text(

@@ -23,12 +23,14 @@ use std::path::Path;
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
+use crate::auto_memory::Refusal;
 use crate::claude_config_dir::{self, ConfigDirTilde};
 use crate::errno_hint::errno_hint;
 use crate::js_string;
 use crate::node_fs::{self, NodeError};
 use crate::node_path;
 use crate::safe_path;
+use crate::save_guard;
 use crate::skills::Thrown;
 use crate::text_encoding::{self, Detected, Editable, Guess};
 use crate::write_file_replacing::{self, SaveError};
@@ -416,6 +418,9 @@ pub enum WriteError {
     /// guards (no `code`), a short store (`ESHORTWRITE`) or Node's argument
     /// check on the temp path.
     Save(SaveError),
+    /// The file changed since it was opened (GF368), or the project's folder
+    /// is gone (GF896); not in the TS.
+    NotSaved(Refusal),
 }
 
 impl From<SaveError> for WriteError {
@@ -448,6 +453,7 @@ impl From<WriteError> for Thrown {
                 name: "ClaudeMdEncodingError",
                 message: reason,
             },
+            WriteError::NotSaved(r) => Thrown::error(r.error),
             WriteError::Save(e) => Thrown {
                 name: e.name(),
                 message: e.message().to_owned(),
@@ -465,6 +471,7 @@ impl WriteError {
                 format_claude_md_write_error(Some(&e.code), e.path.as_deref(), &e.message, None)
             }
             WriteError::UnsupportedEncoding { reason, .. } => reason.clone(),
+            WriteError::NotSaved(r) => r.error.clone(),
             WriteError::Save(e) => {
                 format_claude_md_write_error(e.code(), e.path(), e.message(), None)
             }
@@ -472,13 +479,28 @@ impl WriteError {
     }
 }
 
-/// `writeScope(scope, projectCwd, content)`: the path written.
+/// What [`save_guard`] knows the Memory page's copy of a scope by: the
+/// scope's own file, also while AGENTS.md stands in for it.
+fn guard_key(home: &str, scope: ClaudeMdScope, project_cwd: &str) -> Result<String, Thrown> {
+    Ok(format!("claudemd:{}", path_for(home, scope, project_cwd)?))
+}
+
+/// `writeScope(scope, projectCwd, content)`: the path written. Unlike the
+/// TS it refuses a file that changed since it was opened (GF368;
+/// `base_hash` is the request's `baseHash`) and a project folder that is gone
+/// (GF896).
 pub fn write_scope(
     home: &str,
     scope: ClaudeMdScope,
     project_cwd: &str,
     content: &str,
+    base_hash: Option<&str>,
 ) -> Result<String, WriteError> {
+    if scope != ClaudeMdScope::User
+        && let Some(gone) = save_guard::folder_gone(project_cwd)
+    {
+        return Err(WriteError::NotSaved(Refusal::new(500, gone)));
+    }
     let path = match scope {
         ClaudeMdScope::Project => resolve_project_write_path(project_cwd)?,
         _ => path_for(home, scope, project_cwd)?,
@@ -487,9 +509,13 @@ pub fn write_scope(
     if !inside(&base, &path) {
         return Err(Thrown::path_injection("path escapes base directory").into());
     }
+    let mut current = None;
     let encoding = match node_fs::sys::read_file(Path::new(&path)) {
         Ok(existing) => match text_encoding::detect(&existing) {
-            Detected::Editable(enc) => enc,
+            Detected::Editable(enc) => {
+                current = text_encoding::decode_text(&existing, enc).ok();
+                enc
+            }
             Detected::Unsupported(guess) => {
                 let reason = encoding_read_only_reason(&node_path::basename(&path), guess);
                 return Err(WriteError::UnsupportedEncoding { path, reason });
@@ -498,12 +524,16 @@ pub fn write_scope(
         Err(e) if e.code == "ENOENT" => Editable::Utf8,
         Err(e) => return Err(e.into()),
     };
+    let key = guard_key(home, scope, project_cwd)?;
+    save_guard::check(&key, current.as_deref(), content, base_hash)
+        .map_err(WriteError::NotSaved)?;
     node_fs::sys::mkdir_recursive(Path::new(&node_path::dirname(&path)))?;
     let units: Vec<u16> = content.encode_utf16().collect();
     let encoded = text_encoding::encode_text(&units, encoding);
     // Temp file + rename (CC 2.1.354): a write the disk can't complete
     // fails the save and keeps the old file.
     write_file_replacing::write(&path, &encoded, &node_path::dirname(&path))?;
+    save_guard::opened(&key, Some(content));
     Ok(path)
 }
 
@@ -548,8 +578,36 @@ pub fn format_claude_md_write_error(
     format!("{target}: {message}")
 }
 
-/// `readAllScopes(projectCwd)`: the four scopes. Under `Promise.all` a
-/// `pathFor` refusal (thrown before any read) wins over a read error.
+/// A scope that is there and can't be read: shown read-only, saying why, so
+/// that its empty editor can't be saved over it and the other scopes still
+/// open (GF367). The TS fails the whole answer.
+fn unreadable_scope(home: &str, scope: ClaudeMdScope, path: String, e: &Thrown) -> ScopeFile {
+    let name = node_path::basename(&path);
+    // Whichever file can't be read: CLAUDE.md, or AGENTS.md in its place.
+    let code = e.message.split(':').next().unwrap_or_default();
+    let why = match errno_hint(code) {
+        Some(hint) => format!("{code}, {hint}"),
+        None => e.message.clone(),
+    };
+    let mut file = scope_file_from_bytes(home, scope, path, Some(Vec::new()), false);
+    file.editable = false;
+    file.read_only_reason = Some(format!(
+        "This {name} can't be read ({why}). Claudius opens it read-only so saving can't replace it."
+    ));
+    file
+}
+
+/// The Memory page was answered with these files (see [`save_guard`]).
+pub fn opened(home: &str, project_cwd: &str, files: &[ScopeFile]) {
+    for f in files.iter().filter(|f| f.editable) {
+        if let Ok(key) = guard_key(home, f.scope, project_cwd) {
+            save_guard::opened(&key, f.exists.then_some(f.content.as_str()));
+        }
+    }
+}
+
+/// `readAllScopes(projectCwd)`: the four scopes. A `pathFor` refusal throws;
+/// a file that can't be read is an [`unreadable_scope`].
 pub fn read_all_scopes(home: &str, project_cwd: &str) -> Result<Vec<ScopeFile>, Thrown> {
     let paths = ClaudeMdScope::ALL
         .into_iter()
@@ -557,7 +615,10 @@ pub fn read_all_scopes(home: &str, project_cwd: &str) -> Result<Vec<ScopeFile>, 
         .collect::<Result<Vec<_>, _>>()?;
     paths
         .into_iter()
-        .map(|(s, p)| read_scope_at(home, s, project_cwd, p))
+        .map(|(s, p)| {
+            read_scope_at(home, s, project_cwd, p.clone())
+                .or_else(|e| Ok(unreadable_scope(home, s, p, &e)))
+        })
         .collect()
 }
 
@@ -755,7 +816,7 @@ mod tests {
         let root = dir.path().canonicalize().unwrap().display().to_string();
         let home = format!("{root}/home");
         std::fs::write(format!("{root}/.claude"), "a file\n").unwrap();
-        let e = write_scope(&home, ClaudeMdScope::ProjectClaude, &root, "x").unwrap_err();
+        let e = write_scope(&home, ClaudeMdScope::ProjectClaude, &root, "x", None).unwrap_err();
         assert_eq!(
             e.describe(),
             format!("Couldn't save {root}/.claude/CLAUDE.md: ENOTDIR (not a directory)")
@@ -764,7 +825,14 @@ mod tests {
             Thrown::from(e).message,
             format!("ENOTDIR: not a directory, open '{root}/.claude/CLAUDE.md'")
         );
-        let e = write_scope(&home, ClaudeMdScope::Local, &format!("{root}/a\0b"), "x").unwrap_err();
+        let e = write_scope(
+            &home,
+            ClaudeMdScope::Local,
+            &format!("{root}/a\0b"),
+            "x",
+            None,
+        )
+        .unwrap_err();
         assert_eq!(e.describe(), "Couldn't save file: null byte in path");
         assert_eq!(Thrown::from(e).name, "PathInjectionError");
     }
@@ -846,7 +914,7 @@ mod tests {
         assert_eq!(sf.encoding_label, "UTF-8 with BOM");
         assert!(sf.editable);
         assert_eq!(sf.content, "hi");
-        write_scope(&home, ClaudeMdScope::Project, &root, "updated").unwrap();
+        write_scope(&home, ClaudeMdScope::Project, &root, "updated", None).unwrap();
         assert_eq!(
             std::fs::read(&project_md).unwrap(),
             [0xef, 0xbb, 0xbf, b'u', b'p', b'd', b'a', b't', b'e', b'd']
@@ -864,7 +932,7 @@ mod tests {
         assert_eq!(sf.encoding_label, "UTF-16LE");
         assert!(sf.editable);
         assert_eq!(sf.content, "caf\u{e9}");
-        write_scope(&home, ClaudeMdScope::Local, &root, "ok").unwrap();
+        write_scope(&home, ClaudeMdScope::Local, &root, "ok", None).unwrap();
         assert_eq!(
             std::fs::read(&local_md).unwrap(),
             vec![0xff, 0xfe, b'o', 0, b'k', 0]
@@ -884,7 +952,7 @@ mod tests {
                 "This CLAUDE.md isn't saved as UTF-8 (likely Windows-1252, Shift-JIS or GBK). Claudius opens it read-only so saving can't corrupt it."
             )
         );
-        let err = write_scope(&home, ClaudeMdScope::Project, &root, "overwrite").unwrap_err();
+        let err = write_scope(&home, ClaudeMdScope::Project, &root, "overwrite", None).unwrap_err();
         assert!(matches!(err, WriteError::UnsupportedEncoding { .. }));
         assert_eq!(std::fs::read(&project_md).unwrap(), legacy_bytes);
     }

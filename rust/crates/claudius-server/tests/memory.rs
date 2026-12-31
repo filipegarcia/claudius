@@ -582,7 +582,11 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
         while last.elapsed() < Duration::from_millis(2) {
             std::thread::sleep(Duration::from_millis(1));
         }
-        let (status, ctype, text) = request(server.port, method, &url, body.as_deref());
+        let mut answer = request(server.port, method, &url, body.as_deref());
+        if common::refused_as_stale(&answer.2, step["got"]["status"].as_u64()) {
+            answer = request(server.port, method, &url, body.as_deref());
+        }
+        let (status, ctype, text) = answer;
         last = std::time::Instant::now();
         let after = world.snapshot();
         let what = format!(
@@ -629,11 +633,29 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
                 "{what}: the server logs {t:?}:\n{logged}"
             );
         }
-        assert_eq!(
-            iso_deep(&changes(&before, &after)),
-            iso_deep(&step["changes"]),
-            "{what}: changed"
-        );
+        let mut changed = iso_deep(&changes(&before, &after));
+        let want_changed = iso_deep(&step["changes"]);
+        if method == "PATCH" && url.starts_with("/api/memory/auto") && changed != want_changed {
+            // The TS writes every field anew, where only the changed ones are
+            // edited here (GF364): the same memory, so the same to read.
+            let read = |v: &Value| {
+                let rows = v.as_array().unwrap().iter();
+                let mut texts = rows.filter_map(|r| r[1]["text"].as_str());
+                texts.find_map(claudius_core::auto_memory::parse_memory_frontmatter)
+            };
+            assert_eq!(read(&changed), read(&want_changed), "{what}");
+            for (c, w) in changed
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .zip(want_changed.as_array().unwrap())
+            {
+                if c[0].as_str().is_some_and(|f| !f.ends_with("MEMORY.md")) {
+                    c[1]["text"] = w[1]["text"].clone();
+                }
+            }
+        }
+        assert_eq!(changed, want_changed, "{what}: changed");
 
         let reminders = &step["reminders"];
         for live in sessions.iter_mut() {

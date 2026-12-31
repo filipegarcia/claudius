@@ -95,6 +95,10 @@ pub enum SettingsError {
     /// `PathInjectionError` from `pathFor`'s `assertWithin`.
     #[error("{0}")]
     PathInjection(&'static str),
+    /// The project's folder is gone, and a save would make it again with only
+    /// the settings in it (GF896; the TS does).
+    #[error("{0}")]
+    NoFolder(String),
 }
 
 impl SettingsError {
@@ -102,7 +106,7 @@ impl SettingsError {
     pub fn name(&self) -> &'static str {
         match self {
             SettingsError::Parse { .. } => "SettingsParseError",
-            SettingsError::Io(_) => "Error",
+            SettingsError::Io(_) | SettingsError::NoFolder(_) => "Error",
             SettingsError::PathInjection(_) => "PathInjectionError",
         }
     }
@@ -358,6 +362,11 @@ pub fn write_settings_value(
     next: &Value,
 ) -> Result<(), SettingsError> {
     let path = settings_path(scope, project_cwd)?;
+    if scope != Scope::User
+        && let Some(gone) = crate::save_guard::folder_gone(project_cwd)
+    {
+        return Err(SettingsError::NoFolder(gone));
+    }
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
     node_fs::sys::mkdir_recursive(&dir)?;
     let mut body = js_string::stringify_pretty(next);
@@ -660,6 +669,12 @@ pub fn settings_save_failure(
         return Ok(SaveFailure {
             status: 422,
             error: settings_save_failed_message(path, Some(reason), None),
+        });
+    }
+    if let UpdateError::Settings(SettingsError::NoFolder(gone)) = err {
+        return Ok(SaveFailure {
+            status: 500,
+            error: gone.clone(),
         });
     }
     let code = match err {

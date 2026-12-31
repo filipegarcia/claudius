@@ -395,6 +395,7 @@ fn a_save_sends_only_what_changed() {
         SettingsPatch {
             set: obj(json!({ "d": 4, "b": { "x": 2 } })),
             unset: vec!["c".into()],
+            base: None,
         }
     );
 }

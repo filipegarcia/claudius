@@ -51,6 +51,21 @@ pub fn thrown() -> Response {
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
 }
 
+/// A save's refusal as the pages read it: `{error, code?}` with its status.
+pub fn refused(r: &claudius_core::auto_memory::Refusal) -> Response {
+    let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut body = json!({ "error": r.error });
+    if let Some(code) = r.code {
+        body["code"] = json!(code);
+    }
+    (
+        status,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        claudius_agent::js::stringify(&body),
+    )
+        .into_response()
+}
+
 /// Why a body was rejected; converts into the matching TS response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rejection {

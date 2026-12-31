@@ -5,9 +5,9 @@
 //!
 //! The id is a workspace (`workspaces.json`) or a customization (`cust_…`,
 //! its `src` mirror); `?root=` picks one of the workspace's roots
-//! (`primary`, the default, or `extra:<n>`, as `listWorkspaceRoots` numbers
-//! them; a customization only has `primary`). An unknown one is 404 `unknown
-//! root` (`workspace not found` without a `root`); a store that can't be
+//! (`primary`, the default, or an additional one's id
+//! ([`workspace_roots::find_root`]); a customization only has `primary`). An
+//! unknown one is 404 `unknown root` (`workspace not found` without a `root`); a store that can't be
 //! read throws (Next's empty 500). `?base=git` (GET and PUT) swaps the root
 //! for its git work tree's top level. `?path=` is normalized, its leading
 //! slashes dropped, and resolved under the root; one that isn't inside
@@ -28,7 +28,9 @@
 //!   no bytes read — the known extension before the 2 MiB cap.
 //! * PUT (the body is the text, which must be UTF-8): writes the file in
 //!   its existing encoding (415 for one that can't round-trip), creating
-//!   the folders above it. POST `?kind=file|dir` creates (409 when
+//!   the folders above it. 409 `stale` when the file changed since it was
+//!   opened (`&baseHash=`, else what GET last answered: [`save_guard`]), and
+//!   409 for any write when the workspace's folder is gone. POST `?kind=file|dir` creates (409 when
 //!   something is there), DELETE removes (recursively; 404 `not found`),
 //!   PATCH `?newPath=` renames (409 over an existing entry). Each answers
 //!   `{ok: true}`, or 500 with Node's error message. The root itself is
@@ -58,8 +60,8 @@ use claudius_core::workspace_files::{
     image_mime, inside, list_dir, matches_json, rel_path, search_contents, search_files, under,
 };
 use claudius_core::{
-    customizations, file_types, fs_list, git, js_string, log, node_fs, node_path, workspace_roots,
-    workspaces, write_file_replacing,
+    customizations, file_types, fs_list, git, js_string, log, node_fs, node_path, save_guard,
+    workspace_roots, workspaces, write_file_replacing,
 };
 use serde_json::{Value, json};
 
@@ -163,13 +165,11 @@ fn resolve_root(id: &str, selector: Option<&str>) -> anyhow::Result<Option<Root>
     let Some(ws) = workspaces::get_raw(id)? else {
         return Ok(None);
     };
-    Ok(workspace_roots::list_workspace_roots(&ws)?
-        .into_iter()
-        .find(|r| r.id == want)
-        .map(|r| Root {
-            id: want.to_owned(),
-            abs: r.abs_path,
-        }))
+    let roots = workspace_roots::list_workspace_roots(&ws)?;
+    Ok(workspace_roots::find_root(roots, want).map(|r| Root {
+        id: r.id,
+        abs: r.abs_path,
+    }))
 }
 
 /// The 404 for an unresolved root: `rootSel ? "unknown root" : "workspace
@@ -193,6 +193,21 @@ async fn resolve_base(ws_root: String, base: Option<&str>) -> String {
         Some(top) => node_path::resolve(&[&top]),
         None => ws_root,
     }
+}
+
+/// The 409 for a write under a root that isn't there any more: it would be
+/// made again with only that file in it (GF896). A customization's mirror
+/// may be missing.
+fn gone(id: &str, root: &str) -> Option<Response> {
+    (!id.starts_with("cust_"))
+        .then(|| save_guard::folder_gone(root))
+        .flatten()
+        .map(|why| error(StatusCode::CONFLICT, &why))
+}
+
+/// What [`save_guard`] knows the editors' copy of a file by.
+fn guard_key(target: &str) -> String {
+    format!("files:{target}")
 }
 
 /// `resolveBoundedTarget(id, rootSel, rawPath, baseSel)`: `(root, target)`
@@ -318,12 +333,14 @@ fn get_in(root_id: &str, root: &str, q: &GetQuery) -> Response {
         if detected == Detected::Unsupported(text_encoding::Guess::Binary) {
             return binary_payload(root_id, root, &rel, &meta);
         }
+        let content = text_encoding::content(&bytes, detected);
+        save_guard::opened(&guard_key(&target), Some(&content));
         let mut out = json!({
             "rootId": root_id,
             "rootPath": root,
             "relPath": rel,
             "kind": "file",
-            "content": text_encoding::content(&bytes, detected),
+            "content": content,
             "sizeBytes": meta.len() as f64,
             "modifiedMs": meta.modified().map(node_fs::mtime_ms).unwrap_or(f64::NAN),
             "encoding": detected.encoding(),
@@ -442,10 +459,14 @@ async fn put_file(Path(id): Path<String>, RawQuery(query): RawQuery, body: Bytes
     let Ok(text) = String::from_utf8(body.to_vec()) else {
         return error(StatusCode::BAD_REQUEST, "request body isn't valid UTF-8");
     };
-    blocking(move || put_in(&root, &target, &text)).await
+    let base_hash = search_param(q, "baseHash");
+    blocking(move || {
+        gone(&id, &root).unwrap_or_else(|| put_in(&root, &target, &text, base_hash.as_deref()))
+    })
+    .await
 }
 
-fn put_in(root: &str, target: &str, text: &str) -> Response {
+fn put_in(root: &str, target: &str, text: &str, base_hash: Option<&str>) -> Response {
     let exists = match std::fs::metadata(target) {
         Ok(m) if m.is_dir() => {
             return error(StatusCode::BAD_REQUEST, "target is a directory");
@@ -461,10 +482,14 @@ fn put_in(root: &str, target: &str, text: &str) -> Response {
         return error(StatusCode::FORBIDDEN, ESCAPES);
     }
     let mut encoding = Editable::Utf8;
+    let mut current = None;
     if exists {
         match node_fs::sys::read_file(FsPath::new(&dest)) {
             Ok(existing) => match text_encoding::detect(&existing) {
-                Detected::Editable(e) => encoding = e,
+                Detected::Editable(e) => {
+                    encoding = e;
+                    current = text_encoding::decode_text(&existing, e).ok();
+                }
                 Detected::Unsupported(_) => {
                     return error(
                         StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -476,6 +501,11 @@ fn put_in(root: &str, target: &str, text: &str) -> Response {
             Err(e) if e.code == "ENOENT" => {}
             Err(e) => return fs_error(&e.message),
         }
+    }
+    // GF368: the TS replaces whatever the file holds by now.
+    let key = guard_key(&dest);
+    if let Err(stale) = save_guard::check(&key, current.as_deref(), text, base_hash) {
+        return crate::body::refused(&stale);
     }
     let parent = node_path::resolve(&[&dest, ".."]);
     if let Some(r) = nul_arg("path", &parent) {
@@ -496,7 +526,10 @@ fn put_in(root: &str, target: &str, text: &str) -> Response {
         &text_encoding::encode_text(&text.encode_utf16().collect::<Vec<u16>>(), encoding),
         &base,
     ) {
-        Ok(()) => ok(),
+        Ok(()) => {
+            save_guard::opened(&key, Some(text));
+            ok()
+        }
         Err(e) => fs_error(e.message()),
     }
 }
@@ -519,7 +552,7 @@ async fn post_file(Path(id): Path<String>, RawQuery(query): RawQuery) -> Respons
         Ok(t) => t,
         Err(r) => return *r,
     };
-    blocking(move || post_in(&root, &target, dir)).await
+    blocking(move || gone(&id, &root).unwrap_or_else(|| post_in(&root, &target, dir))).await
 }
 
 fn post_in(root: &str, target: &str, dir: bool) -> Response {
@@ -589,7 +622,10 @@ fn delete_in(root: &str, target: &str) -> Response {
         return error(StatusCode::BAD_REQUEST, ESCAPES_OR_ROOT);
     }
     match node_fs::rm_recursive(target, false) {
-        Ok(()) => ok(),
+        Ok(()) => {
+            save_guard::forget(&guard_key(target));
+            ok()
+        }
         Err(e) if e.is_not_found() => error(StatusCode::NOT_FOUND, "not found"),
         Err(e) => fs_error(&e.message),
     }
@@ -620,7 +656,7 @@ async fn patch_file(Path(id): Path<String>, RawQuery(query): RawQuery) -> Respon
         Ok(t) => t,
         Err(r) => return *r,
     };
-    blocking(move || patch_in(&src, &dst)).await
+    blocking(move || gone(&id, &src.0).unwrap_or_else(|| patch_in(&src, &dst))).await
 }
 
 fn patch_in((src_root, src): &(String, String), (dst_root, dst): &(String, String)) -> Response {
@@ -642,7 +678,11 @@ fn patch_in((src_root, src): &(String, String), (dst_root, dst): &(String, Strin
         return r;
     }
     match node_fs::sys::rename(FsPath::new(src), FsPath::new(dst)) {
-        Ok(()) => ok(),
+        Ok(()) => {
+            save_guard::forget(&guard_key(src));
+            save_guard::forget(&guard_key(dst));
+            ok()
+        }
         Err(e) => fs_error(&e.message),
     }
 }

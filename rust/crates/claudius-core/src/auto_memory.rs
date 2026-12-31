@@ -17,8 +17,9 @@
 //!   front matter `name` / `description` / `type` / `modified` and the
 //!   `MEMORY.md` index line appended (refused, and the file removed again,
 //!   past [`MEMORY_INDEX_READ_LIMIT_BYTES`] of loaded index text). A patch
-//!   keeps `name` and rewrites the file and, when the description changes,
-//!   the first index line naming the file.
+//!   edits only the keys it changes, in place (GF364: the TS rebuilds the
+//!   front matter and drops every key it doesn't know), and, when the
+//!   description changes, the first index line naming the file.
 //! * The values a patch takes are JSON values coerced as TS does: `??`
 //!   keeps `0` / `false` / `""`, `String()` / `+` print them, and
 //!   `yamlScalar` on a non-string either `JSON.stringify`s it (when its
@@ -592,10 +593,128 @@ pub fn parse_memory_frontmatter(raw: &str) -> Option<ParsedMemory> {
     Some(ParsedMemory {
         name,
         description: get("description").unwrap_or_default(),
-        type_: get("type").unwrap_or_else(|| "user".into()),
+        // Claude Code nests it under `metadata:` (GF364; the TS says "user").
+        type_: get("type")
+            .or_else(|| nested_metadata(fm, "type"))
+            .unwrap_or_else(|| "user".into()),
         body: body.to_owned(),
         modified: get("modified"),
     })
+}
+
+/// The lines a key's value takes from line `at` on: the key's own, then every
+/// deeper-indented one (a block, a folded text, a list), and a list written
+/// at the key's own indent. Blank lines count only inside the value.
+fn key_span(lines: &[&str], at: usize) -> std::ops::Range<usize> {
+    let indent = |l: &str| l.len() - l.trim_start_matches(' ').len();
+    let own = indent(lines[at]);
+    let bare = lines[at].trim_end().ends_with(':');
+    let mut end = at + 1;
+    for (i, line) in lines.iter().enumerate().skip(at + 1) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let item = bare && indent(line) == own && {
+            let l = line.trim_start();
+            l == "-" || l.starts_with("- ")
+        };
+        if indent(line) <= own && !line.starts_with('\t') && !item {
+            break;
+        }
+        end = i + 1;
+    }
+    at..end
+}
+
+/// The line of the top-level `key:`.
+fn top_level_key(lines: &[&str], key: &str) -> Option<usize> {
+    lines
+        .iter()
+        .position(|l| l.strip_prefix(key).is_some_and(|r| r.starts_with(':')))
+}
+
+/// The line of `key:` directly under the top-level `metadata:`, where Claude
+/// Code writes the type and the session id.
+fn nested_key(lines: &[&str], key: &str) -> Option<usize> {
+    let span = key_span(lines, top_level_key(lines, "metadata")?);
+    let inner = span.start + 1..span.end;
+    let first = lines[inner.clone()].iter().find(|l| !l.trim().is_empty())?;
+    let pad = &first[..first.len() - first.trim_start().len()];
+    inner.into_iter().find(|&i| {
+        lines[i]
+            .strip_prefix(pad)
+            .and_then(|l| l.strip_prefix(key))
+            .is_some_and(|r| r.starts_with(':'))
+    })
+}
+
+/// The one-line value of `metadata.<key>`, its quotes taken off.
+pub fn nested_metadata(fm: &str, key: &str) -> Option<String> {
+    let lines: Vec<&str> = fm.split('\n').collect();
+    let line = lines[nested_key(&lines, key)?];
+    let v = js::trim(line.split_once(':')?.1);
+    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+        return serde_json::from_str(v).ok();
+    }
+    let v = v
+        .strip_prefix('\'')
+        .and_then(|v| v.strip_suffix('\''))
+        .unwrap_or(v);
+    (!v.is_empty()).then(|| v.to_owned())
+}
+
+/// Set `key` to the scalar `text` in the front matter's lines: where it is
+/// now (top level, else under `metadata:`), or as a new line, before
+/// `modified:` when that comes last as this module writes it.
+fn set_key(lines: &mut Vec<String>, key: &str, text: &str) {
+    let view: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let at = top_level_key(&view, key).or_else(|| nested_key(&view, key));
+    if let Some(at) = at {
+        let span = key_span(&view, at);
+        let pad = " ".repeat(view[at].len() - view[at].trim_start().len());
+        lines.splice(span, [format!("{pad}{key}: {text}")]);
+        return;
+    }
+    let end = match top_level_key(&view, "modified") {
+        Some(m) if m + 1 == view.len() => m,
+        _ => view.len(),
+    };
+    lines.insert(end, format!("{key}: {text}"));
+}
+
+/// `raw` (which [`parse_memory_frontmatter`] reads) with the given fields
+/// changed and `modified` set; every other byte stays.
+fn edit_memory(
+    raw: &str,
+    description: Option<&str>,
+    type_: Option<&str>,
+    modified: &str,
+    body: Option<&str>,
+) -> String {
+    let Some((fm, tail)) = raw
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.find("\n---").map(|at| (&rest[..at], &rest[at + 4..])))
+    else {
+        return raw.to_owned();
+    };
+    let mut lines: Vec<String> = fm.split('\n').map(str::to_owned).collect();
+    if let Some(t) = description {
+        set_key(&mut lines, "description", t);
+    }
+    if let Some(t) = type_ {
+        set_key(&mut lines, "type", t);
+    }
+    set_key(&mut lines, "modified", modified);
+    let tail = match body {
+        None => tail.to_owned(),
+        // One line end after the `---` stays one, unless the new body would
+        // lose its own first line end to it.
+        Some(b) if tail.starts_with('\n') && !tail.starts_with("\n\n") && !b.starts_with('\n') => {
+            format!("\n{b}")
+        }
+        Some(b) => format!("\n\n{b}"),
+    };
+    format!("---\n{}\n---{tail}", lines.join("\n"))
 }
 
 /// `PatchMemoryInput`: each field a JSON value, `None` for `undefined`.
@@ -684,12 +803,21 @@ pub fn patch_memory_file(
     let description = or_existing(&input.description, &parsed.description);
     let type_ = or_existing(&input.type_, &parsed.type_);
     let body = or_existing(&input.body, &parsed.body);
-    let content = format!(
-        "---\nname: {}\ndescription: {}\ntype: {}\nmodified: {modified}\n---\n\n{}",
-        yaml_scalar(&parsed.name),
-        yaml_scalar_value(&description)?,
-        yaml_scalar(&string_of(&type_)?),
-        string_of(&body)?
+    // Not the TS's rebuilt front matter, which keeps four keys and drops the
+    // rest (GF364): only the keys that change are edited, in place.
+    let description_text = yaml_scalar_value(&description)?;
+    let type_text = yaml_scalar(&string_of(&type_)?);
+    let body_text = string_of(&body)?;
+    let given = |v: &Option<Value>, is: &str| {
+        v.as_ref()
+            .is_some_and(|v| !v.is_null() && v.as_str() != Some(is))
+    };
+    let content = edit_memory(
+        &raw,
+        given(&input.description, &parsed.description).then_some(description_text.as_str()),
+        given(&input.type_, &parsed.type_).then_some(type_text.as_str()),
+        &modified,
+        given(&input.body, &parsed.body).then_some(body_text.as_str()),
     );
     if let Err(e) = write_encoded(&target, &content, encoding, &auto_memory_dir(home, cwd)) {
         return Ok(Err(Refusal::new(500, e.message)));
@@ -1107,6 +1235,64 @@ mod tests {
         assert_eq!(
             string_of(&serde_json::json!([1, null, [2, [3]]])),
             Ok("1,,2,3".into())
+        );
+    }
+
+    /// GF364: what Claude Code wrote stays; the TS's save keeps four keys.
+    #[test]
+    fn a_patch_changes_only_its_own_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_string_lossy().into_owned();
+        let folder = auto_memory_dir(&home, "/p");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = format!("{folder}/m.md");
+        let raw = "---\nname: 'it''s fine'\ndescription: >-\n  a folded\n\n  text\ntags:\n- one\n- two\nmetadata:\n  node_type: memory\n  type: project\n  originSessionId: abc\npaths:\n  - src/**\n---\n\nold\n";
+        std::fs::write(&file, raw).unwrap();
+        assert_eq!(parse_memory_frontmatter(raw).unwrap().type_, "project");
+        let patch = |p: PatchMemoryInput| {
+            let p = PatchMemoryInput {
+                filename: "m.md".into(),
+                ..p
+            };
+            patch_memory_file(&home, "/p", &p, 0).unwrap().unwrap();
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let now = "\nmodified: 1970-01-01T00:00:00.000Z\n---\n\n";
+        let got = patch(PatchMemoryInput {
+            body: Some("new\n".into()),
+            ..Default::default()
+        });
+        let want = raw.replace("\n---\n\nold", &format!("{now}new"));
+        assert_eq!(got, want);
+        // A changed key is changed where it is, with all of its old value.
+        let got = patch(PatchMemoryInput {
+            description: Some("short".into()),
+            type_: Some("user".into()),
+            ..Default::default()
+        });
+        let want = want
+            .replace(">-\n  a folded\n\n  text", "short")
+            .replace("  type: project", "  type: user");
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_key_the_memory_lacks_is_added() {
+        let edited = edit_memory("---\nname: a\n---\nb", Some("d"), Some("user"), "M", None);
+        assert_eq!(
+            edited,
+            "---\nname: a\ndescription: d\ntype: user\nmodified: M\n---\nb"
+        );
+        let edited = edit_memory(
+            "---\nname: a\nmodified: L\n---\nb",
+            Some("d"),
+            None,
+            "M",
+            Some("\nc"),
+        );
+        assert_eq!(
+            edited,
+            "---\nname: a\ndescription: d\nmodified: M\n---\n\n\nc"
         );
     }
 

@@ -402,9 +402,10 @@ fn file_step(pl: &Places, step: &Value) -> Value {
                 &cwd,
                 &n,
                 step["raw"].as_str().unwrap(),
+                None,
             ) {
                 Ok(()) => json!("ok"),
-                Err(m) => json!({ "threw": pl.place(&m) }),
+                Err(r) => json!({ "threw": pl.place(&r.error) }),
             }
         }
         "read" => match agents::read_agent(scope(&step["scope"]), &cwd, name()) {
@@ -432,10 +433,22 @@ fn files_section() {
         ("$CWD", cwd.display().to_string()),
         ("$HOME", paths::home_dir().display().to_string()),
     ]);
+    let mut gone = 0;
     for (i, step) in fx["steps"].as_array().unwrap().iter().enumerate() {
-        let got = file_step(&pl, step);
+        let mut got = file_step(&pl, step);
+        let why = got["threw"].as_str().unwrap_or_default();
+        if why.starts_with("Workspace folder") {
+            // The TS makes a project folder that is gone again (GF896).
+            gone += 1;
+            got = match std::fs::create_dir_all(pl.unplace(step["cwd"].as_str().unwrap())) {
+                Ok(()) => file_step(&pl, step),
+                // Or fails to.
+                Err(_) => json!({ "threw": step["result"]["threw"].as_str().unwrap() }),
+            };
+        }
         assert_eq!(got, step["result"], "files step {i}: {step}");
     }
+    assert_eq!(gone, 2);
     let mut got = tree(&pl, "$CWD");
     got.extend(tree(&pl, "$HOME/.claude"));
     assert_eq!(Value::Array(got), fx["tree"], "files tree");

@@ -476,6 +476,7 @@ mod tests {
         let patch = SettingsPatch {
             set,
             unset: vec!["model".into()],
+            base: None,
         };
         let req = patch_request(Scope::Project, "/w", &patch);
         assert_eq!(req.method, "PUT");
@@ -638,7 +639,11 @@ mod tests {
             let data = TransportSettingsData::new(t, rt.handle().clone());
             let mut set = serde_json::Map::new();
             set.insert("model".into(), json!("opus"));
-            let patch = SettingsPatch { set, unset: vec![] };
+            let patch = SettingsPatch {
+                set,
+                unset: vec![],
+                base: None,
+            };
             let patched = rt.block_on(data.save_patch(Scope::User, "/w", patch.clone()));
             let whole = rt.block_on(data.save(Scope::User, "/w", json!({ "model": "opus" })));
             assert_eq!(patched, whole, "{status} {chunk:?}");

@@ -27,12 +27,20 @@ use crate::{db_agents, settings};
 pub struct SettingsPatch {
     pub set: Map<String, Value>,
     pub unset: Vec<String>,
+    /// What the page had read for these keys (a key the file lacked is
+    /// missing), so that [`merge_settings_patch`] can tell the page's changes
+    /// from the file's. Not in the TS.
+    pub base: Option<Map<String, Value>>,
 }
 
 impl SettingsPatch {
     /// The `patch` of a `PUT /api/settings/full` body: `{set, unset}`.
     pub fn to_json(&self) -> Value {
-        json!({ "set": Value::Object(self.set.clone()), "unset": self.unset })
+        let mut v = json!({ "set": Value::Object(self.set.clone()), "unset": self.unset });
+        if let Some(base) = &self.base {
+            v["base"] = Value::Object(base.clone());
+        }
+        v
     }
 }
 
@@ -64,7 +72,21 @@ pub fn diff_settings(baseline: &Map<String, Value>, next: &Map<String, Value>) -
         .filter(|(k, _)| !next.contains_key(*k))
         .map(|(k, _)| k.clone())
         .collect();
-    SettingsPatch { set, unset }
+    SettingsPatch {
+        set,
+        unset,
+        base: None,
+    }
+}
+
+/// `patch` with its [`SettingsPatch::base`] taken from what the page read.
+pub fn with_base(mut patch: SettingsPatch, baseline: &Map<String, Value>) -> SettingsPatch {
+    let keys = patch.set.keys().chain(&patch.unset);
+    patch.base = Some(
+        keys.filter_map(|k| Some((k.clone(), baseline.get(k)?.clone())))
+            .collect(),
+    );
+    patch
 }
 
 /// `isEmptyPatch(p)`.
@@ -92,6 +114,84 @@ pub fn apply_settings_patch(current: &Value, patch: &SettingsPatch) -> Map<Strin
     out
 }
 
+/// One value merged three ways: what the page read (`base`), what it saves
+/// (`mine`) and what the file holds (`theirs`), each `None` when absent.
+/// Objects are merged entry by entry; anything else changed on both sides is
+/// `Err`, or `mine` with `force`.
+fn merge_value(
+    base: Option<&Value>,
+    mine: Option<&Value>,
+    theirs: Option<&Value>,
+    force: bool,
+) -> Result<Option<Value>, ()> {
+    let eq = |a: Option<&Value>, b: Option<&Value>| match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => same(a, b),
+        _ => false,
+    };
+    if eq(theirs, base) {
+        return Ok(mine.cloned());
+    }
+    if eq(mine, base) || eq(mine, theirs) {
+        return Ok(theirs.cloned());
+    }
+    let entries = |v: Option<&Value>| match v {
+        None => Some(Map::new()),
+        Some(Value::Object(m)) => Some(m.clone()),
+        Some(_) => None,
+    };
+    let (Some(b), Some(m), Some(t)) = (entries(base), entries(mine), entries(theirs)) else {
+        return if force { Ok(mine.cloned()) } else { Err(()) };
+    };
+    let mut out = Map::new();
+    for k in t.keys().chain(m.keys().filter(|k| !t.contains_key(*k))) {
+        if let Some(v) = merge_value(b.get(k), m.get(k), t.get(k), force)? {
+            out.insert(k.clone(), v);
+        }
+    }
+    let gone = out.is_empty() && (mine.is_none() || theirs.is_none());
+    Ok((!gone).then_some(Value::Object(out)))
+}
+
+/// [`apply_settings_patch`] that keeps what changed in the file since the
+/// page read `base` (GF984): the TS replaces a grouped setting as a whole, so
+/// an entry added to it meanwhile is lost. `Err` names the key that changed
+/// on both sides; with `force` the page's value wins there.
+pub fn merge_settings_patch(
+    current: &Value,
+    patch: &SettingsPatch,
+    base: &Map<String, Value>,
+    force: bool,
+) -> Result<Map<String, Value>, String> {
+    let now = settings::spread_twin(current);
+    let mut merged = SettingsPatch::default();
+    let set = patch.set.iter().map(|(k, v)| (k, Some(v)));
+    let unset = patch.unset.iter().map(|k| (k, None));
+    for (k, mine) in set.chain(unset) {
+        // A page sends only what it changed. What this base has already means
+        // another base was the page's, and there is nothing to merge with.
+        let grouped = |v: Option<&Value>| v.is_some_and(Value::is_object);
+        let as_read = match (mine, base.get(k)) {
+            (Some(m), Some(b)) => same(m, b),
+            (m, b) => m.is_none() && b.is_none(),
+        };
+        if as_read && !(grouped(mine) && grouped(now.get(k))) {
+            match mine {
+                Some(m) => _ = merged.set.insert(k.clone(), m.clone()),
+                None => merged.unset.push(k.clone()),
+            }
+            continue;
+        }
+        match merge_value(base.get(k), mine, now.get(k), force).map_err(|()| k.clone())? {
+            Some(v) => {
+                merged.set.insert(k.clone(), v);
+            }
+            None => merged.unset.push(k.clone()),
+        }
+    }
+    Ok(apply_settings_patch(current, &merged))
+}
+
 /// `parseSettingsPatch(raw)`: `raw` must be a plain object; `set ?? {}`
 /// a plain object, `unset ?? []` an array of strings. `None` is the route's
 /// 400 `invalid patch`.
@@ -112,7 +212,12 @@ pub fn parse_settings_patch(raw: &Value) -> Option<SettingsPatch> {
             .collect::<Option<Vec<_>>>()?,
         Some(_) => return None,
     };
-    Some(SettingsPatch { set, unset })
+    let base = match r.get("base") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(m)) => Some(m.clone()),
+        Some(_) => return None,
+    };
+    Some(SettingsPatch { set, unset, base })
 }
 
 /// `applyRuleDelta(current, {add, remove})`: the file's list (`current ??
@@ -155,11 +260,63 @@ mod tests {
         SettingsPatch {
             set: map(set),
             unset: unset.iter().map(|s| (*s).to_owned()).collect(),
+            base: None,
         }
     }
 
     fn strings(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// GF984.
+    #[test]
+    fn a_grouped_setting_is_merged_entry_by_entry() {
+        let merge = |base: Value, set: Value, unset: &[&str], now: Value, force| {
+            merge_settings_patch(&now, &patch(set, unset), &map(base), force).map(Value::Object)
+        };
+        let env = |v: Value| json!({ "env": v });
+        let (a, ab) = (json!({"A": "1"}), json!({"A": "1", "B": "2"}));
+        // Added on both sides, and removed here while added there.
+        assert_eq!(
+            merge(
+                env(a.clone()),
+                env(json!({"A": "1", "C": "3"})),
+                &[],
+                env(ab.clone()),
+                false
+            ),
+            Ok(env(json!({"A": "1", "B": "2", "C": "3"})))
+        );
+        assert_eq!(
+            merge(env(a.clone()), json!({}), &["env"], env(ab.clone()), false),
+            Ok(env(json!({"B": "2"})))
+        );
+        assert_eq!(
+            merge(env(a.clone()), json!({}), &["env"], env(a.clone()), false),
+            Ok(json!({}))
+        );
+        // The same entry on both sides, one level down as well.
+        let (mine, theirs) = (env(json!({"A": "x"})), env(json!({"A": "y", "B": "2"})));
+        assert_eq!(
+            merge(env(a.clone()), mine.clone(), &[], theirs.clone(), false),
+            Err("env".into())
+        );
+        assert_eq!(
+            merge(env(a), mine, &[], theirs, true),
+            Ok(env(json!({"A": "x", "B": "2"})))
+        );
+        // A list is one value.
+        let list = |v: &[&str]| json!({ "group": { "list": v } });
+        assert_eq!(
+            merge(
+                list(&["a"]),
+                list(&["a", "b"]),
+                &[],
+                list(&["a", "c"]),
+                false
+            ),
+            Err("group".into())
+        );
     }
 
     /// `cc-parity-2.1.323-settings-patch.test.ts`.

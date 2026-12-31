@@ -120,6 +120,7 @@ pub fn cancel_patch() -> SettingsPatch {
     SettingsPatch {
         set,
         unset: Vec::new(),
+        base: None,
     }
 }
 
