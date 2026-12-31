@@ -10,6 +10,7 @@
 
 use std::ops::Range;
 
+use crate::find_highlight::styled_highlight;
 use claudius_gpui_theme::clamp::{line_advance, wrap_line_by};
 pub use claudius_gpui_theme::tab_text::laid_out;
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout};
@@ -91,7 +92,12 @@ impl PreWrapText {
     }
 
     pub fn with_highlights(self, highlights: Vec<(Range<usize>, HighlightStyle)>) -> Self {
-        Self(self.0.with_highlights(highlights))
+        // The find bar's current match (a card's JSON colors merge into it).
+        let current = styled_highlight(true).background_color;
+        let found = (highlights.iter())
+            .find(|(_, style)| style.background_color == current)
+            .map(|(range, _)| range.clone());
+        Self(self.0.with_highlights(highlights).reveal(found))
     }
 
     /// Lays out into `handle` (a test reads the lines back).

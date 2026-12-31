@@ -49,11 +49,12 @@ use std::rc::Rc;
 use gpui_kit::{
     App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId, HighlightStyle,
     InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, Style, TextAlign,
-    TextRun, TextStyle, WhiteSpace, Window, point, px,
+    TextRun, TextStyle, WhiteSpace, Window, point, px, size,
 };
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use crate::clamp::{DrawnLine, break_opportunities, line_advance, set_tabs, wrap_line_by};
+use crate::reveal;
 
 /// Creates a [`TabText`]: `text` in the parent's text style, laid out and
 /// painted as Chromium does in a `pre` / `pre-wrap` box.
@@ -66,6 +67,8 @@ pub fn tab_text(text: impl Into<SharedString>) -> TabText {
 pub struct TabText {
     text: SharedString,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
+    /// The bytes to bring into view ([`crate::reveal`]).
+    reveal: Option<Range<usize>>,
     break_words: bool,
     no_wrap: bool,
     layout: TabTextLayout,
@@ -77,6 +80,7 @@ impl TabText {
         Self {
             text: text.into(),
             highlights: Vec::new(),
+            reveal: None,
             break_words: false,
             no_wrap: false,
             layout: TabTextLayout::default(),
@@ -91,6 +95,13 @@ impl TabText {
         highlights: impl IntoIterator<Item = (Range<usize>, HighlightStyle)>,
     ) -> Self {
         self.highlights.extend(highlights);
+        self
+    }
+
+    /// Reports where `range` is laid out while a view waits for it
+    /// ([`crate::reveal`]).
+    pub fn reveal(mut self, range: Option<Range<usize>>) -> Self {
+        self.reveal = range;
         self
     }
 
@@ -183,6 +194,22 @@ impl TabTextLayout {
         let laid = self.0.borrow();
         let l = laid.as_ref()?.drawn.get(line)?;
         Some(f32::from(l.x_for_index(index)))
+    }
+
+    /// Where the last frame put the part of `range` on its first line, in
+    /// the window.
+    pub fn bounds_of(&self, range: &Range<usize>) -> Option<Bounds<Pixels>> {
+        let origin = self.origin()?;
+        let lines = self.lines()?;
+        let ix = lines.iter().rposition(|l| l.start <= range.start)?;
+        let (line, len) = (&lines[ix], lines[ix].len());
+        let x = |at: usize| self.x_for(ix, (at.max(line.start) - line.start).min(len));
+        let (left, right) = (x(range.start)?, x(range.end)?);
+        let height = self.0.borrow().as_ref()?.line_height;
+        Some(Bounds {
+            origin: origin + point(px(left), height * ix as f32),
+            size: size(px((right - left).max(1.)), height),
+        })
     }
 
     /// The width the last layout wrapped at (`Some(None)` when each line was
@@ -490,11 +517,16 @@ impl Element for TabText {
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
         if let Some(laid) = self.layout.0.borrow_mut().as_mut() {
             laid.origin = Some(bounds.origin);
+        }
+        if let Some(range) = &self.reveal
+            && let Some(at) = self.layout.bounds_of(range)
+        {
+            reveal::report(at, window);
         }
     }
 

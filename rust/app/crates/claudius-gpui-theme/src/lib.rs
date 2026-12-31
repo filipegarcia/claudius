@@ -35,6 +35,7 @@ pub mod fonts;
 pub mod icons;
 pub mod motion;
 pub mod resize;
+pub mod reveal;
 pub mod rounded;
 pub mod tab_text;
 pub mod text_box;

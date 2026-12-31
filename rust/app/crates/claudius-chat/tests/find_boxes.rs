@@ -1136,3 +1136,103 @@ fn a_click_closes_a_card_the_find_bar_opened() {
     find(None, cx);
     assert!(card(cx).1, "as it was");
 }
+
+/// GF113: steps to match `occ` of "needle" in `uuid` as the find bar does,
+/// and checks that it is drawn where it can be seen.
+#[track_caller]
+fn step_to(view: &Entity<TranscriptView>, uuid: &str, occ: usize, cx: &mut VisualTestContext) {
+    view.update(cx, |v, cx| {
+        v.jump_to_row_uuid(uuid, cx);
+        let f = FindHighlight::literal("needle", false, Some(uuid.to_owned()), occ);
+        v.set_find_highlight(Some(f), cx);
+    });
+    for _ in 0..4 {
+        settle(cx);
+    }
+    let hit = cx.read(|cx| view.read(cx).found()).expect("a place");
+    let (b, clip) = (hit.bounds, hit.clip);
+    assert!(
+        b.top() >= clip.top() && b.bottom() <= clip.bottom(),
+        "match {occ}: {b:?} in {clip:?}"
+    );
+    assert!(
+        b.left() >= clip.left() && b.right() <= clip.right() + px(0.5),
+        "match {occ}: {b:?} in {clip:?}"
+    );
+    assert!(b.size.height < px(40.), "a line: {b:?}");
+}
+
+fn uuids(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.read(|cx| {
+        let rows = view.read(cx).searchable_rows(cx);
+        rows.into_iter().map(|r| r.uuid).collect()
+    })
+}
+
+#[test]
+fn each_step_through_a_long_reply_shows_its_match() {
+    let mut app = app();
+    let filler = "A paragraph of filler text.\n\n".repeat(40);
+    let code = format!("```\n{}needle\n```\n\n", "a line\n".repeat(60));
+    let text =
+        format!("first needle\n\n{filler}second needle\n\n{filler}{code}{filler}last needle");
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user("go");
+    s.text("msg_a", &text);
+    s.replay_done();
+    let (view, cx) = open(&mut app, &s.lines());
+    let uuid = uuids(&view, cx).pop().unwrap();
+    for occ in [0, 1, 2, 3, 1, 0] {
+        step_to(&view, &uuid, occ, cx);
+        let top = cx.read(|cx| view.read(cx).found().unwrap().bounds.top());
+        // The stuck prompt covers the list's top.
+        if occ > 0 {
+            let prompt = bounds(cx, "sticky-prompt");
+            assert!(top >= prompt.bottom(), "match {occ}");
+        }
+    }
+}
+
+#[test]
+fn a_match_deep_in_a_box_scrolls_the_box_on_both_axes() {
+    let mut app = app();
+    let lines = "a line\n".repeat(80);
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user("go");
+    s.text("msg_a", "a needle before the box");
+    s.tool(
+        "msg_a",
+        "toolu_w",
+        "Write",
+        json!({"file_path": "/a.txt", "content": format!("{lines}needle\n{lines}")}),
+    );
+    s.tool("msg_a", "toolu_b", "Bash", json!({"command": "x"}));
+    let wide = "x".repeat(900);
+    s.tool_result(
+        "toolu_b",
+        &format!("{lines}{wide} needle {wide}\n{lines}"),
+        false,
+    );
+    s.replay_done();
+    let (view, cx) = open(&mut app, &s.lines());
+    let keys: Vec<String> = cx.read(|cx| {
+        (view.read(cx).transcript().rows.iter())
+            .filter_map(|r| match r {
+                Row::Assistant(a) => Some(a.blocks.iter().filter_map(|b| match b {
+                    AssistantBlock::Tool(t) => Some(t.card.key().to_owned()),
+                    _ => None,
+                })),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    });
+    view.update(cx, |v, cx| v.toggle(keys[1].clone(), cx));
+    settle(cx);
+    let uuid = uuids(&view, cx).pop().unwrap();
+    for occ in [1, 2, 0, 2, 1] {
+        step_to(&view, &uuid, occ, cx);
+    }
+}

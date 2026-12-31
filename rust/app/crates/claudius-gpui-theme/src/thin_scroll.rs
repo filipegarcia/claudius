@@ -45,6 +45,8 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled, Window, canvas, div, fill, point, px, size,
 };
 
+use crate::reveal::Scrolled;
+
 /// `.scroll-thin::-webkit-scrollbar { width: 8px }`.
 pub const THIN_PX: f32 = 8.;
 
@@ -751,6 +753,10 @@ impl RenderOnce for ThinScroll {
         let body = match self.wrap_scroller {
             Some(wrap) => wrap(body, &handle),
             None => body.into_any_element(),
+        };
+        let body = Scrolled {
+            child: body,
+            handle,
         };
         self.frame
             .relative()

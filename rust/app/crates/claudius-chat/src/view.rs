@@ -30,6 +30,7 @@ mod block_a11y;
 mod block_flow;
 mod card_view;
 mod code_view;
+mod found;
 mod frames;
 mod ghost;
 pub mod html_frame;
@@ -52,6 +53,7 @@ pub use card_view::{
     CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
     content_name, found_toggle_strut,
 };
+use found::Found;
 use inline_code_view::{InlineLinks, OpenLink};
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
@@ -85,8 +87,8 @@ use gpui_kit::{
     ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
     ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
     MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText,
-    Subscription, Task, Transformation, Window, div, img, list, percentage, point, px, relative,
+    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
+    Transformation, Window, div, img, list, percentage, point, px, relative,
 };
 
 use crate::cards::{
@@ -683,6 +685,8 @@ pub struct TranscriptView {
     pending_ask: bool,
     /// Task card awaiting prepaint bounds so it can be centered (U28a1).
     pending_center: Option<PendingCenter>,
+    pending_find: Option<found::PendingFind>,
+    found: Option<claudius_gpui_theme::reveal::Hit>,
     /// The new-session splash's chips and greeting (T07b2d).
     splash: splash_view::Splash,
     /// The live ask the host draws after the rows, as the list's last
@@ -810,6 +814,8 @@ impl TranscriptView {
             center_gen: 0,
             pending_ask: false,
             pending_center: None,
+            pending_find: None,
+            found: None,
             splash: Default::default(),
             tail: None,
             older: Default::default(),
@@ -1711,83 +1717,8 @@ impl TranscriptView {
             closed.retain(|k, _| self.call_card(k).is_some_and(|c| c.search_hit));
             self.opts.search_closed = closed;
         }
-        self.scroll_nested_find_hit();
         if !query_changed {
             cx.notify();
-        }
-    }
-
-    /// CC 2.1.337 (`24e43d46`): when the active find hit sits inside a nested
-    /// scroller (the pinned latest prompt or a tall Edit/Write `<pre>` box),
-    /// scroll that inner scroller so the match is visible instead of clipped.
-    fn scroll_nested_find_hit(&self) {
-        let Some(compiled) = &self.find_highlight else {
-            return;
-        };
-        let Some(target_uuid) = compiled.spec.current_uuid.as_deref() else {
-            return;
-        };
-        let target_occ = compiled.spec.current_occurrence;
-        let Some(row) = self.transcript.rows.iter().find(|r| match r {
-            Row::User(u) => u.uuid == target_uuid,
-            Row::Assistant(a) => a.uuid == target_uuid,
-            _ => false,
-        }) else {
-            return;
-        };
-        match row {
-            Row::User(u) if u.pinned => {
-                let mut occ = 0usize;
-                for seg in &u.body {
-                    let text = match seg {
-                        UserSegment::Markdown { text, .. } | UserSegment::Plain { text } => {
-                            text.as_ref()
-                        }
-                        _ => continue,
-                    };
-                    let ranges = compiled.match_ranges(target_uuid, text, &mut occ);
-                    if let Some((range, _)) = ranges.into_iter().find(|(_, cur)| *cur) {
-                        let line_ix = text[..range.start.min(text.len())]
-                            .bytes()
-                            .filter(|&b| b == b'\n')
-                            .count();
-                        let target_y = (line_ix as f32 * self.prompt_leading() - 24.0).max(0.0);
-                        self.pinned_scroll
-                            .set_offset(gpui_kit::point(px(0.), px(-target_y)));
-                        return;
-                    }
-                    if occ > target_occ {
-                        return;
-                    }
-                }
-            }
-            Row::Assistant(a) => {
-                let mut occ = 0usize;
-                for block in &a.blocks {
-                    if let AssistantBlock::Tool(tool) = block
-                        && let Card::Call(call) = &tool.card
-                        && let Some(body) = &call.body
-                        && let CallMain::Input { text_fields, .. } = &body.main
-                    {
-                        for (idx, field) in text_fields.iter().enumerate() {
-                            let ranges = compiled.match_ranges(target_uuid, &field.text, &mut occ);
-                            if let Some((range, _)) = ranges.into_iter().find(|(_, cur)| *cur) {
-                                let k = format!("{}/text:{idx}", call.key);
-                                if let Some(handle) = self.nested_scrolls.get(&k) {
-                                    let line_ix = field.text[..range.start.min(field.text.len())]
-                                        .bytes()
-                                        .filter(|&b| b == b'\n')
-                                        .count();
-                                    let target_y = (line_ix as f32 * 16.0 - 40.0).max(0.0);
-                                    handle.set_offset(gpui_kit::point(px(0.), px(-target_y)));
-                                }
-                                return;
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
     }
 
@@ -2181,13 +2112,16 @@ impl TranscriptView {
 
     /// Renders `text` as a `StyledText` with inline find highlights (`HL_ALL` /
     /// `HL_CURRENT`) when find-in-transcript is active, advancing `row_occ`.
-    fn find_styled_text(&self, row_uuid: &str, text: &str, row_occ: &mut usize) -> StyledText {
+    fn find_styled_text(&self, row_uuid: &str, text: &str, row_occ: &mut usize) -> AnyElement {
         let ranges = self
             .find_highlight
             .as_ref()
             .map(|f| f.match_ranges(row_uuid, text, row_occ))
             .unwrap_or_default();
-        find_highlight::styled_text(text.to_owned(), &ranges)
+        Found::text(
+            find_highlight::styled_text(text.to_owned(), &ranges),
+            &ranges,
+        )
     }
 
     /// Computes inline find highlight styles for `PreWrapText::with_highlights`.
@@ -2219,7 +2153,7 @@ impl TranscriptView {
         prefix: &str,
         text: &str,
         row_occ: &mut usize,
-    ) -> StyledText {
+    ) -> AnyElement {
         let shift = prefix.len();
         let ranges: Vec<(Range<usize>, bool)> = self
             .find_highlight
@@ -2238,7 +2172,7 @@ impl TranscriptView {
         } else {
             format!("{prefix}{text}")
         };
-        find_highlight::styled_text(display, &ranges)
+        Found::text(find_highlight::styled_text(display, &ranges), &ranges)
     }
 
     /// Jumps to and highlights any transcript row (user, assistant, or system)
@@ -2257,10 +2191,18 @@ impl TranscriptView {
         self.search_highlight = Some(uuid.to_owned());
         self.older.release();
         self.list.pause_following_tail();
-        self.list.scroll_to(ListOffset {
-            item_ix: ix,
-            offset_in_item: px(0.),
-        });
+        // Drawn already, in the list or stuck on top, it only moves for the
+        // match ([`Self::find_hit`]).
+        let stuck = self
+            .pinned()
+            .is_some_and(|(g, stuck)| stuck && (g.row..g.pills_end).contains(&ix));
+        if !stuck && !self.row_visible(ix) {
+            self.list.scroll_to(ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.),
+            });
+        }
+        self.pending_find = Some(found::PendingFind::new());
         cx.notify();
         true
     }
@@ -2711,6 +2653,20 @@ impl TranscriptView {
             Some(frame),
             cx,
         );
+        let el = match self
+            .md
+            .highlights(&key)
+            .and_then(|h| h.iter().find(|h| h.1))
+        {
+            Some((range, _)) if self.pending_find.is_some() => {
+                let range = range.clone();
+                if let Some(state) = self.md.state(&key) {
+                    let _ = state.update(cx, |s, cx| s.reveal_range(range, cx));
+                }
+                Found::markdown(el)
+            }
+            _ => el,
+        };
         // I45: text markdown-rs panicked on shows as it is, and with the
         // note `MarkdownErrorBoundary` puts under it.
         let (el, shown) = if self.md.parse_failed(&key, cx) {
@@ -4761,10 +4717,13 @@ impl Render for TranscriptView {
         self.a11y.evict();
         let lightbox = self.lightbox_view(window, cx);
         let restore = self.restore_view(window, cx);
-        root.child(list_el)
+        let (find_opens, find_done) = self.find_probes(cx).unzip();
+        root.children(find_opens)
+            .child(list_el)
             // After the list: its prepaint reads this frame's layout.
             .child(self.older_probe(cx))
             .children(sticky)
+            .children(find_done)
             .children(lightbox)
             .children(restore)
             .child(
