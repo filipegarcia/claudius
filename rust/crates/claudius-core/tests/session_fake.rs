@@ -3426,6 +3426,12 @@ async fn a_read_during_the_reseed_pass_is_seeded_too() {
 
 const THINKING_400: &str = "API Error: 400 messages.25.content.23: `thinking` or `redacted_thinking` blocks in the latest assistant message cannot be modified. These blocks must remain as they were in the original response.";
 
+/// The CLI's own report of it, as a script's step.
+fn thinking_400() -> Value {
+    json!({"type": "assistant", "error": "invalid_request", "message": {"role": "assistant",
+        "model": "<synthetic>", "content": [{"type": "text", "text": THINKING_400}]}})
+}
+
 /// A transcript whose last turn (started by "go deep") carries a thinking
 /// block: the recovery plan resumes at `a0` and re-sends "go deep".
 fn poisoned_transcript(f: &Fixture, id: &str) {
@@ -3500,7 +3506,11 @@ async fn live_with_error(f: &Fixture, id: &str, needle: &str) -> Arc<Session> {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("no live session for {id} reported {needle:?}");
+    let seen = match f.mgr.get(id) {
+        Some(s) => replayed_errors(&s).await,
+        None => vec![],
+    };
+    panic!("no live session for {id} reported {needle:?}: {seen:?}");
 }
 
 fn count(f: &Fixture, pred: impl Fn(&Value) -> bool) -> usize {
@@ -3526,7 +3536,7 @@ async fn a_thinking_replay_error_rebuilds_the_session_in_place() {
     let script = json!({"turns": [
         // Surfaced twice in one turn: still one recovery per query.
         {"match": "go deep", "repeat": true,
-         "steps": [{"$text": THINKING_400}, {"$text": THINKING_400}],
+         "steps": [thinking_400(), thinking_400()],
          "result": {"subtype": "error_during_execution", "is_error": true}},
     ]});
     let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
@@ -3617,7 +3627,7 @@ async fn a_thinking_replay_error_ending_in_an_errored_success_gives_up() {
     for (n, delay) in [0, 100].into_iter().enumerate() {
         let script = json!({"turns": [
             {"match": "go deep", "repeat": true,
-             "steps": [{"$text": THINKING_400}, {"$delay_ms": delay}],
+             "steps": [thinking_400(), {"$delay_ms": delay}],
              "result": {"subtype": "success", "is_error": true}},
         ]});
         let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
@@ -3763,8 +3773,8 @@ async fn consecutive_recoveries_carry_their_dropped_tool_calls_forward() {
     // is echoed: a clean turn). Each failing turn leaves its own transcript.
     let script = json!({"turns": [
         {"match": "- Bash: x", "steps": [{"$text": "done"}]},
-        {"match": "- Edit a.ts", "steps": [{"$fs": ["write", file, bash]}, {"$text": THINKING_400}], "result": failed},
-        {"match": "go deep", "steps": [{"$fs": ["write", file, edit]}, {"$text": THINKING_400}], "result": failed},
+        {"match": "- Edit a.ts", "steps": [{"$fs": ["write", file, bash]}, thinking_400()], "result": failed},
+        {"match": "go deep", "steps": [{"$fs": ["write", file, edit]}, thinking_400()], "result": failed},
         {"match": "once more", "steps": [], "result": failed},
     ]});
     f.mgr
@@ -3827,6 +3837,80 @@ async fn consecutive_recoveries_carry_their_dropped_tool_calls_forward() {
     f.mgr.remove(id).await;
 }
 
+/// GF705: the failed turn's own message goes again, with its picture, and one
+/// sent while it ran follows it. The request before it stays answered.
+#[tokio::test]
+async fn a_recovery_sends_the_failed_turn_again_whole() {
+    let id = "4b2f7f3e-9c1d-4e5a-8b6c-1d2e3f4a5c30";
+    let f = fixture();
+    let (gate, file) = (f.cwd.path().join("gate"), f.cwd.path().join("script"));
+    let script = json!({"turns": [
+        {"steps": [{"$text": "looking"}, {"$wait_file": "gate"}, thinking_400()],
+         "result": {"subtype": "success", "is_error": true}},
+    ]});
+    std::fs::write(&file, script.to_string()).unwrap();
+    {
+        let mut runtime = f.mgr.runtime.lock().unwrap();
+        let env = runtime.env_override.as_mut().unwrap();
+        env.insert("FAKE_CLAUDE_SCRIPT".into(), file.display().to_string());
+    }
+    let picture = json!([{"type": "image", "source": {"type": "base64"}}]);
+    let body = poisoned_records(&f.cwd(), id, "Bash", json!({"command": "ls"}))
+        .replace(r#""go deep""#, &picture.to_string());
+    let transcript = transcript_file(&f.cwd(), id);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(transcript, body).unwrap();
+    let s = f.mgr.get_or_resume(id).await.expect("resumed");
+    let mut sub = s.subscribe(None, None);
+    let image = json!([{"data": "QUJD", "mediaType": "image/png", "ordinal": 1}]);
+    s.send_input_value(&json!("[Image #1]"), Some(&image), SendOptions::default())
+        .unwrap();
+    until(&mut sub, |e| assistant_text(e) == Some("looking")).await;
+    s.send_input("and this", &[], SendOptions::default());
+    // The rebuilt chat's CLI answers.
+    std::fs::write(&file, "{}").unwrap();
+    std::fs::write(gate, "").unwrap();
+    let texts = || -> Vec<String> {
+        let log = f.log();
+        let prompts = log.iter().filter(|m| m["type"] == "user");
+        prompts
+            .map(|m| m["message"]["content"].to_string())
+            .collect()
+    };
+    eventually(20, "the turn again, then the message", || {
+        let texts = texts();
+        let again = texts.iter().rposition(|t| t.contains("QUJD"));
+        again > Some(0) && texts.last().is_some_and(|t| t.contains("and this"))
+    })
+    .await;
+    let texts = texts();
+    let pictures: Vec<_> = texts.iter().filter(|t| t.contains("QUJD")).collect();
+    assert_eq!(pictures.len(), 2, "{texts:?}");
+    assert!(texts.last().unwrap().contains("and this"), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.contains("first prompt")),
+        "{texts:?}"
+    );
+    f.mgr.remove(id).await;
+}
+
+/// GF787: a reply that quotes the error is a reply.
+#[tokio::test]
+async fn quoting_the_thinking_error_starts_no_recovery() {
+    let script = json!({"turns": [{"match": "go deep", "steps": [{"$text": THINKING_400}]}]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let id = "4b2f7f3e-9c1d-4e5a-8b6c-1d2e3f4a5c31";
+    poisoned_transcript(&f, id);
+    let s = f.mgr.get_or_resume(id).await.expect("resumed");
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    turn(&s, &mut sub, "go deep").await;
+    turn(&s, &mut sub, "and then").await;
+    assert_eq!(replayed_errors(&s).await, Vec::<String>::new());
+    assert_eq!(initializes(&f), 1);
+    f.mgr.remove(id).await;
+}
+
 /// Without a transcript there is no boundary to resume at: the error says
 /// so and the session stays as it is.
 #[tokio::test]
@@ -3835,7 +3919,7 @@ async fn a_thinking_replay_error_without_a_safe_point_is_reported() {
     let s = f.create(SessionOptions::default()).await;
     let mut sub = s.subscribe(None, None);
     until(&mut sub, is("ready")).await;
-    let prompt = format!("script:{}", json!([{"$text": THINKING_400}]));
+    let prompt = format!("script:{}", json!([thinking_400()]));
     s.send_input(&prompt, &[], SendOptions::default());
     let evs = until(&mut sub, |e| {
         e["type"] == "error"
@@ -3861,7 +3945,7 @@ async fn a_thinking_replay_error_without_a_safe_point_is_reported() {
 #[tokio::test]
 async fn a_thinking_replay_recovery_reads_invalid_utf8() {
     let script = json!({"turns": [
-        {"match": "go deep", "steps": [{"$text": THINKING_400}],
+        {"match": "go deep", "steps": [thinking_400()],
          "result": {"subtype": "error_during_execution", "is_error": true}},
     ]});
     let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
@@ -3907,7 +3991,7 @@ async fn a_thinking_replay_recovery_over_an_unreadable_transcript_finds_no_point
         return; // root reads a mode-0 file
     }
     let script = json!({"turns": [
-        {"match": "go deep", "steps": [{"$text": THINKING_400}],
+        {"match": "go deep", "steps": [thinking_400()],
          "result": {"subtype": "error_during_execution", "is_error": true}},
     ]});
     let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);

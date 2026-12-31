@@ -65,7 +65,10 @@ mod replay_buffer;
 /// The transcript-folder check at session start (CC 2.1.354).
 pub mod transcript_dir;
 
+mod recovery;
 mod untaken;
+
+pub use recovery::Replay;
 
 pub use replay_buffer::BUFFER_CAP;
 use replay_buffer::{ReplayBuffer, Sent};
@@ -482,6 +485,14 @@ struct State {
     /// `thinkingReplayRecoveryScheduled`: one auto-recovery per query
     /// lifetime, however often the 400 is surfaced.
     thinking_replay_recovery_scheduled: bool,
+    /// That recovery is under way: the queue waits for the rebuilt chat, and
+    /// new messages join it.
+    recovering: bool,
+    /// What the user sent for the running turn, its opener first, and what
+    /// the CLI still holds ([`recovery`]).
+    turn_inputs: Vec<recovery::TurnInput>,
+    /// Interrupted: the running turn's end is no failure.
+    stopped: bool,
     /// The overload / long-context / auth / token-expiry nudges.
     nudges: crate::detectors::Nudges,
     /// `activeProfileExpiresAt`: the token expiry of the profile the session
@@ -602,6 +613,9 @@ impl State {
         };
         let subagent = m.get("parent_tool_use_id").is_some_and(js::truthy);
         if works && !subagent && !self.turn_in_flight {
+            if !self.turn_is_theirs {
+                self.turn_inputs.clear();
+            }
             self.turn_in_flight = true;
             self.broadcast_turn_status_if_changed();
         }
@@ -3812,8 +3826,7 @@ impl Session {
         // their own (TS runs them right after the broadcast); here first, so
         // the message can move.
         let read_paths = crate::read_paths::extract_read_paths(&msg);
-        let thinking_replay_error =
-            crate::thinking_replay::thinking_replay_error_from(&msg).is_some();
+        let thinking_replay_error = recovery::is_replay_error(&msg);
         let nudge_signals = crate::detectors::Observed::of(&msg);
         let rate_limit_hit = crate::account_pinning::is_rate_limit_hit_sdk_message(&msg);
         self.with(|st| {
@@ -3889,6 +3902,16 @@ impl Session {
             // The turn boundary is the mid-session MCP poll point
             // (`recheckMcpStatusMidSession`, throttled).
             crate::mcp_notices::recheck_mid_session(self.arc());
+            let clean = subtype == "success" && result.get("is_error") != Some(&Value::Bool(true));
+            // In one step with the turn's end: a message that comes in between
+            // would queue behind rows that wait for it.
+            let order = (!clean).then(|| self.ordered());
+            let (recovering, stopped) = self.with(|st| {
+                if !st.recovering {
+                    st.turn_inputs_done(&result);
+                }
+                (st.recovering, std::mem::take(&mut st.stopped))
+            });
             let (totals, todo_clear, theirs, more) = self.with(|st| {
                 st.turn_in_flight = false;
                 st.broadcast_turn_status_if_changed();
@@ -3916,6 +3939,16 @@ impl Session {
                     .flatten();
                 (totals, todo_clear, theirs, more)
             });
+            if let Some(order) = order
+                && !recovering
+            {
+                if stopped {
+                    // What was queued after the Stop goes out.
+                    self.spawn_drain_queue_after_success(false, more);
+                } else {
+                    self.hold_queue(&order);
+                }
+            }
             if let Some(t) = totals {
                 let _ = sessions_db::save_session_usage(&self.cwd, &self.id, &t);
             }
@@ -3932,7 +3965,8 @@ impl Session {
                 // API-error turn, the thinking-replay 400 included, also ends
                 // with `subtype: "success"`, plus `is_error: true`
                 // (CC 2.1.318): counting it would reset the cap every time.
-                if result.get("is_error") != Some(&Value::Bool(true)) {
+                // So would the end of the turn that is being recovered.
+                if clean && !recovering {
                     self.manager().note_thinking_recovery_success(&self.id);
                 }
                 self.spawn_plan_usage();
@@ -3941,7 +3975,9 @@ impl Session {
                 if let Some(reason) = todo_clear {
                     self.clear_todos(reason);
                 }
-                self.spawn_drain_queue_after_success(theirs, more);
+                if clean {
+                    self.spawn_drain_queue_after_success(theirs, more);
+                }
             }
         }
     }
@@ -4317,6 +4353,10 @@ impl Session {
                 created_at_ms: now_ms(),
                 held_by_stop: false,
             };
+            let input = recovery::TurnInput {
+                row: row.clone(),
+                inline_pastes: opts.inline_pastes.clone(),
+            };
             let was_mid_turn = st.turn_in_flight;
             if was_mid_turn {
                 st.sent_mid_turn = true;
@@ -4358,6 +4398,7 @@ impl Session {
                     bash: vec![],
                     refused: false,
                 });
+                st.turn_inputs.push(input);
                 return Ok(true);
             }
             let today = local_date_key();
@@ -4445,6 +4486,7 @@ impl Session {
                 bash,
                 refused: false,
             });
+            st.turn_inputs.push(input);
             Ok(true)
         })
     }
@@ -4459,8 +4501,9 @@ impl Session {
         self.load_queue(&order);
         let queue = m.force_queue
             || self.with(|st| {
-                !st.queue_dispatch_asap
-                    && (!st.is_idle_for_dispatch() || st.queue.iter().any(|r| !r.held_by_stop))
+                let waits = || st.queue.iter().any(|r| !r.held_by_stop);
+                st.recovering
+                    || (!st.queue_dispatch_asap && (!st.is_idle_for_dispatch() || waits()))
             });
         if queue {
             self.enqueue_ordered(&order, m)?;
@@ -4755,55 +4798,6 @@ impl Session {
         }
     }
 
-    // ───────────────── thinking-block replay recovery ─────────────────
-
-    /// `scheduleThinkingReplayRecovery`: once per query lifetime, announce
-    /// the recovery and run it off the consume loop, which must unwind
-    /// before the session is torn down.
-    fn schedule_thinking_replay_recovery(&self) {
-        if self.with(|st| std::mem::replace(&mut st.thinking_replay_recovery_scheduled, true)) {
-            return;
-        }
-        self.broadcast(json!({"type": "error", "message":
-            "Thinking-block replay error (HTTP 400) \u{2014} auto-recovering: rewinding past the failed turn and retrying."}));
-        let me = self.arc();
-        tokio::spawn(async move { me.run_thinking_replay_recovery().await });
-    }
-
-    /// `runThinkingReplayRecovery`: plan the rewind from the transcript on
-    /// disk, then rebuild this session under its id, resumed at the plan's
-    /// boundary, and re-send the prompt. Every failure becomes an `error`
-    /// event; nothing is retried here.
-    async fn run_thinking_replay_recovery(&self) {
-        use crate::session_manager::RecoverError;
-        // `getSessionMessages(id, { dir: cwd })`: nothing without a transcript,
-        // or for one it can't read, so no rewind point rather than a failure.
-        let (id, cwd) = (self.id.clone(), self.cwd.clone());
-        let messages =
-            crate::off_workers(move || sessions_store::messages(&id, Some(&cwd), false)).await;
-        let Some(plan) = crate::thinking_replay::plan_thinking_replay_recovery(&messages) else {
-            self.broadcast(json!({"type": "error", "message":
-                "Could not auto-recover from the thinking-block error (no safe rewind point). Start a new session, or fork before the failing turn."}));
-            return;
-        };
-        let message = match self
-            .manager()
-            .recover_in_place(
-                &self.id,
-                &plan.resume_at,
-                &plan.replay_prompt,
-                &plan.dropped_tool_uses,
-            )
-            .await
-        {
-            Ok(()) => return,
-            Err(RecoverError::MaxAttempts) => "Auto-recovery gave up after repeated thinking-block failures on the same turn \u{2014} please start a new session.".to_owned(),
-            Err(RecoverError::Gone) => "Auto-recovery could not rebuild the session (gone).".to_owned(),
-            Err(RecoverError::Create(e)) => format!("Auto-recovery failed: {e}"),
-        };
-        self.broadcast(json!({"type": "error", "message": message}));
-    }
-
     /// `flushQueueIfIdle(opts)`. `unless_held` is `opts.unlessHeld`, the
     /// `start()` drain's (CC 2.1.316): what a Stop holds stays queued.
     pub fn flush_queue_if_idle(&self, unless_held: bool) {
@@ -4813,12 +4807,10 @@ impl Session {
     /// Where the TS skips a drain that meets another (`isDraining`), the
     /// second one waits here and looks again.
     fn flush_queue(&self, order: &Ordered, unless_held: bool) {
-        // CC 2.1.318: a session scheduled for thinking-replay recovery is
-        // about to be rebuilt with the failed prompt re-sent; the queue
-        // waits for the rebuilt session.
-        if self.with(|st| {
-            st.done || st.thinking_replay_recovery_scheduled || !st.is_idle_for_dispatch()
-        }) {
+        // CC 2.1.318: a session under thinking-replay recovery is about to be
+        // rebuilt with the failed prompt re-sent; the queue waits for the
+        // rebuilt session.
+        if self.with(|st| st.done || st.recovering || !st.is_idle_for_dispatch()) {
             return;
         }
         self.load_queue(order);
@@ -5300,6 +5292,7 @@ impl Session {
         // An idle session's Stop waits for nothing.
         if self.with(|st| st.status() != TurnStatus::Idle) {
             let _order = self.ordered();
+            self.with(|st| st.stopped = st.turn_in_flight);
             if queue_db::hold_all(&self.cwd, &self.id).is_ok() {
                 let non_empty = self.with(|st| {
                     st.untaken

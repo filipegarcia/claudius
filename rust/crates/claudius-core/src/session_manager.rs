@@ -14,7 +14,7 @@ use crate::permission_mode_record::{
     PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
 };
 use crate::session::{
-    EndIf, OnStarted, RuntimeOptions, SendOptions, Session, SessionError, SessionOptions,
+    EndIf, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions,
 };
 use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
 use crate::{log, paths, sessions_store, workspaces};
@@ -972,10 +972,10 @@ impl SessionManager {
         Ok(Some(done))
     }
 
-    /// `recoverInPlace(id, { resumeAt, replayPrompt, droppedToolUses })`: rebuild a
+    /// `recoverInPlace(id, { resumeAt, replay, droppedToolUses })`: rebuild a
     /// session wedged by the thinking-block replay 400 under the same id (so
     /// open tabs keep their URL and reconnect), resumed at `resume_at` so the
-    /// poisoned turn is dropped, then re-send `replay_prompt` (with a next-turn
+    /// poisoned turn is dropped, then send `replay` again (with a next-turn
     /// reminder listing the tool calls dropped by this and the previous
     /// attempts in a row, if any, CC 2.1.349).
     /// Capped at [`MAX_THINKING_RECOVERY_ATTEMPTS`] in a row, so a turn that
@@ -984,10 +984,11 @@ impl SessionManager {
         self: &Arc<Self>,
         id: &str,
         resume_at: &str,
-        replay_prompt: &str,
+        replay: impl Into<Replay>,
         dropped_tool_uses: &[String],
     ) -> Result<(), RecoverError> {
-        let Some(old) = self.get(id) else {
+        // The CLI can refuse the prompt before its session is bound.
+        let Some(old) = self.bound(id).await else {
             return Err(RecoverError::Gone);
         };
         let dropped: Vec<String> = {
@@ -1011,12 +1012,12 @@ impl SessionManager {
         // before re-sending the prompt so send_input drains it onto the queued
         // content only (never the visible echo). Both before the session is
         // bound, so a message waiting for it comes after the prompt.
-        let prompt = replay_prompt.to_owned();
+        let replay = replay.into();
         let resend = move |session: &Session| {
             if let Some(body) = crate::thinking_replay::build_replayed_turn_reminder(&dropped) {
                 session.queue_reminder(&body);
             }
-            session.send_input(&prompt, &[], SendOptions::default());
+            session.send_again(replay);
         };
         let opts = SessionOptions {
             resume_session_at: Some(resume_at.to_owned()),

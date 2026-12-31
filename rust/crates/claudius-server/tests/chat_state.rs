@@ -197,3 +197,51 @@ async fn the_queue_waits_for_a_message_sent_ahead_of_it() {
     assert!(read[1].ends_with("B"), "{read:?}");
     assert_eq!(read[2], "A");
 }
+
+/// GF542, GF543: a failed turn keeps the queue, and the next message starts a
+/// turn, whose success sends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_turn_keeps_the_queue_for_the_next_message() {
+    for failed in [
+        json!({"type": "result", "subtype": "error_max_turns", "is_error": true}),
+        json!({"type": "result", "subtype": "success", "is_error": true, "result": "limit"}),
+    ] {
+        let c = Chat::new();
+        c.cli(&json!({"turns": [
+            {"match": "go", "steps": [{"$text": "working"}, {"$wait_file": "end"}, failed], "result": false},
+        ]}));
+        c.open().await;
+        c.send("go").await;
+        for text in ["B", "C"] {
+            assert_eq!(c.send(text).await.1["queued"], true);
+        }
+        c.touch("end");
+        c.until("the failure", Chat::is_idle).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(c.queued(), ["B", "C"]);
+        assert_eq!(c.read(), ["go"]);
+        assert_eq!(c.send("D").await.1["queued"], false);
+        c.until("the rest", |c| c.read().len() == 4 && c.is_idle())
+            .await;
+        assert_eq!(c.read(), ["go", "D", "B", "C"]);
+    }
+}
+
+/// Queued after the Stop, so the Stop isn't about it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_queued_after_a_stop_goes_when_the_turn_ends() {
+    let c = Chat::new();
+    let stopped = json!({"type": "result", "subtype": "error_during_execution", "is_error": true});
+    c.cli(&json!({"turns": [{"match": "go", "steps": [
+        {"$text": "working"}, {"$serve": "interrupt"}, {"$wait_file": "end"}, stopped],
+        "result": false}]}));
+    c.open().await;
+    c.send("go").await;
+    c.until("the turn", |c| c.read().len() == 1).await;
+    assert_eq!(c.post(&c.path("interrupt"), json!({})).await.0, 200);
+    assert_eq!(c.send("after").await.1["queued"], true);
+    c.touch("end");
+    c.until("its turn", |c| c.read().len() == 2 && c.is_idle())
+        .await;
+    assert_eq!(c.read(), ["go", "after"]);
+}
