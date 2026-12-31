@@ -1625,10 +1625,8 @@ pub fn read_transcript_links(
     let target = paths::within(&base, file)?;
     let f = crate::read_meter::open(&target).ok()?;
     let mut rows: Vec<(String, LinkRow)> = Vec::new();
-    let mut pos: usize = 0;
-    for line in crate::jsonl_lines::JsonlLines::new(f) {
+    for (pos, line) in crate::jsonl_lines::JsonlLines::new(f).enumerate() {
         let Ok(line) = line else { return None };
-        pos += 1;
         if !line.contains("\"uuid\"") {
             continue;
         }

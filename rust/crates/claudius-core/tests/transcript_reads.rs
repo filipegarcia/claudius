@@ -2,7 +2,6 @@
 //! of it. Debug builds only: a release build doesn't count its reads.
 #![cfg(all(unix, debug_assertions))]
 
-#[allow(dead_code)]
 mod common_transcript;
 
 use std::collections::HashSet;
