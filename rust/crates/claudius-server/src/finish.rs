@@ -10,11 +10,13 @@
 //! [`layer`] gives the handlers here the same guarantee. It is the outermost
 //! layer of [`crate::app`]. The handler still runs in place, on its
 //! connection's task, so nothing changes for a client that stays: the same
-//! polls, the same dropped connection when a handler panics, and no extra
-//! task. When the request is dropped before its answer, what is left of the
-//! future moves to a task of its own and runs on. Everything the handler
-//! holds (guards, extensions, task-local scopes and spans made inside the
-//! layer) moves with it.
+//! polls, and no extra task. A handler that panics answers Next's empty 500,
+//! as one that throws there: a connection closed without an answer makes a
+//! browser send the request again by itself, and a fork or a `!` command
+//! would run twice (GF977). When the request is dropped before its answer,
+//! what is left of the future moves to a task of its own and runs on.
+//! Everything the handler holds (guards, extensions, task-local scopes and
+//! spans made inside the layer) moves with it.
 //!
 //! What still ends with the client:
 //!
@@ -40,6 +42,7 @@
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
+use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -51,7 +54,7 @@ use axum::extract::connect_info::Connected;
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::serve::IncomingStream;
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, FutureExt};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Sleep;
@@ -90,7 +93,12 @@ pub async fn layer(mut req: Request, next: Next) -> Response {
     req.extensions_mut().insert(follows.clone());
     let run = async move {
         let _keep = keep;
-        next.run(req).await
+        let (method, path) = (req.method().clone(), req.uri().path().to_owned());
+        let answer = AssertUnwindSafe(next.run(req)).catch_unwind().await;
+        answer.unwrap_or_else(|_| {
+            tracing::error!(target: claudius_core::log::API, "{method} {path} panicked");
+            crate::body::thrown()
+        })
     };
     Finish {
         run: Some(Box::pin(run)),

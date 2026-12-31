@@ -19,7 +19,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use claudius_core::paths::encode_project_dir;
-use common::{Payload, Server, World, http, read_until, request_bytes, wait_until};
+use common::{Payload, Server, World, http, read_response, read_until, request_bytes, wait_until};
 use serde_json::{Value, json};
 
 const LONG: Duration = Duration::from_secs(20);
@@ -857,40 +857,45 @@ fn a_client_that_hangs_up_at_once_is_still_served() {
     }
 }
 
-/// A panic still costs the client its connection, with no answer.
+/// A panic is Next's empty 500, and the connection stays: closed without an
+/// answer, a browser would send the request again by itself (GF977).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_panic_answers_as_it_did() {
-    let app = |layered: bool| {
-        let app = axum::Router::new().fallback(|| async {
+async fn a_panic_answers_500_and_keeps_the_connection() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static RUNS: AtomicU32 = AtomicU32::new(0);
+    let app = axum::Router::new()
+        .route("/", axum::routing::get(|| async { "fine" }))
+        .fallback(|| async {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+            // After an `.await`, so not in the first poll.
+            tokio::task::yield_now().await;
             if true {
                 panic!("the handler failed");
             }
-        });
-        if layered {
-            app.layer(axum::middleware::from_fn(claudius_server::finish::layer))
-        } else {
-            app
-        }
-    };
-    for layered in [false, true] {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = l.local_addr().unwrap().port();
-        let app = app(layered);
-        tokio::spawn(
-            async move { axum::serve(claudius_server::finish::Listener::new(l), app).await },
-        );
-        let got = tokio::task::spawn_blocking(move || {
-            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            s.set_read_timeout(Some(LONG)).unwrap();
-            s.write_all(&request_bytes("GET", "/", Payload::None))
-                .unwrap();
-            let mut out = Vec::new();
-            s.read_to_end(&mut out).map(|_| out).unwrap_or_default()
         })
-        .await
-        .unwrap();
-        assert!(got.is_empty(), "layered {layered}: {got:?}");
-    }
+        .layer(axum::middleware::from_fn(claudius_server::finish::layer));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(l, app).await });
+    let got = tokio::task::spawn_blocking(move || {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(LONG)).unwrap();
+        s.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .unwrap();
+        let mut first = Vec::new();
+        while !first.ends_with(b"fine") {
+            let mut byte = [0];
+            s.read_exact(&mut byte).unwrap();
+            first.push(byte[0]);
+        }
+        s.write_all(&request_bytes("POST", "/boom", Payload::None))
+            .unwrap();
+        read_response(&mut s)
+    })
+    .await
+    .unwrap();
+    assert_eq!((got.status, got.body.as_slice()), (500, &b""[..]));
+    assert_eq!(RUNS.load(Ordering::SeqCst), 1);
 }
 
 /// A commit still running when the server is told to stop gets the exit's
