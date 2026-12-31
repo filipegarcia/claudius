@@ -1058,11 +1058,12 @@ async fn a_null_user_settings_file_fails_the_create() {
     let restore = std::fs::read(home.join("settings.json")).ok();
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("settings.json"), "null").unwrap();
-    // A transcript to resume, so `start()` logs `[sess-load]` part-way.
+    // A transcript to resume, so `start()` logs `[sess-load]` part-way. Not an
+    // empty one: the lookup passes over it, as the SDK's does.
     let resume = "4e1d5c2a-0000-4000-8000-000000000001";
     let transcripts = paths::sdk_projects_dir().join(paths::sdk_project_dir_name(&cwd));
     std::fs::create_dir_all(&transcripts).unwrap();
-    std::fs::write(transcripts.join(format!("{resume}.jsonl")), "").unwrap();
+    std::fs::write(transcripts.join(format!("{resume}.jsonl")), "{}\n").unwrap();
     // No CLI: a start that gets that far fails to spawn and still creates.
     let opts = || SessionOptions {
         cwd: Some(cwd.clone()),

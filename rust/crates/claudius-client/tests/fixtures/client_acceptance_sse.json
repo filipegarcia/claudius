@@ -2274,7 +2274,7 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.000705,\"numTurns\":1,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"modelUsage\":{\"claude-opus-4-5\":{\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"webSearchRequests\":0,\"costUSD\":0.000705}}}}"
         },
         {
           "dt": 100,
@@ -2340,7 +2340,7 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.013005000000000001,\"numTurns\":2,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":24,\"outputTokens\":14,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"modelUsage\":{\"claude-opus-4-5\":{\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"webSearchRequests\":0,\"costUSD\":0.000705}}}}"
         },
         {
           "dt": 100,
