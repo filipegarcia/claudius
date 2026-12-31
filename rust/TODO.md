@@ -3507,6 +3507,7 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
   — done 2026-12-28 (`7dd55543`, `72bc3574`): the static UI ships in `Resources/ui` (+21 MB) and the Rust backend serves it. preview run 52291958538 green.
 - [x] **N18** (filed 2026-12-28, the user) Build a preview from the port branch with N14 to N17 in it, check it passes its smoke tests on both Mac architectures, measure the app per part, and show the before and after in the final report. deps: N14, N15, N16, N17, T10
   — done 2026-12-28: preview run 52291958538 green on both Mac architectures. Electron arm64 774 MB (was 1,570), native arm64 433 MB, native x64 415 MB; in the final report.
+  — note 2026-12-31: see T10: the launch checks predate GF462's fix.
 - [x] **N19** (filed 2026-12-28) The Intel Claudius.app is about 360 MB bigger than it needs to be: it is built on Apple Silicon, so it also ships the arm64 `claude` (340 MB) and the arm64 libvips. main's releases have the same problem. deps: —
   — 2026-12-28 (`17bb882e`): `pruneOtherPlatforms` in the staging script, with unit tests; waiting for an Intel build to measure.
   — 2026-12-28: measured in run 52317240162: 1,101 -> 743 MB installed, zip 473 -> 313 MB. Its launch test is still queued.
@@ -6234,6 +6235,7 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
 - [x] **T10** (filed 2026-12-27 by claude-a2e3, from the preview release) Preview builds start on the TypeScript backend unless launched with `--backend=rust`, so opening `rust-preview-0.3.358-2026-12-27` from Applications ran TS, not Rust. A build-time default (a marker file in `Resources/` that `electron/rust-server.ts` reads) would make builds from the port branch start on Rust and fall back to TS if it fails; tag releases keep TS until T02.
   - Decided 2026-12-27 (user): (a) port-branch builds default to Rust with TS as the automatic fallback; tag releases unchanged until T02.
   — done 2026-12-28 (`7dd55543`): `Resources/default-backend` in port-branch builds. preview run 52291958538: launch tests green.
+  — note 2026-12-31: that result, and N18's, predate GF462's fix: the packaged app then started two backends and its window used the second, so the launch tests didn't show that the window ran on Rust. Repeat them on the next preview build (GA74).
 
 - [~] **T11** (filed 2026-12-27 by claude-a2e3) Open the pull request from `feat/rust-port-2026-11-16` into `main` once every required CI job is green. The user merges it; claude-a2e3 does not.
   - Decided 2026-12-27 (user): (a) open it once CI is green; the user merges.
