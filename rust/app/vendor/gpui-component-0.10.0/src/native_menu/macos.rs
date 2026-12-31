@@ -1,12 +1,17 @@
 //! macOS native menu implementation (AppKit `NSMenu` via objc2).
 
-use std::{cell::Cell, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    sync::Arc,
+};
 
+use block2::RcBlock;
 use gpui::{Action, App, AssetSource, Pixels, Point, Window};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send, sel};
 use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSView};
+use objc2_core_foundation::{CFRunLoop, CFType, kCFRunLoopCommonModes};
 use objc2_foundation::{NSData, NSPoint, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -46,10 +51,48 @@ impl MenuTarget {
     }
 }
 
+thread_local! {
+    /// The menu on screen.
+    static OPEN: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` soon on the main run loop, outside the main queue (Claudius GF867).
+/// GPUI's tasks and timers are main-queue blocks, and the queue doesn't run
+/// nested: started from one of them, a loop that `f` runs (a menu's) would hold
+/// up all the others until it ends.
+#[doc(hidden)]
+pub fn run_outside_main_queue(f: impl FnOnce() + 'static) {
+    let Some(run_loop) = CFRunLoop::main() else {
+        return;
+    };
+    let f = Cell::new(Some(f));
+    let block = RcBlock::new(move || {
+        if let Some(f) = f.take() {
+            f();
+        }
+    });
+    // SAFETY: a constant of CoreFoundation's, and a block for the thread that
+    // makes it: GPUI's, which is the main one.
+    unsafe {
+        let mode = kCFRunLoopCommonModes.map(|mode| -> &CFType { mode });
+        run_loop.perform_block(mode, Some(&block));
+    }
+    run_loop.wake_up();
+}
+
+/// Closes the menu on screen, if there is one; nothing is picked.
+fn dismiss() {
+    // Its tracking loop ends inside this call: `OPEN` must not stay borrowed.
+    let menu = OPEN.with(|open| open.borrow().clone());
+    if let Some(menu) = menu {
+        menu.cancelTracking();
+    }
+}
+
 /// Show a native popup menu and dispatch the selected item's action.
 ///
-/// The AppKit tracking loop is run from a foreground task so that GPUI is not
-/// borrowed while the menu is open.
+/// The AppKit tracking loop runs outside GPUI's call stack and outside the
+/// main queue, so the windows go on while the menu is open.
 pub(super) fn show(
     items: Vec<NativeMenuItem>,
     asset_source: Arc<dyn AssetSource>,
@@ -57,7 +100,10 @@ pub(super) fn show(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(view_ptr) = ns_view_ptr(window) else {
+    if OPEN.with(|open| open.borrow().is_some()) {
+        return;
+    }
+    let Some(view) = ns_view(window) else {
         return;
     };
     // Inherent `Window::window_handle` (GPUI's `AnyWindowHandle`), not the
@@ -67,38 +113,52 @@ pub(super) fn show(
     // under the window's zoom are its logical pixels times the zoom.
     let zoom = window.zoom_factor();
     let position = position.map(|v| v * zoom);
+    let opened_on = window.focused(cx);
+    let app = cx.to_async();
+    // The window may close while its menu is open.
+    let closed = cx.on_window_closed(move |_, id| {
+        if id == handle.window_id() {
+            dismiss();
+        }
+    });
 
-    cx.spawn(async move |cx| {
-        let action = run_menu(view_ptr, &items, asset_source.as_ref(), position);
-        let _ = cx.update(move |app| {
-            let _ = handle.update(app, move |_, window, app| {
-                if let Some(action) = action {
-                    window.dispatch_action(action, app);
-                }
-                // Wake GPUI after the AppKit tracking loop returns so the window
-                // resumes painting and re-registers its mouse handlers. Without
-                // this, a dismissed menu (especially when nothing is selected)
-                // leaves the window idle and unresponsive to a second
-                // right-click.
-                window.refresh();
+    run_outside_main_queue(move || {
+        let action = run_menu(&view, &items, asset_source.as_ref(), position);
+        drop(view);
+        // A task of its own: this may run while GPUI is borrowed.
+        app.spawn(async move |cx| {
+            drop(closed);
+            let _ = cx.update(move |app| {
+                let _ = handle.update(app, move |_, window, app| {
+                    if let Some(action) = action {
+                        super::dispatch(action, opened_on, window, app);
+                    }
+                    // Wake GPUI after the AppKit tracking loop returns so the window
+                    // resumes painting and re-registers its mouse handlers. Without
+                    // this, a dismissed menu (especially when nothing is selected)
+                    // leaves the window idle and unresponsive to a second
+                    // right-click.
+                    window.refresh();
+                });
             });
-        });
-    })
-    .detach();
+        })
+        .detach();
+    });
 }
 
 /// Build the menu (recursively, including submenus), show it, and return the
 /// selected item's action.
 fn run_menu(
-    view_ptr: usize,
+    view: &NSView,
     items: &[NativeMenuItem],
     asset_source: &dyn AssetSource,
     position: Point<Pixels>,
 ) -> Option<Box<dyn Action>> {
     let mtm = MainThreadMarker::new()?;
-    // SAFETY: `view_ptr` came from the window's AppKit handle, and the window
-    // outlives this synchronous call.
-    let view: &NSView = unsafe { &*(view_ptr as *const NSView) };
+    // The window closed meanwhile, or another menu opened first.
+    if view.window().is_none() || OPEN.with(|open| open.borrow().is_some()) {
+        return None;
+    }
 
     let target = MenuTarget::new();
     let mut actions: Vec<&Box<dyn Action>> = Vec::new();
@@ -111,7 +171,9 @@ fn run_menu(
         f32::from(position.x) as f64,
         height - f32::from(position.y) as f64,
     );
+    OPEN.with(|open| open.replace(Some(ns_menu.clone())));
     ns_menu.popUpMenuPositioningItem_atLocation_inView(None, location, Some(view));
+    OPEN.with(|open| open.replace(None));
 
     let tag = target.ivars().selected.get();
     if tag >= 0 {
@@ -204,11 +266,12 @@ fn ns_image_for_icon(
     NSImage::initWithData(NSImage::alloc(), &data)
 }
 
-/// Extract the AppKit `NSView` pointer from the window's raw handle.
-fn ns_view_ptr(window: &Window) -> Option<usize> {
+/// The window's `NSView`, kept alive by the caller.
+fn ns_view(window: &Window) -> Option<Retained<NSView>> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;
     };
-    Some(handle.ns_view.as_ptr() as usize)
+    // SAFETY: the pointer is the open window's own view.
+    unsafe { Retained::retain(handle.ns_view.as_ptr().cast()) }
 }

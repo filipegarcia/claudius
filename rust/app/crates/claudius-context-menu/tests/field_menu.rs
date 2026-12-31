@@ -30,6 +30,7 @@ use gpui::{
 use gpui_apple::AppleTextSystem;
 use gpui_kit::base::input::{CHECK_IDLE, InputBaseState, InputModeKind, SpellingMark, mac_marks};
 use gpui_kit::component::input::{self, Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::native_menu;
 
 const WORDS: &[&str] = &[
     "alpha", "beta", "gamma", "hello", "help", "hero", "world", "the", "quick", "brown", "fox",
@@ -771,4 +772,32 @@ fn a_check_without_an_answer_doesn_t_hold_up_the_next() {
     let _ = held.take().1.send(std::iter::once(0..4).collect());
     ui.pass(Duration::ZERO);
     assert_eq!(ui.marked(&area), ["helo"]);
+}
+
+#[test]
+fn a_menu_s_paste_goes_to_the_field_it_was_opened_on() {
+    let mut ui = open(None);
+    let (field, area) = (ui.field(), ui.area());
+    ui.focus(&field);
+    let opened_on = ui.cx.update(|window, cx| window.focused(cx));
+    ui.cx
+        .update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted".into())));
+    let paste = |ui: &mut Ui, on: Option<FocusHandle>| {
+        ui.cx.update(|window, cx| {
+            native_menu::dispatch(Box::new(input::Paste), on, window, cx);
+        });
+        ui.settle();
+    };
+    // The focus moved while the menu was open.
+    ui.focus(&area);
+    paste(&mut ui, opened_on.clone());
+    assert_eq!(ui.value(&field), "pasted");
+    assert_eq!(ui.value(&area), "");
+    // Opened with the focus nowhere: nowhere.
+    paste(&mut ui, None);
+    assert_eq!(ui.value(&area), "");
+    // The usual case.
+    ui.focus(&field);
+    paste(&mut ui, opened_on);
+    assert_eq!(ui.value(&field), "pastedpasted");
 }

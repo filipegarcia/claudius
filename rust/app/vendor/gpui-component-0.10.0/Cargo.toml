@@ -54,7 +54,6 @@ inspector = [
 ]
 speech = [
     "dep:cpal",
-    "dep:block2",
     "dep:objc2-speech",
     "dep:objc2-avf-audio",
     "dep:objc2-av-foundation",
@@ -556,7 +555,6 @@ optional = true
 
 [target.'cfg(target_os = "macos")'.dependencies.block2]
 version = "0.6"
-optional = true
 
 [target.'cfg(target_os = "macos")'.dependencies.core-text]
 version = "=21.0.0"
@@ -595,6 +593,15 @@ features = [
     "AVAudioTypes",
 ]
 optional = true
+default-features = false
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-core-foundation]
+version = "0.3"
+features = [
+    "std",
+    "block2",
+    "CFRunLoop",
+]
 default-features = false
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]

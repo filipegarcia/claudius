@@ -746,6 +746,12 @@ GPUI Kit's `gpui-component` 0.10.0 from crates.io (upstream
 `gpui-kit` (`=0.10.0`) takes it through the `[patch.crates-io]` entry in
 `rust/app/Cargo.toml`; `cargo tree -i gpui-component` shows the one copy.
 
+GF867 runs a native menu outside the main queue (`native_menu/macos.rs`), so
+the windows go on while it is open; it closes with its window, and a picked item
+acts on the field the menu was opened on. It needs `block2` always and
+`objc2-core-foundation`. `crates/claudius-context-menu/tests/field_menu.rs` and
+the example `menu_run_loop` there check it.
+
 ### Why
 
 U05u: every markdown `TextView`'s fenced code block is highlighted by the

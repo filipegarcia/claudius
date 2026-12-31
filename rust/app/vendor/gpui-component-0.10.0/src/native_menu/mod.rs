@@ -30,7 +30,7 @@ use crate::icon::IconSource;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use gpui::AssetSource;
-use gpui::{Action, App, Pixels, Point, SharedString, Window};
+use gpui::{Action, App, FocusHandle, Pixels, Point, SharedString, Window};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use gpui::{Image, ImageFormat};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -38,6 +38,9 @@ use std::{path::Path, sync::Arc};
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use macos::run_outside_main_queue;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -45,6 +48,24 @@ mod windows;
 // Compiled on all platforms because `Root` holds the overlay entity.
 mod fallback;
 pub(crate) use fallback::FallbackMenuOverlay;
+
+/// Runs an item's `action` where its menu was opened, on `opened_on`, the
+/// element that had the focus (Claudius GF867). The window goes on while a menu
+/// is open, so the focus can be elsewhere by then: a text field's own action
+/// (Paste) stays with that field, and does nothing once it is gone.
+#[doc(hidden)]
+pub fn dispatch(
+    action: Box<dyn Action>,
+    opened_on: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if window.focused(cx) == opened_on || !action.name().starts_with("input::") {
+        window.dispatch_action(action, cx);
+    } else if let Some(field) = opened_on {
+        field.dispatch_action(action.as_ref(), window, cx);
+    }
+}
 
 enum NativeMenuItem {
     Separator,
@@ -197,7 +218,7 @@ impl NativeMenu {
     ///
     /// The menu is shown without blocking the caller: the OS tracking loop runs
     /// off GPUI's call stack, so GPUI is not borrowed while it is open. When an
-    /// item is selected, its action is dispatched via [`Window::dispatch_action`].
+    /// item is selected, its action is dispatched where the menu was opened.
     pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         if self.items.is_empty() {
             return;
