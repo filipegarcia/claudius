@@ -59,7 +59,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::process::{ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -232,6 +232,8 @@ static ENTRIES: LazyLock<Mutex<HashMap<String, Shared>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 /// Every entry whose child may still run, tracked or not (for [`shutdown`]).
 static SPAWNED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
+/// Set, under [`SPAWNED`]'s lock, once this server stops.
+static REFUSED: AtomicBool = AtomicBool::new(false);
 /// Starts and restarts, one at a time.
 static OPS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The port this server listens on; 0 for none.
@@ -796,6 +798,12 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Held to the child's entry below, so a stop finds every preview or
+    // comes first.
+    let mut all = guard(&SPAWNED);
+    if REFUSED.load(Ordering::SeqCst) {
+        bail!("Claudius is shutting down");
+    }
     let spawned = crate::git::spawn_like_libuv(&mut cmd);
     if let Err(e) = &spawned
         && !matches!(
@@ -818,6 +826,11 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         error_message: None,
         signals: Some(tx),
     }));
+    if spawned.is_ok() {
+        all.retain(|e| guard(e).status.running());
+        all.push(entry.clone());
+    }
+    drop(all);
     guard(&ENTRIES).insert(customization_id.to_owned(), entry.clone());
     for m in dep_msgs {
         guard(&entry).push_log(&format!("[deps] {m}"));
@@ -825,11 +838,6 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
     let state = guard(&entry).snapshot();
     match spawned {
         Ok(child) => {
-            {
-                let mut all = guard(&SPAWNED);
-                all.retain(|e| guard(e).status.running());
-                all.push(entry.clone());
-            }
             tokio::spawn(watch(child, entry, rx));
         }
         // The child's `error` event, a tick after the call returned.
@@ -950,6 +958,23 @@ pub async fn restart_preview(
     sweep_stale_listeners().await;
     guard(&ENTRIES).remove(customization_id);
     start_locked(store, live, customization_id).await
+}
+
+/// No preview starts from here on: the process is exiting.
+pub fn refuse_starts() {
+    let _all = guard(&SPAWNED);
+    REFUSED.store(true, Ordering::SeqCst);
+}
+
+/// SIGKILL to every preview still running. It needs no runtime and doesn't
+/// wait.
+pub fn kill_left() {
+    for e in guard(&SPAWNED).iter() {
+        let e = guard(e);
+        if let Some(pid) = e.pid.filter(|_| e.status.running()) {
+            kill_pid(f64::from(pid), SIGKILL);
+        }
+    }
 }
 
 /// At server shutdown (TS: the `exit` / `SIGINT` / `SIGTERM` hooks): SIGTERM

@@ -71,6 +71,45 @@ const EXIT_KILL_GRACE: Duration = Duration::from_secs(2);
 /// not hold up every other start (GF937).
 static SPAWN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The [`EXIT_KILL_GRACE`] a host asked for ([`begin_exit_within`]).
+static EXIT_GRACE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+
+/// How long [`QueryHandle::close`] waits for a stuck stdin once the host is
+/// exiting.
+const EXIT_STDIN: Duration = Duration::from_millis(200);
+
+/// The pids of the CLIs that run, for the host's exit.
+static LIVE: Mutex<std::collections::BTreeSet<u32>> = Mutex::new(std::collections::BTreeSet::new());
+
+fn live() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<u32>> {
+    LIVE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A CLI's entry in [`LIVE`]. It goes with the child, also when a start is
+/// cancelled halfway: a pid left there would be signalled at the exit, when
+/// another process may have it.
+struct Live(Option<u32>);
+
+impl Live {
+    fn new(pid: Option<u32>) -> Live {
+        live().extend(pid);
+        Live(pid)
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            live().remove(&pid);
+        }
+    }
+}
+
+/// Cancelled by [`end_rest`].
+static END_REST: std::sync::LazyLock<CancellationToken> =
+    std::sync::LazyLock::new(CancellationToken::new);
+
 /// Cancelled by [`begin_exit`].
 static EXITING: std::sync::LazyLock<CancellationToken> =
     std::sync::LazyLock::new(CancellationToken::new);
@@ -85,6 +124,52 @@ static EXITING: std::sync::LazyLock<CancellationToken> =
 /// CLI must not die before the session aborts it. It can't be undone.
 pub fn begin_exit() {
     EXITING.cancel();
+}
+
+/// [`begin_exit`], with `grace` between SIGTERM and SIGKILL. A `SessionEnd`
+/// hook runs in that time (GF739).
+pub fn begin_exit_within(grace: Duration) {
+    let _ = EXIT_GRACE.set(grace);
+    begin_exit();
+}
+
+/// Closes every CLI still running, whoever started it, and those that start
+/// after this. For a host that has begun its exit and ended its sessions: one
+/// whose CLI goes first would start another.
+pub fn end_rest() {
+    END_REST.cancel();
+}
+
+/// Until no CLI is left.
+pub async fn all_gone() {
+    while !live().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Ends the process without its exit handlers, which could wait for a thread
+/// that is stuck.
+pub fn exit_now(code: i32) -> ! {
+    #[cfg(unix)]
+    // SAFETY: `_exit` touches nothing of ours.
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    std::process::exit(code)
+}
+
+/// SIGKILL to every CLI still running. It needs no runtime and doesn't wait.
+pub fn kill_left() {
+    for pid in live().iter() {
+        #[cfg(unix)]
+        // SAFETY: plain kill(2) on a child of ours that wasn't reaped.
+        unsafe {
+            libc::kill(*pid as libc::pid_t, libc::SIGKILL);
+        }
+        #[cfg(not(unix))]
+        let _ = pid;
+    }
 }
 
 /// What `getProcessExitError` adds after "Claude Code process exited with
@@ -534,6 +619,7 @@ impl Query {
             source,
         })?;
         let pid = child.id();
+        let running = Live::new(pid);
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
@@ -644,7 +730,9 @@ impl Query {
                 biased;
                 s = child.wait() => s,
                 _ = kill.cancelled() => close_child(&mut child, &forward, &kill_now).await,
+                _ = END_REST.cancelled() => close_child(&mut child, &forward, &kill_now).await,
             };
+            drop(running);
             let info = match status {
                 Ok(s) => exit_info(&s),
                 Err(_) => ExitInfo::Unknown,
@@ -1029,19 +1117,27 @@ async fn close_child(
         _ = EXITING.cancelled() => {}
         _ = tokio::time::sleep(CLOSE_GRACE) => {}
     }
+    let pid = child.id();
     terminate(child);
     if cfg!(unix) {
         forward.cancel();
     }
     let exit_deadline = async {
         EXITING.cancelled().await;
-        tokio::time::sleep(EXIT_KILL_GRACE).await;
+        let grace = EXIT_GRACE.get().copied().unwrap_or(EXIT_KILL_GRACE);
+        tokio::time::sleep(grace).await;
     };
     tokio::select! {
         biased;
         s = child.wait() => return s,
         _ = tokio::time::sleep(KILL_GRACE) => {}
         _ = exit_deadline => {}
+    }
+    if EXITING.is_cancelled() {
+        tracing::warn!(
+            "Claude Code (pid {pid:?}) still ran after it was asked to stop, and is killed; \
+             a SessionEnd hook that takes longer is cut off"
+        );
     }
     let _ = child.start_kill();
     forward.cancel();
@@ -1363,7 +1459,16 @@ impl QueryHandle {
         // A write stuck on a CLI that stopped reading holds stdin, and only
         // the CLI's end frees it. The SDK's `stdin.end()` never blocks: its
         // timer starts either way.
-        let _ = tokio::time::timeout(CLOSE_GRACE, self.end_input()).await;
+        let exit = async {
+            EXITING.cancelled().await;
+            tokio::time::sleep(EXIT_STDIN).await;
+        };
+        tokio::select! {
+            biased;
+            _ = self.end_input() => {}
+            _ = tokio::time::sleep(CLOSE_GRACE) => {}
+            _ = exit => {}
+        }
         self.shared.kill.cancel();
     }
 
