@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 use crate::effort;
 use crate::events::{
     self, REPLAY_SKIP_TYPES, allow_rule_suggestions, build_session_snapshot, ev_type,
-    select_replay_window, should_buffer_event,
+    should_buffer_event,
 };
 use crate::jsonl_watch::{self, Fired, JsonlWatch};
 use crate::model_recognition::{self, JsObject};
@@ -4084,7 +4084,7 @@ impl Session {
     ) -> Subscription {
         let (tx, rx) = mpsc::unbounded_channel::<Value>();
         let (sub_id, count) = self.with(|st| {
-            let (events, start_idx, more) = select_replay_window(&st.buffer, tail);
+            let (events, start_idx, more) = replay_buffer::window(&st.buffer, tail);
             let has_more = more || st.buffer.trimmed;
             tracing::debug!(
                 target: log::SESS_LOAD,
