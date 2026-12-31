@@ -2183,6 +2183,9 @@ mod tests {
         }
         assert_eq!(bound("cmd-`", &french()), ["Toggle split view"]);
         assert_eq!(bound("cmd-*", &french()), ["Next workspace"]);
+        let o = Overrides::default();
+        assert!(matches_on("tab.go1", &keystroke("cmd-&"), &o, &french()));
+        assert!(!matches_on("tab.go1", &keystroke("cmd-1"), &o, &french()));
         assert_eq!(bound("cmd-¨", &french()), ["Previous workspace"]);
 
         let row = ["!", "\"", "§", "$", "%", "&", "/", "(", ")"];
