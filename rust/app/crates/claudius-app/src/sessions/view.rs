@@ -1046,7 +1046,15 @@ impl Render for SessionsScreen {
                     }
                 }))
             })
-            .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.on_enter(cx)))
+            // A focused button or link takes its own Enter, as Space
+            // (GF346); the page's opens the selected row.
+            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.on_enter(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.on_dismiss(window, cx)))
             .on_action(
                 cx.listener(|this, _: &FindSession, window, cx| this.find_session(window, cx)),
