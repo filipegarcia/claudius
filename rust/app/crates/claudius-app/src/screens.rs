@@ -294,7 +294,7 @@ fn with_rail(this: &Shell, chat: AnyElement, cx: &App) -> AnyElement {
 fn goal_banner(this: &Shell, tab: &str) -> Option<AnyElement> {
     let bound = if this.state.is_live_chat() {
         this.live_chat()
-            .is_some_and(|l| l.session_id().as_deref() == Some(tab))
+            .is_some_and(|l| l.shown_session().as_deref() == Some(tab))
     } else {
         this.chat_tab().as_deref() == Some(tab)
     };
@@ -382,17 +382,17 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
         return placeholder(state.route(), c);
     };
     let active = active_tab(this, &ws.id);
-    let live = this
-        .live_chat()
-        .filter(|c| c.workspace_id() == ws.id)
-        .map(|c| c.state());
+    let chat = this.live_chat().filter(|c| c.workspace_id() == ws.id);
+    let live = chat.map(|c| c.state());
+    // Its restored tab was closed: it boots nothing (GF307).
+    let resting = chat.is_some_and(|c| c.is_resting());
     let Some(tab) = active else {
         let create_error = live.as_ref().and_then(|l| l.create_error.clone());
         // A live chat that hasn't bound yet is still booting.
         let loading = !state.is_loaded(&ws.id)
             || live
                 .as_ref()
-                .is_some_and(|l| l.session_id.is_none() && l.create_error.is_none());
+                .is_some_and(|l| !resting && l.session_id.is_none() && l.create_error.is_none());
         return centered()
             .child(
                 div()

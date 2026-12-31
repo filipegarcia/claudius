@@ -1274,11 +1274,12 @@ impl Shell {
         self.live_chat().filter(|l| l.workspace_id() == ws.id)
     }
 
-    /// The live chat bound to `session_id`, for a transcript view (none
-    /// while resting, U23d).
+    /// The live chat while it shows `session_id`, awake or not
+    /// ([`LiveChat::shown_session`]): `tell` wakes a restored tab,
+    /// `on_shown` doesn't.
     pub fn chat_for_session(&self, session_id: &str) -> Option<LiveChat> {
         self.live_chat()
-            .filter(|c| !c.is_resting() && c.session_id().as_deref() == Some(session_id))
+            .filter(|c| c.shown_session().as_deref() == Some(session_id))
             .cloned()
     }
 
@@ -1322,7 +1323,7 @@ impl Shell {
     /// session's tab ahead of the session list (ChatSurface.tsx:2358).
     pub fn live_title(&self, workspace: &str) -> Option<(String, String)> {
         let slot = self.chat.as_ref().filter(|c| c.workspace == workspace)?;
-        let st = slot.chat.state();
+        let st = slot.chat.page_state();
         let id = st.session_id.clone()?;
         let title = st.session_title.as_str()?.to_owned();
         Some((id, title))

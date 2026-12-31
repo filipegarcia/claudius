@@ -279,7 +279,7 @@ impl Shell {
         if let Some(tab) = self.chat_tab()
             && let Some(chat) = self.chat_for_session(&tab)
         {
-            chat.act(|s, _| {
+            chat.on_shown(&tab, |s, _| {
                 s.dismiss_open_elsewhere();
                 Vec::new()
             });

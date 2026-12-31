@@ -1,18 +1,16 @@
-//! A resting tab's chrome (U23d), over the engine in this process (a temporary
-//! HOME and config dir, the fake CLI), in a headless GPUI window:
-//! - Status line shows no session while resting (no model, mode or context
-//!   chips; pickers and Shift+Tab are inert until woken).
-//! - No prompt cards (`chat_prompts` is `None`), and U27's row actions
-//!   (`chat_for_session`, `fork_at`, `restore_files`) are inert while resting.
+//! A resting tab's chrome (U23d, GF286, GF305), over the engine in this
+//! process (a temporary HOME and config dir, the fake CLI), in a headless
+//! GPUI window:
+//! - The status line shows the tab off its picture, in the mode its resume
+//!   will use; opening its pickers starts nothing.
+//! - No prompt cards (`chat_prompts` is `None`), and Restore files, which
+//!   needs the session's checkpoints, is left out.
 //! - Waking the resting tab keeps its resting transcript picture visible
 //!   (no blanking) until the live machine binds and finishes its initial
 //!   replay.
-//! - Opening the `/context` overlay on a resting tab does NOT resume it
-//!   server-side through `get_or_resume` (0 CLI spawns, stays loading as TS
-//!   does without a bound session), and loads normally once woken.
-//! - Cutting from an awake tab to a cold tab (U23c) returns the chrome to
-//!   its resting state (closes any open picker, hides status/prompts, keeps
-//!   `/context` from resuming the cold tab).
+//! - `/context` on a resting tab wakes it through the chat (one CLI) and
+//!   loads once it is up.
+//! - Cutting from an awake tab to a cold tab (U23c) rests there.
 //!
 //! macOS (the CoreText text system). One test: one world per process.
 
@@ -153,7 +151,7 @@ fn put_tabs(data: &dyn ShellData, ws: &str, tabs: &[&str], active: &str) {
 }
 
 #[test]
-fn resting_tab_chrome_stays_inert_keeps_picture_on_wake_and_guards_context() {
+fn a_resting_tabs_chrome_reads_its_picture_and_context_wakes_it_once() {
     let w = world_env(test_bins::fake_claude(), &["Alpha"], false, &[]);
     let ws = w.workspaces[0].clone();
 
@@ -206,48 +204,34 @@ fn resting_tab_chrome_stays_inert_keeps_picture_on_wake_and_guards_context() {
             .then_some(())
     });
 
-    // ── (a) Status line shows no session; pickers & Shift+Tab are inert
+    // ── (a) The status line shows the tab, and its pickers start nothing
     let status = cx.read(|cx| shell.read(cx).status_view().expect("status view"));
-    cx.read(|cx| {
-        let v = status.read(cx);
-        assert!(v.props().is_none(), "no status props while resting");
-        assert!(v.model().is_none(), "no status model while resting");
-    });
-    assert!(cx.debug_bounds("status-line").is_none());
-    assert!(cx.debug_bounds("status-line-model").is_none());
-    assert!(cx.debug_bounds("mode-selector-trigger").is_none());
-    assert!(cx.debug_bounds("status-line-context").is_none());
-
-    // Pickers and mode cycling are inert and do not wake the resting chat.
-    status.update(cx, |v, cx| {
-        v.toggle(Popup::Model, cx);
-        assert_eq!(v.open(), None, "model picker stays closed while resting");
-        v.toggle(Popup::Mode, cx);
-        assert_eq!(v.open(), None, "mode picker stays closed while resting");
-        v.pick_mode("plan", cx);
-        assert!(!v.cycle_mode(cx), "cycle_mode is inert while resting");
-        v.pick_advisor(Some("claude-opus-4-6"), cx);
-    });
-    cx.update(|window, cx| {
-        shell.update(cx, |s, cx| {
-            assert!(!s.shift_tab(false, false, window, cx));
-        });
-    });
     settle(cx);
-    assert!(
-        chat.is_resting(),
-        "status pickers must not wake resting tab"
-    );
+    cx.read(|cx| {
+        let p = status.read(cx).props().expect("the tab's props");
+        assert!(p.resting);
+        assert_eq!(p.session_id.as_deref(), Some(A));
+        assert_eq!(p.permission_mode, "default", "what its resume will use");
+    });
+    assert!(cx.debug_bounds("status-line").is_some());
+    assert!(cx.debug_bounds("mode-selector-trigger").is_some());
+    for popup in [Popup::Mode, Popup::Model] {
+        status.update(cx, |v, cx| v.toggle(popup, cx));
+        idle_for(cx, Duration::from_millis(100));
+        assert_eq!(cx.read(|cx| status.read(cx).open()), Some(popup));
+    }
+    status.update(cx, |v, cx| v.close(cx));
+    // Past the context poll's first 1.5 s.
+    cx.executor().advance_clock(Duration::from_secs(3));
+    idle_for(cx, Duration::from_millis(300));
+    assert!(chat.is_resting(), "looking must not wake the tab");
     assert_eq!(spawns(&w.control_log()), 0, "{}", w.control_log());
 
-    // ── (b) No prompt cards, and U27's row actions (chat_for_session) are inert
+    // ── (b) No prompt cards, and no Restore files
     let user_uuid = cx.read(|cx| {
         let s = shell.read(cx);
         assert!(s.chat_prompts(A).is_none(), "no prompt cards while resting");
-        assert!(
-            s.chat_for_session(A).is_none(),
-            "chat_for_session is None while resting"
-        );
+        assert!(s.chat_for_session(A).is_some());
         let view = s.chat_view(A).expect("A's transcript view");
         view.read(cx)
             .transcript()
@@ -265,52 +249,16 @@ fn resting_tab_chrome_stays_inert_keeps_picture_on_wake_and_guards_context() {
     );
     let view_a = cx.read(|cx| shell.read(cx).chat_view(A).expect("A's view"));
     view_a.update(cx, |v, cx| {
-        v.fork_at(&user_uuid, cx);
         v.restore_files(&user_uuid, cx);
     });
     idle_for(cx, Duration::from_millis(300));
     cx.read(|cx| {
         let v = view_a.read(cx);
-        assert!(v.forking().is_none(), "fork_at inert while resting");
         assert!(v.rewind().is_none(), "restore_files inert while resting");
         assert!(v.row_actions().is_empty(), "no row actions emitted");
     });
     assert!(chat.is_resting(), "row actions must not wake resting tab");
     assert_eq!(spawns(&w.control_log()), 0, "{}", w.control_log());
-
-    // ── (d) Opening /context on a resting tab does NOT resume server-side
-    cx.update(|window, cx| {
-        shell.update(cx, |s, cx| {
-            assert!(s.open_named_overlay("context", window, cx));
-        });
-    });
-    settle(cx);
-    cx.read(|cx| {
-        let s = shell.read(cx);
-        assert_eq!(s.overlay_kind(), Some(OverlayKind::Context));
-        let m = s
-            .context_overlay()
-            .expect("context overlay")
-            .read(cx)
-            .model();
-        assert!(m.loading, "stays loading without a live session");
-        assert!(m.data.is_none());
-        assert!(m.error.is_none());
-    });
-    idle_for(cx, Duration::from_millis(500));
-    assert_eq!(
-        spawns(&w.control_log()),
-        0,
-        "/context on a resting tab must not trigger get_or_resume: {}",
-        w.control_log()
-    );
-    assert!(
-        block_on(w.data.sessions(&ws.id)).unwrap().is_empty(),
-        "server must not hold A after /context on resting tab"
-    );
-    assert!(chat.is_resting());
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.close_overlay(window, cx)));
-    settle(cx);
 
     // ── (c) Waking A keeps the resting transcript picture visible (no blanking)
     send(&shell, cx, "wake without blanking");
@@ -377,21 +325,28 @@ fn resting_tab_chrome_stays_inert_keeps_picture_on_wake_and_guards_context() {
     settle(cx);
     cx.read(|cx| {
         let s = shell.read(cx);
-        let v = status.read(cx);
-        assert!(v.props().is_none());
-        assert!(v.model().is_none());
-        assert_eq!(v.open(), None, "open picker closed on cut to rest");
+        let p = status.read(cx).props().expect("B's props");
+        assert_eq!(p.session_id.as_deref(), Some(B));
+        assert!(p.resting);
         assert!(s.chat_prompts(B).is_none());
-        assert!(s.chat_for_session(B).is_none());
     });
-    // Opening /context on cold tab B does not spawn a second CLI.
+    idle_for(cx, Duration::from_millis(300));
+    assert_eq!(spawns(&w.control_log()), 1, "{}", w.control_log());
+
+    // ── (d) /context wakes B through the chat, once, and loads
     cx.update(|window, cx| {
         shell.update(cx, |s, cx| {
             assert!(s.open_named_overlay("context", window, cx));
         });
     });
-    idle_for(cx, Duration::from_millis(500));
-    assert_eq!(spawns(&w.control_log()), 1, "{}", w.control_log());
+    wait(cx, &shell, "/context loaded", |s, cx| {
+        assert_eq!(s.overlay_kind(), Some(OverlayKind::Context));
+        let m = s.context_overlay()?.read(cx).model();
+        assert!(m.error.is_none(), "{:?}", m.error);
+        (!m.loading).then_some(())
+    });
+    assert_eq!(chat.session_id().as_deref(), Some(B));
+    assert_eq!(spawns(&w.control_log()), 2, "{}", w.control_log());
 
     w.shutdown();
 }

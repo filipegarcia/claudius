@@ -921,14 +921,15 @@ impl Shell {
         cx.notify();
     }
 
-    /// The mounted chat's session (`session.sessionId`): the live chat's
-    /// (none while resting, so `/context` and `/skills` don't resume the
-    /// session server-side through `get_or_resume` outside the chat, U23d),
-    /// else the chat route's bound tab (fixture mode).
+    /// The session the overlays may ask the server about: the live chat's
+    /// once it is awake (`/context` and `/skills` would otherwise resume it
+    /// server-side, outside the chat: a restored tab's, or one another
+    /// process owns), else the chat route's bound tab (fixture mode).
     fn overlay_session(&self) -> Option<String> {
         match self.live_chat() {
-            Some(c) if c.is_resting() => None,
-            Some(c) => c.session_id(),
+            Some(c) => Some(c.state())
+                .filter(|s| !s.resting())
+                .and_then(|s| s.session_id.clone()),
             None => self.chat_tab(),
         }
     }
@@ -937,13 +938,47 @@ impl Shell {
     fn diff_token(&self) -> String {
         match self.live_chat() {
             Some(c) => diff_refresh_token(
-                c.state()
+                c.page_state()
                     .recent_edits
                     .iter()
                     .map(|e| e.done.unwrap_or(false)),
             ),
             None => diff_refresh_token(std::iter::empty()),
         }
+    }
+
+    /// Why `/context` has nothing to load: the tab's resume failed, or
+    /// another process runs the session.
+    fn context_unavailable(&self) -> Option<String> {
+        let chat = self.live_chat()?;
+        if let Some(r) = chat.resting() {
+            return r.error;
+        }
+        let s = chat.state();
+        (s.resting() && s.is_owned_elsewhere())
+            .then(|| "This session is running in another Claudius process.".to_owned())
+    }
+
+    fn show_context(&mut self, error: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let sid = self.overlay_session();
+        let data = self.overlay.sources.clone().map(|s| s.data);
+        self.remember_focus(window, cx);
+        let v = cx.new(|cx| {
+            let mut v = ContextOverlayView::new(sid, data, theme, cx);
+            if let Some(e) = error {
+                v.fail(e, cx);
+            }
+            v
+        });
+        let sub = self.close_on(&v, window, cx);
+        self.show(
+            OverlayKind::Context,
+            OverlayView::Context(v),
+            sub,
+            window,
+            cx,
+        );
     }
 
     /// ChatSurface's `setOverlay(name)` for the built overlays (`context`,
@@ -959,18 +994,22 @@ impl Shell {
         let sources = self.overlay.sources.clone();
         match name {
             "context" => {
-                let sid = self.overlay_session();
-                let data = sources.map(|s| s.data);
-                self.remember_focus(window, cx);
-                let v = cx.new(|cx| ContextOverlayView::new(sid, data, theme, cx));
-                let sub = self.close_on(&v, window, cx);
-                self.show(
-                    OverlayKind::Context,
-                    OverlayView::Context(v),
-                    sub,
-                    window,
-                    cx,
-                );
+                // The breakdown needs the session: a restored tab wakes for
+                // it, and the overlay loads once it is up
+                // ([`Self::follow_session`]).
+                let mut error = self.context_unavailable();
+                let failed = error.is_some();
+                if let Some(chat) = self.live_chat()
+                    && let Some(tab) = chat.resting()
+                {
+                    chat.switch_to(&tab.session);
+                    error = None;
+                }
+                self.show_context(error, window, cx);
+                if failed {
+                    // Tried again: the same error counts as news.
+                    self.overlay.reads = None;
+                }
                 true
             }
             "skills" => {
@@ -978,7 +1017,7 @@ impl Shell {
                 let ws_root = self.state.active_workspace().map(|w| w.root_path.clone());
                 let (agents, skills, commands, cwd) = match self.live_chat() {
                     Some(c) => {
-                        let s = c.state();
+                        let s = c.page_state();
                         (
                             s.agents.clone(),
                             s.skills.clone(),
@@ -1166,7 +1205,7 @@ impl Shell {
     /// composer's bound session over its target.
     fn read_chat<T>(&self, cx: &App, f: impl FnOnce(&ChatState) -> T) -> Option<T> {
         if let Some(chat) = self.live_chat() {
-            return Some(f(&chat.state()));
+            return Some(f(&chat.page_state()));
         }
         let target = self.composer_target.clone()?;
         let id = self.composer()?.read(cx).model().session_id()?.to_owned();
@@ -1183,7 +1222,7 @@ impl Shell {
     /// `session.sessionId`.
     fn chat_session_id(&self, cx: &App) -> Option<String> {
         match self.live_chat() {
-            Some(chat) => chat.session_id(),
+            Some(chat) => chat.shown_session(),
             None => self
                 .composer()
                 .and_then(|c| c.read(cx).model().session_id().map(str::to_owned)),
@@ -1197,12 +1236,21 @@ impl Shell {
     fn status_facts(&self, cx: &App) -> StatusFacts {
         let mut facts = self.read_chat(cx, status_facts_of).unwrap_or_default();
         facts.workspace_id = self.state.route().workspace().map(str::to_owned);
+        if facts.session_id.is_none() {
+            // A restored tab's picture isn't in yet.
+            facts.session_id = self.chat_session_id(cx);
+        }
         facts
     }
 
     /// The cost overlay's facts now (ChatSurface.tsx:3027-3035).
     fn cost_facts(&self, cx: &App) -> CostFacts {
-        self.read_chat(cx, cost_facts_of).unwrap_or_default()
+        let mut facts = self.read_chat(cx, cost_facts_of).unwrap_or_default();
+        if self.live_chat().is_some() {
+            // Its breakdown's route resumes the session.
+            facts.session_id = self.overlay_session();
+        }
+        facts
     }
 
     /// The `OverlayData` for output-style / worktrees overlays: the shell's
@@ -1353,7 +1401,7 @@ impl Shell {
     ) {
         let (commands, skills) = match self.live_chat() {
             Some(chat) => {
-                let s = chat.state();
+                let s = chat.page_state();
                 (s.slash_commands.clone(), s.skills.clone())
             }
             None => (Vec::new(), Vec::new()),
@@ -1487,10 +1535,14 @@ impl Shell {
     /// it when they change (`sessionId`; Skills' lists too).
     fn overlay_reads(&self, cx: &App) -> Option<String> {
         match self.overlay_kind()? {
-            OverlayKind::Context => Some(self.overlay_session().unwrap_or_default()),
+            OverlayKind::Context => Some(format!(
+                "{:?} {:?}",
+                self.overlay_session(),
+                self.context_unavailable()
+            )),
             OverlayKind::Skills => {
                 let lists = self.live_chat().map(|c| {
-                    let s = c.state();
+                    let s = c.page_state();
                     (
                         s.agents.len(),
                         s.skills.len(),
@@ -1500,7 +1552,10 @@ impl Shell {
                 });
                 Some(format!("{:?} {lists:?}", self.overlay_session()))
             }
-            OverlayKind::OutputStyle => self.chat_session_id(cx),
+            // Its route answers once the session is up.
+            OverlayKind::OutputStyle => self
+                .chat_session_id(cx)
+                .map(|id| format!("{id} {}", self.overlay_session().is_some())),
             _ => None,
         }
     }
@@ -1517,7 +1572,12 @@ impl Shell {
         };
         let reads = self.overlay_reads(cx);
         if reads.is_some() && reads != self.overlay.reads {
-            self.open_named_overlay(name, window, cx);
+            if name == "context" {
+                // Never wakes the tab: only opening it does.
+                self.show_context(self.context_unavailable(), window, cx);
+            } else {
+                self.open_named_overlay(name, window, cx);
+            }
         }
     }
 

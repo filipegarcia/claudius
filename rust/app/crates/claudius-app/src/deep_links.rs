@@ -254,8 +254,8 @@ fn open(shell: &mut Shell, link: &DeepLink, cx: &mut Context<Shell>) {
         && let Some(slot) = shell.chat.as_ref().filter(|c| &c.workspace == id)
         && slot
             .chat
-            .session_id()
-            .is_some_and(|active| !active.is_empty() && active != *session)
+            .shown_session()
+            .is_some_and(|active| active != *session)
     {
         slot.chat.switch_to(session);
     }

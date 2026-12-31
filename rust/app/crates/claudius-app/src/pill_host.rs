@@ -8,8 +8,8 @@
 //!   Settings page saves `Scope::User`. Passed to
 //!   [`TranscriptView::set_show_timestamps`].
 //! - `systemPillLevers` (`ChatSurface.tsx:2787-2795`): the active session's
-//!   `model`, `effort`, and `planUsage.subscriptionType` (all `None` while
-//!   resting), passed to [`TranscriptView::set_levers`].
+//!   `model`, `effort`, and `planUsage.subscriptionType` (a restored
+//!   tab's off its picture), passed to [`TranscriptView::set_levers`].
 //! - `useAutoContinueAtUsageLimit(cwd)` (`lib/client/useAutoContinueAtUsageLimit.ts`):
 //!   while the chat page is on screen (MessageList mounted), the user-scope
 //!   `autoContinueAtUsageLimit` is read from `GET /api/settings?scope=user&cwd=`
@@ -22,9 +22,9 @@
 //!   - [`PillAction::CostSettings`]: navigates to `/{ws}/cost` (or `/cost`).
 //!   - [`PillAction::Threshold`]: navigates to `/settings#rate-limit-warning`.
 //!   - [`PillAction::SwitchToSonnet`]: `setModel("sonnet")` on the active
-//!     session (inert while resting).
+//!     session (a restored tab wakes for it).
 //!   - [`PillAction::StepEffortDown`]: `setEffort("medium")` on the active
-//!     session (inert while resting).
+//!     session (a restored tab wakes for it).
 //!   - [`PillAction::CancelAutoContinue`] (`MessageList.tsx:229-241`): sends
 //!     `PUT /api/settings/full` `{scope: "user", cwd, patch: {set:
 //!     {autoContinueAtUsageLimit: false}, unset: []}}` for the active
@@ -214,7 +214,7 @@ impl Shell {
     }
 
     /// The current session's pill levers (empty when no active live/status
-    /// session is mounted or when the tab is resting).
+    /// session is mounted).
     pub fn pill_levers(&self) -> Levers {
         let Some(target) = self.active_status_target() else {
             return Levers::default();

@@ -51,19 +51,13 @@ impl LiveComposer {
         }
     }
 
-    /// The mounted chat, when it is bound to `session_id`, or rests/wakes
-    /// on it (U23, U23d: the call wakes it or queues on the wake).
+    /// The mounted chat, when it shows `session_id`: bound to it, or resting
+    /// or waking on it (the call wakes it or queues on the wake).
     fn chat_for(&self, session_id: &str) -> Option<LiveChat> {
-        let chat = self.transcripts.chat().filter(|c| {
-            let snap = c.snapshot();
-            if let Some(r) = &snap.resting {
-                r.session == session_id
-            } else if let Some(w) = &snap.waking_picture {
-                w.session == session_id
-            } else {
-                snap.state.session_id.as_deref() == Some(session_id)
-            }
-        })?;
+        let chat = self
+            .transcripts
+            .chat()
+            .filter(|c| c.shown_session().as_deref() == Some(session_id))?;
         let mut pages = self.pages.lock().unwrap();
         pages.insert(encode_component(session_id), chat.io());
         Some(chat)
@@ -183,6 +177,9 @@ impl ComposerTarget for LiveComposer {
         // A new session isn't a call on this one: it doesn't wake it.
         if call == SessionCall::CreateNewSession {
             return chat.create_new_session();
+        }
+        if let SessionCall::RenameTitle { title } = &call {
+            return chat.rename(session_id, title);
         }
         if call.resolves_as().is_none() {
             chat.tell(session_id, move |s, env| call.apply(s, env));

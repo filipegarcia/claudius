@@ -157,7 +157,10 @@ fn toggle_goal_prompt_in_settings(cx: &mut VisualTestContext, shell: &Entity<She
         .expect("its state");
     cx.simulate_resize(size(px(1440.), px(900.)));
     shell.update(cx, |s, cx| s.navigate(chat, cx));
-    settle(cx);
+    // The chat mounts anew and binds on its own threads.
+    wait(cx, shell, "the chat back", |s, _| {
+        s.live_chat()?.shown_state().map(|_| ())
+    });
     now
 }
 

@@ -405,7 +405,19 @@ impl Shell {
     /// VS Code-style tab selection (`resolveTabSelect`): clicking a tab
     /// already visible in either pane focuses that pane without duplicating or
     /// switching; clicking any other tab opens it in the currently focused pane.
+    ///
+    /// A click on a tab whose resume failed tries again (GF302).
     pub fn select_tab_routed(&mut self, id: &str, cx: &mut Context<Self>) {
+        for slot in [&mut self.chat, &mut self.split.chat].into_iter().flatten() {
+            let failed = slot
+                .chat
+                .resting()
+                .is_some_and(|r| r.session == id && r.error.is_some());
+            if failed {
+                let seq = slot.chat.switch_to(id);
+                slot.sync.switching(seq);
+            }
+        }
         let primary_id = self.chat_tab();
         let split_id = self.split_session_id();
         match resolve_tab_select(

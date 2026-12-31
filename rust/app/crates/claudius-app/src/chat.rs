@@ -48,6 +48,17 @@
 //! calls that aren't the user's ([`LiveChat::observe`]: visibility) don't
 //! wake it; they reach the machine right after its mount.
 //!
+//! A tab whose resume fails rests again, with the error on its picture
+//! ([`Resting::error`], GF302): the next act, or a click on the tab, tries
+//! once more.
+//!
+//! **Which chat is on screen (GF301).** The machine's own
+//! [`LiveChat::state`] and [`LiveChat::session_id`] are the *awake* chat's:
+//! empty at rest. What the page draws, and what the user means, is
+//! [`LiveChat::shown_session`] / [`LiveChat::shown_state`]: the resting
+//! tab's picture, the waking one's, then the machine's. Its
+//! `ChatState::resting()` says which of the two it is.
+//!
 //! **Whose call it is (GF176 to GF179).** What is asked while a tab wakes
 //! waits for that tab's session and runs on no other. When the user leaves
 //! first ("+", another tab, another page, the tab closed) or the start
@@ -125,6 +136,42 @@ pub struct ChatSnapshot {
     /// The resting picture kept visible between waking a resting tab and
     /// the live machine binding and finishing its initial replay (U23d).
     pub waking_picture: Option<Resting>,
+    /// The tab whose resume is out.
+    pub waking: Option<String>,
+}
+
+impl ChatSnapshot {
+    /// The session on screen (the TS's `sessionId`, which names a resting
+    /// tab too): the one it rests on, the one it wakes, else the bound one.
+    pub fn shown_session(&self) -> Option<&str> {
+        let picture = self.resting.as_ref().or(self.waking_picture.as_ref());
+        self.resting
+            .as_ref()
+            .map(|r| r.session.as_str())
+            .or(self.waking.as_deref())
+            .or(picture.map(|r| r.session.as_str()))
+            .or(self.state.session_id.as_deref())
+            .filter(|s| !s.is_empty())
+    }
+
+    /// [`Self::shown_session`]'s state: its picture at rest and while it
+    /// wakes, else the machine's. `None` until there is one.
+    pub fn shown_state(&self) -> Option<Arc<ChatState>> {
+        let id = self.shown_session()?;
+        if let Some(r) = &self.resting {
+            return r.transcript.clone();
+        }
+        self.waking_picture
+            .as_ref()
+            .filter(|w| w.session == id)
+            .and_then(|w| w.transcript.clone())
+            .or_else(|| (self.state.session_id.as_deref() == Some(id)).then(|| self.state.clone()))
+    }
+
+    /// A tab's resume is out, or its replay hasn't taken over yet.
+    pub fn is_waking(&self) -> bool {
+        self.waking.is_some() || self.waking_picture.is_some()
+    }
 }
 
 /// What a resting chat shows (U23): the tab's session, and its transcript
@@ -135,6 +182,51 @@ pub struct Resting {
     /// The session as its replay would draw it: `session_id` bound,
     /// `ready`, idle. A picture: nothing drives it.
     pub transcript: Option<Arc<ChatState>>,
+    /// Why its last resume failed (GF302).
+    pub error: Option<String>,
+}
+
+impl Resting {
+    fn on(session: String) -> Resting {
+        Resting {
+            session,
+            transcript: None,
+            error: None,
+        }
+    }
+
+    /// The picture landed; a resume may have failed before it.
+    fn landed(&mut self, picture: Arc<ChatState>) {
+        self.transcript = Some(picture);
+        self.show_error();
+    }
+
+    fn failed(&mut self, error: Option<String>) {
+        self.error = error;
+        self.show_error();
+    }
+
+    /// The failed create's error where the machine puts it (`errors` and
+    /// `create_error`).
+    fn show_error(&mut self) {
+        if let (Some(p), Some(e)) = (self.transcript.as_mut(), self.error.as_ref()) {
+            let p = Arc::make_mut(p);
+            p.errors.push(json!(e));
+            p.create_error = Some(e.clone());
+        }
+    }
+
+    /// Tried again: the last error goes.
+    fn retried(mut self) -> Resting {
+        if let Some(e) = self.error.take()
+            && let Some(p) = self.transcript.as_mut()
+        {
+            let p = Arc::make_mut(p);
+            p.errors.retain(|x| x.as_str() != Some(e.as_str()));
+            p.create_error = None;
+        }
+        self
+    }
 }
 
 type ActFn = Box<dyn FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send>;
@@ -211,6 +303,13 @@ struct Bash {
     tx: oneshot::Sender<FetchOutcome>,
 }
 
+/// A title for one session.
+struct Rename {
+    session: String,
+    title: String,
+    answer: Answer,
+}
+
 /// A fresh session, by what asked for it.
 enum Fresh {
     /// "+".
@@ -248,6 +347,13 @@ enum Call {
     Bash(Bash),
     /// The page's own: run now, or right after a resting chat's mount.
     Observe(ActFn),
+    /// The user's, on what the page shows of one session (a banner's
+    /// close): never wakes it.
+    Shown { session: String, act: ActFn },
+    /// The user's title: saved without waking a resting tab.
+    Rename(Rename),
+    /// The page's session list (`refreshSessions()`).
+    Sessions,
     /// The strip moved to a tab the server doesn't hold (U23, U23c): rest on
     /// it, unmounting the machine first if awake.
     RestOn(String),
@@ -471,11 +577,9 @@ impl LiveChat {
         let (snap_tx, snapshots) = watch::channel(ChatSnapshot {
             state: Arc::new(state.clone()),
             applied: 0,
-            resting: rest.clone().map(|session| Resting {
-                session,
-                transcript: None,
-            }),
+            resting: rest.clone().map(Resting::on),
             waking_picture: None,
+            waking: None,
         });
         let (tx, rx) = mpsc::unbounded_channel();
         let (ui_tx, ui_rx) = unbounded();
@@ -516,7 +620,26 @@ impl LiveChat {
         self.inner.snapshots.borrow().clone()
     }
 
-    /// The session the chat is bound to (`sessionId`).
+    /// The session on screen ([`ChatSnapshot::shown_session`]).
+    pub fn shown_session(&self) -> Option<String> {
+        let snap = self.inner.snapshots.borrow();
+        snap.shown_session().map(str::to_owned)
+    }
+
+    /// Its state ([`ChatSnapshot::shown_state`]).
+    pub fn shown_state(&self) -> Option<Arc<ChatState>> {
+        self.inner.snapshots.borrow().shown_state()
+    }
+
+    /// What the page's hosts read: [`Self::shown_state`], or the machine's
+    /// own while there is none.
+    pub fn page_state(&self) -> Arc<ChatState> {
+        let snap = self.snapshot();
+        snap.shown_state().unwrap_or(snap.state)
+    }
+
+    /// The session the machine is bound to: none at rest (see
+    /// [`Self::shown_session`]).
     pub fn session_id(&self) -> Option<String> {
         self.inner.snapshots.borrow().state.session_id.clone()
     }
@@ -631,6 +754,38 @@ impl LiveChat {
             answer: None,
             opening: None,
         }))
+    }
+
+    /// Runs `f` on what the page shows of `session`, without waking it: on
+    /// a resting or waking tab's picture (its effects are dropped), else as
+    /// [`Self::tell`].
+    pub fn on_shown(
+        &self,
+        session: &str,
+        f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+    ) -> u64 {
+        self.call(Call::Shown {
+            session: session.to_owned(),
+            act: Box::new(f),
+        })
+    }
+
+    /// `renameTitle(title)` on `session`, its result as
+    /// [`Self::act_on`]'s. A resting tab stays asleep: the route writes the
+    /// title to the transcript.
+    pub fn rename(&self, session: &str, title: &str) -> oneshot::Receiver<Value> {
+        let (answer, rx) = Answer::new(&self.inner.waiting);
+        self.call(Call::Rename(Rename {
+            session: session.to_owned(),
+            title: title.to_owned(),
+            answer,
+        }));
+        rx
+    }
+
+    /// `refreshSessions()`; on a resting tab too, which stays asleep.
+    pub fn refresh_sessions(&self) -> u64 {
+        self.call(Call::Sessions)
     }
 
     /// `startGoal`'s two requests on `session`: `goal` (`setGoal`), then
@@ -767,6 +922,8 @@ pub fn wake_href(href: &str, query: &str) -> String {
 pub fn rest_picture(session: &str, tab_id: &str, messages: &[Value]) -> ChatState {
     let mut state = ChatState::new(tab_id);
     state.session_id = Some(session.to_owned());
+    // As the TS's `restOn`: shown, not bound (`resting()`).
+    state.resting_id = Some(session.to_owned());
     let mut env = AppEnv::default();
     let mut carried: Option<i64> = None;
     for m in messages {
@@ -812,6 +969,22 @@ async fn read_transcript(transport: &Arc<dyn Transport>, session: &str) -> Vec<V
     }
 }
 
+/// The permission mode `session` would resume in: the Rust server's answer
+/// (`GET .../mode?resume=1`). `None` when the server doesn't say (the
+/// TS one answers 404 for a session that isn't live).
+async fn read_resume_mode(transport: &Arc<dyn Transport>, session: &str) -> Option<Value> {
+    let url = format!("/api/sessions/{}/mode?resume=1", encode_component(session));
+    let res = transport.fetch(Request::get(url)).await.ok()?;
+    if !res.ok() {
+        return None;
+    }
+    res.read_json()
+        .ok()?
+        .get("mode")
+        .filter(|m| m.is_string())
+        .cloned()
+}
+
 /// Reads `session`'s picture on the runtime, for the chat's task.
 fn load_picture(
     transport: &Arc<dyn Transport>,
@@ -821,8 +994,12 @@ fn load_picture(
 ) {
     let (transport, tx) = (transport.clone(), tx.clone());
     tokio::spawn(async move {
-        let messages = read_transcript(&transport, &session).await;
-        let picture = rest_picture(&session, &tab_id, &messages);
+        let (messages, mode) = futures::join!(
+            read_transcript(&transport, &session),
+            read_resume_mode(&transport, &session)
+        );
+        let mut picture = rest_picture(&session, &tab_id, &messages);
+        picture.permission_mode = mode;
         let _ = tx.send((session, Arc::new(picture)));
     });
 }
@@ -1025,10 +1202,7 @@ async fn host(
     let mut resting = match rest {
         Some(session) => {
             load_picture(transport, session.clone(), tab_id.clone(), &pic_tx);
-            Some(Resting {
-                session,
-                transcript: None,
-            })
+            Some(Resting::on(session))
         }
         None => {
             let href = href.as_str();
@@ -1046,19 +1220,36 @@ async fn host(
     let mut waking: Option<Waking> = None;
     let mut applied = 0;
     // A shallow copy: the messages stay shared until the machine writes one.
-    let publish =
-        |m: &Machine, applied: u64, resting: &Option<Resting>, waking_picture: &Option<Resting>| {
-            snap_tx.send_replace(ChatSnapshot {
-                state: Arc::new(m.driver.state.clone()),
-                applied,
-                resting: resting.clone(),
-                waking_picture: waking_picture.clone(),
-            });
-        };
-    publish(&m, applied, &resting, &waking_picture);
+    let publish = |m: &Machine,
+                   applied: u64,
+                   resting: &Option<Resting>,
+                   waking_picture: &Option<Resting>,
+                   waking: &Option<Waking>| {
+        snap_tx.send_replace(ChatSnapshot {
+            state: Arc::new(m.driver.state.clone()),
+            applied,
+            resting: resting.clone(),
+            waking_picture: waking_picture.clone(),
+            waking: waking.as_ref().map(|w| w.session.clone()),
+        });
+    };
+    // Unmounts the running machine (streams, timers) for a new one. What it
+    // owes is answered when the replies come.
+    let retire = |m: &mut Machine| {
+        m.driver.act(|s, _| s.unmount());
+        m.on_page.store(false, Ordering::SeqCst);
+        let old = std::mem::replace(m, make_machine(fresh_state()));
+        tokio::spawn(old.finish());
+    };
+    // The tab another process owns, as last shown: where a failed "Take
+    // over" goes back to.
+    let mut owned: Option<(String, ChatState)> = None;
+    // Titles a resting tab's save failed for: what to show again.
+    let (undo_tx, mut undo_rx) = mpsc::unbounded_channel::<(String, Value)>();
+    publish(&m, applied, &resting, &waking_picture, &waking);
     let mut due: Option<tokio::time::Instant> = None;
     loop {
-        let busy = resting.is_none() && m.driver.busy();
+        let busy = m.driver.busy();
         tokio::select! {
             call = rx.recv() => match call {
                 Some((seq, call)) => match call {
@@ -1067,6 +1258,86 @@ async fn host(
                         m.driver.act(f);
                         applied = seq;
                     }
+                    Call::Sessions => {
+                        m.driver.act(|s, env| s.refresh_session_list(env));
+                        applied = seq;
+                    }
+                    Call::Shown { session, act } => {
+                        applied = seq;
+                        let picture = match resting.as_mut() {
+                            Some(r) => Some(r),
+                            None => waking_picture.as_mut(),
+                        };
+                        match picture {
+                            Some(r) => {
+                                if r.session == session
+                                    && let Some(p) = r.transcript.as_mut()
+                                {
+                                    act(Arc::make_mut(p), &mut AppEnv::default());
+                                }
+                            }
+                            None if m.session() == Some(session.as_str()) => m.driver.act(act),
+                            None => {}
+                        }
+                    }
+                    Call::Rename(r) => {
+                        let Rename {
+                            session,
+                            title,
+                            answer,
+                        } = r;
+                        let unsent = json!({"ok": false, "error": "no active session"});
+                        let act: ActFn = Box::new(move |s, env| s.rename_title(&title, env));
+                        let mut call = SessionCall {
+                            session,
+                            act,
+                            answer: Some((answer, unsent.clone())),
+                            opening: None,
+                        };
+                        let asleep = resting.as_mut().filter(|r| r.session == call.session);
+                        if let Some(r) = asleep {
+                            // The route writes the title to the transcript: a
+                            // machine of its own asks for it, unbooted.
+                            let mut s = match &r.transcript {
+                                Some(p) => ChatState::clone(p),
+                                None => fresh_state(),
+                            };
+                            s.session_id = Some(call.session.clone());
+                            s.resting_id = None;
+                            let prev = s.session_title.clone();
+                            let (answer, _) = call.answer.take().expect("just made");
+                            let (relay, result) = Answer::new(&answer.waiting);
+                            call.answer = Some((relay, unsent.clone()));
+                            let session = call.session.clone();
+                            let mut own = make_machine(s);
+                            own.run(seq, call);
+                            if let Some(p) = r.transcript.as_mut() {
+                                Arc::make_mut(p).session_title =
+                                    own.driver.state.session_title.clone();
+                            }
+                            tokio::spawn(own.finish());
+                            let undo = undo_tx.clone();
+                            tokio::spawn(async move {
+                                let v = result.await.unwrap_or(unsent);
+                                if v["ok"] != true {
+                                    let _ = undo.send((session, prev));
+                                }
+                                answer.send(v);
+                            });
+                            applied = seq;
+                        } else {
+                            match &mut waking {
+                                Some(w) if w.session == call.session => {
+                                    w.held.push_back((seq, Held::Session(call)));
+                                }
+                                None if resting.is_none() => {
+                                    m.run(seq, call);
+                                    applied = seq;
+                                }
+                                _ => call.not_sent(),
+                            }
+                        }
+                    }
                     Call::RestOn(session) => {
                         applied = seq;
                         if waking.as_ref().is_some_and(|w| w.session == session) {
@@ -1074,35 +1345,24 @@ async fn host(
                         } else if let Some(r) = resting.as_mut() {
                             if r.session != session {
                                 load_picture(transport, session.clone(), tab_id.clone(), &pic_tx);
-                                *r = Resting {
-                                    session,
-                                    transcript: None,
-                                };
+                                *r = Resting::on(session);
                             }
                         } else {
-                            // Cutting from awake to resting (U23c): unmount the
-                            // running machine (streams, timers), then rest on the
-                            // cold tab's disk picture. What it owes is answered
-                            // when the replies come.
+                            // Cutting from awake to resting (U23c): on the cold
+                            // tab's disk picture.
                             waking_picture = None;
                             give_up(waking.take(), &io);
-                            m.driver.act(|s, _| s.unmount());
-                            m.on_page.store(false, Ordering::SeqCst);
-                            let old = std::mem::replace(&mut m, make_machine(fresh_state()));
-                            tokio::spawn(old.finish());
+                            retire(&mut m);
                             observed.clear();
                             load_picture(transport, session.clone(), tab_id.clone(), &pic_tx);
-                            resting = Some(Resting {
-                                session,
-                                transcript: None,
-                            });
+                            resting = Some(Resting::on(session));
                         }
                     }
                     Call::SwitchTo(session) => {
                         applied = seq;
                         if let Some(r) = resting.take() {
                             waking = Some(resume(&mut m, &session, &mut observed));
-                            waking_picture = (r.session == session).then_some(r);
+                            waking_picture = (r.session == session).then(|| r.retried());
                         } else if waking.as_ref().is_none_or(|w| w.session != session) {
                             waking_picture = None;
                             give_up(waking.take(), &io);
@@ -1141,7 +1401,7 @@ async fn host(
                     Call::Act(f) => {
                         if let Some(r) = resting.take() {
                             waking = Some(resume(&mut m, &r.session, &mut observed));
-                            waking_picture = Some(r);
+                            waking_picture = Some(r.retried());
                         }
                         match &mut waking {
                             Some(w) => w.held.push_back((seq, Held::Act(f))),
@@ -1154,7 +1414,7 @@ async fn host(
                     Call::Session(call) => {
                         if let Some(r) = resting.take_if(|r| r.session == call.session) {
                             waking = Some(resume(&mut m, &r.session, &mut observed));
-                            waking_picture = Some(r);
+                            waking_picture = Some(r.retried());
                         }
                         match &mut waking {
                             Some(w) if w.session == call.session => {
@@ -1173,7 +1433,7 @@ async fn host(
                         let of = |s: &str| bash_session(&b.req.url) == Some(&*encode_component(s));
                         if let Some(r) = resting.take_if(|r| of(&r.session)) {
                             waking = Some(resume(&mut m, &r.session, &mut observed));
-                            waking_picture = Some(r);
+                            waking_picture = Some(r.retried());
                         }
                         match &mut waking {
                             Some(w) if of(&w.session) => {
@@ -1191,13 +1451,21 @@ async fn host(
             _ = m.driver.step(), if busy => {}
             Some((session, picture)) = pic_rx.recv() => {
                 if let Some(r) = resting.as_mut().filter(|r| r.session == session) {
-                    r.transcript = Some(picture);
+                    r.landed(picture);
                 } else if let Some(w) = waking_picture.as_mut().filter(|w| w.session == session) {
-                    w.transcript = Some(picture);
+                    w.landed(picture);
+                }
+            }
+            Some((session, title)) = undo_rx.recv() => {
+                let picture = resting.as_mut().or(waking_picture.as_mut());
+                if let Some(r) = picture.filter(|r| r.session == session)
+                    && let Some(p) = r.transcript.as_mut()
+                {
+                    Arc::make_mut(p).session_title = title;
                 }
             }
             _ = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
-                publish(&m, applied, &resting, &waking_picture);
+                publish(&m, applied, &resting, &waking_picture, &waking);
                 due = None;
                 continue;
             }
@@ -1216,9 +1484,42 @@ async fn host(
                         Held::Bash(b) => io.fetch_to(b.req, b.tx),
                     }
                 }
+            } else if m.session().is_none() {
+                // The resume failed (GF302): the tab rests again, with the
+                // error, instead of leaving a page with no chat.
+                let error = m.driver.state.create_error.clone();
+                let mut r = waking_picture.take().unwrap_or_else(|| {
+                    load_picture(transport, w.session.clone(), tab_id.clone(), &pic_tx);
+                    Resting::on(w.session.clone())
+                });
+                r.failed(error);
+                resting = Some(r);
+                retire(&mut m);
+                give_up(Some(w), &io);
             } else {
                 give_up(Some(w), &io);
             }
+        }
+        if resting.is_none() && waking.is_none() {
+            let s = &m.driver.state;
+            if m.session().is_some() {
+                owned = (s.resting() && s.is_owned_elsewhere())
+                    .then(|| (s.session_id.clone().unwrap_or_default(), s.clone()));
+            } else if s.create_error.is_some()
+                && let Some((session, mut picture)) = owned.take()
+            {
+                // "Take over" failed: back on the tab, whose next resume
+                // says again who owns it.
+                picture.owned_elsewhere = Some(Value::Null);
+                let error = s.create_error.clone();
+                let mut r = Resting::on(session);
+                r.transcript = Some(Arc::new(picture));
+                r.failed(error);
+                resting = Some(r);
+                retire(&mut m);
+            }
+        } else {
+            owned = None;
         }
         m.settle();
         if let Some(w) = &waking_picture
@@ -1234,7 +1535,7 @@ async fn host(
     if resting.is_none() {
         m.driver.act(|s, _| s.unmount());
     }
-    publish(&m, applied, &resting, &waking_picture);
+    publish(&m, applied, &resting, &waking_picture, &waking);
     drop(snap_tx);
     m.finish().await;
 }
@@ -1257,6 +1558,7 @@ mod tests {
             applied,
             resting: None,
             waking_picture: None,
+            waking: None,
         }
     }
 

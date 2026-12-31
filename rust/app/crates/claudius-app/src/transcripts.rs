@@ -151,7 +151,7 @@ impl LiveTranscripts {
             }
             std::mem::replace(&mut inner.chat, chat)
         };
-        if let Some(id) = old.as_ref().and_then(shown) {
+        if let Some(id) = old.as_ref().and_then(LiveChat::shown_session) {
             self.send(id);
         }
         self.changed();
@@ -160,7 +160,13 @@ impl LiveTranscripts {
     /// The chat published a new snapshot: its bound session (or the one it
     /// rests on) reads again.
     pub fn changed(&self) {
-        let id = self.inner.lock().unwrap().chat.as_ref().and_then(shown);
+        let id = self
+            .inner
+            .lock()
+            .unwrap()
+            .chat
+            .as_ref()
+            .and_then(LiveChat::shown_session);
         if let Some(id) = id {
             self.send(id);
         }
@@ -176,35 +182,13 @@ impl LiveTranscripts {
     }
 }
 
-/// The session the chat shows: the one it rests on (U23), the resting
-/// picture kept while waking (U23d), else the bound one.
-fn shown(chat: &LiveChat) -> Option<String> {
-    let snap = chat.snapshot();
-    if let Some(r) = snap.resting {
-        return Some(r.session);
-    }
-    if let Some(w) = snap.waking_picture {
-        return Some(w.session);
-    }
-    snap.state.session_id.clone()
-}
-
-/// What `session_id` reads on the chat: the picture of a resting chat's
-/// tab once it landed (U23), that same picture while waking until the live
-/// machine binds and replays (U23d), else the chat's state while it is
-/// bound to it.
+/// What `session_id` reads on the chat: its state while it is the one on
+/// screen.
 pub(crate) fn shown_state(chat: &LiveChat, session_id: &str) -> Option<Arc<ChatState>> {
     let snap = chat.snapshot();
-    if let Some(r) = snap.resting {
-        return r.transcript.filter(|_| r.session == session_id);
-    }
-    if let Some(w) = snap.waking_picture
-        && w.session == session_id
-        && let Some(pic) = w.transcript
-    {
-        return Some(pic);
-    }
-    (snap.state.session_id.as_deref() == Some(session_id)).then_some(snap.state)
+    (snap.shown_session() == Some(session_id))
+        .then(|| snap.shown_state())
+        .flatten()
 }
 
 impl TranscriptSource for LiveTranscripts {
@@ -236,12 +220,9 @@ impl TranscriptSource for LiveTranscripts {
 
     /// The rows' own requests (U27: a prompt's Restore files and Rewind
     /// here) over the mounted chat's transport, as its page's `fetch`.
-    /// Inert on a resting tab (U23d).
+    /// A resting tab's go out too: they work on its transcript, off disk.
     fn fetch(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
         let chat = self.inner.lock().unwrap().chat.clone()?;
-        if chat.is_resting() {
-            return None;
-        }
         Some(chat.fetch(req))
     }
 
@@ -283,7 +264,7 @@ impl TranscriptSource for LiveTranscripts {
         let target_seq = if state.loading_older {
             None
         } else {
-            Some(chat.act(|s, env| s.load_older(env)))
+            Some(chat.tell(session_id, |s, env| s.load_older(env)))
         };
         let mut rx = chat.changes();
         let (_, rt) = chat.transport();

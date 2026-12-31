@@ -92,17 +92,47 @@ impl LiveStatus {
 
 impl StatusTarget for LiveStatus {
     fn read(&self, f: &mut dyn FnMut(&ChatState)) -> bool {
-        let Some(chat) = self.chat().filter(|c| !c.is_resting()) else {
+        let Some(chat) = self.chat() else {
             return false;
         };
-        f(&chat.state());
+        let snap = chat.snapshot();
+        let Some(state) = snap.shown_state() else {
+            // Still booting: the machine's own, as before it binds. A
+            // restored tab's picture is on its way.
+            if snap.shown_session().is_none() {
+                f(&snap.state);
+                return true;
+            }
+            return false;
+        };
+        if snap.resting.is_some() && !snap.state.sessions.is_empty() {
+            // The page's list, which the picture has none of.
+            let mut s = ChatState::clone(&state);
+            s.sessions = snap.state.sessions.clone();
+            f(&s);
+        } else {
+            f(&state);
+        }
         true
     }
 
     fn act(&self, f: Act) {
-        if let Some(chat) = self.chat().filter(|c| !c.is_resting()) {
-            chat.act(move |s, env| f(s, env));
+        let Some(chat) = self.chat() else { return };
+        match chat.shown_session() {
+            // The shown tab's: a restored one wakes for it, once.
+            Some(id) => chat.tell(&id, move |s, env| f(s, env)),
+            None => chat.act(move |s, env| f(s, env)),
+        };
+    }
+
+    fn refresh_sessions(&self) {
+        if let Some(chat) = self.chat() {
+            chat.refresh_sessions();
         }
+    }
+
+    fn waking(&self) -> bool {
+        self.chat().is_some_and(|c| c.snapshot().is_waking())
     }
 
     fn changes(&self) -> BoxStream<'static, ()> {
@@ -112,11 +142,30 @@ impl StatusTarget for LiveStatus {
     }
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
-        match self.chat().filter(|c| !c.is_resting()) {
+        let asleep = |c: &LiveChat| c.shown_state().is_none_or(|s| s.resting());
+        match self.chat() {
+            // The server resumes a session for these: on a tab that isn't
+            // awake that would start a CLI outside the chat.
+            Some(chat) if resumes(&req.url) && asleep(&chat) => closed(),
             Some(chat) => chat.fetch(req),
             None => closed(),
         }
     }
+}
+
+/// The session routes that resume a session that isn't live.
+fn resumes(url: &str) -> bool {
+    let path = url.split('?').next().unwrap_or_default();
+    let Some((_, tail)) = path
+        .strip_prefix("/api/sessions/")
+        .and_then(|rest| rest.split_once('/'))
+    else {
+        return false;
+    };
+    matches!(
+        tail,
+        "context" | "stream" | "usage-behaviors" | "clear-todos"
+    ) || tail.starts_with("todos/")
 }
 
 // ------------------------------------------------------------ the seams
@@ -191,7 +240,7 @@ pub fn host(shell: &Shell) -> StatusHost {
 /// `rail_mounted`).
 pub fn card_shown(shell: &Shell) -> bool {
     let state = shell.state();
-    let chat = !state.is_live_chat() || shell.shown_live_chat().is_some_and(|l| !l.is_resting());
+    let chat = !state.is_live_chat() || shell.shown_live_chat().is_some();
     chat && shell.chat_tab().is_some()
         && state.effective_focus() == FocusLevel::Off
         && shell.rail_view().is_some()

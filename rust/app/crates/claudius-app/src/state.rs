@@ -501,7 +501,11 @@ impl ShellState {
         let d = self.data.get(workspace).filter(|d| d.loaded && !explicit)?;
         // Neither is ever empty: `workspace_loaded` drops an empty saved id,
         // and the chat never binds one.
-        let id = d.strip.bound().or(d.saved_active.as_deref())?;
+        let id = match d.strip.bound() {
+            // The last tab stays bound when it's closed (GF307).
+            Some(_) => d.strip.active(),
+            None => d.saved_active.as_deref(),
+        }?;
         (!self.is_session_held(workspace, id)).then(|| id.to_owned())
     }
 

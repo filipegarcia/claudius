@@ -265,9 +265,6 @@ impl TranscriptView {
     /// there's nothing to fork; else the fork's id opens it
     /// ([`RowAction::Navigate`]) and a failure is the chat's toast.
     pub fn fork_at(&mut self, uuid: &str, cx: &mut Context<Self>) {
-        if !self.row_actions_enabled {
-            return;
-        }
         let Some(session) = self.acts.session.clone() else {
             return;
         };

@@ -656,8 +656,8 @@ pub struct TranscriptView {
     peers: peer_view::Peers,
     /// How the HTML previews' web views fetch the preview route (U06c).
     preview_server: Option<claudius_webview::PreviewServer>,
-    /// Whether U27's session-backed row actions (Restore files, Rewind
-    /// here) are active (false on a resting tab, U23d).
+    /// Whether Restore files (U27), which needs a live session, is active
+    /// (false on a resting tab, U23d).
     row_actions_enabled: bool,
     on_row_action: Option<RowActionHandler>,
     /// Every row action so far (the tests read them).
@@ -1362,8 +1362,8 @@ impl TranscriptView {
         self.on_row_action = Some(f);
     }
 
-    /// Enables or disables U27's session-backed row actions (Restore files,
-    /// Rewind here). Disabled while a tab rests (U23d).
+    /// Enables or disables Restore files (U27). Disabled while a tab rests
+    /// (U23d); Rewind here forks from disk and always works.
     pub fn set_row_actions_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.row_actions_enabled != enabled {
             self.row_actions_enabled = enabled;
@@ -1376,7 +1376,8 @@ impl TranscriptView {
         &self.row_actions
     }
 
-    fn row_action(&mut self, action: RowAction, window: Option<&mut Window>, cx: &mut App) {
+    /// Runs a row's action, as its click does.
+    pub fn row_action(&mut self, action: RowAction, window: Option<&mut Window>, cx: &mut App) {
         if let Some(f) = &self.on_row_action {
             f(&action, window, cx);
         }

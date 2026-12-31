@@ -91,6 +91,21 @@ fn a_held_session_an_explicit_one_or_nothing_saved_boots_as_before() {
     assert_eq!(s.restored_tab(W1), None);
 }
 
+/// GF307: the closed last tab isn't rested on again when the strip can't be
+/// read; a saved active tab outside the strip still is.
+#[test]
+fn a_closed_tab_isnt_rested_on_again() {
+    let mut s = live(tabs(&[A], Some(A)), vec![]);
+    s.chat_bound(W1, A);
+    s.close_tab(A);
+    s.navigate(Route::page(W1, WorkspacePage::Git));
+    s.navigate(Route::chat(W1));
+    s.workspace_loaded_without_tabs(W1, vec![]);
+    assert_eq!(s.restored_tab(W1), None);
+    let s = live(tabs(&[B], Some(A)), vec![]);
+    assert_eq!(s.restored_tab(W1).as_deref(), Some(A));
+}
+
 #[test]
 fn only_a_loaded_workspace_on_its_chat_rests() {
     let mut s = live(tabs(&[A], Some(A)), vec![]);

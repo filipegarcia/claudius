@@ -124,6 +124,12 @@ impl ContextOverlayView {
         }
     }
 
+    /// There is nothing to load, and why.
+    pub fn fail(&mut self, error: String, cx: &mut Context<Self>) {
+        self.model.settle(Err(error));
+        cx.notify();
+    }
+
     pub fn model(&self) -> &ContextModel {
         &self.model
     }

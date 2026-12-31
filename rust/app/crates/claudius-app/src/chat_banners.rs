@@ -366,7 +366,7 @@ pub(crate) fn cleared_banner_el(
 }
 
 impl Shell {
-    /// The live chat, while it is bound to the chat route's tab.
+    /// The live chat, while it shows the chat route's tab.
     fn bound_chat(&self) -> Option<LiveChat> {
         let tab = self.chat_tab()?;
         self.chat_for_session(&tab)
@@ -376,7 +376,7 @@ impl Shell {
     /// the chat flags the session and asks for a page load at it.
     pub fn open_skipped_boot_session(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = self.bound_chat() {
-            chat.act(|s, env| s.open_skipped_boot_session(env));
+            chat.observe(|s, env| s.open_skipped_boot_session(env));
         }
         cx.notify();
     }
@@ -384,7 +384,7 @@ impl Shell {
     /// The notice's × (`dismissSkippedBootSession`).
     pub fn dismiss_skipped_boot_session(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = self.bound_chat() {
-            chat.act(|s, _| {
+            chat.observe(|s, _| {
                 s.dismiss_skipped_boot_session();
                 Vec::new()
             });
@@ -1203,9 +1203,13 @@ impl Shell {
     /// A notice panel's click, on the bound session: its live chat, else
     /// the sink a test set over the fixture.
     pub fn notice_act(&mut self, act: NoticeAct, cx: &mut Context<Self>) {
-        if let Some(chat) = self.bound_chat() {
-            chat.act(move |s, env| act.apply(s, env));
-        } else if let (Some(sink), Some(tab)) = (self.notices.sink.clone(), self.chat_tab()) {
+        let Some(tab) = self.chat_tab() else { return };
+        if let Some(chat) = self.chat_for_session(&tab) {
+            match act {
+                NoticeAct::Dismiss(_) => chat.on_shown(&tab, move |s, env| act.apply(s, env)),
+                NoticeAct::ReEnableAdvisor(_) => chat.tell(&tab, move |s, env| act.apply(s, env)),
+            };
+        } else if let Some(sink) = self.notices.sink.clone() {
             sink(&tab, &act);
         }
         cx.notify();

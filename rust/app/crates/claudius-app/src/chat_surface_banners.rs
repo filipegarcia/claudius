@@ -58,6 +58,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+use crate::chat::AppEnv;
 use crate::chat_banners::{SM_BREAKPOINT_PX, read_bound};
 use crate::nav::FocusLevel;
 use crate::shell::Shell;
@@ -361,6 +362,20 @@ pub enum SurfaceBannerAct {
 }
 
 impl SurfaceBannerAct {
+    /// A banner's close, which a restored tab does without waking.
+    fn is_dismiss(&self) -> bool {
+        matches!(
+            self,
+            SurfaceBannerAct::DismissTodosAutoCleared
+                | SurfaceBannerAct::DismissFeedback
+                | SurfaceBannerAct::DismissOpusOverload
+                | SurfaceBannerAct::DismissLongContextCredits
+                | SurfaceBannerAct::DismissAuthFailed
+                | SurfaceBannerAct::DismissTokenExpiring
+                | SurfaceBannerAct::DismissRecap
+        )
+    }
+
     /// Applies the action to `ChatState`, matching `ChatSurface.tsx`.
     pub fn apply(&self, s: &mut ChatState, env: &mut dyn ClientEnv) -> Vec<Effect> {
         match self {
@@ -910,9 +925,24 @@ impl Shell {
                 SurfaceBannerAct::CreateNewSession => {
                     chat.start_fresh();
                 }
+                SurfaceBannerAct::RenameTitle(title) => {
+                    let renamed = chat.rename(&tab, title);
+                    cx.spawn(async move |this, cx| {
+                        let Ok(outcome) = renamed.await else { return };
+                        let action = Action::RenameTitle;
+                        let done = Effect::ActionResolved { action, outcome };
+                        let _ = this.update(cx, |this, cx| on_action_resolved(this, &done, cx));
+                    })
+                    .detach();
+                }
                 _ => {
                     let a = act.clone();
-                    chat.act(move |s, env| a.apply(s, env));
+                    let run = move |s: &mut ChatState, env: &mut AppEnv| a.apply(s, env);
+                    if act.is_dismiss() {
+                        chat.on_shown(&tab, run);
+                    } else {
+                        chat.tell(&tab, run);
+                    }
                 }
             }
         }
