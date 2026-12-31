@@ -2088,3 +2088,34 @@ fn a_failed_header_rename_keeps_the_typed_name_and_its_error() {
     settle(cx);
     assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
 }
+
+/// GF384: a title being edited is its own chat's. Enter, or the field losing
+/// the focus, after a switch renames neither chat, before the next frame
+/// or after it.
+#[test]
+fn a_title_being_edited_never_names_the_chat_switched_to() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let other = shell.read_with(cx, |s, _| {
+        let ws = s.state().active_workspace().unwrap().id.clone();
+        let tabs = s.state().strip(&ws).unwrap().tabs().to_vec();
+        tabs.into_iter().find(|t| t != SSE).unwrap()
+    });
+    for (drawn, focus_composer) in [(false, true), (false, false), (true, true)] {
+        shell.update(cx, |s, cx| s.update_state(cx, |s| s.select_tab(SSE)));
+        settle(cx);
+        click(cx, "recap-banner-button");
+        cx.simulate_input("for the first chat");
+        assert!(shell.read_with(cx, |s, _| s.recap_editing()));
+        shell.update(cx, |s, cx| s.update_state(cx, |s| s.select_tab(&other)));
+        if drawn {
+            settle(cx);
+            cx.simulate_keystrokes("enter");
+        } else {
+            shell.update(cx, |s, cx| s.commit_recap_edit(focus_composer, cx));
+        }
+        settle(cx);
+        assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
+        assert_eq!(tr.acts(), vec![], "drawn: {drawn}");
+    }
+}
