@@ -60,10 +60,13 @@ pub mod create_options;
 mod input;
 /// The live-`system/init` hooks behind [`Session::broadcast`] (S28a).
 mod live_init;
+/// What a connecting tab is sent, and what was ever sent.
+mod replay_buffer;
 /// The transcript-folder check at session start (CC 2.1.354).
 pub mod transcript_dir;
 
-pub const BUFFER_CAP: usize = 1000;
+pub use replay_buffer::BUFFER_CAP;
+use replay_buffer::{ReplayBuffer, Sent};
 /// `recentDenials` keeps the last 20 permission denials (`/permissions` → Recent Denials).
 pub const RECENT_DENIALS_CAP: usize = 20;
 pub const TODO_TASK_TOOL_NAMES: [&str; 5] = [
@@ -267,8 +270,9 @@ struct Sub {
 
 #[derive(Default)]
 struct State {
-    buffer: Vec<Value>,
-    buffer_trimmed: bool,
+    buffer: ReplayBuffer,
+    /// Every message sent, those the buffer no longer holds too.
+    sent: Sent,
     subs: Vec<Sub>,
     next_sub_id: u64,
     holder_id: Option<String>,
@@ -629,12 +633,8 @@ impl State {
             ev["at"] = json!(now_ms());
         }
         if should_buffer_event(&ev) {
+            self.sent.note(&ev);
             self.buffer.push(ev.clone());
-            if self.buffer.len() > BUFFER_CAP {
-                self.buffer_trimmed = true;
-                let drop_n = self.buffer.len() - BUFFER_CAP;
-                self.buffer.drain(..drop_n);
-            }
         }
         self.capture_snapshot_state(&ev);
         self.capture_task_state(&ev);
@@ -1411,14 +1411,10 @@ impl State {
         self.broadcast_turn_status_if_changed();
     }
 
-    /// The ids of the messages in the buffer.
-    fn buffered_uuids(&self) -> HashSet<String> {
-        self.buffer
-            .iter()
-            .filter(|e| ev_type(e) == "sdk")
-            .filter_map(|e| e["message"].get("uuid")?.as_str())
-            .map(str::to_owned)
-            .collect()
+    /// The time of the oldest message in the buffer.
+    fn oldest_message_at(&self) -> Option<i64> {
+        let of = |e: &Value| e["at"].as_i64().filter(|_| ev_type(e) == "sdk");
+        self.buffer.iter().find_map(of)
     }
 
     /// `drainPendingDecisions(reason)`.
@@ -2027,7 +2023,7 @@ impl Session {
         self.sub_count.subscribe()
     }
     pub fn buffer_snapshot(&self) -> Vec<Value> {
-        self.with(|st| st.buffer.clone())
+        self.with(|st| st.buffer.to_vec())
     }
     pub fn recent_denials(&self) -> Vec<Value> {
         self.with(|st| st.recent_denials.clone())
@@ -3819,7 +3815,7 @@ impl Session {
         let (tx, rx) = mpsc::unbounded_channel::<Value>();
         let (sub_id, count) = self.with(|st| {
             let (events, start_idx, more) = select_replay_window(&st.buffer, tail);
-            let has_more = more || st.buffer_trimmed;
+            let has_more = more || st.buffer.trimmed;
             tracing::debug!(
                 target: log::SESS_LOAD,
                 id = %self.id,
@@ -6029,8 +6025,9 @@ impl Session {
         });
     }
 
-    /// `resyncFromDisk()` — append transcript entries the buffer hasn't seen
-    /// (e.g. turns written by another client of the same session file).
+    /// `resyncFromDisk()` — append transcript entries this chat hasn't sent
+    /// (e.g. turns written by another client of the same session file). The
+    /// TS sends again what its buffer no longer holds (GF556).
     pub fn resync_from_disk(&self) -> usize {
         self.jsonl_resync_busy.store(true, Ordering::SeqCst);
         let _busy = ClearOnDrop(&self.jsonl_resync_busy);
@@ -6042,19 +6039,29 @@ impl Session {
             log_empty();
             return 0;
         };
-        // What the buffer lacks, each with the time it is sent under: its own,
-        // else 1 ms after the message before it.
+        // What this chat never sent, each with the time it is sent under: its
+        // own, else 1 ms after the message before it.
         let read = crate::transcript_cache::live(&file, false, |disk| {
-            let seen = self.with(|st| st.buffered_uuids());
             let (mut picked, mut times) = (Vec::new(), Vec::new());
             let mut carried: Option<i64> = None;
-            for i in 0..disk.len() {
-                carried = disk.at(i).or(carried.map(|c| c + 1));
-                if !seen.contains(disk.uuid(i)) {
+            self.with(|st| {
+                // Older than all a trimmed buffer holds: a tab pages it, and
+                // sent now it would stand after newer ones.
+                let oldest = st.buffer.trimmed.then(|| st.oldest_message_at());
+                let oldest = oldest.flatten();
+                for i in 0..disk.len() {
+                    carried = disk.at(i).or(carried.map(|c| c + 1));
+                    if st.sent.has(disk.uuid(i)) {
+                        continue;
+                    }
+                    if carried.zip(oldest).is_some_and(|(at, oldest)| at < oldest) {
+                        st.sent.add(disk.uuid(i));
+                        continue;
+                    }
                     picked.push(i);
                     times.push(carried);
                 }
-            }
+            });
             Ok((disk.len(), disk.build(&picked)?, times))
         });
         let (disk_len, missing, times) = match read {
@@ -6078,11 +6085,10 @@ impl Session {
         };
         self.with(|st| {
             // Looked at again: the CLI may have sent some meanwhile.
-            let seen = st.buffered_uuids();
             let mut added = 0;
             for (m, at) in missing.into_iter().zip(times) {
                 let known = m.get("uuid").and_then(Value::as_str);
-                if known.is_none_or(|uuid| seen.contains(uuid)) {
+                if known.is_none_or(|uuid| st.sent.has(uuid)) {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);

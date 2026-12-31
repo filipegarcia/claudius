@@ -236,7 +236,7 @@ fn broadcast_matches_ts() {
         );
         let (trimmed, mid, rem) = s.with(|st| {
             (
-                st.buffer_trimmed,
+                st.buffer.trimmed,
                 st.mid_turn_reminders.take(),
                 st.reminders.take(),
             )
