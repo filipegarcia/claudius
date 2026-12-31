@@ -33,7 +33,7 @@ mod mac {
     use std::time::Duration;
 
     use claudius_webview::dialogs::{Answer, Question};
-    use claudius_webview::page_ui::{Done, TakeDown};
+    use claudius_webview::page_ui::{Chosen, Done, Files, TakeDown};
     use claudius_webview::sandbox::{self, Gesture, Served};
     use claudius_webview::{mac, native, page_ui};
     use futures::channel::mpsc;
@@ -50,6 +50,11 @@ mod mac {
     impl page_ui::Sheets for Nobody {
         fn ask(&self, q: &Question, _: bool, _: &NSWindow, _: Done<Answer>) -> TakeDown {
             println!("the user was asked: {q:?}");
+            std::process::exit(1)
+        }
+
+        fn choose(&self, files: &Files, _: &NSWindow, _: Done<Chosen>) -> TakeDown {
+            println!("the user was asked: {files:?}");
             std::process::exit(1)
         }
     }

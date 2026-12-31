@@ -1,6 +1,6 @@
 //! A page's questions as AppKit sheets on its own window, so the app's other windows stay
-//! usable (GF852). Nothing in the tests or the examples shows one: they check what
-//! [`dialog`] builds, and answer through a stand-in for [`Sheets`].
+//! usable (GF852, GF869). Nothing in the tests or the examples shows one: they check what
+//! [`dialog`] and [`chooser`] build, and answer through a stand-in for [`Sheets`].
 
 use std::cell::Cell;
 use std::ptr::NonNull;
@@ -9,13 +9,14 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly as _};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSControlStateValueOn, NSModalResponse, NSTextField,
-    NSWindow,
+    NSAlert, NSAlertFirstButtonReturn, NSControlStateValueOn, NSModalResponse, NSModalResponseOK,
+    NSOpenPanel, NSTextField, NSWindow,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSTimer};
+use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSTimer};
+use objc2_uniform_type_identifiers::UTType;
 
 use crate::dialogs::{Answer, Kind, Question};
-use crate::page_ui::{Done, Sheets, TakeDown, lossy};
+use crate::page_ui::{Chosen, Done, Files, Sheets, TakeDown, lossy};
 
 /// The [`Sheets`] the app uses.
 pub struct AppKit;
@@ -50,6 +51,38 @@ impl Sheets for AppKit {
         alert.beginSheetModalForWindow_completionHandler(window, Some(&ended));
         take_down(sheet)
     }
+
+    fn choose(&self, files: &Files, window: &NSWindow, done: Done<Chosen>) -> TakeDown {
+        let panel = chooser(files, window.mtm());
+        let (shown, done) = (panel.clone(), Cell::new(Some(done)));
+        let ended = RcBlock::new(move |code: NSModalResponse| {
+            if let Some(done) = done.take() {
+                done((code == NSModalResponseOK).then(|| shown.URLs()));
+            }
+        });
+        panel.beginSheetModalForWindow_completionHandler(window, &ended);
+        take_down(Retained::into_super(Retained::into_super(
+            Retained::into_super(panel),
+        )))
+    }
+}
+
+/// The open panel for `files`. It never holds up quitting the app: AppKit's own default.
+#[doc(hidden)]
+pub fn chooser(files: &Files, mtm: MainThreadMarker) -> Retained<NSOpenPanel> {
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseFiles(true);
+    panel.setCanChooseDirectories(files.folders);
+    panel.setAllowsMultipleSelection(files.multiple);
+    let types: Vec<_> = files
+        .extensions
+        .iter()
+        .filter_map(|e| UTType::typeWithFilenameExtension(&NSString::from_str(e)))
+        .collect();
+    if !types.is_empty() {
+        panel.setAllowedContentTypes(&NSArray::from_retained_slice(&types));
+    }
+    panel
 }
 
 /// The alert for `question`, and a prompt's text field.

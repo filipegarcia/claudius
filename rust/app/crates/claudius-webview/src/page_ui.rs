@@ -7,7 +7,8 @@
 //! - `alert`, `confirm` and `prompt` (GF852): a question on the page's window
 //!   ([`Sheets`]) in the in-app browser; closed at once in a preview, whose sandbox has
 //!   no dialogs either;
-//! - a file chooser: the system's open panel.
+//! - a file chooser (GF869): the system's open panel on the page's window, with the kinds
+//!   of file the page accepts.
 //!
 //! A web view has one question up at a time: another one asked meanwhile is closed at
 //! once. The question goes, answered as closed, when its [`PageUi`] is dropped.
@@ -23,9 +24,10 @@ use block2::DynBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, Message as _};
-use objc2::{define_class, msg_send};
-use objc2_app_kit::{NSModalResponseOK, NSOpenPanel, NSWindow};
+use objc2::{define_class, msg_send, sel};
+use objc2_app_kit::NSWindow;
 use objc2_foundation::{NSArray, NSRange, NSString, NSURL};
+use objc2_uniform_type_identifiers::UTType;
 use objc2_web_kit::{
     WKFrameInfo, WKMediaCaptureType, WKNavigationAction, WKOpenPanelParameters,
     WKPermissionDecision, WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration,
@@ -47,6 +49,18 @@ pub struct Requests {
     pub dialogs: bool,
 }
 
+/// What a page's file chooser takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Files {
+    pub multiple: bool,
+    pub folders: bool,
+    /// The file extensions of the kinds it accepts, without dots; empty for any file.
+    pub extensions: Vec<String>,
+}
+
+/// The files the user chose; none when the chooser was closed.
+pub type Chosen = Option<Retained<NSArray<NSURL>>>;
+
 /// Takes the user's answer.
 pub type Done<T> = Box<dyn FnOnce(T)>;
 
@@ -63,6 +77,8 @@ pub trait Sheets {
         window: &NSWindow,
         done: Done<Answer>,
     ) -> TakeDown;
+
+    fn choose(&self, files: &Files, window: &NSWindow, done: Done<Chosen>) -> TakeDown;
 }
 
 /// The question on the screen.
@@ -175,26 +191,58 @@ define_class!(
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         fn choose_files(
             &self,
-            _webview: &WKWebView,
+            webview: &WKWebView,
             wanted: &WKOpenPanelParameters,
             _frame: &WKFrameInfo,
             done: &DynBlock<dyn Fn(*mut NSArray<NSURL>)>,
         ) {
-            let panel = NSOpenPanel::openPanel(self.mtm());
-            panel.setCanChooseFiles(true);
+            let done = done.copy();
+            let reply = Reply::new(None, move |chosen: Chosen| {
+                let urls = chosen.as_ref().map(Retained::as_ptr);
+                done.call((urls.map_or(null_mut(), <*const _>::cast_mut),));
+            });
             // SAFETY: plain getters of live parameters, on the main thread.
-            unsafe {
-                panel.setAllowsMultipleSelection(wanted.allowsMultipleSelection());
-                panel.setCanChooseDirectories(wanted.allowsDirectories());
-            }
-            if panel.runModal() == NSModalResponseOK {
-                done.call((Retained::as_ptr(&panel.URLs()).cast_mut(),));
-            } else {
-                done.call((null_mut(),));
-            }
+            let (multiple, folders) =
+                unsafe { (wanted.allowsMultipleSelection(), wanted.allowsDirectories()) };
+            let files = Files {
+                multiple,
+                folders,
+                extensions: extensions(wanted),
+            };
+            self.show(webview, reply, |sheets, window, done| {
+                Some(sheets.choose(&files, window, done))
+            });
         }
     }
 );
+
+/// The extensions of the kinds of file a chooser accepts (its `accept`), as WebKit works
+/// them out. Not in its public headers, so they are asked for first; without them, or
+/// when it accepts a kind this Mac has no extension for, any file.
+fn extensions(wanted: &WKOpenPanelParameters) -> Vec<String> {
+    let (kinds, all) = (sel!(_acceptedMIMETypes), sel!(_allowedFileExtensions));
+    if !wanted.respondsToSelector(kinds) || !wanted.respondsToSelector(all) {
+        return Vec::new();
+    }
+    type Strings = Option<Retained<NSArray<NSString>>>;
+    // SAFETY: getters of an array of strings, or nil, on the main thread.
+    let kinds: Strings = unsafe { msg_send![wanted, _acceptedMIMETypes] };
+    let all: Strings = unsafe { msg_send![wanted, _allowedFileExtensions] };
+    let unknown = |kind: Retained<NSString>| {
+        !lossy(&kind).ends_with("/*")
+            && UTType::typeWithMIMEType(&kind).is_none_or(|t| t.isDynamic())
+    };
+    if kinds.is_some_and(|kinds| kinds.iter().any(unknown)) {
+        return Vec::new();
+    }
+    // A file's own extension is what follows its last dot (`tar.gz`).
+    let last = |e: Retained<NSString>| {
+        let e = lossy(&e);
+        e.rsplit('.').next().unwrap_or_default().to_owned()
+    };
+    all.map(|all| all.iter().map(last).collect())
+        .unwrap_or_default()
+}
 
 /// A string of the page's, which may hold half a surrogate pair (`"\ud800"`): that has no
 /// UTF-8, so it is read as UTF-16.

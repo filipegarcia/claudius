@@ -7,8 +7,8 @@
 //! ```
 //!
 //! The pages ask for WebKit's mock microphone and camera (never the Mac's own), call
-//! `window.open` while their window is on no display, and show dialogs, which a stand-in
-//! for the user answers. It exits 1 when an answer isn't the one it should be.
+//! `window.open` while their window is on no display, and show dialogs and file choosers, which a
+//! stand-in for the user answers. It exits 1 when an answer isn't the one it should be.
 
 #[cfg(target_os = "macos")]
 mod support;
@@ -32,12 +32,12 @@ mod mac {
 
     use claudius_webview::browser::{self, PageEvent};
     use claudius_webview::dialogs::{Answer, Kind, Question};
-    use claudius_webview::page_ui::{self, Done, PageUi, Sheets, TakeDown};
+    use claudius_webview::page_ui::{self, Chosen, Done, Files, PageUi, Sheets, TakeDown};
     use claudius_webview::sheets;
     use futures::channel::mpsc;
     use objc2::MainThreadOnly as _;
     use objc2_app_kit::{NSApplication, NSWindow};
-    use objc2_foundation::NSPoint;
+    use objc2_foundation::{NSArray, NSPoint, NSString, NSURL};
 
     use crate::support;
 
@@ -55,7 +55,7 @@ const run = (steps) => setTimeout(async () => { await steps(); await seen('done'
 </script>"#;
 
     /// The pages, by path.
-    const PAGES: [(&str, &str); 3] = [
+    const PAGES: [(&str, &str); 4] = [
         (
             "/asks",
             "run(async () => {
@@ -85,6 +85,17 @@ const run = (steps) => setTimeout(async () => { await steps(); await seen('done'
   await attempt('closed', async () => confirm('fine'));
 })",
         ),
+        (
+            "/files",
+            "const pick = (set, meanwhile) => {
+  const input = Object.assign(document.createElement('input'), { type: 'file' }, set);
+  input.onchange = () => seen('chose ' + [...input.files].map((f) => f.name));
+  input.oncancel = () => seen('cancelled');
+  input.click();
+  if (meanwhile) setTimeout(() => seen('meanwhile: ' + confirm('fine')), 0);
+};
+seen('ready');",
+        ),
     ];
 
     /// Stands in for the user: what each question looked like, and those not answered yet.
@@ -92,6 +103,7 @@ const run = (steps) => setTimeout(async () => { await steps(); await seen('done'
     struct User {
         asked: RefCell<Vec<String>>,
         waiting: RefCell<Vec<(String, Done<Answer>)>>,
+        choosing: RefCell<Option<Done<Chosen>>>,
         taken_down: Rc<Cell<usize>>,
     }
 
@@ -106,12 +118,30 @@ const run = (steps) => setTimeout(async () => { await steps(); await seen('done'
                 .borrow_mut()
                 .push(format!("{title}: {message}, {kind:?}, {offer}"));
             self.waiting.borrow_mut().push((message.clone(), done));
-            let taken_down = self.taken_down.clone();
-            Box::new(move || taken_down.set(taken_down.get() + 1))
+            self.take_down()
+        }
+
+        fn choose(&self, files: &Files, _: &NSWindow, done: Done<Chosen>) -> TakeDown {
+            // WebKit adds the formats it converts (HEIC for PNG), so not the whole list.
+            let takes =
+                ["csv", "png", "pdf", "gz"].map(|e| files.extensions.iter().any(|x| x == e));
+            self.asked.borrow_mut().push(format!(
+                "multiple {}, folders {}, any file {}, csv, png, pdf, gz {takes:?}",
+                files.multiple,
+                files.folders,
+                files.extensions.is_empty()
+            ));
+            self.choosing.replace(Some(done));
+            self.take_down()
         }
     }
 
     impl User {
+        fn take_down(&self) -> TakeDown {
+            let taken_down = self.taken_down.clone();
+            Box::new(move || taken_down.set(taken_down.get() + 1))
+        }
+
         /// Answers what is up, but for a question that says to wait.
         fn answer(&self) {
             let up: Vec<_> = self.waiting.take();
@@ -233,6 +263,7 @@ const run = (steps) => setTimeout(async () => { await steps(); await seen('done'
         asks(&mut guard);
         dialogs(&mut guard);
         closing(&mut guard);
+        files(&mut guard);
         alerts(&mut guard);
         println!("{}", if guard.ok { "ok" } else { "FAILED" });
         std::process::exit(i32::from(!guard.ok));
@@ -333,6 +364,106 @@ const run = (steps) => setTimeout(async () => { await steps(); await seen('done'
         guard.check("its question", &[counts], &["1 asked, 1 taken down"]);
         drop(visit.webview);
         support::pump_until(&guard.app, Duration::from_millis(500), || false);
+    }
+
+    /// File choosers: one chosen from, one closed, and one whose window closes.
+    fn files(guard: &mut Guard) {
+        let mut visit = guard.visit("/files");
+        guard.until(&visit, "ready");
+        let file = NSURL::fileURLWithPath(&NSString::from_str(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/Cargo.toml"
+        )));
+        let choose = |visit: &Visit, input: &str| {
+            visit.webview.evaluate_script(input).unwrap();
+            support::pump_until(&guard.app, Duration::from_secs(10), || {
+                visit.user.choosing.borrow().is_some()
+            });
+            visit.user.choosing.take()
+        };
+        // A dialog asked while the chooser is up is closed at once.
+        if let Some(done) = choose(
+            &visit,
+            "pick({ accept: '.csv,image/png', multiple: true }, true)",
+        ) {
+            guard.until(&visit, "meanwhile: false");
+            done(Some(NSArray::from_retained_slice(&[file])));
+        }
+        guard.until(&visit, "chose Cargo.toml");
+        if let Some(done) = choose(&visit, "pick({ webkitdirectory: true })") {
+            done(None);
+        }
+        guard.until(&visit, "cancelled");
+        // Wildcards, an extension of two parts, and a kind macOS doesn't know.
+        for accept in ["image/*,.pdf", ".tar.gz", "image/*,application/x-foo"] {
+            if let Some(done) = choose(&visit, &format!("pick({{ accept: '{accept}' }})")) {
+                done(None);
+            }
+        }
+        support::pump_until(&guard.app, Duration::from_millis(300), || false);
+        let late = choose(&visit, "pick({})");
+        visit.ui = None;
+        if let Some(done) = late {
+            done(None);
+        }
+        support::pump_until(&guard.app, Duration::from_millis(500), || false);
+        let said = guard.said();
+        guard.check(
+            "file choosers",
+            &said,
+            &[
+                "ready",
+                "meanwhile: false",
+                "chose Cargo.toml",
+                "cancelled",
+                "cancelled",
+                "cancelled",
+                "cancelled",
+                "cancelled",
+            ],
+        );
+        let asked = visit.user.asked.take();
+        guard.check(
+            "choosers",
+            &asked,
+            &[
+                "multiple true, folders false, any file false, csv, png, pdf, gz [true, true, false, false]",
+                "multiple false, folders true, any file true, csv, png, pdf, gz [false, false, false, false]",
+                "multiple false, folders false, any file false, csv, png, pdf, gz [false, true, true, false]",
+                "multiple false, folders false, any file false, csv, png, pdf, gz [false, false, false, true]",
+                "multiple false, folders false, any file true, csv, png, pdf, gz [false, false, false, false]",
+                "multiple false, folders false, any file true, csv, png, pdf, gz [false, false, false, false]",
+            ],
+        );
+        let panel = sheets::chooser(
+            &Files {
+                multiple: true,
+                folders: false,
+                extensions: vec!["csv".into(), "png".into()],
+            },
+            guard.app.mtm(),
+        );
+        let types: Vec<String> = panel
+            .allowedContentTypes()
+            .iter()
+            .map(|t| t.identifier().to_string())
+            .collect();
+        guard.check(
+            "the panel's types",
+            &types,
+            &["public.comma-separated-values-text", "public.png"],
+        );
+        let panel = format!(
+            "multiple {}, folders {}, quits {}",
+            panel.allowsMultipleSelection(),
+            panel.canChooseDirectories(),
+            !panel.preventsApplicationTerminationWhenModal(),
+        );
+        guard.check(
+            "the panel",
+            &[panel],
+            &["multiple true, folders false, quits true"],
+        );
     }
 
     /// The real alerts, built and never shown.

@@ -24,7 +24,7 @@
 //!
 //! On macOS what a page asks of the app past that goes through `crate::page_ui`: the
 //! microphone and the camera are refused, and a page's `alert`, `confirm` and `prompt`
-//! ask on its window, naming the site.
+//! ask on its window, naming the site. Its file chooser opens there too.
 //!
 //! Differences: downloads are refused (Electron asks where to save; there is no
 //! download UI here), and the window shows at once on a white page rather than at

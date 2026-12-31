@@ -86,7 +86,7 @@ pub struct Dialogs {
 
 impl Dialogs {
     /// Whether a page may show a dialog now, and then whether the dialog offers to be
-    /// the last: from the second one on, as Electron's.
+    /// the last: from the second one on (in Electron only with `safeDialogs`).
     pub fn may_ask(&mut self) -> Option<bool> {
         (!self.silenced).then(|| std::mem::replace(&mut self.shown, true))
     }
