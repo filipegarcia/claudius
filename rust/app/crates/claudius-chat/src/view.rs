@@ -16,6 +16,10 @@
 //! [`crate::scroll_gate`]). "Jump to latest"
 //! shows while the list isn't following.
 //!
+//! **Older messages** ([`older`]): with more above, the list asks for the
+//! page before its first message once its top row is within 200 px of the
+//! viewport, and what the reader sees stays where it is when a page lands.
+//!
 //! The tool cards ([`card_view`]): a running call's timer reads the view's
 //! clock as its row renders, and the view ticks once a second while a card
 //! shows one, or a rate-limit countdown runs (U06e: `useResetCountdown`'s
@@ -32,6 +36,7 @@ pub mod inline_code_view;
 pub mod lightbox;
 mod limit_panels;
 pub(crate) mod math_view;
+mod older;
 mod peer_view;
 mod pill_view;
 pub mod pre_wrap;
@@ -108,6 +113,9 @@ use crate::verbose::{self, Verbose};
 
 /// Rows laid out past each edge of the viewport.
 const OVERDRAW: f32 = 800.;
+
+/// The list's `py-6`: the space over its first row and under its last.
+const LIST_PAD: f32 = 24.;
 
 /// The palette colors and Tailwind steps the rows use.
 #[derive(Clone, Copy)]
@@ -677,6 +685,9 @@ pub struct TranscriptView {
     /// item ([`Self::set_tail`], T07b2b), and the observation that
     /// remeasures it when it changes.
     tail: Option<(AnyView, Subscription)>,
+    /// Paging older messages in, and the row that keeps its place then
+    /// (GF138).
+    older: older::Older,
     _listen: Task<()>,
     _escape: Subscription,
 }
@@ -717,8 +728,12 @@ impl TranscriptView {
         list.set_follow_mode(FollowMode::Tail);
         let this = cx.entity().downgrade();
         list.set_scroll_handler(move |_, _, cx| {
-            // Repaint the "Jump to latest" button's state.
-            let _ = this.update(cx, |_, cx| cx.notify());
+            // Repaint the "Jump to latest" button's state. (The list is
+            // borrowed here: nothing may read it.)
+            let _ = this.update(cx, |this, cx| {
+                this.older.scrolled();
+                cx.notify();
+            });
         });
         let mut view = TranscriptView {
             source,
@@ -791,6 +806,7 @@ impl TranscriptView {
             pending_center: None,
             splash: Default::default(),
             tail: None,
+            older: Default::default(),
             _listen: listen,
             _escape: escape,
         };
@@ -1399,7 +1415,7 @@ impl TranscriptView {
     /// The pinned prompt's rows, and whether they stick to the top now.
     pub fn pinned(&self) -> Option<(PinnedGroup, bool)> {
         let g = self.pin?;
-        Some((g, g.stuck(self.list.logical_scroll_top())))
+        Some((g, g.stuck(self.top_row())))
     }
 
     /// Marks row `key` hovered or not (the rows' `on_hover`; the screenshots).
@@ -1542,6 +1558,7 @@ impl TranscriptView {
     /// Scrolls to the bottom and follows the tail again.
     pub fn jump_to_latest(&mut self, cx: &mut Context<Self>) {
         self.pending_center = None;
+        self.older.release();
         self.list.set_follow_mode(FollowMode::Tail);
         cx.notify();
     }
@@ -1562,6 +1579,7 @@ impl TranscriptView {
             return;
         };
         self.pending_center = None;
+        self.older.release();
         self.list.scroll_to(ListOffset {
             item_ix: ix,
             offset_in_item: px(0.),
@@ -2148,6 +2166,7 @@ impl TranscriptView {
         };
         self.pending_center = None;
         self.search_highlight = Some(uuid.to_owned());
+        self.older.release();
         self.list.pause_following_tail();
         self.list.scroll_to(ListOffset {
             item_ix: ix,
@@ -2169,6 +2188,7 @@ impl TranscriptView {
         let Some((old_ix, key, open)) = self.task_card(tool_use_id) else {
             return false;
         };
+        self.keep_reading_place();
         let was_visible = self.row_visible(old_ix);
         self.list.pause_following_tail();
         if !open {
@@ -2409,6 +2429,7 @@ impl TranscriptView {
                 },
             ),
         };
+        self.hold_reading_place(&old.rows);
         self.splice(&old.rows);
         self.after_change(cx);
         (tips, redraw)
@@ -2443,6 +2464,7 @@ impl TranscriptView {
             });
             if self.anchored_user.is_some() && anchor {
                 self.pending_center = None;
+                self.older.release();
                 self.list.set_follow_mode(FollowMode::Tail);
             }
             self.anchored_user = Some(t.last_user_uuid.clone());
@@ -2750,8 +2772,10 @@ impl TranscriptView {
                     .px(px(6.))
             });
         let id = SharedString::from(format!("row-{key}"));
+        let place = self.reading_place_probe(ix);
         let row = div()
-            .id(id)
+            .id(id.clone())
+            .debug_selector(move || id.to_string())
             .when_some(article, |d, (name, time)| {
                 d.role(AxRole::Article)
                     .aria_label(name)
@@ -2765,6 +2789,7 @@ impl TranscriptView {
                 )
             })
             .child(column.child(body))
+            .children(place)
             .a11y();
         // Stuck, the prompt is one element in the web's DOM: its buttons come
         // after the rows above its row and before the rows below, though the
@@ -4598,13 +4623,14 @@ impl Render for TranscriptView {
             return root.child(self.placeholder(&c, window, cx)).a11y();
         }
         self.splash_gone();
+        self.keep_reading_place();
         let show_jump =
             !self.list.is_following_tail() && self.list.is_scrolled_to_end() != Some(true);
         let list_el = list(self.list.clone(), cx.processor(Self::render_row))
             .flex_1()
             .min_h_0()
             .w_full()
-            .py(px(24.));
+            .py(px(LIST_PAD));
         self.pin_stuck = false;
         self.tab_slot.clear();
         let sticky = self.sticky_prompt(window, cx);
@@ -4613,6 +4639,8 @@ impl Render for TranscriptView {
         let lightbox = self.lightbox_view(window, cx);
         let restore = self.restore_view(window, cx);
         root.child(list_el)
+            // After the list: its prepaint reads this frame's layout.
+            .child(self.older_probe(cx))
             .children(sticky)
             .children(lightbox)
             .children(restore)

@@ -527,7 +527,8 @@ mod older_paging {
         session_id: Option<String>,
         state: ChatState,
         pages: VecDeque<OlderPage>,
-        pending: Option<oneshot::Sender<()>>,
+        /// Who waits for the page in flight; empty for none.
+        pending: Vec<oneshot::Sender<()>>,
         load_calls: usize,
         search_urls: Vec<String>,
         pending_searches: VecDeque<PendingSearch>,
@@ -540,21 +541,29 @@ mod older_paging {
     }
 
     impl PagedTranscripts {
+        /// `initial` under enough live history that neither the bottom nor
+        /// a match in it is near the list's top row, which would ask for a
+        /// page by itself (GF138).
         fn new(
             initial: Vec<Arc<DisplayMessage>>,
             has_more_above: bool,
             pages: Vec<OlderPage>,
         ) -> Self {
+            let filler = ["Filler paragraph."; 8].join("\n\n");
+            let mut messages: Vec<_> = (0..12)
+                .map(|i| user_msg(&format!("filler-{i}"), &filler, 2_500.0 + f64::from(i)))
+                .collect();
+            messages.extend(initial);
             let mut state = ChatState::new("tab-paged");
             state.ready = true;
-            state.messages = initial;
+            state.messages = messages;
             state.has_more_above = Some(json!(has_more_above));
             Self {
                 inner: Arc::new(Mutex::new(PagedInner {
                     session_id: None,
                     state,
                     pages: pages.into(),
-                    pending: None,
+                    pending: Vec::new(),
                     load_calls: 0,
                     search_urls: Vec::new(),
                     pending_searches: VecDeque::new(),
@@ -604,10 +613,8 @@ mod older_paging {
         /// the next queued older page (or leaving messages unchanged if empty).
         fn resolve_next_page(&self) {
             let mut inner = self.inner.lock().unwrap();
-            let done_tx = inner
-                .pending
-                .take()
-                .expect("expected an in-flight load_older request");
+            let done = std::mem::take(&mut inner.pending);
+            assert!(!done.is_empty(), "expected an in-flight load_older request");
             inner.state.loading_older = false;
             if let Some(page) = inner.pages.pop_front() {
                 let mut combined = page.messages;
@@ -623,7 +630,9 @@ mod older_paging {
                     .is_ok()
                 });
             }
-            let _ = done_tx.send(());
+            for tx in done {
+                let _ = tx.send(());
+            }
         }
     }
 
@@ -666,10 +675,14 @@ mod older_paging {
             if !claudius_chat::text::truthy(inner.state.has_more_above.as_ref()) {
                 return None;
             }
+            let (tx, rx) = oneshot::channel();
+            inner.pending.push(tx);
+            // A page in flight is waited for, as the live source does.
+            if inner.state.loading_older {
+                return Some(rx);
+            }
             inner.load_calls += 1;
             inner.state.loading_older = true;
-            let (tx, rx) = oneshot::channel();
-            inner.pending = Some(tx);
             let sid = session_id.to_owned();
             inner.subscribers.retain(|s| {
                 s.unbounded_send(TranscriptChange {
@@ -857,9 +870,12 @@ mod older_paging {
         settle(cx);
         assert_eq!(paged.load_calls(), 2);
 
+        // The bar stops at page 2 and jumps to its first message, whose place
+        // near the top row asks for the page above (GF138): one more call,
+        // not the bar's.
         paged.resolve_next_page();
         settle(cx);
-        assert_eq!(paged.load_calls(), 2);
+        assert_eq!(paged.load_calls(), 3);
         cx.update(|window, cx| {
             let v = search.read(cx);
             let m = v.model();
@@ -1371,7 +1387,7 @@ mod older_paging_spec {
         session_id: Option<String>,
         state: ChatState,
         env: FixedEnv,
-        in_flight: Option<(FetchRequest, oneshot::Sender<()>)>,
+        in_flight: Option<(FetchRequest, Vec<oneshot::Sender<()>>)>,
         cursors: Vec<String>,
         searches: Vec<String>,
         subscribers: Vec<UnboundedSender<TranscriptChange>>,
@@ -1483,12 +1499,14 @@ mod older_paging_spec {
                 },
                 &mut inner.env,
             );
+            if !done_first {
+                inner.changed();
+            }
+            for tx in done {
+                let _ = tx.send(());
+            }
             if done_first {
-                let _ = done.send(());
                 inner.changed();
-            } else {
-                inner.changed();
-                let _ = done.send(());
             }
         }
     }
@@ -1549,6 +1567,12 @@ mod older_paging_spec {
             if inner.session_id.as_deref() != Some(session_id) {
                 return None;
             }
+            let (tx, rx) = oneshot::channel();
+            // A page in flight is waited for, as the live source does.
+            if let Some((_, waiting)) = &mut inner.in_flight {
+                waiting.push(tx);
+                return Some(rx);
+            }
             let req = inner
                 .state
                 .load_older(&mut inner.env)
@@ -1558,8 +1582,7 @@ mod older_paging_spec {
                     _ => None,
                 })?;
             inner.cursors.extend(param(&req.url, "before"));
-            let (tx, rx) = oneshot::channel();
-            inner.in_flight = Some((req, tx));
+            inner.in_flight = Some((req, vec![tx]));
             inner.changed();
             Some(rx)
         }
@@ -1606,10 +1629,14 @@ mod older_paging_spec {
         settle(cx);
         pages.serve(done_first);
         settle(cx);
-        assert!(
-            !pages.in_flight(),
-            "paging stops once the match landed (done first: {done_first})"
-        );
+        // The bar stops there. The jump left the match at the top of the
+        // list, so its top row asks for the page above, as the TS's does
+        // (GF138; why the spec reads `cursors.slice(0, 2)`): the last one.
+        let bar_done = cx.read(|cx| !search.read(cx).model().loading_older());
+        assert!(bar_done, "still paging (done first: {done_first})");
+        pages.serve(done_first);
+        settle(cx);
+        assert!(!pages.in_flight(), "done first: {done_first}");
 
         // :96: the match's record is paged in.
         assert!(pages.holds("older-p2-a"));
@@ -1624,9 +1651,9 @@ mod older_paging_spec {
             let chat = shell.read(cx).chat_view(&tab).unwrap();
             assert_eq!(chat.read(cx).search_highlight(), Some("older-p2-a"));
         });
-        // :98-100: the live head, then page 1's oldest, each once.
+        // :98-100: the live head, then page 1's oldest, each cursor once.
         let cursors = pages.cursors();
-        assert_eq!(cursors, ["live-u-0", "older-p1-a"]);
+        assert_eq!(cursors, ["live-u-0", "older-p1-a", "older-p2-a"]);
         // :71-74: the oldest hit was asked of the search route once.
         let sid = pages.inner.lock().unwrap().session_id.clone();
         let sid = sid.expect("the bar read the session");
