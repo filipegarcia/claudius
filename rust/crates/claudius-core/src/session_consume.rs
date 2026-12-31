@@ -66,6 +66,16 @@ fn put(m: &mut Map<String, Value>, key: &str, v: Option<&Value>) {
     }
 }
 
+/// `...preciseField(w)` (SDK 0.3.335): the window's one-decimal percentage,
+/// only when the server sent a number.
+fn put_precise(m: &mut Map<String, Value>, w: &Value) {
+    put(
+        m,
+        "utilizationPrecise",
+        prop(w, "utilization_precise").filter(|v| v.is_number()),
+    );
+}
+
 /// `normalizeExtraUsage(raw)`: `None` for a falsy `raw`.
 pub fn normalize_extra_usage(raw: Option<&Value>) -> Option<Value> {
     let raw = raw.filter(|r| js::truthy(r))?;
@@ -120,6 +130,7 @@ pub fn plan_usage_event(usage: &Value, fetched_at: i64) -> Option<Value> {
                     Some(w) if js::truthy(w) => {
                         let mut wm = Map::new();
                         put(&mut wm, "utilization", prop(w, "utilization"));
+                        put_precise(&mut wm, w);
                         put(&mut wm, "resetsAt", prop(w, "resets_at"));
                         m.insert(key.into(), Value::Object(wm));
                     }
@@ -141,6 +152,7 @@ pub fn plan_usage_event(usage: &Value, fetched_at: i64) -> Option<Value> {
             let mut m = Map::new();
             put(&mut m, "displayName", prop(ms, "display_name"));
             put(&mut m, "utilization", prop(ms, "utilization"));
+            put_precise(&mut m, ms);
             put(&mut m, "resetsAt", prop(ms, "resets_at"));
             out.push(Value::Object(m));
         }
@@ -190,6 +202,31 @@ mod tests {
         assert_eq!(set_model_target(None), None);
         assert_eq!(t(Value::Null), None);
         assert_eq!(t(json!("SET MODEL TO \u{e9}x")).as_deref(), Some("\u{e9}x"));
+    }
+
+    #[test]
+    fn plan_usage_carries_the_precise_percentage() {
+        let ev = plan_usage_event(
+            &json!({"rate_limits": {
+                "five_hour": {"utilization": 43, "utilization_precise": 42.7, "resets_at": "x"},
+                "seven_day": {"utilization": 8, "utilization_precise": null, "resets_at": null},
+                "seven_day_opus": {"utilization": 9, "utilization_precise": "9.1", "resets_at": null},
+                "model_scoped": [
+                    {"display_name": "A", "utilization": 5, "utilization_precise": 5.4, "resets_at": null},
+                    {"display_name": "B", "utilization": 6, "resets_at": null},
+                ],
+            }}),
+            7,
+        )
+        .unwrap();
+        assert_eq!(
+            ev["rateLimits"].to_string(),
+            r#"{"fiveHour":{"utilization":43,"utilizationPrecise":42.7,"resetsAt":"x"},"sevenDay":{"utilization":8,"resetsAt":null},"sevenDayOpus":{"utilization":9,"resetsAt":null}}"#
+        );
+        assert_eq!(
+            ev["modelScoped"].to_string(),
+            r#"[{"displayName":"A","utilization":5,"utilizationPrecise":5.4,"resetsAt":null},{"displayName":"B","utilization":6,"resetsAt":null}]"#
+        );
     }
 
     #[test]

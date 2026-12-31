@@ -79,7 +79,6 @@ pub type Thrown = String;
 pub const CACHE_FILE: &str = ".claudius-cost-cache.json";
 /// `CACHE_VERSION`.
 pub const CACHE_VERSION: f64 = 3.0;
-const DAY_MS: f64 = 86_400_000.0;
 /// `new Date(t)`'s `TimeClip` bound.
 const MAX_TIME: f64 = 8.64e15;
 
@@ -141,12 +140,21 @@ fn civil(days: i64) -> (i64, i64, i64) {
 /// `dayKey(ms)` in `tz`: `${getFullYear()}-${MM}-${dd}` (the year
 /// unpadded, `-5` before year 1), `NaN-NaN-NaN` for an invalid date.
 pub fn day_key_in(ms: f64, tz: &TimeZone) -> String {
+    local_day(ms, tz).map_or_else(|| "NaN-NaN-NaN".into(), key_of_day)
+}
+
+/// The local calendar day `ms` falls on, in days since 1970-01-01; `None`
+/// for an invalid `Date`.
+fn local_day(ms: f64, tz: &TimeZone) -> Option<i64> {
     if !ms.is_finite() || ms.abs() > MAX_TIME {
-        return "NaN-NaN-NaN".into();
+        return None;
     }
     let t = ms.trunc() as i64;
-    let local = t + offset_ms(tz, t);
-    let (y, m, d) = civil(local.div_euclid(86_400_000));
+    Some((t + offset_ms(tz, t)).div_euclid(86_400_000))
+}
+
+fn key_of_day(day: i64) -> String {
+    let (y, m, d) = civil(day);
     format!("{y}-{m:02}-{d:02}")
 }
 
@@ -1033,15 +1041,18 @@ pub fn project_dir(cwd: &str) -> String {
 }
 
 /// The today / rolling-week / rolling-month sums over `(day, usd)`s in
-/// their order.
+/// their order. The windows step calendar days (`trailingDays`,
+/// `lib/shared/trailing-days.ts`): 24-hour steps skip or repeat one where
+/// the clocks change.
 pub(crate) fn windows<'a>(
     days: impl Iterator<Item = (&'a str, f64)>,
     clock: &Clock,
 ) -> (f64, f64, f64) {
-    let key = |i: f64| day_key_in(clock.now_ms - i * DAY_MS, &clock.tz);
-    let today = key(0.0);
-    let week: HashSet<String> = (0..7).map(|i| key(f64::from(i))).collect();
-    let month: HashSet<String> = (0..30).map(|i| key(f64::from(i))).collect();
+    let day = local_day(clock.now_ms, &clock.tz);
+    let key = |i: i64| day.map_or_else(|| "NaN-NaN-NaN".into(), |d| key_of_day(d - i));
+    let today = key(0);
+    let week: HashSet<String> = (0..7).map(key).collect();
+    let month: HashSet<String> = (0..30).map(key).collect();
     let (mut t, mut w, mut m) = (0.0, 0.0, 0.0);
     for (date, usd) in days {
         if date == today {
@@ -1369,6 +1380,27 @@ mod tests {
         assert_eq!(day_key_in(f64::NAN, &utc), "NaN-NaN-NaN");
     }
 
+    /// GF107: around both clock changes every day counts exactly once.
+    #[test]
+    fn the_windows_have_every_day_when_the_clocks_change() {
+        // 2026-03-09 00:30 EDT (after the 23-hour day) and 2026-11-01 23:30
+        // EST (the end of the 25-hour day).
+        for (now_ms, today) in [
+            (1_773_030_600_000_i64, "2026-03-09"),
+            (1_793_593_800_000, "2026-11-01"),
+        ] {
+            let clock = Clock {
+                now_ms: now_ms as f64,
+                tz: TimeZone::get("America/New_York").unwrap(),
+            };
+            let day = local_day(clock.now_ms, &clock.tz).unwrap();
+            assert_eq!(key_of_day(day), today);
+            let days: Vec<String> = (0..40).map(|i| key_of_day(day - i)).collect();
+            let sums = windows(days.iter().map(|d| (d.as_str(), 1.0)), &clock);
+            assert_eq!(sums, (1.0, 7.0, 30.0), "{today}");
+        }
+    }
+
     /// One assistant turn at `ts`, as Claude Code writes it.
     fn turn(id: &str, ts: &str) -> String {
         format!(
@@ -1501,7 +1533,7 @@ mod tests {
         std::fs::write(&a, format!("{}\n", turn("a", "2001-02-03T04:05:06Z"))).unwrap();
         let b_line = turn("b", "2001-02-04T04:05:06Z");
         std::fs::write(&b, format!("{b_line}\n{}", " ".repeat(100))).unwrap();
-        let tb = TS + DAY_MS;
+        let tb = TS + 86_400_000.0;
         // `b` is one unit over, `a` well under.
         let limits = Limits {
             io_max: 1 << 20,

@@ -5,7 +5,7 @@
 //! footer's price line. Dates are en-US in the local zone (`toLocale…` with
 //! no locale, as the desktop app runs).
 
-use chrono::{DateTime, Datelike as _, TimeZone, Timelike as _};
+use chrono::{DateTime, Datelike as _, Days, NaiveDate, TimeZone, Timelike as _};
 use claudius_agent::js;
 
 use crate::types::{ByDay, PricingStatus};
@@ -156,18 +156,27 @@ pub fn fmt_rel<Tz: TimeZone>(tz: &Tz, ms: f64, now_ms: f64) -> String {
 /// CostChart's `dayKey(ms)`: the local `YYYY-MM-DD`.
 pub fn day_key<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
     match at(tz, ms) {
-        Some(d) => format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day()),
+        Some(d) => date_key(d.date_naive()),
         None => "NaN-NaN-NaN".into(),
     }
 }
 
-/// CostChart's series: the trailing `days` days up to `today_ms`, oldest
-/// first, each the report's day or a zero bar.
+fn date_key(d: NaiveDate) -> String {
+    format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day())
+}
+
+/// CostChart's series: the trailing `days` calendar days up to `today_ms`'s
+/// (`trailingDays`: dates, not 24-hour steps, which skip or repeat a day
+/// where the clocks change), oldest first, each the report's day or a zero
+/// bar.
 pub fn chart_series<Tz: TimeZone>(data: &[ByDay], today_ms: f64, days: u32, tz: &Tz) -> Vec<ByDay> {
+    let today = at(tz, today_ms).map(|d| d.date_naive());
     (0..days)
         .rev()
         .map(|i| {
-            let date = day_key(tz, today_ms - f64::from(i) * 86_400_000.0);
+            let date = today
+                .and_then(|d| d.checked_sub_days(Days::new(u64::from(i))))
+                .map_or_else(|| "NaN-NaN-NaN".into(), date_key);
             // `new Map(data.map(...))`: the last entry for a date wins.
             data.iter()
                 .rev()

@@ -210,7 +210,9 @@ fn row_to_entry(r: &Row) -> rusqlite::Result<TaskEntry> {
         spawn_depth: num(14)?,
         ambient: flag(15)?,
         resource_links: parse_resource_links(get(r, 16)?),
-        reason: get::<Option<String>, _>(r, 17)?.filter(|r| r == "worker_restart"),
+        // `parseTaskEndReason`.
+        reason: get::<Option<String>, _>(r, 17)?
+            .filter(|r| matches!(r.as_str(), "worker_restart" | "unfinished_at_resume")),
         output_file: get(r, 18)?,
     })
 }

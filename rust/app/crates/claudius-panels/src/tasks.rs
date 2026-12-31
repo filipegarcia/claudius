@@ -125,18 +125,25 @@ pub fn scheduled_loop_cancel_prompt(l: &ScheduledLoop) -> String {
 
 /// `taskStatusLabel(t)` (BackgroundTasksPanel.tsx:215).
 pub fn task_status_label(t: &TaskInfo) -> String {
-    if t.reason.as_deref() == Some("worker_restart") {
-        format!("{} (restarted)", t.status)
-    } else {
-        t.status.clone()
+    match t.reason.as_deref() {
+        Some("worker_restart") => format!("{} (restarted)", t.status),
+        // SDK 0.3.337: closed on resume, its end missing from the transcript.
+        Some("unfinished_at_resume") => format!("{} (unfinished)", t.status),
+        _ => t.status.clone(),
     }
 }
 
 /// `taskStatusTitle(t)` (BackgroundTasksPanel.tsx:220).
 pub fn task_status_title(t: &TaskInfo) -> Option<&'static str> {
-    (t.reason.as_deref() == Some("worker_restart")).then_some(
-        "Stopped because the background worker process restarted and found this task orphaned \u{2014} not a user or agent action.",
-    )
+    match t.reason.as_deref()? {
+        "worker_restart" => Some(
+            "Stopped because the background worker process restarted and found this task orphaned \u{2014} not a user or agent action.",
+        ),
+        "unfinished_at_resume" => Some(
+            "Closed when the session resumed: the transcript had no record of this task ending, so it may have stopped earlier \u{2014} not a user or agent action.",
+        ),
+        _ => None,
+    }
 }
 
 /// `taskIcon(taskType)` (BackgroundTasksPanel.tsx:233): a shell's
@@ -494,6 +501,18 @@ mod tests {
         t.reason = Some("worker_restart".into());
         assert_eq!(task_status_label(&t), "stopped (restarted)");
         assert!(task_status_title(&t).is_some());
+    }
+
+    #[test]
+    fn task_status_label_marks_a_task_closed_on_resume() {
+        let mut t = task("a", "stopped");
+        t.reason = Some("unfinished_at_resume".into());
+        assert_eq!(task_status_label(&t), "stopped (unfinished)");
+        assert!(
+            task_status_title(&t)
+                .unwrap()
+                .starts_with("Closed when the session resumed:")
+        );
     }
 
     #[test]

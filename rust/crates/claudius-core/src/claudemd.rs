@@ -588,10 +588,9 @@ pub fn import_path_from_line(line: &str) -> Option<&str> {
         return None;
     }
     let trimmed = path.trim_end_matches(['.', ',']);
-    if trimmed.len() < path.len()
-        && trimmed.len() >= 3
-        && trimmed[trimmed.len() - 3..].eq_ignore_ascii_case(".md")
-    {
+    // Compared as bytes: three back from the end can be inside a character.
+    let ext = trimmed.as_bytes().last_chunk::<3>();
+    if trimmed.len() < path.len() && ext.is_some_and(|e| e.eq_ignore_ascii_case(b".md")) {
         Some(trimmed)
     } else {
         Some(path)
@@ -808,6 +807,12 @@ mod tests {
             Some("sub/GUIDE.MD")
         );
         assert_eq!(import_path_from_line("@notes.txt."), Some("notes.txt."));
+        // GF120: a multi-byte character near the end is kept whole.
+        for path in ["Mu\u{f1}oz,", "\u{e9}ab.", "team\u{1f389}.", "\u{f1},"] {
+            assert_eq!(import_path_from_line(&format!("@{path}")), Some(path));
+        }
+        let segments = resolve_content("@Mu\u{f1}oz,", "/nonexistent", &mut HashSet::new(), 0);
+        assert_eq!(segments[0].source, "Mu\u{f1}oz, (missing)");
         assert_eq!(import_path_from_line("@notes.md extra"), None);
         assert_eq!(import_path_from_line("@"), None);
         assert_eq!(import_path_from_line("plain text"), None);

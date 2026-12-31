@@ -2410,6 +2410,40 @@ async fn tasks_survive_a_reap_and_repaint_via_task_snapshot() {
     f.mgr.remove(&id).await;
 }
 
+/// GF64 (SDK 0.3.337): a task closed on resume has only its notification,
+/// so the type and the reason come from there; a type already known stays.
+#[tokio::test]
+async fn a_task_closed_on_resume_keeps_its_type_and_reason() {
+    let closed = |id: &str| {
+        json!({"type": "system", "subtype": "task_notification", "task_id": id,
+            "status": "stopped", "task_type": "local_workflow", "reason": "unfinished_at_resume"})
+    };
+    let script = json!({"turns": [{"match": "go", "steps": [
+        closed("lone"),
+        {"type": "system", "subtype": "task_started", "task_id": "known", "task_type": "local_bash",
+         "is_backgrounded": true},
+        closed("known"),
+        {"$text": "ok"},
+    ]}]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    turn(&s, &mut sub, "go").await;
+    // The snapshot is read back from the database.
+    let mut late = s.subscribe(None, None);
+    let tasks = task_snapshots(&until(&mut late, is("task_snapshot")).await).remove(0);
+    let of = |id: &str| {
+        let t = tasks.as_array().unwrap().iter().find(|t| t["taskId"] == id);
+        let t = t.unwrap();
+        (t["taskType"].clone(), t["reason"].clone())
+    };
+    let reason = json!("unfinished_at_resume");
+    assert_eq!(of("lone"), (json!("local_workflow"), reason.clone()));
+    assert_eq!(of("known"), (json!("local_bash"), reason));
+    f.mgr.remove(&s.id).await;
+}
+
 /// Ctrl+B end to end: a foreground subagent keeps the session running past
 /// its turn; `background_tasks` sends the request (with the tool use id),
 /// the CLI's `task_updated` patch moves the task to the background, and

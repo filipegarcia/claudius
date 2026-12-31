@@ -1216,6 +1216,11 @@ impl State {
                 if let Some(r) = text(m.get("reason")) {
                     meta.reason = Some(r);
                 }
+                // SDK 0.3.337: an `unfinished_at_resume` close has no
+                // `task_started` before it, so only this carries the type.
+                if meta.task_type.is_none() {
+                    meta.task_type = text(m.get("task_type"));
+                }
                 if let Some(f) = text(m.get("output_file")) {
                     meta.output_file = Some(f);
                 }
