@@ -62,6 +62,12 @@ pub fn publish_customization(store: &Store, live: &str, id: &str) -> anyhow::Res
             some_paths(&plan.conflicts)
         )));
     }
+    if !plan.links.is_empty() {
+        bail!(Refused(format!(
+            "Nothing was published: in Claudius itself these are links, or in a linked folder: {}.",
+            some_paths(&plan.links)
+        )));
+    }
     if plan.write.is_empty() {
         bail!("nothing to publish");
     }

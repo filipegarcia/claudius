@@ -1138,11 +1138,13 @@ fn another_program_on_a_port_is_left_alone() {
              open(sys.argv[3], 'w').write(str(os.getpid()))\n\
              time.sleep(120)";
         let note = dir.join(format!("pid-{port}"));
+        let file = dir.join("next-server.py");
+        std::fs::write(&file, script).unwrap();
         let mut child = Command::new("python3")
-            .args(["-c", script, &port.to_string()])
+            .arg(file)
+            .arg(port.to_string())
             .arg(if orphan { "1" } else { "0" })
             .arg(&note)
-            .arg("next-server")
             .current_dir(dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1163,14 +1165,19 @@ fn another_program_on_a_port_is_left_alone() {
     let left = listen(&src, start + 2, true);
     run.previews.extend([other, running, left]);
 
+    // No entry names the leftover: its Claudius is gone.
     let st = post(&run, "/api/customizations/c1/preview");
-    assert_eq!(st["port"], json!(start + 3));
-    wait_ready(&run, "c1");
-    let st = post(&run, "/api/customizations/c1/preview/restart");
     wait_until("the leftover is gone", Duration::from_secs(5), || {
         !alive(left)
     });
     assert_eq!(st["port"], json!(start + 2));
+    let preview = wait_ready(&run, "c1");
+    let left = listen(&src, start + 3, true);
+    run.previews.extend([preview, left]);
+    let got = request(run.port, "DELETE", "/api/customizations/c1");
+    assert_eq!(got.status, 200, "{}", got.body);
+    assert!(!alive(preview) && !src.exists());
+    wait_until("this one too", Duration::from_secs(5), || !alive(left));
     assert!(alive(other), "another program");
     assert!(alive(running), "a next somebody runs");
 }

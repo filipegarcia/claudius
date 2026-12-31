@@ -911,3 +911,62 @@ fn a_mirror_changes_no_customization() {
     assert_eq!(std::fs::read(w.index()).unwrap(), before);
     assert_eq!(std::fs::read(src.join("a.txt")).unwrap(), b"mine");
 }
+
+/// Two publishes of one file, with the real script: Deactivate goes back
+/// through both to the original, and keeps what was edited after them.
+#[test]
+fn deactivate_undoes_overlapping_publishes() {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let node = std::env::split_paths(&path)
+        .map(|d| d.join("node"))
+        .find(|p| p.is_file());
+    let Some(node) = node else {
+        eprintln!("skipped: no node");
+        return;
+    };
+    let w = World::new(&fixture());
+    let fake = w.path("fakebin/node");
+    std::fs::remove_file(&fake).unwrap();
+    std::os::unix::fs::symlink(node, &fake).unwrap();
+    std::fs::create_dir_all(w.path("live/bin")).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bin/claudius-revert");
+    std::fs::copy(script, w.path("live/bin/claudius-revert")).unwrap();
+    std::fs::write(w.path("live/a.txt"), "original").unwrap();
+    // Not copied: they act on the checkout they are in (GF444, GF496).
+    let theirs = [".git", ".claudius/claudiusd.state", ".claude/worktrees/w/a"];
+    for rel in theirs {
+        let file = w.path("live").join(rel);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "x").unwrap();
+    }
+    let server = w.spawn();
+    let got = request(
+        server.port,
+        "POST",
+        "/api/customizations",
+        b"{\"name\":\"n\"}",
+    );
+    assert!(got.status < 300, "{}", got.body);
+    let index = js_string::parse(&std::fs::read_to_string(w.index()).unwrap()).unwrap();
+    let id = str_of(&index["customizations"][0]["id"]).to_owned();
+    let mirror = w.claudius().join(format!("customizations/{id}/src/a.txt"));
+    for rel in theirs {
+        assert!(!mirror.with_file_name(rel).exists(), "{rel}");
+    }
+    let api = format!("/api/customizations/{id}");
+    for text in ["one", "two"] {
+        std::fs::write(&mirror, text).unwrap();
+        let got = request(server.port, "POST", &format!("{api}/publish"), b"");
+        assert_eq!(got.status, 201, "{}", got.body);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::fs::write(w.path("live/a.txt"), "two, edited").unwrap();
+    let got = request(server.port, "POST", &format!("{api}/deactivate"), b"");
+    assert_eq!(got.status, 200, "{}", got.body);
+    let body = js_string::parse(&got.body).unwrap();
+    assert_eq!(body["reverted"], 2, "{body}");
+    let live = std::fs::read_to_string(w.path("live/a.txt")).unwrap();
+    assert_eq!(live, "original");
+    let kept = Path::new(str_of(&body["keptEdits"][0])).join("a.txt");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "two, edited");
+}

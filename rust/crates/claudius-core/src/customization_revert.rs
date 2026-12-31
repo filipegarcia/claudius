@@ -77,10 +77,10 @@ pub fn prepare_revert(store: &Store, live: &str, p: &Value) -> anyhow::Result<Op
     let live = node_path::resolve(&[live]);
     // Newer: after it in the order the publishes are reverted in.
     let active = store.active_publishes_ordered()?;
-    let newer = active
-        .iter()
-        .position(|a| a.get("id") == p.get("id"))
-        .map_or(&[][..], |at| &active[at + 1..]);
+    let Some(at) = active.iter().position(|a| a.get("id") == p.get("id")) else {
+        return Ok(None); // Reverted meanwhile: the script only says so.
+    };
+    let newer = &active[at + 1..];
     let snapshots = p.get("snapshotDir").and_then(Value::as_str).unwrap_or("");
     let mut edited = Vec::new();
     for (path, base, custom) in record_files(p) {

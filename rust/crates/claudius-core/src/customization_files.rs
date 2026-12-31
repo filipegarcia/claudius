@@ -63,6 +63,8 @@ fn file_belongs(rel: &str) -> bool {
     !(SKIP_FILES.contains(&name)
         // A linked worktree's `.git` is a file that names the real one.
         || name == ".git"
+        // One of [`put`]'s that a crash left.
+        || name.starts_with(".claudius-") && name.ends_with(".tmp")
         || name.starts_with(".claudius.db")
         || (name == ".env" || name.starts_with(".env.")) && name != ".env.example"
         || rel == ".claude/scheduled_tasks.json"
@@ -152,15 +154,22 @@ pub struct Plan {
     pub write: Vec<Edit>,
     /// Edited here, and changed in the live source too.
     pub conflicts: Vec<Edit>,
+    /// Edited here, and a link in the live source, or in a linked folder.
+    pub links: Vec<Edit>,
     /// Not edited here: the live source is newer.
     pub outdated: usize,
     pub identical: usize,
 }
 
 impl Plan {
+    /// Every file the user edited.
+    pub fn edits(&self) -> impl Iterator<Item = &Edit> {
+        self.write.iter().chain(&self.conflicts).chain(&self.links)
+    }
+
     /// `computeDiff`'s shape, with only what the user edited.
     pub fn to_diff(&self) -> Value {
-        let mut all: Vec<&Edit> = self.write.iter().chain(&self.conflicts).collect();
+        let mut all: Vec<&Edit> = self.edits().collect();
         all.sort_by(|a, b| collate::locale_compare(&a.path, &b.path));
         let added = all.iter().filter(|e| e.live.is_none()).count();
         json!({
@@ -203,6 +212,15 @@ pub fn record_files(p: &Value) -> impl Iterator<Item = (&str, Option<&str>, Opti
     })
 }
 
+/// Whether `root/rel` or a folder on its way there is a link.
+fn in_a_link(root: &str, rel: &str) -> bool {
+    let ends = rel.match_indices('/').map(|(i, _)| i).chain([rel.len()]);
+    ends.into_iter().any(|end| {
+        std::fs::symlink_metadata(node_path::join(&[root, &rel[..end]]))
+            .is_ok_and(|m| m.file_type().is_symlink())
+    })
+}
+
 /// What publishing the customization `id` over `live` would write. Without a
 /// readable base manifest nothing says who changed a file that differs, so
 /// each of those is a conflict.
@@ -241,11 +259,14 @@ pub fn plan(store: &Store, live: &str, id: &str) -> anyhow::Result<Plan> {
         let now = edit.live.as_deref();
         if now == Some(&edit.custom) {
             out.identical += 1;
-        } else if now.is_some() && now == ours.get(&edit.path).map(String::as_str) {
-            out.write.push(edit);
-        } else if was.as_str() == Some(&edit.custom) {
+        } else if was.as_str() == Some(&edit.custom)
+            && now.is_none_or(|now| ours.get(&edit.path).is_none_or(|o| o != now))
+        {
             out.outdated += 1;
+        } else if in_a_link(live, &edit.path) {
+            out.links.push(edit);
         } else if now == was.as_str() && (now.is_some() || was.is_null())
+            || now.is_some() && now == ours.get(&edit.path).map(String::as_str)
             || was_reviewed(store.root(), id, &edit.path, now)
         {
             out.write.push(edit);

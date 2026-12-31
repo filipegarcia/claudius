@@ -488,13 +488,13 @@ fn arg_text(v: Option<&Value>) -> Result<String, String> {
 }
 
 /// Look at what the revert of `p` would write over, then run the script
-/// ([`customization_revert`]): its output, with a line on what was kept.
+/// ([`customization_revert`]): its output, and the folder with what was kept.
 async fn revert_one(
     store: &Store,
     live: &str,
     p: &Value,
     id: &str,
-) -> anyhow::Result<ExecFileOutput> {
+) -> anyhow::Result<(ExecFileOutput, Option<String>)> {
     let kept = {
         let (store, live, p) = (store.clone(), live.to_owned(), p.clone());
         tokio::task::spawn_blocking(move || customization_revert::prepare_revert(&store, &live, &p))
@@ -504,12 +504,12 @@ async fn revert_one(
     let mut out = customization_revert::revert_publish(&node, live, id)
         .await
         .map_err(|e| anyhow::anyhow!(e.message))?;
-    if let Some(dir) = kept {
+    if let Some(dir) = &kept {
         out.stderr.push_str(&format!(
             "Files edited after the publish were copied to {dir}\n"
         ));
     }
-    Ok(out)
+    Ok((out, kept))
 }
 
 async fn deactivate(Path(id): Path<String>) -> Response {
@@ -556,13 +556,18 @@ async fn deactivate(Path(id): Path<String>) -> Response {
     let live = runtime_dir::live_source_dir();
     let mut reverted = 0u64;
     let mut errors: Vec<Value> = Vec::new();
+    // Rust only: where files edited after a publish were copied to.
+    let mut kept: Vec<String> = Vec::new();
     for (_, p) in keyed {
         let raw = p.get("id");
         let failure = match arg_text(raw) {
-            Ok(pub_id) => revert_one(&store, &live, p, &pub_id)
-                .await
-                .err()
-                .map(|e| message(&e)),
+            Ok(pub_id) => match revert_one(&store, &live, p, &pub_id).await {
+                Ok((_, dir)) => {
+                    kept.extend(dir);
+                    None
+                }
+                Err(e) => Some(message(&e)),
+            },
             Err(e) => Some(e),
         };
         match failure {
@@ -577,13 +582,16 @@ async fn deactivate(Path(id): Path<String>) -> Response {
             }
         }
     }
-    if errors.is_empty() {
-        return json_text(StatusCode::OK, &json!({"ok": true, "reverted": reverted}));
+    let mut out = json!({"ok": errors.is_empty() || reverted > 0, "reverted": reverted});
+    let mut status = StatusCode::OK;
+    if !errors.is_empty() {
+        out["errors"] = json!(errors);
+        status = StatusCode::from_u16(207).expect("207 is a status");
     }
-    json_text(
-        StatusCode::from_u16(207).expect("207 is a status"),
-        &json!({"ok": reverted > 0, "reverted": reverted, "errors": errors}),
-    )
+    if !kept.is_empty() {
+        out["keptEdits"] = json!(kept);
+    }
+    json_text(status, &out)
 }
 
 async fn revert(Path((id, pub_id)): Path<(String, String)>) -> Response {
@@ -613,7 +621,7 @@ async fn revert(Path((id, pub_id)): Path<(String, String)>) -> Response {
     let _job = crate::finish::job();
     let live = runtime_dir::live_source_dir();
     match revert_one(&store, &live, p, &pub_id).await {
-        Ok(out) => json_text(
+        Ok((out, _)) => json_text(
             StatusCode::OK,
             &json!({"ok": true, "stdout": out.stdout, "stderr": out.stderr}),
         ),

@@ -112,6 +112,14 @@ fn a_publish_writes_only_what_was_edited() {
     assert_eq!(read(&w.live("newer")), "2", "not edited here");
     assert!(!w.live(".claude").exists() && !w.live(".claudius").exists());
 
+    // A link is refused before anything is written.
+    write(&w.mirror("link"), "mine");
+    std::os::unix::fs::symlink(w.live("same"), w.live("link")).unwrap();
+    assert!(refusal(w.publish()).contains("link"));
+    assert_eq!((w.active().len(), read(&w.live("same"))), (1, "1".into()));
+    std::fs::remove_file(w.live("link")).unwrap();
+    std::fs::remove_file(w.mirror("link")).unwrap();
+
     // Its own earlier publish is no conflict.
     write(&w.mirror("edited"), "mine 2");
     w.publish().unwrap();

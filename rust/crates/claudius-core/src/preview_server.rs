@@ -9,7 +9,7 @@
 //! its `node_modules` is mirrored from the live tree
 //! ([`ensure_node_modules_mirror`]), the dev toolchain is completed with
 //! `bun install` when it is missing ([`ensure_mirror_deps`]), what an
-//! earlier preview left on the old port is ended ([`end_leftovers`]), the
+//! earlier preview of it left running is ended ([`end_leftovers`]), the
 //! first free port of the range is taken ([`pick_free_port`]: `no free port
 //! in S-E`), and `<src>/node_modules/.bin/next dev -p <port> --hostname 127.0.0.1`
 //! is spawned with the scrubbed env of [`build_preview_env`]. The answer is
@@ -346,29 +346,50 @@ async fn pids_on(ports: &str) -> Vec<u32> {
         .collect()
 }
 
-/// Whether `pid` is what a preview of a customization below `root` left
-/// behind: a `next` that runs in such a mirror, and whose starter is gone.
-/// One that a Claudius (this or another) or a shell still runs has a parent.
-async fn is_leftover(root: &str, pid: u32) -> bool {
+/// Whether a command line is a `next`: `next-server (v16)`, or
+/// `node <src>/node_modules/.bin/next dev -p 3100`.
+fn runs_next(command: &str) -> bool {
+    command.split_whitespace().take(2).any(|word| {
+        let name = word.rsplit('/').next().unwrap_or(word);
+        !word.starts_with('-') && name.contains("next")
+    })
+}
+
+/// Whether `pid` is what a preview of a customization below `root` (of the
+/// one `id`, if given) left behind: a `next` that runs in such a mirror, and
+/// whose starter is gone. One that a Claudius or a shell still runs has a
+/// parent, and this Claudius's own are known: its pid may be 1.
+async fn is_leftover(root: &str, id: Option<&str>, pid: u32) -> bool {
     let Ok(root) = std::fs::canonicalize(root) else {
         return false;
     };
+    let ours: Vec<u32> = guard(&SPAWNED)
+        .iter()
+        .map(|e| guard(e))
+        .filter(|e| e.status.running())
+        .filter_map(|e| e.pid)
+        .collect();
     let mut pid = pid;
     // `next dev` is a few processes deep.
     for _ in 0..8 {
+        if ours.contains(&pid) {
+            return false;
+        }
         let of = pid.to_string();
         let cwd = output_of("lsof", &["-a", "-p", &of, "-d", "cwd", "-Fn"]).await;
         let in_mirror = cwd.lines().any(|l| {
             let at = l.strip_prefix('n').map(std::path::Path::new);
             at.is_some_and(|p| {
+                let dir = p.parent();
                 p.file_name().is_some_and(|n| n == "src")
-                    && p.parent().and_then(std::path::Path::parent) == Some(&root)
+                    && dir.and_then(std::path::Path::parent) == Some(&root)
+                    && id.is_none_or(|id| dir.and_then(|d| d.file_name()) == Some(id.as_ref()))
             })
         });
         let ps = output_of("ps", &["-o", "ppid=,command=", "-p", &of]).await;
         let line = ps.trim();
         let (ppid, command) = line.split_once(' ').unwrap_or((line, ""));
-        if !in_mirror || !command.contains("next") {
+        if !in_mirror || !runs_next(command) {
             return false;
         }
         match ppid.parse::<u32>() {
@@ -406,12 +427,14 @@ const SIGTERM: i32 = 15;
 #[cfg(not(unix))]
 const SIGKILL: i32 = 9;
 
-/// End the previews' leftovers ([`is_leftover`]) on `ports`: SIGTERM, and
-/// 800 ms later SIGKILL for any that still listens there.
-async fn end_leftovers(root: &str, ports: &str) {
+/// End the previews' leftovers ([`is_leftover`]) in the port range: SIGTERM,
+/// and 800 ms later SIGKILL for any that still listens there.
+async fn end_leftovers(root: &str, id: Option<&str>) {
+    let (start, end) = port_range();
+    let ports = &format!("{start}-{end}");
     let mut asked = Vec::new();
     for pid in pids_on(ports).await {
-        if is_leftover(root, pid).await && kill_pid(f64::from(pid), SIGTERM) {
+        if is_leftover(root, id, pid).await && kill_pid(f64::from(pid), SIGTERM) {
             asked.push(pid);
         }
     }
@@ -420,7 +443,7 @@ async fn end_leftovers(root: &str, ports: &str) {
     }
     tokio::time::sleep(SQUAT_GRACE).await;
     for pid in pids_on(ports).await {
-        if asked.contains(&pid) && is_leftover(root, pid).await {
+        if asked.contains(&pid) && is_leftover(root, id, pid).await {
             kill_pid(f64::from(pid), SIGKILL);
         }
     }
@@ -752,13 +775,11 @@ pub async fn start_preview(
 
 async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyhow::Result<Value> {
     let existing = guard(&ENTRIES).get(customization_id).cloned();
-    let mut old_port = None;
     if let Some(e) = &existing {
         let e = guard(e);
         if e.status.running() {
             return Ok(e.snapshot());
         }
-        old_port = Some(e.port);
     }
     // A tracked exited run is dropped, so a fresh log buffer starts clean.
     if existing.is_some() {
@@ -780,9 +801,8 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         .map_err(|e| anyhow!("{e}"))?
         .map_err(|e| anyhow!(e.message))?;
     let dep_msgs = ensure_mirror_deps(store.root(), &src_dir).await?;
-    if let Some(p) = old_port {
-        end_leftovers(store.root(), &p.to_string()).await;
-    }
+    // Also after a Claudius that crashed, which left no entry.
+    end_leftovers(store.root(), Some(customization_id)).await;
     let port = pick_free_port().await?;
 
     let next_bin = node_path::join(&[&src_dir, "node_modules", ".bin", "next"]);
@@ -987,9 +1007,8 @@ pub async fn stop_for_delete(store: &Store, customization_id: &str) -> Option<St
         if !wait_ended(&entry, SHUTDOWN_GRACE).await {
             return None;
         }
-        let port = guard(&entry).port;
-        end_leftovers(store.root(), &port.to_string()).await;
     }
+    end_leftovers(store.root(), Some(customization_id)).await;
     Some(Stopped(ops))
 }
 
@@ -1009,8 +1028,7 @@ pub async fn restart_preview(
         tokio::time::sleep(RESTART_GRACE).await;
         wait_ended(e, Duration::ZERO).await;
     }
-    let (start, end) = port_range();
-    end_leftovers(store.root(), &format!("{start}-{end}")).await;
+    end_leftovers(store.root(), None).await;
     guard(&ENTRIES).remove(customization_id);
     start_locked(store, live, customization_id).await
 }
@@ -1200,6 +1218,24 @@ mod tests {
         e.status = Status::Error;
         e.push_log("ready");
         assert_eq!(e.status, Status::Error);
+    }
+
+    #[test]
+    fn only_a_next_is_a_next() {
+        for yes in [
+            "next-server (v16.0.0)",
+            "node /h/c1/src/node_modules/.bin/next dev -p 3100",
+            "/h/c1/src/node_modules/.bin/next dev",
+        ] {
+            assert!(runs_next(yes), "{yes}");
+        }
+        for no in [
+            "claudius --next http://127.0.0.1:3000",
+            "node server.js next",
+            "",
+        ] {
+            assert!(!runs_next(no), "{no}");
+        }
     }
 
     #[test]

@@ -255,8 +255,7 @@ pub fn start_build(store: &Store, live: &str, customization_id: &str) -> anyhow:
     };
     // The user's edits; a conflict is only in this app, so it may win here.
     let plan = customization_files::plan(store, live, customization_id)?;
-    let edits = plan.write.iter().chain(&plan.conflicts);
-    let mut overlay: Vec<&str> = edits.map(|e| e.path.as_str()).collect();
+    let mut overlay: Vec<&str> = plan.edits().map(|e| e.path.as_str()).collect();
     overlay.sort_by(|a, b| collate::locale_compare(a, b));
     let manifest_file = node_path::join(&[
         &store.customization_dir(customization_id),
