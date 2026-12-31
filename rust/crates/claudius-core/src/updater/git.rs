@@ -69,7 +69,7 @@ pub async fn git(
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let env = git_env();
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    exec_file_env("git", &args, opts, &env)
+    exec_file_env("git", &args, opts, &env, &[])
         .await
         .map_err(|e: ExecFileError| UpdaterGitError {
             message: e.message,

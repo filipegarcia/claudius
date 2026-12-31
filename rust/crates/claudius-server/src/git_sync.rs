@@ -87,6 +87,7 @@ async fn merge(Path(id): Path<String>, body: Bytes) -> Response {
     let Some(name) = required(tri!(js_member(&b, "name"))) else {
         return error(StatusCode::BAD_REQUEST, "name (string) required");
     };
+    let _job = crate::finish::job();
     outcome(git::merge_branch_into_current(&ws.root_path, name).await)
 }
 
@@ -99,6 +100,7 @@ async fn rebase(Path(id): Path<String>, body: Bytes) -> Response {
     let Some(onto) = required(tri!(js_member(&b, "onto"))) else {
         return error(StatusCode::BAD_REQUEST, "onto (string) required");
     };
+    let _job = crate::finish::job();
     // `body.checkoutBranch != null`, then a non-blank string.
     let result = match b.get("checkoutBranch") {
         None | Some(Value::Null) => git::rebase_current_onto(&ws.root_path, onto).await,
@@ -120,6 +122,7 @@ async fn pull_merge(Path(id): Path<String>) -> Response {
         Ok(ws) => ws,
         Err(r) => return *r,
     };
+    let _job = crate::finish::job();
     outcome(git::pull_with_merge(&ws.root_path).await)
 }
 
@@ -140,7 +143,11 @@ async fn remote(Path(id): Path<String>, body: Bytes) -> Response {
             &format!("op must be one of {}", ops.join(", ")),
         );
     };
-    match git::git_remote(&ws.root_path, op).await {
+    // Not TS (GF697): the branch a push's question named.
+    let branch = b.get("branch").and_then(Value::as_str);
+    // The exit waits for it (GF1109).
+    let _job = crate::finish::job();
+    match git::git_remote_for(&ws.root_path, op, branch).await {
         Ok(output) => json_text(StatusCode::OK, &json!({"ok": true, "output": output})),
         Err(e) => json_text(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -164,7 +171,7 @@ async fn pr_status(Path(id): Path<String>) -> Response {
         Ok(root) => root,
         Err(r) => return *r,
     };
-    let badge = pr_status::get_pr_status(&root).await;
+    let pr_status::Lookup { badge, failed } = pr_status::look_up(&root).await;
     // CC 2.1.348: the PR's base, and its head only while it is open.
     let field = |k: &str| badge.as_ref()?.get(k)?.as_str();
     let open = matches!(field("state"), Some("open" | "draft"));
@@ -175,11 +182,21 @@ async fn pr_status(Path(id): Path<String>) -> Response {
     let base = git::get_base_divergence(&root, opts)
         .await
         .map(|b| b.to_json());
+    let mut body = json!({ "badge": badge, "base": base });
+    // Not TS (GF1050): the pull request may go into another branch than the
+    // default one, so that isn't given as the base.
+    if failed && let Some(o) = body.as_object_mut() {
+        o.insert("base".into(), Value::Null);
+        o.insert("lookup".into(), json!("failed"));
+        if let Some(base) = base {
+            o.insert("defaultBase".into(), base);
+        }
+    }
     // The CLI's strings may hold lone surrogates (`js_string`).
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "application/json")],
-        js_string::stringify(&json!({ "badge": badge, "base": base })),
+        js_string::stringify(&body),
     )
         .into_response()
 }

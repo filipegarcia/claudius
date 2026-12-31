@@ -81,6 +81,29 @@ const BETTER: &[(&str, &str, u16)] = &[
     ("merge", "duplicate key: the last wins", 200),
     ("merge", "cust_x is a workspace here", 200),
     ("merge", "slow: merge past 15 s still answers", 200),
+    // GF996: conflicts from before aren't the result of this one, which git
+    // didn't start.
+    ("pull-merge", "pull-merge: again, mid-merge", 400),
+    (
+        "merge",
+        "merge: mid-merge, the usage error reads as conflicts",
+        400,
+    ),
+    ("rebase", "rebase: mid-merge", 400),
+    (
+        "pull-merge",
+        "canned pull: unmerged paths listed, trimmed",
+        400,
+    ),
+    ("merge", "canned merge: exit 1, unmerged paths", 400),
+    ("rebase", "again, mid-rebase", 400),
+    ("pull-merge", "pull-merge: mid-rebase", 400),
+    ("merge", "merge: mid-rebase", 400),
+    (
+        "pull-merge",
+        "slow: the conflict list at 10 s still answers",
+        400,
+    ),
     // GF993: one push that names its branch, never a plain one with a
     // second try, so a canned refusal of the first is the answer.
     ("remote", "canned push: upper case NO UPSTREAM BRANCH", 500),
@@ -108,6 +131,17 @@ fn better(req: &Value) -> Option<u16> {
         .map(|b| b.2)
 }
 
+/// Drops what only Rust says of a badge lookup that failed (GF1050).
+fn as_the_ts_looks_up(got: &mut Value) -> bool {
+    let body = got["body"].as_str().unwrap_or_default();
+    let ts = body.replacen(",\"lookup\":\"failed\"", "", 1);
+    let failed = ts != body;
+    if failed {
+        got["body"] = json!(ts);
+    }
+    failed
+}
+
 /// Requests Rust answers with other git commands on purpose: a merge, a
 /// fetch, a push, and a rebase that switches first.
 fn own_calls(req: &Value) -> bool {
@@ -116,6 +150,19 @@ fn own_calls(req: &Value) -> bool {
         Some("merge") => true,
         Some("remote") => !body.contains("pull"),
         _ => body.contains("checkoutBranch"),
+    }
+}
+
+/// A badge lookup's calls without what Rust adds (GF1049): the settings it
+/// reads to know the branch's own remote, and the fields about the head.
+fn as_the_ts_asks(calls: &mut Vec<Vec<String>>) {
+    calls.retain(|c| !(c[0] == "git" && c[2] == "config" && c.iter().any(|a| a == "--get-regexp")));
+    for a in calls.iter_mut().flatten() {
+        if let Some(ts) =
+            a.strip_suffix(",headRefName,headRepository,headRepositoryOwner,isCrossRepository")
+        {
+            *a = ts.to_owned();
+        }
     }
 }
 
@@ -662,6 +709,7 @@ fn replays_the_ts_golden() {
     let mut known_seen = 0;
     let mut better_seen = 0;
     // The repos a `BETTER` request changed, by their dir's name.
+    let mut failed_lookups = 0;
     let mut moved: std::collections::HashSet<String> = Default::default();
     let mut marks: HashMap<String, Instant> = HashMap::new();
     let mut all_calls: Vec<Vec<String>> = vec![];
@@ -699,8 +747,14 @@ fn replays_the_ts_golden() {
                 if let Some(mark) = s["mark"].as_str() {
                     marks.insert(mark.to_owned(), Instant::now());
                 }
-                let got = shape(&world, send(port, &method, &path, body.as_deref()));
-                let calls = world.take_calls();
+                let mut got = shape(&world, send(port, &method, &path, body.as_deref()));
+                if s["route"] == "pr-status" {
+                    failed_lookups += usize::from(as_the_ts_looks_up(&mut got));
+                }
+                let mut calls = world.take_calls();
+                if s["route"] == "pr-status" {
+                    as_the_ts_asks(&mut calls);
+                }
                 all_calls.extend(calls.iter().cloned());
                 if s["route"] == "pr-status" {
                     callers.extend(pr_status_callers(&calls));
@@ -720,7 +774,9 @@ fn replays_the_ts_golden() {
                     }
                 } else if let Some(st) = better(s) {
                     better_seen += 1;
-                    moved.insert(repo.to_owned());
+                    if st != 400 {
+                        moved.insert(repo.to_owned());
+                    }
                     if got["status"] != st {
                         failures.push(format!("{what}: want {st}, got {got}"));
                     }
@@ -758,8 +814,9 @@ fn replays_the_ts_golden() {
                 let mut own_dirs = vec![];
                 for (r, answer) in reqs.iter().zip(answers) {
                     let what = format!("#{i} {}", r["label"].as_str().unwrap());
-                    let got = shape(&world, answer);
-                    if own_calls(r) {
+                    let mut got = shape(&world, answer);
+                    failed_lookups += usize::from(as_the_ts_looks_up(&mut got));
+                    if own_calls(r) || better(r).is_some() {
                         better_seen += usize::from(better(r).is_some());
                         let st = better(r).map_or(r["got"]["status"].clone(), Value::from);
                         if got["status"] != st {
@@ -772,6 +829,7 @@ fn replays_the_ts_golden() {
                     }
                 }
                 let mut calls = world.take_calls();
+                as_the_ts_asks(&mut calls);
                 all_calls.extend(calls.iter().cloned());
                 callers.extend(calls.iter().map(|_| git_env::Caller::Mixed));
                 sort_calls(&mut calls);
@@ -834,6 +892,7 @@ fn replays_the_ts_golden() {
     );
     assert_eq!(known_seen, KNOWN.len());
     assert_eq!(better_seen, BETTER.len());
+    assert_eq!(failed_lookups, 6);
 
     for (call, caller) in all_calls.iter().zip(&callers) {
         assert_no_injected_options(call, *caller);

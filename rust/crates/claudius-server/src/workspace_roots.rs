@@ -156,6 +156,9 @@ async fn shell(Path(id): Path<String>, body: Bytes) -> Response {
         Some(Value::String(c)) if !claudius_agent::js::trim(c).is_empty() => c,
         _ => return error(StatusCode::BAD_REQUEST, "command required"),
     };
+    // A git command (`git rebase --continue`, a stash) isn't cut half way by
+    // the exit (GF1109). Others may run for ever.
+    let _job = command.contains("git ").then(crate::finish::job);
     // `ws.rootPath` goes to `spawn()` as is: `undefined` / `null` / `""`
     // run in the server's cwd, and any other non-string throws.
     match shell::exec_shell_command(ws.get("rootPath"), command, &ShellOpts::default()).await {

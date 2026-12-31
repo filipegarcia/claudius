@@ -432,25 +432,13 @@ pub(crate) async fn spawn_run(
     timeout: Duration,
     max_buffer: usize,
 ) -> Result<Run, SpawnError> {
-    spawn_run_env(program, args, cwd, input, timeout, max_buffer, &[]).await
+    spawn_run_with(program, args, cwd, input, timeout, max_buffer, &[], &[]).await
 }
 
-/// [`spawn_run`] with `env: {...process.env, ...env}` (D09: `gh`, `glab`).
-pub(crate) async fn spawn_run_env(
-    program: &str,
-    args: &[&str],
-    cwd: Option<&Path>,
-    input: Option<&str>,
-    timeout: Duration,
-    max_buffer: usize,
-    env: &[(&str, &str)],
-) -> Result<Run, SpawnError> {
-    spawn_run_with(program, args, cwd, input, timeout, max_buffer, env, &[]).await
-}
-
-/// [`spawn_run_env`], with `removed` deleted from the environment too.
+/// [`spawn_run`] with `env: {...process.env, ...env}` (D09: `gh`, `glab`),
+/// without `removed`.
 #[allow(clippy::too_many_arguments)]
-async fn spawn_run_with(
+pub(crate) async fn spawn_run_with(
     program: &str,
     args: &[&str],
     cwd: Option<&Path>,
@@ -645,6 +633,298 @@ pub async fn git(args: &[&str], cwd: &Path, opts: GitOpts<'_>) -> Result<GitOutp
     failure_of(args, run)
 }
 
+/// [`git`] for a command that changes the work tree in steps (a commit with
+/// its hooks, a pull, merge, rebase, switch).
+///
+/// Not TS (GF1109): it runs in a session of its own, reads its input from a
+/// file and writes to files. So it finishes also when the server ends, or its
+/// terminal or process group gets a signal, where a pipe nobody reads or that
+/// signal used to stop it half way. It has no terminal to ask in, and its
+/// hooks read an empty input. A signing program that waits is seen, and
+/// stopped after [`signing::LIMIT`] (GF998).
+async fn git_to_the_end(
+    args: &[&str],
+    cwd: &Path,
+    opts: GitOpts<'_>,
+) -> Result<GitOutput, ExecError> {
+    #[cfg(unix)]
+    {
+        validate_spawn(args, Some(cwd)).map_err(ExecError::Thrown)?;
+        let timeout = Duration::from_millis(opts.timeout_ms.unwrap_or(TIMEOUT_MS));
+        let run = detached::run(args, cwd, opts.input, timeout)
+            .await
+            .map_err(ExecError::Thrown)?;
+        failure_of(args, run)
+    }
+    #[cfg(not(unix))]
+    git(args, cwd, opts).await
+}
+
+#[cfg(unix)]
+mod detached {
+    use std::io::{Read as _, Seek as _, Write as _};
+
+    use super::*;
+
+    pub(super) async fn run(
+        args: &[&str],
+        cwd: &Path,
+        input: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Run, String> {
+        let thrown = |e: std::io::Error| spawn_message("git", &e);
+        let (mut out, mut err) = (
+            tempfile::tempfile().map_err(thrown)?,
+            tempfile::tempfile().map_err(thrown)?,
+        );
+        let mut cmd = tokio::process::Command::new("git");
+        cmd.args(args).envs(GIT_ENV.iter().copied());
+        for name in GIT_ENV_REMOVED {
+            cmd.env_remove(name);
+        }
+        let watch = signing::Watch::new(&mut cmd);
+        cmd.stdin(match input {
+            Some(text) => {
+                let mut file = tempfile::tempfile().map_err(thrown)?;
+                file.write_all(text.as_bytes())
+                    .and_then(|()| file.rewind())
+                    .map_err(thrown)?;
+                Stdio::from(file)
+            }
+            None => Stdio::null(),
+        })
+        .stdout(out.try_clone().map_err(thrown)?)
+        .stderr(err.try_clone().map_err(thrown)?);
+        let folder = (!cwd.as_os_str().is_empty()).then(|| cwd.to_path_buf());
+        if let Some(dir) = &folder {
+            cmd.current_dir(dir);
+        }
+        // SAFETY: setsid is async-signal-safe and touches no Rust state.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        // Own task: a dropped caller doesn't stop the wait.
+        let task = tokio::spawn(async move {
+            if let Some(dir) = &folder {
+                folder::ready_for_spawn(dir, folder::ANSWER.min(timeout))
+                    .await
+                    .map_err(thrown)?;
+                folder::test_hang(dir);
+            }
+            claudius_agent::prepare_fork();
+            let mut child = cmd.spawn().map_err(thrown)?;
+            drop(cmd);
+            let pid = child.id();
+            let deadline = tokio::time::sleep(timeout);
+            tokio::pin!(deadline);
+            let mut killed = false;
+            let mut note = None;
+            let status = loop {
+                tokio::select! {
+                    s = child.wait() => break s,
+                    // git alone: a hook that it was running still ends by
+                    // itself, and puts back what it had set aside.
+                    _ = &mut deadline, if !killed => {
+                        killed = true;
+                        terminate(&mut child, pid);
+                    }
+                    // Only the signing program runs then, not a hook.
+                    why = watch.stopped(folder.as_deref()), if !killed => {
+                        killed = true;
+                        note = Some(why);
+                        if let Some(pid) = pid {
+                            // SAFETY: plain kill(2) on the group of our own
+                            // unreaped child.
+                            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGTERM) };
+                        }
+                    }
+                }
+            };
+            watch.done(folder.as_deref());
+            let read = |file: &mut std::fs::File| {
+                let mut bytes = vec![];
+                let _ = file.rewind();
+                let _ = file.take(MAX_BUFFER as u64).read_to_end(&mut bytes);
+                String::from_utf8_lossy(&bytes).into_owned()
+            };
+            let (stdout, mut stderr) = (read(&mut out), read(&mut err));
+            if let Some(note) = note {
+                stderr = format!("{note}\n{stderr}");
+            }
+            Ok(Run {
+                stdout,
+                stderr,
+                exit: status.map_or(Exit::Code(0), exit_of),
+                overflow: false,
+                stdout_crossed_at: None,
+                stderr_crossed_at: None,
+            })
+        });
+        task.await.unwrap_or_else(|e| Err(e.to_string()))
+    }
+}
+
+/// A commit, merge or rebase that waits for its signing program (GF998),
+/// which may ask for a passphrase in a place nobody sees. git's trace says
+/// when it starts and ends that program.
+pub mod signing {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    use std::time::Instant;
+
+    use super::*;
+
+    /// How long a signing program may take before the run is stopped.
+    pub const LIMIT: Duration = Duration::from_secs(120);
+    /// From when on the status says that one is waited for.
+    const SHOWN_AFTER: Duration = Duration::from_secs(2);
+    const LOOK: Duration = Duration::from_millis(500);
+    const TRACE: &str = "GIT_TRACE2_EVENT";
+
+    struct Waiting {
+        program: String,
+        since: Instant,
+        cancelled: bool,
+    }
+
+    /// By the repository's root, as [`get_repo_root`] writes it.
+    static WAITING: LazyLock<Mutex<HashMap<PathBuf, Waiting>>> = LazyLock::new(Default::default);
+
+    fn table() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Waiting>> {
+        WAITING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The program the repository at `root` waits for.
+    pub fn waiting(root: &str) -> Option<String> {
+        let table = table();
+        let w = table.get(Path::new(root))?;
+        (w.since.elapsed() >= SHOWN_AFTER).then(|| w.program.clone())
+    }
+
+    /// Stops a run that waits for its signing program; `false` when none
+    /// does (a hook is never stopped half way).
+    pub async fn cancel(cwd: &str) -> bool {
+        let Some(root) = get_repo_root(cwd).await else {
+            return false;
+        };
+        match table().get_mut(Path::new(&root)) {
+            Some(w) => {
+                w.cancelled = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The signing program that is running, by git's trace: a started child
+    /// that signs and hasn't exited.
+    pub(super) fn running(trace: &str) -> Option<String> {
+        let mut open: Vec<((String, i64), String)> = vec![];
+        for line in trace.lines() {
+            let Ok(e) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            let key = (
+                e["sid"].as_str().unwrap_or_default().to_owned(),
+                e["child_id"].as_i64().unwrap_or(-1),
+            );
+            match e["event"].as_str() {
+                Some("child_start") => {
+                    let argv: Vec<&str> = e["argv"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(Value::as_str).collect())
+                        .unwrap_or_default();
+                    let signs =
+                        argv.contains(&"-bsau") || argv.windows(2).any(|w| w == ["-Y", "sign"]);
+                    if let (true, Some(program)) = (signs, argv.first()) {
+                        let name = program.rsplit('/').next().unwrap_or(program);
+                        open.push((key, name.to_owned()));
+                    }
+                }
+                Some("child_exit") => open.retain(|(k, _)| *k != key),
+                _ => {}
+            }
+        }
+        open.pop().map(|(_, program)| program)
+    }
+
+    /// The trace of one run, in a folder that goes with it. `None`: the user
+    /// has a trace of their own, or there is no room for one.
+    #[cfg(unix)]
+    pub(super) struct Watch(Option<tempfile::TempDir>);
+
+    #[cfg(unix)]
+    impl Watch {
+        pub(super) fn new(cmd: &mut tokio::process::Command) -> Watch {
+            if std::env::var_os(TRACE).is_some() {
+                return Watch(None);
+            }
+            let dir = tempfile::Builder::new()
+                .prefix("claudius-git-")
+                .tempdir()
+                .ok();
+            if let Some(dir) = &dir {
+                cmd.env(TRACE, dir.path().join("trace"));
+            }
+            Watch(dir)
+        }
+
+        /// Returns once the run is to be stopped, with the reason.
+        pub(super) async fn stopped(&self, root: Option<&Path>) -> String {
+            let (Some(dir), Some(root)) = (&self.0, root) else {
+                return std::future::pending().await;
+            };
+            let trace = dir.path().join("trace");
+            let mut seen = 0;
+            loop {
+                tokio::time::sleep(LOOK).await;
+                let len = std::fs::metadata(&trace).map_or(0, |m| m.len());
+                if len != seen {
+                    seen = len;
+                    let bytes = std::fs::read(&trace).unwrap_or_default();
+                    let now = running(&String::from_utf8_lossy(&bytes));
+                    let mut table = table();
+                    match now {
+                        None => {
+                            table.remove(root);
+                        }
+                        Some(program) => {
+                            table.entry(root.to_path_buf()).or_insert(Waiting {
+                                program,
+                                since: Instant::now(),
+                                cancelled: false,
+                            });
+                        }
+                    }
+                }
+                let table = table();
+                let Some(w) = table.get(root) else { continue };
+                let program = &w.program;
+                if w.cancelled {
+                    return format!("Stopped while waiting for the signing program ({program}).");
+                }
+                if w.since.elapsed() >= LIMIT {
+                    return format!(
+                        "Stopped after waiting {} seconds for the signing program ({program}). It may be asking for a passphrase where you can't see it. Sign something in a terminal once, so that it is remembered, and try again.",
+                        LIMIT.as_secs()
+                    );
+                }
+            }
+        }
+
+        pub(super) fn done(&self, root: Option<&Path>) {
+            if let (Some(_), Some(root)) = (&self.0, root) {
+                table().remove(root);
+            }
+        }
+    }
+}
+
 fn failure_of(args: &[&str], run: Run) -> Result<GitOutput, ExecError> {
     let Run {
         stdout,
@@ -745,12 +1025,23 @@ pub struct GitStatus {
     pub behind: Option<f64>,
     /// Not TS (GF729): the merge or rebase that is still open.
     pub operation: Option<Operation>,
+    /// Not TS (GF696): the folder that was asked about, under `repo_root`
+    /// with a `/` at its end; empty at the root. `files` count from the root.
+    pub prefix: String,
+    /// Not TS (GF712): the listed paths that are submodules.
+    pub submodules: Vec<String>,
+    /// Not TS (GF697): where Push sends the branch, when there is more than
+    /// one remote.
+    pub push_remote: Option<String>,
+    /// Not TS (GF998): the signing program a commit, merge or rebase has been
+    /// waiting for.
+    pub signing: Option<String>,
     pub files: Vec<GitFileChange>,
 }
 
 impl GitStatus {
-    /// In TS key order; `undefined` fields are left out, and so is
-    /// `operation` (which TS doesn't have) when there is none.
+    /// In TS key order; `undefined` fields are left out, and so are those
+    /// TS doesn't have when there is nothing to say.
     pub fn to_json(&self) -> Value {
         let mut o = Map::new();
         o.insert("isRepo".into(), json!(true));
@@ -769,6 +1060,18 @@ impl GitStatus {
         }
         if let Some(op) = self.operation {
             o.insert("operation".into(), json!(op.as_str()));
+        }
+        if !self.prefix.is_empty() {
+            o.insert("prefix".into(), json!(self.prefix));
+        }
+        if !self.submodules.is_empty() {
+            o.insert("submodules".into(), json!(self.submodules));
+        }
+        if let Some(remote) = &self.push_remote {
+            o.insert("pushRemote".into(), json!(remote));
+        }
+        if let Some(program) = &self.signing {
+            o.insert("signing".into(), json!(program));
         }
         o.insert(
             "files".into(),
@@ -836,6 +1139,47 @@ pub fn operation_in_progress(root: &str) -> Option<Operation> {
     } else {
         None
     }
+}
+
+/// `cwd` under the repository's top folder, as `rev-parse --show-prefix`
+/// writes it (`app/`). git runs only when `cwd` isn't the top itself.
+async fn prefix_of(cwd: &str, root: &str) -> String {
+    let real = |p: &str| std::fs::canonicalize(p).ok();
+    if cwd == root || cwd.is_empty() || real(cwd) == real(root) {
+        return String::new();
+    }
+    git(
+        &["rev-parse", "--show-prefix"],
+        Path::new(cwd),
+        GitOpts::default(),
+    )
+    .await
+    .map(|o| o.stdout.trim_end_matches(['\n', '\r']).to_owned())
+    .unwrap_or_default()
+}
+
+/// Whether a listed change is a submodule: a tracked path with a folder at
+/// it. (git lists a file whose place a folder took as deleted.)
+fn is_submodule(root: &str, f: &GitFileChange) -> bool {
+    !f.untracked
+        && f.worktree != "D"
+        && !(f.index == "D" && f.worktree == " ")
+        && std::fs::symlink_metadata(Path::new(root).join(&f.path)).is_ok_and(|m| m.is_dir())
+}
+
+/// Whether the repository's own config names more than one remote: only then
+/// is it worth a git run to say which one Push uses.
+fn has_several_remotes(root: &str) -> bool {
+    let Some(dir) = git_dir(root) else {
+        return false;
+    };
+    // A linked worktree's git dir names the shared one.
+    let common = match std::fs::read_to_string(dir.join("commondir")) {
+        Ok(c) => dir.join(c.trim()),
+        Err(_) => dir,
+    };
+    std::fs::read_to_string(common.join("config"))
+        .is_ok_and(|c| c.matches("[remote \"").count() > 1)
 }
 
 /// `parsePorcelainV1Z`: NUL-terminated `XY <path>` records; a rename or
@@ -1013,8 +1357,24 @@ pub async fn get_status(cwd: &str) -> Result<GitStatus, GitError> {
         }
     }
     let files = parse_porcelain_v1_z(records);
+    let push_remote = match &branch {
+        Some(b) if has_several_remotes(&root) => PushConfig::read(&root)
+            .await
+            .push_remote(b)
+            .ok()
+            .map(str::to_owned),
+        _ => None,
+    };
     Ok(GitStatus {
         operation: operation_in_progress(&root),
+        prefix: prefix_of(cwd, &root).await,
+        submodules: files
+            .iter()
+            .filter(|f| is_submodule(&root, f))
+            .map(|f| f.path.clone())
+            .collect(),
+        push_remote,
+        signing: signing::waiting(&root),
         repo_root: root,
         branch,
         head,
@@ -1425,6 +1785,7 @@ pub async fn checkout_branch(
             return Err(GitError::failed("could not derive local branch name"));
         }
         if ref_exists(&root, &format!("refs/heads/{local_name}")).await {
+            refuse_another_branch(&root, local_name, name, true).await?;
             vec!["switch", local_name]
         } else {
             vec!["switch", "--track", name]
@@ -1442,7 +1803,140 @@ pub async fn checkout_branch(
             "{count} commit(s) here are on no branch (newest: {short}), and switching would leave them behind. Make a new branch here first to keep them, or run `git switch` in the console to leave them."
         )));
     }
-    run_branch_command(&args, &root, GitOpts::default()).await
+    let before = submodule_commits(&root).await;
+    let out = git_to_the_end(&args, Path::new(&root), GitOpts::default())
+        .await
+        .map_err(|e| GitError::failed(failure_text(e)))?;
+    Ok(with_note(
+        combined(&out),
+        update_submodules(&root, before).await,
+    ))
+}
+
+/// The commit recorded for each submodule in the index; empty (and no git
+/// run) in a repository without `.gitmodules`.
+async fn submodule_commits(root: &str) -> Vec<(String, String)> {
+    if !Path::new(root).join(".gitmodules").exists() {
+        return vec![];
+    }
+    let out = stdout_of(&["ls-files", "--stage", "-z"], root)
+        .await
+        .unwrap_or_default();
+    out.split('\0')
+        .filter_map(|e| {
+            let (meta, path) = e.split_once('\t')?;
+            let rest = meta.strip_prefix("160000 ")?;
+            let (sha, stage) = rest.split_once(' ')?;
+            (stage == "0").then(|| (path.to_owned(), sha.to_owned()))
+        })
+        .collect()
+}
+
+/// Not TS (GF732): git moves only the recorded commit of a submodule on a
+/// pull, merge, rebase or switch. Its folder stays behind, shows up as your
+/// change, and a commit of that undoes the update. So the folder of each one
+/// that moved follows, when nothing in it can get lost: it was at the old
+/// commit, on no branch, without changes. For the others, what to do.
+async fn update_submodules(root: &str, before: Vec<(String, String)>) -> Vec<String> {
+    let mut notes = vec![];
+    if before.is_empty() {
+        return notes;
+    }
+    let now = submodule_commits(root).await;
+    for (path, new) in now {
+        let Some((_, old)) = before.iter().find(|(p, _)| *p == path) else {
+            continue;
+        };
+        let dir = Path::new(root).join(&path);
+        // Without its own `.git` it was never set up here.
+        if *old == new || !dir.join(".git").exists() {
+            continue;
+        }
+        let sub = dir.to_string_lossy().into_owned();
+        let head = head_commit(&sub).await;
+        let head = head.as_deref().map(js::trim);
+        if head == Some(new.as_str()) {
+            continue;
+        }
+        let on_branch = git(
+            &["symbolic-ref", "--quiet", "HEAD"],
+            &dir,
+            GitOpts::default(),
+        )
+        .await
+        .is_ok();
+        let clean = stdout_of(&["status", "--porcelain", "-uall"], &sub)
+            .await
+            .is_ok_and(|s| s.is_empty());
+        let why = if head != Some(old.as_str()) || on_branch || !clean {
+            "it has a branch, commits or changes of its own".to_owned()
+        } else {
+            let target = literal_pathspec(&path);
+            let args = ["submodule", "update", "--checkout", "--", &target];
+            let moved = git_to_the_end(&args, Path::new(root), HOOK_OPTS).await;
+            match moved {
+                Ok(_) => {
+                    let short = new.get(..10).unwrap_or(&new);
+                    notes.push(format!("Submodule '{path}' was updated to {short}."));
+                    continue;
+                }
+                Err(e) => failure_text(e),
+            }
+        };
+        notes.push(format!(
+            "Submodule '{path}' is still at its old commit ({why}). Don't commit it as it is: that would undo the update. `git submodule update` in the console brings it to the new commit."
+        ));
+    }
+    notes
+}
+
+/// `output`, then the notes, a line each.
+fn with_note(mut output: String, notes: Vec<String>) -> String {
+    for n in notes {
+        if !output.is_empty() {
+            output.push('\n');
+        }
+        output.push_str(&n);
+    }
+    output
+}
+
+/// Refuse to use the local branch `local` in the place of the remote branch
+/// `remote` that was asked for (GF697), unless both are at the same commit
+/// or, with `tracking`, `local` tracks `remote`.
+async fn refuse_another_branch(
+    root: &str,
+    local: &str,
+    remote: &str,
+    tracking: bool,
+) -> Result<(), GitError> {
+    let (here, there) = (
+        format!("refs/heads/{local}"),
+        format!("refs/remotes/{remote}"),
+    );
+    let args = [
+        "for-each-ref",
+        "--format=%(refname)%00%(objectname)%00%(upstream)",
+        &here,
+        &there,
+    ];
+    let out = stdout_of(&args, root).await?;
+    // A pattern also lists what is under it (`refs/heads/a/b` for `a`).
+    let find = |name: &str| {
+        out.lines().find_map(|l| {
+            let mut f = l.split('\0');
+            (f.next() == Some(name)).then(|| (f.next().unwrap_or(""), f.next().unwrap_or("")))
+        })
+    };
+    let (Some((mine, upstream)), Some((theirs, _))) = (find(&here), find(&there)) else {
+        return Ok(());
+    };
+    if mine == theirs || (tracking && upstream == there) {
+        return Ok(());
+    }
+    Err(GitError::failed(format!(
+        "Your local branch '{local}' has other commits than '{remote}'. Nothing was changed. Check out '{local}' itself to work on yours, or make a new branch from '{remote}'."
+    )))
 }
 
 /// The commits of a detached HEAD that no branch, tag, remote branch or
@@ -1682,20 +2176,52 @@ fn caught_output(e: ExecError) -> String {
 /// Not TS: the fetch adds `--no-prune-tags`, because with
 /// `fetch.pruneTags` or `remote.<name>.pruneTags` the `--prune` would also
 /// delete the tags that exist only here (GF994); and the push is
-/// [`push_current_branch`].
+/// [`push_current_branch`]. The prune is left out when a remote's `fetch`
+/// setting writes straight into the local branches or tags: git would delete
+/// those the remote doesn't have (GF1119).
 pub async fn git_remote(cwd: &str, op: RemoteOp) -> Result<String, GitError> {
+    git_remote_for(cwd, op, None).await
+}
+
+/// [`git_remote`]; a push is refused when the current branch isn't `branch`,
+/// the one its question named (GF697).
+pub async fn git_remote_for(
+    cwd: &str,
+    op: RemoteOp,
+    branch: Option<&str>,
+) -> Result<String, GitError> {
     let Some(root) = get_repo_root(cwd).await else {
         return Err(not_a_repo());
     };
-    let args: &[&str] = match op {
-        RemoteOp::Fetch => &["fetch", "--all", "--prune", "--no-prune-tags"],
-        RemoteOp::Pull => &["pull", "--ff-only"],
-        RemoteOp::Push => return push_current_branch(&root).await,
-    };
-    git(args, Path::new(&root), HOOK_OPTS)
-        .await
-        .map(|o| combined(&o))
-        .map_err(|e| GitError::failed(e.message()))
+    let failed = |e: ExecError| GitError::failed(e.message());
+    match op {
+        RemoteOp::Fetch => {
+            let prune = if PushConfig::read(&root).await.fetches_into_local_refs() {
+                "--no-prune"
+            } else {
+                "--prune"
+            };
+            git(
+                &["fetch", "--all", prune, "--no-prune-tags"],
+                Path::new(&root),
+                HOOK_OPTS,
+            )
+            .await
+            .map(|o| combined(&o))
+            .map_err(failed)
+        }
+        RemoteOp::Pull => {
+            let before = submodule_commits(&root).await;
+            let out = git_to_the_end(&["pull", "--ff-only"], Path::new(&root), HOOK_OPTS)
+                .await
+                .map_err(failed)?;
+            Ok(with_note(
+                combined(&out),
+                update_submodules(&root, before).await,
+            ))
+        }
+        RemoteOp::Push => push_current_branch(&root, branch).await,
+    }
 }
 
 /// The options of a run that uses the network or runs hooks.
@@ -1706,10 +2232,10 @@ const HOOK_OPTS: GitOpts<'static> = GitOpts {
 
 /// The `push.*`, `remote.*`, `branch.*` and `submodule.*` settings, in git's
 /// order (a later value wins).
-struct PushConfig(Vec<(String, Option<String>)>);
+pub(crate) struct PushConfig(Vec<(String, Option<String>)>);
 
 impl PushConfig {
-    async fn read(root: &str) -> PushConfig {
+    pub(crate) async fn read(root: &str) -> PushConfig {
         let args = [
             "config",
             "-z",
@@ -1731,7 +2257,7 @@ impl PushConfig {
                 .collect(),
         )
     }
-    fn get(&self, key: &str) -> Option<&str> {
+    pub(crate) fn get(&self, key: &str) -> Option<&str> {
         let (_, v) = self.0.iter().rev().find(|(k, _)| k == key)?;
         v.as_deref()
     }
@@ -1751,7 +2277,7 @@ impl PushConfig {
         self.get(key).filter(|r| !r.is_empty() && *r != ".")
     }
     /// The remotes with a URL.
-    fn remotes(&self) -> Vec<&str> {
+    pub(crate) fn remotes(&self) -> Vec<&str> {
         let mut out: Vec<&str> = vec![];
         for (k, _) in &self.0 {
             if let Some((name, "url" | "pushurl")) =
@@ -1762,6 +2288,39 @@ impl PushConfig {
             }
         }
         out
+    }
+    /// The remote a push of `branch` goes to: its `pushRemote`,
+    /// `remote.pushDefault`, its `remote`, `origin`, or the only one.
+    pub(crate) fn push_remote(&self, branch: &str) -> Result<&str, String> {
+        let remotes = self.remotes();
+        match self
+            .remote(&format!("branch.{branch}.pushremote"))
+            .or_else(|| self.remote("remote.pushdefault"))
+            .or_else(|| self.remote(&format!("branch.{branch}.remote")))
+        {
+            Some(r) => Ok(r),
+            None if remotes.is_empty() => Err("no remotes configured".into()),
+            None if remotes.contains(&"origin") => Ok("origin"),
+            None if remotes.len() == 1 => Ok(remotes[0]),
+            None => Err(format!(
+                "'{branch}' has no upstream, and none of the remotes ({}) is named origin. Run `git push -u <remote> {branch}` in the console once to choose one.",
+                remotes.join(", ")
+            )),
+        }
+    }
+    /// Whether a remote's `fetch` setting can write into `refs/heads/` or
+    /// `refs/tags/`: `main:main`, `refs/heads/*:refs/heads/*`, `refs/*:refs/*`.
+    fn fetches_into_local_refs(&self) -> bool {
+        self.0
+            .iter()
+            .filter(|(k, _)| k.starts_with("remote.") && k.ends_with(".fetch"))
+            .filter_map(|(_, v)| v.as_deref()?.split_once(':'))
+            .any(|(_, dst)| {
+                let fixed = dst.split('*').next().unwrap_or_default();
+                let into = |refs: &str| fixed.starts_with(refs) || refs.starts_with(fixed);
+                !dst.is_empty()
+                    && (!dst.starts_with("refs/") || into("refs/heads/") || into("refs/tags/"))
+            })
     }
     /// Where `remote.<remote>.push` sends `branch`, when that is not the
     /// branch of the same name.
@@ -1802,7 +2361,9 @@ impl PushConfig {
 ///   `origin/main`, which a plain push always refuses, GF997). Not when the
 ///   branch is pushed and pulled in different places on purpose (a push
 ///   remote of its own, `push.default` `current`, `matching` or `nothing`).
-async fn push_current_branch(root: &str) -> Result<String, GitError> {
+///
+/// `named` is the branch the question named: another one now is refused.
+async fn push_current_branch(root: &str, named: Option<&str>) -> Result<String, GitError> {
     let refuse = |m: String| Err(GitError::failed(m));
     let head = git(
         &["symbolic-ref", "--quiet", "HEAD"],
@@ -1815,24 +2376,16 @@ async fn push_current_branch(root: &str) -> Result<String, GitError> {
     let Some(branch) = head.strip_prefix("refs/heads/") else {
         return refuse("no current branch (detached HEAD)".into());
     };
+    if let Some(named) = named.filter(|n| *n != branch) {
+        return refuse(format!(
+            "The current branch is now '{branch}', not '{named}'. Nothing was pushed."
+        ));
+    }
     let config = PushConfig::read(root).await;
     let tracked = config.remote(&format!("branch.{branch}.remote"));
-    let remotes = config.remotes();
-    let remote = match config
-        .remote(&format!("branch.{branch}.pushremote"))
-        .or_else(|| config.remote("remote.pushdefault"))
-        .or(tracked)
-    {
-        Some(r) => r,
-        None if remotes.is_empty() => return refuse("no remotes configured".into()),
-        None if remotes.contains(&"origin") => "origin",
-        None if remotes.len() == 1 => remotes[0],
-        None => {
-            return refuse(format!(
-                "'{branch}' has no upstream, and none of the remotes ({}) is named origin. Run `git push -u <remote> {branch}` in the console once to choose one.",
-                remotes.join(", ")
-            ));
-        }
+    let remote = match config.push_remote(branch) {
+        Ok(r) => r,
+        Err(m) => return refuse(m),
     };
     // Neither may read as an option.
     if remote.starts_with('-') || branch.starts_with('-') {
@@ -1943,22 +2496,43 @@ pub async fn list_conflicts(root: &str) -> Vec<String> {
 
 /// The shared run of `pullWithMerge`, `mergeBranchIntoCurrent` and
 /// `rebaseCurrentOnto` in `root`, under the hook timeout: the combined
-/// output, or on any failure the unmerged paths (whatever left them) with
-/// the output, or the output (`fallback` when blank) as the error. Not TS
-/// (GF729): the error says so when git left the merge open (a hook that
-/// stopped its commit).
+/// output, or on any failure the unmerged paths it left with the output, or
+/// the output (`fallback` when blank) as the error.
+///
+/// Not TS:
+/// * the error says so when git stopped without conflicts but left the merge
+///   or rebase open (GF729, GF996: a hook, a signing program, `rerere`);
+/// * conflicts that were there before are an error that says so (GF735):
+///   nothing was merged, so they aren't this command's to resolve;
+/// * submodules follow ([`update_submodules`]).
 async fn merge_like(args: &[&str], root: &str, fallback: &str) -> MergeOutcome {
-    let opts = GitOpts {
-        input: None,
-        timeout_ms: Some(HOOK_TIMEOUT_MS),
-    };
     let open_before = operation_in_progress(root);
-    let output = match git(args, Path::new(root), opts).await {
-        Ok(o) => return MergeOutcome::Ok(combined(&o)),
+    let before = submodule_commits(root).await;
+    let output = match git_to_the_end(args, Path::new(root), HOOK_OPTS).await {
+        Ok(o) => {
+            let notes = update_submodules(root, before).await;
+            return MergeOutcome::Ok(with_note(combined(&o), notes));
+        }
         Err(e) => caught_output(e),
     };
     let conflicts = list_conflicts(root).await;
+    let open = operation_in_progress(root);
+    // A squash merge has no `MERGE_HEAD`, but this.
+    let squash = || git_dir(root).is_some_and(|d| d.join("SQUASH_MSG").exists());
     if !conflicts.is_empty() {
+        if let Some(op) = open_before {
+            let op = op.as_str();
+            return MergeOutcome::Error(format!(
+                "A {op} is already open, with conflicts in: {}. Nothing new was started. Finish it, or undo it with `git {op} --abort`.",
+                conflicts.join(", ")
+            ));
+        }
+        if open.is_none() && !squash() {
+            return MergeOutcome::Error(format!(
+                "There are unresolved conflicts from before in: {}. Nothing new was started. Resolve them first.",
+                conflicts.join(", ")
+            ));
+        }
         return MergeOutcome::Conflicts { conflicts, output };
     }
     let message = js::trim(&output);
@@ -1968,11 +2542,11 @@ async fn merge_like(args: &[&str], root: &str, fallback: &str) -> MergeOutcome {
         message.to_owned()
     };
     if open_before.is_none()
-        && let Some(op) = operation_in_progress(root)
+        && let Some(op) = open
     {
         let op = op.as_str();
         message.push_str(&format!(
-            "\nThe {op} is still open, with the other side's changes in your files. Finish it with `git {op} --continue`, or undo it with `git {op} --abort`."
+            "\nThe {op} stopped without conflicts and is still open. Finish it with `git {op} --continue`, or undo it with `git {op} --abort`."
         ));
     }
     MergeOutcome::Error(message)
@@ -2045,6 +2619,15 @@ pub async fn checkout_and_rebase_onto(cwd: &str, branch: &str, onto: &str) -> Me
         Err(ExecError::Thrown(m)) => return MergeOutcome::Error(m),
         Err(_) => return MergeOutcome::Error(format!("nothing to rebase onto: '{onto}'")),
     };
+    // A remote branch's local twin would be rewritten in its place (GF697).
+    let name = js::trim(branch);
+    if let Some((_, local)) = name.split_once('/')
+        && is_valid_ref_name(name)
+        && !ref_exists(&root, &format!("refs/heads/{name}")).await
+        && let Err(e) = refuse_another_branch(&root, local, name, false).await
+    {
+        return MergeOutcome::Error(e.message);
+    }
     if let Err(e) = checkout_branch(cwd, branch, false, None).await {
         return MergeOutcome::Error(e.message);
     }
@@ -2190,6 +2773,135 @@ fn holds_a_file(dir: &Path) -> bool {
     })
 }
 
+/// Refuse the listed `paths` that are repositories of their own (GF712):
+/// `rm -f` of a submodule deletes its folder with everything in it that was
+/// never committed, a rollback does nothing or (`submodule.recurse`) drops
+/// its edits, and a nested repository's files aren't this one's.
+fn refuse_repositories(status: &GitStatus, paths: &[&str], what: &str) -> Result<(), GitError> {
+    let own: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| {
+            status.submodules.iter().any(|s| s == p)
+                || (p.ends_with('/') && status.files.iter().any(|f| f.untracked && f.path == **p))
+        })
+        .collect();
+    if own.is_empty() {
+        return Ok(());
+    }
+    Err(GitError::failed(format!(
+        "A repository of its own (a submodule or a nested one): {}. {what} here could lose changes in it that are saved nowhere else, so nothing was changed. Use git in that folder, or the console.",
+        own.join(", ")
+    )))
+}
+
+/// Refuse to stage a nested repository: git would record only a pointer to
+/// its commit, and none of its files (GF712).
+fn refuse_nested(status: &GitStatus, paths: &[&str]) -> Result<(), GitError> {
+    let nested: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| p.ends_with('/') && status.files.iter().any(|f| f.untracked && f.path == **p))
+        .collect();
+    if nested.is_empty() {
+        return Ok(());
+    }
+    Err(GitError::failed(format!(
+        "A git repository of its own: {}. Adding it would record only a pointer to its commit, not its files, so nothing was staged. Use `git submodule add`, or `git add` in the console if you want that.",
+        nested.join(", ")
+    )))
+}
+
+/// A name as the disk may compare it: composed, in lower case.
+fn folded(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    name.nfc().collect::<String>().to_lowercase()
+}
+
+/// Refuse to roll back or delete a file that git also has under another name
+/// (GF807): `A.txt` and `a.txt`, or two spellings of one accent, are one file
+/// on most Mac and Windows disks, so the other name's edit would go too.
+async fn refuse_shared_files(root: &str, paths: &[&str]) -> Result<(), GitError> {
+    if !cfg!(target_os = "macos") && !Path::new(root).join(".GIT").exists() {
+        return Ok(());
+    }
+    // The whole index, however large.
+    let run = spawn_run_with(
+        "git",
+        &["ls-files", "-z"],
+        Some(Path::new(root)),
+        None,
+        Duration::from_millis(TIMEOUT_MS),
+        16 * MAX_BUFFER,
+        GIT_ENV,
+        GIT_ENV_REMOVED,
+    )
+    .await
+    .map_err(|e| ExecError::Thrown(e.message))
+    .and_then(|run| failure_of(&["ls-files"], run))
+    .map_err(|e| GitError::failed(e.message()))?;
+    let asked: std::collections::HashMap<String, &str> =
+        paths.iter().map(|p| (folded(p), *p)).collect();
+    let id = |p: &str| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let m = std::fs::symlink_metadata(Path::new(root).join(p)).ok()?;
+            Some((m.dev(), m.ino()))
+        }
+        #[cfg(not(unix))]
+        std::fs::canonicalize(Path::new(root).join(p)).ok()
+    };
+    for other in run.stdout.split('\0').filter(|o| !o.is_empty()) {
+        if let Some(p) = asked.get(&folded(other))
+            && *p != other
+            && let Some(file) = id(p)
+            && id(other) == Some(file)
+        {
+            return Err(GitError::failed(format!(
+                "On this disk '{p}' is the same file as '{other}', which git keeps separately (the names differ only in upper and lower case, or in how an accent is written). Nothing was changed, because that would change both."
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse to commit a submodule whose folder is at an older commit than the
+/// recorded one (GF732): that is what a pull or switch leaves, and the commit
+/// would undo the update.
+async fn refuse_submodules_going_back(root: &str, paths: &[&str]) -> Result<(), GitError> {
+    for path in paths {
+        let sub = Path::new(root).join(path).to_string_lossy().into_owned();
+        let Some(here) = head_commit(&sub).await else {
+            continue;
+        };
+        let here = js::trim(&here);
+        for recorded in [format!(":0:{path}"), format!("HEAD:{path}")] {
+            let args = ["rev-parse", "--verify", "--quiet", &recorded];
+            let Ok(recorded) = stdout_of(&args, root).await else {
+                continue;
+            };
+            let recorded = js::trim(&recorded);
+            if recorded == here {
+                continue;
+            }
+            let args = ["merge-base", "--is-ancestor", here, recorded];
+            let newer = match git(&args, Path::new(&sub), GitOpts::default()).await {
+                Ok(_) => true,
+                // 1: it isn't. Anything else: its commit isn't there yet.
+                Err(ExecError::Failure(f)) => f.exit_code != 1,
+                Err(_) => false,
+            };
+            if newer {
+                return Err(GitError::failed(format!(
+                    "Submodule '{path}' is at an older commit than this branch records, as after a pull or a switch. Committing it would undo its update, so nothing was committed. Run `git submodule update` in the console first, or commit it there if you want the old one."
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// "Rollback" of the listed paths. Not TS, whose `reset` + `checkout` +
 /// `clean -fd` of every path deletes files no commit has (GF252, GF729,
 /// GF959, GF960):
@@ -2211,6 +2923,8 @@ async fn discard(root: &str, paths: &[&str]) -> Result<(), GitError> {
             "A {op} is open, so nothing was rolled back: that would drop changes the {op} brings in. Finish it, or undo all of it with `git {op} --abort` in the console."
         )));
     }
+    refuse_repositories(&status, paths, "A rollback")?;
+    refuse_shared_files(root, paths).await?;
     // `status` can list one path twice: `D  f` and `?? f`.
     let (mut unstage, mut restore, mut rebuild, mut clean) = (vec![], vec![], vec![], vec![]);
     // (old, new) of each rename.
@@ -2293,12 +3007,25 @@ async fn discard(root: &str, paths: &[&str]) -> Result<(), GitError> {
     on_paths(root, &["clean", "-fd"], &clean).await
 }
 
+/// `head`, with git told to take the names as they are when one has a
+/// decomposed accent: on a Mac it composes its arguments, and then doesn't
+/// find the name it listed itself (GF807).
+fn spelled_as_given<'a>(head: &[&'a str], paths: &[&str]) -> Vec<&'a str> {
+    let decomposed = |p: &&str| !p.is_ascii() && !unicode_normalization::is_nfc(p);
+    let mut out = vec![];
+    if cfg!(target_os = "macos") && paths.iter().any(decomposed) {
+        out.extend(["-c", "core.precomposeunicode=false"]);
+    }
+    out.extend(head);
+    out
+}
+
 /// `git <head> -- <paths>`; nothing for no paths.
 async fn on_paths(root: &str, head: &[&str], paths: &[&str]) -> Result<(), GitError> {
     if paths.is_empty() {
         return Ok(());
     }
-    let args = with_paths(head, paths);
+    let args = with_paths(&spelled_as_given(head, paths), paths);
     match git(&strs(&args), Path::new(root), GitOpts::default()).await {
         Ok(_) => Ok(()),
         Err(e) => Err(GitError::failed(e.message())),
@@ -2325,6 +3052,9 @@ async fn same_as_head(root: &str, old: &str, new: &str) -> bool {
 /// * `remove`: `rm -f --` of the listed tracked paths, then an `unlink` of
 ///   each untracked one (ENOENT is fine); failures collected.
 ///
+/// Not TS: repositories of their own are refused (GF712), and so are a
+/// rollback or delete of a file that git has under two names (GF807).
+///
 /// Collected failures are one `git-failed`, joined with `; `. The paths
 /// always come after `--`, so none is an option.
 pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(), GitError> {
@@ -2348,6 +3078,7 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
             if to_stage.is_empty() {
                 return Ok(());
             }
+            refuse_nested(&status, &to_stage)?;
             refuse_conflict_markers(
                 &root,
                 to_stage
@@ -2387,9 +3118,14 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
                     tracked.push(*p);
                 }
             }
+            // Not TS (GF712, GF807).
+            refuse_repositories(&status, &all, "Deleting it")?;
+            if !tracked.is_empty() || !untracked.is_empty() {
+                refuse_shared_files(&root, &all).await?;
+            }
             let mut errors = vec![];
             if !tracked.is_empty() {
-                let args = with_paths(&["rm", "-f"], &tracked);
+                let args = with_paths(&spelled_as_given(&["rm", "-f"], &tracked), &tracked);
                 collect_failure(&strs(&args), &root, &mut errors).await;
             }
             for p in untracked {
@@ -2493,7 +3229,7 @@ pub async fn commit_staged(cwd: &str, message: &str) -> Result<Commit, GitError>
         input: Some(message),
         timeout_ms: Some(HOOK_TIMEOUT_MS),
     };
-    git(
+    git_to_the_end(
         &["commit", "-F", "-", "--cleanup=whitespace"],
         Path::new(&root),
         opts,
@@ -2521,6 +3257,7 @@ pub async fn commit_staged(cwd: &str, message: &str) -> Result<Commit, GitError>
 ///   are named and the commit refused (GF958). In an open merge or rebase
 ///   they belong to it;
 /// * a file that still has conflict markers is refused (GF729);
+/// * a submodule that would go back to an older commit is refused (GF732);
 /// * when git refuses the commit (a hook), the index is put back as it was
 ///   (GF958).
 pub async fn commit_paths(cwd: &str, message: &str, paths: &[String]) -> Result<Commit, GitError> {
@@ -2552,6 +3289,15 @@ pub async fn commit_paths(cwd: &str, message: &str, paths: &[String]) -> Result<
             status.files.iter().filter(ticked).map(|f| f.path.as_str()),
         )?;
     }
+    let (mut submodules, mut listed) = (vec![], vec![]);
+    for f in status.files.iter().filter(ticked) {
+        listed.push(f.path.as_str());
+        if status.submodules.contains(&f.path) {
+            submodules.push(f.path.as_str());
+        }
+    }
+    refuse_nested(&status, &listed)?;
+    refuse_submodules_going_back(&root, &submodules).await?;
     let before = IndexBefore::read(&root).await;
     stage_paths(&root, paths, StageOp::Stage).await?;
     let staged = index_entries(&root).await;

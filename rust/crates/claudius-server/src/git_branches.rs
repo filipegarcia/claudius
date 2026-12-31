@@ -144,6 +144,7 @@ async fn branch_delete(Path(id): Path<String>, body: Bytes) -> Response {
     let Some(name) = required(tri!(js_member(&b, "name"))) else {
         return error(StatusCode::BAD_REQUEST, "name (string) required");
     };
+    let _job = crate::finish::job();
     output(if is_true(&b, "remote") {
         git::delete_remote_branch(&ws.root_path, name).await
     } else {
@@ -163,6 +164,7 @@ async fn branch_rename(Path(id): Path<String>, body: Bytes) -> Response {
     let Some(new_name) = required(b.get("newName")) else {
         return error(StatusCode::BAD_REQUEST, "newName (string) required");
     };
+    let _job = crate::finish::job();
     output(git::rename_branch(&ws.root_path, old_name, new_name).await)
 }
 
@@ -181,5 +183,6 @@ async fn checkout(Path(id): Path<String>, body: Bytes) -> Response {
         Some(Value::String(s)) => Some(s.as_str()),
         Some(_) => return error(StatusCode::BAD_REQUEST, "startPoint must be a string"),
     };
+    let _job = crate::finish::job();
     output(git::checkout_branch(&ws.root_path, name, is_true(&b, "create"), start_point).await)
 }

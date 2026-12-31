@@ -590,3 +590,61 @@ fn sigterm_ends_the_server_while_starts_wait() {
     println!("exited after {took:?}");
     let _ = (chat.join(), job.join());
 }
+
+/// GF1109: a commit under way when the server is stopped is completed by git
+/// itself, even when it takes longer than the exit waits. Its hook sets the
+/// unstaged text aside, as formatters of staged files do, and brings it back.
+#[cfg(unix)]
+#[test]
+fn sigterm_leaves_a_commit_to_finish() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture(false);
+    let dir = &f.fine;
+    git(dir, &["init", "-q"]);
+    git(dir, &["config", "user.name", "t"]);
+    git(dir, &["config", "user.email", "t@example.com"]);
+    for name in ["a", "b"] {
+        std::fs::write(dir.join(name), "1\n").unwrap();
+    }
+    git(dir, &["add", "a", "b"]);
+    git(dir, &["commit", "-qm", "one"]);
+    std::fs::write(dir.join("a"), "2\n").unwrap();
+    git(dir, &["add", "a"]);
+    std::fs::write(dir.join("b"), "unstaged\n").unwrap();
+    let hook = dir.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\ncp b .git/aside && echo 1 > b\ntouch .git/began\nsleep 9\ncp .git/aside b\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let asked = f.start(
+        "POST",
+        "/api/workspaces/wks_fine/git/commit",
+        json!({"message": "two"}),
+        DEADLINE,
+    );
+    let end = Instant::now() + DEADLINE;
+    while !dir.join(".git/began").exists() {
+        assert!(Instant::now() < end, "the hook never ran");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (status, log, took) = f.server.stop(DEADLINE);
+    assert!(status.success(), "{status:?} after {took:?}\n{log}");
+    println!("a commit of 9 s: exited after {took:?}");
+    let _ = asked.join();
+    let end = Instant::now() + DEADLINE;
+    let subject = || {
+        let log = std::fs::read_to_string(dir.join(".git/logs/HEAD")).unwrap();
+        log.contains("commit: two") && !dir.join(".git/index.lock").exists()
+    };
+    while !subject() {
+        assert!(Instant::now() < end, "the commit was cut off");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.join("b")).unwrap(),
+        "unstaged\n"
+    );
+}

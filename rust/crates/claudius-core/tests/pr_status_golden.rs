@@ -52,7 +52,7 @@ fn badges_match_the_ts() {
     let badges = fx["badges"].as_array().unwrap();
     assert!(badges.len() >= 150, "{}", badges.len());
     let mut failures = vec![];
-    let (mut deep, mut throws, mut parses) = (0, 0, 0);
+    let (mut deep, mut throws, mut parses, mut better) = (0, 0, 0, 0);
     for b in badges {
         let stdout = b["stdout"].as_str().unwrap();
         let host = match b["host"].as_str().unwrap() {
@@ -65,6 +65,16 @@ fn badges_match_the_ts() {
             deep += 1;
             assert_ne!(b["got"], "null", "{stdout:.40}");
             assert_eq!(got, "null", "{stdout:.40}");
+            continue;
+        }
+        // GF1048: a result the TS doesn't know isn't "none", but pending or
+        // failed (`only_good_results_pass` in `pr_status.rs`).
+        let known = |checks: &str| {
+            let none = "\"checks\":\"none\"";
+            got.contains(checks) && got.replace(checks, none) == b["got"]
+        };
+        if known("\"checks\":\"pending\"") || known("\"checks\":\"failing\"") {
+            better += 1;
             continue;
         }
         if got != b["got"] {
@@ -92,5 +102,6 @@ fn badges_match_the_ts() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert_eq!(deep, 2);
+    assert_eq!(better, 17);
     assert!(throws >= 4 && parses >= 10, "{throws} {parses}");
 }

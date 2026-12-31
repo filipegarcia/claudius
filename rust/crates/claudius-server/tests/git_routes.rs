@@ -396,6 +396,9 @@ fn replays_the_ts_golden() {
         } else {
             // Not TS (GF729): the open merge is named.
             let body = body.replacen("\"operation\":\"merge\",", "", 1);
+            // Nor the workspace's folder and the submodules (GF696, GF712).
+            let body = body.replacen("\"prefix\":\"d/\",", "", 1);
+            let body = body.replacen("\"submodules\":[\"sub\"],", "", 1);
             json!({"status": status, "type": content_type, "body": body})
         };
         let mut want = want.clone();

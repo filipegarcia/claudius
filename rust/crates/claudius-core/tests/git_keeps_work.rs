@@ -12,8 +12,8 @@ use std::sync::Once;
 
 use claudius_core::git::{
     GitError, MergeOutcome, Operation, RemoteOp, StageOp, checkout_and_rebase_onto,
-    checkout_branch, commit_paths, commit_staged, get_status, git_remote,
-    merge_branch_into_current, pull_with_merge, rebase_current_onto, stage_paths,
+    checkout_branch, commit_paths, commit_staged, get_status, git_remote, git_remote_for,
+    merge_branch_into_current, pull_with_merge, rebase_current_onto, signing, stage_paths,
 };
 
 /// The library's git inherits this process' environment: no `GIT_*` of an
@@ -40,6 +40,8 @@ fn isolate() {
                 ("GIT_CONFIG_SYSTEM", "/dev/null"),
                 ("GIT_EDITOR", "true"),
                 ("GIT_TERMINAL_PROMPT", "0"),
+                // Submodules are cloned from local folders here.
+                ("GIT_ALLOW_PROTOCOL", "file"),
             ] {
                 std::env::set_var(k, v);
             }
@@ -81,6 +83,7 @@ impl Repo {
         Command::new("git")
             .args(args)
             .current_dir(&self.root)
+            .stdin(std::process::Stdio::null())
             .output()
             .unwrap()
     }
@@ -575,4 +578,388 @@ async fn checkout_and_rebase_checks_the_target_before_the_switch() {
     let got = checkout_and_rebase_onto(r.cwd(), "side", "HEAD").await;
     assert!(matches!(got, MergeOutcome::Ok(_)), "{got:?}");
     assert_eq!(r.git(&["rev-parse", "side"]), r.git(&["rev-parse", "main"]));
+}
+
+fn failed(r: Result<(), GitError>) -> String {
+    r.unwrap_err().message
+}
+
+impl Repo {
+    /// `sub`, a submodule at the second of its three commits, committed.
+    /// Returns those commits.
+    fn submodule(&self) -> Vec<String> {
+        let lib = self.top.join("lib");
+        std::fs::create_dir(&lib).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&lib)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        let shas = ["one", "two", "three"].map(|t| {
+            std::fs::write(lib.join("l"), format!("{t}\n")).unwrap();
+            git(&["add", "-A"]);
+            git(&["commit", "-qm", t]);
+            git(&["rev-parse", "HEAD"])
+        });
+        self.git(&["submodule", "--quiet", "add", lib.to_str().unwrap(), "sub"]);
+        self.git(&["-C", "sub", "checkout", "-q", "--detach", &shas[1]]);
+        self.commit("sub");
+        shas.to_vec()
+    }
+    fn sub_head(&self) -> String {
+        self.git(&["-C", "sub", "rev-parse", "HEAD"])
+    }
+}
+
+/// GF712: a delete or rollback never touches another repository's files.
+#[tokio::test]
+async fn repositories_of_their_own_are_not_deleted_or_rolled_back() {
+    let r = repo();
+    r.submodule();
+    r.git(&["config", "submodule.recurse", "true"]);
+    r.write("sub/l", "edited\n");
+    r.write("sub/new", "never committed\n");
+    r.write("nested/x", "x\n");
+    r.git(&["init", "-q", "nested"]);
+    r.git(&["-C", "nested", "add", "x"]);
+    r.git(&["-C", "nested", "commit", "-qm", "x"]);
+    r.write("f", "edited f\n");
+    let st = get_status(r.cwd()).await.unwrap();
+    assert_eq!(st.submodules, ["sub"]);
+    assert_eq!(st.to_json()["submodules"], serde_json::json!(["sub"]));
+    for op in [StageOp::Remove, StageOp::Discard] {
+        for p in ["sub", "nested/"] {
+            let m = failed(stage_paths(r.cwd(), &strings(&["f", p]), op).await);
+            assert!(m.contains(p) && m.contains("nothing was changed"), "{m}");
+        }
+    }
+    let m = failed(stage_paths(r.cwd(), &strings(&["nested/"]), StageOp::Stage).await);
+    assert!(m.contains("only a pointer"), "{m}");
+    let m = commit_paths(r.cwd(), "c", &strings(&["nested/"])).await;
+    assert!(m.unwrap_err().message.contains("only a pointer"));
+    assert_eq!(r.read("sub/l"), "edited\n");
+    assert_eq!(r.read("sub/new"), "never committed\n");
+    assert_eq!(r.read("nested/x"), "x\n");
+    assert_eq!(r.read("f"), "edited f\n");
+}
+
+/// GF696: the status says where the asked folder is under the top.
+#[tokio::test]
+async fn the_status_names_the_folder_it_was_asked_for() {
+    let r = repo();
+    let st = get_status(r.cwd()).await.unwrap();
+    assert_eq!(st.prefix, "");
+    assert!(st.to_json().get("prefix").is_none());
+    std::os::unix::fs::symlink(r.root.join("dir"), r.top.join("link")).unwrap();
+    for cwd in [r.root.join("dir"), r.top.join("link")] {
+        let st = get_status(cwd.to_str().unwrap()).await.unwrap();
+        assert_eq!(st.prefix, "dir/");
+        assert_eq!(st.repo_root, r.cwd());
+    }
+}
+
+/// GF697: a remote branch's local twin isn't used in its place when it has
+/// other commits, and isn't rewritten by "Checkout and Rebase".
+#[tokio::test]
+async fn a_remote_branch_is_not_mistaken_for_the_local_one() {
+    let r = repo();
+    r.remote("origin");
+    r.git(&["switch", "-qc", "x"]);
+    r.write("x", "theirs\n");
+    r.commit("theirs");
+    r.git(&["push", "-q", "origin", "x"]);
+    // At the same commit: the local one, as git does.
+    r.git(&["switch", "-q", "main"]);
+    checkout_branch(r.cwd(), "origin/x", false, None)
+        .await
+        .unwrap();
+    assert_eq!(r.git(&["branch", "--show-current"]), "x");
+    r.write("x", "mine\n");
+    r.commit("mine");
+    let mine = r.git(&["rev-parse", "x"]);
+    r.git(&["switch", "-q", "main"]);
+    let m = checkout_branch(r.cwd(), "origin/x", false, None).await;
+    let m = m.unwrap_err().message;
+    assert!(m.contains("has other commits than 'origin/x'"), "{m}");
+    r.write("m", "m\n");
+    r.commit("m");
+    // Also when it tracks it: a rebase would rewrite it.
+    r.git(&["branch", "-q", "--set-upstream-to=origin/x", "x"]);
+    match checkout_and_rebase_onto(r.cwd(), "origin/x", "main").await {
+        MergeOutcome::Error(m) => assert!(m.contains("has other commits"), "{m}"),
+        o => panic!("{o:?}"),
+    }
+    assert_eq!(r.git(&["branch", "--show-current"]), "main");
+    assert_eq!(r.git(&["rev-parse", "x"]), mine);
+    checkout_branch(r.cwd(), "origin/x", false, None)
+        .await
+        .unwrap();
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), mine);
+}
+
+/// GF697: a push is of the branch its question named.
+#[tokio::test]
+async fn a_push_of_another_branch_than_the_named_one_is_refused() {
+    let r = repo();
+    let bare = r.remote("origin");
+    assert_eq!(get_status(r.cwd()).await.unwrap().push_remote, None);
+    r.remote("backup");
+    r.git(&["config", "branch.main.remote", "origin"]);
+    let st = get_status(r.cwd()).await.unwrap();
+    assert_eq!(st.push_remote.as_deref(), Some("origin"));
+    r.git(&["switch", "-qc", "private"]);
+    let m = git_remote_for(r.cwd(), RemoteOp::Push, Some("main")).await;
+    let m = m.unwrap_err().message;
+    assert!(m.contains("now 'private', not 'main'"), "{m}");
+    let refs = r.git(&[
+        "-C",
+        bare.to_str().unwrap(),
+        "for-each-ref",
+        "--format=%(refname)",
+    ]);
+    assert_eq!(refs, "refs/heads/main");
+    git_remote_for(r.cwd(), RemoteOp::Push, Some("private"))
+        .await
+        .unwrap();
+}
+
+/// GF996: stopped by a signing program or `rerere`, without a conflict to
+/// list: the error and the status say that it is open, and Abort undoes it.
+#[tokio::test]
+async fn a_merge_or_rebase_that_stops_without_conflicts_is_open() {
+    let r = repo();
+    r.branch_with("other", "o", "o\n");
+    r.write("m", "m\n");
+    r.commit("m");
+    let head = r.git(&["rev-parse", "HEAD"]);
+    r.hook("fail", "echo no key >&2; exit 1");
+    let program = r.root.join(".git/hooks/fail");
+    r.git(&["config", "gpg.program", program.to_str().unwrap()]);
+    r.git(&["config", "commit.gpgSign", "true"]);
+    for (rebase, op) in [(false, Operation::Merge), (true, Operation::Rebase)] {
+        let o = if rebase {
+            rebase_current_onto(r.cwd(), "other").await
+        } else {
+            merge_branch_into_current(r.cwd(), "other").await
+        };
+        let MergeOutcome::Error(m) = o else {
+            panic!("{o:?}");
+        };
+        assert!(
+            m.contains("stopped without conflicts and is still open"),
+            "{m}"
+        );
+        assert_eq!(get_status(r.cwd()).await.unwrap().operation, Some(op));
+        r.git(&[op.as_str(), "--abort"]);
+        assert_eq!(r.git(&["rev-parse", "main"]), head);
+        assert_eq!(r.git(&["branch", "--show-current"]), "main");
+    }
+    // `rerere` resolves and stages a conflict it knows, and git still stops.
+    r.git(&["config", "commit.gpgSign", "false"]);
+    r.git(&["config", "rerere.enabled", "true"]);
+    r.git(&["config", "rerere.autoUpdate", "true"]);
+    r.branch_with("clash", "m", "theirs\n");
+    r.write("m", "ours\n");
+    r.commit("ours");
+    let o = merge_branch_into_current(r.cwd(), "clash").await;
+    assert!(matches!(o, MergeOutcome::Conflicts { .. }), "{o:?}");
+    r.write("m", "both\n");
+    r.git(&["add", "m"]);
+    r.git(&["commit", "-qm", "merged"]);
+    r.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    let MergeOutcome::Error(m) = merge_branch_into_current(r.cwd(), "clash").await else {
+        panic!("no error");
+    };
+    assert!(m.contains("The merge stopped without conflicts"), "{m}");
+}
+
+/// GF735: conflicts that were there before aren't the new command's.
+#[tokio::test]
+async fn conflicts_of_an_open_operation_are_named_as_such() {
+    let r = repo();
+    r.branch_with("other", "f", "theirs\n");
+    r.branch_with("third", "g", "third\n");
+    r.write("f", "ours\n");
+    r.commit("ours");
+    let o = rebase_current_onto(r.cwd(), "other").await;
+    assert!(matches!(o, MergeOutcome::Conflicts { .. }), "{o:?}");
+    match merge_branch_into_current(r.cwd(), "third").await {
+        MergeOutcome::Error(m) => assert!(
+            m.contains("A rebase is already open") && m.contains("f"),
+            "{m}"
+        ),
+        o => panic!("{o:?}"),
+    }
+}
+
+/// GF807: names that are one file on this disk (skipped where they are two).
+#[tokio::test]
+async fn a_file_git_has_under_two_names_is_not_deleted_or_rolled_back() {
+    let r = repo();
+    if !r.root.join(".GIT").exists() {
+        return;
+    }
+    let blob = r.git(&["rev-parse", "HEAD:f"]);
+    let two = r.git(&["rev-parse", "HEAD:g"]);
+    r.git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("100644,{blob},A.txt"),
+        "--cacheinfo",
+        &format!("100644,{two},a.txt"),
+    ]);
+    r.git(&["commit", "-qm", "two names"]);
+    r.git(&["checkout", "-q", "--", "."]);
+    r.write("a.txt", "my edit\n");
+    for op in [StageOp::Discard, StageOp::Remove] {
+        for p in ["A.txt", "a.txt"] {
+            let m = failed(stage_paths(r.cwd(), &strings(&[p]), op).await);
+            assert!(m.contains("is the same file as"), "{m}");
+        }
+    }
+    assert_eq!(r.read("a.txt"), "my edit\n");
+}
+
+/// GF807: a name committed with a decomposed accent is listed twice.
+#[tokio::test]
+async fn a_decomposed_name_keeps_its_file() {
+    let r = repo();
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let (nfd, nfc) = ("cafe\u{301}.txt", "caf\u{e9}.txt");
+    let blob = r.git(&["rev-parse", "HEAD:f"]);
+    let raw = "core.precomposeunicode=false";
+    let info = format!("100644,{blob},{nfd}");
+    r.git(&["-c", raw, "update-index", "--add", "--cacheinfo", &info]);
+    r.git(&["commit", "-qm", "nfd"]);
+    r.git(&["-c", raw, "checkout", "-q", "--", "."]);
+    r.write(nfd, "my edit\n");
+    // The unversioned row is the tracked file.
+    for op in [StageOp::Discard, StageOp::Remove] {
+        let m = failed(stage_paths(r.cwd(), &strings(&[nfc]), op).await);
+        assert!(m.contains("is the same file as"), "{m}");
+        assert_eq!(r.read(nfd), "my edit\n");
+    }
+    // The changed row's Rollback brings the committed text back.
+    stage_paths(r.cwd(), &strings(&[nfd]), StageOp::Discard)
+        .await
+        .unwrap();
+    assert_eq!(r.read(nfd), "base f\n");
+}
+
+/// GF1119: no prune for a remote that is fetched into local branches or tags.
+#[tokio::test]
+async fn fetch_keeps_local_branches_a_fetch_setting_maps_to() {
+    for spec in [
+        "+refs/heads/*:refs/heads/*",
+        "+refs/tags/*:refs/tags/*",
+        "+refs/*:refs/*",
+    ] {
+        let r = repo();
+        r.remote("origin");
+        r.git(&["switch", "-q", "--detach"]);
+        r.git(&["config", "remote.origin.fetch", spec]);
+        r.git(&["config", "fetch.prune", "true"]);
+        r.git(&["branch", "mine"]);
+        r.git(&["tag", "my-tag"]);
+        git_remote(r.cwd(), RemoteOp::Fetch).await.unwrap();
+        r.git(&["rev-parse", "--verify", "refs/heads/mine"]);
+        r.git(&["rev-parse", "--verify", "refs/tags/my-tag"]);
+    }
+}
+
+/// GF732: a submodule's folder follows a pull or a switch when it has nothing
+/// of its own, and an old one can't be committed by accident.
+#[tokio::test]
+async fn submodules_follow_a_switch_and_are_not_set_back() {
+    let r = repo();
+    let shas = r.submodule();
+    r.git(&["switch", "-qc", "newer"]);
+    r.git(&["-C", "sub", "checkout", "-q", &shas[2]]);
+    r.commit("move sub");
+    let out = checkout_branch(r.cwd(), "main", false, None).await.unwrap();
+    assert!(out.contains("Submodule 'sub' was updated"), "{out}");
+    assert_eq!((r.sub_head(), r.status()), (shas[1].clone(), String::new()));
+    // With an edit in it, it stays, and the answer says so.
+    r.write("sub/new", "mine\n");
+    let MergeOutcome::Ok(out) = merge_branch_into_current(r.cwd(), "newer").await else {
+        panic!("no merge");
+    };
+    assert!(out.contains("still at its old commit"), "{out}");
+    assert_eq!(
+        (r.sub_head(), r.read("sub/new")),
+        (shas[1].clone(), "mine\n".into())
+    );
+    r.write("f", "work\n");
+    let head = r.git(&["rev-parse", "HEAD"]);
+    let m = commit_paths(r.cwd(), "c", &strings(&["f", "sub"])).await;
+    let m = m.unwrap_err().message;
+    assert!(m.contains("older commit"), "{m}");
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), head);
+    commit_paths(r.cwd(), "c", &strings(&["f"])).await.unwrap();
+    // Forward is fine.
+    r.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    r.git(&["switch", "-q", "--detach", "HEAD~1"]);
+    r.git(&["-C", "sub", "checkout", "-q", &shas[2]]);
+    commit_paths(r.cwd(), "c", &strings(&["sub"]))
+        .await
+        .unwrap();
+}
+
+/// GF998: a commit that waits for its signing program says so, and can be
+/// stopped; nothing is committed, and nothing unsigned.
+#[tokio::test]
+async fn a_commit_that_waits_for_a_signature_can_be_stopped() {
+    let r = repo();
+    r.hook("gpg", "sleep 60; exit 1");
+    let program = r.root.join(".git/hooks/gpg");
+    r.git(&["config", "gpg.program", program.to_str().unwrap()]);
+    r.git(&["config", "commit.gpgSign", "true"]);
+    r.write("f", "mine\n");
+    r.git(&["add", "f"]);
+    let head = r.git(&["rev-parse", "HEAD"]);
+    let start = std::time::Instant::now();
+    assert!(!signing::cancel(r.cwd()).await);
+    let cwd = r.cwd().to_owned();
+    let run = tokio::spawn(async move { commit_paths(&cwd, "c", &strings(&["f"])).await });
+    loop {
+        assert!(start.elapsed().as_secs() < 30, "never shown");
+        let st = get_status(r.cwd()).await.unwrap();
+        if let Some(p) = st.signing {
+            assert_eq!(p, "gpg");
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(signing::cancel(r.cwd()).await);
+    let m = run.await.unwrap().unwrap_err().message;
+    assert!(m.contains("waiting for the signing program (gpg)"), "{m}");
+    assert!(start.elapsed().as_secs() < 30);
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), head);
+    assert_eq!(r.status(), "M  f");
+    assert_eq!(get_status(r.cwd()).await.unwrap().signing, None);
+    r.git(&["add", "f"]);
+}
+
+/// GF998: a hook that takes long isn't a signing program, and can't be
+/// stopped half way.
+#[tokio::test]
+async fn a_slow_hook_is_not_a_signature() {
+    let r = repo();
+    r.hook("pre-commit", "sleep 3");
+    r.write("f", "mine\n");
+    let cwd = r.cwd().to_owned();
+    let run = tokio::spawn(async move { commit_paths(&cwd, "c", &strings(&["f"])).await });
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    assert_eq!(get_status(r.cwd()).await.unwrap().signing, None);
+    assert!(!signing::cancel(r.cwd()).await);
+    run.await.unwrap().unwrap();
 }

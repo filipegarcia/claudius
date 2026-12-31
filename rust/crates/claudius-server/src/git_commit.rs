@@ -109,6 +109,7 @@ async fn stage(Path(id): Path<String>, body: Bytes) -> Response {
     {
         return error(StatusCode::BAD_REQUEST, "invalid path");
     }
+    let _job = crate::finish::job();
     match git::stage_paths(&ws.root_path, &paths, op).await {
         Ok(()) => json_text(StatusCode::OK, &json!({"ok": true})),
         Err(e) => git_error(&e),
@@ -121,6 +122,14 @@ async fn commit(Path(id): Path<String>, body: Bytes) -> Response {
         Err(r) => return *r,
     };
     let b = read_body(&body);
+    // Not TS (GF998): stop a commit that waits for its signing program.
+    if b.get("cancel") == Some(&Value::Bool(true)) {
+        return if git::signing::cancel(&ws.root_path).await {
+            json_text(StatusCode::OK, &json!({"ok": true}))
+        } else {
+            error(StatusCode::BAD_REQUEST, "nothing waits for a signature")
+        };
+    }
     let message = match tri!(js_member(&b, "message")) {
         Some(Value::String(s)) if !js::trim(s).is_empty() => s.clone(),
         _ => return error(StatusCode::BAD_REQUEST, "message required"),
@@ -133,6 +142,8 @@ async fn commit(Path(id): Path<String>, body: Bytes) -> Response {
             None => return error(StatusCode::BAD_REQUEST, "stagePaths must be string[]"),
         },
     };
+    // The exit waits for it (GF1109).
+    let _job = crate::finish::job();
     match git::commit_paths(&ws.root_path, &message, &paths).await {
         Ok(c) => json_text(StatusCode::OK, &c.to_json()),
         Err(e) => git_error(&e),
