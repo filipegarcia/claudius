@@ -854,3 +854,30 @@ fn send_facts_of_reads_the_session() {
     assert_eq!(f.effort_waits.len(), helpers::effort_levels().len());
     assert!(f.is_electron);
 }
+
+#[test]
+fn a_command_head_is_named_by_the_sessions_aliases_and_by_one_match_in_any_case() {
+    // GF1076.
+    let sdk = |name: &str, aliases: &[&str]| SdkCommand {
+        name: name.into(),
+        aliases: Some(aliases.iter().map(|a| (*a).to_owned()).collect()),
+        ..SdkCommand::default()
+    };
+    let f = SendFacts {
+        slash_commands: vec!["Deploy".into(), "deploy".into(), "Lint".into()],
+        sdk_commands: Some(vec![sdk("agents-list", &["peers"])]),
+        ..facts()
+    };
+    let head = |t: &str| command_head(t, false, &f);
+    assert_eq!(head("/peers all"), CommandHead::AsTyped);
+    assert!(matches!(&send("/peers all", &f)[..],
+        [Action::Send { text, opts: Some(o), .. }] if text == "/peers all" && o.as_slash_command));
+    assert_eq!(head("/PEERS all"), CommandHead::Named("/peers all".into()));
+    assert_eq!(head("/lint  x"), CommandHead::Named("/Lint  x".into()));
+    // Two commands differ only in case: neither is picked.
+    assert!(matches!(head("/DEPLOY"), CommandHead::Unknown(_)));
+    assert!(matches!(head("/nope"), CommandHead::Unknown(_)));
+    for t in ["/etc/hosts is wrong", "hello /nope", "/deploy"] {
+        assert_eq!(head(t), CommandHead::AsTyped, "{t}");
+    }
+}

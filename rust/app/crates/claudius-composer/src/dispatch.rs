@@ -28,7 +28,7 @@ use claudius_theme::prompt::{ColorCommand, PromptColor, color_command};
 use serde_json::{Map, Value, json};
 
 use crate::rules::encode_uri_component;
-use crate::slash::{Handler, SdkCommand};
+use crate::slash::{Handler, SLASH_COMMANDS, SdkCommand};
 use crate::target::SessionCall;
 
 pub mod helpers;
@@ -469,7 +469,8 @@ pub fn handle_send_with_pastes(
             Some(_) => out.push(slash_send(text)),
             // :2604, the init's plugin / SDK commands, and (CC 2.1.336)
             // an MCP prompt whose server is still connecting.
-            None if f.slash_commands.iter().any(|c| c == head) || is_mcp_prompt_head(head) => {
+            // The aliases the session reports are its commands too (GF1076).
+            None if session_lists(f, head) || is_mcp_prompt_head(head) => {
                 out.push(slash_send(text));
             }
             // :2610 (CC 2.1.352), a name the SDK lists in another Unicode
@@ -482,10 +483,7 @@ pub fn handle_send_with_pastes(
                         &trimmed[1 + head.len()..]
                     )));
                 }
-                None => toast(
-                    &mut out,
-                    format!("Unknown command: /{head} \u{2014} type / to see what's available"),
-                ),
+                None => toast(&mut out, unknown_command(head)),
             },
         }
         return out;
@@ -507,6 +505,65 @@ pub fn handle_send_with_pastes(
         delivered: true,
     });
     out
+}
+
+/// What a typed text's command head names (GF1076).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandHead {
+    /// A prompt, or a command written as it is listed.
+    AsTyped,
+    /// One command, written in other letter case: the text with its name.
+    Named(String),
+    /// Nothing: the text stays in the box, and this says why.
+    Unknown(String),
+}
+
+fn unknown_command(head: &str) -> String {
+    format!("Unknown command: /{head} \u{2014} type / to see what's available")
+}
+
+/// The session's own names and aliases for `head` (its init list and
+/// `/commands`).
+fn session_lists(f: &SendFacts, head: &str) -> bool {
+    f.slash_commands.iter().any(|c| c == head)
+        || f.sdk_commands
+            .iter()
+            .flatten()
+            .any(|c| c.name == head || c.aliases.iter().flatten().any(|a| a == head))
+}
+
+/// [`CommandHead`] of a text about to be sent. Better than the TS, which
+/// empties the box for a command that doesn't exist.
+pub fn command_head(text: &str, has_images: bool, f: &SendFacts) -> CommandHead {
+    let trimmed = trim(text);
+    let Some(head) = trimmed.strip_prefix('/').map(first_token) else {
+        return CommandHead::AsTyped;
+    };
+    if has_images
+        || !is_slash_command_head(head)
+        || find_slash_command(head).is_some()
+        || session_lists(f, head)
+        || is_mcp_prompt_head(head)
+        || find_listed_slash_command(&f.slash_commands, head).is_some()
+    {
+        return CommandHead::AsTyped;
+    }
+    let lower = head.to_lowercase();
+    let mut named: Vec<&str> = SLASH_COMMANDS
+        .iter()
+        .flat_map(|c| std::iter::once(c.name).chain(c.aliases.iter().copied()))
+        .chain(f.slash_commands.iter().map(String::as_str))
+        .chain(f.sdk_commands.iter().flatten().flat_map(|c| {
+            std::iter::once(c.name.as_str()).chain(c.aliases.iter().flatten().map(String::as_str))
+        }))
+        .filter(|n| n.to_lowercase() == lower)
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    match named[..] {
+        [one] => CommandHead::Named(format!("/{one}{}", &trimmed[1 + head.len()..])),
+        _ => CommandHead::Unknown(unknown_command(head)),
+    }
 }
 
 /// `startGoal(goalText, sendText, images, opts)` (ChatSurface.tsx:1705, CC

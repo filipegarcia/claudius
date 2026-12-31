@@ -1139,6 +1139,11 @@ impl Composer {
         self.user_typed = false;
         self.reset_history();
         self.cleared_draft = None;
+        // Dictation is the session's it was started in: what is said next
+        // isn't for the other one's box (GF411; the TS goes on).
+        if left.is_some() {
+            self.drop_dictation(&mut out);
+        }
         self.check_held_voice_send(&mut out);
         // The commit: the cleanups of the effects keyed on `sessionId`, in
         // declaration order (the seed's `cancelled`, the debounce's
@@ -1765,6 +1770,16 @@ impl Composer {
         }
         // :1407, CC 2.1.347 / CC 2.1.348: the first line keeps its indent.
         let wire = intake::send_wire(&strip.cleaned);
+        let facts = self.send_facts(Some(view));
+        // Before anything is let go: a mistyped command is still the user's
+        // text, with its draft, its question and its dictation (GF1076).
+        let head = dispatch::command_head(&wire, !self.images.is_empty(), &facts);
+        if let dispatch::CommandHead::Unknown(why) = head {
+            out.push(Out::Notice(why));
+            self.focus_request = true;
+            self.commit_into(&mut out);
+            return out;
+        }
         // CC 2.1.280 / 2.1.292 / 2.1.316: the large pastes still in the
         // outgoing text, as merged spans over the cleaned text.
         self.sync_paste_ranges();
@@ -1785,7 +1800,10 @@ impl Composer {
         self.send_failed = None;
         // `onSend(wire, images, inlinePastes)`: ChatSurface's `handleSend`
         // (U07d).
-        let facts = self.send_facts(Some(view));
+        let wire = match head {
+            dispatch::CommandHead::Named(text) => text,
+            _ => wire,
+        };
         let actions = dispatch::handle_send_with_pastes(
             &wire,
             !self.images.is_empty(),
