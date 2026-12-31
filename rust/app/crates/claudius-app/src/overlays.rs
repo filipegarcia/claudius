@@ -2229,23 +2229,32 @@ pub fn extract_search_entries(view: &TranscriptView, cx: &App) -> Vec<SearchEntr
 }
 
 /// Each tool call's input by its id, as `TranscriptViewer` prints it
-/// (`safePrettyJson(coerceToolInput(input))`): the chat's own rows keep
-/// only what their cards show (GF1120).
-fn tool_inputs(s: &ChatState) -> HashMap<String, String> {
+/// (`coerceToolInput(input)`), without the tags of pasted content: the
+/// chat's own rows keep only what their cards show (GF1120).
+fn tool_inputs(s: &ChatState) -> HashMap<String, serde_json::Value> {
     s.messages
         .iter()
         .flat_map(|m| &m.blocks)
         .filter_map(|b| match b {
             DisplayBlock::ToolUse { id, input, .. } => {
-                let input = claudius_client::shared::coerce_tool_input(Some(input));
-                Some((
-                    id.clone(),
-                    serde_json::to_string_pretty(&input).unwrap_or_default(),
-                ))
+                let mut input = claudius_client::shared::coerce_tool_input(Some(input));
+                strip_pasted_tags(&mut input);
+                Some((id.clone(), input))
             }
             _ => None,
         })
         .collect()
+}
+
+fn strip_pasted_tags(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::String(s) => {
+            *s = claudius_core::user_prompt::strip_pasted_content_tags(s);
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(strip_pasted_tags),
+        serde_json::Value::Object(o) => o.values_mut().for_each(strip_pasted_tags),
+        _ => {}
+    }
 }
 
 /// Extracts [`TranscriptRow`]s and a JSONL summary from a mounted
@@ -2253,7 +2262,7 @@ fn tool_inputs(s: &ChatState) -> HashMap<String, String> {
 /// tool calls' inputs by id.
 fn extract_viewer_rows(
     view: &TranscriptView,
-    inputs: &HashMap<String, String>,
+    inputs: &HashMap<String, serde_json::Value>,
 ) -> (Vec<TranscriptRow>, String) {
     let mut rows = Vec::new();
     let mut raw_lines = Vec::new();
@@ -2293,7 +2302,10 @@ fn extract_viewer_rows(
                             blocks.push(TranscriptBlock::ToolUse {
                                 id: tool.id.clone(),
                                 name: tool.name.clone(),
-                                input: inputs.get(&tool.id).cloned().unwrap_or_default(),
+                                input: inputs
+                                    .get(&tool.id)
+                                    .and_then(|v| serde_json::to_string_pretty(v).ok())
+                                    .unwrap_or_default(),
                             });
                         }
                     }
@@ -2302,7 +2314,7 @@ fn extract_viewer_rows(
                     serde_json::json!({
                         "type": "assistant",
                         "uuid": a.uuid,
-                        "message": { "content": assistant_row_text(a) }
+                        "message": { "content": assistant_row_text(a, inputs) }
                     })
                     .to_string(),
                 );
@@ -2423,7 +2435,10 @@ fn user_row_text(u: &claudius_chat::rows::UserRow) -> String {
         .join("\n")
 }
 
-fn assistant_row_text(a: &claudius_chat::rows::AssistantRow) -> String {
+fn assistant_row_text(
+    a: &claudius_chat::rows::AssistantRow,
+    inputs: &HashMap<String, serde_json::Value>,
+) -> String {
     a.blocks
         .iter()
         .filter_map(|b| match b {
@@ -2432,7 +2447,10 @@ fn assistant_row_text(a: &claudius_chat::rows::AssistantRow) -> String {
                 ThinkingBody::Text(t) => Some(t.to_string()),
                 ThinkingBody::Note(_) => None,
             },
-            AssistantBlock::Tool(t) => Some(t.name.clone()),
+            AssistantBlock::Tool(t) => Some(match inputs.get(&t.id) {
+                Some(input) => format!("{} {input}", t.name),
+                None => t.name.clone(),
+            }),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -2474,6 +2492,8 @@ fn system_row_text(pill: &Pill) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     /// GF354: the excerpt's cut leaves half an emoji.
@@ -2490,5 +2510,23 @@ mod tests {
         assert_eq!(hit(500, body), None);
         assert_eq!(hit(200, "{"), None);
         assert_eq!(hit(200, r#"{"hits":[]}"#), None);
+    }
+    /// GF1120: a tool call's input, without the tags of pasted content.
+    #[test]
+    fn tool_inputs_read_as_objects_without_pasted_content_tags() {
+        let mut s = ChatState::new("tab");
+        let env = &mut claudius_client::FixedEnv::new(0.);
+        let tool = |id: &str, input: serde_json::Value| json!({"type": "tool_use", "id": id, "name": "Write", "input": input});
+        let pasted = "<pasted_content id=\"1a2b\">\nthe paste\n</pasted_content id=\"1a2b\">";
+        let ev = json!({"type": "sdk", "at": 1, "message": {
+            "type": "assistant", "uuid": "a1", "message": {"id": "m1", "role": "assistant", "content": [
+                tool("t1", json!({"file": "a", "parts": [pasted]})), tool("t2", json!("plain")),
+            ]},
+        }});
+        let _ = s.on_message(&ev.to_string(), env);
+        let inputs = tool_inputs(&s);
+        let part = inputs["t1"]["parts"][0].as_str().unwrap();
+        assert_eq!(part.trim(), "the paste");
+        assert_eq!(inputs["t2"], json!({"input": "plain"}));
     }
 }
