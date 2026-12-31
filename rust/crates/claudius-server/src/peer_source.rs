@@ -101,7 +101,7 @@ async fn peer_source(State(app): State<AppState>, RawQuery(raw): RawQuery) -> Re
             return thrown();
         }
     };
-    let hosted_here = app.mgr.get(&found.session_id).is_some();
+    let hosted_here = app.mgr.hosts(&found.session_id);
     let mut body = String::from("{\"source\":{\"sessionId\":");
     js::stringify_utf16(
         &found.session_id.encode_utf16().collect::<Vec<_>>(),

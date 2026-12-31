@@ -212,9 +212,7 @@ impl Engine {
             scheduler::scheduler().shutdown().await;
         }
         claudius_core::preview_server::shutdown().await;
-        let mgr = &self.state.mgr;
-        let ids: Vec<String> = mgr.list().into_iter().map(|s| s.id.clone()).collect();
-        futures::future::join_all(ids.iter().map(|id| mgr.remove(id))).await;
+        self.state.mgr.close_all().await;
     }
 }
 

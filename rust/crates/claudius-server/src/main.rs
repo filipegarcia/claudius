@@ -328,8 +328,8 @@ async fn main() -> anyhow::Result<()> {
     // End every session first, concurrently: each waits for its CLI to exit
     // (SIGTERM at once → SIGKILL after the exit's kill grace), so no child
     // is orphaned.
-    let ids: Vec<String> = mgr.list().into_iter().map(|s| s.id.clone()).collect();
-    futures::future::join_all(ids.iter().map(|id| mgr.remove(id))).await;
+    mgr.refuse_starts();
+    mgr.close_all().await;
     // U23a: and drop any session lock still held (TS's exit hook).
     claudius_core::session_locks::release_all();
     // Then stop HTTP. Open SSE streams never finish on their own, so don't let

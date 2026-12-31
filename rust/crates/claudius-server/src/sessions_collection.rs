@@ -40,7 +40,6 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use claudius_agent::js;
-use claudius_core::session::TurnStatus;
 use claudius_core::{compacted_history, log, sessions_all, sessions_db, sessions_store};
 use serde_json::{Value, json};
 
@@ -209,17 +208,19 @@ async fn remove(
     let dir = dir_param(query.as_deref());
     // A chat that's mid-turn or waiting on a prompt isn't killed by a delete
     // (same rule as moving a workspace's sessions).
-    if app
-        .mgr
-        .get(&id)
-        .is_some_and(|live| live.status() != TurnStatus::Idle)
-    {
-        return json_text(StatusCode::CONFLICT, &json!({ "error": STILL_WORKING }));
-    }
     // CC 2.1.314: end an idle live copy first, so its CLI can't write the
-    // transcript again after the unlink.
-    app.mgr.remove(&id).await;
-    match blocking(move || sessions_store::delete_session(&id, dir.as_deref())).await {
+    // transcript again after the unlink. Held until then, so a tab that
+    // reconnects meanwhile can't resume the chat.
+    let Ok(hold) = app.mgr.hold(&id).await else {
+        return json_text(StatusCode::CONFLICT, &json!({ "error": STILL_WORKING }));
+    };
+    match blocking(move || {
+        // Kept by the delete itself, which runs on if this request is dropped.
+        let _hold = hold;
+        sessions_store::delete_session(&id, dir.as_deref())
+    })
+    .await
+    {
         Some(Ok(())) => json_text(StatusCode::OK, &json!({ "ok": true })),
         Some(Err(error)) => json_text(
             StatusCode::INTERNAL_SERVER_ERROR,

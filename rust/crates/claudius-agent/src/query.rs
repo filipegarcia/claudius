@@ -1277,7 +1277,10 @@ impl QueryHandle {
     pub async fn close(&self) {
         self.shared.aborted.cancel();
         self.shared.closed.cancel();
-        self.end_input().await;
+        // A write stuck on a CLI that stopped reading holds stdin, and only
+        // the CLI's end frees it. The SDK's `stdin.end()` never blocks: its
+        // timer starts either way.
+        let _ = tokio::time::timeout(CLOSE_GRACE, self.end_input()).await;
         self.shared.kill.cancel();
     }
 

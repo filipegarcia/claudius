@@ -264,6 +264,31 @@ pub fn pop_head(
     pop_where(cwd, session_id, None, unless_held)
 }
 
+/// Undo a pop: `row` as it was, at its old position. Rust only: there a
+/// session can end between the pop and the send (GF78).
+pub fn put_back(cwd: &str, row: &QueuedRow) -> anyhow::Result<()> {
+    let db = open_db(cwd, Mode::ReadWrite)?;
+    let images = row.images.clone().map(Value::Array);
+    Ok(db.with(|c| {
+        c.execute(
+            &format!("INSERT INTO queued_messages ({COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+            rusqlite::params![
+                row.uuid.as_str(),
+                row.session_id,
+                row.position,
+                row.text.as_str(),
+                raw_images_json(images.as_ref()),
+                row.slash,
+                row.from_suggestion,
+                row.from_goal,
+                row.created_at_ms,
+                row.held_by_stop,
+            ],
+        )
+        .map(|_| ())
+    })?)
+}
+
 /// `popByUuid`: `uuid` is the JS value (a queue snapshot's, as the sender
 /// posted it), bound as better-sqlite3 binds it.
 pub fn pop_by_uuid(cwd: &str, session_id: &str, uuid: &Value) -> anyhow::Result<Option<QueuedRow>> {

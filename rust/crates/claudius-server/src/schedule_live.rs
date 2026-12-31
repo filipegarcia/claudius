@@ -270,11 +270,17 @@ async fn cancel_loop(State(app): State<AppState>, body: Bytes) -> Response {
     else {
         return refused(StatusCode::NOT_FOUND, "loop not found in this session");
     };
-    if !known.cancelled {
-        session.send_input(
-            &session_loops::cancel_prompt(&known),
-            &[],
+    if !known.cancelled
+        && session.send_input_value(
+            &json!(session_loops::cancel_prompt(&known)),
+            None,
             SendOptions::default(),
+        ) == Ok(false)
+    {
+        // Closed since the checks above, and the loop with it.
+        return refused(
+            StatusCode::GONE,
+            "this session's process exited, so its loops no longer run",
         );
     }
     json_text(StatusCode::OK, &json!({"ok": true}))

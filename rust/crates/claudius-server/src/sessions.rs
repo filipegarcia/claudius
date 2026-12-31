@@ -17,8 +17,8 @@ use axum::routing::{any, get, patch, post};
 use claudius_core::managed_settings;
 use claudius_core::session::create_options;
 use claudius_core::session::{
-    PermissionDecision, PlanDecision, SendOptions, Session, SetModelError, TodoItemAction,
-    TodosClearReason,
+    PermissionDecision, PlanDecision, SendOptions, Session, SetModelError, Subscription,
+    TodoItemAction, TodosClearReason,
 };
 use claudius_core::{is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces};
 use futures::StreamExt;
@@ -296,6 +296,19 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
             None => return err(StatusCode::BAD_REQUEST, "unknown cwd"),
         }
     }
+    // A session still closing on this id, or being deleted or moved, may
+    // change what the lookups below read. After a delete there's nothing to
+    // resume, and after a move the request's `cwd` is the old folder.
+    if let Some(r) = &resume
+        && app.mgr.wait_closed(r).await
+    {
+        cwd = sessions_store::info(r, None)
+            .and_then(|i| i.cwd)
+            .filter(|c| !c.is_empty());
+        if cwd.is_none() {
+            return not_found();
+        }
+    }
     let all = workspaces::list().unwrap_or_default();
     let mut origin: Option<workspaces::Workspace> = None;
     if cwd.is_none()
@@ -389,7 +402,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     // or our own CLI child would be the registry record found.
     let open_elsewhere = resume
         .as_deref()
-        .filter(|r| app.mgr.get(r).is_none())
+        .filter(|r| !app.mgr.hosts(r))
         .and_then(|r| {
             claudius_core::peer_source::find_session_open_elsewhere(
                 r,
@@ -412,6 +425,8 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
                 json!({"error": e.to_string(), "owner": e.owner.to_json()}),
             );
         }
+        // Deleted or moved while it was starting.
+        Err(claudius_core::session_manager::CreateError::Removed) => return not_found(),
         Err(e) => {
             tracing::error!(target: log::API, "[api/sessions] sessionManager.create failed: {e}");
             return json(
@@ -506,14 +521,27 @@ async fn rename(State(app): State<AppState>, body: Bytes) -> Response {
 
 // ─────────────────────────────────── stream ──────────────────────────────────
 
+/// How often a request follows an id whose session closes under it. Each
+/// round takes another close, so this only bounds a pathological loop.
+const MAX_FOLLOWS: usize = 8;
+
+fn open_stream(s: &Session, id: &str, tail: Option<usize>, tab_id: Option<String>) -> Subscription {
+    s.resync_from_disk();
+    // The trailing `ready` lands AFTER the replay, so it carries the resumed
+    // transcript path too (CC 2.1.301). The client treats an absent field as
+    // "no news", so a `ready` without one must not wipe it.
+    let mut ready = json!({"type": "ready", "sessionId": id});
+    if let Some(p) = s.resumed_transcript_path() {
+        ready["transcriptPath"] = json!(p);
+    }
+    s.subscribe_with(tail, tab_id, &[ready])
+}
+
 async fn stream(
     State(app): State<AppState>,
     Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    let Some(s) = app.mgr.get_or_resume(&id).await else {
-        return (StatusCode::NOT_FOUND, "session not found").into_response();
-    };
     // `Math.max(0, Math.min(500, Number(tail) || 0))`
     let tail = q.get("tail").map(|t| {
         let n = t
@@ -525,15 +553,19 @@ async fn stream(
         n.clamp(0.0, 500.0) as usize
     });
     let tab_id = q.get("tabId").filter(|t| !t.is_empty()).cloned();
-    s.resync_from_disk();
-    // The trailing `ready` lands AFTER the replay, so it carries the resumed
-    // transcript path too (CC 2.1.301). The client treats an absent field as
-    // "no news", so a `ready` without one must not wipe it.
-    let mut ready = json!({"type": "ready", "sessionId": id});
-    if let Some(p) = s.resumed_transcript_path() {
-        ready["transcriptPath"] = json!(p);
-    }
-    let sub = s.subscribe_with(tail, tab_id, &[ready]);
+    let mut tries = 0;
+    let sub = loop {
+        let Some(s) = app.mgr.get_or_resume(&id).await else {
+            return (StatusCode::NOT_FOUND, "session not found").into_response();
+        };
+        let sub = open_stream(&s, &id, tail, tab_id.clone());
+        // Closed or replaced since the lookup: this stream would never see
+        // another event, so follow the id to its next session.
+        tries += 1;
+        if app.mgr.is_bound(&s) || tries == MAX_FOLLOWS {
+            break sub;
+        }
+    };
     let mut ping = tokio::time::interval_at(
         tokio::time::Instant::now() + Duration::from_secs(15),
         Duration::from_secs(15),
@@ -583,23 +615,6 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
     if !js_truthy(Some(&b)) || (!has_text && !has_images) {
         return err(StatusCode::BAD_REQUEST, "text or images required");
     }
-    // CC 2.1.311 — the CLI ended on its own (a crash, a non-zero exit):
-    // `send_input` would silently drop this message while we answered `ok`.
-    // `restart_if_dead` hands back the live session unchanged, rebuilds a dead
-    // one from its transcript, or joins a rebuild another send started; if it
-    // can't, say so instead of pretending the message went through.
-    let s = match app.mgr.restart_if_dead(&id, false).await {
-        Ok(live) => live.session,
-        Err(reason) => return dead_session(&reason),
-    };
-    // U23a: another Claudius process took this session over: the message
-    // would go nowhere (the session is closing), so say who owns it instead.
-    if let Some(owner) = s.claim_lost_to() {
-        return json(
-            StatusCode::CONFLICT,
-            json!({"error": claudius_core::session_locks::SESSION_OWNED_ERROR, "owner": owner.to_json()}),
-        );
-    }
     // `body.uuid ?? randomUUID()` and `body.text ?? ""`: what was posted, of
     // any type, goes everywhere TS hands it (S29a).
     let nullish = |k: &str, or: fn() -> Value| match &b[k] {
@@ -607,17 +622,64 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
         v => v.clone(),
     };
     let uuid = nullish("uuid", || json!(uuid::Uuid::new_v4().to_string()));
-    let text = nullish("text", || json!(""));
+    let mut tries = 0;
+    loop {
+        if let Some(answer) = input_once(&app, &id, &b, &uuid, has_images).await {
+            return answer;
+        }
+        // The session closed between the lookup and the send, and took
+        // nothing: follow the id to its next one.
+        tries += 1;
+        if tries == MAX_FOLLOWS {
+            return dead_session(&claudius_core::session_manager::DeadReason::Gone);
+        }
+    }
+}
+
+/// [`input`] on the session bound right now. `None`: it was closed before it
+/// took the message.
+async fn input_once(
+    app: &AppState,
+    id: &str,
+    b: &Value,
+    uuid: &Value,
+    has_images: bool,
+) -> Option<Response> {
+    let images = b.get("images");
+    // CC 2.1.311 — the CLI ended on its own (a crash, a non-zero exit):
+    // `send_input` would silently drop this message while we answered `ok`.
+    // `restart_if_dead` hands back the live session unchanged, rebuilds a dead
+    // one from its transcript, or joins a rebuild another send started; if it
+    // can't, say so instead of pretending the message went through.
+    let s = match app.mgr.restart_if_dead(id, false).await {
+        Ok(live) => live.session,
+        Err(reason) => return Some(dead_session(&reason)),
+    };
+    // U23a: another Claudius process took this session over: the message
+    // would go nowhere (the session is closing), so say who owns it instead.
+    let owned = |owner: claudius_core::session_locks::SessionOwner| {
+        json(
+            StatusCode::CONFLICT,
+            json!({"error": claudius_core::session_locks::SESSION_OWNED_ERROR, "owner": owner.to_json()}),
+        )
+    };
+    if let Some(owner) = s.claim_lost_to() {
+        return Some(owned(owner));
+    }
+    let text = match &b["text"] {
+        Value::Null => json!(""),
+        v => v.clone(),
+    };
     // `if (body.flag)`: JS truthiness (`0` and `""` are false too).
     let truthy = |k: &str| js_truthy(b.get(k));
     // Best-effort provenance bookkeeping: a failure never fails the send.
     if truthy("fromSuggestion")
-        && let Err(e) = sessions_db::record_tagged_message(&s.cwd, false, &s.id, &uuid, &text)
+        && let Err(e) = sessions_db::record_tagged_message(&s.cwd, false, &s.id, uuid, &text)
     {
         tracing::warn!(target: log::API, "[input] recordSuggestedMessage: {e}");
     }
     if truthy("fromGoal")
-        && let Err(e) = sessions_db::record_tagged_message(&s.cwd, true, &s.id, &uuid, &text)
+        && let Err(e) = sessions_db::record_tagged_message(&s.cwd, true, &s.id, uuid, &text)
     {
         tracing::warn!(target: log::API, "[input] recordGoalMessage: {e}");
     }
@@ -638,17 +700,19 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
     // starts the next turn, and its success sends the held rows after it.
     let queue_len = s.unheld_queue_length();
     if force_queue || (wait && (!is_idle || queue_len > 0)) {
-        return match s.enqueue_message(
-            &text,
-            images,
-            Some(uuid.clone()),
-            truthy("slash"),
-            truthy("fromSuggestion"),
-            truthy("fromGoal"),
-        ) {
-            Ok(_) => js_ok(&json!({"ok": true, "queued": true, "uuid": uuid})),
-            Err(_) => crate::body::thrown(),
-        };
+        return Some(
+            match s.enqueue_message(
+                &text,
+                images,
+                Some(uuid.clone()),
+                truthy("slash"),
+                truthy("fromSuggestion"),
+                truthy("fromGoal"),
+            ) {
+                Ok(_) => js_ok(&json!({"ok": true, "queued": true, "uuid": uuid})),
+                Err(_) => crate::body::thrown(),
+            },
+        );
     }
     let inline_pastes: Vec<String> = b
         .get("inlinePastes")
@@ -672,11 +736,15 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
             inline_pastes,
         },
     );
-    if let Err(e) = sent {
-        tracing::error!(target: log::API, "[input] {e}");
-        return crate::body::thrown();
+    match sent {
+        Err(e) => {
+            tracing::error!(target: log::API, "[input] {e}");
+            return Some(crate::body::thrown());
+        }
+        Ok(false) if !app.mgr.is_bound(&s) => return s.lost_claim().map(owned),
+        Ok(_) => {}
     }
-    js_ok(&json!({"ok": true, "queued": false, "uuid": uuid}))
+    Some(js_ok(&json!({"ok": true, "queued": false, "uuid": uuid})))
 }
 
 async fn interrupt(State(app): State<AppState>, Path(id): Path<String>) -> Response {

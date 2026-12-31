@@ -1711,7 +1711,17 @@ impl Drop for Subscription {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+/// When [`Session::mark_ended`] still goes ahead, decided in the same step.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EndIf {
+    Always,
+    /// The idle cleanup's: no tab is attached and no prompt is waiting.
+    Unwatched,
+    /// A delete's or a move's: not mid-turn, not waiting on a prompt.
+    Idle,
+}
+
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum SessionError {
     #[error("invalid session id")]
     InvalidId,
@@ -3733,16 +3743,19 @@ impl Session {
     /// `sendInput` with `text` and `images` as the route's body holds them.
     /// `Err` is the TypeError TS throws: after the turn was marked running,
     /// except for a slash command, which marks it after its breadcrumb.
+    /// `Ok(false)` when the message wasn't taken: the session has ended, or
+    /// another process owns it. TS drops it too, but there no session can end
+    /// between a route's lookup and its send.
     pub fn send_input_value(
         &self,
         text: &Value,
         images: Option<&Value>,
         opts: SendOptions,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         // U23a: another process took the session over: its CLI owns the
         // transcript now, so nothing more goes to ours (it's being closed).
         if !self.with(|st| st.done) && self.claim_lost_to().is_some() {
-            return Ok(());
+            return Ok(false);
         }
         let uuid = input::uuid_or_new(opts.uuid.clone());
         let queued = self.with(|st| -> Result<Option<Value>, String> {
@@ -3864,10 +3877,9 @@ impl Session {
             }
             Ok(Some(msg))
         })?;
-        if let Some(m) = queued {
-            let _ = self.input_tx.send(m);
-        }
-        Ok(())
+        let Some(m) = queued else { return Ok(false) };
+        let _ = self.input_tx.send(m);
+        Ok(true)
     }
 
     /// `enqueueMessage`: `text` and `uuid` of any JS type (S29a).
@@ -3896,7 +3908,35 @@ impl Session {
         )?;
         self.with(|st| st.queue.push(row));
         self.broadcast_queue();
+        self.hand_queue_over();
         Ok(uuid)
+    }
+
+    /// Once this session has ended, tell the one that took its place about a
+    /// row written behind its back: it may have read the queue already.
+    /// Without one, the row waits for the next `start()`.
+    fn hand_queue_over(&self) {
+        if !self.with(|st| st.done) {
+            return;
+        }
+        let (mgr, me) = (self.manager(), self.arc());
+        tokio::spawn(async move {
+            if let Some(next) = mgr.bound(&me.id).await
+                && !Arc::ptr_eq(&next, &me)
+            {
+                next.refresh_queue_cache();
+                next.broadcast_queue();
+                next.flush_queue_if_idle(true);
+            }
+        });
+    }
+
+    /// A row popped for a send this session no longer took: back where it was.
+    fn put_back_queued(&self, row: &queue_db::QueuedRow) {
+        if let Err(e) = queue_db::put_back(&self.cwd, row) {
+            tracing::error!(target: log::API, id = %self.id, "[queue] put back: {e}");
+        }
+        self.hand_queue_over();
     }
 
     pub fn remove_queued(&self, uuid: &str) -> anyhow::Result<bool> {
@@ -3947,18 +3987,22 @@ impl Session {
         };
         self.with(|st| st.queue.retain(|r| r.uuid != row.uuid));
         self.broadcast_queue();
-        self.send_input_value(
-            &row.text,
-            row.images.map(Value::Array).as_ref(),
-            SendOptions {
-                uuid: Some(row.uuid),
-                slash: row.slash,
-                priority_now,
-                ..Default::default()
-            },
-        )
-        .map_err(anyhow::Error::msg)?;
-        Ok(true)
+        let sent = self
+            .send_input_value(
+                &row.text,
+                row.images.clone().map(Value::Array).as_ref(),
+                SendOptions {
+                    uuid: Some(row.uuid.clone()),
+                    slash: row.slash,
+                    priority_now,
+                    ..Default::default()
+                },
+            )
+            .map_err(anyhow::Error::msg)?;
+        if !sent {
+            self.put_back_queued(&row);
+        }
+        Ok(sent)
     }
 
     pub fn queue_length(&self) -> usize {
@@ -4120,15 +4164,19 @@ impl Session {
         self.broadcast_queue();
         let sent = self.send_input_value(
             &head.text,
-            head.images.map(Value::Array).as_ref(),
+            head.images.clone().map(Value::Array).as_ref(),
             SendOptions {
-                uuid: Some(head.uuid),
+                uuid: Some(head.uuid.clone()),
                 slash: head.slash,
                 ..Default::default()
             },
         );
-        if let Err(e) = sent {
-            tracing::warn!(target: log::API, id = %self.id, "[queue] flushQueueIfIdle: {e}");
+        match sent {
+            Ok(true) => {}
+            Ok(false) => self.put_back_queued(&head),
+            Err(e) => {
+                tracing::warn!(target: log::API, id = %self.id, "[queue] flushQueueIfIdle: {e}");
+            }
         }
     }
 
@@ -5815,18 +5863,43 @@ impl Session {
         Ok(BashRun { uuid, result })
     }
 
-    /// `end()` — close input, abort the CLI, settle every open prompt.
+    /// `end()` — close input, abort the CLI, settle every open prompt. In two
+    /// steps, which the manager takes apart: [`Self::mark_ended`] stops the
+    /// session accepting anything, [`Self::finish_end`] waits for its CLI.
     pub async fn end(&self) {
-        // A death that predates this call is remembered, because the abort
-        // below would otherwise make `is_dead()` read false for a session
-        // `restart_if_dead` removed and had to put back (CC 2.1.311).
+        self.mark_ended(EndIf::Always);
+        self.finish_end().await;
+    }
+
+    /// `end()` up to where nothing more gets in: a message or a subscriber
+    /// comes either before this or finds the session ended. Takes only the
+    /// state lock (the manager calls it under its own). False when `when`
+    /// doesn't hold, and then nothing changes.
+    pub(crate) fn mark_ended(&self, when: EndIf) -> bool {
         self.with(|st| {
+            let go = match when {
+                EndIf::Always => true,
+                EndIf::Unwatched => st.subs.is_empty() && !st.has_pending_user_prompts(),
+                EndIf::Idle => st.status() == TurnStatus::Idle,
+            };
+            if !go {
+                return false;
+            }
+            // A death that predates this call is remembered, because the
+            // abort below would otherwise make `is_dead()` read false for a
+            // session `restart_if_dead` replaced and then had to put back
+            // (CC 2.1.311).
             if st.done && !self.abort.is_cancelled() {
                 st.died_on_its_own = true;
             }
-        });
-        self.abort.cancel();
-        self.with(|st| st.done = true);
+            self.abort.cancel();
+            st.done = true;
+            true
+        })
+    }
+
+    /// The rest of `end()`, once [`Self::mark_ended`] went ahead.
+    pub(crate) async fn finish_end(&self) {
         self.stop_jsonl_watcher();
         // Ephemeral loop state goes too (a stale handle reads no ghosts).
         self.with(|st| {
@@ -5838,12 +5911,12 @@ impl Session {
         if let Some(h) = self.handle() {
             h.close().await;
             // Unlike the TS backend (a long-lived Node process reaps the child
-            // later), the Rust server may be about to exit: wait for the CLI to
-            // finish so it's never orphaned and its final JSONL writes land
-            // before we return. Bounded: in a shutdown (`begin_exit`) close()
-            // SIGTERMs at once and SIGKILLs 2 s later; otherwise it keeps the
-            // SDK's 2 s + 5 s, and kills a CLI this gives up on by itself.
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), h.wait_exit()).await;
+            // later), the Rust server may be about to exit, and the next CLI
+            // on this transcript must not start while this one can write it:
+            // wait for the exit itself. The close bounds it: SIGTERM after
+            // 2 s and SIGKILL 5 s later, or in a shutdown (`begin_exit`)
+            // SIGTERM at once and SIGKILL 2 s later.
+            h.wait_exit().await;
         }
     }
 }

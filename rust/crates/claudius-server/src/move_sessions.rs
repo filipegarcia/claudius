@@ -208,25 +208,47 @@ async fn move_sessions(
     // A live CLI appends to its transcript by path: a chat that's working
     // (or waiting on a prompt) blocks the move; idle ones are ended.
     let live = live_in(&app, root);
-    let n = live
-        .iter()
-        .filter(|s| s.status() != TurnStatus::Idle)
-        .count();
-    if n > 0 {
+    let working = |n: usize| {
         let (verb, them) = if n == 1 {
             ("chat is", "it")
         } else {
             ("chats are", "them")
         };
-        return error(
+        error(
             StatusCode::CONFLICT,
             &format!(
                 "{n} {verb} still working in this workspace. Wait for {them} to finish (or stop {them}), then save again."
             ),
-        );
+        )
+    };
+    let n = live
+        .iter()
+        .filter(|s| s.status() != TurnStatus::Idle)
+        .count();
+    if n > 0 {
+        return working(n);
     }
-    for s in &live {
-        app.mgr.remove(&s.id).await;
+    // Ended together, then held until the workspace points at the new
+    // folder: a tab that reconnects meanwhile resumes its chat there.
+    let n = live.iter().filter(|s| !app.mgr.close_if_idle(s)).count();
+    if n > 0 {
+        return working(n);
+    }
+    let mut _holds = Vec::new();
+    if let Some(Value::String(r)) = root {
+        // Again until none is left: another chat may open during the waits.
+        loop {
+            let ids = app.mgr.ids_in_cwd(r);
+            if ids.is_empty() {
+                break;
+            }
+            for id in ids {
+                match app.mgr.hold(&id).await {
+                    Ok(hold) => _holds.push(hold),
+                    Err(_) => return working(1),
+                }
+            }
+        }
     }
 
     // `encodeProjectDir(fromRoot)` on a non-string root throws.

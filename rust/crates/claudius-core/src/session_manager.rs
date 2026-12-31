@@ -8,11 +8,12 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::permission_mode_record::{
     PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
 };
-use crate::session::{RuntimeOptions, SendOptions, Session, SessionError, SessionOptions};
+use crate::session::{EndIf, RuntimeOptions, SendOptions, Session, SessionError, SessionOptions};
 use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
 use crate::{log, paths, sessions_store, workspaces};
 
@@ -41,18 +42,180 @@ pub fn reap_ms_from(raw: Option<&str>) -> u64 {
     if n > f64::from(i32::MAX) { 1 } else { n as u64 }
 }
 
-/// A start in flight; it fails with what `start()` threw (`name`, `message`).
-type Starting = watch::Receiver<Option<Result<Arc<Session>, (&'static str, String)>>>;
+/// What a start came to, once it's over.
+type StartResult = Result<Arc<Session>, CreateError>;
+type Started = watch::Receiver<Option<StartResult>>;
 
-/// A dead-CLI rebuild in flight, so concurrent callers share one
-/// ([`SessionManager::restart_if_dead`]).
-type Restarting = watch::Receiver<Option<Result<(Arc<Session>, bool), DeadReason>>>;
+/// A start in flight, from before its first wait until its session is bound
+/// or has failed. It may still be waiting for the id's old CLI to exit.
+struct Starting {
+    token: u64,
+    done: Started,
+    /// Set by [`SessionManager::hold`]: end the session instead of binding it.
+    cancel: CancellationToken,
+    session: Arc<Session>,
+    /// A dead session's rebuild ([`SessionManager::restart_if_dead`]).
+    dead_restart: bool,
+}
+
+/// An id no CLI may start on yet: its last session is unbound, but that
+/// session's CLI may still be writing the transcript. `end()` waits for
+/// nothing in the TS, so it has no such state.
+struct Closing {
+    token: u64,
+    cwd: String,
+    /// Closed once the CLI is gone and its session lock released.
+    done: watch::Receiver<()>,
+}
+
+/// Takes its [`Closing`] entry out when dropped, then wakes who waits on it.
+struct ClosingGuard {
+    mgr: Arc<SessionManager>,
+    id: String,
+    token: u64,
+    _done: watch::Sender<()>,
+}
+
+impl Drop for ClosingGuard {
+    fn drop(&mut self) {
+        let mut inner = self.mgr.inner_unpoisoned();
+        if inner.closing.get(&self.id).map(|c| c.token) == Some(self.token) {
+            inner.closing.remove(&self.id);
+        }
+    }
+}
+
+/// [`SessionManager::hold`]: until it's dropped, the id has no session, no
+/// CLI, and none can start.
+pub struct Hold {
+    mgr: Arc<SessionManager>,
+    id: String,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut inner = self.mgr.inner_unpoisoned();
+        if let Some((count, _)) = inner.holds.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                inner.holds.remove(&self.id);
+            }
+        }
+    }
+}
+
+/// [`SessionManager::hold`] refused: the session is mid-turn or waiting on a
+/// prompt.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Busy;
+
+/// Runs on a started session before anyone else can reach it.
+type OnStarted = Box<dyn FnOnce(&Session) + Send>;
+
+/// The side of a [`Starting`] entry that does the work. Dropped before
+/// [`Self::bind`] or [`Self::fail`] (a panic in `start()`), it closes the
+/// half-started session and clears the entry, so the id isn't stuck.
+struct StartTicket {
+    mgr: Arc<SessionManager>,
+    session: Arc<Session>,
+    token: u64,
+    cancel: CancellationToken,
+    done: watch::Sender<Option<StartResult>>,
+    /// The old CLI to wait for.
+    closing: Option<watch::Receiver<()>>,
+    /// The dead session this start replaces, bound again if it fails.
+    dead: Option<Arc<Session>>,
+    settled: bool,
+}
+
+impl StartTicket {
+    /// Publish the started session, unless the start was cancelled.
+    fn bind(mut self) -> Result<(), StartTicket> {
+        let mgr = self.mgr.clone();
+        {
+            let mut inner = mgr.inner.lock().unwrap();
+            if self.cancel.is_cancelled() {
+                drop(inner);
+                return Err(self);
+            }
+            self.clear(&mut inner);
+            mgr.register_in(&mut inner, self.session.clone());
+        }
+        // The old instance is finished: let its tabs reconnect and bind to
+        // the new session.
+        if let Some(dead) = self.dead.take() {
+            dead.close_streams();
+        }
+        let _ = self.done.send(Some(Ok(self.session.clone())));
+        Ok(())
+    }
+
+    fn fail(mut self, error: CreateError) {
+        let mgr = self.mgr.clone();
+        {
+            let mut inner = mgr.inner.lock().unwrap();
+            self.clear(&mut inner);
+            // The rebuild failed (a CLI that dies on boot, an unreadable
+            // settings.json). Keep the dead instance bound: read-only routes
+            // and its still-attached streams need something to talk to, and
+            // the write routes report the failure. Its streams stay open,
+            // because closing them would only reconnect into another doomed
+            // restart.
+            if let Some(dead) = self.dead.take()
+                && !self.cancel.is_cancelled()
+            {
+                mgr.register_in(&mut inner, dead);
+            }
+        }
+        let _ = self.done.send(Some(Err(error)));
+    }
+
+    fn clear(&mut self, inner: &mut Inner) {
+        self.settled = true;
+        let id = &self.session.id;
+        if inner.starting.get(id).map(|s| s.token) == Some(self.token) {
+            inner.starting.remove(id);
+        }
+    }
+}
+
+impl Drop for StartTicket {
+    fn drop(&mut self) {
+        if self.settled {
+            return;
+        }
+        let mgr = self.mgr.clone();
+        let session = self.session.clone();
+        let closing = {
+            let mut inner = mgr.inner_unpoisoned();
+            self.clear(&mut inner);
+            mgr.closing_in(&mut inner, &session.id, &session.cwd)
+        };
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                session.end().await;
+                mgr.closed(&session, closing);
+            });
+        }
+    }
+}
 
 #[derive(Default)]
 struct Inner {
     /// In the order they were registered (a JS `Map`).
     sessions: indexmap::IndexMap<String, Arc<Session>>,
+    /// An id is in at most one of `sessions` and `starting`. `closing` goes
+    /// with neither, or with a start waiting for it.
     starting: HashMap<String, Starting>,
+    closing: HashMap<String, Closing>,
+    /// Ids with a [`Hold`] taken or being taken: how many, and what's dropped
+    /// with the last one.
+    holds: HashMap<String, (usize, watch::Sender<()>)>,
+    next_token: u64,
+    /// [`SessionManager::close_all`] is running: nothing starts.
+    stopping: bool,
+    /// [`SessionManager::refuse_starts`] was called.
+    exiting: bool,
     reap_timers: HashMap<String, JoinHandle<()>>,
     watchers: HashMap<String, JoinHandle<()>>,
     /// `thinkingRecoveryAttempts`: consecutive thinking-replay rebuilds per
@@ -67,7 +230,6 @@ struct Inner {
     /// the last one was tried, cleared by a successful turn and refilled
     /// after [`DEAD_RESTART_COOLDOWN_MS`].
     dead_restart_attempts: HashMap<String, (u32, i64)>,
-    restarting: HashMap<String, Restarting>,
     /// U23a: the every-5 s re-check of this manager's session locks, armed
     /// with the first registered session.
     claim_timer: Option<JoinHandle<()>>,
@@ -181,7 +343,7 @@ pub enum RecoverError {
     Create(#[from] CreateError),
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum CreateError {
     #[error(transparent)]
     Invalid(#[from] SessionError),
@@ -194,6 +356,10 @@ pub enum CreateError {
     /// the create didn't take over. The create route's 409.
     #[error(transparent)]
     Owned(#[from] SessionOwnedError),
+    /// The chat was deleted or moved while its session was starting
+    /// ([`SessionManager::hold`]).
+    #[error("session not found")]
+    Removed,
 }
 
 impl CreateError {
@@ -205,6 +371,73 @@ impl CreateError {
             _ => "Error",
         }
     }
+}
+
+/// How long [`SessionManager::close_all`] waits: past the SIGKILL, which
+/// comes 2 s into the host's exit (`claudius_agent::begin_exit`).
+pub const CLOSE_ALL_MS: u64 = 10_000;
+
+fn is_bound(inner: &Inner, session: &Arc<Session>) -> bool {
+    inner
+        .sessions
+        .get(&session.id)
+        .is_some_and(|s| Arc::ptr_eq(s, session))
+}
+
+fn cancel_reap_in(inner: &mut Inner, id: &str) {
+    if let Some(t) = inner.reap_timers.remove(id) {
+        t.abort();
+    }
+}
+
+async fn settled(mut start: Started) -> StartResult {
+    match start.wait_for(Option::is_some).await {
+        Ok(res) => res.clone().expect("waited for it"),
+        Err(e) => Err(CreateError::Start(e.to_string())),
+    }
+}
+
+/// Wait for a [`Closing`] entry's sender to drop.
+async fn gone(mut done: watch::Receiver<()>) {
+    while done.changed().await.is_ok() {}
+}
+
+/// The rest of `create`, on its own task: a TS promise runs to the end
+/// whoever awaits it, so a request dropped halfway (a closed tab) can't
+/// leave the id taken.
+async fn run_start(mut ticket: StartTicket, takeover: bool, on_started: Option<OnStarted>) {
+    // Two CLIs on one transcript would both append to it.
+    if let Some(done) = ticket.closing.take() {
+        gone(done).await;
+    }
+    if ticket.cancel.is_cancelled() {
+        return ticket.fail(CreateError::Removed);
+    }
+    let session = ticket.session.clone();
+    // U23a: own the session before its CLI spawns: a second `--resume` of a
+    // transcript another process is writing would append to it.
+    let me = ticket.mgr.lock_identity();
+    if let Err(e) = session_locks::acquire_session_lock(&session.id, takeover, &me) {
+        return ticket.fail(e.into());
+    }
+    session.start().await;
+    let (ticket, error) = match session.take_start_error() {
+        // `start()` threw: end what it set up and fail the create, and every
+        // create waiting on it.
+        Some((name, message)) => (ticket, CreateError::Threw { name, message }),
+        None => {
+            if let Some(f) = on_started {
+                f(&session);
+            }
+            match ticket.bind() {
+                Ok(()) => return,
+                Err(ticket) => (ticket, CreateError::Removed),
+            }
+        }
+    };
+    session.end().await;
+    session_locks::release_session_lock(&session.id, &me);
+    ticket.fail(error);
 }
 
 impl SessionManager {
@@ -231,96 +464,139 @@ impl SessionManager {
     /// [`SessionOptions`], so a rebuild can't carry it.
     pub async fn create_with(
         self: &Arc<Self>,
-        mut opts: SessionOptions,
+        opts: SessionOptions,
         takeover: bool,
     ) -> Result<Arc<Session>, CreateError> {
-        if let Some(resume) = opts.resume.clone() {
-            let in_flight = {
-                let inner = self.inner.lock().unwrap();
-                if let Some(s) = inner.sessions.get(&resume) {
-                    let s = s.clone();
-                    drop(inner);
-                    self.cancel_reap(&resume);
+        // As `Session::new` picks the id; a fresh one is nobody else's.
+        let id = opts.id.clone().or_else(|| opts.resume.clone());
+        loop {
+            let join = {
+                let mut inner = self.inner.lock().unwrap();
+                let id = id.as_deref().unwrap_or_default();
+                if let Some(s) = inner.sessions.get(id).cloned() {
+                    cancel_reap_in(&mut inner, id);
                     return Ok(s);
                 }
-                inner.starting.get(&resume).cloned()
+                inner.starting.get(id).map(|s| s.done.clone())
             };
-            if let Some(mut rx) = in_flight {
-                let res = rx
-                    .wait_for(Option::is_some)
-                    .await
-                    .map_err(|e| CreateError::Start(e.to_string()))?;
-                return res
-                    .clone()
-                    .unwrap()
-                    .map_err(|(name, message)| CreateError::Threw { name, message });
+            if let Some(start) = join {
+                match settled(start).await {
+                    // That start wasn't allowed to take the session over.
+                    Err(CreateError::Owned(_)) if takeover => continue,
+                    res => return res,
+                }
             }
+            let session = self.new_session(opts.clone())?;
+            let (ticket, done) = {
+                let mut inner = self.inner.lock().unwrap();
+                // Checked again: another caller may have got here first.
+                if inner.sessions.contains_key(&session.id)
+                    || inner.starting.contains_key(&session.id)
+                {
+                    continue;
+                }
+                self.starting_in(&mut inner, session, None)?
+            };
+            tokio::spawn(run_start(ticket, takeover, None));
+            return settled(done).await;
         }
+    }
+
+    fn new_session(
+        self: &Arc<Self>,
+        mut opts: SessionOptions,
+    ) -> Result<Arc<Session>, CreateError> {
         if opts.runtime.claude_bin.is_none() && opts.runtime.env_override.is_none() {
             opts.runtime = self.runtime.lock().unwrap().clone();
         }
         let session = Session::new(opts)?;
         session.attach_manager(Arc::downgrade(self));
-        let id = session.id.clone();
-        // U23a: own the session before its CLI spawns: a second `--resume`
-        // of a transcript another process is writing would append to it.
-        let me = self.lock_identity();
-        session_locks::acquire_session_lock(&id, takeover, &me)?;
-        let (tx, rx) = watch::channel(None);
-        self.inner.lock().unwrap().starting.insert(id.clone(), rx);
-
-        session.start().await;
-        // `start()` threw: end what it set up and fail the create, and every
-        // create waiting on it.
-        if let Some((name, message)) = session.take_start_error() {
-            self.inner.lock().unwrap().starting.remove(&id);
-            let _ = tx.send(Some(Err((name, message.clone()))));
-            session.end().await;
-            session_locks::release_session_lock(&id, &me);
-            return Err(CreateError::Threw { name, message });
-        }
-        self.inner.lock().unwrap().starting.remove(&id);
-        self.register(session.clone());
-        let _ = tx.send(Some(Ok(session.clone())));
         Ok(session)
     }
 
-    /// `register(session)`: publish a started session and wire its idle
-    /// reaping. Shared by `create` and the failed-rebuild path of
-    /// [`Self::restart_if_dead`], which puts the dead session back.
-    fn register(self: &Arc<Self>, session: Arc<Session>) {
-        let id = session.id.clone();
+    /// Reserve the id for `session`'s start. The caller holds the lock it
+    /// saw the id free under, and spawns [`run_start`] once it's released.
+    fn starting_in(
+        self: &Arc<Self>,
+        inner: &mut Inner,
+        session: Arc<Session>,
+        dead: Option<Arc<Session>>,
+    ) -> Result<(StartTicket, Started), CreateError> {
+        if inner.stopping || inner.exiting {
+            return Err(CreateError::Start("the server is shutting down".into()));
+        }
+        if inner.holds.contains_key(&session.id) {
+            return Err(CreateError::Removed);
+        }
+        let closing = inner.closing.get(&session.id).map(|c| c.done.clone());
+        inner.next_token += 1;
+        let (token, cancel) = (inner.next_token, CancellationToken::new());
+        let (tx, done) = watch::channel(None);
+        inner.starting.insert(
+            session.id.clone(),
+            Starting {
+                token,
+                done: done.clone(),
+                cancel: cancel.clone(),
+                session: session.clone(),
+                dead_restart: dead.is_some(),
+            },
+        );
+        let ticket = StartTicket {
+            mgr: self.clone(),
+            session,
+            token,
+            cancel,
+            done: tx,
+            closing,
+            dead,
+            settled: false,
+        };
+        Ok((ticket, done))
+    }
+
+    fn inner_unpoisoned(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner
             .lock()
-            .unwrap()
-            .sessions
-            .insert(id.clone(), session.clone());
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `register(session)`: publish a started session and wire its idle
+    /// reaping. Also puts back a dead session whose rebuild failed.
+    #[cfg(test)]
+    fn register(self: &Arc<Self>, session: Arc<Session>) {
+        self.register_in(&mut self.inner.lock().unwrap(), session);
+    }
+
+    fn register_in(self: &Arc<Self>, inner: &mut Inner, session: Arc<Session>) {
+        let id = session.id.clone();
+        inner.sessions.insert(id.clone(), session.clone());
         // onSubscriberCountChange → (re)arm or cancel the idle reaper.
         let mut counts = session.subscriber_count_watch();
         let me = Arc::downgrade(self);
-        let wid = id.clone();
+        let of = Arc::downgrade(&session);
         let watcher = tokio::spawn(async move {
             while counts.changed().await.is_ok() {
                 let n = *counts.borrow();
-                let Some(m) = me.upgrade() else { break };
+                let (Some(m), Some(s)) = (me.upgrade(), of.upgrade()) else {
+                    break;
+                };
+                let mut inner = m.inner.lock().unwrap();
+                if !is_bound(&inner, &s) {
+                    break;
+                }
                 if n > 0 {
-                    m.cancel_reap(&wid);
+                    cancel_reap_in(&mut inner, &s.id);
                 } else {
-                    m.schedule_reap(&wid);
+                    m.schedule_reap_in(&mut inner, &s);
                 }
             }
         });
-        if let Some(old) = self
-            .inner
-            .lock()
-            .unwrap()
-            .watchers
-            .insert(id.clone(), watcher)
-        {
+        if let Some(old) = inner.watchers.insert(id, watcher) {
             old.abort();
         }
-        self.schedule_reap(&id);
-        self.arm_claim_timer();
+        self.schedule_reap_in(inner, &session);
+        self.arm_claim_timer_in(inner);
     }
 
     /// U23a: re-read a live session's lock. `None` while this process still
@@ -332,22 +608,16 @@ impl SessionManager {
         if let Some(lost) = session.lost_claim() {
             return Some(lost);
         }
-        let registered = self
+        let bound = self
             .get(&session.id)
-            .is_some_and(|s| std::ptr::eq(Arc::as_ptr(&s), session));
-        if !registered {
-            return None;
-        }
+            .filter(|s| std::ptr::eq(Arc::as_ptr(s), session))?;
         let owner = session_locks::check_session_lock(&session.id, &self.lock_identity())?;
         session.announce_claim_lost(&owner);
-        let me = self.clone();
-        let id = session.id.clone();
-        tokio::spawn(async move { me.remove(&id).await });
+        self.close(&bound, EndIf::Always);
         Some(owner)
     }
 
-    fn arm_claim_timer(self: &Arc<Self>) {
-        let mut inner = self.inner.lock().unwrap();
+    fn arm_claim_timer_in(self: &Arc<Self>, inner: &mut Inner) {
         if inner.claim_timer.is_some() {
             return;
         }
@@ -369,6 +639,7 @@ impl SessionManager {
         }));
     }
 
+    /// The session bound to `id`: started, and not closing.
     pub fn get(&self, id: &str) -> Option<Arc<Session>> {
         self.inner.lock().unwrap().sessions.get(id).cloned()
     }
@@ -389,16 +660,281 @@ impl SessionManager {
         self.list().into_iter().filter(|s| s.cwd == cwd).collect()
     }
 
-    pub async fn remove(&self, id: &str) {
-        let Some(session) = self.get(id) else { return };
-        self.cancel_reap(id);
-        if let Some(w) = self.inner.lock().unwrap().watchers.remove(id) {
+    /// Whether `session` is the one bound to its id. A caller that got it
+    /// from [`Self::get`] a moment ago checks this after acting on it: false
+    /// means it was closed or replaced meanwhile.
+    pub fn is_bound(&self, session: &Arc<Session>) -> bool {
+        is_bound(&self.inner.lock().unwrap(), session)
+    }
+
+    /// Whether this process runs `id`'s CLI, or is about to: bound, starting
+    /// or still closing.
+    pub fn hosts(&self, id: &str) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner.sessions.contains_key(id)
+            || inner.starting.contains_key(id)
+            || inner.closing.contains_key(id)
+    }
+
+    /// The session bound to `id`, once any start in flight is over.
+    pub async fn bound(&self, id: &str) -> Option<Arc<Session>> {
+        loop {
+            let start = {
+                let inner = self.inner.lock().unwrap();
+                match inner.starting.get(id) {
+                    Some(s) => s.done.clone(),
+                    None => return inner.sessions.get(id).cloned(),
+                }
+            };
+            let _ = settled(start).await;
+        }
+    }
+
+    /// Every id with a session in `cwd`: bound, starting or still closing.
+    pub fn ids_in_cwd(&self, cwd: &str) -> Vec<String> {
+        let inner = self.inner.lock().unwrap();
+        let bound = inner.sessions.values();
+        let starting = inner.starting.values().map(|s| &s.session);
+        let closing = inner.closing.iter().filter(|(_, c)| c.cwd == cwd);
+        let mut ids: Vec<String> = bound
+            .chain(starting)
+            .filter(|s| s.cwd == cwd)
+            .map(|s| s.id.clone())
+            .chain(closing.map(|(id, _)| id.clone()))
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// Unbind `session` and end it, in one step under the lock: from here on
+    /// a request for the id finds the next session or none, never one that
+    /// drops what it's sent. `None` when it isn't the one bound, or `when`
+    /// no longer holds. The caller spawns [`Self::finish_close`].
+    fn unbind_in(
+        self: &Arc<Self>,
+        inner: &mut Inner,
+        session: &Arc<Session>,
+        when: EndIf,
+    ) -> Option<ClosingGuard> {
+        if !is_bound(inner, session) || !session.mark_ended(when) {
+            return None;
+        }
+        let id = &session.id;
+        inner.sessions.shift_remove(id);
+        cancel_reap_in(inner, id);
+        if let Some(w) = inner.watchers.remove(id) {
             w.abort();
         }
-        session.end().await;
-        self.inner.lock().unwrap().sessions.shift_remove(id);
-        // U23a: a lock another process took over stays theirs.
-        session_locks::release_session_lock(id, &self.lock_identity());
+        Some(self.closing_in(inner, id, &session.cwd))
+    }
+
+    fn closing_in(self: &Arc<Self>, inner: &mut Inner, id: &str, cwd: &str) -> ClosingGuard {
+        inner.next_token += 1;
+        let token = inner.next_token;
+        let (tx, done) = watch::channel(());
+        inner.closing.insert(
+            id.to_owned(),
+            Closing {
+                token,
+                cwd: cwd.to_owned(),
+                done,
+            },
+        );
+        ClosingGuard {
+            mgr: self.clone(),
+            id: id.to_owned(),
+            token,
+            _done: tx,
+        }
+    }
+
+    /// Wait for an ended session's CLI on its own task, whoever asked for
+    /// the close and however long the CLI takes.
+    fn finish_close(self: &Arc<Self>, session: Arc<Session>, closing: ClosingGuard) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            session.finish_end().await;
+            me.closed(&session, closing);
+        });
+    }
+
+    /// The CLI is gone. The lock goes first: a start waiting on `closing`
+    /// takes it again. U23a: a lock another process took over stays theirs.
+    fn closed(&self, session: &Session, closing: ClosingGuard) {
+        session_locks::release_session_lock(&session.id, &self.lock_identity());
+        drop(closing);
+    }
+
+    /// Close this very session, not whichever is bound to its id by now.
+    /// False when it wasn't closed ([`Self::unbind_in`]).
+    fn close(self: &Arc<Self>, session: &Arc<Session>, when: EndIf) -> bool {
+        let closing = self.unbind_in(&mut self.inner.lock().unwrap(), session, when);
+        let Some(closing) = closing else { return false };
+        self.finish_close(session.clone(), closing);
+        true
+    }
+
+    /// End `session` unless it's mid-turn or waiting on a prompt (then
+    /// false), without waiting for its CLI. True too when it's closed already.
+    pub fn close_if_idle(self: &Arc<Self>, session: &Arc<Session>) -> bool {
+        self.close(session, EndIf::Idle) || !self.is_bound(session)
+    }
+
+    /// `remove(id)`: end the bound session, and return once the id's CLI has
+    /// exited. A start in flight is left alone, as in the TS.
+    pub async fn remove(self: &Arc<Self>, id: &str) {
+        if let Some(session) = self.get(id) {
+            self.close(&session, EndIf::Always);
+        }
+        self.wait_closed(id).await;
+    }
+
+    /// Wait until no CLI is closing on `id` and no [`Hold`] is on it. True
+    /// when there was one: the chat may be deleted, or in another folder.
+    pub async fn wait_closed(&self, id: &str) -> bool {
+        let mut held = false;
+        loop {
+            let done = {
+                let inner = self.inner.lock().unwrap();
+                match (inner.closing.get(id), inner.holds.get(id)) {
+                    (Some(c), _) => c.done.clone(),
+                    (None, Some((_, release))) => {
+                        held = true;
+                        release.subscribe()
+                    }
+                    (None, None) => return held,
+                }
+            };
+            gone(done).await;
+        }
+    }
+
+    /// End whatever `id` runs and keep anything from starting on it until
+    /// the [`Hold`] is dropped, for a delete or a move of its transcript. A
+    /// start in flight is called off ([`CreateError::Removed`]), or a tab
+    /// reconnecting during the close would bring the chat back.
+    pub async fn hold(self: &Arc<Self>, id: &str) -> Result<Hold, Busy> {
+        // Announced before the waits below: whoever waits for the same CLI
+        // to exit must not get in first.
+        let hold = {
+            let mut inner = self.inner.lock().unwrap();
+            let entry = inner.holds.entry(id.to_owned());
+            entry.or_insert_with(|| (0, watch::channel(()).0)).0 += 1;
+            Hold {
+                mgr: self.clone(),
+                id: id.to_owned(),
+            }
+        };
+        loop {
+            let (start, closing, ended) = {
+                let mut inner = self.inner.lock().unwrap();
+                if let Some(s) = inner.starting.get(id) {
+                    s.cancel.cancel();
+                    (Some(s.done.clone()), None, None)
+                } else if let Some(s) = inner.sessions.get(id).cloned() {
+                    match self.unbind_in(&mut inner, &s, EndIf::Idle) {
+                        Some(guard) => (None, None, Some((s, guard))),
+                        None => {
+                            // `hold` locks as it drops.
+                            drop(inner);
+                            return Err(Busy);
+                        }
+                    }
+                } else if let Some(c) = inner.closing.get(id) {
+                    (None, Some(c.done.clone()), None)
+                } else {
+                    drop(inner);
+                    return Ok(hold);
+                }
+            };
+            if let Some((session, guard)) = ended {
+                self.finish_close(session, guard);
+            }
+            if let Some(start) = start {
+                let _ = settled(start).await;
+            }
+            if let Some(done) = closing {
+                gone(done).await;
+            }
+        }
+    }
+
+    /// Nothing starts from here on: the process is exiting, and a request
+    /// served meanwhile must not leave a CLI behind.
+    pub fn refuse_starts(&self) {
+        self.inner.lock().unwrap().exiting = true;
+    }
+
+    /// End every session for the host's exit: the bound ones, those still
+    /// starting, and those already closing. Returns once their CLIs have
+    /// exited, or after [`CLOSE_ALL_MS`].
+    pub async fn close_all(self: &Arc<Self>) {
+        let live: Vec<Arc<Session>> = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.stopping = true;
+            inner.starting.values().for_each(|s| s.cancel.cancel());
+            inner.sessions.values().cloned().collect()
+        };
+        for s in &live {
+            self.close(s, EndIf::Always);
+        }
+        let all = async {
+            loop {
+                let (start, closing) = {
+                    let inner = self.inner.lock().unwrap();
+                    (
+                        inner.starting.values().next().map(|s| s.done.clone()),
+                        inner.closing.values().next().map(|c| c.done.clone()),
+                    )
+                };
+                match (start, closing) {
+                    (Some(start), _) => drop(settled(start).await),
+                    (None, Some(done)) => gone(done).await,
+                    (None, None) => return,
+                }
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_millis(CLOSE_ALL_MS), all).await;
+        self.inner.lock().unwrap().stopping = false;
+    }
+
+    /// Replace `old` with a new session under the same id, resumed with
+    /// `opts`: the id goes from `old` to the new start in one step, and the
+    /// start waits for `old`'s CLI. `None` when `old` is no longer bound, or
+    /// when `admit` (asked in the same step) refuses.
+    fn rebuild(
+        self: &Arc<Self>,
+        old: &Arc<Session>,
+        opts: SessionOptions,
+        dead: bool,
+        on_started: Option<OnStarted>,
+        admit: impl FnOnce(&mut Inner) -> bool,
+    ) -> Result<Option<Started>, CreateError> {
+        let session = self.new_session(SessionOptions {
+            resume: Some(old.id.clone()),
+            ..opts
+        })?;
+        let (closing, ticket, done) = {
+            let mut inner = self.inner.lock().unwrap();
+            if !is_bound(&inner, old) || !admit(&mut inner) {
+                return Ok(None);
+            }
+            let Some(closing) = self.unbind_in(&mut inner, old, EndIf::Always) else {
+                return Ok(None);
+            };
+            match self.starting_in(&mut inner, session, dead.then(|| old.clone())) {
+                Ok((ticket, done)) => (closing, ticket, done),
+                Err(e) => {
+                    drop(inner);
+                    self.finish_close(old.clone(), closing);
+                    return Err(e);
+                }
+            }
+        };
+        self.finish_close(old.clone(), closing);
+        tokio::spawn(run_start(ticket, false, on_started));
+        Ok(Some(done))
     }
 
     /// `recoverInPlace(id, { resumeAt, replayPrompt, droppedToolUses })`: rebuild a
@@ -416,7 +952,7 @@ impl SessionManager {
         replay_prompt: &str,
         dropped_tool_uses: &[String],
     ) -> Result<(), RecoverError> {
-        let Some(carry) = self.get(id).map(|s| s.rebuild_options()) else {
+        let Some(old) = self.get(id) else {
             return Err(RecoverError::Gone);
         };
         let dropped: Vec<String> = {
@@ -436,37 +972,42 @@ impl SessionManager {
             dropped.extend(dropped_tool_uses.iter().cloned());
             dropped.iter().cloned().collect()
         };
-        self.remove(id).await;
-        let session = self
-            .create(SessionOptions {
-                resume: Some(id.to_owned()),
-                resume_session_at: Some(resume_at.to_owned()),
-                ..carry
-            })
-            .await?;
         // CC 2.1.349: queue the "may have run already" note on the NEW instance
         // before re-sending the prompt so send_input drains it onto the queued
-        // content only (never the visible echo).
-        if let Some(body) = crate::thinking_replay::build_replayed_turn_reminder(&dropped) {
-            session.queue_reminder(&body);
-        }
-        session.send_input(replay_prompt, &[], SendOptions::default());
+        // content only (never the visible echo). Both before the session is
+        // bound, so a message waiting for it comes after the prompt.
+        let prompt = replay_prompt.to_owned();
+        let resend = move |session: &Session| {
+            if let Some(body) = crate::thinking_replay::build_replayed_turn_reminder(&dropped) {
+                session.queue_reminder(&body);
+            }
+            session.send_input(&prompt, &[], SendOptions::default());
+        };
+        let opts = SessionOptions {
+            resume_session_at: Some(resume_at.to_owned()),
+            ..old.rebuild_options()
+        };
+        match self.rebuild(&old, opts, false, Some(Box::new(resend)), |_| true)? {
+            Some(start) => settled(start).await?,
+            None => return Err(RecoverError::Gone),
+        };
         Ok(())
     }
 
     /// `restartInPlace(id)`: the account switch's rebuild under the same id,
-    /// resumed from the whole transcript with nothing re-sent and no cap.
+    /// resumed from the whole transcript with nothing re-sent and no cap. One
+    /// that meets another start waits and rebuilds that session too: it may
+    /// run under the old account.
     pub async fn restart_in_place(self: &Arc<Self>, id: &str) -> Result<(), RecoverError> {
-        let Some(carry) = self.get(id).map(|s| s.rebuild_options()) else {
-            return Err(RecoverError::Gone);
-        };
-        self.remove(id).await;
-        self.create(SessionOptions {
-            resume: Some(id.to_owned()),
-            ..carry
-        })
-        .await?;
-        Ok(())
+        loop {
+            let Some(old) = self.bound(id).await else {
+                return Err(RecoverError::Gone);
+            };
+            if let Some(start) = self.rebuild(&old, old.rebuild_options(), false, None, |_| true)? {
+                settled(start).await?;
+                return Ok(());
+            }
+        }
     }
 
     /// `noteThinkingRecoverySuccess(id)`: a clean turn (no `is_error`) clears
@@ -510,108 +1051,84 @@ impl SessionManager {
     /// read-only.
     ///
     /// Write routes call this unconditionally rather than gating on
-    /// `get(id)`: the id is briefly unbound while a rebuild runs, and only
-    /// this joins the one in flight.
+    /// `get(id)`: the id is unbound while a rebuild runs, and only this joins
+    /// the one in flight. That includes an account switch or a recovery,
+    /// which the TS answers with a 404: there it only takes the new session's
+    /// start, here the old CLI's exit too (GF78).
     pub async fn restart_if_dead(
         self: &Arc<Self>,
         id: &str,
         passive: bool,
     ) -> Result<Restarted, DeadReason> {
-        let in_flight = self.inner.lock().unwrap().restarting.get(id).cloned();
-        if let Some(mut rx) = in_flight {
-            return match rx.wait_for(Option::is_some).await {
-                // The rebuild's task panicked before it could report.
-                Err(e) => Err(DeadReason::Failed(e.to_string())),
-                Ok(res) => res
-                    .clone()
-                    .unwrap()
-                    .map(|(session, restarted)| Restarted { session, restarted }),
+        loop {
+            let (start, bound) = {
+                let inner = self.inner.lock().unwrap();
+                let start = inner.starting.get(id);
+                (
+                    start.map(|s| (s.done.clone(), s.dead_restart)),
+                    inner.sessions.get(id).cloned(),
+                )
             };
-        }
-        let Some(existing) = self.get(id) else {
-            return Err(DeadReason::Gone);
-        };
-        if !existing.is_dead() {
-            return Ok(Restarted {
-                session: existing,
-                restarted: false,
-            });
-        }
-        let now = self.dead_now();
-        let (tx, rx) = watch::channel(None);
-        {
-            let mut inner = self.inner.lock().unwrap();
-            let attempts = match inner.dead_restart_attempts.get(id) {
-                Some((count, at)) if now - at < DEAD_RESTART_COOLDOWN_MS => *count,
-                _ => 0,
-            };
-            if passive && (attempts > 0 || !existing.came_up_live()) {
-                return Err(DeadReason::Skipped);
-            }
-            if attempts >= MAX_DEAD_RESTARTS {
-                return Err(DeadReason::MaxAttempts);
-            }
-            inner
-                .dead_restart_attempts
-                .insert(id.to_owned(), (attempts + 1, now));
-            inner.restarting.insert(id.to_owned(), rx);
-        }
-        // The rebuild runs as its own task, as TS's promise runs to the end
-        // whoever awaits it: a send whose request is dropped mid-rebuild (a
-        // closed tab) must not leave the id unbound and `restarting` stuck
-        // for every later caller.
-        let me = self.clone();
-        let owned = id.to_owned();
-        let rebuild = tokio::spawn(async move {
-            let id = owned.as_str();
-            let carry = existing.rebuild_options();
-            me.remove(id).await;
-            let res = match me
-                .create(SessionOptions {
-                    resume: Some(id.to_owned()),
-                    ..carry
-                })
-                .await
-            {
-                // The old instance is finished: let its tabs reconnect and
-                // bind to the new session.
-                Ok(session) => {
-                    existing.close_streams();
-                    Ok((session, true))
+            if let Some((start, restarted)) = start {
+                match settled(start).await {
+                    Ok(session) if restarted => return Ok(Restarted { session, restarted }),
+                    // Not a rebuild of a dead session: see how it came up.
+                    Ok(_) => continue,
+                    Err(CreateError::Removed) => return Err(DeadReason::Gone),
+                    Err(e) => return Err(DeadReason::Failed(e.to_string())),
                 }
-                Err(e) => {
-                    // The rebuild failed (a CLI that dies on boot, an
-                    // unreadable settings.json). Keep the dead instance
-                    // bound: `remove` dropped it, but read-only routes and its
-                    // still-attached streams need something to talk to, and
-                    // the write routes report the failure. Its streams stay
-                    // open, because closing them would only reconnect into
-                    // another doomed restart.
-                    let message = e.to_string();
-                    if me.get(id).is_none() {
-                        me.register(existing);
-                    }
-                    Err(DeadReason::Failed(message))
-                }
+            }
+            let Some(existing) = bound else {
+                return Err(DeadReason::Gone);
             };
-            let _ = tx.send(Some(res.clone()));
-            me.inner.lock().unwrap().restarting.remove(id);
-            res
-        });
-        match rebuild.await {
-            Ok(res) => res.map(|(session, restarted)| Restarted { session, restarted }),
-            // A panic in the rebuild: don't leave later callers joining it.
-            Err(e) => {
-                self.inner.lock().unwrap().restarting.remove(id);
-                Err(DeadReason::Failed(e.to_string()))
+            if !existing.is_dead() {
+                return Ok(Restarted {
+                    session: existing,
+                    restarted: false,
+                });
+            }
+            let now = self.dead_now();
+            let mut refused = None;
+            // Counted as the id is taken, so callers that share a rebuild
+            // use one attempt between them.
+            let admit = |inner: &mut Inner| {
+                let attempts = match inner.dead_restart_attempts.get(id) {
+                    Some((count, at)) if now - at < DEAD_RESTART_COOLDOWN_MS => *count,
+                    _ => 0,
+                };
+                if passive && (attempts > 0 || !existing.came_up_live()) {
+                    refused = Some(DeadReason::Skipped);
+                } else if attempts >= MAX_DEAD_RESTARTS {
+                    refused = Some(DeadReason::MaxAttempts);
+                } else {
+                    inner
+                        .dead_restart_attempts
+                        .insert(id.to_owned(), (attempts + 1, now));
+                }
+                refused.is_none()
+            };
+            let failed = |e: CreateError| DeadReason::Failed(e.to_string());
+            let rebuilt = self.rebuild(&existing, existing.rebuild_options(), true, None, admit);
+            if let Some(start) = rebuilt.map_err(failed)? {
+                let session = settled(start).await.map_err(|e| match e {
+                    CreateError::Removed => DeadReason::Gone,
+                    e => failed(e),
+                })?;
+                return Ok(Restarted {
+                    session,
+                    restarted: true,
+                });
+            }
+            if let Some(reason) = refused {
+                return Err(reason);
             }
         }
     }
 
-    fn schedule_reap(self: &Arc<Self>, id: &str) {
-        self.cancel_reap(id);
+    fn schedule_reap_in(self: &Arc<Self>, inner: &mut Inner, session: &Arc<Session>) {
+        cancel_reap_in(inner, &session.id);
         let me = Arc::downgrade(self);
-        let rid = id.to_owned();
+        let of = Arc::downgrade(session);
         let window = self
             .reap_ms_override
             .lock()
@@ -619,48 +1136,72 @@ impl SessionManager {
             .unwrap_or_else(reap_ms);
         let t = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(window)).await;
-            let Some(m) = me.upgrade() else { return };
-            m.inner.lock().unwrap().reap_timers.remove(&rid);
-            let Some(s) = m.get(&rid) else { return };
-            if s.subscriber_count() > 0 {
+            if let (Some(m), Some(s)) = (me.upgrade(), of.upgrade()) {
+                m.reap(&s);
+            }
+        });
+        inner.reap_timers.insert(session.id.clone(), t);
+    }
+
+    /// The idle window of `s` is over: close it, or give it another one.
+    fn reap(self: &Arc<Self>, s: &Arc<Session>) {
+        {
+            let mut inner = self.inner.lock().unwrap();
+            if !is_bound(&inner, s) {
                 return;
             }
-            if s.has_pending_user_prompts() {
-                m.schedule_reap(&rid);
-                return;
-            }
+            inner.reap_timers.remove(&s.id);
+        }
+        if s.subscriber_count() > 0 {
+            return;
+        }
+        let keep = s.has_pending_user_prompts()
             // Likewise an armed `/loop` wake-up or session cron: its timer
             // lives in the CLI, so reaping would silently stop the loop
             // (CC 2.1.292). Re-checked every window.
-            if s.has_armed_loops(crate::now_ms()) {
-                m.schedule_reap(&rid);
-                return;
-            }
+            || s.has_armed_loops(crate::now_ms())
             // And a background agent, workflow or teammate still running in
             // the CLI: `/clear` leaves its session with no subscribers, and
             // reaping would kill it (CC 2.1.319). Shells don't count, and a
             // hung agent stops counting after a long silence.
-            if s.has_live_background_agents() {
-                m.schedule_reap(&rid);
-                return;
+            || s.has_live_background_agents();
+        // A tab may have subscribed since the check above.
+        if keep || !self.close(s, EndIf::Unwatched) {
+            let mut inner = self.inner.lock().unwrap();
+            if is_bound(&inner, s) && s.subscriber_count() == 0 {
+                self.schedule_reap_in(&mut inner, s);
             }
-            m.remove(&rid).await;
-        });
-        self.inner
-            .lock()
-            .unwrap()
-            .reap_timers
-            .insert(id.to_owned(), t);
-    }
-
-    fn cancel_reap(&self, id: &str) {
-        if let Some(t) = self.inner.lock().unwrap().reap_timers.remove(id) {
-            t.abort();
         }
     }
 
     /// `getOrResumeSession(id)`.
     pub async fn get_or_resume(self: &Arc<Self>, id: &str) -> Option<Arc<Session>> {
+        loop {
+            match self.try_get_or_resume(id).await {
+                // Its transcript was deleted or moved meanwhile: look again.
+                Err(CreateError::Removed) => {}
+                res => return res.ok(),
+            }
+        }
+    }
+
+    async fn try_get_or_resume(self: &Arc<Self>, id: &str) -> Result<Arc<Session>, CreateError> {
+        // A session on its way comes with its own options, and one still
+        // closing (or being deleted or moved) leaves the disk as the next
+        // start must read it.
+        let start = {
+            let inner = self.inner.lock().unwrap();
+            inner.starting.get(id).map(|s| s.done.clone())
+        };
+        if let Some(start) = start {
+            return match settled(start).await {
+                Err(CreateError::Removed) => Err(CreateError::Removed),
+                // A dead session whose rebuild failed is bound again.
+                Err(e) => self.get(id).ok_or(e),
+                ok => ok,
+            };
+        }
+        self.wait_closed(id).await;
         if let Some(s) = self.get(id) {
             tracing::debug!(target: log::SESS_LOAD, id, "[sess-load] getOrResumeSession in-memory hit");
             // CC 2.1.311 — a session whose CLI died between turns is restarted
@@ -672,11 +1213,12 @@ impl SessionManager {
             // the write routes report the failure.
             if s.is_dead() {
                 return match self.restart_if_dead(id, true).await {
-                    Ok(r) => Some(r.session),
-                    Err(_) => Some(s),
+                    Ok(r) => Ok(r.session),
+                    Err(DeadReason::Gone) => Err(CreateError::Removed),
+                    Err(_) => Ok(s),
                 };
             }
-            return Some(s);
+            return Ok(s);
         }
         let info = sessions_store::info(id, None);
         let file_info_found = info.is_some();
@@ -687,7 +1229,7 @@ impl SessionManager {
                 fileInfoFound = file_info_found,
                 "[sess-load] getOrResumeSession: no fileInfo/cwd — returning null"
             );
-            return None;
+            return Err(CreateError::Start("session not found".into()));
         };
         tracing::debug!(target: log::SESS_LOAD, id, cwd = %cwd, "[sess-load] getOrResumeSession: resuming from disk");
         let all = workspaces::list().unwrap_or_default();
@@ -717,7 +1259,7 @@ impl SessionManager {
             Ok(s) => s,
             Err(e) => {
                 tracing::debug!(target: log::SESS_LOAD, id, err = %e, "[sess-load] getOrResumeSession FAILED");
-                return None;
+                return Err(e);
             }
         };
         if let Some(pm) = permission_mode
@@ -725,9 +1267,9 @@ impl SessionManager {
             && let Err(e) = session.try_set_permission_mode(&pm, false).await
         {
             tracing::debug!(target: log::SESS_LOAD, id, err = %e, "[sess-load] getOrResumeSession FAILED");
-            return None;
+            return Err(CreateError::Start(e.to_string()));
         }
-        Some(session)
+        Ok(session)
     }
 
     /// `resumePermissionMode` (CC 2.1.292 / 2.1.317 / 2.1.352): `plan` always

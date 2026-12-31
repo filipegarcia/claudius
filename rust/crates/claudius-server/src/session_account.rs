@@ -71,7 +71,7 @@ async fn get_account(State(app): State<AppState>, Path(id): Path<String>) -> Res
 }
 
 async fn post_account(State(app): State<AppState>, Path(id): Path<String>) -> Response {
-    let Some(session) = app.mgr.get(&id) else {
+    let Some(session) = app.mgr.bound(&id).await else {
         return not_found();
     };
     let store = AccountsStore::from_env();
