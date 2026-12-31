@@ -79,7 +79,7 @@ fn failed(route: &str, why: &dyn std::fmt::Display) -> Response {
 /// `GET /api/plugins`.
 async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Response {
     let q = query.as_deref();
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted_cwd::trust(search_param(q, "cwd").as_deref()).await else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let session_id = search_param(q, "sessionId");
@@ -150,8 +150,7 @@ async fn update(bytes: Bytes) -> Response {
         return error(StatusCode::BAD_REQUEST, "invalid scope");
     };
     // `resolveTrustedCwd(body.cwd)`: anything but a string is no input.
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(plain.get("cwd").and_then(Value::as_str))
-    else {
+    let Some(cwd) = trusted_cwd::trust(plain.get("cwd").and_then(Value::as_str)).await else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     apply_post(&plain, &twin, scope, &cwd)

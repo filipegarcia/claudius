@@ -58,16 +58,16 @@ fn failed(route: &str, why: &str) -> Response {
 /// `resolveTrustedCwd(input)`, where "blank" is JS's `trim()` (which drops
 /// U+FEFF and keeps U+0085, unlike Rust's): `./` keeps a non-blank input
 /// non-blank to [`trusted_cwd::resolve_trusted_cwd`] without moving it.
-fn trusted(input: Option<&str>) -> Option<String> {
+async fn trusted(input: Option<&str>) -> Option<String> {
     match input {
         Some(s) if !js::trim(s).is_empty() => {
             if s.trim().is_empty() {
-                trusted_cwd::resolve_trusted_cwd(Some(&format!("./{s}")))
+                trusted_cwd::trust(Some(&format!("./{s}"))).await
             } else {
-                trusted_cwd::resolve_trusted_cwd(Some(s))
+                trusted_cwd::trust(Some(s)).await
             }
         }
-        _ => trusted_cwd::resolve_trusted_cwd(None),
+        _ => trusted_cwd::trust(None).await,
     }
 }
 
@@ -95,7 +95,7 @@ const ROUTE: &str = "api/agents";
 /// given), else both scopes' listings.
 async fn list_or_read(uri: Uri) -> Response {
     let q = uri.query();
-    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let scope = search_param(q, "scope").filter(|s| !s.is_empty());
@@ -160,7 +160,7 @@ async fn write(State(app): State<AppState>, bytes: Bytes) -> Response {
     let Some(raw) = field(&body, "raw").and_then(db_agents::as_str) else {
         return err(StatusCode::BAD_REQUEST, "raw content required");
     };
-    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)) else {
+    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let base = field(&body, "baseHash").and_then(db_agents::as_str);
@@ -178,7 +178,7 @@ async fn write(State(app): State<AppState>, bytes: Bytes) -> Response {
 async fn remove(State(app): State<AppState>, Path(name): Path<String>, uri: Uri) -> Response {
     let q = uri.query();
     let scope = search_param(q, "scope");
-    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let Some(scope) = scope.as_deref().and_then(AgentScope::parse) else {
@@ -199,7 +199,7 @@ async fn remove(State(app): State<AppState>, Path(name): Path<String>, uri: Uri)
 
 /// `GET /api/agents/db?cwd`.
 async fn db_list(uri: Uri) -> Response {
-    let Some(cwd) = trusted(search_param(uri.query(), "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(uri.query(), "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let agents = db_agents::list_db_agents(&cwd);
@@ -214,7 +214,7 @@ async fn db_upsert(bytes: Bytes) -> Response {
     let Some(name) = field(&body, "name").filter(|n| js::truthy(n)) else {
         return err(StatusCode::BAD_REQUEST, "name required");
     };
-    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)) else {
+    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     match db_agents::upsert_db_agent(&cwd, name, field(&body, "definition")) {
@@ -226,7 +226,7 @@ async fn db_upsert(bytes: Bytes) -> Response {
 /// `DELETE /api/agents/db?cwd&name`.
 async fn db_delete(uri: Uri) -> Response {
     let q = uri.query();
-    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let Some(name) = search_param(q, "name").filter(|n| !n.is_empty()) else {

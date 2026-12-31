@@ -297,7 +297,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     // anything that isn't a non-blank string yields the first trusted root
     // (`process.cwd()`), never a 400.
     if let Some(c) = body.get("cwd").filter(|c| claudius_agent::js::truthy(c)) {
-        match trusted_cwd::resolve_trusted_cwd(c.as_str()) {
+        match trusted_cwd::trust(c.as_str()).await {
             Some(t) => cwd = Some(t),
             None => return err(StatusCode::BAD_REQUEST, "unknown cwd"),
         }

@@ -288,6 +288,43 @@ fn several_other_spellings_at_once_are_answered() {
     }
 }
 
+/// GF1117: a folder is looked up apart from the requests that need none.
+#[test]
+fn a_lookup_holds_up_no_other_request() {
+    let f = fixture(false);
+    f.hang.hold(&[&f.silent], HELD);
+    let other = f.fine.parent().unwrap().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let get = |route: &str| {
+        let path = format!("/api/{route}?cwd={}", q(&other));
+        f.start("GET", &path, Value::Null, DEADLINE)
+    };
+    let mut asked: Vec<Asked> = [
+        "settings",
+        "settings/full",
+        "settings/permissions",
+        "agents",
+        "plugins",
+        "mcp",
+        "worktrees",
+    ]
+    .map(get)
+    .into();
+    asked.push(f.start("POST", "/api/sessions", json!({"cwd": other}), DEADLINE));
+    let end = Instant::now() + DEADLINE;
+    while f.hang.asked(&f.silent) == 0 {
+        assert!(Instant::now() < end, "nothing was asked");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    f.the_others_work();
+    assert!(asked.iter().all(|a| !a.is_finished()), "none was waiting");
+    f.hang.release();
+    for a in asked {
+        assert_eq!(a.join().unwrap().expect("an answer").0, 400);
+    }
+}
+
 /// GF893: chats and a job that wait for their folder hold up nobody, and go
 /// on once it answers.
 #[test]

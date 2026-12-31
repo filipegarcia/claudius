@@ -101,7 +101,7 @@ fn read_body(route: &str, bytes: &[u8], infinite: &Value) -> Option<(Value, Valu
 /// `GET /api/mcp`.
 async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Response {
     let q = query.as_deref();
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted_cwd::trust(search_param(q, "cwd").as_deref()).await else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let session_id = search_param(q, "sessionId");
@@ -153,7 +153,7 @@ async fn upsert(body: Bytes) -> Response {
         return error(StatusCode::BAD_REQUEST, "name and config required");
     }
     // `resolveTrustedCwd(body.cwd)`: anything but a string is no input.
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(b["cwd"].as_str()) else {
+    let Some(cwd) = trusted_cwd::trust(b["cwd"].as_str()).await else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     // `[name]: config`: the key is `String(name)`, which can throw.
@@ -174,7 +174,7 @@ async fn upsert(body: Bytes) -> Response {
 async fn remove(Path(name): Path<String>, RawQuery(query): RawQuery) -> Response {
     let q = query.as_deref();
     let scope = search_param(q, "scope");
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted_cwd::trust(search_param(q, "cwd").as_deref()).await else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let Some(scope) = scope.as_deref().and_then(Scope::parse) else {
