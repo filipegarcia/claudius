@@ -2119,6 +2119,10 @@ impl Session {
             .clone()
     }
 
+    pub(crate) fn cli_pid(&self) -> Option<u32> {
+        self.handle()?.pid()
+    }
+
     pub fn broadcast(&self, ev: Value) {
         let model_changed = ev_type(&ev) == "model_changed";
         let live_init = self.before_live_init(&ev);

@@ -427,10 +427,16 @@ async fn run_start(mut ticket: StartTicket, takeover: bool, mut on_started: Opti
     // U23a: own the session before its CLI spawns: a second `--resume` of a
     // transcript another process is writing would append to it.
     let me = ticket.mgr.lock_identity();
+    let (id, who) = (session.id.clone(), me.clone());
+    crate::off_workers(move || session_locks::end_left_cli(&id, &who)).await;
     if let Err(e) = session_locks::acquire_session_lock(&session.id, takeover, &me) {
         return ticket.fail(e.into());
     }
     session.start_with(&mut on_started, &ticket.cancel).await;
+    if let Some(pid) = session.cli_pid() {
+        let (id, who) = (session.id.clone(), me.clone());
+        tokio::task::spawn_blocking(move || session_locks::note_cli(&id, &who, pid));
+    }
     let (ticket, error) = match session.take_start_error() {
         // `start()` threw: end what it set up and fail the create, and every
         // create waiting on it.
