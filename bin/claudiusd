@@ -106,7 +106,14 @@ warn() { printf '%s!%s %s\n' "$C_ACC" "$C_RST" "$1"; }
 bad()  { printf '%s✗%s %s\n' "$C_ERR" "$C_RST" "$1"; }
 fail() { printf '%s✗%s %s\n' "$C_ERR" "$C_RST" "$1" >&2; exit 1; }
 # The supervisor's own lines, timestamped (they land in claudius.log).
-slog() { printf '[claudiusd %s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1"; }
+# Never fails: with the terminal gone or the disk full, the script must still
+# stop what it started. (bash 3.2 keeps the text it couldn't write and puts it
+# in front of its next output, so that goes to /dev/null.)
+slog() {
+  printf '[claudiusd %s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" 2>/dev/null && return 0
+  exec >/dev/null 2>&1
+  printf '\n' || true
+}
 
 # ── Configuration ─────────────────────────────────────────────────────────
 
@@ -511,6 +518,7 @@ clear_state() {
 # it still takes its children down with it.
 SUP_FRONT_PID=""; SUP_NEXT_PID=""; SUP_DONE=""
 sup_on_exit() {
+  set +e  # as in cmd_supervise: nothing may cut the clean-up short
   [ -z "$SUP_DONE" ] || return 0
   SUP_DONE=1
   slog "supervisor exiting unexpectedly — stopping what it started"
@@ -528,6 +536,8 @@ cmd_supervise() {
   trap 'stop_req=SIGTERM' TERM
   trap 'stop_req=SIGINT' INT
   trap 'stop_req=SIGHUP' HUP
+  # `make run | tee log` with tee gone. Not '', which the children would inherit.
+  trap : PIPE
   trap sup_on_exit EXIT
   cd "$ROOT"
   rm -f "$LAST_FILE"
@@ -603,6 +613,8 @@ cmd_supervise() {
     if [ -n "$stop_req" ]; then reason="stop requested ($stop_req)"; break; fi
     nap 1
   done
+  # From here on a step that fails (a full disk) must not skip the next ones.
+  set +e
 
   if [ -z "$exited" ]; then
     slog "$reason — stopping"
