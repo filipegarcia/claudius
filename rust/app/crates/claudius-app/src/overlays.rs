@@ -19,6 +19,7 @@
 //! with the page (a palette row's navigation goes through the shell's
 //! router, [`Shell::open_url`], as `router.push`; [`sync`]'s fallback).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use claudius_chat::FindHighlight;
@@ -27,6 +28,7 @@ use claudius_chat::rows::{AssistantBlock, InlinePart, Pill, Row, ThinkingBody, U
 use claudius_chat::view::TranscriptView;
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
+use claudius_client::types::DisplayBlock;
 use claudius_composer::SessionCall;
 use claudius_composer::dispatch::{Action, Settled, Then, settle};
 use claudius_overlays::cost::{AccountRef, CostAccount, CostFacts, PlanRateLimits, SessionUsage};
@@ -1223,7 +1225,10 @@ impl Shell {
                 let (rows, raw_json) = pane
                     .view
                     .as_ref()
-                    .map(|v| extract_viewer_rows(v.read(cx)))
+                    .map(|v| {
+                        let inputs = pane.read(tool_inputs).unwrap_or_default();
+                        extract_viewer_rows(v.read(cx), &inputs)
+                    })
                     .unwrap_or_default();
                 let title = match at {
                     PaneId::Window(_) => pane
@@ -2223,9 +2228,33 @@ pub fn extract_search_entries(view: &TranscriptView, cx: &App) -> Vec<SearchEntr
         .collect()
 }
 
+/// Each tool call's input by its id, as `TranscriptViewer` prints it
+/// (`safePrettyJson(coerceToolInput(input))`): the chat's own rows keep
+/// only what their cards show (GF1120).
+fn tool_inputs(s: &ChatState) -> HashMap<String, String> {
+    s.messages
+        .iter()
+        .flat_map(|m| &m.blocks)
+        .filter_map(|b| match b {
+            DisplayBlock::ToolUse { id, input, .. } => {
+                let input = claudius_client::shared::coerce_tool_input(Some(input));
+                Some((
+                    id.clone(),
+                    serde_json::to_string_pretty(&input).unwrap_or_default(),
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// Extracts [`TranscriptRow`]s and a JSONL summary from a mounted
-/// `TranscriptView` for [`TranscriptViewerOverlayView`] (U10b2).
-pub fn extract_viewer_rows(view: &TranscriptView) -> (Vec<TranscriptRow>, String) {
+/// `TranscriptView` for [`TranscriptViewerOverlayView`] (U10b2), with the
+/// tool calls' inputs by id.
+fn extract_viewer_rows(
+    view: &TranscriptView,
+    inputs: &HashMap<String, String>,
+) -> (Vec<TranscriptRow>, String) {
     let mut rows = Vec::new();
     let mut raw_lines = Vec::new();
     for row in &view.transcript().rows {
@@ -2264,7 +2293,7 @@ pub fn extract_viewer_rows(view: &TranscriptView) -> (Vec<TranscriptRow>, String
                             blocks.push(TranscriptBlock::ToolUse {
                                 id: tool.id.clone(),
                                 name: tool.name.clone(),
-                                input: String::new(),
+                                input: inputs.get(&tool.id).cloned().unwrap_or_default(),
                             });
                         }
                     }
