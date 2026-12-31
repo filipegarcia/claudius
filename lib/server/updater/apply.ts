@@ -14,6 +14,7 @@ import {
   UpdaterGitError,
 } from "./git";
 import { checkForUpdates } from "./detect";
+import { withUpdaterLock } from "./lock";
 import { daemonRunsRustFrontDoor, installRoot } from "./root";
 import {
   getUpdaterSettings,
@@ -48,18 +49,24 @@ type ApplyPhase = "detect" | "pull" | "merge" | "install" | "build" | "restart" 
 
 const APPLY_LOG = (root: string) => join(root, ".claudius", "logs", "updater.log");
 
-let applying: Promise<ApplyOutcome> | null = null;
+declare global {
+  // Not a module variable: Next bundles the timer's (instrumentation) and the
+  // route's copy of this module apart.
+  var __claudiusUpdaterApplying: Promise<ApplyOutcome> | null | undefined;
+}
 
 /**
  * Single-flight: applying must never overlap. The boot path, the daily
- * timer, and the manual UI button can all call this; only one runs.
+ * timer, and the manual UI button can all call this; only one runs. An apply
+ * in another process on this checkout is joined the same way (`./lock`).
  */
 export function applyUpdate(opts: { allowCcMerge?: boolean } = {}): Promise<ApplyOutcome> {
-  if (applying) return applying;
-  applying = runApply(opts).finally(() => {
-    applying = null;
+  globalThis.__claudiusUpdaterApplying ??= withUpdaterLock(installRoot(), "apply", () =>
+    runApply(opts),
+  ).finally(() => {
+    globalThis.__claudiusUpdaterApplying = null;
   });
-  return applying;
+  return globalThis.__claudiusUpdaterApplying;
 }
 
 async function runApply(opts: { allowCcMerge?: boolean }): Promise<ApplyOutcome> {

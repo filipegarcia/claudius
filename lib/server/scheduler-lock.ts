@@ -57,7 +57,7 @@ export function selfStartedAt(): number {
 }
 
 /** True when a process with this pid exists (signal 0 only probes; EPERM is alive). */
-function pidAlive(pid: number): boolean {
+export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -71,7 +71,11 @@ function pidAlive(pid: number): boolean {
  * can't be read (no such process, no `ps`).
  */
 export function processStartMs(pid: number): number | null {
-  if (pid === process.pid) return selfStartedAt();
+  return pid === process.pid ? selfStartedAt() : psStartMs(pid);
+}
+
+/** `ps`'s start time for any pid, this process included; `null` where it can't be read. */
+export function psStartMs(pid: number): number | null {
   try {
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
@@ -102,6 +106,64 @@ export function holderAlive(h: LockHolder): boolean {
   if (!pidAlive(h.pid)) return false;
   const at = processStartMs(h.pid);
   return at === null || Math.abs(at - h.startedAt) <= START_SLACK_MS;
+}
+
+/**
+ * `text`, whole, linked into place as `<root>/<file>`: `false` when a lock is
+ * there, `null` on another error. The updater's lock (`updater/lock.ts`)
+ * shares this and `takeOver`.
+ */
+export function linkRecord(root: string, file: string, text: string): boolean | null {
+  const tmp = join(root, `${file}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    writeFileSync(tmp, text);
+  } catch {
+    return null;
+  }
+  try {
+    linkSync(tmp, join(root, file));
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EEXIST" ? false : null;
+  } finally {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // already gone
+    }
+  }
+}
+
+/** Remove the stale lock `seen`, holding the takeover directory; `false` while another process does. */
+export function takeOver(root: string, file: string, takeoverDir: string, seen: string): boolean {
+  const dir = join(root, takeoverDir);
+  const path = join(root, file);
+  try {
+    mkdirSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") return false;
+    try {
+      if (Date.now() - statSync(dir).mtimeMs > TAKEOVER_STALE_MS) {
+        rmdirSync(dir);
+        return true;
+      }
+    } catch {
+      // gone meanwhile: race again
+      return true;
+    }
+    return false;
+  }
+  try {
+    if (readFileSync(path, "utf8") === seen) unlinkSync(path);
+  } catch {
+    // gone meanwhile
+  }
+  try {
+    rmdirSync(dir);
+  } catch {
+    // already gone
+  }
+  return true;
 }
 
 export class SchedulerLock {
@@ -145,7 +207,7 @@ export class SchedulerLock {
     }
     // Three rounds: a stale lock removed in one is raced for in the next.
     for (let round = 0; round < 3; round++) {
-      const linked = this.linkOurs();
+      const linked = linkRecord(this.root, LOCK_FILE, `${JSON.stringify(this.me())}\n`);
       if (linked === null) return "unlocked";
       if (linked) return "held";
       let seen: string;
@@ -158,62 +220,9 @@ export class SchedulerLock {
       // Alive with our pid: this process. Our pid with another start time
       // was a dead holder's: stale, rewritten with ours.
       if (h && holderAlive(h)) return h.pid === process.pid ? "held" : "elsewhere";
-      if (!this.takeOver(seen)) return "elsewhere";
+      if (!takeOver(this.root, LOCK_FILE, TAKEOVER_DIR, seen)) return "elsewhere";
     }
     return "elsewhere";
-  }
-
-  /** Our record, whole, linked into place: `false` when a lock is there, `null` on another error. */
-  private linkOurs(): boolean | null {
-    const tmp = join(this.root, `${LOCK_FILE}.${process.pid}.${Date.now()}.tmp`);
-    try {
-      writeFileSync(tmp, `${JSON.stringify(this.me())}\n`);
-    } catch {
-      return null;
-    }
-    try {
-      linkSync(tmp, this.path);
-      return true;
-    } catch (err) {
-      return (err as NodeJS.ErrnoException).code === "EEXIST" ? false : null;
-    } finally {
-      try {
-        unlinkSync(tmp);
-      } catch {
-        // already gone
-      }
-    }
-  }
-
-  /** Remove the stale lock `seen`, holding the takeover directory; `false` while another process does. */
-  private takeOver(seen: string): boolean {
-    const dir = join(this.root, TAKEOVER_DIR);
-    try {
-      mkdirSync(dir);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") return false;
-      try {
-        if (Date.now() - statSync(dir).mtimeMs > TAKEOVER_STALE_MS) {
-          rmdirSync(dir);
-          return true;
-        }
-      } catch {
-        // gone meanwhile: race again
-        return true;
-      }
-      return false;
-    }
-    try {
-      if (readFileSync(this.path, "utf8") === seen) unlinkSync(this.path);
-    } catch {
-      // gone meanwhile
-    }
-    try {
-      rmdirSync(dir);
-    } catch {
-      // already gone
-    }
-    return true;
   }
 
   /** Give the lock up if this process holds it. */

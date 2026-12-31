@@ -3,7 +3,8 @@
 //!
 //! Single flight: two callers racing (the boot tick, the daily timer, a UI
 //! click) share one run, so they can't fetch twice and clobber each other's
-//! state writes.
+//! state writes. Another process's check on this checkout, or its apply's,
+//! is joined the same way ([`super::lock`]).
 
 use std::sync::Mutex;
 
@@ -13,6 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::now_ms;
 use crate::updater::git::{self, AheadBehind, RECENT_COMMITS_LIMIT};
+use crate::updater::lock::{self, Kind, Turn};
 use crate::updater::root;
 use crate::updater::settings::{self, StatePatch, UpdaterSettings};
 
@@ -49,6 +51,27 @@ impl CheckResult {
             }
         }
         Value::Object(m)
+    }
+
+    /// [`Self::to_json`] read back: a check another process published.
+    fn from_json(v: &Value) -> Option<CheckResult> {
+        let text = |k: &str| Some(v.get(k)?.as_str()?.to_owned());
+        Some(match v.get("kind")?.as_str()? {
+            "up-to-date" => CheckResult::UpToDate {
+                sha: text("sha")?,
+                branch: text("branch")?,
+            },
+            "update-available" => CheckResult::UpdateAvailable {
+                pending: v.get("pending")?.clone(),
+            },
+            "skipped" => CheckResult::Skipped {
+                reason: text("reason")?,
+            },
+            "error" => CheckResult::Error {
+                message: text("message")?,
+            },
+            _ => return None,
+        })
     }
 }
 
@@ -121,6 +144,20 @@ async fn run_check() -> Result<CheckResult, String> {
             reason: "install is not a git checkout".to_owned(),
         });
     }
+    match lock::enter(&root, Kind::Check).await {
+        Turn::Joined(theirs) => {
+            let v = theirs?;
+            CheckResult::from_json(&v).ok_or_else(|| format!("not a check result: {v}"))
+        }
+        Turn::Ours(lease) => {
+            let result = check_checkout(&root).await;
+            lease.publish(result.as_ref().map(CheckResult::to_json));
+            result
+        }
+    }
+}
+
+async fn check_checkout(root: &str) -> Result<CheckResult, String> {
     // Outside the `try`: a file that can't be read escapes.
     let settings = settings::get_updater_settings().map_err(|e| e.message)?;
     if settings.mode == "disabled" {
@@ -130,7 +167,7 @@ async fn run_check() -> Result<CheckResult, String> {
     }
     // Outside the `try`: a write that fails here escapes the handler.
     settings::set_updater_status(settings::checking(now_ms())).map_err(|e| e.message)?;
-    match check_body(&root, &settings).await {
+    match check_body(root, &settings).await {
         Ok(result) => Ok(result),
         Err(message) => {
             settings::patch_updater_state(&StatePatch {

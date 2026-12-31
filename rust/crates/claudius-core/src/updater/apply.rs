@@ -1,7 +1,8 @@
 //! `lib/server/updater/apply.ts`: the self-update itself, behind `POST
 //! /api/updater/apply` and the scheduler's auto-apply.
 //!
-//! One run at a time ([`apply_update`] shares the run in flight). A run:
+//! One run at a time per checkout: [`apply_update`] shares the run in
+//! flight, and joins one in another process ([`super::lock`]). A run:
 //!
 //! 1. **Heal first.** A tree that carries conflict markers or unmerged
 //!    entries (whatever `updater.json` says) is handed to a bounded Claude
@@ -48,6 +49,7 @@ use serde_json::{Map, Value};
 use crate::customization_auto_fix::replace_all;
 use crate::updater::detect::{self, CheckResult};
 use crate::updater::git::{self, StashPop, Stream};
+use crate::updater::lock::{self, Kind, Turn};
 use crate::updater::restart::{self, RestartResult};
 use crate::updater::root;
 use crate::updater::settings::{self, StatePatch};
@@ -122,6 +124,8 @@ pub enum ApplyOutcome {
         message: String,
         phase: Phase,
     },
+    /// Another process's outcome, as it published it ([`super::lock`]).
+    Joined(Value),
 }
 
 impl ApplyOutcome {
@@ -165,6 +169,7 @@ impl ApplyOutcome {
                 m.insert("message".into(), Value::String(message.clone()));
                 m.insert("phase".into(), phase.as_str().into());
             }
+            ApplyOutcome::Joined(outcome) => return outcome.clone(),
         }
         Value::Object(m)
     }
@@ -199,7 +204,14 @@ pub fn apply_update(opts: ApplyOptions) -> SharedApply {
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
-        let result = run_apply(opts).await;
+        let result = match lock::enter(&root::install_root(), Kind::Apply).await {
+            Turn::Joined(theirs) => theirs.map(ApplyOutcome::Joined),
+            Turn::Ours(lease) => {
+                let result = run_apply(opts).await;
+                lease.publish(result.as_ref().map(ApplyOutcome::to_json));
+                result
+            }
+        };
         APPLYING.lock().expect("apply lock").take();
         let _ = tx.send(result);
     });

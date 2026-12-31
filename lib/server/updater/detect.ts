@@ -16,6 +16,7 @@ import {
   setUpdaterStatus,
   type UpdaterPending,
 } from "./settings";
+import { withUpdaterLock } from "./lock";
 import { installRoot } from "./root";
 
 export type CheckResult =
@@ -24,19 +25,22 @@ export type CheckResult =
   | { kind: "skipped"; reason: string }
   | { kind: "error"; message: string };
 
+declare global {
+  // Not a module variable: see `__claudiusUpdaterApplying` in apply.ts.
+  var __claudiusUpdaterChecking: Promise<CheckResult> | null | undefined;
+}
+
 /**
  * Single-flight guard. Two callers can race: the boot tick and the daily
  * timer (or a manual UI click). Without this, both might fetch concurrently
- * and clobber each other's state writes.
+ * and clobber each other's state writes. Another process's check on this
+ * checkout, or its apply's, is joined the same way (`./lock`).
  */
-let inflight: Promise<CheckResult> | null = null;
-
 export function checkForUpdates(): Promise<CheckResult> {
-  if (inflight) return inflight;
-  inflight = runCheck().finally(() => {
-    inflight = null;
+  globalThis.__claudiusUpdaterChecking ??= runCheck().finally(() => {
+    globalThis.__claudiusUpdaterChecking = null;
   });
-  return inflight;
+  return globalThis.__claudiusUpdaterChecking;
 }
 
 async function runCheck(): Promise<CheckResult> {
@@ -44,6 +48,10 @@ async function runCheck(): Promise<CheckResult> {
   if (!(await isGitCheckout(root))) {
     return { kind: "skipped", reason: "install is not a git checkout" };
   }
+  return withUpdaterLock(root, "check", () => checkCheckout(root));
+}
+
+async function checkCheckout(root: string): Promise<CheckResult> {
   const settings = await getUpdaterSettings();
   if (settings.mode === "disabled") {
     return { kind: "skipped", reason: "updater disabled in settings" };

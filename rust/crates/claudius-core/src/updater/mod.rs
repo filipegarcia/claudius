@@ -14,6 +14,7 @@
 pub mod apply;
 pub mod detect;
 pub mod git;
+pub mod lock;
 pub mod release_changelog;
 pub mod restart;
 pub mod root;

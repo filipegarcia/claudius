@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { dirname } from "node:path";
-import { claudiusdPath, daemonLogFile, runtimeMode } from "./root";
+import { keepLockForRestart } from "./lock";
+import { claudiusdPath, daemonLogFile, installRoot, runtimeMode } from "./root";
 import { withExtendedPath } from "./spawn-env";
 
 export type RestartResult =
@@ -105,6 +106,10 @@ LOG=${shellQuote(log)}
   // running claudiusd up` → `bun not on PATH — install from https://bun.sh/`.
   const env = withExtendedPath(process.env);
   const useSetsid = await hasCmd("setsid");
+  // No other process on this checkout may start an update between the build
+  // and the restarted server.
+  const root = installRoot();
+  keepLockForRestart(root, true);
   const child = useSetsid
     ? spawn("setsid", ["bash", "-c", script], {
         detached: true,
@@ -116,6 +121,7 @@ LOG=${shellQuote(log)}
         stdio: "ignore",
         env,
       });
+  if (child.pid === undefined) keepLockForRestart(root, false);
   child.unref();
 }
 

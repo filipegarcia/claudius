@@ -18,7 +18,7 @@ use std::sync::{Arc, RwLock};
 
 use serde_json::{Map, Value, json};
 
-use crate::updater::{root, spawn_env};
+use crate::updater::{lock, root, spawn_env};
 use crate::{log, node_fs, node_path};
 
 /// What [`trigger_restart`] did (`RestartResult`).
@@ -90,6 +90,11 @@ pub trait RestartBoundary: Send + Sync {
     fn spawn_detached(&self, plan: &RestartPlan) -> std::io::Result<()>;
     /// `setTimeout(() => process.kill(process.pid, "SIGTERM"), delay_ms)`.
     fn schedule_self_exit(&self, delay_ms: u64);
+    /// Whether this process really restarts, so the updater's lock must
+    /// outlive it ([`super::lock`]).
+    fn restarts(&self) -> bool {
+        true
+    }
 }
 
 /// The real thing.
@@ -164,6 +169,10 @@ impl RestartBoundary for RecordingBoundary {
 
     fn schedule_self_exit(&self, delay_ms: u64) {
         let _ = self.record(&json!({"selfExit": {"delayMs": delay_ms, "signal": "SIGTERM"}}));
+    }
+
+    fn restarts(&self) -> bool {
+        false
     }
 }
 
@@ -249,9 +258,17 @@ async fn spawn_restarter(parent_pid: u32) -> Result<(), String> {
         ],
         path: spawn_env::process_extended_path(),
     };
+    let boundary = boundary();
+    let root = root::install_root();
+    // No other process on this checkout may start an update between the
+    // build and the restarted server.
+    if boundary.restarts() {
+        lock::keep_for_restart(&root, true);
+    }
     // TS has no `error` listener: a failed spawn takes the process down,
     // which the self-exit below does here.
-    if let Err(e) = boundary().spawn_detached(&plan) {
+    if let Err(e) = boundary.spawn_detached(&plan) {
+        lock::keep_for_restart(&root, false);
         tracing::warn!(target: log::API, "[updater] restarter failed to start: {e}");
     }
     Ok(())

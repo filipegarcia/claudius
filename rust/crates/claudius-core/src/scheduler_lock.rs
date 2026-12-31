@@ -223,6 +223,47 @@ fn modified_ms(path: &Path) -> Option<f64> {
     Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as f64)
 }
 
+/// `text`, whole, linked into place as `<root>/<file>`: `Ok(false)` when a
+/// lock is already there. The updater's lock ([`crate::updater::lock`])
+/// shares this and [`take_over`].
+pub(crate) fn link_record(root: &Path, file: &str, pid: f64, text: &str) -> Result<bool, ()> {
+    let tmp = root.join(format!("{file}.{}.{}.tmp", js_num(pid), crate::now_ms()));
+    if std::fs::write(&tmp, text).is_err() {
+        return Err(());
+    }
+    let r = std::fs::hard_link(&tmp, root.join(file));
+    let _ = std::fs::remove_file(&tmp);
+    match r {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(_) => Err(()),
+    }
+}
+
+/// Remove the stale lock `seen`, holding the takeover directory: `false`
+/// when another process is taking it over.
+pub(crate) fn take_over(root: &Path, file: &str, takeover_dir: &str, seen: &str) -> bool {
+    let (path, dir) = (root.join(file), root.join(takeover_dir));
+    if let Err(e) = std::fs::create_dir(&dir) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            return false;
+        }
+        // Left by a process that died taking over: clear it, and race
+        // again next round.
+        if modified_ms(&dir).is_some_and(|at| now_ms() - at > TAKEOVER_STALE_MS) {
+            let _ = std::fs::remove_dir(&dir);
+            return true;
+        }
+        return false;
+    }
+    // Only what was judged stale: a lock taken meanwhile stays.
+    if std::fs::read_to_string(&path).is_ok_and(|now| now == seen) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let _ = std::fs::remove_dir(&dir);
+    true
+}
+
 impl SchedulerLock {
     /// The lock of the store at `root`, held for this process.
     pub fn new(root: PathBuf) -> SchedulerLock {
@@ -277,7 +318,7 @@ impl SchedulerLock {
         let path = self.path();
         // Three rounds: a stale lock removed in one is raced for in the next.
         for _ in 0..3 {
-            match self.link_ours(&path) {
+            match link_record(&self.root, LOCK_FILE, self.me.pid, &self.me.to_text()) {
                 Ok(true) => return Acquire::Held,
                 Ok(false) => {}
                 Err(()) => return Acquire::Unlocked,
@@ -299,55 +340,11 @@ impl SchedulerLock {
                 // Dead, or not a lock we can read: stale.
                 _ => {}
             }
-            if !self.take_over(&path, &seen) {
+            if !take_over(&self.root, LOCK_FILE, TAKEOVER_DIR, &seen) {
                 return Acquire::Elsewhere;
             }
         }
         Acquire::Elsewhere
-    }
-
-    /// Our record, whole, linked into place: `Ok(false)` when a lock is
-    /// already there.
-    fn link_ours(&self, path: &Path) -> Result<bool, ()> {
-        let tmp = self.root.join(format!(
-            "{LOCK_FILE}.{}.{}.tmp",
-            js_num(self.me.pid),
-            crate::now_ms()
-        ));
-        if std::fs::write(&tmp, self.me.to_text()).is_err() {
-            return Err(());
-        }
-        let r = std::fs::hard_link(&tmp, path);
-        let _ = std::fs::remove_file(&tmp);
-        match r {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-            Err(_) => Err(()),
-        }
-    }
-
-    /// Remove the stale lock `seen`, holding the takeover directory: `false`
-    /// when another process is taking it over.
-    fn take_over(&self, path: &Path, seen: &str) -> bool {
-        let dir = self.root.join(TAKEOVER_DIR);
-        if let Err(e) = std::fs::create_dir(&dir) {
-            if e.kind() != std::io::ErrorKind::AlreadyExists {
-                return false;
-            }
-            // Left by a process that died taking over: clear it, and race
-            // again next round.
-            if modified_ms(&dir).is_some_and(|at| now_ms() - at > TAKEOVER_STALE_MS) {
-                let _ = std::fs::remove_dir(&dir);
-                return true;
-            }
-            return false;
-        }
-        // Only what was judged stale: a lock taken meanwhile stays.
-        if std::fs::read_to_string(path).is_ok_and(|now| now == seen) {
-            let _ = std::fs::remove_file(path);
-        }
-        let _ = std::fs::remove_dir(&dir);
-        true
     }
 
     /// Give the lock up if this process holds it (its file names us).
