@@ -30,7 +30,6 @@
 //! (`leading-7 2xl:leading-8`, `TranscriptView::reply_leading`) below a
 //! header, as `rust/scripts/tool-cards-layout.test.mjs` measures (U21p11g).
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
@@ -48,6 +47,7 @@ use super::block_flow::{self, Flow};
 use super::frames::{Frames, animated};
 use super::html_frame;
 use super::pre_wrap::PreWrapText;
+use super::preview_view::{Loaded, picture_height, want};
 use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, tip};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
@@ -341,6 +341,37 @@ fn token_color(c: &Colors, t: JsonTokenType) -> Hsla {
         JsonTokenType::Boolean => h(step("purple-300")),
         JsonTokenType::Null => h(c.muted),
         JsonTokenType::Punct => a(c.foreground, 80.),
+    }
+}
+
+/// A tool card's picture (`max-h` 320 px, never scaled up), or the file's
+/// name where the browser draws its broken image: it couldn't be had, or its
+/// bytes don't decode.
+fn file_picture(loaded: Loaded, file_name: &str, c: &Colors) -> AnyElement {
+    let muted = h(c.muted);
+    let name = file_name.to_owned();
+    let broken = move || {
+        text_px(div(), 11., 16.)
+            .debug_selector(|| "file-preview-broken".into())
+            .p(px(8.))
+            .text_color(muted)
+            .child(name.clone())
+            .into_any_element()
+    };
+    match loaded {
+        Loaded::Ready(image, intrinsic) => {
+            let (width, height) = picture_height(intrinsic, px(320.));
+            img(image)
+                .w(px(width))
+                .h(px(height))
+                .max_w_full()
+                .rounded(inner_radius(px(4.), px(1.)))
+                .object_fit(ObjectFit::Contain)
+                .with_fallback(broken)
+                .into_any_element()
+        }
+        Loaded::Loading => div().into_any_element(),
+        Loaded::Failed => broken(),
     }
 }
 
@@ -1638,16 +1669,21 @@ impl TranscriptView {
         let body = p.open.then(|| {
             let inner = match p.kind {
                 PreviewType::Image => {
-                    let root = self
-                        .opts
-                        .file_link
-                        .as_ref()
-                        .map(|l| PathBuf::from(&l.cwd))
-                        .unwrap_or_default();
-                    let path = root.join(&p.rel_path);
+                    // `imageSrc` (FilePreview.tsx:41), through the server in
+                    // every mode (GF285): the file is on its disk, and its
+                    // route takes only regular files up to 10 MB.
+                    let url = p.image_url();
+                    let loaded = want(
+                        &self.previews,
+                        self.image_loader.as_ref(),
+                        &cx.entity().downgrade(),
+                        &url,
+                        &p.key,
+                        cx,
+                    );
+                    let picture = file_picture(loaded, &p.file_name, c);
                     let zoom_key = p.key.clone();
                     let zoom_name = p.file_name.clone();
-                    let zoom_path = path.clone();
                     div().flex().justify_center().p(px(8.)).child(
                         div()
                             .id(sid(format!("preview-zoom-{}", p.key)))
@@ -1667,7 +1703,7 @@ impl TranscriptView {
                                 this.open_file_preview_lightbox(
                                     zoom_key.clone(),
                                     zoom_name.clone(),
-                                    zoom_path.clone(),
+                                    url.clone(),
                                     cx,
                                 );
                                 window.focus(&this.lightbox_focus, cx);
@@ -1688,13 +1724,7 @@ impl TranscriptView {
                                     .role(AxRole::Image)
                                     .aria_label(p.file_name.clone())
                                     .max_w_full()
-                                    .child(
-                                        img(path)
-                                            .max_h(px(320.))
-                                            .max_w_full()
-                                            .rounded(inner_radius(px(4.), px(1.)))
-                                            .object_fit(ObjectFit::Contain),
-                                    )
+                                    .child(picture)
                                     .a11y(),
                             )
                             // `hover:brightness-110`, as a light veil.

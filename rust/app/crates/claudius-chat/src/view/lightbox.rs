@@ -15,7 +15,6 @@
 //! element on the click that opens it, as the clicked `<button>` takes it
 //! in the TS (so a focused composer box doesn't see the keys meanwhile).
 
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -24,10 +23,10 @@ use claudius_gpui_theme::{fonts, icons};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, App, Context, FocusHandle, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString,
-    Size, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored,
-    deferred, div, img, point, px, size,
+    AnchoredPositionMode, AnyElement, App, Context, FocusHandle, Image, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString, Size,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored, deferred,
+    div, img, point, px, size,
 };
 
 use super::TranscriptView;
@@ -51,8 +50,8 @@ pub(super) enum Zoom {
         key: String,
         /// The file basename (`FilePreview.tsx:106` `label={fileName}`).
         file_name: String,
-        /// The decoded file bytes, loaded once when the preview is zoomed.
-        image: Option<Arc<Image>>,
+        /// The card's picture URL: its image is the cards' (GF285).
+        url: String,
     },
     /// A reply image card's zoom (`MarkdownFilePreview`, Markdown.tsx:271,
     /// U21p11f2b): `<ImageLightbox src={imageSrc} label={alt ||
@@ -65,29 +64,6 @@ pub(super) enum Zoom {
         url: String,
         label: String,
     },
-}
-
-/// The image format for a file preview path's extension.
-fn file_image_format(path: &Path) -> Option<ImageFormat> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "png" => Some(ImageFormat::Png),
-        "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
-        "webp" => Some(ImageFormat::Webp),
-        "gif" => Some(ImageFormat::Gif),
-        "bmp" => Some(ImageFormat::Bmp),
-        "tif" | "tiff" => Some(ImageFormat::Tiff),
-        "svg" => Some(ImageFormat::Svg),
-        "ico" => Some(ImageFormat::Ico),
-        _ => None,
-    }
-}
-
-/// Reads and wraps a file preview's image bytes for [`image_lightbox`].
-fn load_file_image(path: &Path) -> Option<Arc<Image>> {
-    let format = file_image_format(path)?;
-    let bytes = std::fs::read(path).ok()?;
-    Some(Arc::new(Image::from_bytes(format, bytes)))
 }
 
 /// `Image #N`: both callers' `label={`Image #${lightbox.ordinal}`}`
@@ -299,14 +275,13 @@ impl TranscriptView {
         &mut self,
         key: String,
         file_name: String,
-        path: PathBuf,
+        url: String,
         cx: &mut Context<Self>,
     ) {
-        let image = load_file_image(&path);
         self.lightbox = Some(Zoom::FilePreview {
             key,
             file_name,
-            image,
+            url,
         });
         cx.notify();
     }
@@ -397,9 +372,11 @@ impl TranscriptView {
         let (image, lbl) = match zoom {
             Zoom::Thumb { thumb, .. } => (self.thumb_image(&thumb), label(thumb.ordinal)),
             Zoom::FilePreview {
-                file_name, image, ..
-            } => (image, file_name),
-            Zoom::Markdown { url, label, .. } => {
+                url,
+                file_name: label,
+                ..
+            }
+            | Zoom::Markdown { url, label, .. } => {
                 (super::preview_view::lock(&self.previews).image(&url), label)
             }
         };

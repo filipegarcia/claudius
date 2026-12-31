@@ -456,6 +456,15 @@ pub struct FilePreviewCard {
 }
 
 impl FilePreviewCard {
+    /// `imageSrc` (FilePreview.tsx:41): the picture through the files route.
+    pub fn image_url(&self) -> String {
+        format!(
+            "/api/workspaces/{}/files?path={}&serve=1",
+            self.workspace_id,
+            claudius_core::js_string::encode_uri_component(&self.rel_path).unwrap_or_default()
+        )
+    }
+
     /// The right-hand label.
     pub fn label(&self) -> &'static str {
         match (self.kind, self.open) {

@@ -668,14 +668,10 @@ fn the_file_preview_toggle_names_the_file_and_says_whether_it_is_open() {
 
 #[test]
 fn the_file_preview_image_is_an_image_node_and_its_zoom_button_opens_the_lightbox() {
-    // Write a real 1x1 PNG so both the inline preview and the lightbox decode it.
-    let dir = std::env::temp_dir().join(format!("claudius-u22f4b-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let img_path = dir.join("shot.png");
-    let png_bytes = claudius_core::asset_ingest::buffer_from_base64(script::THUMB_PNG_B64);
-    std::fs::write(&img_path, &png_bytes).expect("write test png");
-    let cwd = dir.to_string_lossy().into_owned();
-    let full = img_path.to_string_lossy().into_owned();
+    // No loader, so the picture can't be had: its node and its zoom button are
+    // named all the same (`<img alt={fileName}>`).
+    let cwd = CARDS_ROOT.to_owned();
+    let full = format!("{cwd}/shot.png");
 
     let src = source(
         "one",
@@ -785,8 +781,6 @@ fn the_file_preview_image_is_an_image_node_and_its_zoom_button_opens_the_lightbo
     click(cx, "file-preview-toggle");
     assert!(named(cx, Role::Image, "shot.png").is_none());
     assert!(named(cx, Role::Button, "shot.png").is_none());
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

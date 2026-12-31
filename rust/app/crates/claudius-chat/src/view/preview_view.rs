@@ -115,11 +115,24 @@ pub(super) enum Loaded {
 
 /// The cards' state, shared by the view and the plugins: the disclosures
 /// flipped from their default (by block key and image offset) and the
-/// images by URL.
+/// images by URL, the replies' and the tool cards' alike.
 #[derive(Default)]
 pub(super) struct PreviewStore {
     toggled: HashSet<(String, usize)>,
-    images: HashMap<String, Loaded>,
+    images: HashMap<String, Picture>,
+    /// The fetches sent so far.
+    fetches: u64,
+}
+
+/// A preview URL's image and who asked for it. A file of the server's can
+/// change under its URL (an image edited twice, GF285), so each card asks for
+/// it once: the answers of a later card show on every one of them.
+struct Picture {
+    loaded: Loaded,
+    /// The cards that asked.
+    cards: HashSet<String>,
+    /// The latest fetch (of [`PreviewStore::fetches`]) that answered.
+    landed: u64,
 }
 
 pub(super) type Store = Arc<Mutex<PreviewStore>>;
@@ -131,7 +144,7 @@ pub(super) fn lock(store: &Store) -> MutexGuard<'_, PreviewStore> {
 impl PreviewStore {
     /// The decoded image of `url`, if it is ready.
     pub(super) fn image(&self, url: &str) -> Option<Arc<Image>> {
-        match self.images.get(url) {
+        match self.images.get(url).map(|p| &p.loaded) {
             Some(Loaded::Ready(image, _)) => Some(image.clone()),
             _ => None,
         }
@@ -139,7 +152,7 @@ impl PreviewStore {
 
     /// Whether `url` was fetched (ready or failed), for the tests.
     pub(super) fn settled(&self, url: &str) -> Option<bool> {
-        match self.images.get(url)? {
+        match self.images.get(url)?.loaded {
             Loaded::Loading => None,
             Loaded::Ready(..) => Some(true),
             Loaded::Failed => Some(false),
@@ -148,7 +161,8 @@ impl PreviewStore {
 
     /// Forgets the failed fetches (a new loader may have them).
     pub(super) fn retry_failed(&mut self) {
-        self.images.retain(|_, l| !matches!(l, Loaded::Failed));
+        self.images
+            .retain(|_, p| !matches!(p.loaded, Loaded::Failed));
     }
 }
 
@@ -312,7 +326,9 @@ fn decode(fetched: Fetched) -> Loaded {
     let size = claudius_core::image_size::image_size(&fetched.body)
         .ok()
         .and_then(|s| Some((s.width?, s.height?)))
-        .filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0. && *h > 0.);
+        .filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0. && *h > 0.)
+        // An SVG needn't say its size: the browser's default box.
+        .or((format == ImageFormat::Svg).then_some((300., 150.)));
     match size {
         Some((w, h)) => Loaded::Ready(
             Arc::new(Image::from_bytes(format, fetched.body)),
@@ -343,33 +359,75 @@ pub fn data_url(url: &str) -> Option<Fetched> {
     })
 }
 
-/// `url`'s image, starting its fetch the first time it is wanted.
-fn want(p: &Previews, url: &str, cx: &mut App) -> Loaded {
-    let mut store = lock(&p.store);
-    if let Some(loaded) = store.images.get(url) {
-        return loaded.clone();
+/// The image of `url` for the card `card`, starting its fetch the first time
+/// that card wants it. A file of the server's is fetched again for each new
+/// card, the last picture staying until the new one lands; anything else once.
+pub(super) fn want(
+    store: &Store,
+    loader: Option<&ImageLoader>,
+    view: &WeakEntity<TranscriptView>,
+    url: &str,
+    card: &str,
+    cx: &mut App,
+) -> Loaded {
+    let mut s = lock(store);
+    if let Some(p) = s.images.get(url)
+        && (p.cards.contains(card) || !url.starts_with("/api/"))
+    {
+        return p.loaded.clone();
     }
     // The image a `data:` URL carries needs no fetch.
     if let Some(fetched) = data_url(url) {
         let loaded = decode(fetched);
-        store.images.insert(url.to_owned(), loaded.clone());
+        let picture = Picture {
+            loaded: loaded.clone(),
+            cards: HashSet::new(),
+            landed: 0,
+        };
+        s.images.insert(url.to_owned(), picture);
         return loaded;
     }
     // No loader yet (the host gives one with the chat): try again later.
-    let Some(loader) = p.loader.clone() else {
-        return Loaded::Failed;
+    let Some(loader) = loader else {
+        return s
+            .images
+            .get(url)
+            .map_or(Loaded::Failed, |p| p.loaded.clone());
     };
-    store.images.insert(url.to_owned(), Loaded::Loading);
-    drop(store);
+    s.fetches += 1;
+    let fetch = s.fetches;
+    let picture = s.images.entry(url.to_owned()).or_insert_with(|| Picture {
+        loaded: Loaded::Loading,
+        cards: HashSet::new(),
+        landed: 0,
+    });
+    picture.cards.insert(card.to_owned());
+    let shown = picture.loaded.clone();
+    drop(s);
     let rx = loader(url);
-    let (store, view, url) = (p.store.clone(), p.view.clone(), url.to_owned());
+    let (store, view, url) = (store.clone(), view.clone(), url.to_owned());
     cx.spawn(async move |cx| {
         let loaded = rx.await.ok().flatten().map_or(Loaded::Failed, decode);
-        lock(&store).images.insert(url, loaded);
+        let old = {
+            let mut s = lock(&store);
+            // Forgotten meanwhile ([`PreviewStore::retry_failed`]), or a later
+            // fetch answered first.
+            let Some(p) = s.images.get_mut(&url).filter(|p| fetch > p.landed) else {
+                return;
+            };
+            p.landed = fetch;
+            std::mem::replace(&mut p.loaded, loaded.clone())
+        };
+        // GPUI keeps what it decoded until told: the last picture goes.
+        if let Loaded::Ready(old, _) = old
+            && !matches!(&loaded, Loaded::Ready(new, _) if new.id() == old.id())
+        {
+            cx.update(|cx| old.remove_asset(cx));
+        }
         let _ = view.update(cx, |_, cx| cx.notify());
     })
     .detach();
-    Loaded::Loading
+    shown
 }
 
 /// An icon that takes its parent's text color (so a hover recolors it).
@@ -592,7 +650,8 @@ fn body(
         PreviewSource::Image(_) => {
             let image = model.image()?;
             let url = image.src.to_owned();
-            let loaded = want(p, &url, cx);
+            let card = format!("{}:{}", p.block, src.at);
+            let loaded = want(&p.store, p.loader.as_ref(), &p.view, &url, &card, cx);
             let (name_label, description) = if image.alt.is_empty() {
                 // No content name: the title names the button.
                 (image.zoom_title.to_owned(), None)
