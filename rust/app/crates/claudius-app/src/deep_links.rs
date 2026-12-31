@@ -152,8 +152,10 @@ pub fn forward_open_urls(app: Application, urls: UnboundedSender<Vec<String>>) -
     app.on_open_urls(move |batch| {
         let _ = urls.unbounded_send(batch);
     });
-    // The Dock's icon while no window is on screen (macOS).
+    // The Dock's icon (macOS).
     app.on_reopen(crate::main_window::show_main);
+    #[cfg(target_os = "macos")]
+    crate::main_window::dock::watch();
     app
 }
 
