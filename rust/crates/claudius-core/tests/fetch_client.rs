@@ -474,6 +474,50 @@ fn native_cause(code: &str) -> Option<CertFailureCause> {
     })
 }
 
+/// GF88: Doctor's connectivity line names the failure's code, through the
+/// real client.
+#[tokio::test]
+async fn the_connectivity_check_names_the_code() {
+    use claudius_core::api_connectivity::{probe_with_https_client, run_api_connectivity};
+    let closed = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let https = Arc::new(HttpsClient::new());
+    let line = async |base: String| {
+        let env = std::collections::HashMap::from([("ANTHROPIC_BASE_URL".to_owned(), base)]);
+        let https = https.clone();
+        let report = run_api_connectivity(&env, false, 10_000, |url, ms| async move {
+            probe_with_https_client(&https, url, ms).await
+        })
+        .await;
+        assert!(!report.passed);
+        report.lines[0].clone()
+    };
+    let refused = line(format!("http://127.0.0.1:{closed}")).await;
+    assert!(refused.ends_with(" ms: ECONNREFUSED"), "{refused}");
+    // `.invalid` never resolves (RFC 6761); a machine without a resolver
+    // says so with the other code.
+    let unknown = line("http://claudius-gf88.invalid".into()).await;
+    assert!(
+        unknown.ends_with(" ms: ENOTFOUND") || unknown.ends_with(" ms: EAI_AGAIN"),
+        "{unknown}"
+    );
+    let port = self_signed_server();
+    let untrusted = line(format!("https://127.0.0.1:{port}")).await;
+    let cause = native_cause("SELF_SIGNED_CERT_IN_CHAIN");
+    let hint = tls_cert_hint::own_request_hint_for(cause).unwrap();
+    let code = if cfg!(target_os = "macos") {
+        "SELF_SIGNED_CERT_IN_CHAIN"
+    } else {
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+    };
+    assert!(
+        untrusted.ends_with(&format!(" ms: {hint} ({code})")),
+        "{untrusted}"
+    );
+}
+
 /// CC 2.1.309: a chain without a trusted root (here self-signed; undici's
 /// `cause.code` is `DEPTH_ZERO_SELF_SIGNED_CERT`, which TS's
 /// `isCaTrustFailure` matches) is still `fetch failed`, with the trust

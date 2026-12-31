@@ -272,6 +272,8 @@ struct State {
     holder_id: Option<String>,
 
     has_query: bool,
+    /// Why the CLI couldn't be launched ([`Session::spawn_failed`]).
+    launch_error: Option<String>,
     done: bool,
     is_replaying: bool,
     /// CC 2.1.301 — the resumed transcript's JSONL, as found on disk by
@@ -1976,6 +1978,14 @@ impl Session {
     pub fn options(&self) -> &SessionOptions {
         &self.opts
     }
+    /// Why there is no [`Self::query_handle`]: the launch error, as every
+    /// request on TS's query then rejects, or that none was started.
+    pub fn no_query_error(&self) -> String {
+        self.with(|st| st.launch_error.clone())
+            .unwrap_or_else(|| "session not active".to_owned())
+    }
+
+    /// The live query, if the CLI was launched.
     pub fn query_handle(&self) -> Option<QueryHandle> {
         self.handle()
     }
@@ -2455,6 +2465,7 @@ impl Session {
     /// end.
     fn spawn_failed(&self, message: String) {
         self.with(|st| {
+            st.launch_error = Some(message.clone());
             if !self.abort.is_cancelled() {
                 // As on the stream's error (CC 2.1.311): the CLI is gone.
                 st.broadcast(json!({"type": "error", "message": message, "sessionEnded": true}));
@@ -2940,9 +2951,12 @@ impl Session {
                         };
                         let changed = match weak.upgrade() {
                             Some(s) => s.mark_goal_achieved(&summary, ended_by),
-                            None => false,
+                            None => Ok(false),
                         };
-                        ToolOutput::text(goal_tool_reply(changed, ended_by))
+                        match changed {
+                            Ok(changed) => ToolOutput::text(goal_tool_reply(changed, ended_by)),
+                            Err(e) => ToolOutput::error(e.to_string()),
+                        }
                     }
                 },
             )],
@@ -3206,10 +3220,13 @@ impl Session {
     /// tab. A no-op without a live query. A failed apply is swallowed: the
     /// name is still recorded and broadcast.
     pub async fn set_agent(&self, name: Option<&str>) {
-        let Some(h) = self.handle() else {
+        // A failed launch leaves a query in TS, whose apply just fails.
+        if !self.with(|st| st.has_query) {
             return;
-        };
-        let _ = h.apply_flag_settings(json!({"agent": name})).await;
+        }
+        if let Some(h) = self.handle() {
+            let _ = h.apply_flag_settings(json!({"agent": name})).await;
+        }
         // `name ?? undefined`: only null clears it; "" is kept (and then
         // reads as no agent wherever it's spread).
         self.with(|st| st.agent = name.map(str::to_owned));
@@ -3546,7 +3563,7 @@ impl Session {
                 Some(&new_model),
                 title.as_deref(),
             );
-            settings::persist_model_to_user_settings(&self.cwd, Some(&new_model));
+            self.persist_sticky_model(Some(&json!(new_model))).await;
         }
 
         if let Some(result) = result_msg {
@@ -5320,25 +5337,12 @@ impl Session {
             title.as_deref(),
         );
         let is_default_pick = model.as_ref().and_then(Value::as_str) == Some("default");
-        let mut models = if is_default_pick && !transport_gone {
-            match self.handle() {
-                Some(h) => h.supported_models().await.ok(),
-                None => None,
-            }
-        } else {
-            None
-        };
-        let catalog = if is_default_pick {
-            models.as_ref().and_then(Value::as_array).map(Vec::as_slice)
-        } else {
-            None
-        };
-        settings::persist_model_value_to_user_settings_with_catalog(
-            &self.cwd,
-            model.as_ref(),
-            catalog,
-        );
-        if !is_default_pick && !transport_gone {
+        // An ended CLI's list is still at hand (its `initialize` reply), and
+        // the Default row needs it to keep the saved model.
+        let mut models = self.persist_sticky_model(model.as_ref()).await;
+        if transport_gone {
+            models = None;
+        } else if !is_default_pick {
             models = match self.handle() {
                 Some(h) => h.supported_models().await.ok(),
                 None => None,
@@ -5453,11 +5457,32 @@ impl Session {
         })
     }
 
+    /// `persistModelToUserSettings(model)`; the model list it read, which
+    /// only a `"default"` pick needs.
+    async fn persist_sticky_model(&self, model: Option<&Value>) -> Option<Value> {
+        let models = match self.handle() {
+            Some(h) if model.and_then(Value::as_str) == Some("default") => {
+                h.supported_models().await.ok()
+            }
+            _ => None,
+        };
+        settings::persist_model_value_to_user_settings_with_catalog(
+            &self.cwd,
+            model,
+            models.as_ref().and_then(Value::as_array).map(Vec::as_slice),
+        );
+        models
+    }
+
     /// `setAdvisorModel` — mid-session apply via the flag-settings layer.
     /// `None` clears the override (the SDK then falls back to settings.json).
     pub async fn set_advisor_model(&self, model: Option<String>) {
-        let Some(h) = self.handle() else { return };
-        let _ = h.apply_flag_settings(json!({"advisorModel": model})).await;
+        if !self.with(|st| st.has_query) {
+            return;
+        }
+        if let Some(h) = self.handle() {
+            let _ = h.apply_flag_settings(json!({"advisorModel": model})).await;
+        }
         self.with(|st| st.advisor_model = model);
     }
 
@@ -5584,29 +5609,30 @@ impl Session {
     /// doesn't celebrate. A goal that ended at its limit can still be
     /// upgraded to achieved; otherwise a no-op when there's no goal or it
     /// already ended (the model occasionally double-calls). Returns whether
-    /// the goal changed, so the tool's reply to the model is truthful.
-    pub fn mark_goal_achieved(&self, summary: &str, ended_by: sessions_db::GoalEndedBy) -> bool {
+    /// the goal changed, so the tool's reply to the model is truthful; a
+    /// failed write is an error and leaves the goal as it was.
+    pub fn mark_goal_achieved(
+        &self,
+        summary: &str,
+        ended_by: sessions_db::GoalEndedBy,
+    ) -> anyhow::Result<bool> {
         let (has_goal, achieved, prev) =
             self.with(|st| (st.goal.goal.is_some(), st.goal.achieved, st.goal.ended_by));
         if !has_goal {
-            return false;
+            return Ok(false);
         }
         let upgrade = prev == Some(sessions_db::GoalEndedBy::Limit)
             && ended_by == sessions_db::GoalEndedBy::Achieved;
         if achieved && !upgrade {
-            return false;
+            return Ok(false);
         }
-        // TS awaits the write uncaught: a throw rejects the tool call, which
-        // the McpServer turns into an error result. The goal stays as it was.
-        let Ok(g) = sessions_db::set_goal_achieved(&self.cwd, &self.id, summary, ended_by) else {
-            return false;
-        };
-        self.with(|st| {
+        let g = sessions_db::set_goal_achieved(&self.cwd, &self.id, summary, ended_by)?;
+        Ok(self.with(|st| {
             st.goal = g;
             let ev = sessions_db::goal_event(&st.goal);
             st.broadcast(ev);
             st.goal.achieved
-        })
+        }))
     }
 
     pub fn clear_goal(&self) -> anyhow::Result<SessionGoal> {
@@ -6535,22 +6561,25 @@ pub(crate) mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert!(!s.mark_goal_achieved("no goal yet", Achieved));
+        assert!(!s.mark_goal_achieved("no goal yet", Achieved).unwrap());
         let g =
             sessions_db::set_session_goal(&s.cwd, &s.id, "Fix it or stop after 20 turns").unwrap();
         s.with(|st| st.goal = g);
         let (tx, mut rx) = mpsc::unbounded_channel();
         s.with(|st| st.subs.push(Sub { id: 1, tx }));
 
-        assert!(s.mark_goal_achieved("Stopped at 20 turns.", Limit));
+        assert!(s.mark_goal_achieved("Stopped at 20 turns.", Limit).unwrap());
         let ev = rx.try_recv().unwrap();
         assert_eq!(ev["type"], "goal_changed");
         assert_eq!(ev["endedBy"], "limit");
-        assert!(!s.mark_goal_achieved("Stopped again.", Limit));
-        assert!(s.mark_goal_achieved("Fixed the retry path.", Achieved));
+        assert!(!s.mark_goal_achieved("Stopped again.", Limit).unwrap());
+        assert!(
+            s.mark_goal_achieved("Fixed the retry path.", Achieved)
+                .unwrap()
+        );
         assert_eq!(rx.try_recv().unwrap()["endedBy"], "achieved");
-        assert!(!s.mark_goal_achieved("Twice.", Achieved));
-        assert!(!s.mark_goal_achieved("Back to limit?", Limit));
+        assert!(!s.mark_goal_achieved("Twice.", Achieved).unwrap());
+        assert!(!s.mark_goal_achieved("Back to limit?", Limit).unwrap());
         assert!(rx.try_recv().is_err());
         let read = sessions_db::get_session_goal(&s.cwd, &s.id);
         assert_eq!(read.ended_by, Some(Achieved));

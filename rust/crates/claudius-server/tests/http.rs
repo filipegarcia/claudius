@@ -695,8 +695,8 @@ async fn front_door_end_to_end() {
         call(&c, "GET", &format!("{base}/api/sessions/{id}/agents"), None).await,
         (200, json!({"agents": []}))
     );
-    // A session whose CLI never spawned has no query: the switch is a
-    // no-op (still a 200) and the agents list is a 503.
+    // A session whose CLI couldn't be launched (GF137): the switch still
+    // counts, and the lists are a 503 with the launch error.
     let real_bin = mgr
         .runtime
         .lock()
@@ -732,18 +732,15 @@ async fn front_door_end_to_end() {
             None
         )
         .await,
-        (200, json!({"agent": "planner"}))
+        (200, json!({"agent": "code-reviewer"}))
     );
-    assert_eq!(
-        call(
-            &c,
-            "GET",
-            &format!("{base}/api/sessions/{dead}/agents"),
-            None
-        )
-        .await,
-        (503, json!({"error": "session not active"}))
-    );
+    for list in ["agents", "commands", "model"] {
+        let url = format!("{base}/api/sessions/{dead}/{list}");
+        let (st, body) = call(&c, "GET", &url, None).await;
+        assert_eq!(st, 503, "{list}");
+        let error = body["error"].as_str().unwrap();
+        assert!(error.contains("no-such-claude"), "{list}: {error}");
+    }
     mgr.remove(&dead).await;
     // ── clear-todos (any body; resumes a reaped session, 404 with no transcript)
     assert_eq!(

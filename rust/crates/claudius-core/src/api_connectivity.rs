@@ -253,7 +253,7 @@ pub async fn probe_with_https_client(
         Ok(Ok(res)) => Ok(res.status),
         Ok(Err(e)) => Err(ProbeError::Failed {
             message: Some(e.message),
-            code: None,
+            code: e.code,
             ca_trust: e.ca_trust,
         }),
         Err(_) => Err(ProbeError::Timeout),

@@ -302,6 +302,34 @@ pub fn cert_failure_cause_native(
     None
 }
 
+/// The OpenSSL / Node code for a verifier verdict, which names none itself:
+/// for a chain without a trusted root the usual one of its cause (which of
+/// two similar codes node 22 would give isn't known), else the one matching
+/// the verdict. `None` for an error that isn't about the certificate.
+pub fn cert_error_code(e: &rustls::Error) -> Option<&'static str> {
+    use rustls::CertificateError as C;
+    if let Some(cause) = verdict_cause(e) {
+        return Some(match cause {
+            CertFailureCause::IncompleteChain => "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+            CertFailureCause::UntrustedCa => "SELF_SIGNED_CERT_IN_CHAIN",
+            CertFailureCause::BrokenLocalCa => "UNABLE_TO_GET_ISSUER_CERT",
+        });
+    }
+    let rustls::Error::InvalidCertificate(verdict) = e else {
+        return None;
+    };
+    match verdict {
+        C::Expired | C::ExpiredContext { .. } => Some("CERT_HAS_EXPIRED"),
+        C::NotValidYet | C::NotValidYetContext { .. } => Some("CERT_NOT_YET_VALID"),
+        C::NotValidForName | C::NotValidForNameContext { .. } => {
+            Some("ERR_TLS_CERT_ALTNAME_INVALID")
+        }
+        C::Revoked => Some("CERT_REVOKED"),
+        C::BadSignature => Some("CERT_SIGNATURE_FAILURE"),
+        _ => None,
+    }
+}
+
 /// The cause of a verifier verdict that refused the chain for want of a
 /// trusted root.
 fn verdict_cause(e: &rustls::Error) -> Option<CertFailureCause> {

@@ -2444,6 +2444,80 @@ async fn a_task_closed_on_resume_keeps_its_type_and_reason() {
     f.mgr.remove(&s.id).await;
 }
 
+/// GF137: after a launch that failed, switching the agent still counts, and
+/// the restart uses it.
+#[tokio::test]
+async fn an_agent_picked_after_a_failed_launch_reaches_the_restart() {
+    let f = fixture();
+    let bin = f.cwd.path().join("claude");
+    f.mgr.runtime.lock().unwrap().claude_bin = Some(bin.clone());
+    let s = f
+        .create(SessionOptions {
+            agent: Some("planner".into()),
+            ..Default::default()
+        })
+        .await;
+    let id = s.id.clone();
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, |e| {
+        e["type"] == "error" && e["sessionEnded"] == true
+    })
+    .await;
+    assert_ne!(s.no_query_error(), "session not active");
+    s.set_agent(Some("code-reviewer")).await;
+    let ev = until(&mut sub, is("agent_changed")).await.pop().unwrap();
+    assert_eq!(ev["agent"], "code-reviewer");
+    s.set_advisor_model(Some("opus".into())).await;
+    assert_eq!(s.advisor_model().as_deref(), Some("opus"));
+
+    // The program is installed, and the session restarted.
+    std::fs::copy(&env().fake, &bin).unwrap();
+    let live = f.mgr.restart_if_dead(&id, false).await;
+    let live = live.map_err(|_| "restart").unwrap().session;
+    let mut sub = live.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    turn(&live, &mut sub, "hello").await;
+    let argv = std::fs::read_to_string(&f.argv).unwrap();
+    assert!(argv.contains("--agent=code-reviewer"), "{argv}");
+    f.mgr.remove(&id).await;
+}
+
+/// GF27: a goal the database can't end is an error to the model, and the
+/// goal and the tabs stay as they were.
+#[tokio::test]
+async fn a_goal_write_that_fails_is_a_tool_error() {
+    let call = json!({"subtype": "mcp_message", "server_name": "claudius_goal", "message": {
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": "report_goal_achieved", "arguments": {"summary": "done"}}}});
+    let script = json!({"turns": [{"match": "go", "steps": [
+        {"$control": call}, {"$text": "$LAST:/mcp_response/result"},
+    ]}]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    s.set_goal("Ship it").unwrap();
+    let db = claudius_core::db::open_db(&f.cwd(), claudius_core::db::Mode::ReadWrite).unwrap();
+    db.with(|c| {
+        c.execute_batch(
+            "CREATE TRIGGER no_goal BEFORE UPDATE OF goal_achieved ON sessions
+             BEGIN SELECT RAISE(ABORT, 'disk is unhappy'); END",
+        )
+    })
+    .unwrap();
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    let evs = turn(&s, &mut sub, "go").await;
+    let result = evs.iter().find_map(assistant_text).unwrap();
+    let result: Value = serde_json::from_str(result).unwrap();
+    assert_eq!(result["isError"], true, "{result}");
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("disk is unhappy"), "{result}");
+    // (Subscribing sends the goal as it is.)
+    let ended = |e: &&Value| is("goal_changed")(e) && e["achieved"] == true;
+    assert_eq!(evs.iter().find(ended), None);
+    assert!(!s.goal().achieved);
+    f.mgr.remove(&s.id).await;
+}
+
 /// Ctrl+B end to end: a foreground subagent keeps the session running past
 /// its turn; `background_tasks` sends the request (with the tool use id),
 /// the CLI's `task_updated` patch moves the task to the background, and

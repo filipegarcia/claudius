@@ -114,6 +114,9 @@ pub struct FetchError {
     /// `certFailureCause(err)` (`lib/shared/tls-cert-hint.ts`): `None` for
     /// a failure that isn't about certificate trust.
     pub ca_trust: Option<CertFailureCause>,
+    /// Node's `err.cause.code` (`ECONNREFUSED`, `ENOTFOUND`, …), when the
+    /// failure has one ([`cause_code`]).
+    pub code: Option<String>,
 }
 
 impl FetchError {
@@ -122,6 +125,7 @@ impl FetchError {
         FetchError {
             message: message.into(),
             ca_trust: None,
+            code: None,
         }
     }
 
@@ -130,8 +134,44 @@ impl FetchError {
         FetchError {
             message: message.into(),
             ca_trust: Some(cause),
+            code: None,
         }
     }
+}
+
+/// The code Node puts on the `cause` of a failed `fetch`: a certificate
+/// verdict's OpenSSL name, `ENOTFOUND` / `EAI_AGAIN` for a host that doesn't
+/// resolve, else the socket error's errno name. reqwest wraps the error
+/// several times, so its source chain is walked.
+fn cause_code(err: &(dyn std::error::Error + 'static)) -> Option<String> {
+    let mut cur = Some(err);
+    let mut resolving = false;
+    for _ in 0..10 {
+        let e = cur?;
+        if let Some(tls) = e.downcast_ref::<rustls::Error>() {
+            return crate::tls_cert_hint::cert_error_code(tls).map(str::to_owned);
+        }
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            if let Some(code) = claudius_agent::binary::node_error_code(io) {
+                return Some(code);
+            }
+            if resolving {
+                // The resolver's own code isn't kept, only its text.
+                let text = io.to_string().to_ascii_lowercase();
+                let again = text.contains("temporary failure") || text.contains("try again");
+                return Some(if again { "EAI_AGAIN" } else { "ENOTFOUND" }.to_owned());
+            }
+            // An `io::Error`'s payload isn't its `source()` (that skips it).
+            if let Some(inner) = io.get_ref() {
+                cur = Some(inner);
+                continue;
+            }
+        }
+        // hyper-util's `ConnectError` around the resolver's error.
+        resolving |= e.to_string().starts_with("dns error");
+        cur = e.source();
+    }
+    None
 }
 
 impl std::fmt::Display for FetchError {
@@ -333,9 +373,10 @@ impl HttpsClient {
             // Only the client knows whether (and why) the handshake failed
             // for want of a trusted root; the message stays undici's either
             // way.
-            match crate::tls_cert_hint::cert_failure_cause_native(&e) {
-                Some(cause) => FetchError::ca_trust(FETCH_FAILED, cause),
-                None => failed(),
+            FetchError {
+                ca_trust: crate::tls_cert_hint::cert_failure_cause_native(&e),
+                code: cause_code(&e),
+                ..failed()
             }
         })?;
         let status = res.status();

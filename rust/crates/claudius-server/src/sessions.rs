@@ -1106,7 +1106,7 @@ async fn agents_get(State(app): State<AppState>, Path(id): Path<String>) -> Resp
         return not_found();
     };
     let Some(h) = s.query_handle() else {
-        return err(StatusCode::SERVICE_UNAVAILABLE, "session not active");
+        return err(StatusCode::SERVICE_UNAVAILABLE, &s.no_query_error());
     };
     let message = match h.initialization_result().await {
         Ok(Value::Null) => "Cannot read properties of null (reading 'agents')".to_owned(),
@@ -1204,7 +1204,7 @@ async fn model_get(State(app): State<AppState>, Path(id): Path<String>) -> Respo
         return not_found();
     };
     let Some(h) = s.query_handle() else {
-        return err(StatusCode::SERVICE_UNAVAILABLE, "session not active");
+        return err(StatusCode::SERVICE_UNAVAILABLE, &s.no_query_error());
     };
     // `await query.supportedModels()`: the initialize reply's `models`.
     let sdk = match h.initialization_result().await {
@@ -1230,7 +1230,7 @@ async fn commands(State(app): State<AppState>, Path(id): Path<String>) -> Respon
         return not_found();
     };
     let Some(h) = s.query_handle() else {
-        return err(StatusCode::SERVICE_UNAVAILABLE, "session not active");
+        return err(StatusCode::SERVICE_UNAVAILABLE, &s.no_query_error());
     };
     match h.supported_commands().await {
         Ok(c) => ok(json!({"commands": c})),
