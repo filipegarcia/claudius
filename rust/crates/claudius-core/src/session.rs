@@ -6449,6 +6449,20 @@ impl Session {
         self.sub_count.send_replace(count);
     }
 
+    /// This session was closed for a new one that didn't start. Its tabs say
+    /// so, then connect again, which tries once more.
+    pub(crate) fn replace_failed(&self, error: &crate::session_manager::CreateError) {
+        if !matches!(error, crate::session_manager::CreateError::Removed) {
+            let message = if self.with(|st| st.recovering) {
+                format!("Auto-recovery failed: {error}")
+            } else {
+                format!("The chat couldn't be started again: {error}")
+            };
+            self.broadcast(json!({"type": "error", "message": message}));
+        }
+        self.close_streams();
+    }
+
     /// `requestRecap(origin)`: generate the "where were we?" recap and
     /// broadcast it as `session_recap`, or a `session_recap_error` with the
     /// reason it was skipped (`running`, `rate_limited`, `disabled`,
@@ -6595,7 +6609,9 @@ impl Session {
             let go = match when {
                 EndIf::Always => true,
                 EndIf::Unwatched => st.subs.is_empty() && !st.has_pending_user_prompts(),
-                EndIf::Idle => st.status() == TurnStatus::Idle,
+                EndIf::Idle => {
+                    st.status() == TurnStatus::Idle && !st.has_live_background_agents(st.task_now())
+                }
             };
             if !go {
                 return false;

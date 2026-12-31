@@ -106,8 +106,8 @@ impl Drop for Hold {
     }
 }
 
-/// [`SessionManager::hold`] refused: the session is mid-turn or waiting on a
-/// prompt.
+/// [`SessionManager::hold`] refused: the session is mid-turn, waiting on a
+/// prompt or running background agents.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Busy;
 
@@ -122,8 +122,10 @@ struct StartTicket {
     done: watch::Sender<Option<StartResult>>,
     /// The old CLI to wait for.
     closing: Option<watch::Receiver<()>>,
-    /// The dead session this start replaces, bound again if it fails.
-    dead: Option<Arc<Session>>,
+    /// The session this start replaces, whose tabs are still on it.
+    replaced: Option<Arc<Session>>,
+    /// It was dead, so it is bound again if this start fails.
+    dead: bool,
     settled: bool,
 }
 
@@ -142,8 +144,8 @@ impl StartTicket {
         }
         // The old instance is finished: let its tabs reconnect and bind to
         // the new session.
-        if let Some(dead) = self.dead.take() {
-            dead.close_streams();
+        if let Some(old) = self.replaced.take() {
+            old.close_streams();
         }
         let _ = self.done.send(Some(Ok(self.session.clone())));
         Ok(())
@@ -151,6 +153,7 @@ impl StartTicket {
 
     fn fail(mut self, error: CreateError) {
         let mgr = self.mgr.clone();
+        let dead = self.replaced.take_if(|_| self.dead);
         {
             let mut inner = mgr.inner_unpoisoned();
             self.clear(&mut inner);
@@ -160,11 +163,16 @@ impl StartTicket {
             // the write routes report the failure. Its streams stay open,
             // because closing them would only reconnect into another doomed
             // restart.
-            if let Some(dead) = self.dead.take()
-                && !self.cancel.is_cancelled()
-            {
-                mgr.register_in(&mut inner, dead);
+            if let Some(dead) = dead {
+                if self.cancel.is_cancelled() {
+                    self.replaced = Some(dead);
+                } else {
+                    mgr.register_in(&mut inner, dead);
+                }
             }
+        }
+        if let Some(old) = self.replaced.take() {
+            old.replace_failed(&error);
         }
         let _ = self.done.send(Some(Err(error)));
     }
@@ -182,6 +190,9 @@ impl Drop for StartTicket {
     fn drop(&mut self) {
         if self.settled {
             return;
+        }
+        if let Some(old) = self.replaced.take() {
+            old.close_streams();
         }
         let mgr = self.mgr.clone();
         let session = self.session.clone();
@@ -494,7 +505,7 @@ impl SessionManager {
                 {
                     continue;
                 }
-                self.starting_in(&mut inner, session, None)?
+                self.starting_in(&mut inner, session, None, false)?
             };
             tokio::spawn(run_start(ticket, takeover, None));
             return settled(done).await;
@@ -523,7 +534,8 @@ impl SessionManager {
         self: &Arc<Self>,
         inner: &mut Inner,
         session: Arc<Session>,
-        dead: Option<Arc<Session>>,
+        replaced: Option<Arc<Session>>,
+        dead: bool,
     ) -> Result<(StartTicket, Started), CreateError> {
         if inner.stopping || inner.exiting {
             return Err(CreateError::Start("the server is shutting down".into()));
@@ -542,7 +554,7 @@ impl SessionManager {
                 done: done.clone(),
                 cancel: cancel.clone(),
                 session: session.clone(),
-                dead_restart: dead.is_some(),
+                dead_restart: dead,
             },
         );
         let ticket = StartTicket {
@@ -552,6 +564,7 @@ impl SessionManager {
             cancel,
             done: tx,
             closing,
+            replaced,
             dead,
             settled: false,
         };
@@ -810,7 +823,8 @@ impl SessionManager {
         true
     }
 
-    /// End `session` unless it's mid-turn or waiting on a prompt (then
+    /// End `session` unless it's mid-turn, waiting on a prompt or running
+    /// background agents (then
     /// false), without waiting for its CLI. True too when it's closed already.
     pub fn close_if_idle(self: &Arc<Self>, session: &Arc<Session>) -> bool {
         self.close(session, EndIf::Idle) || !self.is_bound(session)
@@ -884,6 +898,8 @@ impl SessionManager {
                 }
             };
             if let Some((session, guard)) = ended {
+                // Its tabs connect again, and wait for the hold's end.
+                session.close_streams();
                 self.finish_close(session, guard);
             }
             if let Some(start) = start {
@@ -958,11 +974,12 @@ impl SessionManager {
             let Some(closing) = self.unbind_in(&mut inner, old, EndIf::Always) else {
                 return Ok(None);
             };
-            match self.starting_in(&mut inner, session, dead.then(|| old.clone())) {
+            match self.starting_in(&mut inner, session, Some(old.clone()), dead) {
                 Ok((ticket, done)) => (closing, ticket, done),
                 Err(e) => {
                     drop(inner);
                     self.finish_close(old.clone(), closing);
+                    old.replace_failed(&e);
                     return Err(e);
                 }
             }

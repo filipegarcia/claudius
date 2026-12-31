@@ -32,6 +32,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use claudius_agent::folder;
 use claudius_core::safe_path::assert_absolute_user_path;
+use claudius_core::session_manager::Hold;
 use claudius_core::workspace_relocate as reloc;
 use claudius_core::workspaces as store;
 use claudius_core::{db, in_use, js_string, log, workspace_carry};
@@ -108,6 +109,21 @@ fn live_in(
     match root {
         Some(Value::String(r)) => app.mgr.sessions_by_cwd(r),
         _ => vec![],
+    }
+}
+
+/// Holds every chat in `root`; `None` when one is working.
+async fn hold_all(app: &AppState, root: &str) -> Option<Vec<Hold>> {
+    let mut holds = Vec::new();
+    // Again until none is left: another chat may open during the waits.
+    loop {
+        let ids = app.mgr.ids_in_cwd(root);
+        if ids.is_empty() {
+            return Some(holds);
+        }
+        for id in ids {
+            holds.push(app.mgr.hold(&id).await.ok()?);
+        }
     }
 }
 
@@ -258,22 +274,15 @@ async fn move_sessions(
     if n > 0 {
         return working(n);
     }
-    let mut _holds = Vec::new();
-    if let Some(Value::String(r)) = root {
-        // Again until none is left: another chat may open during the waits.
-        loop {
-            let ids = app.mgr.ids_in_cwd(r);
-            if ids.is_empty() {
-                break;
-            }
-            for id in ids {
-                match app.mgr.hold(&id).await {
-                    Ok(hold) => _holds.push(hold),
-                    Err(_) => return working(1),
-                }
-            }
-        }
-    }
+    let holds = match root {
+        Some(Value::String(r)) => hold_all(&app, r).await,
+        _ => Some(vec![]),
+    };
+    // Their tabs connect again, and wait for the holds' end.
+    live.iter().for_each(|s| s.close_streams());
+    let Some(_holds) = holds else {
+        return working(1);
+    };
 
     // `encodeProjectDir(fromRoot)` on a non-string root throws.
     let moved = match root {

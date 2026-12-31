@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use chat::Chat;
 use claudius_core::session::{Subscription, TurnStatus};
+use claudius_core::session_locks;
 use serde_json::{Value, json};
 
 fn tool(id: &str, name: &str, input: Value) -> Value {
@@ -244,4 +245,82 @@ async fn a_message_queued_after_a_stop_goes_when_the_turn_ends() {
     c.until("its turn", |c| c.read().len() == 2 && c.is_idle())
         .await;
     assert_eq!(c.read(), ["go", "after"]);
+}
+
+/// GF430: a move to another account, a recovery and a Stop of the whole chat
+/// each leave no tab on a session that is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn tabs_leave_a_chat_that_was_replaced() {
+    async fn ends(tab: &mut Subscription) -> Vec<Value> {
+        let mut events = vec![];
+        let all = async {
+            while let Some(e) = tab.recv().await {
+                events.push(e);
+            }
+        };
+        let all = tokio::time::timeout(Duration::from_secs(20), all);
+        all.await.expect("the stream ends");
+        events
+    }
+    let c = Chat::new();
+    c.open().await;
+    let tab = |c: &Chat| c.mgr.get(&c.id).unwrap().subscribe(None, None);
+    let mut old = tab(&c);
+    c.mgr.restart_in_place(&c.id).await.unwrap();
+    ends(&mut old).await;
+    let mut old = tab(&c);
+    c.mgr
+        .recover_in_place(&c.id, "u0", "again", &[])
+        .await
+        .unwrap();
+    ends(&mut old).await;
+    // The tab that connects again gets the reply.
+    let mut new = tab(&c);
+    c.until("the reply", |c| c.read() == ["again"] && c.is_idle())
+        .await;
+    assert!(
+        drain(&mut new)
+            .iter()
+            .any(|e| { e["message"]["message"]["content"][0]["text"] == "echo:again" })
+    );
+    // One whose new process doesn't come up says why.
+    // Another Claudius has the chat (process 1 always runs).
+    let lock = format!("{}/{}.json", session_locks::session_locks_dir(), c.id);
+    let host = session_locks::self_identity().host;
+    let theirs = json!({"pid": 1, "pidStartedAt": null, "host": host, "takenAt": 1});
+    std::fs::write(&lock, theirs.to_string()).unwrap();
+    let failed = c.mgr.restart_in_place(&c.id).await;
+    std::fs::remove_file(&lock).unwrap();
+    assert!(failed.is_err());
+    let events = ends(&mut new).await;
+    let error = of_type(&events, "error")[0]["message"].as_str().unwrap();
+    assert!(
+        error.starts_with("The chat couldn't be started again: "),
+        "{error}"
+    );
+    c.open().await;
+    let mut deleted = tab(&c);
+    assert_eq!(c.delete().await, 200);
+    ends(&mut deleted).await;
+}
+
+/// GF441: they end with the chat's process.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_with_background_agents_stays() {
+    let c = Chat::new();
+    let agent = json!({"type": "system", "subtype": "task_started", "task_id": "t1",
+        "tool_use_id": "toolu_1", "task_type": "local_agent", "is_backgrounded": true});
+    c.cli(&json!({"turns": [{"steps": [agent, {"$text": "started"}]}]}));
+    c.open().await;
+    c.send("go").await;
+    c.until("the turn", |c| c.read().len() == 1 && c.is_idle())
+        .await;
+    let session = c.mgr.get(&c.id).unwrap();
+    assert!(session.has_live_background_agents());
+    let (status, body) = c.post(&c.path("account"), json!({})).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("still working"));
+    assert_eq!(c.delete().await, 409);
+    assert!(c.mgr.hold(&c.id).await.is_err());
+    assert!(std::sync::Arc::ptr_eq(&session, &c.mgr.get(&c.id).unwrap()));
 }
