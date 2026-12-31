@@ -1174,3 +1174,16 @@ fn another_program_on_a_port_is_left_alone() {
     assert!(alive(other), "another program");
     assert!(alive(running), "a next somebody runs");
 }
+
+/// GF445: the preview is gone, with what it started, before its folder is.
+#[test]
+fn a_delete_waits_for_the_preview_to_end() {
+    let mut run = own_run(&[json!({"term": "ignore"})], |_| None);
+    post(&run, "/api/customizations/c1/preview");
+    let pid = wait_ready(&run, "c1");
+    run.previews.push(pid);
+    let got = request(run.port, "DELETE", "/api/customizations/c1");
+    assert_eq!((got.status, got.body.as_str()), (200, r#"{"ok":true}"#));
+    assert!(!alive(pid));
+    assert!(!run.w.customizations().join("c1").exists());
+}

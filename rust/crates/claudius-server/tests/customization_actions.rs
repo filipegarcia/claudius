@@ -901,6 +901,7 @@ fn a_mirror_changes_no_customization() {
         ("POST", "/sync"),
         ("POST", "/deactivate"),
         ("POST", "/publishes/pub_1/revert"),
+        ("DELETE", ""),
     ] {
         let path = format!("/api/customizations/cust_1{rest}");
         let got = request(server.port, method, &path, b"");
