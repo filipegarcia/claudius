@@ -419,3 +419,24 @@ async fn a_loop_belongs_to_the_process_that_armed_it() {
     let text = notice.unwrap()["message"]["content"].as_str().unwrap();
     assert!(text.ends_with("send: /loop watch the build"), "{text}");
 }
+
+/// GF1075: a real CLI sends its `init` with the first turn only.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tab_knows_the_commands_before_the_first_turn() {
+    let c = Chat::new();
+    let commands = json!([{"name": "deploy", "description": "", "argumentHint": ""}]);
+    c.cli(&json!({"init": false, "initialize": {"commands": commands}}));
+    c.open().await;
+    let session = c.mgr.get(&c.id).unwrap();
+    let is_list = |e: &&Value| e["message"]["subtype"] == "commands_changed";
+    let (mut early, mut got) = (session.subscribe(None, None), vec![]);
+    c.until_mut("the commands", || {
+        got.extend(drain(&mut early));
+        got.iter().any(|e| is_list(&e))
+    })
+    .await;
+    let list = got.iter().find(is_list).unwrap();
+    assert_eq!(list["message"]["commands"], commands);
+    let late = drain(&mut session.subscribe(Some(1), None));
+    assert_eq!(late.iter().filter(is_list).count(), 1);
+}

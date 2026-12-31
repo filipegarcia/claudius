@@ -378,6 +378,9 @@ struct State {
     latest_user_prompt: Option<Value>,
     latest_user_prompt_at: f64,
     latest_init: Option<Value>,
+    /// The `commands_changed` that stands in for it until then
+    /// ([`Session::offer_commands`]).
+    first_commands: Option<Value>,
     /// `pluginLoadErrors`: the newest `system/init`'s `plugin_errors`.
     plugin_load_errors: Vec<Value>,
     latest_todos: Option<Vec<Value>>,
@@ -2700,6 +2703,9 @@ impl Session {
         let me = self.arc();
         tokio::spawn(async move { me.consume(messages).await });
 
+        let (me, h) = (self.arc(), handle.clone());
+        tokio::spawn(async move { me.offer_commands(&h).await });
+
         if self.permission_mode() == "auto" {
             let me = self.arc();
             tokio::spawn(async move {
@@ -2720,6 +2726,35 @@ impl Session {
         // `drainQueueOnStart` (CC 2.1.316): a head the user stopped behind
         // stays queued, as the replaced Session would have left it.
         self.spawn_drain_queue_on_start();
+    }
+
+    /// A tab takes the commands it knows from the `init`, which the CLI sends
+    /// with the first turn only: until then it refuses the user's own skills
+    /// and plugin commands as unknown. So it gets the list the CLI started
+    /// with first, as the message the CLI has for a changed one (GF1075).
+    async fn offer_commands(&self, handle: &QueryHandle) {
+        let Ok(commands) = handle.supported_commands().await else {
+            return;
+        };
+        if events::command_names_from_changed(Some(&commands)).is_empty() {
+            return;
+        }
+        // One that sends its `init` at once needs no stand-in.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        self.with(|st| {
+            if st.done || st.latest_init.is_some() {
+                return;
+            }
+            let ev = json!({"type": "sdk", "message": {
+                "type": "system",
+                "subtype": "commands_changed",
+                "commands": commands,
+                "uuid": uuid::Uuid::new_v4().to_string(),
+                "session_id": self.id,
+            }, "at": now_ms()});
+            st.fan_out(&ev);
+            st.first_commands = Some(ev);
+        });
     }
 
     /// A CLI that can't be launched. The SDK spawns on its own and reports
@@ -4120,6 +4155,13 @@ impl Session {
                 st.latest_init.as_ref(),
             ) {
                 let _ = tx.send(snap);
+            }
+            if let Some(ev) = st
+                .first_commands
+                .as_ref()
+                .filter(|_| st.latest_init.is_none())
+            {
+                let _ = tx.send(ev.clone());
             }
             if st.has_query {
                 let mut ready = self.ready_event(st);
