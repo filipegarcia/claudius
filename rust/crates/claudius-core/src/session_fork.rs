@@ -79,7 +79,7 @@ pub fn fork_js(
         Some(v) if js::truthy(v) => return Err(dir_not_a_string(v)),
         _ => None,
     };
-    let file = sessions_store::fork_source(sid, dir).map_err(|e| e.to_string())?;
+    let (file, buf) = sessions_store::fork_source(sid, dir).map_err(|e| e.to_string())?;
     let up_to = match up_to_message_id {
         Some(Value::String(s)) => Some(s.as_str()),
         Some(v) if js::truthy(v) => Some(NO_MESSAGE),
@@ -90,16 +90,19 @@ pub fn fork_js(
         Some(Value::String(t)) => (Some(t.as_str()), false),
         Some(_) => (None, true),
     };
-    let (text, fork_id) = sessions_store::fork_text(&file, sid, up_to, title).map_err(|e| {
-        let message = e.to_string();
-        match up_to_message_id {
-            Some(v) if message == format!("Message {NO_MESSAGE} not found in session {sid}") => {
-                template(v)
-                    .map_or_else(|e| e, |v| format!("Message {v} not found in session {sid}"))
+    let (text, fork_id) =
+        sessions_store::fork_text(&file, &buf, sid, up_to, title).map_err(|e| {
+            let message = e.to_string();
+            match up_to_message_id {
+                Some(v)
+                    if message == format!("Message {NO_MESSAGE} not found in session {sid}") =>
+                {
+                    template(v)
+                        .map_or_else(|e| e, |v| format!("Message {v} not found in session {sid}"))
+                }
+                _ => message,
             }
-            _ => message,
-        }
-    })?;
+        })?;
     if title_throws {
         return Err(TITLE_NOT_A_STRING.into());
     }

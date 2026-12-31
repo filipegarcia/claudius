@@ -298,9 +298,11 @@ impl Snapshot {
             Lines::File(f) => {
                 scratch.resize(item.len, 0);
                 read_at(f, scratch, item.start as u64).map_err(|_| Stale)?;
+                crate::read_meter::note(&self.path, |r| r.bytes += item.len as u64);
                 &scratch[..]
             }
         };
+        crate::read_meter::note(&self.path, |r| r.built += 1);
         self.planned.plan.message(i, &decode(bytes)).ok_or(Stale)
     }
 
@@ -340,6 +342,7 @@ fn plan_cold(path: &Path, mut file: File) -> io::Result<Snapshot> {
     buf.try_reserve_exact(usize::try_from(before.len()).unwrap_or(0))
         .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
     file.read_to_end(&mut buf)?;
+    crate::read_meter::whole(path, buf.len());
     #[cfg(test)]
     tests::after_read(path);
     let plan = transcript_index::plan(&buf);

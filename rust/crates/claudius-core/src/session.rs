@@ -1994,13 +1994,16 @@ impl Session {
 
     /// CC 2.1.330 — per-transcript `uuid → ForkedFrom` cache. Read once per
     /// transcript id before replaying, so broadcasts run without yielding.
-    fn read_fork_lineage(&self, id: &str) -> HashMap<String, crate::fork_lineage::ForkedFrom> {
+    /// `file` is the transcript the caller read.
+    fn read_fork_lineage(
+        &self,
+        id: &str,
+        file: &std::path::Path,
+    ) -> HashMap<String, crate::fork_lineage::ForkedFrom> {
         if let Some(cached) = self.with(|st| st.fork_lineage.get(id).cloned()) {
             return cached;
         }
-        let map = sessions_store::find_file(id, Some(&self.cwd))
-            .map(|(file, _)| crate::fork_lineage::read_forked_from_by_uuid_default(&file))
-            .unwrap_or_default();
+        let map = crate::fork_lineage::read_forked_from_by_uuid_default(file);
         self.with(|st| {
             st.fork_lineage.insert(id.to_owned(), map.clone());
         });
@@ -2709,7 +2712,7 @@ impl Session {
         // No transcript file yet → nothing to replay. The SDK's
         // `getSessionMessages` also returns [] for one it can't read (no
         // throw, so no TS error event), and decodes it lossily.
-        let Some((file, _)) = sessions_store::find_file(resume, Some(&self.cwd)) else {
+        let Some(file) = sessions_store::transcript_file(resume, Some(&self.cwd)) else {
             return Vec::new();
         };
         let text = match transcript::read_file(&file) {
@@ -2780,7 +2783,7 @@ impl Session {
         // CC 2.1.330 — read fork lineage once before the loop so copied
         // messages carry `forkedFrom` and their `/loop` calls are marked
         // inherited without yielding mid-replay.
-        let forked = self.read_fork_lineage(resume);
+        let forked = self.read_fork_lineage(resume, &file);
         let loaded = historical.clone();
         self.with(|st| {
             let has_gap = gap.is_some();
@@ -4558,7 +4561,7 @@ impl Session {
     /// nothing without a transcript file, or for one it can't read (the
     /// SDK's read catches, so no rewind point rather than a failure).
     fn transcript_messages(&self, id: &str, include_system: bool) -> Vec<Value> {
-        let Some((file, _)) = sessions_store::find_file(id, Some(&self.cwd)) else {
+        let Some(file) = sessions_store::transcript_file(id, Some(&self.cwd)) else {
             return Vec::new();
         };
         let Ok(text) = transcript::read_file(&file) else {
@@ -6035,7 +6038,7 @@ impl Session {
             let buffer_len = self.with(|st| st.buffer.len());
             tracing::debug!(target: log::SESS_LOAD, id = %self.id, cwd = %self.cwd, bufferLen = buffer_len, "[sess-load] resyncFromDisk empty");
         };
-        let Some((file, _)) = sessions_store::find_file(&self.id, Some(&self.cwd)) else {
+        let Some(file) = sessions_store::transcript_file(&self.id, Some(&self.cwd)) else {
             log_empty();
             return 0;
         };
@@ -6055,7 +6058,7 @@ impl Session {
         // CC 2.1.330 — read fork lineage once before acquiring the state lock
         // and running the seen-set/broadcast loop, so broadcasts never yield
         // mid-replay and live events can't interleave with replayed history.
-        let forked = self.read_fork_lineage(&self.id);
+        let forked = self.read_fork_lineage(&self.id, &file);
         self.with(|st| {
             let seen: std::collections::HashSet<String> = st
                 .buffer

@@ -910,8 +910,7 @@ mod tests {
             row("user", "c", r#""b""#, "0"),
             row("assistant", "d", r#""c""#, "0"),
         ];
-        std::fs::write(&file, rows.join("\n")).unwrap();
-        fork_text(&file, S, at, Some("t")).map(|(text, _)| text)
+        fork_text(&file, rows.join("\n").as_bytes(), S, at, Some("t")).map(|(text, _)| text)
     }
 
     fn nested(n: usize) -> String {

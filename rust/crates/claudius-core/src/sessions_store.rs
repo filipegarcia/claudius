@@ -22,8 +22,6 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::paths;
-
 const HEAD_TAIL: usize = 65_536;
 
 static UUID_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -619,12 +617,6 @@ pub(crate) fn listed_info(
     Some(info)
 }
 
-fn realpath(p: &str) -> String {
-    std::fs::canonicalize(p)
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| p.to_owned())
-}
-
 /// `git worktree list --porcelain` paths for `dir` (empty if not a repo).
 pub fn git_worktrees(dir: &str) -> Vec<String> {
     let out = std::process::Command::new("git")
@@ -675,46 +667,6 @@ pub fn list_with(
     crate::sessions_list::list_sessions_in(&opts, env)
 }
 
-/// Locate `<id>.jsonl` (in `dir`'s project dir(s) if given, else anywhere).
-pub fn find_file(session_id: &str, dir: Option<&str>) -> Option<(PathBuf, Option<String>)> {
-    find_file_where(session_id, dir, Path::is_file)
-}
-
-/// [`find_file`], keeping the first candidate `accept` takes.
-fn find_file_where(
-    session_id: &str,
-    dir: Option<&str>,
-    accept: impl Fn(&Path) -> bool,
-) -> Option<(PathBuf, Option<String>)> {
-    if !is_uuid(session_id) {
-        return None;
-    }
-    let projects = paths::sdk_projects_dir();
-    let file_name = format!("{session_id}.jsonl");
-    if let Some(d) = dir {
-        let real = realpath(d);
-        let mut paths_ = vec![real.clone(), d.to_owned()];
-        // The SDK's lookup skips the macOS git stub (0.3.312).
-        if !crate::git_stub::is_git_stub() {
-            paths_.extend(git_worktrees(&real));
-        }
-        for p in paths_ {
-            let f = projects
-                .join(paths::sdk_project_dir_name(&p))
-                .join(&file_name);
-            if accept(&f) {
-                return Some((f, Some(p)));
-            }
-        }
-        return None;
-    }
-    let rd = std::fs::read_dir(&projects).ok()?;
-    rd.filter_map(Result::ok)
-        .map(|e| e.path().join(&file_name))
-        .find(|f| accept(f))
-        .map(|f| (f, None))
-}
-
 /// `forkSession` options (`ForkSessionOptions` minus `sessionStore`).
 #[derive(Debug, Default, Clone)]
 pub struct ForkOptions {
@@ -727,29 +679,28 @@ pub struct ForkOptions {
 /// session into a new `<new id>.jsonl` next to it and return the new id. The
 /// copy is built by [`crate::fork`].
 pub fn fork(session_id: &str, opts: &ForkOptions) -> anyhow::Result<String> {
-    let file = fork_source(session_id, opts.dir.as_deref())?;
-    fork_file(
-        &file,
-        session_id,
-        opts.up_to_message_id.as_deref(),
-        opts.title.as_deref(),
-    )
+    let (file, buf) = fork_source(session_id, opts.dir.as_deref())?;
+    let (up_to, title) = (opts.up_to_message_id.as_deref(), opts.title.as_deref());
+    let (text, fork_id) = fork_text(&file, &buf, session_id, up_to, title)?;
+    write_fork(&file, &fork_id, &text)?;
+    Ok(fork_id)
 }
 
-/// [`fork`]'s lookup: the session's transcript, or the SDK's error.
-pub fn fork_source(session_id: &str, dir: Option<&str>) -> anyhow::Result<PathBuf> {
+/// [`fork`]'s lookup: the session's transcript and its bytes, or the SDK's
+/// error.
+pub fn fork_source(session_id: &str, dir: Option<&str>) -> anyhow::Result<(PathBuf, Vec<u8>)> {
     if !is_uuid(session_id) {
         anyhow::bail!("Invalid sessionId: {session_id}");
     }
-    // `QRe` skips empty transcripts and keeps looking.
-    let nonempty = |f: &Path| f.metadata().is_ok_and(|m| m.is_file() && m.len() > 0);
-    let Some((file, _)) = find_file_where(session_id, dir, nonempty) else {
-        match dir {
-            Some(d) => anyhow::bail!("Session {session_id} not found in project directory for {d}"),
-            None => anyhow::bail!("Session {session_id} not found"),
+    let env = crate::sessions_list::ListEnv::from_process();
+    crate::session_file::read_source(session_id, dir, &env).ok_or_else(|| {
+        match dir.filter(|d| !d.is_empty()) {
+            Some(d) => {
+                anyhow::anyhow!("Session {session_id} not found in project directory for {d}")
+            }
+            None => anyhow::anyhow!("Session {session_id} not found"),
         }
-    };
-    Ok(file)
+    })
 }
 
 /// [`fork`] after the lookup: fork `file` (`<project dir>/<session_id>.jsonl`)
@@ -761,21 +712,23 @@ pub fn fork_file(
     up_to_message_id: Option<&str>,
     title: Option<&str>,
 ) -> anyhow::Result<String> {
-    let (text, fork_id) = fork_text(file, session_id, up_to_message_id, title)?;
+    let buf = std::fs::read(file)?;
+    let (text, fork_id) = fork_text(file, &buf, session_id, up_to_message_id, title)?;
     write_fork(file, &fork_id, &text)?;
     Ok(fork_id)
 }
 
-/// [`fork_file`] short of the write: the fork's JSONL text and its new id.
+/// [`fork_file`] short of the write: the JSONL text of a fork of `buf`,
+/// `file`'s bytes, and its new id.
 pub fn fork_text(
     file: &Path,
+    buf: &[u8],
     session_id: &str,
     up_to_message_id: Option<&str>,
     title: Option<&str>,
 ) -> anyhow::Result<(String, String)> {
-    let buf = std::fs::read(file)?;
     let sidecar = sidecar_title(file, session_id);
-    let loaded = crate::fork::load(&buf, session_id);
+    let loaded = crate::fork::load(buf, session_id);
     let req = crate::fork::ForkRequest {
         session_id,
         up_to_message_id,
@@ -785,7 +738,7 @@ pub fn fork_text(
             .to_string(),
     };
     let (entries, fork_id) =
-        crate::fork::build(&loaded, &req, || fork_title(&buf, sidecar), &mut || {
+        crate::fork::build(&loaded, &req, || fork_title(buf, sidecar), &mut || {
             uuid::Uuid::new_v4().to_string()
         })?;
     // SDK 0.3.352 `vp(JSON.stringify(i), i)` replaces lone surrogates with
@@ -880,7 +833,6 @@ pub fn is_missing_transcript_error(message: &str) -> bool {
 /// `renameSession(id, title, { dir })` — append a `custom-title` entry to
 /// the existing transcript (never creates one).
 pub fn rename(session_id: &str, title: &str, dir: Option<&str>) -> anyhow::Result<()> {
-    use std::io::Write;
     if !is_uuid(session_id) {
         anyhow::bail!("Invalid sessionId: {session_id}");
     }
@@ -888,34 +840,26 @@ pub fn rename(session_id: &str, title: &str, dir: Option<&str>) -> anyhow::Resul
     if t.is_empty() {
         anyhow::bail!("title must be non-empty");
     }
-    let Some((file, _)) = find_file(session_id, dir) else {
-        match dir {
-            Some(d) => anyhow::bail!("Session {session_id} not found in project directory for {d}"),
-            // The SDK lists the projects dir first (`m3`), so a missing or
-            // unreadable one has its own message.
-            None if std::fs::read_dir(paths::sdk_projects_dir()).is_err() => {
-                anyhow::bail!("Session {session_id} not found (no projects directory)")
-            }
-            None => anyhow::bail!("Session {session_id} not found in any project directory"),
-        }
-    };
     let line =
         serde_json::json!({"type": "custom-title", "customTitle": t, "sessionId": session_id})
             .to_string()
             + "\n";
-    // `tryAppend`: `open(path, O_WRONLY | O_APPEND)`, then `write`, failing
-    // with Node's error text (`EACCES: permission denied, open '<path>'`).
-    let shown = file.to_string_lossy();
-    let mut f = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&file)
-        .map_err(|e| {
-            anyhow::anyhow!(crate::node_fs::FsError::new(&e, "open", Some(&shown), None).message)
-        })?;
-    f.write_all(line.as_bytes()).map_err(|e| {
-        anyhow::anyhow!(crate::node_fs::FsError::new(&e, "write", None, None).message)
-    })?;
-    Ok(())
+    let env = crate::sessions_list::ListEnv::from_process();
+    // `Zde` / `FO`; the error is Node's text (`EACCES: permission denied, open
+    // '<path>'`).
+    match crate::session_file::append(session_id, dir, &line, &env) {
+        Ok(true) => Ok(()),
+        Err(e) => Err(anyhow::anyhow!(e.message)),
+        Ok(false) => match dir.filter(|d| !d.is_empty()) {
+            Some(d) => anyhow::bail!("Session {session_id} not found in project directory for {d}"),
+            // The SDK lists the projects dir first (`m3`), so a missing or
+            // unreadable one has its own message.
+            None if std::fs::read_dir(&env.projects).is_err() => {
+                anyhow::bail!("Session {session_id} not found (no projects directory)")
+            }
+            None => anyhow::bail!("Session {session_id} not found in any project directory"),
+        },
+    }
 }
 
 /// `getSessionInfo(id, { dir })`: the transcript the SDK's lookup picks
@@ -944,7 +888,7 @@ pub fn info_in(
 
 /// The transcript `getSessionMessages(id, { dir })` reads: the file
 /// [`crate::session_file::find`] picks (read through a symlink).
-fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<PathBuf> {
+pub(crate) fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<PathBuf> {
     if !is_uuid(session_id) {
         return None;
     }

@@ -51,7 +51,7 @@ pub fn read_forked_from_by_uuid(file: &Path, projects_base: &Path) -> HashMap<St
     if !target.starts_with(&prefix) {
         return out;
     }
-    let Ok(f) = std::fs::File::open(&target) else {
+    let Ok(f) = crate::read_meter::open(Path::new(&target)) else {
         return out;
     };
     for line in JsonlLines::new(f) {

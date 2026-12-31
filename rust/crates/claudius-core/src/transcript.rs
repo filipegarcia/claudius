@@ -1273,7 +1273,9 @@ pub(crate) fn synthesized_queued(
 /// A read that fails (a directory, an unreadable file) is `[]` to the SDK,
 /// whose read catches: callers take an `Err` as no messages.
 pub fn read_file(path: &std::path::Path) -> std::io::Result<String> {
-    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
+    let bytes = std::fs::read(path)?;
+    crate::read_meter::whole(path, bytes.len());
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Full `getSessionMessages` pipeline over raw JSONL text, run by

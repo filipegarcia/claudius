@@ -124,6 +124,8 @@ pub mod prompt_audit;
 pub mod prompt_caching_env;
 pub mod prompt_events;
 pub mod queue_db;
+#[doc(hidden)]
+pub mod read_meter;
 pub mod read_paths;
 pub mod reminders;
 pub mod resumed_transcript;

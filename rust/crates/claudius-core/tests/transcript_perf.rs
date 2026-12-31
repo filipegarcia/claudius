@@ -18,6 +18,14 @@
 //!   warm (median of 20), and a page further back (`before=`);
 //! - `four`: four cold full loads at once.
 //!
+//! And for a live chat on that file (GF879), when named in
+//! `CLAUDIUS_TRANSCRIPT_BENCH_PHASES`:
+//!
+//! - `reconnect`: a resync of a file that hasn't changed since the last;
+//! - `write`: 20 appends of about 4 KB with a resync after each;
+//! - `start`: the permission mode read, then `Session::start`, on a CLI that
+//!   exits at once.
+//!
 //! Peak RSS is sampled every 200 µs (`task_info`) and given above the RSS
 //! just before the phase's first call.
 #![cfg(target_os = "macos")]
@@ -73,6 +81,41 @@ fn with_peak<T>(f: impl FnOnce() -> T) -> (T, u64) {
     stop.store(true, Ordering::Relaxed);
     sampler.join().unwrap();
     (out, peak.load(Ordering::Relaxed).saturating_sub(start))
+}
+
+/// Counts what is allocated: RSS keeps what an earlier call has freed, so it
+/// says nothing about the second read of a file.
+struct Counting;
+static LIVE: AtomicU64 = AtomicU64::new(0);
+static MOST: AtomicU64 = AtomicU64::new(0);
+
+// SAFETY: every call goes to `System` as it came.
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        let live = LIVE.fetch_add(l.size() as u64, Ordering::Relaxed) + l.size() as u64;
+        MOST.fetch_max(live, Ordering::Relaxed);
+        unsafe { std::alloc::System.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        LIVE.fetch_sub(l.size() as u64, Ordering::Relaxed);
+        unsafe { std::alloc::System.dealloc(p, l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, size: usize) -> *mut u8 {
+        let live = LIVE.fetch_add(size as u64, Ordering::Relaxed) + size as u64;
+        MOST.fetch_max(live - l.size() as u64, Ordering::Relaxed);
+        LIVE.fetch_sub(l.size() as u64, Ordering::Relaxed);
+        unsafe { std::alloc::System.realloc(p, l, size) }
+    }
+}
+#[global_allocator]
+static ALLOC: Counting = Counting;
+
+/// Run `f`; its value and the most memory it had above what was in use.
+fn with_heap<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    let start = LIVE.load(Ordering::Relaxed);
+    MOST.store(start, Ordering::Relaxed);
+    let out = f();
+    (out, MOST.load(Ordering::Relaxed).saturating_sub(start))
 }
 
 fn ms(d: Duration) -> f64 {
@@ -161,6 +204,8 @@ fn bench() {
     let worlds = [
         ("compacted", common_transcript::Shape::new(7, target, 41)),
         ("long", common_transcript::Shape::new(11, target, 1)),
+        // Fewer messages after the last compaction than a chat buffers.
+        ("live", common_transcript::Shape::new(13, target, 161)),
     ];
     let mut runs: Vec<(String, PathBuf)> = worlds
         .iter()
@@ -182,6 +227,10 @@ fn bench() {
                 .args(["--ignored", "--nocapture", "--exact", "phase"])
                 .env("CLAUDIUS_TRANSCRIPT_BENCH_WORLD", world)
                 .env("CLAUDIUS_TRANSCRIPT_BENCH_PHASE", phase)
+                .env(
+                    "HOME",
+                    world.join(format!("home-{}-{phase}", std::process::id())),
+                )
                 .output()
                 .unwrap();
             let text = String::from_utf8_lossy(&out.stdout);
@@ -197,6 +246,103 @@ fn bench() {
     }
 }
 
+/// A live chat's phases, on a copy of the world's transcript in a HOME and
+/// repository of its own.
+fn live(world: &Path, phase: &str) {
+    use claudius_core::session::{Session, SessionOptions};
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    assert!(home.starts_with(world), "a HOME of its own");
+    let config = home.join(".claude");
+    let repo = home.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status();
+    assert!(git.unwrap().success());
+    let cwd = repo.canonicalize().unwrap().display().to_string();
+    assert!(paths::set_config_dir_override(config.clone()));
+    let dir = config
+        .join("projects")
+        .join(paths::sdk_project_dir_name(&cwd));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{SESSION}.jsonl"));
+    let src = world.join(format!("config/projects/-bench/{SESSION}.jsonl"));
+    std::fs::copy(src, &file).unwrap();
+    let size = std::fs::metadata(&file).unwrap().len() as f64 / 1e6;
+    let mut opts = SessionOptions {
+        id: Some(SESSION.into()),
+        resume: Some(SESSION.into()),
+        cwd: Some(cwd.clone()),
+        ..Default::default()
+    };
+    opts.runtime.claude_bin = Some("/usr/bin/true".into());
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _in = rt.enter();
+    let s = Session::new(opts).unwrap();
+    if phase == "start" {
+        let t = Instant::now();
+        let ((), peak) = with_heap(|| {
+            let _ = claudius_core::session_manager::last_recorded_permission_mode_at(SESSION, &cwd);
+            rt.block_on(s.start());
+            s.resync_from_disk();
+        });
+        println!(
+            "RESULT start  file {size:.1} MB  mode, start and first stream {:.0} ms  heap +{:.0} MiB",
+            ms(t.elapsed()),
+            mib(peak)
+        );
+        return;
+    }
+    let first = s.resync_from_disk();
+    let again = s.resync_from_disk();
+    if phase == "reconnect" {
+        let (_, peak) = with_heap(|| s.resync_from_disk());
+        let took = (0..10).map(|_| {
+            let t = Instant::now();
+            s.resync_from_disk();
+            ms(t.elapsed())
+        });
+        println!(
+            "RESULT reconnect  file {size:.1} MB  {first} messages, {again} sent again  {:.1} ms  heap +{:.0} MiB",
+            median(took.collect()),
+            mib(peak)
+        );
+        return;
+    }
+    let messages = sessions_store::messages(SESSION, Some(&cwd), true);
+    let mut parent = messages.last().unwrap()["uuid"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    drop(messages);
+    let (mut took, mut peaks) = (Vec::new(), Vec::new());
+    for n in 0..20 {
+        let uuid = format!("00000000-0000-4000-8000-{n:012}");
+        let line = serde_json::json!({
+            "type": if n % 2 == 0 { "user" } else { "assistant" },
+            "uuid": uuid, "parentUuid": parent, "sessionId": SESSION,
+            "timestamp": format!("2036-01-01T00:00:{n:02}.000Z"),
+            "message": {"role": "user", "content": "x".repeat(4000)},
+        });
+        parent = uuid;
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()).unwrap();
+        drop(f);
+        let t = Instant::now();
+        peaks.push(with_heap(|| assert!(s.resync_from_disk() >= 1)).1);
+        took.push(ms(t.elapsed()));
+    }
+    println!(
+        "RESULT write  file {size:.1} MB  {again} sent again  per write {:.1} ms  heap +{:.0} MiB",
+        median(took),
+        mib(peaks.into_iter().max().unwrap())
+    );
+}
+
 #[test]
 #[ignore = "one benchmark phase, spawned by `bench`"]
 fn phase() {
@@ -206,6 +352,9 @@ fn phase() {
     ) else {
         return;
     };
+    if ["reconnect", "write", "start"].contains(&phase.as_str()) {
+        return live(Path::new(&world), &phase);
+    }
     assert!(paths::set_config_dir_override(
         Path::new(&world).join("config")
     ));

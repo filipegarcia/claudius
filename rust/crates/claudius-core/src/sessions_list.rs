@@ -495,7 +495,18 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
         return vec![];
     }
     folder::test_hang(cwd.as_ref());
-    let child = Command::new("git")
+    let mut git = Command::new("git");
+    // `ai` (0.3.358) keeps credentials from git and from what it starts.
+    for (name, _) in std::env::vars_os() {
+        let upper = name.to_string_lossy().to_ascii_uppercase();
+        if ["ANTHROPIC_", "AWS_", "CLAUDE_", "OTEL_"]
+            .iter()
+            .any(|p| upper.starts_with(p))
+        {
+            git.env_remove(&name);
+        }
+    }
+    let child = git
         .args([
             "-c",
             "core.hooksPath=/dev/null",
@@ -514,17 +525,20 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
         return vec![];
     };
     let mut stdout = child.stdout.take().expect("piped stdout");
-    let reader = std::thread::spawn(move || {
+    let deadline = Instant::now() + Duration::from_millis(5000);
+    // Not joined: what git started can hold the pipe after git is gone.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = (&mut stdout).take(1024 * 1024 + 1).read_to_end(&mut buf);
-        buf
+        let _ = tx.send(buf);
     });
-    let deadline = Instant::now() + Duration::from_millis(5000);
+    let out = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5));
+            Ok(None) if out.is_ok() && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {
                 let _ = child.kill();
@@ -533,7 +547,9 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
             }
         }
     };
-    let out = reader.join().unwrap_or_default();
+    let Ok(out) = out else {
+        return vec![];
+    };
     if !status.is_some_and(|s| s.success()) || out.len() > 1024 * 1024 {
         return vec![];
     }

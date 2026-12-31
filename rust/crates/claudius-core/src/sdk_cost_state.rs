@@ -70,7 +70,7 @@ pub fn last_recorded_cost_state(id: &str, cwd: &str) -> Option<SdkCumulative> {
     }
     let dir = paths::project_root(cwd);
     let file = paths::within(&dir, &format!("{id}.jsonl"))?;
-    let f = std::fs::File::open(&file).ok()?;
+    let f = crate::read_meter::open(&file).ok()?;
     last_in(JsonlLines::new(f), id)
 }
 

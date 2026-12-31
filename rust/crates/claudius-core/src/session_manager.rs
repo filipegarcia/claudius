@@ -1408,7 +1408,7 @@ pub fn last_recorded_permission_mode_at(id: &str, cwd: &str) -> Option<Transcrip
     }
     let dir = paths::project_root(cwd);
     let file = paths::within(&dir, &format!("{id}.jsonl"))?;
-    let f = std::fs::File::open(&file).ok()?;
+    let f = crate::read_meter::open(&file).ok()?;
     let mut last = None;
     // `jsonlLines(createReadStream(file, "utf8"))`: lossy UTF-8, `\n` only;
     // `JSON.parse` takes a lone surrogate escape.
@@ -1610,7 +1610,7 @@ pub fn read_transcript_links(
         .map(std::path::PathBuf::from)
         .unwrap_or_else(crate::resumed_transcript::default_projects_base);
     let target = paths::within(&base, file)?;
-    let f = std::fs::File::open(&target).ok()?;
+    let f = crate::read_meter::open(&target).ok()?;
     let mut rows: HashMap<String, LinkRow> = HashMap::new();
     let mut pos: usize = 0;
     for line in crate::jsonl_lines::JsonlLines::new(f) {

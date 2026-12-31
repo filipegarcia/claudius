@@ -1,6 +1,10 @@
 //! Where a session's transcript is, and deleting it: the SDK's `fs` lookup
-//! behind `getSessionInfo` / `getSessionMessages`, and `deleteSession`
-//! (`F2e` → `T4` / `L2e`), SDK 0.3.299 without a `sessionStore`.
+//! behind `getSessionInfo` / `getSessionMessages`, `forkSession` and
+//! `renameSession`, and `deleteSession` (`F2e` → `T4` / `L2e`), SDK 0.3.299
+//! without a `sessionStore`.
+//!
+//! Every lookup goes through [`each_dir`]. `paths::encode_project_dir` names
+//! Claudius's own data and must not be used to find a transcript.
 //!
 //! - **Find** (`fs`): with a `dir`, its realpath (NFC on macOS; the text as
 //!   given when that fails), then that path's project dirs (`Hn`: the exact
@@ -66,34 +70,100 @@ fn probe(base: &str, dir: &Path, file_name: &str, project_path: Option<&str>) ->
     })
 }
 
+/// Each project dir the SDK looks in for `dir`'s transcripts, in its order,
+/// until `f` answers. `f` also gets the resolved `dir` or worktree. Git runs
+/// only when none of the dir's own ones answered. No `dir`, or `""`, is
+/// every entry of `<projects>`.
+fn each_dir<T>(
+    dir: Option<&str>,
+    env: &ListEnv,
+    mut f: impl FnMut(&Path, Option<&str>) -> Option<T>,
+) -> Option<T> {
+    let Some(dir) = dir.filter(|d| !d.is_empty()) else {
+        return sessions_list::read_dir_sorted(&env.projects)?
+            .iter()
+            .find_map(|(name, _)| f(&env.projects.join(name), None));
+    };
+    let d = sessions_list::resolved(dir);
+    let mut within = |p: &str| {
+        sessions_list::project_dirs(p, env)
+            .iter()
+            .find_map(|x| f(x, Some(p)))
+    };
+    if let Some(hit) = within(&d) {
+        return Some(hit);
+    }
+    sessions_list::git_worktrees(&d)
+        .iter()
+        .filter(|w| **w != d)
+        .find_map(|w| within(w))
+}
+
 /// `fs(id, dir)`: the transcript `getSessionInfo` / `getSessionMessages`
 /// read. The caller has checked `session_id` is a UUID.
 pub fn find(session_id: &str, dir: Option<&str>, env: &ListEnv) -> Option<Found> {
     let base = projects_base(env);
     let file_name = format!("{session_id}.jsonl");
-    let Some(dir) = dir else {
-        let names = sessions_list::read_dir_sorted(&env.projects)?;
-        return names
-            .iter()
-            .find_map(|(name, _)| probe(&base, &env.projects.join(name), &file_name, None));
-    };
-    let d = sessions_list::resolved(dir);
-    for f in sessions_list::project_dirs(&d, env) {
-        if let Some(found) = probe(&base, &f, &file_name, Some(&d)) {
-            return Some(found);
+    each_dir(dir, env, |d, p| probe(&base, d, &file_name, p))
+}
+
+/// `XJe(id, dir)` (0.3.358), `forkSession`'s: the first copy that can be read
+/// and isn't empty, with its bytes. The caller has checked the id.
+pub fn read_source(
+    session_id: &str,
+    dir: Option<&str>,
+    env: &ListEnv,
+) -> Option<(PathBuf, Vec<u8>)> {
+    let base = projects_base(env);
+    let file_name = format!("{session_id}.jsonl");
+    each_dir(dir, env, |d, _| {
+        let target = node_path::resolve(&[&d.to_string_lossy(), &file_name]);
+        // Not a FIFO: reading one would wait for a writer.
+        if !target.starts_with(&base) || !std::fs::metadata(&target).is_ok_and(|m| m.is_file()) {
+            return None;
         }
-    }
-    for wt in sessions_list::git_worktrees(&d) {
-        if wt == d {
-            continue;
+        let bytes = std::fs::read(&target).ok().filter(|b| !b.is_empty())?;
+        Some((PathBuf::from(target), bytes))
+    })
+}
+
+/// `Zde` / `FO` (0.3.358), `renameSession`'s: append `line` to the first copy
+/// that isn't empty. `Ok(false)`: there is none. A copy that can't be opened
+/// or written ends the search with that error. The caller has checked the id.
+pub fn append(
+    session_id: &str,
+    dir: Option<&str>,
+    line: &str,
+    env: &ListEnv,
+) -> Result<bool, FsError> {
+    use std::io::Write;
+    let base = projects_base(env);
+    let file_name = format!("{session_id}.jsonl");
+    each_dir(dir, env, |d, _| {
+        let target = node_path::resolve(&[&d.to_string_lossy(), &file_name]);
+        if !target.starts_with(&base) {
+            return None;
         }
-        for f in sessions_list::project_dirs(&wt, env) {
-            if let Some(found) = probe(&base, &f, &file_name, Some(&wt)) {
-                return Some(found);
+        let mut file = match std::fs::OpenOptions::new().append(true).open(&target) {
+            Ok(file) => file,
+            Err(e) if matches!(node_fs::code(&e).as_deref(), Some("ENOENT" | "ENOTDIR")) => {
+                return None;
             }
+            Err(e) => return Some(Err(FsError::new(&e, "open", Some(&target), None))),
+        };
+        match file.metadata() {
+            Ok(m) if m.len() == 0 => return None,
+            Ok(_) => {}
+            Err(e) => return Some(Err(FsError::new(&e, "fstat", None, None))),
         }
-    }
-    None
+        let written = file.write_all(line.as_bytes());
+        Some(
+            written
+                .map(|()| true)
+                .map_err(|e| FsError::new(&e, "write", None, None)),
+        )
+    })
+    .unwrap_or(Ok(false))
 }
 
 /// `L2e`: the project dirs a delete looks in, in order.
