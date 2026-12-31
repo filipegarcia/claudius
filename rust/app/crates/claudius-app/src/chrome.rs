@@ -708,10 +708,11 @@ pub(crate) fn on_key(
         }
         shell.close_tab_menu(cx);
     }
-    if crate::shortcuts::matches(
+    if crate::shortcuts::matches_on(
         "session.focusTitle",
         &e.keystroke,
         crate::shortcuts::active(cx),
+        &crate::shortcuts::Layout::current(cx),
     ) && shell.focus_title(cx)
     {
         cx.stop_propagation();

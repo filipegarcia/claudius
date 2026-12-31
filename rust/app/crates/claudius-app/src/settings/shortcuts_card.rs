@@ -283,7 +283,7 @@ impl SettingsScreen {
             return true;
         }
         let modifier_only = shortcuts::action(id).is_some_and(|a| a.modifier_only);
-        let binding = match shortcuts::record(keystroke) {
+        let binding = match shortcuts::record_on(keystroke, &shortcuts::Layout::current(cx)) {
             Recorded::Modifier => return true,
             Recorded::Chord(b) if modifier_only => Binding { code: None, ..b },
             Recorded::Unknown { mods, .. } if modifier_only => mods,

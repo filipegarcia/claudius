@@ -20,7 +20,7 @@
 //! rebinds the keymap live, and [`binding_of`] / [`palette_rows`] read the
 //! overrides it applied ([`active`]).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -499,10 +499,15 @@ pub const KEY_LISTENED: [&str; 1] = ["session.focusTitle"];
 /// `ctrl`, Control must be down and ⌘ exactly when `mod` asks), and the key
 /// its code unless it has none. A bare modifier's press is no chord.
 pub fn matches(id: &str, keystroke: &Keystroke, overrides: &Overrides) -> bool {
+    matches_on(id, keystroke, overrides, &Layout::default())
+}
+
+/// [`matches`] for a key typed on `layout`.
+pub fn matches_on(id: &str, keystroke: &Keystroke, overrides: &Overrides, layout: &Layout) -> bool {
     let Some(b) = overrides.resolve(id) else {
         return false;
     };
-    let (mods, code) = match record(keystroke) {
+    let (mods, code) = match record_on(keystroke, layout) {
         Recorded::Chord(k) => (Binding { code: None, ..k }, k.code),
         Recorded::Unknown { mods, .. } => (mods, None),
         Recorded::Modifier => return false,
@@ -514,6 +519,56 @@ pub fn matches(id: &str, keystroke: &Keystroke, overrides: &Overrides) -> bool {
         Binding { code: None, ..b } == mods
     };
     held && (b.code.is_none() || b.code == code)
+}
+
+/// What the keyboard types where the US one has a digit or a symbol, as
+/// macOS places key equivalents (GPUI's table for the layout; empty for the
+/// US one and off macOS): `1` is `&` on a French keyboard, `!` (Shift) is
+/// `1`. A binding names the key's position, as the TS's
+/// `KeyboardEvent.code` does (GF331). Letters stay the printed ones, but
+/// for the few layouts without some of them (Azeri, Sami, Turkmen), where
+/// the table gives the key in their place.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layout(BTreeMap<char, char>);
+
+impl FromIterator<(char, char)> for Layout {
+    fn from_iter<T: IntoIterator<Item = (char, char)>>(pairs: T) -> Self {
+        Layout(pairs.into_iter().collect())
+    }
+}
+
+/// The only character of a key's name.
+fn single(key: &str) -> Option<char> {
+    let mut chars = key.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+
+impl Layout {
+    /// The keyboard in use.
+    pub fn current(cx: &App) -> Layout {
+        let table = cx.keyboard_mapper().get_key_equivalents();
+        table.into_iter().flatten().map(|(k, v)| (*k, *v)).collect()
+    }
+
+    /// What this keyboard types on the US layout's key `us`.
+    fn typed(&self, us: &str) -> String {
+        single(us)
+            .and_then(|c| self.0.get(&c))
+            .map_or_else(|| us.to_owned(), char::to_string)
+    }
+
+    /// The US layout's key where this keyboard types `key`; none when the
+    /// table doesn't say (a character the US key of that name has, which
+    /// types another one here).
+    fn us(&self, key: &str) -> Option<String> {
+        let Some(c) = single(key) else {
+            return Some(key.to_owned());
+        };
+        match self.0.iter().find(|(_, typed)| **typed == c) {
+            Some((us, _)) => Some(us.to_string()),
+            None => (!self.0.contains_key(&c)).then(|| key.to_owned()),
+        }
+    }
 }
 
 /// The registry entry of an id (`SHORTCUT_BY_ID`).
@@ -688,6 +743,11 @@ pub enum Recorded {
 /// `bindingFromEvent` over a GPUI keystroke: `mod` is ⌘ or Ctrl, and a
 /// shifted character (`}`) is its key with Shift (`⇧]`).
 pub fn record(keystroke: &Keystroke) -> Recorded {
+    record_on(keystroke, &Layout::default())
+}
+
+/// [`record`] for a key typed on `layout`.
+pub fn record_on(keystroke: &Keystroke, layout: &Layout) -> Recorded {
     if keystroke.is_modifier_key() {
         return Recorded::Modifier;
     }
@@ -699,7 +759,7 @@ pub fn record(keystroke: &Keystroke) -> Recorded {
         shift: m.shift,
         code: None,
     };
-    match code_of_key(&keystroke.key) {
+    match layout.us(&keystroke.key).as_deref().and_then(code_of_key) {
         Some((code, implied_shift)) => Recorded::Chord(Binding {
             shift: mods.shift || implied_shift,
             code: Some(code),
@@ -716,6 +776,11 @@ pub fn record(keystroke: &Keystroke) -> Recorded {
 /// shifted digit or bracket also the typed form (`cmd-}`). `mac` picks ⌘
 /// or Ctrl for `mod`.
 pub fn keystrokes(binding: Binding, mac: bool) -> Vec<String> {
+    keystrokes_on(binding, mac, &Layout::default())
+}
+
+/// [`keystrokes`] as they are typed on `layout`.
+fn keystrokes_on(binding: Binding, mac: bool, layout: &Layout) -> Vec<String> {
     let Some(key) = binding.code.and_then(key_name) else {
         return Vec::new();
     };
@@ -740,12 +805,12 @@ pub fn keystrokes(binding: Binding, mac: bool) -> Vec<String> {
     if binding.shift {
         let mut with_shift = mods.clone();
         with_shift.push("shift");
-        out.push(join(&with_shift, key));
+        out.push(join(&with_shift, &layout.typed(key)));
         if let Some(typed) = shifted(key) {
-            out.push(join(&mods, typed));
+            out.push(join(&mods, &layout.typed(typed)));
         }
     } else {
-        out.push(join(&mods, key));
+        out.push(join(&mods, &layout.typed(key)));
     }
     out
 }
@@ -805,15 +870,25 @@ pub fn binds_ctrl_on_mac(id: &str) -> bool {
 /// ([`binds_ctrl_on_mac`]). The `cmd-` keystrokes come first so any menu
 /// lookup (`bindings_for_action().next()`) sees ⌘ first.
 pub fn shortcut_keystrokes(id: &str, binding: Binding, mac: bool) -> Vec<String> {
-    let mut out = keystrokes(binding, mac);
+    shortcut_keystrokes_on(id, binding, mac, &Layout::default())
+}
+
+/// [`shortcut_keystrokes`] as they are typed on `layout`.
+pub fn shortcut_keystrokes_on(
+    id: &str,
+    binding: Binding,
+    mac: bool,
+    layout: &Layout,
+) -> Vec<String> {
+    let mut out = keystrokes_on(binding, mac, layout);
     if mac && binding.cmd && binds_ctrl_on_mac(id) {
-        out.extend(keystrokes(binding, false));
+        out.extend(keystrokes_on(binding, false, layout));
     }
     out
 }
 
 /// The GPUI key bindings of the effective shortcuts, each in its context.
-fn key_bindings(overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
+fn key_bindings(overrides: &Overrides, layout: &Layout, cx: &App) -> Vec<KeyBinding> {
     let mac = cfg!(target_os = "macos");
     let mut contexts: Vec<(&str, Rc<KeyBindingContextPredicate>)> = Vec::new();
     let mut bindings = Vec::new();
@@ -828,7 +903,7 @@ fn key_bindings(overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
                 p
             }
         };
-        for keys in shortcut_keystrokes(s.id, s.binding, mac) {
+        for keys in shortcut_keystrokes_on(s.id, s.binding, mac, layout) {
             // Every key in `KEYS` parses (a test checks), so this keeps all.
             if let Ok(binding) =
                 KeyBinding::load(&keys, (s.action)(), Some(context.clone()), false, None, cx)
@@ -844,6 +919,8 @@ fn key_bindings(overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
 /// the app's block of bindings sits (how many bindings precede it).
 struct ActiveKeymap {
     overrides: Overrides,
+    /// The keyboard it was built for.
+    layout: Layout,
     anchor: usize,
 }
 
@@ -854,8 +931,16 @@ impl Global for ActiveKeymap {}
 pub fn bind(cx: &mut App) {
     let anchor = cx.key_bindings().borrow().bindings().len();
     let overrides = Overrides::default();
-    cx.bind_keys(key_bindings(&overrides, cx));
-    cx.set_global(ActiveKeymap { overrides, anchor });
+    let layout = Layout::current(cx);
+    cx.bind_keys(key_bindings(&overrides, &layout, cx));
+    cx.set_global(ActiveKeymap {
+        overrides,
+        layout,
+        anchor,
+    });
+    // Another keyboard picked in the menu bar: its own keys.
+    cx.on_keyboard_layout_change(|cx| apply(active(cx).clone(), cx))
+        .detach();
 }
 
 /// Rebinds the keymap under `overrides`, live: the old chords stop firing
@@ -874,8 +959,9 @@ pub fn bind(cx: &mut App) {
 /// version and refresh the windows.
 pub fn apply(overrides: Overrides, cx: &mut App) {
     let keymap = cx.key_bindings();
+    let layout = Layout::current(cx);
     let anchor = match cx.try_global::<ActiveKeymap>() {
-        Some(active) if active.overrides == overrides => return,
+        Some(active) if active.overrides == overrides && active.layout == layout => return,
         Some(active) => active.anchor,
         None => keymap.borrow().bindings().len(),
     };
@@ -888,11 +974,15 @@ pub fn apply(overrides: Overrides, cx: &mut App) {
         .collect();
     let anchor = anchor.min(kept.len());
     let after = kept.split_off(anchor);
-    kept.extend(key_bindings(&overrides, cx));
+    kept.extend(key_bindings(&overrides, &layout, cx));
     kept.extend(after);
     cx.clear_key_bindings();
     cx.bind_keys(kept);
-    cx.set_global(ActiveKeymap { overrides, anchor });
+    cx.set_global(ActiveKeymap {
+        overrides,
+        layout,
+        anchor,
+    });
     // The menu's key equivalents come from the keymap (U18a).
     crate::menu_bar::refresh(cx);
 }
@@ -2003,6 +2093,125 @@ fn picker_first(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GPUI's tables (gpui-fast-macos keyboard.rs), the entries used here.
+    fn french() -> Layout {
+        Layout::from_iter([
+            ('!', '1'),
+            ('@', '2'),
+            ('#', '3'),
+            ('$', '4'),
+            ('%', '5'),
+            ('^', '6'),
+            ('&', '7'),
+            ('*', '8'),
+            ('(', '9'),
+            (')', '0'),
+            ('1', '&'),
+            ('2', 'é'),
+            ('3', '"'),
+            ('4', '\''),
+            ('5', '('),
+            ('6', '§'),
+            ('7', 'è'),
+            ('8', '!'),
+            ('9', 'ç'),
+            ('0', 'à'),
+            ('[', '^'),
+            (']', '$'),
+            ('{', '¨'),
+            ('}', '*'),
+            ('\\', '`'),
+            ('/', ':'),
+            ('.', ';'),
+        ])
+    }
+
+    fn german() -> Layout {
+        Layout::from_iter([
+            ('"', '`'),
+            ('#', '§'),
+            ('&', '/'),
+            ('(', ')'),
+            (')', '='),
+            ('*', '('),
+            ('/', 'ß'),
+            (';', 'ü'),
+            ('=', '*'),
+            ('@', '"'),
+            ('[', 'ö'),
+            (']', 'ä'),
+            ('\\', '#'),
+            ('^', '&'),
+            ('{', 'Ö'),
+            ('}', 'Ä'),
+        ])
+    }
+
+    /// The actions bound to `keys` on `layout`.
+    fn bound(keys: &str, layout: &Layout) -> Vec<&'static str> {
+        shortcuts()
+            .into_iter()
+            .filter(|s| {
+                shortcut_keystrokes_on(s.id, s.binding, true, layout)
+                    .iter()
+                    .any(|k| k == keys)
+            })
+            .map(|s| s.label)
+            .collect()
+    }
+
+    /// GF331. macOS reports a shifted symbol or digit as the character it
+    /// types, without Shift.
+    #[test]
+    fn digits_and_symbols_follow_the_keyboard() {
+        // By position on a French keyboard: unshifted, then with Shift.
+        let row = ["&", "é", "\"", "'", "(", "§", "è", "!", "ç"];
+        for (i, key) in row.iter().enumerate() {
+            let n = i + 1;
+            let go = if n == 9 {
+                "Last tab".into()
+            } else {
+                format!("Go to tab {n}")
+            };
+            assert_eq!(bound(&format!("cmd-{key}"), &french()), [go]);
+            let ws = format!("Go to workspace {n}");
+            assert_eq!(bound(&format!("cmd-alt-{key}"), &french()), [ws]);
+            let select = bound(&format!("cmd-{n}"), &french());
+            assert_eq!(select.len(), 1, "{select:?}");
+            assert!(select[0].starts_with(&format!("Select tab {n}")));
+        }
+        assert_eq!(bound("cmd-`", &french()), ["Toggle split view"]);
+        assert_eq!(bound("cmd-*", &french()), ["Next workspace"]);
+        assert_eq!(bound("cmd-¨", &french()), ["Previous workspace"]);
+
+        let row = ["!", "\"", "§", "$", "%", "&", "/", "(", ")"];
+        for (i, key) in row.iter().enumerate() {
+            let n = i + 1;
+            // Cmd+Shift+7 types "/" there: tab 7, not the cheatsheet.
+            let select = bound(&format!("cmd-{key}"), &german());
+            assert_eq!(select.len(), 1, "{key} {select:?}");
+            assert!(select[0].starts_with(&format!("Select tab {n}")));
+        }
+        assert_eq!(bound("cmd-1", &german()), ["Go to tab 1"]);
+        assert_eq!(bound("cmd-ß", &german()), ["Show keyboard cheatsheet"]);
+        assert_eq!(bound("cmd-#", &german()), ["Toggle split view"]);
+        assert_eq!(bound("cmd-Ä", &german()), ["Next workspace"]);
+        assert_eq!(bound("cmd-Ö", &german()), ["Previous workspace"]);
+
+        // Every chord of both parses, and the recorder reads it back.
+        for layout in [french(), german()] {
+            for s in shortcuts() {
+                for keys in keystrokes_on(s.binding, true, &layout) {
+                    let k = keystroke(&keys);
+                    assert_eq!(record_on(&k, &layout), Recorded::Chord(s.binding), "{keys}");
+                }
+            }
+        }
+        // A key whose place the table doesn't give isn't guessed.
+        let k = keystroke("cmd-/");
+        assert!(matches!(record_on(&k, &french()), Recorded::Unknown { .. }));
+    }
 
     const fn mods(cmd: bool, alt: bool, shift: bool) -> Binding {
         Binding {

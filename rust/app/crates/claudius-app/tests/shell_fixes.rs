@@ -9,6 +9,9 @@
 //!   `workspace-shortcut-number-<id>`, WorkspaceSwitcher.tsx:475), on the
 //!   first nine tiles only, each on its own tile.
 //!
+//! - Ctrl+Enter is ⌘Enter in a text box, as the boxes' "⌘/Ctrl+Enter"
+//!   says (GF332).
+//!
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -26,9 +29,11 @@ use claudius_settings::fixture::FixtureSettingsData;
 use claudius_settings::{Scope, SettingsData};
 use claudius_ui_driver::Drive as _;
 use gpui::{
-    AppContext as _, Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource,
-    TestAppContext, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
+    AppContext as _, Bounds, Context, Entity, IntoElement, Modifiers, Pixels, Render, ScrollDelta,
+    ScrollEvent, ScrollSource, Subscription, TestAppContext, TouchPhase, VisualTestContext, Window,
+    WindowOptions, point, px, size,
 };
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use serde_json::json;
 
 fn app() -> TestAppContext {
@@ -188,4 +193,48 @@ fn the_first_nine_workspace_tiles_carry_their_number_chip() {
         let text = cx.read(|cx| shortcuts::workspace_chip(i, shortcuts::active(cx)));
         assert_eq!(text, None, "tile {i}");
     }
+}
+
+/// A text box that keeps the Enters it gets.
+struct TextBox {
+    input: Entity<InputState>,
+    seen: Vec<(bool, bool)>,
+    _sub: Subscription,
+}
+
+impl Render for TextBox {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Input::new(&self.input)
+    }
+}
+
+#[test]
+fn ctrl_enter_is_command_enter_in_a_text_box() {
+    let app = app();
+    let (handle, view) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx: &mut Context<TextBox>| {
+                    let input = cx.new(|cx| InputState::new(window, cx));
+                    input.update(cx, |i, cx| i.focus(window, cx));
+                    let _sub = cx.subscribe(&input, |this: &mut TextBox, _, ev, _| {
+                        if let InputEvent::PressEnter { secondary, shift } = ev {
+                            this.seen.push((*secondary, *shift));
+                        }
+                    });
+                    TextBox {
+                        input,
+                        seen: Vec::new(),
+                        _sub,
+                    }
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, &app);
+    cx.settle();
+    cx.simulate_keystrokes("enter cmd-enter ctrl-enter");
+    cx.settle();
+    let seen = cx.read(|cx| view.read(cx).seen.clone());
+    assert_eq!(seen, [(false, false), (true, false), (true, false)]);
 }
