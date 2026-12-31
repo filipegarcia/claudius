@@ -1689,6 +1689,270 @@
       }
     },
     {
+      "name": "mdm_settings_dict",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Settings</key>\n\t<dict>\n\t\t<key>availableModelsMatch</key>\n\t\t<string>exact</string>\n\t\t<key>deniedModels</key>\n\t\t<array>\n\t\t\t<string>in</string>\n\t\t</array>\n\t</dict>\n</dict>\n</plist>\n"
+        }
+      },
+      "managed": {
+        "availableModelsMatch": "exact",
+        "deniedModels": [
+          "in"
+        ]
+      },
+      "origin": "plist",
+      "policy": {
+        "deniedModels": [
+          "in"
+        ],
+        "availableModelsMatch": "exact"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "mdm_settings_text",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Settings</key>\n\t<string>{\"deniedModels\":[\"in\"],\"modelPricing\":{\"multiplier\":2}}</string>\n</dict>\n</plist>\n"
+        }
+      },
+      "managed": {
+        "deniedModels": [
+          "in"
+        ],
+        "modelPricing": {
+          "multiplier": 2
+        }
+      },
+      "origin": "plist",
+      "policy": {
+        "deniedModels": [
+          "in"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": {
+        "multiplier": 2
+      },
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "mdm_settings_own_key_wins",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Settings</key>\n\t<dict>\n\t\t<key>deniedModels</key>\n\t\t<array>\n\t\t\t<string>in</string>\n\t\t</array>\n\t\t<key>modelPricing</key>\n\t\t<dict>\n\t\t\t<key>multiplier</key>\n\t\t\t<integer>2</integer>\n\t\t</dict>\n\t</dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>own</string>\n\t</array>\n</dict>\n</plist>\n"
+        }
+      },
+      "managed": {
+        "deniedModels": [
+          "own"
+        ],
+        "modelPricing": {
+          "multiplier": 2
+        }
+      },
+      "origin": "plist",
+      "policy": {
+        "deniedModels": [
+          "own"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": {
+        "multiplier": 2
+      },
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "mdm_settings_not_an_object",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Settings</key>\n\t<string>not json</string>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>own</string>\n\t</array>\n</dict>\n</plist>\n"
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"f\"]}"
+      },
+      "managed": {
+        "deniedModels": [
+          "own"
+        ]
+      },
+      "origin": "plist",
+      "policy": {
+        "deniedModels": [
+          "own"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "mdm_settings_empty_file_used",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Settings</key>\n\t<dict/>\n</dict>\n</plist>\n"
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"f\"]}"
+      },
+      "managed": {
+        "deniedModels": [
+          "f"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "f"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "mdm_settings_cleanup_keys",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Settings</key>\n\t<dict>\n\t\t<key>cleanupPeriodDays</key>\n\t\t<integer>5</integer>\n\t\t<key>deniedModels</key>\n\t\t<array>\n\t\t\t<string>in</string>\n\t\t</array>\n\t\t<key>desktopSessionCleanupPeriodDays</key>\n\t\t<integer>6</integer>\n\t</dict>\n\t<key>cleanupPeriodDays</key>\n\t<integer>9</integer>\n</dict>\n</plist>\n"
+        }
+      },
+      "managed": {
+        "deniedModels": [
+          "in"
+        ]
+      },
+      "origin": "plist",
+      "policy": {
+        "deniedModels": [
+          "in"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "mdm_settings_only_cleanup",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Settings</key>\n\t<dict>\n\t\t<key>cleanupPeriodDays</key>\n\t\t<integer>5</integer>\n\t</dict>\n</dict>\n</plist>\n"
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"f\"]}"
+      },
+      "managed": null,
+      "origin": "plist",
+      "policy": {
+        "deniedModels": null,
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "file_settings_key_stays",
+      "files": {
+        "managed-settings.json": "{\"Settings\":{\"deniedModels\":[\"in\"]},\"model\":\"x\"}"
+      },
+      "managed": null,
+      "origin": "file",
+      "policy": {
+        "deniedModels": null,
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "file_lone_surrogate",
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"d\"],\"model\":\"a\\ud800\"}"
+      },
+      "managed": {
+        "deniedModels": [
+          "d"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "d"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "file_200_levels",
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"d\"],\"other\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+      },
+      "managed": {
+        "deniedModels": [
+          "d"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "d"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "file_number_past_f64",
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"d\"],\"cleanupPeriodDays\":1e400}"
+      },
+      "managed": {
+        "deniedModels": [
+          "d"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "d"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
       "name": "mdm_binary_plist",
       "plists": {
         "device": {
@@ -3012,6 +3276,35 @@
       "pricing": {
         "multiplier": 3
       },
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
+    },
+    {
+      "name": "reg_lone_surrogate",
+      "registry": {
+        "hklm": {
+          "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"],\"model\":\"\\ud800\"}\r\n\r\n"
+        },
+        "hkcu": {
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "code": 1
+        }
+      },
+      "managed": {
+        "deniedModels": [
+          "h"
+        ]
+      },
+      "origin": "hklm",
+      "policy": {
+        "deniedModels": [
+          "h"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
       "machinePolicy": {
         "didNotLoad": false
       },

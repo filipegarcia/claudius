@@ -760,6 +760,18 @@ const cases = [
   ["deep_nesting_in_denied_models", { files: { [M]: J({ deniedModels: ["a", nest(70, ["b"]), "c"], modelPricing: { overrides: { r: { ...row(1), deep: nest(70, 1) } } } }) } }],
   // MDM plist tier (macOS). `user` is <root>/<user>/..., `device` <root>/....
   ["mdm_device_only", { plists: { device: { json: { deniedModels: ["d"], availableModelsMatch: "exact" } } } }],
+  // A profile's `Settings` key, and texts only JSON.parse reads (GF166).
+  ["mdm_settings_dict", { plists: { device: { json: { Settings: { deniedModels: ["in"], availableModelsMatch: "exact" } } } } }],
+  ["mdm_settings_text", { plists: { device: { json: { Settings: J({ deniedModels: ["in"], modelPricing: { multiplier: 2 } }) } } } }],
+  ["mdm_settings_own_key_wins", { plists: { device: { json: { Settings: { deniedModels: ["in"], modelPricing: { multiplier: 2 } }, deniedModels: ["own"] } } } }],
+  ["mdm_settings_not_an_object", { plists: { device: { json: { Settings: "not json", deniedModels: ["own"] } } }, files: { [M]: J({ deniedModels: ["f"] }) } }],
+  ["mdm_settings_empty_file_used", { plists: { device: { json: { Settings: {} } } }, files: { [M]: J({ deniedModels: ["f"] }) } }],
+  ["mdm_settings_cleanup_keys", { plists: { device: { json: { Settings: { cleanupPeriodDays: 5, desktopSessionCleanupPeriodDays: 6, deniedModels: ["in"] }, cleanupPeriodDays: 9 } } } }],
+  ["mdm_settings_only_cleanup", { plists: { device: { json: { Settings: { cleanupPeriodDays: 5 } } } }, files: { [M]: J({ deniedModels: ["f"] }) } }],
+  ["file_settings_key_stays", { files: { [M]: J({ Settings: { deniedModels: ["in"] }, model: "x" }) } }],
+  ["file_lone_surrogate", { files: { [M]: '{"deniedModels":["d"],"model":"a\\ud800"}' } }],
+  ["file_200_levels", { files: { [M]: J({ deniedModels: ["d"], other: nest(200, { a: 1 }) }) } }],
+  ["file_number_past_f64", { files: { [M]: '{"deniedModels":["d"],"cleanupPeriodDays":1e400}' } }],
   ["mdm_binary_plist", { plists: { device: { binary: { deniedModels: ["bin"], modelPricing: { multiplier: 2.5 } } } } }],
   ["mdm_user_over_device", { plists: { user: { json: { deniedModels: ["u"] } }, device: { json: { deniedModels: ["d"] } } } }],
   ["mdm_user_empty_dict_hides_device", { plists: { user: { json: {} }, device: { json: { deniedModels: ["d"] } } } }],
@@ -844,6 +856,7 @@ function registryCases() {
   return [
     ["reg_hklm_only", { registry: { hklm: v({ deniedModels: ["h"], availableModelsMatch: "exact" }) } }],
     ["reg_hkcu_only", { registry: { hklm: missing, hkcu: v({ deniedModels: ["u"], modelPricing: { multiplier: 3 } }) } }],
+    ["reg_lone_surrogate", { registry: { hklm: value('{"deniedModels":["h"],"model":"\\ud800"}'), hkcu: missing } }],
     ["reg_hklm_over_hkcu", { registry: { hklm: v({ deniedModels: ["h"] }), hkcu: v({ deniedModels: ["u"] }) } }],
     ["reg_hklm_beats_file", { registry: { hklm: v({ deniedModels: ["h"] }) }, files: { [M]: J({ deniedModels: ["f"] }) } }],
     ["reg_hklm_substitute_loses_to_file_but_binds", { registry: { hklm: v({ availableModelsMatch: "bogus" }) }, files: { [M]: J({ deniedModels: ["f"] }) } }],
