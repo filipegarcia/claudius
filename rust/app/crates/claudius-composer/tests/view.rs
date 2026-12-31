@@ -374,10 +374,40 @@ fn stop_interrupts_the_running_turn() {
     let (_view, cx) = open(&mut app, &fx, S1);
     send(cx, "long job");
     assert!(pending(&fx, S1));
+    // Past the moment in which a click still means the other button.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
     click(cx, "composer-interrupt");
     assert!(!pending(&fx, S1));
     assert!(!fx.busy(S1));
     assert!(drawn(cx, "composer-send"));
+}
+
+/// GF558: Send and Stop share one spot, so a click that comes just after
+/// one took the other's place was meant for the one that was there.
+#[test]
+fn a_click_right_after_the_swap_does_nothing() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx, S1);
+    // A double-click on Send doesn't stop the turn it started.
+    typed(cx, "long job");
+    click(cx, "composer-send");
+    assert!(pending(&fx, S1));
+    click(cx, "composer-interrupt");
+    assert!(pending(&fx, S1), "still running");
+    // Stop clicked as the turn ends doesn't send the draft.
+    typed(cx, "not ready yet");
+    fx.finish(S1);
+    settle(cx);
+    click(cx, "composer-send");
+    assert_eq!(prompts(&fx, S1), ["long job"]);
+    assert_eq!(editor_text(&view, cx), "not ready yet");
+    // Enter in the box is no such click, and later the button sends.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    click(cx, "composer-send");
+    assert_eq!(prompts(&fx, S1), ["long job", "not ready yet"]);
 }
 
 #[test]
@@ -466,6 +496,9 @@ fn the_composer_follows_a_turn_the_transcripts_play() {
     transcripts.insert_streaming(S1, &history, script::demo(S1, 1_000.0, 60.0).1);
     settle(cx);
     assert!(drawn(cx, "composer-interrupt"));
+    // Past the moment in which a click still means the other button.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
     click(cx, "composer-interrupt");
     assert!(!pending(&fx, S1));
     assert!(drawn(cx, "composer-send"));

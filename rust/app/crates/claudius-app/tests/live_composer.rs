@@ -232,6 +232,8 @@ fn the_composer_drives_the_live_chat() {
     wait(cx, "the turn running", |cx| {
         cx.debug_bounds("composer-interrupt").map(|_| ())
     });
+    // Past the moment in which a click still means Send (GF558).
+    cx.executor().advance_clock(Duration::from_millis(400));
     click(cx, "composer-interrupt");
     // The interrupt goes to the CLI whether or not its turn still runs (the
     // server sends it while the CLI lives); the fake CLI reads it after its
