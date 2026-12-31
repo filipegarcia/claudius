@@ -295,8 +295,7 @@ impl StatusLineView {
 
     /// `session.refreshSessions()`.
     pub fn refresh_sessions(&mut self) {
-        self.target
-            .act(Box::new(|s, env| s.refresh_session_list(env)));
+        self.target.refresh_sessions();
     }
 
     /// The picker's rows (`pickerSessions`, the workspace's root).

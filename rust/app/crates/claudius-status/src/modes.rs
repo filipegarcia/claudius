@@ -76,6 +76,17 @@ pub const MODE_META: [ModeMeta; 6] = [
     },
 ];
 
+/// A restored tab whose server doesn't say which mode it will resume in:
+/// said, rather than shown as `default` (the port's own; the TS shows
+/// `default`).
+pub const UNKNOWN_MODE: ModeMeta = ModeMeta {
+    mode: "unknown",
+    label: "Unknown",
+    description: "Shown once the conversation resumes",
+    icon: "Shield",
+    tone: Tone::Muted,
+};
+
 /// `PERMISSION_MODE_META[mode]`, `None` for a mode it doesn't list.
 pub fn mode_meta(mode: &str) -> Option<&'static ModeMeta> {
     MODE_META.iter().find(|m| m.mode == mode)
@@ -86,6 +97,9 @@ pub fn mode_meta(mode: &str) -> Option<&'static ModeMeta> {
 /// port shows `default`'s row instead (the server only ever sends listed
 /// modes).
 pub fn trigger_meta(mode: &str) -> &'static ModeMeta {
+    if mode == UNKNOWN_MODE.mode {
+        return &UNKNOWN_MODE;
+    }
     mode_meta(mode).unwrap_or(&MODE_META[0])
 }
 

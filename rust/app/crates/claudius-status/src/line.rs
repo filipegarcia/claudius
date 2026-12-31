@@ -602,6 +602,8 @@ pub fn prompt_cache_title(minutes: u64) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatusProps {
     pub session_id: Option<String>,
+    /// `session.resting`: a restored tab, without a live session.
+    pub resting: bool,
     pub ready: bool,
     pub pending: bool,
     /// `streamStatus` (`"live"` / `"reconnecting"`).
@@ -670,6 +672,7 @@ impl StatusProps {
         });
         StatusProps {
             session_id: s.session_id.clone(),
+            resting: s.resting(),
             ready: s.ready,
             pending: s.pending,
             stream_status: s.stream_status.to_owned(),
@@ -691,7 +694,11 @@ impl StatusProps {
                 .permission_mode
                 .as_ref()
                 .and_then(Value::as_str)
-                .unwrap_or("default")
+                .unwrap_or(if s.resting() {
+                    modes::UNKNOWN_MODE.mode
+                } else {
+                    "default"
+                })
                 .to_owned(),
             model: str_of(Some(&s.model)),
             main_agent: str_of(s.main_agent.as_ref()),

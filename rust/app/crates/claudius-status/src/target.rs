@@ -47,6 +47,16 @@ pub trait StatusTarget: Send + Sync + 'static {
     /// effects it returns.
     fn act(&self, f: Act);
 
+    /// `refreshSessions()`: the page's, so it never wakes a restored tab.
+    fn refresh_sessions(&self) {
+        self.act(Box::new(|s, env| s.refresh_session_list(env)));
+    }
+
+    /// The tab is being resumed: what it shows is still its picture.
+    fn waking(&self) -> bool {
+        false
+    }
+
     /// Wakes after each state change.
     fn changes(&self) -> BoxStream<'static, ()>;
 

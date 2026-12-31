@@ -112,6 +112,7 @@ fn props_of(p: &Value) -> StatusProps {
     let n = |k: &str| p.get(k).and_then(Value::as_f64);
     StatusProps {
         session_id: Some("s1".into()),
+        resting: false,
         ready: b("ready"),
         pending: b("pending"),
         stream_status: "live".into(),

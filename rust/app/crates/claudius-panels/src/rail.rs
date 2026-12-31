@@ -224,7 +224,8 @@ pub fn card_input(s: &ChatState) -> CardInput {
             .permission_mode
             .as_ref()
             .and_then(Value::as_str)
-            .unwrap_or("default")
+            // A restored tab whose server doesn't say (the status line's).
+            .unwrap_or(if s.resting() { "unknown" } else { "default" })
             .to_owned(),
         cwd: str_of(&s.cwd),
         num_turns: num("numTurns"),

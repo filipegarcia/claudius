@@ -640,9 +640,13 @@ impl StatusLineView {
     }
 
     /// Shift+Tab's `nextPermissionMode` (ChatSurface.tsx:1210). `false`
-    /// with no chat.
+    /// with no chat. The next mode counts from the shown one, so nothing is
+    /// picked while that isn't known or the tab is still waking.
     pub fn cycle_mode(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(p) = &self.props else { return false };
+        if p.permission_mode == modes::UNKNOWN_MODE.mode || self.target.waking() {
+            return true;
+        }
         let next = modes::next_permission_mode(&p.permission_mode, &p.disabled_modes);
         self.target
             .act(Box::new(move |s, env| s.set_permission_mode(next, env)));
@@ -836,7 +840,15 @@ impl StatusLineView {
         let sid = self.props.as_ref().and_then(|p| p.session_id.clone());
         self.models_for = Some(sid.clone());
         let for_session = sid.clone();
-        let Some(url) = picker::models_url(sid.as_deref()) else {
+        // A resting tab has no session to ask: the list the workspace form
+        // picks from.
+        let resting = self.props.as_ref().is_some_and(|p| p.resting);
+        let url = if resting {
+            Some(picker::GLOBAL_MODELS_URL.to_owned())
+        } else {
+            picker::models_url(sid.as_deref())
+        };
+        let Some(url) = url else {
             self.models = picker::no_session();
             self.models_task = None;
             return;
@@ -894,6 +906,14 @@ impl StatusLineView {
                 (Some((sid, c)), Some(cur)) if sid == cur => c.percentage,
                 _ => None,
             };
+        }
+        // A restored tab woke: what its session answers is asked again.
+        let asleep = |p: &Option<StatusProps>| p.as_ref().is_some_and(|p| p.resting);
+        if asleep(&self.props) && !asleep(&next) {
+            self.models_for = None;
+            self.seams.agents = None;
+            self.seams.agents_task = None;
+            self.seams.notify.key = None;
         }
         self.props = next;
         // ModeSelector's live region (ModeSelector.tsx:91-97, :120-127, U22g3):
@@ -968,9 +988,10 @@ impl StatusLineView {
     }
 
     /// `useContextWatcher(sessionId, pending)`: a new poll loop on each
-    /// change of either, its first poll 1.5 s in.
+    /// change of either, its first poll 1.5 s in. None on a resting tab
+    /// (ChatSurface.tsx:404): the route would resume it.
     fn sync_context(&mut self, cx: &mut Context<Self>) {
-        let key = self.props.as_ref().and_then(|p| {
+        let key = self.props.as_ref().filter(|p| !p.resting).and_then(|p| {
             p.session_id
                 .clone()
                 .filter(|s| !s.is_empty())

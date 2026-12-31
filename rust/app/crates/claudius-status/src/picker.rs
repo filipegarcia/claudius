@@ -251,11 +251,16 @@ pub enum ModelList {
 
 /// `fetchUrl` (ModelPicker.tsx:250) for a session picker:
 /// `/api/sessions/<id>/model`, none without a session.
+///
+/// [`GLOBAL_MODELS_URL`] is the picker's `source="global"`.
 pub fn models_url(session_id: Option<&str>) -> Option<String> {
     session_id
         .filter(|s| !s.is_empty())
         .map(|id| format!("/api/sessions/{id}/model"))
 }
+
+/// The model list without a session (`/api/models`).
+pub const GLOBAL_MODELS_URL: &str = "/api/models";
 
 /// The list with no session to ask (`setError("No active session")`).
 pub fn no_session() -> ModelList {
