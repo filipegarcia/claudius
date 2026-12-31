@@ -18,6 +18,7 @@ pub mod doctor;
 pub mod drain;
 pub mod feedback;
 pub mod files_preview;
+pub mod finish;
 pub mod fs_routes;
 pub mod git;
 pub mod git_branches;
@@ -214,10 +215,13 @@ pub fn app(state: AppState) -> Router {
         .fallback(pages::handler)
         .layer(axum::middleware::map_request(drain::unread_bodies))
         .layer(DefaultBodyLimit::max(256 * 1024 * 1024))
-        // Outermost, so it answers before any route or the Next proxy runs.
+        // Answers before any route or the Next proxy runs.
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             request_guard::layer,
         ))
+        // Outside even that, so it covers a request from its first poll: a
+        // handler whose client leaves still runs to its end (GF76).
+        .layer(axum::middleware::from_fn(finish::layer))
         .with_state(state)
 }

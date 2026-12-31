@@ -17,12 +17,14 @@
 //! Windows (MSVC, where jemalloc doesn't build) the binary keeps the system
 //! allocator and the purge does nothing.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::Response;
+use claudius_server::finish::Keep;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
@@ -72,8 +74,7 @@ impl Activity {
         }
     }
 
-    /// A handler starts; it ends when the guard drops (answered, or
-    /// cancelled by a client that went away).
+    /// A handler starts; it ends when the guard drops.
     pub fn begin(&self) -> Running<'_> {
         self.running.fetch_add(1, Ordering::Relaxed);
         self.bump();
@@ -102,8 +103,14 @@ pub static ACTIVITY: Activity = Activity::new();
 /// The router's outermost layer. A request counts until its handler has
 /// answered: the body may still be streaming (an SSE stream counts only
 /// until its head), but what the handler built and dropped is free by then.
-pub async fn track(req: Request, next: Next) -> Response {
-    let _running = ACTIVITY.begin();
+///
+/// A handler whose client left runs on ([`claudius_server::finish`]) after
+/// this future is dropped: the count goes with it, so the purge comes after
+/// what it frees.
+pub async fn track(mut req: Request, next: Next) -> Response {
+    let running = Arc::new(ACTIVITY.begin());
+    req.extensions_mut().insert(Keep(running.clone()));
+    let _running = running;
     next.run(req).await
 }
 
@@ -153,6 +160,7 @@ pub fn purge() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
@@ -359,5 +367,23 @@ mod tests {
         assert!(res.starts_with("HTTP/1.1 204 "), "{res}");
         assert_eq!(ACTIVITY.running.load(Ordering::Relaxed), 0);
         assert_eq!(ACTIVITY.seq.load(Ordering::Relaxed), seq + 2);
+
+        // A handler that runs on without its client counts until its end.
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let opened = gate.clone();
+        let app = axum::Router::new()
+            .fallback(move || async move { opened.notified().await })
+            .layer(axum::middleware::from_fn(claudius_server::finish::layer))
+            .layer(axum::middleware::from_fn(track));
+        let req = axum::http::Request::new(axum::body::Body::empty());
+        let mut call = Box::pin(tower::ServiceExt::oneshot(app, req));
+        assert!(futures::poll!(&mut call).is_pending());
+        drop(call);
+        sleep(Duration::from_millis(20)).await;
+        assert_eq!(ACTIVITY.running.load(Ordering::Relaxed), 1);
+        gate.notify_one();
+        while ACTIVITY.running.load(Ordering::Relaxed) != 0 {
+            sleep(Duration::from_millis(1)).await;
+        }
     }
 }

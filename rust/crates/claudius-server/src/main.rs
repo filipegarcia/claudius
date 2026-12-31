@@ -46,7 +46,7 @@ use claudius_core::scheduler::{self, RunnerOptions};
 use claudius_core::session::RuntimeOptions;
 use claudius_core::session_manager::session_manager;
 use claudius_server::static_ui::{self, StaticUi};
-use claudius_server::{AppState, app, proxy};
+use claudius_server::{AppState, app, finish, proxy};
 
 /// jemalloc, and the purge after requests (F04).
 mod allocator;
@@ -308,7 +308,7 @@ async fn main() -> anyhow::Result<()> {
         allocator::purge,
     ));
     let router = app(state).layer(axum::middleware::from_fn(allocator::track));
-    let server = axum::serve(listener, router).with_graceful_shutdown(async {
+    let server = axum::serve(finish::Listener(listener), router).with_graceful_shutdown(async {
         let _ = http_stopped.await;
     });
     let mut server = tokio::spawn(server.into_future());
@@ -333,13 +333,19 @@ async fn main() -> anyhow::Result<()> {
     // U23a: and drop any session lock still held (TS's exit hook).
     claudius_core::session_locks::release_all();
     // Then stop HTTP. Open SSE streams never finish on their own, so don't let
-    // graceful shutdown wait on them forever.
+    // graceful shutdown wait on them forever. Handlers whose client left get
+    // the rest of the same 3 s, so a move isn't cut in half here; what is
+    // still running then ends with the runtime.
     let _ = stop_http.send(());
-    if tokio::time::timeout(std::time::Duration::from_secs(3), &mut server)
+    let stopped = async {
+        let _ = (&mut server).await;
+        finish::settled().await;
+    };
+    if tokio::time::timeout(std::time::Duration::from_secs(3), stopped)
         .await
         .is_err()
     {
-        tracing::info!("open connections after 3s; exiting anyway");
+        tracing::info!("open connections or handlers after 3s; exiting anyway");
     }
     Ok(())
 }

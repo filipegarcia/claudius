@@ -11,6 +11,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 
 use crate::AppState;
+use crate::finish::FollowsClient;
 
 pub struct Proxy {
     /// `scheme://authority`, no trailing slash.
@@ -83,6 +84,15 @@ pub async fn forward(p: &Proxy, mut req: Request) -> Response {
         return (StatusCode::BAD_REQUEST, "bad uri").into_response();
     };
     let is_upgrade = req.headers().contains_key(header::UPGRADE);
+    // Next sees the client leave only when this request ends with it, and its
+    // stream routes, all GETs, stop on that (`req.signal`). No other method's
+    // route reads the signal, so a write is passed on to its end, even when
+    // the client left while we were still connecting (GF76).
+    if (req.method().is_safe() || is_upgrade)
+        && let Some(follows) = req.extensions().get::<FollowsClient>()
+    {
+        follows.mark();
+    }
     let client_upgrade = is_upgrade.then(|| hyper::upgrade::on(&mut req));
     let upgrade_hdr = req.headers().get(header::UPGRADE).cloned();
 
