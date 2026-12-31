@@ -108,6 +108,8 @@ pub(crate) struct Seams {
     /// `null` until the agent list first loaded (StatusLine.tsx:953).
     pub(crate) agents: Option<Vec<AgentEntry>>,
     pub(crate) agents_task: Option<Task<()>>,
+    /// The last read of the list failed: the next opening asks again.
+    pub(crate) agents_failed: bool,
     pub(crate) copied: bool,
     pub(crate) notify: NotifyState,
     /// The verbosity's workspace and level (`useVerbose`).
@@ -142,7 +144,14 @@ impl StatusLineView {
         let tab_moved = self.seams.host.tab != host.tab;
         let ws_moved = self.seams.host.workspace.as_ref().map(|w| &w.id)
             != host.workspace.as_ref().map(|w| &w.id);
+        let left = self.seams.host.tab.is_some() && host.tab.is_none();
         self.seams.host = host;
+        // Another workspace's chat, or one left and come back to, mounts a
+        // new picker, which reads its own list (GF147).
+        if ws_moved || left {
+            self.seams.agents = None;
+            self.seams.agents_task = None;
+        }
         if tab_moved {
             self.target.show(self.seams.host.tab.as_deref());
         }
@@ -233,7 +242,12 @@ impl StatusLineView {
         match popup {
             // `useEffect(() => { if (!open) return; onRefresh(); … })`.
             Popup::Session => self.refresh_sessions(),
-            Popup::Agent => self.load_agents(cx),
+            Popup::Agent => {
+                if std::mem::take(&mut self.seams.agents_failed) {
+                    self.seams.agents = None;
+                }
+                self.load_agents(cx);
+            }
             Popup::Notify => {
                 self.seams.notify.now_ms = self.clock_ms();
                 self.sync_notify(cx);
@@ -330,8 +344,10 @@ impl StatusLineView {
     // ---- the agent picker
 
     /// The list, fetched the first time the menu opens with a session
-    /// (and kept: the picker stays mounted across a session switch).
-    fn load_agents(&mut self, cx: &mut Context<Self>) {
+    /// (and kept: the picker stays mounted across a session switch). A read
+    /// that failed lists none until the menu opens again (the TS keeps the
+    /// empty list).
+    pub(crate) fn load_agents(&mut self, cx: &mut Context<Self>) {
         if self.seams.agents.is_some() || self.seams.agents_task.is_some() {
             return;
         }
@@ -344,6 +360,7 @@ impl StatusLineView {
                 .await
                 .unwrap_or_else(|_| FetchOutcome::Failed("Failed to fetch".into()));
             let _ = this.update(cx, |this, cx| {
+                this.seams.agents_failed = !outcome.ok();
                 this.seams.agents = Some(seams::agents_from(&outcome));
                 this.seams.agents_task = None;
                 cx.notify();

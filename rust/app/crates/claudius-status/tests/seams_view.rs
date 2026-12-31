@@ -294,6 +294,50 @@ fn the_agent_picker_loads_once_and_sets_the_agent() {
     );
 }
 
+/// GF147: another workspace's chat, and one left and come back to, read
+/// their own list; another session of the same workspace keeps it.
+#[gpui::test]
+fn the_agent_picker_reads_again_for_another_workspace() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.reply(
+        "/api/sessions/s1/agents",
+        200,
+        json!({ "agents": [{ "name": "alpha-only" }] }),
+    );
+    let in_ws = |i: usize, tab: Option<&str>| {
+        let mut h = host();
+        h.workspace = Some(h.workspaces[i].clone());
+        h.active_id = Some(h.workspaces[i].id.clone());
+        h.tab = tab.map(str::to_owned);
+        h
+    };
+    let (view, cx, _) = open(&mut app, &chat, in_ws(0, Some("s1")), 1200.);
+    let names = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| {
+            v.agents()
+                .map(|a| a.iter().map(|a| a.name.clone()).collect::<Vec<_>>())
+        })
+    };
+    click(cx, "status-line-agent");
+    assert_eq!(names(cx), Some(vec!["alpha-only".to_owned()]));
+    click(cx, "status-line-agent");
+    view.update(cx, |v, cx| v.set_host(in_ws(0, Some("s2")), cx));
+    assert!(names(cx).is_some(), "a session switch keeps the list");
+    view.update(cx, |v, cx| v.set_host(in_ws(1, Some("s2")), cx));
+    assert_eq!(names(cx), None);
+    chat.reply(
+        "/api/sessions/s1/agents",
+        200,
+        json!({ "agents": [{ "name": "beta-only" }] }),
+    );
+    settle(cx);
+    click(cx, "status-line-agent");
+    assert_eq!(names(cx), Some(vec!["beta-only".to_owned()]));
+    view.update(cx, |v, cx| v.set_host(in_ws(1, None), cx));
+    assert_eq!(names(cx), None, "the chat was left");
+}
+
 #[gpui::test]
 fn the_agent_picker_shows_none_for_a_failed_list_and_loads_without_a_session_never() {
     let mut app = app();

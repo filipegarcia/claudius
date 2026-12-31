@@ -933,6 +933,10 @@ impl StatusLineView {
                 self.load_models(cx);
             }
         }
+        // The open agent menu's effect runs again once the session is known.
+        if self.open == Some(Popup::Agent) {
+            self.load_agents(cx);
+        }
         self.sync_notify(cx);
         self.sync_settings(cx);
         self.sync_context(cx);
