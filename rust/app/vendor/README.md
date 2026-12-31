@@ -789,6 +789,13 @@ the ones after; at most 4 blocks and 1,024 states a block. In
 it, the same bench: syntect 1.6% of frame samples, a code delta's frame p95
 1.67 ms, none over 8.33 ms.
 
+GF921: an editor under 64 KB was parsed whole at each key (1,460 ms of CPU
+for one key in a 58 KB Rust file, in a debug build). `EditorParse` goes on
+from the last kept state before the edit to the first one after it that comes
+out the same (11 ms). `crates/claudius-files/tests/editor_colors.rs` compares
+it with a whole parse over random edits, through the
+`#[doc(hidden)] highlighter::editor_testing` hooks.
+
 U18c1b, U18c3: every text field's right-click menu is the app's. The
 `Input` element popped up gpui-kit's built-in Cut / Copy / Paste / Select
 All unless the field set its own `.context_menu(builder)`, so the TS
