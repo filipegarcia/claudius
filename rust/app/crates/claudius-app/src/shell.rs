@@ -810,10 +810,10 @@ impl Shell {
             return;
         }
         // An open overlay (U10a) is modal: its field keeps the keys. So is
-        // the file-permissions modal (U18f), and "Close all tabs"' confirm
-        // (U35a).
+        // the file-permissions modal (U18f), and a question that stands in
+        // for a `confirm()` (U35a).
         if self.main_overlay_kind().is_some()
-            || self.confirm.is_some()
+            || self.confirm_open(cx)
             || self.file_permissions_modal().is_some()
             || self.bash_viewer().is_some()
         {

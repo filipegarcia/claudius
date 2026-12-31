@@ -176,6 +176,11 @@ impl TranscriptView {
         self.acts.rewind.as_ref()
     }
 
+    /// Whether the Restore files modal dialog is open.
+    pub fn restore_dialog_open(&self) -> bool {
+        self.rewind().is_some_and(|r| r.phase.dialog_open())
+    }
+
     /// Whether the Restore files modal dialog (or one of its buttons) has focus.
     pub fn restore_dialog_has_focus(&self, window: &Window, cx: &App) -> bool {
         self.acts

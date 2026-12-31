@@ -680,7 +680,10 @@ impl DetachedChatWindow {
                                 .is_some_and(|p| p.overlays.read(cx).permission().is_some());
                             HostFocus {
                                 permission_up: permission,
-                                overlay_open: w.overlay.is_some(),
+                                overlay_open: w.overlay.is_some()
+                                    || w.transcript
+                                        .as_ref()
+                                        .is_some_and(|t| t.read(cx).restore_dialog_open()),
                             }
                         })
                     }));
