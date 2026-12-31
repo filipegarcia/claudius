@@ -365,9 +365,11 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
         allocator::purge,
     ));
     let router = app(state).layer(axum::middleware::from_fn(allocator::track));
-    let server = axum::serve(finish::Listener(listener), router).with_graceful_shutdown(async {
-        let _ = http_stopped.await;
-    });
+    let router = router.into_make_service_with_connect_info::<finish::Accepted>();
+    let server =
+        axum::serve(finish::Listener::new(listener), router).with_graceful_shutdown(async {
+            let _ = http_stopped.await;
+        });
     let mut server = tokio::spawn(server.into_future());
     // SIGINT (Ctrl-C) or, on unix, SIGTERM: what the Electron shell and
     // process managers send.

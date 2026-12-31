@@ -34,22 +34,27 @@
 //! that stays is never refused or delayed. Next has no such bound.
 //!
 //! [`Listener`] closes the last gap: a client that sends its request and
-//! hangs up at once. [`settled`] and [`wait_for_jobs`] are for the shutdown.
+//! hangs up at once. It also ends a connection whose first request doesn't
+//! come, as Node's server does. [`settled`] and [`wait_for_jobs`] are for the shutdown.
 
 use std::future::Future;
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::task::{Context, Poll, ready};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use axum::extract::Request;
+use axum::extract::connect_info::Connected;
 use axum::middleware::Next;
 use axum::response::Response;
+use axum::serve::IncomingStream;
 use futures::future::BoxFuture;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::Sleep;
 
 /// How many handlers may run on after their client left.
 pub const MAX_LEFT: usize = 1024;
@@ -192,19 +197,97 @@ impl<T: Send + 'static> Drop for Finish<T> {
 /// one go and drops the request before its handler was ever polled, so
 /// [`layer`] never sees it. Node runs the handler. Holding the end (or the
 /// error) back until the next poll lets hyper start the handler in between.
-pub struct Listener<L>(pub L);
+///
+/// A connection also has [`FIRST_REQUEST`] to send its first request, as
+/// Node's `headersTimeout` has it. Once [`Accepted`] is marked, nothing here
+/// ends it any more: a stream may be quiet and a browser's connection idle
+/// for as long as they like. Serve with
+/// `into_make_service_with_connect_info::<Accepted>()`, so the guard can.
+pub struct Listener<L> {
+    inner: L,
+    first_request: Duration,
+    waiting: Arc<Semaphore>,
+}
 
-impl<L: axum::serve::Listener> axum::serve::Listener for Listener<L> {
+/// Node's `headersTimeout`.
+pub const FIRST_REQUEST: Duration = Duration::from_secs(60);
+
+/// For [`Listener::with_limits`].
+const WAITING: usize = 512;
+
+impl<L> Listener<L> {
+    pub fn new(inner: L) -> Self {
+        Self::with_limits(inner, FIRST_REQUEST, WAITING)
+    }
+
+    pub fn with_limits(inner: L, first_request: Duration, waiting: usize) -> Self {
+        Listener {
+            inner,
+            first_request,
+            waiting: Arc::new(Semaphore::new(waiting)),
+        }
+    }
+}
+
+impl<L: axum::serve::Listener<Addr = SocketAddr>> axum::serve::Listener for Listener<L> {
     type Io = LateEnd<L::Io>;
-    type Addr = L::Addr;
+    type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
-        let (io, addr) = self.0.accept().await;
-        (LateEnd { io, end: None }, addr)
+        loop {
+            let (io, addr) = self.inner.accept().await;
+            let place = if addr.ip().to_canonical().is_loopback() {
+                None
+            } else {
+                match self.waiting.clone().try_acquire_owned() {
+                    Ok(place) => Some(place),
+                    Err(_) => continue,
+                }
+            };
+            let accepted = Accepted(Arc::new(First {
+                came: AtomicBool::new(false),
+                place: Mutex::new(place),
+            }));
+            let io = LateEnd {
+                io,
+                end: None,
+                first: Some(Box::pin(tokio::time::sleep(self.first_request))),
+                accepted,
+            };
+            return (io, addr);
+        }
     }
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
-        self.0.local_addr()
+        self.inner.local_addr()
+    }
+}
+
+/// Whether a connection's first request has come; a request finds its
+/// connection's as `ConnectInfo<Accepted>`.
+#[derive(Clone)]
+pub struct Accepted(Arc<First>);
+
+struct First {
+    came: AtomicBool,
+    place: Mutex<Option<OwnedSemaphorePermit>>,
+}
+
+impl Accepted {
+    pub fn mark(&self) {
+        if !self.0.came.swap(true, Ordering::Relaxed) {
+            let mut place = self.0.place.lock().unwrap_or_else(PoisonError::into_inner);
+            place.take();
+        }
+    }
+}
+
+impl<L> Connected<IncomingStream<'_, Listener<L>>> for Accepted
+where
+    L: axum::serve::Listener<Addr = SocketAddr>,
+{
+    fn connect_info(stream: IncomingStream<'_, Listener<L>>) -> Self {
+        stream.io().accepted.clone()
     }
 }
 
@@ -213,6 +296,27 @@ pub struct LateEnd<I> {
     io: I,
     /// How the stream ended, held back for the next read.
     end: Option<io::Result<()>>,
+    /// The first request's time, until it came.
+    first: Option<Pin<Box<Sleep>>>,
+    accepted: Accepted,
+}
+
+impl<I> LateEnd<I> {
+    /// Nothing to read: is the first request late?
+    fn wait(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.accepted.0.came.load(Ordering::Relaxed) {
+            self.first = None;
+        }
+        let late = self
+            .first
+            .as_mut()
+            .is_some_and(|t| t.as_mut().poll(cx).is_ready());
+        if late {
+            Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
+        } else {
+            Poll::Pending
+        }
+    }
 }
 
 impl<I: AsyncRead + Unpin> AsyncRead for LateEnd<I> {
@@ -226,7 +330,9 @@ impl<I: AsyncRead + Unpin> AsyncRead for LateEnd<I> {
             return Poll::Ready(end);
         }
         let (before, room) = (buf.filled().len(), buf.remaining());
-        let read = ready!(Pin::new(&mut self.io).poll_read(cx, buf));
+        let Poll::Ready(read) = Pin::new(&mut self.io).poll_read(cx, buf) else {
+            return self.wait(cx);
+        };
         if read.is_ok() && (buf.filled().len() > before || room == 0) {
             return Poll::Ready(read);
         }
@@ -355,6 +461,11 @@ mod tests {
         let mut io = LateEnd {
             io: &b"hi"[..],
             end: None,
+            first: None,
+            accepted: Accepted(Arc::new(First {
+                came: AtomicBool::new(true),
+                place: Mutex::new(None),
+            })),
         };
         let mut buf = [0u8; 8];
         assert_eq!(io.read(&mut buf).await.unwrap(), 2);

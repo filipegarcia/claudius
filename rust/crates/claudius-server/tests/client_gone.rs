@@ -876,7 +876,9 @@ async fn a_panic_answers_as_it_did() {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
         let app = app(layered);
-        tokio::spawn(async move { axum::serve(claudius_server::finish::Listener(l), app).await });
+        tokio::spawn(
+            async move { axum::serve(claudius_server::finish::Listener::new(l), app).await },
+        );
         let got = tokio::task::spawn_blocking(move || {
             let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
             s.set_read_timeout(Some(LONG)).unwrap();

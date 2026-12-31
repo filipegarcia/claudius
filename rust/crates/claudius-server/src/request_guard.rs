@@ -27,18 +27,22 @@
 //!   Requests without either header (the native client's GETs, curl) pass;
 //!   pages stay reachable from links.
 //!
+//! A refused request ends its connection; any other marks the connection's
+//! first request as come ([`crate::finish::Listener`]).
+//!
 //! Origins compare by hostname, not host:port (previews and the Electron
 //! proxy use other ports). The in-process transport sends `Host: localhost`
 //! and never runs in token mode, so the desktop app is unaffected.
 
-use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Version, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::AppState;
+use crate::finish::Accepted;
 
 pub const TOKEN_ENV: &str = "CLAUDIUS_ACCESS_TOKEN";
 pub const ACCESS_COOKIE: &str = "claudius.access";
@@ -359,9 +363,23 @@ pub async fn layer(State(state): State<AppState>, req: Request, next: Next) -> R
         cookie: header_str(h, "cookie"),
         query_token: query_token.as_deref(),
     };
-    match decide(&facts, token) {
+    let decision = decide(&facts, token);
+    if !matches!(decision, Decision::Deny(_))
+        && let Some(ConnectInfo(first)) = req.extensions().get::<ConnectInfo<Accepted>>()
+    {
+        first.mark();
+    }
+    match decision {
         Decision::Allow => next.run(req).await,
-        Decision::Deny(code) => denied(path, code),
+        Decision::Deny(code) => {
+            let mut res = denied(path, code);
+            // HTTP/2 has no such header.
+            if req.version() < Version::HTTP_2 {
+                let close = HeaderValue::from_static("close");
+                res.headers_mut().insert(header::CONNECTION, close);
+            }
+            res
+        }
         Decision::Login { cookie_value } => {
             let secure = uri.scheme_str() == Some("https")
                 || header_str(h, "x-forwarded-proto")
