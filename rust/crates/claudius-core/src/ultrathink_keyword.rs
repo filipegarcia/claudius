@@ -15,10 +15,13 @@
 //!
 //! Replayed against the TS in `tests/reminders_golden.rs`.
 
+use std::collections::HashMap;
+
 use icu_properties::CodePointMapData;
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 
 use claudius_agent::js;
+use serde_json::Value;
 
 use crate::js_string;
 
@@ -198,6 +201,22 @@ pub fn has_ultrathink_keyword(text: &str, pastes: &[String]) -> bool {
     !find_keyword(&scan, "ultrathink").is_empty()
 }
 
+/// `isUltrathinkDisabledFor(queryEnv, settingsLayers)` (CC 2.1.316,
+/// `CLAUDE_CODE_DISABLE_ULTRATHINK`): the query env with each layer's `env`
+/// block applied on top, later layers winning. Any non-empty string turns the
+/// keyword off (`"0"` too); a later `""` or non-string turns it back on.
+pub fn is_ultrathink_disabled_for(query_env: &HashMap<String, String>, layers: &[Value]) -> bool {
+    const VAR: &str = "CLAUDE_CODE_DISABLE_ULTRATHINK";
+    layers
+        .iter()
+        .rev()
+        .find_map(|layer| layer.get("env")?.get(VAR))
+        .map_or_else(
+            || query_env.get(VAR).is_some_and(|v| !v.is_empty()),
+            |v| v.as_str().is_some_and(|v| !v.is_empty()),
+        )
+}
+
 /// `s.split(sep).join(with)` for a non-empty `sep`, on UTF-16 units like
 /// JS: a paste that is half of a surrogate pair splits that pair.
 fn split_join(s: &str, sep: &str, with: &str) -> String {
@@ -220,6 +239,7 @@ fn split_join(s: &str, sep: &str, with: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn hit(text: &str) -> bool {
         has_ultrathink_keyword(text, &[])
@@ -339,6 +359,31 @@ mod tests {
             "\u{1F600}ultrathink",
             &[format!("{lo}ultrathink")]
         ));
+    }
+
+    #[test]
+    fn the_env_switch_reads_the_query_env_then_each_layer() {
+        let env =
+            |v: &str| HashMap::from([("CLAUDE_CODE_DISABLE_ULTRATHINK".to_owned(), v.to_owned())]);
+        let layer = |v: Value| json!({"env": {"CLAUDE_CODE_DISABLE_ULTRATHINK": v}});
+        let off = is_ultrathink_disabled_for;
+        let none = HashMap::new();
+        assert!(!off(&none, &[]));
+        assert!(off(&env("1"), &[]));
+        assert!(off(&env("0"), &[]));
+        assert!(!off(&env(""), &[]));
+        // user < project < local.
+        assert!(off(&none, &[layer(json!("1")), json!({}), json!({})]));
+        assert!(!off(
+            &env("1"),
+            &[json!({}), layer(json!("1")), layer(json!(""))]
+        ));
+        assert!(off(
+            &none,
+            &[layer(json!("")), layer(json!("false")), json!({"env": 5})]
+        ));
+        assert!(!off(&env("1"), &[layer(json!(1))]));
+        assert!(off(&env("1"), &[Value::Null, json!({"env": []})]));
     }
 
     #[test]

@@ -369,6 +369,15 @@ struct State {
     /// The feedback nudge's throttle and roll; `None` is the process-wide
     /// [`FeedbackSurvey::global`](crate::feedback_survey::FeedbackSurvey::global).
     feedback_survey: Option<Arc<crate::feedback_survey::FeedbackSurvey>>,
+    /// `surveyApiProvider` (CC 2.1.319): `accountInfo().apiProvider`, asked
+    /// once per session; `Some(None)` when it isn't known.
+    survey_api_provider: Option<Option<String>>,
+    /// `ultrathinkDisabled` (CC 2.1.316): `CLAUDE_CODE_DISABLE_ULTRATHINK` in
+    /// the engine's env, resolved at `start()`; the keyword is then plain text.
+    ultrathink_disabled: bool,
+    /// `askUnansweredSupported` (SDK 0.3.312): the newest `system/init` had
+    /// the `ask_user_question_unanswered_v1` capability.
+    ask_unanswered_supported: bool,
     /// TaskList `tool_use_id`s awaiting their result.
     pending_task_lists: HashSet<String>,
     /// A live TaskList result rebuilt the list this turn.
@@ -637,6 +646,10 @@ impl State {
                     self.sdk_model = Some(model.to_owned());
                 }
                 self.latest_init = Some(events::init_snapshot(m));
+                self.ask_unanswered_supported = m
+                    .get("capabilities")
+                    .and_then(Value::as_array)
+                    .is_some_and(|c| c.iter().any(|c| c == "ask_user_question_unanswered_v1"));
                 self.plugin_load_errors =
                     crate::plugins::plugin_error_array(m.get("plugin_errors"));
             }
@@ -2229,6 +2242,23 @@ impl Session {
                 return;
             }
         }
+        // `resolveUltrathinkDisabled` (CC 2.1.316): the query env, then each
+        // settings scope's `env` block (user < project < local); a restricted
+        // session's engine ignores the settings files.
+        let query_env = self.query_env();
+        let layers = if self.opts.restricted_mode == Some(true) {
+            Vec::new()
+        } else {
+            let scope = |s| settings::read_settings_value(s, &self.cwd).unwrap_or(Value::Null);
+            vec![
+                Value::Object(user_settings.clone()),
+                scope(Scope::Project),
+                scope(Scope::Local),
+            ]
+        };
+        let ultrathink_disabled =
+            crate::ultrathink_keyword::is_ultrathink_disabled_for(&query_env, &layers);
+        self.with(|st| st.ultrathink_disabled = ultrathink_disabled);
         // Fable-class request models reject any advisor tool (API 400), so an
         // advisor re-armed from settings.json against a fable model is dropped
         // before `build_options` forwards it to the flag layer.
@@ -2706,6 +2736,18 @@ impl Session {
         loaded
     }
 
+    /// The CLI's environment: `buildQueryEnv(envOverride, restrictedMode)`.
+    fn query_env(&self) -> HashMap<String, String> {
+        build_query_env(
+            self.with(|st| st.account_env.clone()).as_ref().or(self
+                .opts
+                .runtime
+                .env_override
+                .as_ref()),
+            self.opts.restricted_mode == Some(true),
+        )
+    }
+
     fn build_options(
         &self,
         user_settings: &Map<String, Value>,
@@ -2722,12 +2764,7 @@ impl Session {
         let mut opts = Options {
             cwd: Some(PathBuf::from(&self.cwd)),
             model: self.model(),
-            env: Some(build_query_env(
-                self.with(|st| st.account_env.clone())
-                    .as_ref()
-                    .or(o.runtime.env_override.as_ref()),
-                restricted,
-            )),
+            env: Some(self.query_env()),
             path_to_claude_code_executable: o.runtime.claude_bin.clone(),
             agent: self.with(|st| st.truthy_agent().map(str::to_owned)),
             fallback_model: o.fallback_model.clone(),
@@ -3204,22 +3241,63 @@ impl Session {
             ..Default::default()
         };
         match h.submit_feedback(description, &opts).await {
-            Ok(res) => crate::feedback_refusal::interpret_feedback_response(&res),
+            Ok(res) => {
+                let out = crate::feedback_refusal::interpret_feedback_response(&res);
+                // CC 2.1.319: a refusal (with the server's reason) stops the
+                // nudge; a failure without one is only connectivity.
+                if !out.forwarded && out.reason.is_some() {
+                    self.feedback_survey().note_refused();
+                }
+                out
+            }
             Err(_) => Default::default(),
         }
+    }
+
+    fn feedback_survey(&self) -> Arc<crate::feedback_survey::FeedbackSurvey> {
+        self.with(|st| st.feedback_survey.clone())
+            .unwrap_or_else(crate::feedback_survey::FeedbackSurvey::global)
     }
 
     /// `maybeOfferFeedbackSurvey(message)` after every `result`: now and then,
     /// tell every tab to show the feedback nudge. The decision is in
     /// [`FeedbackSurvey::maybe_offer`](crate::feedback_survey::FeedbackSurvey::maybe_offer).
-    /// TS broadcasts after an awaited settings read; here it's in place.
+    /// Off the consume loop, as in TS: the provider comes from the CLI.
     fn maybe_offer_feedback_survey(&self, result: &Value) {
-        let (saw_user_input, survey) =
-            self.with(|st| (st.saw_user_input, st.feedback_survey.clone()));
-        let survey = survey.unwrap_or_else(crate::feedback_survey::FeedbackSurvey::global);
-        if survey.maybe_offer(result, saw_user_input, &self.cwd) {
-            self.broadcast(crate::feedback_survey::feedback_survey_event(&self.id));
+        let saw_user_input = self.with(|st| st.saw_user_input);
+        let survey = self.feedback_survey();
+        if !survey.could_offer(result, saw_user_input) {
+            return;
         }
+        let me = self.arc();
+        let result = result.clone();
+        tokio::spawn(async move {
+            // CC 2.1.319: not on a provider the survey can't be sent from.
+            let provider = me.survey_api_provider().await;
+            if crate::feedback_survey::survey_allowed_for_provider(provider.as_deref())
+                && survey.maybe_offer(&result, saw_user_input, &me.cwd)
+            {
+                me.broadcast(crate::feedback_survey::feedback_survey_event(&me.id));
+            }
+        });
+    }
+
+    /// `accountInfo().apiProvider`, asked once per session; `None` when it
+    /// isn't a string or the CLI can't say.
+    async fn survey_api_provider(&self) -> Option<String> {
+        if let Some(known) = self.with(|st| st.survey_api_provider.clone()) {
+            return known;
+        }
+        let provider = match self.handle() {
+            Some(h) => h.account_info().await.ok().and_then(|info| {
+                info.get("apiProvider")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            }),
+            None => None,
+        };
+        self.with(|st| st.survey_api_provider = Some(provider.clone()));
+        provider
     }
 
     /// Replace the process-wide feedback throttle and roll for this session
@@ -3504,6 +3582,11 @@ impl Session {
             // `touchSession`: the sessions index sorts newest-active first.
             let _ = sessions_db::touch_session(&self.cwd, &self.id);
             self.maybe_offer_feedback_survey(&result);
+            self.with(|st| {
+                if let Some(ev) = st.nudges.note_sign_in_ending(&result, now_ms() as f64) {
+                    st.broadcast(ev);
+                }
+            });
             if subtype == "success" {
                 // A clean turn clears the consecutive-recovery budget. An
                 // API-error turn, the thinking-replay 400 included, also ends
@@ -3921,7 +4004,9 @@ impl Session {
                 _ => {}
             }
             let text = input::text_str(text, "toLowerCase")?;
-            if let Some(b) = ultrathink_reminder_body(text, &opts.inline_pastes) {
+            if !st.ultrathink_disabled
+                && let Some(b) = ultrathink_reminder_body(text, &opts.inline_pastes)
+            {
                 st.queue_reminder(b);
             }
             if was_mid_turn {
@@ -4619,7 +4704,11 @@ impl Session {
             st.bus.mark_read(request_id);
             st.prompt_settled("ask", request_id);
             let result = if events::ask_answers_have_content(answers) {
-                PermissionResult::allow(events::build_ask_updated_input(&p.questions, answers))
+                PermissionResult::allow(events::build_ask_updated_input(
+                    &p.questions,
+                    answers,
+                    st.ask_unanswered_supported,
+                ))
             } else {
                 PermissionResult::deny("User cancelled the question")
             };

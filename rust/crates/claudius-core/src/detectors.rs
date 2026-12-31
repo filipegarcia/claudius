@@ -178,6 +178,20 @@ pub struct Nudges {
     pub auth_failed_nudge_fired: bool,
     /// `tokenExpiringNudgeFired`: set by the first check, warning or not.
     pub token_expiring_nudge_fired: bool,
+    /// `signInEndNudgeFired`: set once the warning went out.
+    pub sign_in_end_nudge_fired: bool,
+}
+
+/// `SIGN_IN_END_WARNING_WINDOW_MS`: 10 days.
+pub const SIGN_IN_END_WARNING_WINDOW_MS: f64 = 10.0 * 24.0 * 60.0 * 60.0 * 1000.0;
+
+/// `signInEndToWarn(credentialExpiresAt, now)` (CC 2.1.318): the end of the
+/// stored claude.ai sign-in (Unix ms) from a result's ISO
+/// `credential_expires_at`, when it is ahead by at most 10 days.
+pub fn sign_in_end_to_warn(credential_expires_at: Option<&Value>, now: f64) -> Option<f64> {
+    let at = crate::js_date::date_parse(credential_expires_at?.as_str()?)? as f64;
+    let remaining = at - now;
+    (remaining > 0.0 && remaining <= SIGN_IN_END_WARNING_WINDOW_MS).then_some(at)
 }
 
 impl Nudges {
@@ -253,6 +267,20 @@ impl Nudges {
         }
         let at = expires_at?;
         Some(json!({"type": "token_expiring_required", "expiresAt": crate::js_num(at)}))
+    }
+
+    /// `noteSignInEnding(message)` on a live `result`: once per session.
+    pub fn note_sign_in_ending(&mut self, result: &Value, now: f64) -> Option<Value> {
+        if self.sign_in_end_nudge_fired {
+            return None;
+        }
+        let at = sign_in_end_to_warn(result.get("credential_expires_at"), now)?;
+        self.sign_in_end_nudge_fired = true;
+        Some(json!({
+            "type": "token_expiring_required",
+            "expiresAt": crate::js_num(at),
+            "kind": "sign_in",
+        }))
     }
 
     /// `consume()` on a live message, after its `sdk` broadcast: the

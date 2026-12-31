@@ -4040,6 +4040,174 @@ async fn submit_feedback_forwards_through_the_cli() {
     assert!(!idle.submit_feedback("x", None, false).await.forwarded);
 }
 
+/// A survey whose clock is fixed and whose roll always offers.
+fn eager_survey() -> Arc<claudius_core::feedback_survey::FeedbackSurvey> {
+    Arc::new(claudius_core::feedback_survey::FeedbackSurvey::new(
+        || 1_800_000_000_000,
+        || 0.0,
+    ))
+}
+
+/// Runs a turn and whether the feedback nudge followed it within 300 ms.
+async fn survey_after_turn(s: &Session, sub: &mut Subscription) -> bool {
+    let mut evs = turn(s, sub, "hello").await;
+    while let Ok(ev) = tokio::time::timeout(Duration::from_millis(300), next(sub)).await {
+        evs.push(ev);
+    }
+    evs.iter().any(is("feedback_survey"))
+}
+
+/// GF03 (CC 2.1.319): a refusal with a reason stops the nudge; a failure
+/// without one doesn't.
+#[tokio::test]
+async fn a_refused_forward_stops_the_feedback_nudge() {
+    let script = json!({"control": {"submit_feedback": {"$sequence": [
+        {"feedback_id": null, "failure_reason": "http_error"},
+        {"feedback_id": null, "unavailable_reason": "Not accepted for your organization"},
+    ]}}});
+    for (forwards, offered) in [(1, true), (2, false)] {
+        let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+        let s = f.create(SessionOptions::default()).await;
+        s.set_feedback_survey(eager_survey());
+        let mut sub = s.subscribe(None, None);
+        until(&mut sub, is("tips")).await;
+        for _ in 0..forwards {
+            assert!(!s.submit_feedback("meh", None, false).await.forwarded);
+        }
+        assert_eq!(survey_after_turn(&s, &mut sub).await, offered, "{forwards}");
+        f.mgr.remove(&s.id).await;
+    }
+}
+
+/// GF03: feedback can only be sent from the Anthropic API.
+#[tokio::test]
+async fn the_feedback_nudge_skips_other_providers() {
+    for (provider, offered) in [("bedrock", false), ("firstParty", true)] {
+        let script = json!({"initialize": {"account": {"apiProvider": provider}}});
+        let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+        let s = f.create(SessionOptions::default()).await;
+        s.set_feedback_survey(eager_survey());
+        let mut sub = s.subscribe(None, None);
+        until(&mut sub, is("tips")).await;
+        assert_eq!(survey_after_turn(&s, &mut sub).await, offered, "{provider}");
+        f.mgr.remove(&s.id).await;
+    }
+}
+
+/// GF02 (CC 2.1.318): a result whose stored sign-in ends within 10 days
+/// warns once per session; one further out or already past doesn't.
+#[tokio::test]
+async fn a_sign_in_about_to_end_warns_once() {
+    let now = claudius_core::now_ms();
+    let day = 86_400_000;
+    let iso = |ms: i64| claudius_core::js_date::to_iso_string(ms as f64).unwrap();
+    let result = |ms: i64| json!({"credential_expires_at": iso(ms)});
+    let soon = now + 9 * day;
+    let script = json!({"turns": [
+        {"match": "far", "steps": [{"$text": "ok"}], "result": result(now + 11 * day)},
+        {"match": "past", "steps": [{"$text": "ok"}], "result": result(now - day)},
+        {"match": "soon", "repeat": true, "steps": [{"$text": "ok"}], "result": result(soon)},
+    ]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    let mut evs = Vec::new();
+    for prompt in ["far", "past", "soon", "soon", "done"] {
+        evs.extend(turn(&s, &mut sub, prompt).await);
+    }
+    assert_eq!(
+        nudges_in(&evs),
+        [json!({"type": "token_expiring_required", "expiresAt": soon, "kind": "sign_in"})]
+    );
+    f.mgr.remove(&s.id).await;
+}
+
+/// GF05 (SDK 0.3.312): the skipped question of two is reported as such, but
+/// only to a CLI whose `system/init` has the capability.
+#[tokio::test]
+async fn a_skipped_question_is_reported_when_the_cli_takes_it() {
+    let q = |text: &str| {
+        json!({"question": text, "header": "H", "multiSelect": false,
+            "options": [{"label": "A", "description": "a"}, {"label": "B", "description": "b"}]})
+    };
+    for capable in [true, false] {
+        let capabilities = if capable {
+            json!(["ask_user_question_unanswered_v1"])
+        } else {
+            json!([])
+        };
+        let script = json!({
+            "init": {"capabilities": capabilities},
+            "turns": [{"match": "two", "steps": [
+                {"$control": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion",
+                    "tool_use_id": "toolu_q", "input": {"questions": [q("One?"), q("Two?")]}}},
+                {"$text": "$LAST:/updatedInput"},
+            ]}],
+        });
+        let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+        let s = f.create(SessionOptions::default()).await;
+        let mut sub = s.subscribe(None, None);
+        until(&mut sub, is("tips")).await;
+        s.send_input("two", &[], SendOptions::default());
+        let ask = until(&mut sub, is("ask_user_question"))
+            .await
+            .pop()
+            .unwrap();
+        let answers = [json!({"label": "B"}), json!({"label": ""})];
+        assert!(s.submit_ask_answer(ask["requestId"].as_str().unwrap(), &answers));
+        let evs = until(&mut sub, |e| assistant_text(e).is_some()).await;
+        let sent: Value =
+            serde_json::from_str(evs.iter().find_map(assistant_text).unwrap()).unwrap();
+        assert_eq!(sent["answers"], json!({"One?": "B", "Two?": ""}));
+        let want = capable.then(|| json!({"Two?": {"unanswered": "skipped"}}));
+        assert_eq!(sent.get("annotations"), want.as_ref());
+        f.mgr.remove(&s.id).await;
+    }
+}
+
+/// GF04 (CC 2.1.316): `CLAUDE_CODE_DISABLE_ULTRATHINK` from the query env or
+/// a settings scope keeps the reminder off; a restricted session's engine
+/// doesn't read the settings files.
+#[tokio::test]
+async fn the_ultrathink_switch_drops_the_reminder() {
+    const VAR: &str = "CLAUDE_CODE_DISABLE_ULTRATHINK";
+    for (env, local, restricted, reminded) in [
+        (None, None, false, true),
+        (Some("1"), None, false, false),
+        (None, Some("1"), false, false),
+        (Some("1"), Some(""), false, true),
+        (None, Some("1"), true, true),
+        (Some("1"), Some(""), true, false),
+    ] {
+        let extra: Vec<(&str, String)> = env.map(|v| (VAR, v.to_owned())).into_iter().collect();
+        let f = fixture_with(&extra);
+        if let Some(v) = local {
+            let dir = f.cwd.path().join(".claude");
+            std::fs::create_dir_all(&dir).unwrap();
+            let settings = json!({"env": {VAR: v}}).to_string();
+            std::fs::write(dir.join("settings.local.json"), settings).unwrap();
+        }
+        let s = f
+            .create(SessionOptions {
+                restricted_mode: restricted.then_some(true),
+                ..Default::default()
+            })
+            .await;
+        let mut sub = s.subscribe(None, None);
+        until(&mut sub, is("tips")).await;
+        turn(&s, &mut sub, "ultrathink about it").await;
+        let sent = user_contents(&f).join("\n");
+        assert!(sent.contains("ultrathink about it"), "{sent}");
+        assert_eq!(
+            sent.contains("requesting deeper reasoning"),
+            reminded,
+            "env {env:?}, local {local:?}, restricted {restricted}"
+        );
+        f.mgr.remove(&s.id).await;
+    }
+}
+
 // ───────────────────────── nudges (S20) ─────────────────────────
 
 const OVERLOADED_529: &str =

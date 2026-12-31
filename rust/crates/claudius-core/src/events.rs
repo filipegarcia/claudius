@@ -211,8 +211,14 @@ pub fn ask_answers_have_content(answers: &[Value]) -> bool {
     !answers.is_empty() && answers.iter().any(answer_has_content)
 }
 
-/// `buildAskUpdatedInput`.
-pub fn build_ask_updated_input(questions: &[Value], answers: &[Value]) -> Value {
+/// `buildAskUpdatedInput`. With `report_unanswered` (SDK 0.3.312: the CLI
+/// advertised `ask_user_question_unanswered_v1`) a question left blank gets
+/// `annotations[q].unanswered: "skipped"`; its answer stays `""`.
+pub fn build_ask_updated_input(
+    questions: &[Value],
+    answers: &[Value],
+    report_unanswered: bool,
+) -> Value {
     let empty = json!({});
     let mut answers_map = Map::new();
     let mut annotations = Map::new();
@@ -252,6 +258,7 @@ pub fn build_ask_updated_input(questions: &[Value], answers: &[Value]) -> Value 
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
+        let skipped = report_unanswered && value.is_empty();
         answers_map.insert(qtext.clone(), json!(value));
         let chosen = q.get("options").and_then(Value::as_array).and_then(|opts| {
             opts.iter()
@@ -262,7 +269,10 @@ pub fn build_ask_updated_input(questions: &[Value], answers: &[Value]) -> Value 
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
         {
-            annotations.insert(qtext, json!({"preview": p}));
+            annotations.insert(qtext.clone(), json!({"preview": p}));
+        }
+        if skipped {
+            annotations.entry(qtext).or_insert_with(|| json!({}))["unanswered"] = json!("skipped");
         }
     }
     let mut out = Map::new();
@@ -552,10 +562,15 @@ mod tests {
             {"question":"bad","options":[{"label":"only"}]}
         ]}));
         assert_eq!(qs.len(), 1);
-        let out = build_ask_updated_input(&qs, &[json!({"label":"A"})]);
+        let out = build_ask_updated_input(&qs, &[json!({"label":"A"})], true);
         assert_eq!(out["answers"]["Q?"], json!("A"));
-        assert_eq!(out["annotations"]["Q?"]["preview"], json!("<b>"));
-        let out = build_ask_updated_input(&qs, &[json!({"label":null,"custom":" mine "})]);
+        assert_eq!(out["annotations"]["Q?"], json!({"preview": "<b>"}));
+        let out = build_ask_updated_input(&qs, &[json!({"label": ""})], true);
+        assert_eq!(out["answers"]["Q?"], json!(""));
+        assert_eq!(out["annotations"]["Q?"], json!({"unanswered": "skipped"}));
+        let out = build_ask_updated_input(&qs, &[], false);
+        assert_eq!(out.get("annotations"), None);
+        let out = build_ask_updated_input(&qs, &[json!({"label":null,"custom":" mine "})], true);
         assert_eq!(out["response"], json!("mine"));
         assert!(!ask_answers_have_content(&[json!({})]));
     }

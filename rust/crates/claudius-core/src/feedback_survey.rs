@@ -13,6 +13,7 @@
 //! [`FeedbackSurvey::global`] shared by every session, so tests can pin
 //! both. The roll is a `Math.random()` stand-in: the nudge is cosmetic.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::{Value, json};
@@ -29,6 +30,13 @@ pub const SURVEY_MIN_INTERVAL_MS: i64 = 6 * 60 * 60 * 1000;
 
 /// The `surface` the nudge carries, and `submitFeedback`'s default one.
 pub const FEEDBACK_SURFACE: &str = "claudius";
+
+/// `surveyAllowedForProvider(apiProvider)` (CC 2.1.319): the nudge only goes
+/// where the CLI can send feedback, the Anthropic API. An unknown provider
+/// (`None` or empty) is allowed.
+pub fn survey_allowed_for_provider(api_provider: Option<&str>) -> bool {
+    api_provider.is_none_or(|p| p.is_empty() || p == "firstParty")
+}
 
 /// `coerceSurveyRate(raw)`: a finite number clamped into [0, 1], anything
 /// else the default. `None` is `undefined`. A JSON number is always finite
@@ -99,6 +107,9 @@ type Roll = Box<dyn Fn() -> f64 + Send + Sync>;
 /// the `Date.now` and `Math.random` that `maybeOfferFeedbackSurvey` reads.
 pub struct FeedbackSurvey {
     last_shown_at: Mutex<i64>,
+    /// `feedbackRefused` (CC 2.1.319): the server refused a forward for the
+    /// organization, so the nudge stops until the process restarts.
+    refused: AtomicBool,
     clock: Clock,
     random: Roll,
 }
@@ -111,6 +122,7 @@ impl FeedbackSurvey {
     ) -> FeedbackSurvey {
         FeedbackSurvey {
             last_shown_at: Mutex::new(0),
+            refused: AtomicBool::new(false),
             clock: Box::new(clock),
             random: Box::new(random),
         }
@@ -138,6 +150,33 @@ impl FeedbackSurvey {
     /// `resetSurveyThrottle()`.
     pub fn reset(&self) {
         self.note_shown(0);
+        self.refused.store(false, Ordering::SeqCst);
+    }
+
+    /// `noteFeedbackRefused()`.
+    pub fn note_refused(&self) {
+        self.refused.store(true, Ordering::SeqCst);
+    }
+
+    /// `isFeedbackRefused()`.
+    pub fn is_refused(&self) -> bool {
+        self.refused.load(Ordering::SeqCst)
+    }
+
+    /// The cheap gates of `maybeOfferFeedbackSurvey`: whether the nudge could
+    /// follow this `result` at all.
+    pub fn could_offer(&self, message: &Value, saw_user_input: bool) -> bool {
+        self.passes_gates(message, saw_user_input).is_some()
+    }
+
+    /// [`Self::could_offer`], and the `Date.now()` it read.
+    fn passes_gates(&self, message: &Value, saw_user_input: bool) -> Option<i64> {
+        let is_error = message.get("is_error") == Some(&Value::Bool(true));
+        if is_error || !saw_user_input || self.is_refused() {
+            return None;
+        }
+        let now = (self.clock)();
+        (!throttled(now, self.last_shown_at(), SURVEY_MIN_INTERVAL_MS)).then_some(now)
     }
 
     /// The decision in `maybeOfferFeedbackSurvey(message)` after a `result`,
@@ -146,19 +185,14 @@ impl FeedbackSurvey {
     /// stamped; the session then broadcasts [`feedback_survey_event`].
     ///
     /// Like TS, the cheap gates run first (an `is_error: true` result, no
-    /// prompt, the throttle), so the user settings are only read when the
+    /// prompt, a refusal, the throttle), so the user settings are only read when the
     /// nudge could fire. Then the rate, the throttle again (another session
     /// may have shown it meanwhile; here the check and the stamp are one
     /// step) and the roll.
     pub fn maybe_offer(&self, message: &Value, saw_user_input: bool, cwd: &str) -> bool {
-        let is_error = message.get("is_error") == Some(&Value::Bool(true));
-        if is_error || !saw_user_input {
+        let Some(now) = self.passes_gates(message, saw_user_input) else {
             return false;
-        }
-        let now = (self.clock)();
-        if throttled(now, self.last_shown_at(), SURVEY_MIN_INTERVAL_MS) {
-            return false;
-        }
+        };
         let Some(raw) = user_settings_rate(cwd) else {
             return false;
         };
@@ -166,14 +200,14 @@ impl FeedbackSurvey {
         let mut last = self.last_shown_at.lock().unwrap();
         let input = SurveyDecisionInput {
             rate,
-            is_error,
+            is_error: false,
             saw_user_input,
             now,
             last_shown_at: *last,
             min_interval_ms: None,
             random: None,
         };
-        let offer = should_offer_survey(&input, || (self.random)());
+        let offer = !self.is_refused() && should_offer_survey(&input, || (self.random)());
         if offer {
             *last = now;
         }
@@ -265,6 +299,28 @@ mod tests {
         assert_eq!(coerce_survey_rate(Some(&json!(0.25))), 0.25);
         assert_eq!(coerce_survey_rate(Some(&json!(1))), 1.0);
         assert_eq!(coerce_survey_rate(Some(&json!(0))), 0.0);
+    }
+
+    #[test]
+    fn only_the_anthropic_api_or_an_unknown_provider_is_asked() {
+        for p in [None, Some(""), Some("firstParty")] {
+            assert!(survey_allowed_for_provider(p), "{p:?}");
+        }
+        for p in ["bedrock", "vertex", "foundry", "mantle", "gateway"] {
+            assert!(!survey_allowed_for_provider(Some(p)), "{p}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_stops_the_nudge_until_a_reset() {
+        let s = FeedbackSurvey::new(|| i64::from(i32::MAX), || 0.0);
+        let ok = json!({"type": "result", "is_error": false});
+        assert!(s.could_offer(&ok, true));
+        s.note_refused();
+        assert!(!s.could_offer(&ok, true));
+        assert!(!s.maybe_offer(&ok, true, "/"));
+        s.reset();
+        assert!(s.could_offer(&ok, true));
     }
 
     #[test]
