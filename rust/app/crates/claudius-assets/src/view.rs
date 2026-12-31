@@ -873,6 +873,10 @@ impl AssetsScreen {
                     .size_full()
                     .rounded(tile_inner)
                     .object_fit(ObjectFit::Cover)
+                    .with_fallback({
+                        let asset = asset.clone();
+                        move || broken(&asset, muted)
+                    })
                     .into_any_element(),
                 Some(Thumb::Broken) => broken(asset, muted),
                 _ => div().size_full().into_any_element(),
@@ -991,6 +995,16 @@ impl AssetsScreen {
         let asset = &d.asset;
         // The left cell: `grid-cols-[1fr_220px] gap-4 px-4` in the panel.
         let left_w = (panel_w - 2. - 32. - 16. - 220. - 2.).max(80.);
+        let hash = asset.hash.clone();
+        let broken = move || {
+            div()
+                .debug_selector(|| "asset-detail-broken".into())
+                .p(px(8.))
+                .text_size(px(12.))
+                .text_color(muted)
+                .child(hash.clone())
+                .into_any_element()
+        };
         let preview = if asset.is_image() {
             match self.thumb(&d.cwd, &asset.hash) {
                 Some(Thumb::Ready(image)) => img(image.clone())
@@ -998,13 +1012,9 @@ impl AssetsScreen {
                     .max_h(px(vh * 0.6))
                     .rounded(inner_radius(px(6.), px(1.)))
                     .object_fit(ObjectFit::Contain)
+                    .with_fallback(broken)
                     .into_any_element(),
-                Some(Thumb::Broken) => div()
-                    .p(px(8.))
-                    .text_size(px(12.))
-                    .text_color(muted)
-                    .child(asset.hash.clone())
-                    .into_any_element(),
+                Some(Thumb::Broken) => broken(),
                 _ => div().h(px(120.)).into_any_element(),
             }
         } else {

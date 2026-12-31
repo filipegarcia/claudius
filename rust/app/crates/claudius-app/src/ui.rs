@@ -965,7 +965,11 @@ pub(crate) fn workspace_icon(
                 .debug_selector(|| "ws-icon-image".into())
                 .size(px(size))
                 .rounded(px(radius))
-                .object_fit(gpui_kit::ObjectFit::Cover),
+                .object_fit(gpui_kit::ObjectFit::Cover)
+                .with_fallback({
+                    let w = w.clone();
+                    move || workspace_icon(&w, size, None).into_any_element()
+                }),
         );
     }
     let bg = match w.icon() {

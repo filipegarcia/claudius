@@ -3464,19 +3464,26 @@ impl ComposerView {
             let ordinal = rules::num_text(im.ordinal);
             let id = im.id.clone();
             let zoom = im.id.clone();
+            let muted = h(c.muted);
+            // A picture that can't be drawn.
+            let broken = move || {
+                div()
+                    .debug_selector(move || format!("composer-image-broken-{i}"))
+                    .size(px(56.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .children(icon("ImageIcon", 20., muted))
+                    .into_any_element()
+            };
             let picture = match thumb {
                 Some(t) => img(t)
                     .size(px(56.))
                     .rounded(inner_radius(px(6.), px(1.)))
                     .object_fit(ObjectFit::Cover)
+                    .with_fallback(broken)
                     .into_any_element(),
-                None => div()
-                    .size(px(56.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .children(icon("ImageIcon", 20., h(c.muted)))
-                    .into_any_element(),
+                None => broken(),
             };
             div()
                 .debug_selector(move || format!("composer-image-{i}"))

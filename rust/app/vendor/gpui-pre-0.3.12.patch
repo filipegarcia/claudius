@@ -733,8 +733,10 @@
  }
 --- a/src/text_system.rs
 +++ b/src/text_system.rs
-@@ -57,6 +57,11 @@
-
+@@ -55,10 +55,15 @@
+ // Leave enough room below the underline for its stroke while keeping it below the baseline.
+ const UNDERLINE_DESCENT_OFFSET_FACTOR: f32 = 0.618;
+ 
 +// Claudius U13f9: Chromium rounds the metrics in CSS pixels before
 +// distributing the leading. An odd amount of leading still splits evenly.
 +fn line_baseline(line_height: Pixels, ascent: Pixels, descent: Pixels) -> Pixels {
@@ -747,22 +749,32 @@
 -    padding_top + ascent + descent * UNDERLINE_DESCENT_OFFSET_FACTOR
 +    line_baseline(line_height, ascent, descent) + descent * UNDERLINE_DESCENT_OFFSET_FACTOR
  }
-@@ -495,4 +500,4 @@
+ 
+ const MAX_REPORTED_MISSING_GLYPHS: usize = 1024;
+@@ -493,8 +498,8 @@
+     ) -> Pixels {
+         let ascent = self.ascent(font_id, font_size);
          let descent = self.descent(font_id, font_size);
 -        let padding_top = (line_height - ascent - descent) / 2.;
 -        padding_top + ascent
 +        // Font metrics can have a negative descent. LineLayout uses its magnitude.
 +        line_baseline(line_height, ascent, descent.abs())
      }
+ 
+     fn read_metrics<T>(&self, font_id: FontId, read: impl FnOnce(&FontMetrics) -> T) -> T {
 --- a/src/text_system/line.rs
 +++ b/src/text_system/line.rs
-@@ -547,4 +547,4 @@
+@@ -545,8 +545,8 @@
+         wrap_boundaries,
+     );
      window.paint_layer(line_bounds, |window| {
 -        let padding_top = (line_height - layout.ascent - layout.descent) / 2.;
 -        let baseline_offset = point(px(0.), padding_top + layout.ascent);
 +        let baseline = super::line_baseline(line_height, layout.ascent, layout.descent);
 +        let baseline_offset = point(px(0.), baseline);
          let underline_y_offset = underline_y_offset(line_height, layout.ascent, layout.descent);
+         let mut decoration_runs = decoration_runs.iter();
+         let mut wraps = wrap_boundaries.iter().peekable();
 --- a/src/tab_stop.rs
 +++ b/src/tab_stop.rs
 @@ -10,6 +10,9 @@
@@ -1068,10 +1080,12 @@
      SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
      TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
      Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-@@ -1073,6 +1073,36 @@
+@@ -1071,6 +1071,36 @@
+     dispatch_tree_index: usize,
+     accessed_element_states_index: usize,
      line_layout_index: LineLayoutIndex,
- }
- 
++}
++
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
@@ -1100,11 +1114,9 @@
 +    /// from the innermost one still drawn, so the window's bindings (gpui-kit
 +    /// `Root`'s Tab) still match.
 +    ancestors: SmallVec<[crate::DispatchMark; 8]>,
-+}
-+
+ }
+ 
  #[derive(Clone, Default)]
- pub(crate) struct PaintIndex {
-     scene_index: usize,
 @@ -1267,6 +1297,8 @@
      modifiers: Modifiers,
      capslock: Capslock,
@@ -1369,9 +1381,9 @@
 +        if let Some(handle) = prev {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
-+        }
-+    }
-+
+         }
+     }
+ 
 +    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
 +    /// rendered frame's Tab order the start of the next traversal, as
 +    /// Chromium's sequential focus navigation starting point after a click
@@ -1410,9 +1422,9 @@
 +    pub fn record_laid_out_text(&mut self, text: &SharedString) {
 +        if let Some(sink) = self.text_sinks.last_mut() {
 +            sink.push(text.clone());
-         }
-     }
- 
++        }
++    }
++
 +    /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
 +    /// order, if its element went ([`FocusPlace`]), given up for a
 +    /// traversal: `Some(after)` for the place just after `after`'s node, or
@@ -1672,18 +1684,18 @@
  
          if previous_focus_path != current_focus_path
              || previous_window_active != current_window_active
-@@ -3786,6 +4152,11 @@
+@@ -3784,6 +4150,11 @@
+             self.focus_listeners
+                 .clone()
                  .retain(|listener| listener(&event, self, cx));
-         }
- 
++        }
++
 +        // A listener can start another traversal for the next frame.
 +        if self.focus_generation == generation_before_listeners {
 +            self.pending_tab_focus = false;
-+        }
-+
+         }
+ 
          debug_assert!(self.rendered_entity_stack.is_empty());
-         self.record_entities_accessed(cx);
-         self.reset_cursor_style(cx);
 @@ -4343,6 +4714,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
@@ -1692,7 +1704,7 @@
          );
  
          self.text_system
-@@ -4727,6 +5099,37 @@
+@@ -4727,8 +5099,39 @@
              );
              result
          }
@@ -1705,8 +1717,8 @@
 +    /// document's order. Valid for the frame it was taken in.
 +    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
 +        TabStopAnchor(self.next_frame.tab_stops.anchor())
-+    }
-+
+     }
+ 
 +    /// Whether a Tab stop other than `except` was painted since this frame's
 +    /// anchor. Includes reused paint and uses paint order even for anchored stops.
 +    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
@@ -1727,15 +1739,27 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-     }
- 
-     /// Executes the given closure within the context of a tab group.
-@@ -5564,6 +5967,18 @@
-     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
-         self.invalidator.debug_assert_paint();
-         self.next_frame.window_control_hitboxes.push((area, hitbox));
 +    }
 +
+     /// Executes the given closure within the context of a tab group.
+     #[inline]
+     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
+@@ -5316,6 +5719,11 @@
+             return Ok(());
+         }
+         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
++            return Ok(());
++        }
++        // Claudius GF911: one that fits no texture isn't drawn.
++        let full = data.size(frame_index);
++        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
+             return Ok(());
+         }
+ 
+@@ -5566,6 +5974,18 @@
+         self.next_frame.window_control_hitboxes.push((area, hitbox));
+     }
+ 
 +    /// The control area under the mouse in the rendered frame, what the
 +    /// platform's hit test answers (Windows' `WM_NCHITTEST`): the first
 +    /// control hitbox inserted that the mouse hits.
@@ -1746,10 +1770,12 @@
 +            .iter()
 +            .find(|(_, hitbox)| self.mouse_hit_test.ids.contains(&hitbox.id))
 +            .map(|(area, _)| *area)
-     }
- 
++    }
++
      /// Sets the key context for the current element. This context will be used to translate
-@@ -6358,8 +6773,12 @@
+     /// keybindings into actions.
+     ///
+@@ -6358,8 +6778,12 @@
          let input_preference = self.input_preference(event, cx);
  
          cx.propagate_event = true;
@@ -1762,14 +1788,14 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,9 +7178,30 @@
+@@ -6759,7 +7183,28 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
 +            .or_else(|| self.departed_focus_node_id(focus_id))
              .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
-     }
- 
++    }
++
 +    /// Claudius T07b2d6b: for the window's focus, while it is the handle
 +    /// whose element went or none since, the node of the innermost focus
 +    /// handle or view above where it was that is still drawn (Chromium
@@ -1788,11 +1814,9 @@
 +            .ancestors
 +            .iter()
 +            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
-+    }
-+
+     }
+ 
      fn dispatch_action_on_node(
-         &mut self,
-         node_id: DispatchNodeId,
 --- a/src/text_system/line_wrapper.rs
 +++ b/src/text_system/line_wrapper.rs
 @@ -542,11 +542,107 @@
@@ -1951,38 +1975,47 @@
              move |known_dimensions, available_space, window, cx| {
 --- a/src/style.rs
 +++ b/src/style.rs
-@@ -454,4 +454,7 @@
+@@ -453,6 +453,9 @@
+ 
      /// The line height to use, in pixels or fractions
      pub line_height: DefiniteLength,
 +
 +    /// Preserve fractional line heights until final edge snapping (U21p11i).
 +    pub fractional_line_height: bool,
-
+ 
      /// The font weight, e.g. bold
-@@ -493,4 +496,5 @@
+     pub font_weight: FontWeight,
+@@ -492,6 +495,7 @@
+             font_fallbacks: None,
              font_size: rems(1.).into(),
              line_height: phi(),
 +            fractional_line_height: false,
              font_weight: FontWeight::default(),
              font_style: FontStyle::default(),
-@@ -553,5 +557,6 @@
+             background_color: None,
+@@ -552,7 +556,8 @@
+ 
      /// Returns the rounded line height in pixels.
      pub fn line_height_in_pixels(&self, rem_size: Pixels) -> Pixels {
 -        self.line_height.to_pixels(self.font_size, rem_size).round()
 +        let height = self.line_height.to_pixels(self.font_size, rem_size);
 +        if self.fractional_line_height { height } else { height.round() }
      }
-
+ 
+     /// Convert this text style into a [`TextRun`], for the given length of the text.
 --- a/src/taffy.rs
 +++ b/src/taffy.rs
-@@ -28,4 +28,5 @@
+@@ -27,6 +27,7 @@
+ 
  struct NodeContext {
      measure: NodeMeasureFn,
 +    fractional_height: bool,
  }
  pub struct TaffyLayoutEngine {
-@@ -102,5 +103,8 @@
-
+     taffy: TaffyTree<NodeContext>,
+@@ -101,7 +102,10 @@
+         let measure = StackSafe::new(measure);
+ 
          self.taffy
 -            .new_leaf_with_context(taffy_style, NodeContext { measure })
 +            .new_leaf_with_context(taffy_style, NodeContext {
@@ -1991,7 +2024,9 @@
 +            })
              .expect(EXPECT_MESSAGE)
              .into()
-@@ -271,5 +275,11 @@
+     }
+@@ -270,7 +274,13 @@
+                                 window,
                                  cx,
                              );
 -                            snap_measured_size_to_device_pixels(measured_size, scale_factor).into()
@@ -2004,6 +2039,7 @@
 +                            size.into()
                          },
                      )
+                 },
 --- a/src/key_dispatch.rs
 +++ b/src/key_dispatch.rs
 @@ -68,6 +68,14 @@
@@ -2150,7 +2186,64 @@
                  if phase == DispatchPhase::Bubble
 --- a/src/platform.rs
 +++ b/src/platform.rs
-@@ -2147,9 +2147,17 @@
+@@ -40,21 +40,20 @@
+     Action, AnyWindowHandle, App, AsyncWindowContext, BackgroundExecutor, Bounds, Corners,
+     DEFAULT_WINDOW_SIZE, DevicePixels, DispatchEventResult, Edges, ExternalDragPayload, Font,
+     FontId, FontMetrics, FontRun, ForegroundExecutor, GlyphId, GpuSpecs, Hsla, ImageSource, Keymap,
+-    LineLayout, MissingGlyphSink, Pixels, PlatformGestures, PlatformInput, Point, Priority,
+-    RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Scene, ShapedGlyph,
+-    ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task, Window, WindowControlArea,
+-    hash, point, px, size,
++    LineLayout, MissingGlyphSink, PictureFit, PictureLimits, Pixels, PlatformGestures,
++    PlatformInput, Point, Priority, RenderGlyphParams, RenderImage, RenderImageParams,
++    RenderSvgParams, Scene, ShapedGlyph, ShapedRun, SharedString, Size, SvgRenderer,
++    SystemWindowTab, Task, Window, WindowControlArea, decode_raster, hash, picture_format, point,
++    px, size,
+ };
++use anyhow::Result;
+ #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+ use anyhow::bail;
+-use anyhow::{Context as _, Result};
+ use async_task::Runnable;
+ use collections::FxHashMap;
+ use futures::channel::oneshot;
+ #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
+ use image::RgbaImage;
+-use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
+-use image::{DynamicImage, Frame, Rgba};
+ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+ use scheduler::Instant;
+ pub use scheduler::RunnableMeta;
+@@ -65,7 +64,6 @@
+ use std::borrow::Cow;
+ use std::collections::hash_map::Entry;
+ use std::hash::{Hash, Hasher};
+-use std::io::Cursor;
+ use std::ops;
+ use std::time::Duration;
+ use std::{
+@@ -1809,6 +1807,9 @@
+     }
+ }
+ 
++/// Claudius GF911: the longest side of an atlas tile, the texture limit of every Mac GPU.
++pub const MAX_TILE_SIDE: i32 = 16_384;
++
+ #[doc(hidden)]
+ pub trait AtlasBackend {
+     fn insert(
+@@ -1864,6 +1865,10 @@
+                 let Some((size, bytes)) = build()? else {
+                     return Ok(None);
+                 };
++                anyhow::ensure!(
++                    size.width.0 <= MAX_TILE_SIDE && size.height.0 <= MAX_TILE_SIDE,
++                    "a tile of {size:?} is larger than a texture"
++                );
+                 let tile = self
+                     .backend
+                     .insert(entry.key().texture_kind(), size, &bytes)?;
+@@ -2147,9 +2152,17 @@
              .ok();
      }
  
@@ -2169,7 +2262,7 @@
              .ok()
              .flatten()
      }
-@@ -2157,8 +2165,14 @@
+@@ -2157,8 +2170,14 @@
      pub fn selection_bounds_for_range(&mut self, range_utf16: Range<usize>) -> Vec<Bounds<Pixels>> {
          self.cx
              .update(|window, cx| {
@@ -2186,7 +2279,7 @@
              })
              .unwrap_or_default()
      }
-@@ -2210,8 +2224,12 @@
+@@ -2210,8 +2229,12 @@
      pub fn selected_bounds(&mut self, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
          let marked_range = self.handler.marked_text_range(window, cx);
          let selection = self.handler.selected_text_range(true, window, cx)?;
@@ -2200,7 +2293,7 @@
          })
      }
  
-@@ -2226,7 +2244,12 @@
+@@ -2226,7 +2249,12 @@
      #[allow(unused)]
      pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
          self.cx
@@ -2214,7 +2307,7 @@
              .ok()
              .flatten()
      }
-@@ -2244,7 +2267,13 @@
+@@ -2244,7 +2272,13 @@
      /// See [`InputHandler::element_bounds`].
      pub fn element_bounds(&mut self) -> Option<Bounds<Pixels>> {
          self.cx
@@ -2229,6 +2322,154 @@
              .ok()
              .flatten()
      }
+@@ -3358,79 +3392,8 @@
+     pub bytes: Vec<u8>,
+     /// The unique ID for the image
+     pub id: u64,
+-}
+-
+-pub(crate) fn decode_static_image(
+-    bytes: &[u8],
+-    format: image::ImageFormat,
+-) -> Result<SmallVec<[Frame; 1]>> {
+-    let decoder = image::ImageReader::with_format(Cursor::new(bytes), format)
+-        .into_decoder()
+-        .context("creating image decoder")?;
+-    decode_static_image_from_decoder(decoder)
+-}
+-
+-pub(crate) fn decode_static_image_from_decoder(
+-    mut decoder: impl image::ImageDecoder,
+-) -> Result<SmallVec<[Frame; 1]>> {
+-    let orientation = decoder
+-        .orientation()
+-        .context("reading decoder's orientation")?;
+-    let mut image = DynamicImage::from_decoder(decoder).context("decoding image")?;
+-    image.apply_orientation(orientation);
+-
+-    let mut data = image.into_rgba8();
+-    for pixel in data.chunks_exact_mut(4) {
+-        pixel.swap(0, 2);
+-    }
+-
+-    Ok(SmallVec::from_elem(Frame::new(data), 1))
+-}
+-
+-fn decode_animated_frames<'a>(
+-    decoder: impl image::AnimationDecoder<'a>,
+-    format_name: &str,
+-) -> Result<SmallVec<[Frame; 1]>> {
+-    let mut frames = SmallVec::new();
+-
+-    for frame in decoder.into_frames() {
+-        match frame {
+-            Ok(mut frame) => {
+-                // Convert from RGBA to BGRA.
+-                for pixel in frame.buffer_mut().chunks_exact_mut(4) {
+-                    pixel.swap(0, 2);
+-                }
+-                frames.push(frame);
+-            }
+-            Err(err) => {
+-                log::debug!("Skipping {format_name} frame due to decode error: {err}");
+-            }
+-        }
+-    }
+-
+-    if frames.is_empty() {
+-        anyhow::bail!("{format_name} could not be decoded: all frames failed");
+-    }
+-
+-    Ok(frames)
+ }
+ 
+-pub(crate) fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>> {
+-    let decoder = GifDecoder::new(Cursor::new(bytes))?;
+-    decode_animated_frames(decoder, "GIF")
+-}
+-
+-pub(crate) fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>> {
+-    let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
+-
+-    if decoder.has_animation() {
+-        let _ = decoder.set_background_color(Rgba([0, 0, 0, 0]));
+-        decode_animated_frames(decoder, "WebP")
+-    } else {
+-        decode_static_image_from_decoder(decoder)
+-    }
+-}
+-
+ impl Hash for Image {
+     fn hash<H: Hasher>(&self, state: &mut H) {
+         state.write_u64(self.id);
+@@ -3493,23 +3456,24 @@
+ 
+     /// Convert the clipboard image to an `ImageData` object.
+     pub fn to_image_data(&self, svg_renderer: SvgRenderer) -> Result<Arc<RenderImage>> {
+-        let frames = match self.format {
+-            ImageFormat::Gif => decode_gif_image(&self.bytes)?,
+-            ImageFormat::Png => decode_static_image(&self.bytes, image::ImageFormat::Png)?,
+-            ImageFormat::Jpeg => decode_static_image(&self.bytes, image::ImageFormat::Jpeg)?,
+-            ImageFormat::Webp => decode_webp_image(&self.bytes)?,
+-            ImageFormat::Bmp => decode_static_image(&self.bytes, image::ImageFormat::Bmp)?,
+-            ImageFormat::Tiff => decode_static_image(&self.bytes, image::ImageFormat::Tiff)?,
+-            ImageFormat::Ico => decode_static_image(&self.bytes, image::ImageFormat::Ico)?,
+-            ImageFormat::Svg => {
+-                return svg_renderer
+-                    .render_single_frame(&self.bytes, 1.0)
+-                    .map_err(Into::into);
+-            }
+-            ImageFormat::Pnm => decode_static_image(&self.bytes, image::ImageFormat::Pnm)?,
+-        };
++        self.to_image_data_within(svg_renderer, PictureFit::FULL)
++    }
+ 
+-        Ok(Arc::new(RenderImage::new(frames)))
++    /// Claudius GF911: the same, kept no larger than `fit`.
++    pub fn to_image_data_within(
++        &self,
++        svg_renderer: SvgRenderer,
++        fit: PictureFit,
++    ) -> Result<Arc<RenderImage>> {
++        match picture_format(&self.bytes, Some(self.format)) {
++            None => anyhow::bail!("a picture in a format that isn't drawn"),
++            Some(ImageFormat::Svg) => svg_renderer
++                .render_within(&self.bytes, 1.0, fit)
++                .map_err(Into::into),
++            Some(format) => {
++                decode_raster(&self.bytes, format, &PictureLimits::DEFAULT, &fit).map(Arc::new)
++            }
++        }
+     }
+ 
+     /// Get the format of the clipboard image
+@@ -3626,7 +3590,7 @@
+     }
+ 
+     #[test]
+-    fn test_animated_webp_image_to_image_data_decodes_frames() {
++    fn test_animated_webp_image_to_image_data_keeps_the_first_frame() {
+         // 1x1 2-frame animated WebP (frame 0: red, frame 1: blue, 100ms delay each).
+         const ANIMATED_WEBP: &[u8] = &[
+             82, 73, 70, 70, 192, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 88, 10, 0, 0, 0, 2, 0, 0, 0,
+@@ -3643,16 +3607,8 @@
+         let image = Image::from_bytes(ImageFormat::Webp, ANIMATED_WEBP.to_vec());
+         let render_image = image.to_image_data(SvgRenderer::new(Arc::new(()))).unwrap();
+ 
+-        assert_eq!(render_image.frame_count(), 2);
++        assert_eq!(render_image.frame_count(), 1);
+         assert_eq!(render_image.size(0), size(1.into(), 1.into()));
+-        assert_eq!(
+-            Duration::from(render_image.delay(0)),
+-            Duration::from_millis(100)
+-        );
+-        assert_eq!(
+-            Duration::from(render_image.delay(1)),
+-            Duration::from_millis(100)
+-        );
+     }
+ }
+ 
 --- a/src/app/test_context.rs
 +++ b/src/app/test_context.rs
 @@ -525,8 +525,52 @@
@@ -2728,6 +2969,13 @@
          self.last_node_info = node_info.clone();
 --- a/src/svg_renderer.rs
 +++ b/src/svg_renderer.rs
+@@ -1,5 +1,5 @@
+ use crate::{
+-    AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
++    AssetSource, DevicePixels, IsZero, PictureFit, RenderImage, Result, SharedString, Size,
+     swap_rgba_pa_to_bgra,
+ };
+ use image::Frame;
 @@ -178,6 +178,7 @@
                  select_font: font_resolver,
                  select_fallback: fallback_selection,
@@ -2736,7 +2984,110 @@
              ..Default::default()
          };
          Self {
-@@ -304,8 +305,43 @@
+@@ -188,6 +189,10 @@
+ 
+     /// Parses SVG data into a [`ParsedSvg`] that can be rasterized at any scale.
+     pub fn parse_svg(&self, bytes: &[u8]) -> Result<ParsedSvg, usvg::Error> {
++        // Claudius GF911: compressed bytes aren't an SVG to a browser either.
++        if bytes.starts_with(&[0x1f, 0x8b]) {
++            return Err(usvg::Error::MalformedGZip);
++        }
+         usvg::Tree::from_data(bytes, &self.usvg_options).map(ParsedSvg)
+     }
+ 
+@@ -197,7 +202,17 @@
+         svg: &ParsedSvg,
+         size: impl Into<SvgSize>,
+     ) -> Result<Arc<RenderImage>, usvg::Error> {
+-        let (size, image_scale_factor) = match size.into() {
++        self.render_parsed_within(svg, size, PictureFit::FULL)
++    }
++
++    /// Claudius GF911: the same, kept no larger than `fit`.
++    fn render_parsed_within(
++        &self,
++        svg: &ParsedSvg,
++        size: impl Into<SvgSize>,
++        fit: PictureFit,
++    ) -> Result<Arc<RenderImage>, usvg::Error> {
++        let (size, mut image_scale_factor) = match size.into() {
+             SvgSize::Size(size) => (SvgSize::Size(size), 1.0),
+             SvgSize::ExactSize(size) => (SvgSize::ExactSize(size), 1.0),
+             SvgSize::ScaleFactor(scale_factor) => (
+@@ -205,7 +220,10 @@
+                 SMOOTH_SVG_SCALE_FACTOR,
+             ),
+         };
+-        let pixmap = rasterize_tree(&svg.0, size)?;
++        let (width, height) = pixel_size(&svg.0, size);
++        let kept = fit.scale(width.into(), height.into()) as f32;
++        image_scale_factor *= kept;
++        let pixmap = rasterize_tree(&svg.0, size, kept)?;
+         let mut buffer =
+             image::ImageBuffer::from_raw(pixmap.width(), pixmap.height(), pixmap.take()).unwrap();
+ 
+@@ -224,8 +242,17 @@
+         bytes: &[u8],
+         scale_factor: f32,
+     ) -> Result<Arc<RenderImage>, usvg::Error> {
++        self.render_within(bytes, scale_factor, PictureFit::FULL)
++    }
++
++    pub(crate) fn render_within(
++        &self,
++        bytes: &[u8],
++        scale_factor: f32,
++        fit: PictureFit,
++    ) -> Result<Arc<RenderImage>, usvg::Error> {
+         let svg = self.parse_svg(bytes)?;
+-        self.render_parsed(&svg, scale_factor)
++        self.render_parsed_within(&svg, scale_factor, fit)
+     }
+ 
+     pub(crate) fn render_alpha_mask(
+@@ -263,25 +290,33 @@
+ 
+     fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
+         let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
+-        rasterize_tree(&tree, size)
++        rasterize_tree(&tree, size, 1.0)
+     }
+ }
+ 
+-fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Error> {
+-    // Cap the size of the rendered pixmap to avoid texture allocation panics
+-    // Related issue: #56466
+-    const MAX_SIZE: f32 = 8192.0;
+-
++/// The size `size` asks for, in device pixels.
++fn pixel_size(tree: &usvg::Tree, size: SvgSize) -> (f32, f32) {
+     let svg_size = tree.size();
+-    let (mut width, mut height) = match size {
++    match size {
+         SvgSize::Size(size) => {
+             let scale = i32::from(size.width) as f32 / svg_size.width();
+             (svg_size.width() * scale, svg_size.height() * scale)
+         }
+         SvgSize::ExactSize(size) => (i32::from(size.width) as f32, i32::from(size.height) as f32),
+         SvgSize::ScaleFactor(scale) => (svg_size.width() * scale, svg_size.height() * scale),
+-    };
++    }
++}
+ 
++/// `kept`: the part of the size asked for that is drawn.
++fn rasterize_tree(tree: &usvg::Tree, size: SvgSize, kept: f32) -> Result<Pixmap, usvg::Error> {
++    // Cap the size of the rendered pixmap to avoid texture allocation panics
++    // Related issue: #56466
++    const MAX_SIZE: f32 = 8192.0;
++
++    let svg_size = tree.size();
++    let (width, height) = pixel_size(tree, size);
++    let (mut width, mut height) = (width * kept, height * kept);
++
+     if width > MAX_SIZE {
+         log::warn!("Attempted to render pixmap where width ({width}) > MAX_SIZE ({MAX_SIZE})");
+     }
+@@ -304,8 +339,43 @@
      resvg::render(tree, transform, &mut pixmap.as_mut());
  
      Ok(pixmap)
@@ -2794,3 +3145,258 @@
      /// The action that was resolved for the keystroke, if any
      pub action: Option<Box<dyn Action>>,
  
+--- a/src/elements/img.rs
++++ b/src/elements/img.rs
+@@ -1,15 +1,15 @@
+ use crate::{
+     AnyElement, AnyImageCache, App, Asset, AssetLogger, Bounds, DefiniteLength, Element, ElementId,
+-    Entity, GlobalElementId, Hitbox, Image, ImageCache, InspectorElementId, InteractiveElement,
+-    Interactivity, IntoElement, LayoutId, Length, ObjectFit, Pixels, RenderImage, Resource,
+-    SharedString, SharedUri, StyleRefinement, Styled, Task, Window, decode_gif_image,
+-    decode_static_image, decode_webp_image, px,
++    Entity, GlobalElementId, Hitbox, Image, ImageCache, ImageFormat, InspectorElementId,
++    InteractiveElement, Interactivity, IntoElement, LayoutId, Length, ObjectFit, PictureFit,
++    PictureLimits, Pixels, RenderImage, Resource, SharedString, SharedUri, StyleRefinement, Styled,
++    Task, Window, decode_raster, picture_format, px,
+ };
+ use anyhow::Result;
+ 
+ use futures::Future;
+ use gpui_util::ResultExt;
+-use image::{ImageError, ImageFormat};
++use image::ImageError;
+ use scheduler::Instant;
+ use std::{
+     fs,
+@@ -661,19 +661,20 @@
+                     }
+                 }
+             };
+-
+-            if let Ok(format) = image::guess_format(&bytes) {
+-                let data = match format {
+-                    ImageFormat::Gif => decode_gif_image(&bytes)?,
+-                    ImageFormat::WebP => decode_webp_image(&bytes)?,
+-                    _ => decode_static_image(&bytes, format)?,
+-                };
+ 
+-                Ok(Arc::new(RenderImage::new(data)))
+-            } else {
+-                svg_renderer
++            // Claudius GF911: what isn't a bitmap is read as an SVG, as before.
++            match picture_format(&bytes, Some(ImageFormat::Svg)) {
++                None => Err(ImageCacheError::Asset(
++                    "a picture in a format that isn't drawn".into(),
++                )),
++                Some(ImageFormat::Svg) => svg_renderer
+                     .render_single_frame(&bytes, 1.0)
+-                    .map_err(Into::into)
++                    .map_err(Into::into),
++                Some(format) => {
++                    decode_raster(&bytes, format, &PictureLimits::DEFAULT, &PictureFit::FULL)
++                        .map(Arc::new)
++                        .map_err(Into::into)
++                }
+             }
+         }
+     }
+--- a/src/gpui.rs
++++ b/src/gpui.rs
+@@ -44,6 +44,7 @@
+ mod key_dispatch;
+ mod keymap;
+ mod path_builder;
++mod picture;
+ mod platform;
+ mod platform_scheduler;
+ mod scene;
+@@ -134,6 +135,7 @@
+ pub use interactive::*;
+ pub use keymap::*;
+ pub use path_builder::*;
++pub use picture::*;
+ pub use platform::*;
+ pub use profiler::*;
+ pub use refineable::*;
+--- /dev/null
++++ b/src/picture.rs
+@@ -0,0 +1,179 @@
++//! Claudius: the one decoder for every picture drawn from bytes.
++//!
++//! It goes by the picture's content rather than its declared type, shows the first frame,
++//! and keeps the picture no larger than it can be drawn.
++
++use crate::{ImageFormat, RenderImage, Result};
++use anyhow::{Context as _, ensure};
++use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
++use image::{DynamicImage, Frame, ImageDecoder, Limits, Rgba};
++use smallvec::SmallVec;
++use std::io::Cursor;
++use std::sync::{Mutex, PoisonError};
++
++/// The largest picture that is decoded.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct PictureLimits {
++    /// Its size once decoded.
++    pub bytes: u64,
++    /// Width by height.
++    pub pixels: u64,
++}
++
++impl PictureLimits {
++    /// Enough for a 50 megapixel photo or a 1280 by 50,000 screenshot.
++    pub const DEFAULT: Self = Self {
++        bytes: 256 * 1024 * 1024,
++        pixels: 1 << 26,
++    };
++}
++
++/// How large a decoded picture is kept: scaled down, with its shape, to meet each bound.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub struct PictureFit {
++    /// The shorter side, in pixels; for a picture drawn cropped to a small box.
++    pub short: u32,
++    /// The longer side, in pixels.
++    pub long: u32,
++    /// Width by height.
++    pub pixels: u64,
++}
++
++impl PictureFit {
++    /// As large as anything is drawn.
++    pub const FULL: Self = Self {
++        short: u32::MAX,
++        long: 8192,
++        pixels: 1 << 24,
++    };
++
++    /// What `width` by `height` is multiplied by to meet the bounds, at most 1.
++    pub(crate) fn scale(&self, width: f64, height: f64) -> f64 {
++        (f64::from(self.short) / width.min(height))
++            .min(f64::from(self.long) / width.max(height))
++            .min((self.pixels as f64 / (width * height)).sqrt())
++            .min(1.0)
++    }
++}
++
++/// Pictures larger than this once decoded are decoded one at a time.
++const LARGE: u64 = 32 * 1024 * 1024;
++static LARGE_DECODE: Mutex<()> = Mutex::new(());
++
++/// The format `bytes` are in, by their content; `declared` only when the content doesn't say.
++/// `None` for one that isn't drawn.
++pub fn picture_format(bytes: &[u8], declared: Option<ImageFormat>) -> Option<ImageFormat> {
++    let b = bytes;
++    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
++        Some(ImageFormat::Png)
++    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
++        Some(ImageFormat::Jpeg)
++    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
++        Some(ImageFormat::Gif)
++    } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
++        Some(ImageFormat::Webp)
++    } else if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
++        Some(ImageFormat::Tiff)
++    } else if b.starts_with(&[0, 0, 1, 0]) {
++        Some(ImageFormat::Ico)
++    } else if b.starts_with(b"BM") {
++        Some(ImageFormat::Bmp)
++    } else if b.len() >= 12 && &b[4..8] == b"ftyp" {
++        // AVIF and HEIC: no decoder here.
++        None
++    } else if b[..b.len().min(1024)].windows(4).any(|w| w == b"<svg") {
++        Some(ImageFormat::Svg)
++    } else {
++        declared
++    }
++}
++
++/// Decodes a picture other than an SVG: its first frame, upright, scaled to `fit`. One over
++/// `limits` is an error, found before it is decoded.
++#[doc(hidden)]
++pub fn decode_raster(
++    bytes: &[u8],
++    format: ImageFormat,
++    limits: &PictureLimits,
++    fit: &PictureFit,
++) -> Result<RenderImage> {
++    let format = match format {
++        ImageFormat::Png => image::ImageFormat::Png,
++        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
++        ImageFormat::Webp => {
++            let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
++            if decoder.has_animation() {
++                let _ = decoder.set_background_color(Rgba([0, 0, 0, 0]));
++            }
++            return decode_from(decoder, limits, fit);
++        }
++        ImageFormat::Gif => {
++            let mut decoder = GifDecoder::new(Cursor::new(bytes))?;
++            // A frame has a size of its own, besides the picture's.
++            let frame = if decoder.total_bytes() > LARGE {
++                limits.bytes
++            } else {
++                limits.bytes.min(LARGE)
++            };
++            decoder.set_limits(own_buffers(frame))?;
++            return decode_from(decoder, limits, fit);
++        }
++        ImageFormat::Bmp => image::ImageFormat::Bmp,
++        ImageFormat::Tiff => image::ImageFormat::Tiff,
++        ImageFormat::Ico => image::ImageFormat::Ico,
++        ImageFormat::Pnm => image::ImageFormat::Pnm,
++        ImageFormat::Svg => anyhow::bail!("an SVG has no pixels of its own"),
++    };
++    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
++    reader.limits(own_buffers(limits.bytes.saturating_add(LARGE)));
++    let decoder = reader.into_decoder().context("creating image decoder")?;
++    decode_from(decoder, limits, fit)
++}
++
++/// What a decoder may take besides the picture itself.
++fn own_buffers(bytes: u64) -> Limits {
++    let mut limits = Limits::default();
++    limits.max_alloc = Some(bytes);
++    limits
++}
++
++fn decode_from(
++    mut decoder: impl ImageDecoder,
++    limits: &PictureLimits,
++    fit: &PictureFit,
++) -> Result<RenderImage> {
++    let (width, height) = decoder.dimensions();
++    let pixels = u64::from(width) * u64::from(height);
++    let total = decoder.total_bytes();
++    ensure!(pixels > 0, "the picture is empty");
++    ensure!(
++        pixels <= limits.pixels && total <= limits.bytes,
++        "a {width} by {height} picture is too large to show"
++    );
++    let _one_at_a_time =
++        (total > LARGE).then(|| LARGE_DECODE.lock().unwrap_or_else(PoisonError::into_inner));
++
++    let orientation = decoder
++        .orientation()
++        .context("reading decoder's orientation")?;
++    let mut image = DynamicImage::from_decoder(decoder).context("decoding image")?;
++    let scale = fit.scale(f64::from(width), f64::from(height));
++    let mut kept = 1.0;
++    if scale < 1.0 {
++        let scaled = |side: u32| ((f64::from(side) * scale) as u32).max(1);
++        image = image.thumbnail_exact(scaled(width), scaled(height));
++        // The longer side rounds the least.
++        let long = width.max(height);
++        kept = scaled(long) as f32 / long as f32;
++    }
++    image.apply_orientation(orientation);
++
++    let mut data = image.into_rgba8();
++    for pixel in data.chunks_exact_mut(4) {
++        pixel.swap(0, 2);
++    }
++    let mut image = RenderImage::new(SmallVec::from_const([Frame::new(data)]));
++    // Drawn without a size of its own, it takes the original's.
++    image.scale_factor = kept;
++    Ok(image)
++}

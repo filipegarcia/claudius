@@ -26,7 +26,7 @@ use claudius_client::DisplayBlock;
 use claudius_client::effect::FetchOutcome;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::find_tool_use_block;
-use claudius_core::fetch::{Fetch, HttpsClient};
+use claudius_core::fetch::HttpsClient;
 use claudius_transport::Transport;
 use futures::channel::oneshot;
 use gpui_kit::{App, Context, Entity, WeakEntity};
@@ -120,6 +120,26 @@ pub fn image_loader_over(transport: Arc<dyn Transport>, rt: tokio::runtime::Hand
     })
 }
 
+/// The largest picture fetched from the web: what the message box takes as an attachment.
+const WEB_PICTURE_BYTES: usize = 20 * 1024 * 1024;
+/// How long one may take, from its request to its last byte.
+const WEB_PICTURE_TIME: std::time::Duration = std::time::Duration::from_secs(60);
+/// How many are fetched at once, as a browser's six to a host.
+static WEB_PICTURES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+
+/// A picture's 2xx answer. Its time starts with its turn.
+async fn fetch_web_picture(
+    web: &HttpsClient,
+    req: &claudius_core::fetch::Request,
+    time: std::time::Duration,
+) -> Option<claudius_core::fetch::Response> {
+    let _turn = WEB_PICTURES.acquire().await.ok()?;
+    let res = tokio::time::timeout(time, web.fetch_within(req, WEB_PICTURE_BYTES)).await;
+    res.ok()?
+        .ok()
+        .filter(|res| (200..300).contains(&res.status))
+}
+
 async fn fetch_image(transport: &dyn Transport, url: &str) -> Option<Fetched> {
     if url.starts_with('/') && !url.starts_with("//") {
         let res = transport
@@ -145,8 +165,9 @@ async fn fetch_image(transport: &dyn Transport, url: &str) -> Option<Fetched> {
         headers: Vec::new(),
         body: None,
     };
-    let res = WEB.get_or_init(HttpsClient::new).fetch(&req).await.ok()?;
-    let body = res.body.ok().filter(|_| (200..300).contains(&res.status))?;
+    let web = WEB.get_or_init(HttpsClient::new);
+    let res = fetch_web_picture(web, &req, WEB_PICTURE_TIME).await?;
+    let body = res.body.ok()?;
     Some(Fetched {
         content_type: None,
         body,
@@ -357,6 +378,34 @@ fn reopen_ask(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A web picture that takes too long is given up, and its place is free again.
+    #[tokio::test]
+    async fn a_slow_web_picture_ends() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            use std::io::Write as _;
+            let mut open = Vec::new();
+            for conn in listener.incoming() {
+                let mut conn = conn.unwrap();
+                let _ = conn.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\na");
+                open.push(conn);
+            }
+        });
+        let req = claudius_core::fetch::Request {
+            method: "GET".into(),
+            url: format!("http://127.0.0.1:{port}/a.png"),
+            headers: Vec::new(),
+            body: None,
+        };
+        let web = HttpsClient::new();
+        let time = std::time::Duration::from_millis(100);
+        for _ in 0..8 {
+            assert!(fetch_web_picture(&web, &req, time).await.is_none());
+        }
+        assert_eq!(WEB_PICTURES.available_permits(), 6);
+    }
 
     fn reply(status: u16, body: &str) -> FetchOutcome {
         FetchOutcome::Response {

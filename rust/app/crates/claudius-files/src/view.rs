@@ -43,8 +43,8 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ContentMask, Context, Div, ElementId, Entity,
     EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement,
     IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, anchored, canvas, deferred, div,
-    fill, img, point, px, size,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Subscription, Window, anchored,
+    canvas, deferred, div, fill, img, point, px, size,
 };
 
 use claudius_dialog::{Ids, Look, PageDialog, Spec};
@@ -1850,6 +1850,12 @@ impl FilesScreen {
         let Some((_, image)) = &self.image else {
             return div().into_any_element();
         };
+        // One that can't be drawn is a binary file like any other.
+        let (open, colors) = (self.page.open.clone(), *c);
+        let broken = move || match &open {
+            Some(open) => binary_placeholder(open, &colors),
+            None => div().into_any_element(),
+        };
         div()
             .debug_selector(sel("files-image"))
             .flex()
@@ -1858,7 +1864,12 @@ impl FilesScreen {
             .justify_center()
             .p(px(24.))
             .bg(c.background)
-            .child(img(image.clone()).max_w_full().max_h_full())
+            .child(
+                img(image.clone())
+                    .max_w_full()
+                    .max_h_full()
+                    .with_fallback(broken),
+            )
             .into_any_element()
     }
 

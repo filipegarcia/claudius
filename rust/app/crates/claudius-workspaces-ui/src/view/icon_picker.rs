@@ -13,8 +13,9 @@ use claudius_gpui_theme::{fonts, inner_radius};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, Entity, FontWeight, Image, InteractiveElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
+    App, Div, Entity, FontWeight, Image, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
+    div, img, px,
 };
 
 use super::{Colors, h, hex, hit, icon, input_frame, label, step, tag, tooltip};
@@ -195,6 +196,17 @@ pub fn icon_section_with(
                     .overflow_hidden()
             };
             let frame_inner = inner_radius(px(8.), px(1.));
+            // A picture that can't be drawn.
+            let muted = h(c.muted);
+            let broken = move || {
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon("ImageIcon", 20., muted))
+                    .into_any_element()
+            };
             let preview = match (&p.pending, pending, current) {
                 (Some(_), Some(image), _) => {
                     let on = on.clone();
@@ -205,7 +217,8 @@ pub fn icon_section_with(
                                 img(image)
                                     .size_full()
                                     .rounded(frame_inner)
-                                    .object_fit(gpui_kit::ObjectFit::Cover),
+                                    .object_fit(gpui_kit::ObjectFit::Cover)
+                                    .with_fallback(broken),
                             ),
                         )
                         .child(
@@ -237,7 +250,8 @@ pub fn icon_section_with(
                     img(image)
                         .size_full()
                         .rounded(frame_inner)
-                        .object_fit(gpui_kit::ObjectFit::Cover),
+                        .object_fit(gpui_kit::ObjectFit::Cover)
+                        .with_fallback(broken),
                 ),
                 _ => tag(div(), "icon-empty")
                     .flex()

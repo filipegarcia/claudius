@@ -341,7 +341,33 @@ impl HttpsClient {
         self.send_full(req).await.map(|(res, _)| res)
     }
 
-    async fn send_full(&self, req: &Request) -> Result<(Response, ResponseHeaders), FetchError> {
+    /// `fetch(url, init)` for a body of at most `max` bytes: a longer one is an
+    /// error, and isn't read to its end. A failure status comes with an empty
+    /// body. undici has no such limit, so a ported `fetch` never calls this.
+    pub async fn fetch_within(&self, req: &Request, max: usize) -> Result<Response, FetchError> {
+        let mut res = self.start(req).await?;
+        let status = res.status();
+        let mut body = Vec::new();
+        if status.is_success() {
+            let too_large = || FetchError::new("the response is too large");
+            if res.content_length().is_some_and(|n| n > max as u64) {
+                return Err(too_large());
+            }
+            while let Some(chunk) = res.chunk().await.map_err(|_| FetchError::new(TERMINATED))? {
+                if body.len() + chunk.len() > max {
+                    return Err(too_large());
+                }
+                body.extend_from_slice(&chunk);
+            }
+        }
+        Ok(Response {
+            status: status.as_u16(),
+            status_text: status_text(&res),
+            body: Ok(body),
+        })
+    }
+
+    async fn start(&self, req: &Request) -> Result<reqwest::Response, FetchError> {
         let failed = || FetchError::new(FETCH_FAILED);
         if url::Url::parse(&req.url).is_err() {
             return Err(FetchError::new(format!(
@@ -369,7 +395,7 @@ impl HttpsClient {
         } else if empty_upload {
             rb = rb.header("content-length", "0");
         }
-        let res = rb.send().await.map_err(|e| {
+        rb.send().await.map_err(|e| {
             // Only the client knows whether (and why) the handshake failed
             // for want of a trusted root; the message stays undici's either
             // way.
@@ -378,12 +404,13 @@ impl HttpsClient {
                 code: cause_code(&e),
                 ..failed()
             }
-        })?;
+        })
+    }
+
+    async fn send_full(&self, req: &Request) -> Result<(Response, ResponseHeaders), FetchError> {
+        let res = self.start(req).await?;
         let status = res.status();
-        let status_text = match res.extensions().get::<hyper::ext::ReasonPhrase>() {
-            Some(reason) => String::from_utf8_lossy(reason.as_bytes()).into_owned(),
-            None => status.canonical_reason().unwrap_or_default().to_owned(),
-        };
+        let status_text = status_text(&res);
         let headers = ResponseHeaders(
             res.headers()
                 .iter()
@@ -400,6 +427,17 @@ impl HttpsClient {
             body,
         };
         Ok((res, headers))
+    }
+}
+
+fn status_text(res: &reqwest::Response) -> String {
+    match res.extensions().get::<hyper::ext::ReasonPhrase>() {
+        Some(reason) => String::from_utf8_lossy(reason.as_bytes()).into_owned(),
+        None => res
+            .status()
+            .canonical_reason()
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 

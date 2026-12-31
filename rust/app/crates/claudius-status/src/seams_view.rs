@@ -615,10 +615,20 @@ fn mark(w: &WorkspaceEntry, host: &StatusHost, size: f32, c: &Colors) -> AnyElem
                 gpui_kit::img(image.clone())
                     .size(px(size))
                     .rounded(px(radius))
-                    .object_fit(gpui_kit::ObjectFit::Cover),
+                    .object_fit(gpui_kit::ObjectFit::Cover)
+                    .with_fallback({
+                        let (mark, accent) = (w.mark.clone(), hsla(c.accent));
+                        move || drawn_mark(&mark, size, accent)
+                    }),
             )
             .into_any_element();
     }
+    drawn_mark(&w.mark, size, hsla(c.accent))
+}
+
+/// The mark without an uploaded picture: its wand or its letter.
+fn drawn_mark(mark: &Mark, size: f32, accent: Hsla) -> AnyElement {
+    let radius = (size * 0.22).round();
     let white = step("white");
     let base = |bg: Hsla| {
         div()
@@ -631,16 +641,16 @@ fn mark(w: &WorkspaceEntry, host: &StatusHost, size: f32, c: &Colors) -> AnyElem
             .bg(bg)
             .text_color(white)
     };
-    match &w.mark {
-        Mark::Wand { color } => base(color.as_deref().and_then(hex).unwrap_or(hsla(c.accent)))
+    match mark {
+        Mark::Wand { color } => base(color.as_deref().and_then(hex).unwrap_or(accent))
             .children(icon("WandSparkles", (size * 0.55).round(), white))
             .into_any_element(),
-        Mark::Letter { letter, color } => base(hex(color).unwrap_or(hsla(c.accent)))
+        Mark::Letter { letter, color } => base(hex(color).unwrap_or(accent))
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px((size * 0.5).round()))
             .child(letter.clone())
             .into_any_element(),
-        Mark::Image { letter } => base(hsla(c.accent))
+        Mark::Image { letter } => base(accent)
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px((size * 0.5).round()))
             .child(letter.clone())

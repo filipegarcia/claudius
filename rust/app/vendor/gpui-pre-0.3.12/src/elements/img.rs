@@ -1,15 +1,15 @@
 use crate::{
     AnyElement, AnyImageCache, App, Asset, AssetLogger, Bounds, DefiniteLength, Element, ElementId,
-    Entity, GlobalElementId, Hitbox, Image, ImageCache, InspectorElementId, InteractiveElement,
-    Interactivity, IntoElement, LayoutId, Length, ObjectFit, Pixels, RenderImage, Resource,
-    SharedString, SharedUri, StyleRefinement, Styled, Task, Window, decode_gif_image,
-    decode_static_image, decode_webp_image, px,
+    Entity, GlobalElementId, Hitbox, Image, ImageCache, ImageFormat, InspectorElementId,
+    InteractiveElement, Interactivity, IntoElement, LayoutId, Length, ObjectFit, PictureFit,
+    PictureLimits, Pixels, RenderImage, Resource, SharedString, SharedUri, StyleRefinement, Styled,
+    Task, Window, decode_raster, picture_format, px,
 };
 use anyhow::Result;
 
 use futures::Future;
 use gpui_util::ResultExt;
-use image::{ImageError, ImageFormat};
+use image::ImageError;
 use scheduler::Instant;
 use std::{
     fs,
@@ -662,18 +662,19 @@ impl Asset for ImageAssetLoader {
                 }
             };
 
-            if let Ok(format) = image::guess_format(&bytes) {
-                let data = match format {
-                    ImageFormat::Gif => decode_gif_image(&bytes)?,
-                    ImageFormat::WebP => decode_webp_image(&bytes)?,
-                    _ => decode_static_image(&bytes, format)?,
-                };
-
-                Ok(Arc::new(RenderImage::new(data)))
-            } else {
-                svg_renderer
+            // Claudius GF911: what isn't a bitmap is read as an SVG, as before.
+            match picture_format(&bytes, Some(ImageFormat::Svg)) {
+                None => Err(ImageCacheError::Asset(
+                    "a picture in a format that isn't drawn".into(),
+                )),
+                Some(ImageFormat::Svg) => svg_renderer
                     .render_single_frame(&bytes, 1.0)
-                    .map_err(Into::into)
+                    .map_err(Into::into),
+                Some(format) => {
+                    decode_raster(&bytes, format, &PictureLimits::DEFAULT, &PictureFit::FULL)
+                        .map(Arc::new)
+                        .map_err(Into::into)
+                }
             }
         }
     }

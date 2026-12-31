@@ -3364,6 +3364,7 @@ impl TranscriptView {
                 }
                 InlinePart::Image(thumb) => {
                     let image = self.thumb_image(thumb);
+                    let muted = h(c.muted);
                     let ord = claudius_core::js_num(thumb.ordinal).to_string();
                     let (zoom_uuid, zoom) = (uuid.to_owned(), thumb.clone());
                     let focus = self.pin_focus_handle(format!("thumb:{uuid}:{n}:{k}"), cx);
@@ -3408,7 +3409,17 @@ impl TranscriptView {
                                             .debug_selector(|| "user-thumb-image".into())
                                             .size_full()
                                             .rounded(inner_radius(px(6.), px(1.)))
-                                            .object_fit(ObjectFit::Cover),
+                                            .object_fit(ObjectFit::Cover)
+                                            .with_fallback(move || {
+                                                div()
+                                                    .debug_selector(|| "user-thumb-broken".into())
+                                                    .size_full()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .children(icon("ImageIcon", 20., muted))
+                                                    .into_any_element()
+                                            }),
                                     )
                                 })
                                 // `hover:brightness-110`, as a light veil.

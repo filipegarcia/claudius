@@ -390,6 +390,15 @@ SVG inside the SVG follows the same rule.
 app's pictures are drawn. The question previews keep their stricter options
 (`claudius-prompts/src/preview_svg.rs`: no image at all).
 
+GF911 gives the app one decoder for every picture (`picture.rs`), used by
+`Image`, `img()`'s loader and the app's own thumbnails. It goes by the
+picture's content before its declared type, has a limit on bytes and pixels
+(`PictureLimits`), shows an animated picture's first frame, and scales what is
+larger than a texture down (`PictureFit`), so a very tall picture shows whole.
+SVGs are drawn within the same size and are read uncompressed only. A tile
+larger than `MAX_TILE_SIDE` isn't stored in the atlas.
+`crates/claudius-chat/tests/pictures.rs` checks it.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -401,8 +410,8 @@ manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 passes the same wrap, baseline and tab-stop tests, keeps a removed focus's
 place, has a way to order a stop other than by paint, can zoom a
 window, lets a test window connect an assistive technology, honours an
-active descendant in a controlled list and has an SVG renderer that opens no
-file the SVG names.
+active descendant in a controlled list, has an SVG renderer that opens no
+file the SVG names and scales pictures larger than a texture.
 
 ## `gpui-base-0.10.0/`
 

@@ -5721,6 +5721,11 @@ impl Window {
         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
             return Ok(());
         }
+        // Claudius GF911: one that fits no texture isn't drawn.
+        let full = data.size(frame_index);
+        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
+            return Ok(());
+        }
 
         let params = RenderImageParams {
             image_id: data.id,

@@ -1,5 +1,5 @@
 use crate::{
-    AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
+    AssetSource, DevicePixels, IsZero, PictureFit, RenderImage, Result, SharedString, Size,
     swap_rgba_pa_to_bgra,
 };
 use image::Frame;
@@ -189,6 +189,10 @@ impl SvgRenderer {
 
     /// Parses SVG data into a [`ParsedSvg`] that can be rasterized at any scale.
     pub fn parse_svg(&self, bytes: &[u8]) -> Result<ParsedSvg, usvg::Error> {
+        // Claudius GF911: compressed bytes aren't an SVG to a browser either.
+        if bytes.starts_with(&[0x1f, 0x8b]) {
+            return Err(usvg::Error::MalformedGZip);
+        }
         usvg::Tree::from_data(bytes, &self.usvg_options).map(ParsedSvg)
     }
 
@@ -198,7 +202,17 @@ impl SvgRenderer {
         svg: &ParsedSvg,
         size: impl Into<SvgSize>,
     ) -> Result<Arc<RenderImage>, usvg::Error> {
-        let (size, image_scale_factor) = match size.into() {
+        self.render_parsed_within(svg, size, PictureFit::FULL)
+    }
+
+    /// Claudius GF911: the same, kept no larger than `fit`.
+    fn render_parsed_within(
+        &self,
+        svg: &ParsedSvg,
+        size: impl Into<SvgSize>,
+        fit: PictureFit,
+    ) -> Result<Arc<RenderImage>, usvg::Error> {
+        let (size, mut image_scale_factor) = match size.into() {
             SvgSize::Size(size) => (SvgSize::Size(size), 1.0),
             SvgSize::ExactSize(size) => (SvgSize::ExactSize(size), 1.0),
             SvgSize::ScaleFactor(scale_factor) => (
@@ -206,7 +220,10 @@ impl SvgRenderer {
                 SMOOTH_SVG_SCALE_FACTOR,
             ),
         };
-        let pixmap = rasterize_tree(&svg.0, size)?;
+        let (width, height) = pixel_size(&svg.0, size);
+        let kept = fit.scale(width.into(), height.into()) as f32;
+        image_scale_factor *= kept;
+        let pixmap = rasterize_tree(&svg.0, size, kept)?;
         let mut buffer =
             image::ImageBuffer::from_raw(pixmap.width(), pixmap.height(), pixmap.take()).unwrap();
 
@@ -225,8 +242,17 @@ impl SvgRenderer {
         bytes: &[u8],
         scale_factor: f32,
     ) -> Result<Arc<RenderImage>, usvg::Error> {
+        self.render_within(bytes, scale_factor, PictureFit::FULL)
+    }
+
+    pub(crate) fn render_within(
+        &self,
+        bytes: &[u8],
+        scale_factor: f32,
+        fit: PictureFit,
+    ) -> Result<Arc<RenderImage>, usvg::Error> {
         let svg = self.parse_svg(bytes)?;
-        self.render_parsed(&svg, scale_factor)
+        self.render_parsed_within(&svg, scale_factor, fit)
     }
 
     pub(crate) fn render_alpha_mask(
@@ -264,24 +290,32 @@ impl SvgRenderer {
 
     fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
         let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
-        rasterize_tree(&tree, size)
+        rasterize_tree(&tree, size, 1.0)
     }
 }
 
-fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Error> {
-    // Cap the size of the rendered pixmap to avoid texture allocation panics
-    // Related issue: #56466
-    const MAX_SIZE: f32 = 8192.0;
-
+/// The size `size` asks for, in device pixels.
+fn pixel_size(tree: &usvg::Tree, size: SvgSize) -> (f32, f32) {
     let svg_size = tree.size();
-    let (mut width, mut height) = match size {
+    match size {
         SvgSize::Size(size) => {
             let scale = i32::from(size.width) as f32 / svg_size.width();
             (svg_size.width() * scale, svg_size.height() * scale)
         }
         SvgSize::ExactSize(size) => (i32::from(size.width) as f32, i32::from(size.height) as f32),
         SvgSize::ScaleFactor(scale) => (svg_size.width() * scale, svg_size.height() * scale),
-    };
+    }
+}
+
+/// `kept`: the part of the size asked for that is drawn.
+fn rasterize_tree(tree: &usvg::Tree, size: SvgSize, kept: f32) -> Result<Pixmap, usvg::Error> {
+    // Cap the size of the rendered pixmap to avoid texture allocation panics
+    // Related issue: #56466
+    const MAX_SIZE: f32 = 8192.0;
+
+    let svg_size = tree.size();
+    let (width, height) = pixel_size(tree, size);
+    let (mut width, mut height) = (width * kept, height * kept);
 
     if width > MAX_SIZE {
         log::warn!("Attempted to render pixmap where width ({width}) > MAX_SIZE ({MAX_SIZE})");

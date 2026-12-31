@@ -176,6 +176,7 @@ pub fn image_lightbox(
     let close = on_close.clone();
     let label = corner_label(label.as_deref()).map(str::to_owned);
     let name = dialog_name(label.as_deref());
+    let alt = label.clone().unwrap_or_default();
     deferred(
         anchored()
             .position_mode(AnchoredPositionMode::Window)
@@ -250,6 +251,20 @@ pub fn image_lightbox(
                                     .rounded(px(8.))
                                     .when_some(fit, |img, s| img.w(s.width).h(s.height))
                                     .object_fit(ObjectFit::Contain)
+                                    // A picture that can't be drawn: its label.
+                                    .with_fallback(move || {
+                                        div()
+                                            .debug_selector(move || format!("{id}-broken"))
+                                            .size_full()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .p(px(8.))
+                                            .text_size(px(12.))
+                                            .text_color(white80)
+                                            .child(alt.clone())
+                                            .into_any_element()
+                                    })
                             })),
                     )
                     .a11y_modal(true),

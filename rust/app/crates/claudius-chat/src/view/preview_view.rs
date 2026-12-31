@@ -670,6 +670,21 @@ fn body(
                 }
             };
             let max_h = window.viewport_size().height * IMAGE_MAX_VH;
+            // The browser's broken image: its alt text.
+            let broken = {
+                let (selector, alt) = (sel("broken"), image.alt.to_owned());
+                let (size, leading, muted) = (p.text_px * HEAD_EM, p.leading, h(c.muted));
+                move || {
+                    let selector = selector.clone();
+                    div()
+                        .debug_selector(move || selector.clone())
+                        .text_size(px(size))
+                        .line_height(px(leading))
+                        .text_color(muted)
+                        .child(alt.clone())
+                        .into_any_element()
+                }
+            };
             let picture = match loaded {
                 Loaded::Ready(image, intrinsic) => {
                     let (w, hgt) = picture_height(intrinsic, max_h);
@@ -685,7 +700,8 @@ fn body(
                                 .max_w_full()
                                 .max_h(max_h)
                                 .rounded(px(4.))
-                                .object_fit(ObjectFit::Contain),
+                                .object_fit(ObjectFit::Contain)
+                                .with_fallback(broken),
                         )
                         // `hover:brightness-110`, as a light veil.
                         .child(
@@ -698,17 +714,7 @@ fn body(
                         .into_any_element()
                 }
                 Loaded::Loading => div().into_any_element(),
-                // The browser's broken image: its alt text.
-                Loaded::Failed => {
-                    let selector = sel("broken");
-                    div()
-                        .debug_selector(move || selector.clone())
-                        .text_size(px(p.text_px * HEAD_EM))
-                        .line_height(px(p.leading))
-                        .text_color(h(c.muted))
-                        .child(image.alt.to_owned())
-                        .into_any_element()
-                }
+                Loaded::Failed => broken(),
             };
             let selector = sel("zoom");
             let mut button = div()

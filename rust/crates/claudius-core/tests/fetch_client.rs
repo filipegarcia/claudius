@@ -832,3 +832,30 @@ fn pem(der: &[u8]) -> String {
         lines.join("\n")
     )
 }
+
+/// `fetch_within`: a body up to the limit arrives; a longer one is an error,
+/// whether its length is said first or not, and isn't waited for.
+#[tokio::test]
+async fn a_body_has_a_size_limit_when_the_caller_sets_one() {
+    let get = |port: u16| req("GET", format!("http://127.0.0.1:{port}/p"), &[], None);
+    let client = HttpsClient::new();
+    let (port, _) = one_shot(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nabcd");
+    let res = client.fetch_within(&get(port), 4).await.unwrap();
+    assert_eq!((res.status, res.body), (200, Ok(b"abcd".to_vec())));
+
+    // Neither server ever ends its body.
+    for reply in [
+        &b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\n"[..],
+        &b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nabcde\r\n"[..],
+    ] {
+        let (port, _hold) = silent_after(reply);
+        let get = get(port);
+        let answer = tokio::time::timeout(Duration::from_secs(10), client.fetch_within(&get, 4));
+        assert!(answer.await.unwrap().is_err());
+    }
+
+    // An error page isn't read.
+    let (port, _hold) = silent_after(b"HTTP/1.1 404 Not Found\r\ncontent-length: 900\r\n\r\n");
+    let res = client.fetch_within(&get(port), 4).await.unwrap();
+    assert_eq!((res.status, res.body), (404, Ok(Vec::new())));
+}
