@@ -708,6 +708,27 @@ fn an_error_shows_as_in_ts() {
 }
 
 #[test]
+fn an_open_merge_shows_continue_and_abort() {
+    // Not TS (GF729): also when no file is listed.
+    let mut app = app();
+    let data = FixtureGitData::demo();
+    let mut status = data.repo().status;
+    status.files.clear();
+    status.operation = Some("merge".into());
+    data.set_status(status);
+    let mut ui = open_with(&mut app, data, None);
+    assert!(ui.drawn("git-operation"));
+    ui.click("git-operation-abort");
+    assert!(ui.drawn("git-question"));
+    ui.click("git-question-cancel");
+    ui.click("git-operation-continue");
+    assert!(matches!(
+        ui.data.actions().last(),
+        Some(Call::Shell { command }) if command == "git -c core.editor=true merge --continue"
+    ));
+}
+
+#[test]
 fn push_and_pull_ask_first() {
     let mut app = app();
     let mut ui = open(&mut app);

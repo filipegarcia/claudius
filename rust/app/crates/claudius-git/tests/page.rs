@@ -37,6 +37,7 @@ fn status(branch: &str, files: Vec<GitFileChange>) -> GitStatusPayload {
         head: Some("abc1234".into()),
         ahead: Some(2.),
         behind: Some(0.),
+        operation: None,
         files,
     }
 }
@@ -559,6 +560,39 @@ fn the_row_revert_runs_at_once_and_the_row_delete_asks() {
     });
     p.reply(t, Reply::Done(Err("git rm exited 1: nope".into())));
     assert_eq!(p.op_error.as_deref(), Some("git rm exited 1: nope"));
+}
+
+#[test]
+fn an_open_merge_can_be_continued_or_aborted() {
+    // Not TS (GF729).
+    let mut p = loaded(Vec::new());
+    assert!(p.continue_operation().is_empty() && p.abort_operation().is_empty());
+    let mut open = status("main", Vec::new());
+    // Only the operations git has: the word goes into a command.
+    open.operation = Some("merge; x".into());
+    assert_eq!(open.open_operation(), None);
+    open.operation = Some("merge".into());
+    p.data = Some(open);
+    let shell = |command: &str| Req::Shell {
+        command: command.into(),
+    };
+    assert_eq!(
+        reqs(&p.continue_operation()),
+        [shell("git -c core.editor=true merge --continue")]
+    );
+    assert!(p.abort_operation().is_empty(), "asks first");
+    assert_eq!(reqs(&p.answer(true)), [shell("git merge --abort")]);
+}
+
+#[test]
+fn rollback_of_a_new_file_says_it_stays() {
+    // Not TS (GF252).
+    let mut p = loaded(vec![GitFileChange::new("n.ts", "A", " ")]);
+    p.rollback_with_confirm("n.ts");
+    assert_eq!(
+        p.question.as_ref().unwrap().message,
+        "Rollback n.ts? It is a new file: it is unstaged and stays on disk."
+    );
 }
 
 #[test]
@@ -1294,7 +1328,7 @@ fn a_merge_conflict_offers_a_chat_and_the_popover_hears_the_count() {
         p.branches.action_error.as_deref(),
         Some("2 conflicts during merge")
     );
-    assert_eq!(last_console(&p).0, "git merge --no-rebase --no-edit main");
+    assert_eq!(last_console(&p).0, "git merge --no-edit main");
 }
 
 #[test]

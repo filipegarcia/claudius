@@ -428,15 +428,31 @@ pub fn shelve_question(path: &str) -> String {
 
 /// The shelve command (page.tsx:838): untracked files need
 /// `--include-untracked` or stash ignores the pathspec.
+///
+/// Not TS (GF1047): a rename is unstaged first and both its names are
+/// stashed. With the new name alone, neither file is left on disk and the
+/// old one stays staged as deleted.
 pub fn shelve_command(file: &GitFileChange) -> String {
+    let message = sh_quote(&format!("Shelved {}", file.path));
+    if (file.index == "R" || file.worktree == "R")
+        && let Some(old) = &file.old_path
+    {
+        let both = format!(
+            "{} {}",
+            sh_quote(&format!(":(literal){old}")),
+            sh_quote(&format!(":(literal){}", file.path))
+        );
+        return format!(
+            "git reset -q -- {both} && git stash push --include-untracked -m {message} -- {both}"
+        );
+    }
     let flags = if file.untracked {
         "--include-untracked "
     } else {
         ""
     };
     format!(
-        "git stash push {flags}-m {} -- {}",
-        sh_quote(&format!("Shelved {}", file.path)),
+        "git stash push {flags}-m {message} -- {}",
         sh_quote(&file.path)
     )
 }

@@ -198,6 +198,7 @@ impl FixtureGitData {
             head: None,
             ahead: Some(2.),
             behind: Some(1.),
+            operation: None,
             files,
         };
         let b =

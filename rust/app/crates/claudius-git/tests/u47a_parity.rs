@@ -37,6 +37,7 @@ fn status(branch: &str, ahead: f64, behind: f64, files: Vec<GitFileChange>) -> G
         head: Some("abc1234".into()),
         ahead: Some(ahead),
         behind: Some(behind),
+        operation: None,
         files,
     }
 }
@@ -955,6 +956,7 @@ mod view_tests {
                 head: Some("abc1234".into()),
                 ahead: Some(2.),
                 behind: Some(0.),
+                operation: None,
                 files: vec![],
             },
             base_divergence: Some(BaseDivergence {
@@ -1001,6 +1003,7 @@ mod view_tests {
                 head: Some("abc1234".into()),
                 ahead: Some(0.),
                 behind: Some(0.),
+                operation: None,
                 files: vec![GitFileChange::new("big.lock", " ", "D")],
             },
             ..Repo::default()

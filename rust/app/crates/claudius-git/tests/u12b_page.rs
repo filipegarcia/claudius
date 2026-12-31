@@ -29,6 +29,7 @@ fn status(files: Vec<GitFileChange>) -> GitStatusPayload {
         head: Some("abc1234".into()),
         ahead: Some(0.),
         behind: Some(0.),
+        operation: None,
         files,
     }
 }

@@ -34,6 +34,7 @@ fn repo(id: &str, label: &str, source: &str) -> RepoTab {
 fn status_files(files: Vec<GitFileChange>) -> GitStatusPayload {
     GitStatusPayload {
         is_repo: true,
+        operation: None,
         files,
         ..Default::default()
     }

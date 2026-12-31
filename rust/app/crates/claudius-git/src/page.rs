@@ -197,13 +197,21 @@ pub enum Then {
     Discard(Vec<String>),
     Remote(RemoteOp),
     PullWithClaude,
-    Remove { path: String, untracked: bool },
+    Remove {
+        path: String,
+        untracked: bool,
+    },
     Rollback(String),
     OpenChat(String),
     DeleteLocal(String),
-    ForceDelete { name: String, error: String },
+    ForceDelete {
+        name: String,
+        error: String,
+    },
     DeleteRemote(String),
     Shelve(GitFileChange),
+    /// `git <operation> --abort`.
+    AbortOperation(&'static str),
 }
 
 /// What the view does for the page.
@@ -1300,6 +1308,10 @@ impl GitPage {
                 self.branch_op(op)
             }
             Then::Shelve(file) => self.run_console_command(&menu::shelve_command(&file), false),
+            Then::AbortOperation(op) => {
+                self.console.open = true;
+                self.run_console_command(&format!("git {op} --abort"), false)
+            }
         }
     }
 
@@ -1422,17 +1434,58 @@ impl GitPage {
 
     /// "Rollback…" (`rollbackWithConfirm`): tracked files only.
     pub fn rollback_with_confirm(&mut self, path: &str) -> Vec<Out> {
-        let tracked = self
+        let Some(file) = self
             .data
             .as_ref()
             .and_then(|d| d.files.iter().find(|f| f.path == path))
-            .is_some_and(|f| !f.untracked);
-        if !tracked {
+            .filter(|f| !f.untracked)
+        else {
             return Vec::new();
-        }
+        };
+        // Not TS (GF252): a new file has no HEAD version, and stays.
+        let new = |c: &str| matches!(c, "A" | "C");
+        let message = if new(&file.index) || new(&file.worktree) {
+            format!("Rollback {path}? It is a new file: it is unstaged and stays on disk.")
+        } else {
+            format!("Rollback {path}? Local changes are discarded and the HEAD version restored.")
+        };
+        self.ask(message, Then::Rollback(path.into()))
+    }
+
+    // ---- an open merge or rebase (not TS, GF729) ---------------------------
+
+    /// The merge, rebase, … that is still open, as its git command.
+    pub fn open_operation(&self) -> Option<&'static str> {
+        self.data.as_ref()?.open_operation()
+    }
+
+    /// Continue: git refuses it while a file is unresolved, and its message
+    /// lands in the console. `core.editor` keeps it from waiting for an
+    /// editor.
+    pub fn continue_operation(&mut self) -> Vec<Out> {
+        let Some(op) = self.open_operation().filter(|_| self.busy.is_none()) else {
+            return Vec::new();
+        };
+        self.console.open = true;
+        let command = format!("git -c core.editor=true {op} --continue");
+        vec![self.send(
+            Purpose::Console {
+                command: command.clone(),
+                mutates: true,
+                typed: false,
+            },
+            Req::Shell { command },
+        )]
+    }
+
+    /// Abort: asks first.
+    pub fn abort_operation(&mut self) -> Vec<Out> {
+        let Some(op) = self.open_operation().filter(|_| self.busy.is_none()) else {
+            return Vec::new();
+        };
         self.ask(
-            format!("Rollback {path}? Local changes are discarded and the HEAD version restored."),
-            Then::Rollback(path.into()),
+            format!("Abort the {op}? Your files go back to how they were before it, and what you resolved is lost."),
+            Then::AbortOperation(op),
         )
     }
 
@@ -1670,7 +1723,7 @@ impl GitPage {
             ),
             BranchOp::Merge(name) => (
                 Some(Busy::Merge),
-                format!("git merge --no-rebase --no-edit {name}"),
+                format!("git merge --no-edit {name}"),
                 Req::Merge { name: name.clone() },
             ),
             BranchOp::RebaseCurrentOnto(onto) => (

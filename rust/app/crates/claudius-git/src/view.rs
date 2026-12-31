@@ -2465,6 +2465,56 @@ impl GitScreen {
             .into_any_element()
     }
 
+    /// The open merge or rebase, with Continue and Abort (not TS, GF729).
+    fn operation_bar(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let op = p.open_operation()?;
+        let ok = p.busy.is_none();
+        let amber = step("amber-500");
+        let button = |id: &str, name: &'static str| {
+            header_button(id, ok, c)
+                .pressable_or_disabled(!ok, Role::Button, name, c.accent)
+                .child(name)
+        };
+        Some(
+            div()
+                .debug_selector(|| "git-operation".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(4.))
+                .border_b_1()
+                .border_color(a(amber, 30.))
+                .bg(a(amber, 10.))
+                .map(text_px(11., 14.))
+                .text_color(h(c.foreground))
+                .child(icon("AlertTriangle", 12., h(amber)))
+                .child(div().flex_1().min_w_0().truncate().child(format!(
+                    "A {op} is in progress. Resolve and commit its files, then continue."
+                )))
+                .child(
+                    button("git-operation-continue", "Continue")
+                        .when(ok, |d| {
+                            d.on_click(cx.listener(|this, _, _, cx| {
+                                this.act(GitPage::continue_operation, cx);
+                            }))
+                        })
+                        .a11y_disabled(!ok),
+                )
+                .child(
+                    button("git-operation-abort", "Abort")
+                        .when(ok, |d| {
+                            d.on_click(cx.listener(|this, _, _, cx| {
+                                this.act(GitPage::abort_operation, cx);
+                            }))
+                        })
+                        .a11y_disabled(!ok),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn banner(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let text = p.banner()?.to_owned();
         let red300 = h(step("red-300"));
@@ -4117,6 +4167,7 @@ impl Render for GitScreen {
         }
         let header = self.header(p, &c, cx);
         let banner = self.banner(p, &c, cx);
+        let operation = self.operation_bar(p, &c, cx);
         let changes = self.changes(p, &c, cx);
         let commit = self.commit_box(p, &c, cx);
         let diff = self.diff_pane(p, &c, cx);
@@ -4127,6 +4178,7 @@ impl Render for GitScreen {
         let seam = self.panel_seam(panel_width, &c, cx);
         root.child(header)
             .children(banner)
+            .children(operation)
             .child(
                 div()
                     .flex()

@@ -352,6 +352,44 @@ fn history_and_jump_quote_and_encode_the_path() {
     );
 }
 
+/// The command the menu runs, by a real shell in a real repository (GF1047).
+#[cfg(unix)]
+#[test]
+fn shelving_a_staged_rename_brings_the_old_file_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let sh = |script: &str| {
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", script]).current_dir(dir.path());
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().starts_with("GIT_") {
+                cmd.env_remove(k);
+            }
+        }
+        let out = cmd
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{script}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    sh("git init -q && printf '1\\n2\\n3\\n4\\n' > old && git add . && git commit -qm base");
+    sh("git mv old \"new it's\" && echo 5 >> \"new it's\"");
+    let mut f = GitFileChange::new("new it's", "R", "M");
+    f.old_path = Some("old".into());
+    sh(&shelve_command(&f));
+    assert_eq!(
+        sh("git status --porcelain; ls; cat old"),
+        "old\n1\n2\n3\n4\n"
+    );
+    sh("git stash pop -q");
+    assert_eq!(sh("cat \"new it's\""), "1\n2\n3\n4\n5\n");
+}
+
 // ---- the console -------------------------------------------------------------
 
 #[test]

@@ -60,8 +60,22 @@ pub struct GitStatusPayload {
     pub ahead: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behind: Option<f64>,
+    /// Not TS (GF729): the merge, rebase, … still open in the work tree, as
+    /// its git command ([`Self::open_operation`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
     #[serde(default)]
     pub files: Vec<GitFileChange>,
+}
+
+impl GitStatusPayload {
+    /// `operation`, when it is one that takes `--continue` and `--abort`.
+    pub fn open_operation(&self) -> Option<&'static str> {
+        let op = self.operation.as_deref()?;
+        ["merge", "rebase", "cherry-pick", "revert", "am"]
+            .into_iter()
+            .find(|known| *known == op)
+    }
 }
 
 /// `BranchInfo` (`BranchSwitcher.tsx`): one row of `GET git/branches`.

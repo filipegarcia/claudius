@@ -40,6 +40,8 @@ http = "1"
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 # The screenshot example's PNGs.
 image = { version = "0.25", default-features = false, features = ["png"] }
+# The shelve command runs in a real repository.
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # CoreText (real glyph widths) and the offscreen Metal renderer.

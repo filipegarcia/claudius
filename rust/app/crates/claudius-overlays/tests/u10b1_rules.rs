@@ -491,6 +491,7 @@ fn the_refresh_token_counts_edits_and_done() {
 fn status(files: Vec<GitFileChange>) -> GitStatusPayload {
     GitStatusPayload {
         is_repo: true,
+        operation: None,
         files,
         ..Default::default()
     }
