@@ -498,3 +498,29 @@ fn a_programmatic_open_reports_one_focus_while_a_reader_is_connected() {
     assert_eq!(focus.role(), Role::ListBoxOption);
     assert_eq!(focus.label(), Some("feedback"));
 }
+
+/// An assistive technology can press the trigger, which opens the list and
+/// closes it again.
+#[test]
+fn a_press_opens_the_list() {
+    let mut app = app();
+    let mut ui = open(&mut app, true);
+    assert!(ui.cx.simulate_a11y_activation());
+    for want in [true, false] {
+        ui.cx.run_until_parked();
+        let tree = ui.cx.update(|window, _| Tree::of(window)).unwrap();
+        let trigger = tree.find_all(|n| n.role() == Role::ComboBox)[0];
+        let click = gpui_kit::accesskit::Action::Click;
+        assert!(tree.node(trigger).unwrap().supports_action(click));
+        ui.cx
+            .simulate_a11y_action(gpui_kit::accesskit::ActionRequest {
+                action: click,
+                target_tree: gpui_kit::accesskit::TreeId::ROOT,
+                target_node: trigger,
+                data: None,
+            });
+        ui.cx.run_until_parked();
+        let host = ui.host.clone();
+        assert_eq!(ui.cx.update(|_, cx| host.read(cx).open), want);
+    }
+}

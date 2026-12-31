@@ -1138,12 +1138,10 @@
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
      pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
-@@ -1567,8 +1604,115 @@
-     pub(crate) inner: Box<dyn Any>,
-     #[cfg(debug_assertions)]
+@@ -1569,6 +1606,113 @@
      pub(crate) type_name: &'static str,
-+}
-+
+ }
+ 
 +// Claudius U18a1: the platform boundary under `Window::set_zoom_factor`.
 +
 +/// A length from the platform's window points to the window's zoomed
@@ -1154,8 +1152,8 @@
 +    } else {
 +        Pixels(value.0 / zoom)
 +    }
- }
- 
++}
++
 +/// A length from the window's zoomed logical pixels to the platform's window
 +/// points.
 +pub(crate) fn zoomed(value: Pixels, zoom: f32) -> Pixels {
@@ -1704,7 +1702,7 @@
          );
  
          self.text_system
-@@ -4727,8 +5099,39 @@
+@@ -4727,6 +5099,37 @@
              );
              result
          }
@@ -1717,8 +1715,8 @@
 +    /// document's order. Valid for the frame it was taken in.
 +    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
 +        TabStopAnchor(self.next_frame.tab_stops.anchor())
-     }
- 
++    }
++
 +    /// Whether a Tab stop other than `except` was painted since this frame's
 +    /// anchor. Includes reused paint and uses paint order even for anchored stops.
 +    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
@@ -1739,23 +1737,21 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-+    }
-+
+     }
+ 
      /// Executes the given closure within the context of a tab group.
-     #[inline]
-     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
-@@ -5316,6 +5719,11 @@
+@@ -5318,6 +5721,11 @@
+         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
              return Ok(());
          }
-         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
-+            return Ok(());
-+        }
 +        // Claudius GF911: one that fits no texture isn't drawn.
 +        let full = data.size(frame_index);
 +        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
-             return Ok(());
-         }
++            return Ok(());
++        }
  
+         let params = RenderImageParams {
+             image_id: data.id,
 @@ -5566,6 +5974,18 @@
          self.next_frame.window_control_hitboxes.push((area, hitbox));
      }
@@ -1788,14 +1784,14 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,7 +7183,28 @@
+@@ -6759,9 +7183,30 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
 +            .or_else(|| self.departed_focus_node_id(focus_id))
              .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
-+    }
-+
+     }
+ 
 +    /// Claudius T07b2d6b: for the window's focus, while it is the handle
 +    /// whose element went or none since, the node of the innermost focus
 +    /// handle or view above where it was that is still drawn (Chromium
@@ -1814,9 +1810,38 @@
 +            .ancestors
 +            .iter()
 +            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
-     }
- 
++    }
++
      fn dispatch_action_on_node(
+         &mut self,
+         node_id: DispatchNodeId,
+@@ -7345,26 +7790,6 @@
+ 
+         // Fall back to built-in action handling.
+         match request.action {
+-            accesskit::Action::Click => {
+-                if let Some(bounds) = self.a11y.node_bounds.get(&request.target_node).copied() {
+-                    let center = bounds.center();
+-                    let mouse_down = PlatformInput::MouseDown(crate::MouseDownEvent {
+-                        button: MouseButton::Left,
+-                        position: center,
+-                        modifiers: Modifiers::default(),
+-                        click_count: 1,
+-                        first_mouse: false,
+-                    });
+-                    let mouse_up = PlatformInput::MouseUp(MouseUpEvent {
+-                        button: MouseButton::Left,
+-                        position: center,
+-                        modifiers: Modifiers::default(),
+-                        click_count: 1,
+-                    });
+-                    self.dispatch_event(mouse_down, cx);
+-                    self.dispatch_event(mouse_up, cx);
+-                }
+-            }
+             accesskit::Action::Focus => {
+                 if let Some(focus_id) = self.a11y.focus_ids.get(&request.target_node).copied()
+                     && let Some(handle) = FocusHandle::for_id(focus_id, &cx.focus_handles)
 --- a/src/text_system/line_wrapper.rs
 +++ b/src/text_system/line_wrapper.rs
 @@ -542,11 +542,107 @@
@@ -2096,10 +2121,13 @@
      }
 --- a/src/elements/div.rs
 +++ b/src/elements/div.rs
-@@ -837,6 +837,17 @@
-         self
-     }
- 
+@@ -834,6 +834,17 @@
+         self.interactivity().focusable = true;
+         self.interactivity().tab_index = Some(index);
+         self.interactivity().tab_stop = true;
++        self
++    }
++
 +    /// Claudius U22k2d1m11: whether a mouse press on this element moves the
 +    /// focus to the handle it tracks (the default). With `false` the press
 +    /// goes on to the elements around it as if this one weren't focusable:
@@ -2108,19 +2136,13 @@
 +    /// body.
 +    fn focus_on_mouse_down(mut self, focus: bool) -> Self {
 +        self.interactivity().no_mouse_focus = !focus;
-+        self
-+    }
-+
-     /// Designate this div as a "tab group". Tab groups have their own location in the tab-index order,
-     /// but for children of the tab group, the tab index is reset to 0. This can be useful for swapping
-     /// the order of tab stops within the group, without having to renumber all the tab stops in the whole
-@@ -1372,6 +1383,21 @@
-     /// `AccessibleId` on Linux stacks whose deployed adapter exposes it.
-     fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
-         self.interactivity().aria.author_id = Some(id.into());
-+        self
-+    }
-+
+         self
+     }
+ 
+@@ -1375,6 +1386,21 @@
+         self
+     }
+ 
 +    /// Claudius U22h3: the element controls the one whose
 +    /// [`accessibility_id`][Self::accessibility_id] is `author_id`
 +    /// (`aria-controls`), which becomes AccessKit's `controls` relation.
@@ -2133,9 +2155,12 @@
 +    /// one in the frame (a list after its field, or in a `deferred` layer).
 +    fn aria_controls(mut self, author_id: impl Into<SharedString>) -> Self {
 +        self.interactivity().aria.controls.push(author_id.into());
-         self
-     }
- 
++        self
++    }
++
+     /// Set the accessible label for this element.
+     fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+         self.interactivity().aria.label = Some(label.into());
 @@ -2175,6 +2201,8 @@
      pub(crate) column_index: Option<usize>,
      pub(crate) row_count: Option<usize>,
@@ -2170,7 +2195,58 @@
  
          if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
              window.set_focus_handle(focus_handle, cx);
-@@ -2825,7 +2864,12 @@
+@@ -2613,6 +2652,7 @@
+                                         if let Some(focus_handle) = &self.tracked_focus_handle {
+                                             window.next_frame.tab_stops.insert(focus_handle);
+                                         }
++                                        self.paint_a11y_press(global_id, bounds, window);
+                                         if let Some(hitbox) = hitbox {
+                                             #[cfg(debug_assertions)]
+                                             self.paint_debug_info(
+@@ -2809,6 +2849,42 @@
+         }
+     }
+ 
++    /// Claudius GF923: an assistive technology's press runs the element's own click
++    /// listeners, as Enter does. [`Self::write_a11y_info`] offers the action by the same rule.
++    fn paint_a11y_press(
++        &self,
++        global_id: Option<&GlobalElementId>,
++        bounds: Bounds<Pixels>,
++        window: &mut Window,
++    ) {
++        if !window.a11y.is_active()
++            || self.click_listeners.is_empty()
++            || self
++                .a11y_action_listeners
++                .iter()
++                .any(|(action, _)| *action == accesskit::Action::Click)
++        {
++            return;
++        }
++        let Some(global_id) = global_id else {
++            return;
++        };
++        let listeners = self.click_listeners.clone();
++        window.on_a11y_action(
++            global_id.accesskit_node_id(),
++            accesskit::Action::Click,
++            move |_, window, cx| {
++                let event = ClickEvent::Keyboard(KeyboardClickEvent {
++                    button: KeyboardButton::Enter,
++                    bounds,
++                });
++                for listener in &listeners {
++                    listener(&event, window, cx);
++                }
++            },
++        );
++    }
++
+     fn paint_mouse_listeners(
+         &mut self,
+         hitbox: &Hitbox,
+@@ -2825,7 +2901,12 @@
          // If this element can be focused, register a mouse down listener
          // that will automatically transfer focus when hitting the element.
          // This behavior can be suppressed by using `cx.prevent_default()`.

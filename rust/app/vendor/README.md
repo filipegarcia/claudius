@@ -399,6 +399,10 @@ SVGs are drawn within the same size and are read uncompressed only. A tile
 larger than `MAX_TILE_SIDE` isn't stored in the atlas.
 `crates/claudius-chat/tests/pictures.rs` checks it.
 
+GF923 makes a screen reader's press run the control's own click listener
+(`elements/div.rs`, `window.rs`). `crates/claudius-select/tests/a11y.rs` and
+`crates/claudius-prompts/tests/a11y.rs` check it.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

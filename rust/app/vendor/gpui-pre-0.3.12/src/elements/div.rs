@@ -2652,6 +2652,7 @@ impl Interactivity {
                                         if let Some(focus_handle) = &self.tracked_focus_handle {
                                             window.next_frame.tab_stops.insert(focus_handle);
                                         }
+                                        self.paint_a11y_press(global_id, bounds, window);
                                         if let Some(hitbox) = hitbox {
                                             #[cfg(debug_assertions)]
                                             self.paint_debug_info(
@@ -2846,6 +2847,42 @@ impl Interactivity {
                 render_debug_text,
             )
         }
+    }
+
+    /// Claudius GF923: an assistive technology's press runs the element's own click
+    /// listeners, as Enter does. [`Self::write_a11y_info`] offers the action by the same rule.
+    fn paint_a11y_press(
+        &self,
+        global_id: Option<&GlobalElementId>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+    ) {
+        if !window.a11y.is_active()
+            || self.click_listeners.is_empty()
+            || self
+                .a11y_action_listeners
+                .iter()
+                .any(|(action, _)| *action == accesskit::Action::Click)
+        {
+            return;
+        }
+        let Some(global_id) = global_id else {
+            return;
+        };
+        let listeners = self.click_listeners.clone();
+        window.on_a11y_action(
+            global_id.accesskit_node_id(),
+            accesskit::Action::Click,
+            move |_, window, cx| {
+                let event = ClickEvent::Keyboard(KeyboardClickEvent {
+                    button: KeyboardButton::Enter,
+                    bounds,
+                });
+                for listener in &listeners {
+                    listener(&event, window, cx);
+                }
+            },
+        );
     }
 
     fn paint_mouse_listeners(

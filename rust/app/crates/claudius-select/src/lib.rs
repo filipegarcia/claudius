@@ -617,6 +617,12 @@ impl PageSelect {
             .cursor_pointer()
             .child(text)
             .child(chevron)
+            .on_a11y_action(gpui_kit::accesskit::Action::Click, {
+                let (press, view) = (press.clone(), cx.weak_entity());
+                move |_, window, cx| {
+                    view.update(cx, |view, cx| press(view, window, cx)).ok();
+                }
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, window, cx| {
