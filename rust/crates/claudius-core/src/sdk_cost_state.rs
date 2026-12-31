@@ -12,7 +12,6 @@
 use claudius_agent::js;
 use serde_json::{Map, Value};
 
-use crate::paths;
 use crate::sessions_db::SdkCumulative;
 
 const MODEL_USAGE_NUMERIC_FIELDS: [&str; 6] = [
@@ -64,11 +63,7 @@ fn parse_cost_state(entry: &Map<String, Value>) -> Option<SdkCumulative> {
 /// `lastRecordedCostState(id, cwd)`: `None` when there's no checkpoint, the
 /// id isn't `/^[\w-]+$/`, or the file can't be read.
 pub fn last_recorded_cost_state(id: &str, cwd: &str) -> Option<SdkCumulative> {
-    if !crate::is_safe_id(id) {
-        return None;
-    }
-    let dir = paths::project_root(cwd);
-    let file = paths::within(&dir, &format!("{id}.jsonl"))?;
+    let file = crate::sessions_store::resumed_file(id, cwd)?;
     crate::transcript_cache::facts(&file)?.cost.clone()
 }
 

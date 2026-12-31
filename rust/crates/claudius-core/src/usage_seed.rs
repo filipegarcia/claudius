@@ -158,11 +158,8 @@ fn transcript_api_call(line: &str) -> Option<ApiCall> {
 /// `estimateSessionUsageFromTranscripts(cwd, id)`: `None` when the id isn't
 /// `/^[\w-]+$/` or no API call is found.
 pub fn estimate_usage_from_transcripts(cwd: &str, session_id: &str) -> Option<UsageTotals> {
-    if !crate::is_safe_id(session_id) {
-        return None;
-    }
-    let dir = paths::project_root(cwd);
-    let main = paths::within(&dir, &format!("{session_id}.jsonl"))?;
+    let main = crate::sessions_store::resumed_file(session_id, cwd)?;
+    let dir = main.parent()?.to_path_buf();
     let main = main.to_string_lossy().into_owned();
     let mut files = vec![main.clone()];
     files.extend(subagent_transcripts(&dir, session_id));

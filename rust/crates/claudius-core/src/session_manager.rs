@@ -1388,7 +1388,7 @@ impl SessionManager {
 }
 
 /// `lastRecordedPermissionMode` — last top-level `permissionMode` stamped in
-/// `projectRoot(cwd)/<id>.jsonl`.
+/// the transcript a resume in `cwd` reads.
 pub fn last_recorded_permission_mode(id: &str, cwd: &str) -> Option<String> {
     last_recorded_permission_mode_at(id, cwd).map(|t| t.mode)
 }
@@ -1406,11 +1406,7 @@ pub fn persisted_permission_mode(id: &str, cwd: &str) -> Option<PersistedMode> {
 /// re-append, possibly long after the last dated line), so no other line's
 /// time bounds it.
 pub fn last_recorded_permission_mode_at(id: &str, cwd: &str) -> Option<TranscriptMode> {
-    if !crate::is_safe_id(id) {
-        return None;
-    }
-    let dir = paths::project_root(cwd);
-    let file = paths::within(&dir, &format!("{id}.jsonl"))?;
+    let file = sessions_store::resumed_file(id, cwd)?;
     crate::transcript_cache::facts(&file)?.mode.clone()
 }
 

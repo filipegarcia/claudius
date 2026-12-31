@@ -149,9 +149,14 @@ async fn fork(State(app): State<AppState>, body: Bytes) -> Response {
     // worktree is inherited, so both land under the worktree cwd the resume
     // reads. Best-effort.
     if let Some(source_id) = session_id.as_str() {
-        app.mgr
-            .carry_rewind_permission_mode(source_id, &id, js_truthy(field("upToMessageId")));
-        app.mgr.carry_fork_goal(source_id, &id);
+        let rewind = js_truthy(field("upToMessageId"));
+        let (mgr, from, to) = (app.mgr.clone(), source_id.to_owned(), id.clone());
+        // Reads both transcripts, and asks git where one isn't found at once.
+        claudius_core::off_workers(move || {
+            mgr.carry_rewind_permission_mode(&from, &to, rewind);
+            mgr.carry_fork_goal(&from, &to);
+        })
+        .await;
     }
     let mut out = Map::new();
     out.insert("sessionId".into(), Value::String(id));

@@ -196,6 +196,61 @@ fn a_long_name_is_found_under_another_hash_of_the_same_folder() {
     assert_eq!(ask(&other, Some(&text(&dir)), &[&strange]), NOTHING);
 }
 
+/// A resume in a folder whose transcripts aren't where its path as written
+/// encodes to: plan mode, the cost checkpoint and the usage come back with
+/// the history.
+#[test]
+fn a_resume_reads_its_mode_and_costs_where_its_history_is() {
+    let w = &*WORLD;
+    let real = w.dir("resumed/real");
+    let link = w.root.join("resumed-link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let long = w.dir(&format!("{}/{}", "n".repeat(120), "o".repeat(120)));
+    let mut cases = vec![(link, real), (long.clone(), long)];
+    if cfg!(target_os = "macos") {
+        cases.push((w.dir("the\u{301}"), w.root.join("th\u{e9}")));
+    }
+    for (n, (cwd, stored)) in cases.iter().enumerate() {
+        let (cwd, id) = (text(cwd), id(70 + n as u32));
+        let row = |ty: &str, more: serde_json::Value| {
+            let mut e = json!({"type": ty, "sessionId": id, "cwd": text(stored),
+                "timestamp": "2026-03-04T05:06:07.000Z"});
+            e.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            format!("{e}\n")
+        };
+        let usage = json!({"input_tokens": 5, "output_tokens": 7});
+        let lines = [
+            row(
+                "user",
+                json!({"uuid": "u1", "permissionMode": "plan", "message": {"role": "user", "content": "x"}}),
+            ),
+            row(
+                "assistant",
+                json!({"uuid": "a1", "parentUuid": "u1", "requestId": "r1",
+                "message": {"id": "m1", "role": "assistant", "model": "claude-opus-5-6", "content": [], "usage": usage}}),
+            ),
+            row(
+                "cost-state",
+                json!({"totalCostUSD": 3, "totalAPIDuration": 1, "modelUsage": {}}),
+            ),
+        ];
+        w.put(
+            &paths::sdk_project_dir_name(&text(stored)),
+            &id,
+            &lines.concat(),
+        );
+        assert_eq!(sessions_store::messages(&id, Some(&cwd), false).len(), 2);
+        let mode = claudius_core::session_manager::last_recorded_permission_mode(&id, &cwd);
+        assert_eq!(mode.as_deref(), Some("plan"), "{cwd}");
+        let cost = claudius_core::sdk_cost_state::last_recorded_cost_state(&id, &cwd);
+        assert_eq!(cost.map(|c| c.total_cost_usd), Some(3.0), "{cwd}");
+        let used = claudius_core::usage_seed::estimate_usage_from_transcripts(&cwd, &id);
+        assert_eq!(used.map(|u| u.output_tokens as i64), Some(7), "{cwd}");
+    }
+}
+
 /// A repository `name` and a worktree of it, with each one's project folder.
 fn repo(w: &World, name: &str) -> (PathBuf, String, String) {
     let main = w.dir(name);

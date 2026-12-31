@@ -987,6 +987,18 @@ pub(crate) fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<Pat
     crate::session_file::find(session_id, dir, &env).map(|found| found.file)
 }
 
+/// The transcript a resume of `id` in `cwd` reads: the one its history comes
+/// from ([`transcript_file`]), which for a linked, decomposed or long `cwd`
+/// isn't in the folder the raw path encodes to. Where that finds none, the
+/// file in the raw folder, where TS looks for all but the history.
+pub(crate) fn resumed_file(id: &str, cwd: &str) -> Option<PathBuf> {
+    if !crate::is_safe_id(id) {
+        return None;
+    }
+    transcript_file(id, Some(cwd))
+        .or_else(|| crate::paths::within(&crate::paths::project_root(cwd), &format!("{id}.jsonl")))
+}
+
 /// `getSessionMessages(id, { dir, includeSystemMessages })` → `SessionMessage[]`,
 /// from the transcript [`crate::session_file::find`] picks (read through a
 /// symlink; a directory or a failed read is `[]`), through the plan cache
