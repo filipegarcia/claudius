@@ -20,8 +20,9 @@
 // is no network hop, so a shared bundled key discloses nothing exploitable.
 //
 // Output: build/cert/{cert.pem,key.pem}. electron-builder.yml ships these as an
-// extraResource to Resources/cert; electron/main.ts loads them and computes the
-// cert fingerprint at runtime to scope its `certificate-error` trust handler.
+// extraResource to Resources/cert; electron/start-sequence.ts loads them and
+// computes the cert fingerprint at runtime, which scopes electron/main.ts's
+// `certificate-error` trust handler.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

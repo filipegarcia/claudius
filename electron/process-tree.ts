@@ -13,7 +13,7 @@ export type Proc = {
   command: string;
 };
 
-/** Lines of `ps -o pid=,ppid=,pgid=,stat=,command=`. */
+/** Lines of `ps` with the columns of `listProcesses`. */
 export function parsePs(out: string): Proc[] {
   return out.split("\n").flatMap((line) => {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
@@ -26,7 +26,9 @@ export function parsePs(out: string): Proc[] {
 /** Every live process but the `ps` that lists them. Windows has no `ps`: none. */
 export function listProcesses(): Proc[] {
   if (process.platform === "win32") return [];
-  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,stat=,command="], {
+  // One `-o` per column: some `ps` read `pid=,ppid=` as one column with a title.
+  const columns = ["pid=", "ppid=", "pgid=", "stat=", "command="].flatMap((c) => ["-o", c]);
+  const ps = spawnSync("ps", ["-A", ...columns], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });

@@ -40,8 +40,9 @@
  * cannot starve the splash. Keeping it in-process also lets main read the cert
  * fingerprint directly for its `certificate-error` trust handler (no IPC).
  *
- * SEE electron/main.ts for cert loading + the tightly-scoped trust handler, and
- * the plan file for the full rationale.
+ * SEE electron/start-sequence.ts for cert loading and the start order,
+ * electron/main.ts for the tightly-scoped trust handler, and the plan file for
+ * the full rationale.
  */
 import http from "node:http";
 import http2 from "node:http2";

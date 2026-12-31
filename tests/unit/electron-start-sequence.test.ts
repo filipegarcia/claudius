@@ -15,7 +15,7 @@ import path from "node:path";
 import selfsigned from "selfsigned";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 
-import { descendantsOf, parsePs } from "@/electron/process-tree";
+import { descendantsOf, listProcesses, parsePs } from "@/electron/process-tree";
 import type { BackendLog, EmbeddedBackend, Env } from "@/electron/rust-server";
 import { startEmbeddedNextServer } from "@/electron/server";
 import {
@@ -452,6 +452,13 @@ describe("the packaged smoke's checks", () => {
     await new Promise((r) => child.once("close", r));
     expect(readFileSync(log, "utf8")).toBe(`${child.pid} a b\n`);
     expect(err).toBe("to stderr\n");
+  });
+
+  // Without this, a `ps` that prints other columns would find nothing left.
+  test("the process list has this process and its parent", () => {
+    const me = listProcesses().find((p) => p.pid === process.pid);
+    expect(me).toMatchObject({ ppid: process.ppid });
+    expect(me!.command).not.toBe("");
   });
 
   test("the process list: columns, and children of children", () => {
