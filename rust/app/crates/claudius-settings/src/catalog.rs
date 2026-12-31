@@ -374,15 +374,15 @@ pub fn attribution_value(hidden: bool) -> Option<Value> {
     hidden.then_some(Value::Bool(false))
 }
 
-/// `ModelPickerCatalogField`'s commit (page.tsx:1874): kept while it has
-/// an entry or its mode is `"replace"`, else the key is removed.
+/// `ModelPickerCatalogField`'s commit (page.tsx:2069): kept while it has a
+/// row or replaces the built-in lineup, else the key is removed.
 pub fn model_picker_value(next: Map<String, Value>) -> Option<Value> {
-    let has_entries = next
-        .get("entries")
+    let has_options = next
+        .get("options")
         .and_then(Value::as_array)
-        .is_some_and(|e| !e.is_empty());
-    let replace = next.get("mode").and_then(Value::as_str) == Some("replace");
-    (has_entries || replace).then_some(Value::Object(next))
+        .is_some_and(|o| !o.is_empty());
+    let replace = next.get("replaceBuiltInOptions") == Some(&Value::Bool(true));
+    (has_options || replace).then_some(Value::Object(next))
 }
 
 /// `ModelPricingCatalogField`'s commit (page.tsx:2000): kept while it has a

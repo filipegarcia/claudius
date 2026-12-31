@@ -255,11 +255,11 @@ fn model_picker_setting_flow() {
     );
     // :75
     save_settings(&screen, cx);
-    // :77-89: `mode` was never touched, so it stays absent.
+    // :77-89: the mode was never touched, so its flag stays absent.
     let entries = json!({
-        "entries": [
-            {"id": "bedrock:anthropic.claude-opus-4-8", "label": "Org Opus (Bedrock)"},
-            {"id": "vertex:claude-haiku-4-5", "label": "House Haiku (Vertex)"},
+        "options": [
+            {"model": "bedrock:anthropic.claude-opus-4-8", "label": "Org Opus (Bedrock)"},
+            {"model": "vertex:claude-haiku-4-5", "label": "House Haiku (Vertex)"},
         ],
     });
     wait_saved(&screen, cx, &w, &[("modelPicker", Some(entries.clone()))]);
@@ -312,9 +312,16 @@ fn model_picker_setting_flow() {
     // lineup" (page.tsx:1907).
     assert_eq!(
         select_options(cx, "model-picker-mode"),
-        ["Append after built-in lineup", "Replace built-in lineup"]
+        [
+            "Append after built-in lineup",
+            "Replace built-in lineup (keeps Default)"
+        ]
     );
-    select_option(cx, "model-picker-mode", "Replace built-in lineup");
+    select_option(
+        cx,
+        "model-picker-mode",
+        "Replace built-in lineup (keeps Default)",
+    );
     // :124-126
     click_at(cx, "model-picker-add-entry");
     fill_field(cx, "catalog-input-mp:id:0", "claude-opus-4-8");
@@ -326,7 +333,10 @@ fn model_picker_setting_flow() {
         &w,
         &[(
             "modelPicker",
-            Some(json!({"mode": "replace", "entries": [{"id": "claude-opus-4-8"}]})),
+            Some(json!({
+                "options": [{"model": "claude-opus-4-8"}],
+                "replaceBuiltInOptions": true,
+            })),
         )],
     );
     close(cx);

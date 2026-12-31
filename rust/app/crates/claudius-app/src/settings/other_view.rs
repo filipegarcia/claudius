@@ -4,8 +4,8 @@
 //! box for objects, arrays and `null`), each with its ×, and the add-key
 //! row under them.
 //!
-//! The number and text boxes apply on Enter, as the page's other text
-//! fields do; the JSON box applies each change that parses and shows
+//! The number and text boxes apply as the page's other text boxes do
+//! (`apply_box`); the JSON box applies each change that parses and shows
 //! `JSON.parse`'s message for one that doesn't, keeping the last value
 //! that parsed (`JsonRow`). The × removes the key from the draft, so the
 //! next Save unsets it. The add row takes a name and a type: "Add key" (or
@@ -127,6 +127,8 @@ impl SettingsScreen {
             );
             slot.insert(TextEditor {
                 input,
+                seed: None,
+                pending: false,
                 _subscription: sub,
             });
         }

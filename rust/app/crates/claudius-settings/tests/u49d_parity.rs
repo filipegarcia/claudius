@@ -350,12 +350,12 @@ fn sdk_model_picker_replace_empty_warning_and_blank_row_cleanup() {
     assert!(is_replace_empty_for_editor(Some(&sdk_empty_replace)));
     assert!(MODEL_PICKER_REPLACE_EMPTY_WARNING.contains("leaves only Default in /model"));
 
-    // Legacy editor draft with mode=replace and no non-blank entries also warns in editor.
-    assert!(is_replace_empty_for_editor(Some(&json!({
+    // A legacy replace that names no model replaces nothing, so it doesn't warn.
+    assert!(!is_replace_empty_for_editor(Some(&json!({
         "mode": "replace",
         "entries": []
     }))));
-    assert!(is_replace_empty_for_editor(Some(&json!({
+    assert!(!is_replace_empty_for_editor(Some(&json!({
         "mode": "replace",
         "entries": [{ "id": "" }]
     }))));

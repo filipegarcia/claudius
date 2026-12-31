@@ -79,8 +79,13 @@ pub enum SettingsEvent {
     ContextPct(u8),
     /// "Rate-limit warnings": the threshold, 0..=100 (`claudius.rateLimitWarningPct`).
     RateLimitPct(u8),
-    /// "Chat size": the column (rem) and text (px) overrides; `None` is automatic.
+    /// "Chat size": the column (rem) and text (px) overrides, both at once;
+    /// `None` is automatic ("Auto": both).
     ChatSize { col: Option<f32>, text: Option<f32> },
+    /// "Chat size": the column alone, in rem (`setColRem`).
+    ChatCol(f32),
+    /// "Chat size": the body text alone, in px (`setTextPx`).
+    ChatText(f32),
     /// "Chat size": toggle full-width column (`claudius.chatColRem = "full"`).
     ChatColFull(bool),
     /// "App shortcuts": a change to the keymap's overrides (`claudius.shortcuts.v1`).
@@ -281,7 +286,7 @@ const THEME_PREVIEWS: [(&str, &str); 7] = [
 /// One scope's answer: its settings, or the message the page shows.
 type Loaded = (Scope, Result<Value, String>);
 
-/// What an editor's text becomes on Enter: the text, read by the field's
+/// What an editor's text becomes when it applies: the text, read by the field's
 /// commit ("Other"'s JSON values edit in their own text boxes, U29b).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EditKind {
@@ -291,6 +296,14 @@ pub(crate) enum EditKind {
 /// A setting's editor, and the subscription that keeps it alive.
 pub(crate) struct TextEditor {
     input: Entity<InputState>,
+    /// The text the draft has already taken: what the box was filled with,
+    /// then each text applied. While the box still holds it there is
+    /// nothing to apply, so a value the box can't show whole (a glob with a
+    /// comma, a line break, another type) stays as it is (GF770). `None`
+    /// for a box that never writes the draft itself ("Other"'s add row).
+    seed: Option<String>,
+    /// It holds an edit the draft hasn't taken yet.
+    pending: bool,
     _subscription: Subscription,
 }
 
@@ -361,10 +374,13 @@ pub struct SettingsScreen {
     viewport_px: f32,
     /// The two sliders and the subscriptions that keep them alive.
     chat_sliders: Option<ChatSliders>,
+    /// "Chat size": the preview pane as last drawn, which Fit measures
+    /// (`previewPaneRef`).
+    preview_pane: ScrollHandle,
     /// "Backup": the pasted bundle text for an import.
     import_editor: Option<Entity<TextareaState>>,
-    /// The custom threshold's text must be refreshed on the next render.
-    context_text_stale: bool,
+    /// The custom thresholds' texts must be refreshed on the next render.
+    threshold_text_stale: bool,
     /// "App shortcuts": the overrides shown and the press-to-record widget.
     keymap: shortcuts_card::Recorder,
     /// Each scope's file as read when its draft was seeded, refreshed after
@@ -405,6 +421,12 @@ pub struct SettingsScreen {
     force_reseed: HashSet<Scope>,
     /// Reads in flight: the header's "loading…" (`useSettings().loading`).
     reads_in_flight: usize,
+    /// The newest read's number: an older one's answer is dropped (the
+    /// effect's `controller.abort()`, useSettings.ts:46).
+    read_seq: u64,
+    /// The page's visits (its mounts, GF146): what a request started on an
+    /// earlier one answers isn't this one's.
+    visit: u64,
     /// The last read's failure, in the header until a read lands
     /// (`useSettings().error`).
     read_error: Option<String>,
@@ -473,8 +495,9 @@ impl SettingsScreen {
             chat_text: None,
             viewport_px: 1440.0,
             chat_sliders: None,
+            preview_pane: ScrollHandle::new(),
             import_editor: None,
-            context_text_stale: false,
+            threshold_text_stale: false,
             keymap: shortcuts_card::Recorder::new(cx),
             baselines: Baselines::default(),
             search: None,
@@ -489,6 +512,8 @@ impl SettingsScreen {
             draft_versions: HashMap::new(),
             force_reseed: HashSet::new(),
             reads_in_flight: 0,
+            read_seq: 0,
+            visit: 0,
             read_error: None,
             saves_in_flight: 0,
             json_rows: HashMap::new(),
@@ -758,6 +783,7 @@ impl SettingsScreen {
     pub fn set_rate_limit_pct(&mut self, pct: u8, cx: &mut Context<Self>) {
         if self.rate_limit_pct != pct {
             self.rate_limit_pct = pct;
+            self.threshold_text_stale = true;
             cx.notify();
         }
     }
@@ -766,7 +792,7 @@ impl SettingsScreen {
     pub fn set_context_pct(&mut self, pct: u8, cx: &mut Context<Self>) {
         if self.context_pct != pct {
             self.context_pct = pct;
-            self.context_text_stale = true;
+            self.threshold_text_stale = true;
             cx.notify();
         }
     }
@@ -882,12 +908,15 @@ impl SettingsScreen {
             self.data.scopes(&cwd)
         };
         self.reads_in_flight += 1;
+        self.read_seq += 1;
+        let seq = self.read_seq;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
                 this.reads_in_flight = this.reads_in_flight.saturating_sub(1);
-                // A read for a workspace the page has left is stale.
-                if this.cwd == cwd {
+                // A read for a workspace the page has left is stale, and
+                // so is one a newer read followed.
+                if this.cwd == cwd && this.read_seq == seq {
                     this.scopes_landed(reply);
                 }
                 cx.notify();
@@ -942,11 +971,16 @@ impl SettingsScreen {
         self.apply(scope, Ok(value));
     }
 
-    /// Whether `scope` has an unsaved edit: the Form's draft edited or
+    /// Whether `scope` has an unsaved edit: the Form's draft edited, a box
+    /// holding text the draft hasn't taken yet, or
     /// Raw JSON typed in since it was seeded or last saved (the page's
     /// `dirty`).
     pub fn is_dirty(&self, scope: Scope) -> bool {
         self.dirty.contains(&scope)
+            || self
+                .editors
+                .iter()
+                .any(|((s, _), editor)| *s == scope && editor.pending)
     }
 
     /// Drops `scope`'s Raw JSON box (made again, from the file, on the next
@@ -963,9 +997,13 @@ impl SettingsScreen {
     fn export_backup(&mut self, cx: &mut Context<Self>) {
         self.backup_notice = None;
         let fut = self.data.export_bundle();
+        let visit = self.visit;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
+                if this.visit != visit {
+                    return;
+                }
                 this.backup_notice = Some(match reply {
                     Ok(bytes) => match save_backup(&bytes) {
                         Ok(name) => format!("Saved {name} to Downloads."),
@@ -1028,6 +1066,7 @@ impl SettingsScreen {
         // What the page holds as the save starts (U21p13e).
         let version = self.draft_version(scope);
         let raw = self.raw_text_of(scope, cx);
+        let visit = self.visit;
         self.saves_in_flight += 1;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
@@ -1036,7 +1075,11 @@ impl SettingsScreen {
                 // useSettings.ts:69-88: the strip is the route's `error` as
                 // is (it names the file), else a message naming `file`; only
                 // a save that lands clears it.
-                this.notice = reply.as_ref().err().map(|f| f.message(&file));
+                // The page left meanwhile: only the files changed (GF146).
+                let same_visit = this.visit == visit;
+                if same_visit {
+                    this.notice = reply.as_ref().err().map(|f| f.message(&file));
+                }
                 cx.notify();
                 if reply.is_err() {
                     return;
@@ -1044,7 +1087,7 @@ impl SettingsScreen {
                 // The project and local files of a workspace the page has
                 // left are gone from it (`set_cwd`); the user file is the
                 // same one from every workspace.
-                if this.cwd == cwd || scope == Scope::User {
+                if same_visit && (this.cwd == cwd || scope == Scope::User) {
                     this.baselines.saved(scope, &next);
                     if this.draft_version(scope) == version && this.raw_text_of(scope, cx) == raw {
                         this.dirty.remove(&scope);
@@ -1076,6 +1119,98 @@ impl SettingsScreen {
         cx.notify();
     }
 
+    /// Whether `scope` was read. Until then the page draws its sections
+    /// empty (`active?.settings ?? {}`) and none of them can be edited, so
+    /// nothing is saved over a file nobody could read (GF268).
+    fn is_read(&self, scope: Scope) -> bool {
+        self.settings_of(scope).is_some()
+    }
+
+    /// The box `key` of `scope`'s form was typed in. Text its field takes is
+    /// an unsaved edit (Save writes the boxes first, [`Self::apply_boxes`];
+    /// GF233); text it doesn't take, or back as it was, is none.
+    fn box_typed(&mut self, scope: Scope, key: &str, cx: &mut Context<Self>) {
+        let id = (scope, key.to_owned());
+        if self.is_read(scope)
+            && let Some(editor) = self.editors.get(&id)
+        {
+            let text = editor.input.read(cx).value().to_string();
+            let pending = editor.seed.as_ref().is_some_and(|seed| *seed != text)
+                && self.box_takes(scope, key, &text);
+            if let Some(editor) = self.editors.get_mut(&id) {
+                editor.pending = pending;
+            }
+            self.bump_draft_version(scope);
+            if pending {
+                self.force_reseed.remove(&scope);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether the field of the box `key` takes `text`: a number field
+    /// ignores what isn't one.
+    fn box_takes(&self, scope: Scope, key: &str, text: &str) -> bool {
+        if let Some(takes) = catalog_view::takes(key, text) {
+            return takes;
+        }
+        let Some(draft) = self.draft_of(scope) else {
+            return false;
+        };
+        match key.strip_prefix("other:") {
+            Some(name) if draft.get(name).is_some_and(Value::is_number) => {
+                claudius_settings::other::number_row_value(text).is_some()
+            }
+            _ => key != "statusLine.refreshInterval" || set_status_refresh(&draft, text).is_some(),
+        }
+    }
+
+    /// Puts what the box `key` holds into the draft, unless the draft has
+    /// it already: on Enter, when the box loses focus, and before anything
+    /// that reads or rearranges the draft.
+    fn apply_box(&mut self, scope: Scope, key: &str, cx: &mut Context<Self>) {
+        let id = (scope, key.to_owned());
+        let Some(editor) = self.editors.get(&id) else {
+            return;
+        };
+        let input = editor.input.read(cx);
+        let text = input.value().to_string();
+        // A disabled box (`TextBox::input_or_disabled`) commits nothing, as
+        // the TS's disabled `<input>` takes no input (T07b2d6h).
+        if editor.seed.as_ref().is_none_or(|seed| *seed == text)
+            || input.presentation().is_disabled()
+        {
+            return;
+        }
+        if let Some(editor) = self.editors.get_mut(&id) {
+            editor.pending = false;
+        }
+        let version = self.draft_version(scope);
+        self.commit_text(scope, key, &text, cx);
+        // Text the field refused (not a number, a name already taken) is
+        // still to apply.
+        if (is_threshold(key) || self.draft_version(scope) != version)
+            && let Some(editor) = self.editors.get_mut(&id)
+        {
+            editor.seed = Some(text);
+        }
+    }
+
+    /// [`Self::apply_box`] for `scope`'s boxes whose key starts with
+    /// `prefix`.
+    fn apply_boxes(&mut self, scope: Scope, prefix: &str, cx: &mut Context<Self>) {
+        let mut keys: Vec<String> = self
+            .editors
+            .keys()
+            .filter(|(s, k)| *s == scope && k.starts_with(prefix))
+            .map(|(_, k)| k.clone())
+            .collect();
+        keys.sort();
+        for key in keys {
+            self.apply_box(scope, &key, cx);
+        }
+    }
+
     /// Sets the string `key` of `scope`'s draft to `text`.
     fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
         if self.commit_catalog_text(scope, key, text, cx)
@@ -1104,7 +1239,8 @@ impl SettingsScreen {
                 set_worktree_list(&s, &key["worktree.".len()..], text)
             }
             key if key.starts_with("env.") => set_env(&s, &key["env.".len()..], text),
-            _ => set_text_key(&s, key, text),
+            // `text || undefined`, whatever the key held.
+            _ => catalog::update_key(&s, key, catalog::string_value(text)),
         });
         if let Some(next) = next {
             self.edit(scope, next, cx);
@@ -1115,6 +1251,8 @@ impl SettingsScreen {
     fn commit_env_remove(&mut self, scope: Scope, name: &str, cx: &mut Context<Self>) {
         if let Some(next) = self.draft_of(scope).and_then(|s| remove_env(&s, name)) {
             self.edit(scope, next, cx);
+            // What its box holds goes with it.
+            self.drop_editor(scope, &format!("env.{name}"));
         }
     }
 
@@ -1129,12 +1267,14 @@ impl SettingsScreen {
             return;
         };
         let name = claudius_agent::js::trim(&key.read(cx).value()).to_owned();
-        if name.is_empty() {
+        if name.is_empty() || !self.is_read(scope) {
             return;
         }
         let text = value.read(cx).value().to_string();
         if let Some(next) = self.draft_of(scope).and_then(|s| set_env(&s, &name, &text)) {
             self.edit(scope, next, cx);
+            // A row of that name shows the new value.
+            self.drop_editor(scope, &format!("env.{name}"));
         }
         for input in [key, value] {
             input.update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -1326,8 +1466,9 @@ impl SettingsScreen {
         self.editor_with(scope, key, kind, text, None, window, cx)
     }
 
-    /// [`Self::editor_for`] with a placeholder. The auto-compact inputs
-    /// redraw the page as they're typed in, for their notes.
+    /// [`Self::editor_for`] with a placeholder. Typing in a box makes the
+    /// scope dirty; its text goes into the draft on Enter, when the box
+    /// loses focus and with Save ([`Self::apply_box`]).
     #[allow(clippy::too_many_arguments)]
     fn editor_with(
         &mut self,
@@ -1352,34 +1493,41 @@ impl SettingsScreen {
         });
         input.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
         let owned_key = key.to_owned();
-        let subscription = cx.subscribe(
-            &input,
-            move |this: &mut Self, input, ev: &InputEvent, cx| match ev {
-                // A disabled box (`TextBox::input_or_disabled`) commits
-                // nothing, as the TS's disabled `<input>` takes no input
-                // (T07b2d6h). gpui-base binds Enter only on an editable
-                // input (`base/state.rs` ~5307-5317), so this holds should
-                // a disabled one ever send it.
-                InputEvent::PressEnter { .. } if input.read(cx).presentation().is_disabled() => {}
-                InputEvent::PressEnter { .. } => {
-                    let text = input.read(cx).value().to_string();
-                    match kind {
-                        EditKind::Text => this.commit_text(scope, &owned_key, &text, cx),
+        let subscription =
+            cx.subscribe(
+                &input,
+                move |this: &mut Self, _, ev: &InputEvent, cx| match ev {
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => match kind {
+                        EditKind::Text => this.apply_box(scope, &owned_key, cx),
+                    },
+                    // The auto-compact add row's notes follow its text; it is
+                    // no edit until "+".
+                    InputEvent::Change if owned_key.starts_with("acw:new-") => cx.notify(),
+                    // The thresholds are the app's, not the file's.
+                    InputEvent::Change if !is_threshold(&owned_key) => {
+                        this.box_typed(scope, &owned_key, cx)
                     }
-                }
-                InputEvent::Change if owned_key.starts_with("acw:") => cx.notify(),
-                _ => {}
-            },
-        );
+                    _ => {}
+                },
+            );
+        // As the box holds it: a single-line box has no line breaks.
+        let seed = Some(input.read(cx).value().to_string());
         self.editors.insert(
             (scope, key.to_owned()),
             TextEditor {
                 input: input.clone(),
+                seed,
+                pending: false,
                 _subscription: subscription,
             },
         );
         input
     }
+}
+
+/// The custom threshold boxes, which set an app preference.
+fn is_threshold(key: &str) -> bool {
+    matches!(key, "rateLimitWarning.custom" | "contextWarning.custom")
 }
 
 /// The object with its boolean `key` flipped; `None` when `key` isn't a
@@ -1405,23 +1553,6 @@ pub fn parse_json_edit(text: &str) -> Result<Value, String> {
         // What only `JSON.parse` reads: half an emoji, `1e400`.
         claudius_core::js_string::parse(text).map_err(|_| format!("not valid JSON ({e})"))
     })
-}
-
-/// The object with its string `key` set to `text`, or the key removed when
-/// `text` is empty. `None` when `key` holds something other than a string.
-pub fn set_text_key(settings: &Value, key: &str, text: &str) -> Option<Value> {
-    let mut next = settings.as_object()?.clone();
-    if let Some(current) = next.get(key)
-        && !current.is_string()
-    {
-        return None;
-    }
-    if text.is_empty() {
-        next.remove(key);
-    } else {
-        next.insert(key.to_owned(), Value::String(text.to_owned()));
-    }
-    Some(Value::Object(next))
 }
 
 /// The object with `key` set to the choice, or removed for "(unset)".
@@ -1672,11 +1803,11 @@ impl Render for SettingsScreen {
         if let Some(dialog) = self.import_dialog(&c, window, cx) {
             page = page.child(dialog);
         }
-        let Some(draft) = self.draft_of(scope) else {
-            self.advisor_mounted = false;
-            page = page.child(card_plain(&c).child("Loading…"));
-            return wrap(page, cx);
-        };
+        // `active?.settings ?? {}`: a scope not read (yet) draws every
+        // section, empty; the header says "loading…" or why (GF268).
+        let draft = self
+            .draft_of(scope)
+            .unwrap_or_else(|| Value::Object(Default::default()));
         // U29c: the advisor field probes `/api/models` each time it
         // appears: the page shown, the form showing (not Raw JSON) and the
         // search keeping it, as the React field's effect runs on each mount.
@@ -1753,16 +1884,20 @@ impl Render for SettingsScreen {
         };
         let sparse = worktree_text("sparsePaths");
         let symlinks = worktree_text("symlinkDirectories");
-        if self.context_text_stale {
-            self.context_text_stale = false;
-            if let Some(editor) = self
-                .editors
-                .get(&(self.active, "contextWarning.custom".to_owned()))
-            {
-                let text = self.context_pct.to_string();
-                editor
-                    .input
-                    .update(cx, |s, cx| s.set_value(text, window, cx));
+        if std::mem::take(&mut self.threshold_text_stale) {
+            for (key, pct) in [
+                ("rateLimitWarning.custom", self.rate_limit_pct),
+                ("contextWarning.custom", self.context_pct),
+            ] {
+                let text = pct.to_string();
+                if let Some(editor) = self.editors.get_mut(&(self.active, key.to_owned()))
+                    && editor.input.read(cx).value() != text
+                {
+                    editor.seed = Some(text.clone());
+                    editor
+                        .input
+                        .update(cx, |s, cx| s.set_value(text, window, cx));
+                }
             }
         }
         // page.tsx:579, :625, :647, :679, :700, :720, :734: each labelled
@@ -1884,6 +2019,12 @@ impl Render for SettingsScreen {
         if vis.file_permissions {
             page = page.child(self.file_permissions_section(&c, cx));
         }
+        if self.read_error.is_some() && !self.is_read(scope) {
+            page = page.child(catalog_view::amber_note(
+                "settings-unread",
+                "The settings files couldn't be read, so the settings below show empty and can't be changed. Fix the file, then press Refresh.".to_owned(),
+            ));
+        }
         // Raw JSON mode: the active scope's file as text, in place of the
         // form's sections (page.tsx:550).
         if self.show_raw {
@@ -1992,6 +2133,7 @@ fn chat_slider_field(
     tag: Option<&str>,
     hint: &str,
     unit: &str,
+    limits: (&str, &str),
     c: &Colors,
 ) -> Div {
     let aria_label = match tag {
@@ -2012,17 +2154,24 @@ fn chat_slider_field(
             .child(SharedString::from(t.to_uppercase()))
             .into_any_element()
     } else {
+        // The value, then "auto" or the hint (ChatSizeSection.tsx:235-258).
+        let text = SharedString::from(match (auto, hint) {
+            (true, _) => format!("auto · {value:.0} {unit}"),
+            (false, "") => format!("{value:.0} {unit}"),
+            (false, hint) => format!("{value:.0} {unit} · {hint}"),
+        });
         div()
             .font_family(claudius_gpui_theme::fonts::MONO)
             .text_size(px(11.))
             .text_color(c.muted)
-            .child(SharedString::from(if auto {
-                format!("auto · {value:.0} {unit}")
-            } else {
-                format!("{value:.0} {unit}")
-            }))
+            .test_text(text.clone())
+            .child(text)
             .into_any_element()
     };
+    let (min_label, max_label) = (
+        SharedString::from(limits.0.to_owned()),
+        SharedString::from(limits.1.to_owned()),
+    );
     div()
         .flex()
         .flex_col()
@@ -2048,16 +2197,50 @@ fn chat_slider_field(
                 .horizontal()
                 .accessibility_label(aria_label),
         ))
+        // The range (ChatSizeSection.tsx:269-277).
         .child(
             div()
-                .text_size(px(10.))
+                .flex()
+                .justify_between()
+                .font_family(claudius_gpui_theme::fonts::MONO)
+                .text_size(px(9.))
                 .text_color(c.muted)
-                .child(SharedString::from(if tag.is_some() {
-                    String::new()
-                } else {
-                    hint.to_owned()
-                })),
+                .child(div().test_text(min_label.clone()).child(min_label))
+                .child(div().test_text(max_label.clone()).child(max_label)),
         )
+}
+
+/// A "Chat size" slider's state over `min..=max`, a whole step at a time.
+fn chat_slider(min: f32, max: f32, value: f32) -> SliderState {
+    SliderState::new()
+        .min(min)
+        .max(max)
+        .step(1.0)
+        .default_value(value.clamp(min, max))
+}
+
+/// Moves a slider's thumb and its right end to what the setting and the
+/// window say now (GF127). Nothing while they agree, as during a drag.
+fn follow_chat_slider(
+    state: &Entity<SliderState>,
+    max: f32,
+    value: f32,
+    window: &mut Window,
+    cx: &mut Context<SettingsScreen>,
+) {
+    let (min, shown_max, shown) = {
+        let s = state.read(cx);
+        (s.min_value(), s.max_value(), s.value().start())
+    };
+    let value = value.clamp(min, max);
+    if shown_max != max {
+        state.update(cx, |s, cx| {
+            *s = chat_slider(min, max, value);
+            cx.notify();
+        });
+    } else if shown != value {
+        state.update(cx, |s, cx| s.set_value(value, window, cx));
+    }
 }
 
 /// The "Resume from summary" checkbox's two lines, and its accessible name
@@ -3024,38 +3207,31 @@ impl SettingsScreen {
         let col_max = (self.viewport_px / 16.0)
             .floor()
             .clamp(CHAT_COL_MIN + 1.0, CHAT_COL_MAX);
+        let col_full = self.chat_col_full;
+        let col_auto = self.chat_col.is_none() && !col_full;
+        // Full parks the thumb at the right end (ChatSizeSection.tsx:62-76).
+        let col_shown = if col_full {
+            col_max
+        } else {
+            self.chat_col.unwrap_or(CHAT_COL_AUTO_SHOWN)
+        };
+        let text_shown = self.chat_text.unwrap_or(CHAT_TEXT_AUTO_SHOWN);
+        let both_auto = col_auto && self.chat_text.is_none();
         if self.chat_sliders.is_none() {
-            let col = cx.new(|_| {
-                SliderState::new()
-                    .min(CHAT_COL_MIN)
-                    .max(col_max)
-                    .step(1.0)
-                    .default_value(self.chat_col.unwrap_or(CHAT_COL_AUTO_SHOWN))
-            });
-            let text = cx.new(|_| {
-                SliderState::new()
-                    .min(CHAT_TEXT_MIN)
-                    .max(CHAT_TEXT_MAX)
-                    .step(1.0)
-                    .default_value(self.chat_text.unwrap_or(CHAT_TEXT_AUTO_SHOWN))
-            });
+            let col = cx.new(|_| chat_slider(CHAT_COL_MIN, col_max, col_shown));
+            let text = cx.new(|_| chat_slider(CHAT_TEXT_MIN, CHAT_TEXT_MAX, text_shown));
+            // Each slider writes its own value only (GF110).
             let subscriptions = vec![
-                cx.subscribe(&col, |this: &mut Self, _, ev: &SliderEvent, cx| {
+                cx.subscribe(&col, |_: &mut Self, _, ev: &SliderEvent, cx| {
                     if let SliderEvent::Change(v) = ev {
                         let rem = v.start().round().clamp(CHAT_COL_MIN, CHAT_COL_MAX);
-                        cx.emit(SettingsEvent::ChatSize {
-                            col: Some(rem),
-                            text: this.chat_text,
-                        });
+                        cx.emit(SettingsEvent::ChatCol(rem));
                     }
                 }),
-                cx.subscribe(&text, |this: &mut Self, _, ev: &SliderEvent, cx| {
+                cx.subscribe(&text, |_: &mut Self, _, ev: &SliderEvent, cx| {
                     if let SliderEvent::Change(v) = ev {
                         let px = v.start().round().clamp(CHAT_TEXT_MIN, CHAT_TEXT_MAX);
-                        cx.emit(SettingsEvent::ChatSize {
-                            col: this.chat_col,
-                            text: Some(px),
-                        });
+                        cx.emit(SettingsEvent::ChatText(px));
                     }
                 }),
             ];
@@ -3069,18 +3245,16 @@ impl SettingsScreen {
             .chat_sliders
             .as_ref()
             .map(|s| (s.col.clone(), s.text.clone()));
-        let col_full = self.chat_col_full;
-        let col_auto = self.chat_col.is_none() && !col_full;
-        let col_shown = if col_full {
-            col_max
+        if let Some((col, text)) = &sliders {
+            follow_chat_slider(col, col_max, col_shown, window, cx);
+            follow_chat_slider(text, CHAT_TEXT_MAX, text_shown, window, cx);
+        }
+        // "screen" only while the window is what limits the column.
+        let screen = if (self.viewport_px / 16.0).floor() <= CHAT_COL_MAX {
+            " · screen"
         } else {
-            self.chat_col.unwrap_or(CHAT_COL_AUTO_SHOWN)
+            ""
         };
-        let text_shown = self.chat_text.unwrap_or(CHAT_TEXT_AUTO_SHOWN);
-        let both_auto = col_auto && self.chat_text.is_none();
-        let fit_width_rem = ((self.viewport_px - 220.0) / 16.0)
-            .floor()
-            .clamp(CHAT_COL_MIN, CHAT_COL_MAX);
 
         let mut controls = div().flex().gap(px(16.)).flex_wrap();
         if let Some((col, text)) = sliders {
@@ -3093,6 +3267,10 @@ impl SettingsScreen {
                     col_full.then_some("full"),
                     &format!("~{} px", (col_shown * 16.0).round()),
                     "rem",
+                    (
+                        &format!("{CHAT_COL_MIN}rem"),
+                        &format!("{col_max} rem{screen}"),
+                    ),
                     c,
                 ))
                 .child(chat_slider_field(
@@ -3103,6 +3281,7 @@ impl SettingsScreen {
                     None,
                     if text_shown == 16.0 { "default" } else { "" },
                     "px",
+                    (&format!("{CHAT_TEXT_MIN}px"), &format!("{CHAT_TEXT_MAX}px")),
                     c,
                 ));
         }
@@ -3124,11 +3303,14 @@ impl SettingsScreen {
             .text_color(c.muted)
             .cursor_pointer()
             .child("Fit")
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.emit(SettingsEvent::ChatSize {
-                    col: Some(fit_width_rem),
-                    text: this.chat_text,
-                });
+            .debug_selector(|| "chat-size-fit".into())
+            .on_click(cx.listener(|this, _, _, cx| {
+                // `setColRem(Math.floor(pane.clientWidth / 16))`, clamped.
+                let pane = f32::from(this.preview_pane.bounds().size.width);
+                if pane > 0. {
+                    let rem = (pane / 16.0).floor().clamp(CHAT_COL_MIN, CHAT_COL_MAX);
+                    cx.emit(SettingsEvent::ChatCol(rem));
+                }
             }))
             .a11y();
         let full = div()
@@ -3230,7 +3412,10 @@ impl SettingsScreen {
 
         // The title gives way and wraps; the buttons keep their width
         // (`shrink-0`, ChatSizeSection.tsx:91), inside the card.
+        // As wide as the page, not the other cards' column
+        // (ChatSizeSection.tsx:16-21): the pane Fit measures is in it.
         card_plain(c)
+            .w_full()
             .debug_selector(|| "settings-chat-size".into())
             .child(
                 div()
@@ -3266,12 +3451,13 @@ impl SettingsScreen {
             )
             .child(div()
                 .id("settings-preview-pane")
+                .debug_selector(|| "settings-preview-pane".into())
                 .overflow_x_scroll()
                 .restrict_scroll_to_axis()
                 .flex()
                 .flex_col()
                 .child(preview)
-                .a11y()
+                .scroll_focus_into_view(&self.preview_pane)
                 .keyboard_scroll(c.accent))
     }
 
@@ -3916,14 +4102,6 @@ mod tests {
                 .unwrap_err()
                 .starts_with("not valid JSON")
         );
-    }
-
-    #[test]
-    fn set_text_key_adds_removes_and_refuses() {
-        let s = json!({ "theme": "dark", "flag": true });
-        assert_eq!(set_text_key(&s, "model", "opus").unwrap()["model"], "opus");
-        assert_eq!(set_text_key(&s, "theme", "").unwrap().get("theme"), None);
-        assert_eq!(set_text_key(&s, "flag", "x"), None);
     }
 
     #[test]

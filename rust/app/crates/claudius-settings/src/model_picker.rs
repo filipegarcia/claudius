@@ -112,19 +112,44 @@ pub fn replace_is_empty(picker: &NormalizedModelPicker) -> bool {
 }
 
 /// Whether the Settings page `modelPicker` editor should show the empty-replace
-/// warning. Handles both SDK `{options, replaceBuiltInOptions}` and legacy
-/// `{entries, mode}` drafts.
+/// warning (`replaceIsEmpty`, page.tsx:2065), for either shape.
 pub fn is_replace_empty_for_editor(value: Option<&Value>) -> bool {
-    let Some(obj) = value.and_then(Value::as_object) else {
-        return false;
-    };
-    let is_replace = obj.get("replaceBuiltInOptions") == Some(&Value::Bool(true))
-        || obj.get("mode").and_then(Value::as_str) == Some("replace");
-    if !is_replace {
-        return false;
+    replace_is_empty(&normalize_model_picker(value))
+}
+
+/// What the `modelPicker` editor edits: the SDK shape, its `options` the rows
+/// of [`normalize_model_picker`] in order. A value in that shape keeps every
+/// field it has, of a row and of its own; a legacy `{mode, entries}` one is
+/// rewritten (`commit`, page.tsx:2069).
+pub fn editable(value: Option<&Value>) -> Map<String, Value> {
+    if let Some(obj) = value.and_then(Value::as_object)
+        && obj.get("options").is_some_and(Value::is_array)
+    {
+        let mut next = obj.clone();
+        if let Some(Value::Array(options)) = next.get_mut("options") {
+            options.retain(|o| o.get("model").is_some_and(Value::is_string));
+        }
+        return next;
     }
     let picker = normalize_model_picker(value);
-    curated_picker_options(&picker).is_empty()
+    let options = picker
+        .options
+        .into_iter()
+        .map(|o| {
+            let mut row = Map::new();
+            row.insert("model".to_owned(), Value::String(o.model));
+            if let Some(label) = o.label {
+                row.insert("label".to_owned(), Value::String(label));
+            }
+            Value::Object(row)
+        })
+        .collect();
+    let mut next = Map::new();
+    next.insert("options".to_owned(), Value::Array(options));
+    if picker.replace_built_in_options {
+        next.insert("replaceBuiltInOptions".to_owned(), Value::Bool(true));
+    }
+    next
 }
 
 fn is_blank_sdk_option(o: &Value) -> bool {

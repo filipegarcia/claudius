@@ -41,6 +41,7 @@ impl SettingsScreen {
             if let InputEvent::Change = ev {
                 let text = input.read(cx).value().to_string();
                 if this.query != text {
+                    this.apply_boxes(this.active, "", cx);
                     this.query = text;
                     cx.notify();
                 }
@@ -55,6 +56,7 @@ impl SettingsScreen {
         if let Some((input, _)) = &self.search {
             input.update(cx, |s, cx| s.set_value(query.to_owned(), window, cx));
         }
+        self.apply_boxes(self.active, "", cx);
         self.query = query.to_owned();
         cx.notify();
     }

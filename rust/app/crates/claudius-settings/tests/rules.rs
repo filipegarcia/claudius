@@ -340,13 +340,17 @@ fn attribution_hides_with_false_and_steps_aside_for_an_object() {
 
 #[test]
 fn the_model_picker_is_kept_while_it_says_something() {
-    assert_eq!(model_picker_value(obj(json!({ "mode": "merge" }))), None);
+    assert_eq!(model_picker_value(obj(json!({ "options": [] }))), None);
     assert_eq!(
-        model_picker_value(obj(json!({ "mode": "merge", "entries": [] }))),
+        model_picker_value(obj(
+            json!({ "options": [], "replaceBuiltInOptions": false })
+        )),
         None
     );
-    assert!(model_picker_value(obj(json!({ "mode": "replace" }))).is_some());
-    assert!(model_picker_value(obj(json!({ "entries": [{ "id": "x" }] }))).is_some());
+    assert!(
+        model_picker_value(obj(json!({ "options": [], "replaceBuiltInOptions": true }))).is_some()
+    );
+    assert!(model_picker_value(obj(json!({ "options": [{ "model": "x" }] }))).is_some());
 }
 
 #[test]

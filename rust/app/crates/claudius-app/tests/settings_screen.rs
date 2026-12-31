@@ -753,7 +753,7 @@ fn the_model_picker_adds_names_and_removes_entries() {
     ui.click("model-picker-add-entry");
     assert_eq!(
         ui.draft_key(Scope::User, "modelPicker"),
-        Some(json!({ "entries": [{ "id": "" }] }))
+        Some(json!({ "options": [{ "model": "" }] }))
     );
     ui.type_in("catalog-input-mp:id:0", "claude-opus-4-8");
     ui.enter();
@@ -764,19 +764,277 @@ fn the_model_picker_adds_names_and_removes_entries() {
     assert_eq!(
         ui.draft_key(Scope::User, "modelPicker"),
         Some(json!({
-            "entries": [{ "id": "claude-opus-4-8", "label": "Opus" }],
-            "mode": "replace",
+            "options": [{ "model": "claude-opus-4-8", "label": "Opus" }],
+            "replaceBuiltInOptions": true,
         }))
     );
     // With no entries, "replace" alone keeps the key; "append" drops it.
     ui.click("model-picker-entry-remove-0");
     assert_eq!(
         ui.draft_key(Scope::User, "modelPicker"),
-        Some(json!({ "entries": [], "mode": "replace" }))
+        Some(json!({ "options": [], "replaceBuiltInOptions": true }))
     );
     ui.click("model-picker-mode");
     ui.click("model-picker-mode-0");
     assert_eq!(ui.draft_key(Scope::User, "modelPicker"), None);
+}
+
+/// GF122: the editor reads both shapes and writes the SDK's; fields it
+/// doesn't show stay, and adding then removing a row changes nothing.
+#[test]
+fn the_model_picker_writes_the_sdk_shape() {
+    let mut app = app();
+    let sdk = json!({
+        "options": [{ "model": "opusplan", "description": "Plans", "behavesAs": "opus" }],
+        "other": 1,
+    });
+    let mut ui = open(&mut app, fixture(json!({ "modelPicker": sdk })));
+    ui.query("modelpicker");
+    assert!(ui.drawn("model-picker-entry-remove-0"), "its row shows");
+    ui.click("model-picker-add-entry");
+    ui.click("model-picker-entry-remove-1");
+    assert_eq!(ui.draft_key(Scope::User, "modelPicker"), Some(sdk));
+    ui.type_in("catalog-input-mp:label:0", "Plan");
+    ui.enter();
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPicker"),
+        Some(json!({
+            "options": [{
+                "model": "opusplan", "description": "Plans", "behavesAs": "opus",
+                "label": "Plan",
+            }],
+            "other": 1,
+        }))
+    );
+
+    let mut app = self::app();
+    let old = json!({ "mode": "replace", "entries": [{ "id": "opus", "label": "O" }] });
+    let mut ui = open(&mut app, fixture(json!({ "modelPicker": old })));
+    ui.query("modelpicker");
+    ui.click("model-picker-add-entry");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPicker"),
+        Some(json!({
+            "options": [{ "model": "opus", "label": "O" }, { "model": "" }],
+            "replaceBuiltInOptions": true,
+        }))
+    );
+}
+
+/// GF663: a change to one price row keeps what was typed in the others, and
+/// a name another row has doesn't take that row's prices.
+#[test]
+fn a_price_row_change_keeps_the_other_rows_text() {
+    let mut app = app();
+    let file = json!({ "modelPricing": { "rates": {
+        "opus": { "input": 15 }, "sonnet": { "input": 3 },
+    } } });
+    let mut ui = open(&mut app, fixture(file));
+    ui.query("pricing");
+    let rates = |ui: &mut Ui| {
+        ui.draft_key(Scope::User, "modelPricing")
+            .map(|p| p["rates"].clone())
+    };
+    // Typed, not entered; then the other row is renamed.
+    ui.retype("catalog-input-pr:input:1", "4");
+    ui.retype("catalog-input-pr:key:0", "opus-5");
+    ui.click("model-pricing-add-rate");
+    let want = json!({ "opus-5": { "input": 15 }, "sonnet": { "input": 4 }, "": {} });
+    assert_eq!(rates(&mut ui), Some(want.clone()));
+    assert_eq!(
+        rates(&mut ui)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["opus-5", "sonnet", ""],
+        "a renamed row keeps its place"
+    );
+    // A name in use waits, with a note.
+    ui.retype("catalog-input-pr:key:0", "sonnet");
+    ui.enter();
+    assert_eq!(rates(&mut ui), Some(want));
+    assert!(ui.drawn("model-pricing-rate-taken"));
+    // The row's own remove takes that row.
+    ui.click("model-pricing-rate-remove-1");
+    assert_eq!(
+        rates(&mut ui),
+        Some(json!({ "opus-5": { "input": 15 }, "": {} }))
+    );
+}
+
+/// GF233: Save writes what the boxes hold, entered or not; typing alone
+/// enables it.
+#[test]
+fn save_writes_text_typed_without_enter() {
+    let mut app = app();
+    let data = fixture(json!({ "model": "opus", "env": { "FOO": "bar" } }));
+    let mut ui = open(&mut app, data.clone());
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+    ui.type_in("settings-input-model", "plan");
+    assert!(ui.read(|s| s.is_dirty(Scope::User)), "typing is an edit");
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.save_active(cx)));
+    ui.settle();
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "model": "opusplan" }), &[])
+        )]
+    );
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+}
+
+/// GF770: a box whose value it can't show whole changes nothing until it is
+/// typed in.
+#[test]
+fn enter_in_an_untouched_box_changes_nothing() {
+    let mut app = app();
+    let file = json!({
+        "model": 5,
+        "worktree": { "sparsePaths": ["a, b", "c"] },
+        "env": { "FOO": "two\nlines" },
+        "apiKeyHelper": "a\nb",
+    });
+    let data = fixture(file.clone());
+    let mut ui = open(&mut app, data.clone());
+    for key in [
+        "model",
+        "worktree.sparsePaths",
+        "env.FOO",
+        "catalog:apiKeyHelper",
+    ] {
+        let input = ui
+            .read(|s| s.text_input(Scope::User, key))
+            .unwrap_or_else(|| panic!("{key} has a box"));
+        ui.cx.update(|window, cx| {
+            input.update(cx, |_, cx| {
+                cx.emit(gpui_kit::component::input::InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false,
+                })
+            });
+            window.refresh();
+        });
+        ui.settle();
+    }
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+}
+
+/// GF146: each visit reads the files again and starts without the last
+/// one's edits, so Save can't put an old copy back.
+#[test]
+fn each_visit_reads_the_files_again() {
+    let mut app = app();
+    let data = PerCwd::with(&[(
+        Scope::User,
+        W1_ROOT,
+        json!({ "model": "opus", "env": { "A": "1" } }),
+    )]);
+    let mut ui = open(&mut app, data.clone());
+    ui.type_in("settings-input-model", "x");
+    let shell = ui.shell.clone();
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::ReleaseNotes, cx)));
+    ui.settle();
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)), "the edit went");
+    let newer = json!({ "model": "haiku", "env": { "A": "1", "B": "2" } });
+    data.write(Scope::User, W1_ROOT, newer.clone());
+    data.hold.store(true, Ordering::SeqCst);
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+    ui.settle();
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        None,
+        "the old copy can't be edited while the read is out"
+    );
+    data.release();
+    ui.settle();
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(newer));
+}
+
+/// GF146: an older read that lands last doesn't replace the newer one's.
+#[test]
+fn only_the_newest_read_counts() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    data.hold.store(true, Ordering::SeqCst);
+    ui.click("settings-refresh");
+    let newer = json!({ "model": "haiku" });
+    data.write(Scope::User, W1_ROOT, newer.clone());
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.refresh(cx)));
+    // The newest answers first.
+    data.release();
+    ui.settle();
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(newer));
+}
+
+/// GF268: a file that can't be read leaves the page, with its other
+/// sections, and none of the unread settings can be changed.
+#[test]
+fn an_unreadable_file_keeps_the_page() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    *data.read_fail.lock().unwrap() = Some("bad JSON".to_owned());
+    let mut ui = open(&mut app, data.clone());
+    assert!(ui.drawn("settings-read-error"));
+    assert!(ui.drawn("settings-unread"));
+    assert!(ui.drawn("settings-chat-size"));
+    assert!(ui.drawn("backup-section"));
+    ui.type_in("settings-input-model", "haiku");
+    ui.enter();
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+    *data.read_fail.lock().unwrap() = None;
+    ui.click("settings-refresh");
+    assert!(!ui.drawn("settings-unread"));
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(user_file())
+    );
+}
+
+/// GF108: the palette picked here is the next launch's, and following the
+/// system again keeps none.
+#[test]
+fn the_picked_theme_is_kept_for_the_next_launch() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |_, cx| {
+            cx.emit(claudius_app::settings::SettingsEvent::Theme(
+                ThemeName::Paper,
+            ))
+        })
+    });
+    ui.cx.run_until_parked();
+    let shell = ui.shell.clone();
+    let store = ui.cx.read(|cx| shell.read(cx).store().clone());
+    assert_eq!(
+        Appearance::at_launch(None, &store),
+        Ok(Appearance::Fixed(ThemeName::Paper))
+    );
+    assert_eq!(
+        Appearance::at_launch(Some("system"), &store),
+        Ok(Appearance::System),
+        "the environment wins"
+    );
+    assert!(Appearance::at_launch(Some("nope"), &store).is_err());
+    ui.cx.update(|window, cx| {
+        shell.update(cx, |s, cx| s.set_appearance(Appearance::System, window, cx))
+    });
+    let store = ui.cx.read(|cx| shell.read(cx).store().clone());
+    assert_eq!(store.get("claudius.theme"), None);
+    assert_eq!(Appearance::at_launch(None, &store), Ok(Appearance::System));
 }
 
 #[test]
@@ -1204,11 +1462,16 @@ impl Ui {
     fn switch_workspace(&mut self, id: &'static str) {
         let shell = self.shell.clone();
         self.cx.update(|_, cx| {
-            shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(id)))
+            // In one go: a page that shows between is a new visit, which
+            // starts over (GF146).
+            shell.update(cx, |s, cx| {
+                s.update_state(cx, |st| {
+                    let mut effects = st.select_workspace(id);
+                    effects.extend(st.navigate(Route::Settings));
+                    effects
+                })
+            })
         });
-        self.settle();
-        self.cx
-            .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
         self.settle();
     }
 }
@@ -2579,6 +2842,79 @@ fn the_chat_size_sliders_open_with_the_saved_values() {
     }
 }
 
+/// GF110, GF127: each slider writes its own key, so the text slider leaves
+/// a Full column; both follow the setting and the window; Fit takes the
+/// drawn pane's width.
+#[test]
+fn the_chat_size_sliders_follow_the_setting_and_write_their_own() {
+    use claudius_app::settings::SettingsEvent;
+
+    probe::enable();
+    let mut app = app();
+    let mut store = LocalStore::in_memory();
+    store.set("claudius.chatColRem", "full");
+    let mut ui = open_with_store(&mut app, Arc::new(FixtureSettingsData::demo()), store);
+    ui.reveal("settings-chat-size");
+    let stored = |ui: &mut Ui, key: &str| {
+        let shell = ui.shell.clone();
+        ui.cx
+            .read(|cx| shell.read(cx).store().get(key).map(str::to_owned))
+    };
+    let shown = |ui: &mut Ui| {
+        let (col, text) = ui.read(SettingsScreen::chat_sliders).expect("the sliders");
+        ui.cx.read(|cx| {
+            let (col, text) = (col.read(cx), text.read(cx));
+            (col.value().start(), col.max_value(), text.value().start())
+        })
+    };
+    // 1440 px is 90 rem: Full parks at the right end.
+    assert_eq!(shown(&mut ui), (90., 90., 17.));
+
+    // The text slider, clicked in its middle.
+    let text = ui
+        .cx
+        .update(|window, _| probe::sliders(window)[1].bounds.center());
+    ui.cx.simulate_click(text, Modifiers::none());
+    ui.settle();
+    let px_set = stored(&mut ui, "claudius.chatTextPx").expect("a size");
+    assert_eq!(
+        stored(&mut ui, "claudius.chatColRem").as_deref(),
+        Some("full")
+    );
+    let text_shown = shown(&mut ui).2;
+    assert_eq!(text_shown.to_string(), px_set);
+
+    // The window narrows: the end follows it.
+    ui.cx.simulate_resize(size(px(1280.), px(900.)));
+    ui.settle();
+    assert_eq!(shown(&mut ui), (80., 80., text_shown));
+
+    // Fit: the pane's width in rem.
+    ui.click("chat-size-fit");
+    let pane = ui.cx.debug_bounds("settings-preview-pane").unwrap();
+    let rem = (f32::from(pane.size.width) / 16.).floor().max(36.);
+    assert_eq!(
+        stored(&mut ui, "claudius.chatColRem"),
+        Some(rem.to_string())
+    );
+    assert_eq!(shown(&mut ui), (rem, 80., text_shown));
+
+    // Auto drops both keys and the thumbs go back.
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |_, cx| {
+            cx.emit(SettingsEvent::ChatSize {
+                col: None,
+                text: None,
+            })
+        })
+    });
+    ui.settle();
+    assert_eq!(stored(&mut ui, "claudius.chatColRem"), None);
+    assert_eq!(stored(&mut ui, "claudius.chatTextPx"), None);
+    assert_eq!(shown(&mut ui), (60., 80., 17.));
+}
+
 // ---- U29a: the header's Refresh, Raw JSON ⇄ Form and Save --------------------
 
 impl Ui {
@@ -2959,9 +3295,10 @@ fn a_raw_save_remakes_the_forms_fields() {
     // The form's text box shows what was saved, not what it was made with.
     ui.click("settings-mode-toggle");
     ui.query("other");
-    ui.click("other-input-customStr");
-    ui.enter();
-    assert_eq!(ui.draft_key(Scope::User, "customStr"), Some(json!("bye")));
+    let input = ui
+        .read(|s| s.text_input(Scope::User, "other:customStr"))
+        .expect("its box");
+    assert_eq!(ui.cx.read(|cx| input.read(cx).value().to_string()), "bye");
 }
 
 #[test]

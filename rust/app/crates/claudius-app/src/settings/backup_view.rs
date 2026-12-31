@@ -211,9 +211,13 @@ impl SettingsScreen {
         self.import.busy = true;
         self.import.error = None;
         let fut = self.data.import_bundle(text);
+        let visit = self.visit;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
+                if this.visit != visit {
+                    return;
+                }
                 this.import.busy = false;
                 this.take_progress(reply);
                 cx.notify();
@@ -256,9 +260,13 @@ impl SettingsScreen {
         let fut = self
             .data
             .resolve_import(&import_id, pause.ws_index(), decision.to_json());
+        let visit = self.visit;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
+                if this.visit != visit {
+                    return;
+                }
                 this.import.busy = false;
                 this.take_progress(reply);
                 cx.notify();

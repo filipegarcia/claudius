@@ -82,6 +82,10 @@ pub const PAGE_ORIGIN: &str = claudius_transport::in_process::IN_PROCESS_ORIGIN;
 /// Stored under `claudius.chatColRem` for the fill-the-pane column (CC 2.1.349).
 pub use claudius_theme::chat::CHAT_COL_FULL;
 
+/// Settings → Chat size (`COL_KEY` and `TEXT_KEY`, `lib/client/chat-size.ts`).
+const CHAT_COL_KEY: &str = "claudius.chatColRem";
+const CHAT_TEXT_KEY: &str = "claudius.chatTextPx";
+
 /// The palette the user picked (`STORAGE_KEY`, `lib/client/theme.ts`);
 /// absent while the app follows the system.
 pub const THEME_KEY: &str = "claudius.theme";
@@ -1763,22 +1767,32 @@ impl Shell {
                     this.show_theme(*theme, cx);
                 }
                 crate::settings::SettingsEvent::ChatSize { col, text } => {
-                    this.store.set(
-                        "claudius.chatColRem",
-                        &col.map(|c| c.to_string()).unwrap_or_default(),
-                    );
-                    this.store.set(
-                        "claudius.chatTextPx",
-                        &text.map(|t| t.to_string()).unwrap_or_default(),
-                    );
+                    for (key, value) in [(CHAT_COL_KEY, col), (CHAT_TEXT_KEY, text)] {
+                        match value {
+                            Some(v) => this.store.set(key, &v.to_string()),
+                            None => this.store.remove(key),
+                        }
+                    }
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
+                // `setColRem` and `setTextPx` each write their own key
+                // (chat-size.ts; GF110).
+                crate::settings::SettingsEvent::ChatCol(rem) => {
+                    this.store.set(CHAT_COL_KEY, &rem.to_string());
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
+                crate::settings::SettingsEvent::ChatText(px) => {
+                    this.store.set(CHAT_TEXT_KEY, &px.to_string());
                     this.sync_settings(cx);
                     cx.notify();
                 }
                 crate::settings::SettingsEvent::ChatColFull(on) => {
                     if *on {
-                        this.store.set("claudius.chatColRem", CHAT_COL_FULL);
+                        this.store.set(CHAT_COL_KEY, CHAT_COL_FULL);
                     } else {
-                        this.store.remove("claudius.chatColRem");
+                        this.store.remove(CHAT_COL_KEY);
                     }
                     this.sync_settings(cx);
                     cx.notify();
@@ -1894,7 +1908,7 @@ impl Shell {
 
     /// Whether Settings → Chat size is set to Full (`claudius.chatColRem == "full"`).
     pub fn chat_col_full(&self) -> bool {
-        self.store.get("claudius.chatColRem") == Some(CHAT_COL_FULL)
+        self.store.get(CHAT_COL_KEY) == Some(CHAT_COL_FULL)
     }
 
     /// Settings → Chat size as the Settings page shows it: the column in

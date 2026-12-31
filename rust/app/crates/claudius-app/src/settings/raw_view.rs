@@ -39,6 +39,7 @@ impl SettingsScreen {
     /// The mode toggle (page.tsx:310): Raw JSON ⇄ Form. Nothing else
     /// changes: the drafts, the typed Raw JSON and the query all stay.
     pub fn toggle_raw(&mut self, cx: &mut Context<Self>) {
+        self.apply_boxes(self.active, "", cx);
         self.show_raw = !self.show_raw;
         cx.notify();
     }
@@ -47,6 +48,7 @@ impl SettingsScreen {
     /// that differs from what the page shows re-seeds its scope even over
     /// an unsaved edit.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.apply_boxes(self.active, "", cx);
         self.force_reseed.extend(Scope::ALL);
         self.reload(cx);
         cx.notify();
@@ -104,7 +106,11 @@ impl SettingsScreen {
         let scope = self.active;
         if self.show_raw {
             self.save_raw(scope, cx);
-        } else if let Some(next) = self.draft_of(scope) {
+            return;
+        }
+        // Text typed without Enter is part of the draft (GF233).
+        self.apply_boxes(scope, "", cx);
+        if let Some(next) = self.draft_of(scope) {
             self.save(scope, next, cx);
         }
     }
@@ -114,15 +120,49 @@ impl SettingsScreen {
         self.advisor_access
     }
 
-    /// The page is the route showing, or it left (U29c: the advisor field
-    /// probes again the next time it appears).
+    /// The page is the route showing, or it left. Each visit is a new mount
+    /// (GF146): leaving drops the unsaved edits and what the page holds of
+    /// its own, and coming back reads the files again. What was read before
+    /// goes then too: an edit made over it before the new read landed would
+    /// keep it, and Save would write it back over a newer file. While the
+    /// page is away the last read stays, for the shell's own readers.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown != shown {
             self.shown = shown;
-            if !shown {
-                self.advisor_mounted = false;
+            self.start_over();
+            if shown {
+                self.loaded.clear();
+                self.paths.clear();
+                for scope in Scope::ALL {
+                    self.baselines.forget(scope);
+                }
+                self.reload(cx);
             }
             cx.notify();
+        }
+    }
+
+    /// The page's `useState`s at their first values.
+    fn start_over(&mut self) {
+        self.visit += 1;
+        for scope in Scope::ALL {
+            self.drop_edit(scope);
+        }
+        self.active = Scope::User;
+        self.show_raw = false;
+        self.search = None;
+        self.query.clear();
+        self.notice = None;
+        self.read_error = None;
+        self.raw_error = None;
+        self.backup_notice = None;
+        self.import = Default::default();
+        self.import_editor = None;
+        self.env_add = None;
+        self.select_open = None;
+        self.advisor_mounted = false;
+        if let Some(scroll) = &self.scroll {
+            scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
         }
     }
 

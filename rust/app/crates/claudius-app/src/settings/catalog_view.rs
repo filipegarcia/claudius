@@ -2,8 +2,8 @@
 //! catalog section, each field with its key, its "deprecated" tag, its
 //! "overridden" / "default" badge, the SDK's description and its control
 //! (`CatalogField`, page.tsx:1715). Booleans and enums pick from a row of
-//! options; numbers, strings and lists edit in place and apply on Enter, as
-//! the page's other text fields do. `advisorModel`, `attribution`,
+//! options; numbers, strings and lists edit in place and apply on Enter,
+//! when they lose focus and with Save, as the page's other text fields do. `advisorModel`, `attribution`,
 //! `autoCompactWindow`, `modelPicker` and `modelPricing` have their own
 //! controls, as in the TS.
 
@@ -14,6 +14,7 @@ use claudius_settings::auto_compact::{self, Parsed};
 use claudius_settings::catalog::{
     self, AttributionState, BoolChoice, CatalogType, NumberEdit, SettingMeta,
 };
+use claudius_settings::model_picker::normalize_model_picker;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Icon;
@@ -351,21 +352,18 @@ impl SettingsScreen {
                     );
                 }
                 "modelPicker" => {
-                    let entries = draft
-                        .get("modelPicker")
-                        .and_then(|v| v.get("entries"))
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    for (i, e) in entries.iter().enumerate() {
-                        let id = e.get("id").and_then(Value::as_str).unwrap_or_default();
-                        let label = e.get("label").and_then(Value::as_str).unwrap_or_default();
+                    let picker = normalize_model_picker(draft.get("modelPicker"));
+                    for (i, option) in picker.options.iter().enumerate() {
+                        let id = option.model.as_str();
+                        let label = option.label.as_deref().unwrap_or_default();
                         self.editor_with(
                             scope,
                             &format!("mp:id:{i}"),
                             EditKind::Text,
                             id,
-                            Some("claude-opus-4-8@20260115 / bedrock:anthropic.claude-…"),
+                            Some(
+                                "opusplan / claude-opus-4-8@20260115 / bedrock:anthropic.claude-…",
+                            ),
                             window,
                             cx,
                         );
@@ -848,30 +846,18 @@ impl SettingsScreen {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let current = value
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        let entries = current
-            .get("entries")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let mode = current
-            .get("mode")
-            .and_then(Value::as_str)
-            .unwrap_or("append")
-            .to_owned();
+        let picker = normalize_model_picker(value);
+        let (rows, replace) = (picker.options.len(), picker.replace_built_in_options);
         // `data-testid="model-picker-mode"` (page.tsx:1907): no `w-full`,
         // `px-1.5 py-1 text-[11px]`.
-        const MODES: [(&str, &str); 2] = [
-            ("append", "Append after built-in lineup"),
-            ("replace", "Replace built-in lineup"),
+        const MODES: [(bool, &str); 2] = [
+            (false, "Append after built-in lineup"),
+            (true, "Replace built-in lineup (keeps Default)"),
         ];
         let spec = select_spec(
             "model-picker-mode".into(),
             MODES.map(|(_, label)| label),
-            MODES.iter().position(|(id, _)| *id == mode),
+            MODES.iter().position(|(on, _)| *on == replace),
         )
         .look(super::select_view::small_look(6.));
         let modes = div()
@@ -881,14 +867,19 @@ impl SettingsScreen {
             .text_size(px(11.))
             .child(div().text_color(c.muted).child("Mode:"))
             .child(self.page_select(scope, spec, cx, move |this, i, cx| {
-                if let Some((id, _)) = MODES.get(i).copied() {
+                if let Some((on, _)) = MODES.get(i).copied() {
+                    this.apply_boxes(scope, "mp:", cx);
                     this.edit_model_picker(scope, cx, |next| {
-                        next.insert("mode".into(), Value::String(id.into()));
+                        if on {
+                            next.insert("replaceBuiltInOptions".into(), Value::Bool(true));
+                        } else {
+                            next.shift_remove("replaceBuiltInOptions");
+                        }
                     });
                 }
             }));
         let mut list = div().flex().flex_col().gap(px(6.));
-        for i in 0..entries.len() {
+        for i in 0..rows {
             list = list.child(
                 div()
                     .flex()
@@ -912,13 +903,16 @@ impl SettingsScreen {
                         small_button(format!("model-picker-entry-remove-{i}"), "Remove", c)
                             .pressable(Role::Button, "Remove", c.accent)
                             .on_click(cx.listener(move |this, _, _, cx| {
+                                this.apply_boxes(scope, "mp:", cx);
                                 this.edit_model_picker(scope, cx, |next| {
-                                    if let Some(Value::Array(items)) = next.get_mut("entries")
+                                    if let Some(Value::Array(items)) = next.get_mut("options")
                                         && i < items.len()
                                     {
                                         items.remove(i);
                                     }
                                 });
+                                // The rows after it moved up.
+                                this.drop_editors(scope, "mp:");
                             }))
                             .a11y(),
                     ),
@@ -926,8 +920,8 @@ impl SettingsScreen {
         }
         let mut box_el = field_box("modelPicker", c)
             .p(px(12.))
-            .child(field_head("modelPicker", None, !entries.is_empty(), c))
-            .child(desc("Curate the /model picker with an ordered, labeled list of models (any id spelling, including Vertex/Bedrock ids).", c))
+            .child(field_head("modelPicker", None, rows > 0 || replace, c))
+            .child(desc("Curate the /model picker with an ordered, labeled list of models (any id spelling, including Vertex/Bedrock ids, or an alias such as opusplan).", c))
             .child(modes);
         if claudius_settings::model_picker::is_replace_empty_for_editor(value) {
             box_el = box_el.child(amber_note(
@@ -941,13 +935,9 @@ impl SettingsScreen {
                 .pressable(Role::Button, "+ Add model", c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit_model_picker(scope, cx, |next| {
-                        let mut items = next
-                            .get("entries")
-                            .and_then(Value::as_array)
-                            .cloned()
-                            .unwrap_or_default();
-                        items.push(serde_json::json!({ "id": "" }));
-                        next.insert("entries".into(), Value::Array(items));
+                        if let Some(Value::Array(items)) = next.get_mut("options") {
+                            items.push(serde_json::json!({ "model": "" }));
+                        }
                     });
                 }))
                 .a11y(),
@@ -1010,7 +1000,13 @@ impl SettingsScreen {
         ));
         let mut list = div().flex().flex_col().gap(px(8.));
         for (i, (model, _)) in rates.iter().enumerate() {
-            let remove = model.clone();
+            // A name another row has can't be this row's too: the rename
+            // waits, and the row says so.
+            let taken = self
+                .editors
+                .get(&(scope, format!("pr:key:{i}")))
+                .map(|e| e.input.read(cx).value().to_string())
+                .filter(|name| name != model && rates.contains_key(name));
             let mut grid = div().flex().gap(px(4.));
             for (field_name, _) in PRICING_FIELDS {
                 grid = grid.child(div().flex_1().min_w_0().child(input_of(
@@ -1046,18 +1042,29 @@ impl SettingsScreen {
                                 small_button(format!("model-pricing-rate-remove-{i}"), "Remove", c)
                                     .pressable(Role::Button, "Remove", c.accent)
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        let model = remove.clone();
-                                        this.edit_model_pricing(scope, cx, move |next| {
+                                        // The other rows' text first; the
+                                        // row goes by its place, as its name
+                                        // may change just now.
+                                        this.apply_boxes(scope, "pr:", cx);
+                                        this.edit_model_pricing(scope, cx, |next| {
                                             if let Some(Value::Object(rates)) =
                                                 next.get_mut("rates")
+                                                && let Some(model) = rates.keys().nth(i).cloned()
                                             {
                                                 rates.shift_remove(&model);
                                             }
                                         });
+                                        this.drop_editors(scope, "pr:");
                                     }))
                                     .a11y(),
                             ),
                     )
+                    .children(taken.map(|name| {
+                        amber_note(
+                            "model-pricing-rate-taken",
+                            format!("Another row already sets “{name}”. This row keeps the name “{model}”."),
+                        )
+                    }))
                     .child(grid),
             );
         }
@@ -1066,13 +1073,17 @@ impl SettingsScreen {
                 .self_start()
                 .pressable(Role::Button, "+ Add model rate", c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    this.apply_boxes(scope, "pr:", cx);
                     this.edit_model_pricing(scope, cx, |next| {
                         let mut rates = next
                             .get("rates")
                             .and_then(Value::as_object)
                             .cloned()
                             .unwrap_or_default();
-                        rates.insert(String::new(), Value::Object(Map::new()));
+                        // A row still without a name keeps its prices.
+                        rates
+                            .entry(String::new())
+                            .or_insert_with(|| Value::Object(Map::new()));
                         next.insert("rates".into(), Value::Object(rates));
                     });
                 }))
@@ -1096,8 +1107,9 @@ impl SettingsScreen {
         }
     }
 
-    /// Applies `f` to a copy of `modelPicker` and commits it
-    /// (`ModelPickerCatalogField`'s `commit`).
+    /// Applies `f` to `modelPicker` in the SDK's shape and commits it
+    /// (`ModelPickerCatalogField`'s `commit`): an older `{mode, entries}`
+    /// value is rewritten by its first edit (GF122).
     fn edit_model_picker(
         &mut self,
         scope: Scope,
@@ -1107,13 +1119,8 @@ impl SettingsScreen {
         let Some(draft) = self.draft_of(scope) else {
             return;
         };
-        let mut next = draft
-            .get("modelPicker")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let mut next = claudius_settings::model_picker::editable(draft.get("modelPicker"));
         f(&mut next);
-        self.drop_editors(scope, "mp:");
         self.commit_catalog(scope, "modelPicker", catalog::model_picker_value(next), cx);
     }
 
@@ -1134,7 +1141,6 @@ impl SettingsScreen {
             .cloned()
             .unwrap_or_default();
         f(&mut next);
-        self.drop_editors(scope, "pr:");
         self.commit_catalog(
             scope,
             "modelPricing",
@@ -1175,10 +1181,12 @@ impl SettingsScreen {
         else {
             return;
         };
-        if model.is_empty() {
+        if model.is_empty() || !self.is_read(scope) {
             return;
         }
         self.commit_model_window(scope, &model, Some(value), cx);
+        // A row of that model shows the new window.
+        self.drop_editor(scope, &format!("acw:model:{model}"));
         for key in ["acw:new-model", "acw:new-window"] {
             if let Some(e) = self.editors.get(&(scope, key.to_owned())) {
                 e.input
@@ -1239,12 +1247,12 @@ impl SettingsScreen {
             };
             let text = text.to_owned();
             let field = field.to_owned();
-            self.edit_model_picker_in_place(scope, cx, move |next| {
-                if let Some(Value::Array(items)) = next.get_mut("entries")
+            self.edit_model_picker(scope, cx, move |next| {
+                if let Some(Value::Array(items)) = next.get_mut("options")
                     && let Some(Value::Object(entry)) = items.get_mut(i)
                 {
                     if field == "id" {
-                        entry.insert("id".into(), Value::String(text));
+                        entry.insert("model".into(), Value::String(text));
                     } else if text.is_empty() {
                         entry.shift_remove("label");
                     } else {
@@ -1274,25 +1282,6 @@ impl SettingsScreen {
                 auto_compact::set_model_window(draft.get("modelSettings"), model, Some(value));
             self.commit_catalog(scope, "modelSettings", next, cx);
         }
-    }
-
-    /// An entry's id or label typed in: the rows keep their editors.
-    fn edit_model_picker_in_place(
-        &mut self,
-        scope: Scope,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(&mut Map<String, Value>),
-    ) {
-        let Some(draft) = self.draft_of(scope) else {
-            return;
-        };
-        let mut next = draft
-            .get("modelPicker")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        f(&mut next);
-        self.commit_catalog(scope, "modelPicker", catalog::model_picker_value(next), cx);
     }
 
     /// The pricing field's inputs (`pr:discount`, `pr:key:<i>`,
@@ -1344,10 +1333,16 @@ impl SettingsScreen {
                 return;
             };
             if field == "key" {
-                // Delete the old key, then set the new one (last).
-                rates.shift_remove(&model);
-                rates.insert(text.to_owned(), rate);
-                self.drop_editors(scope, "pr:");
+                // The TS moves a renamed row last, and over a row of that
+                // name; here it keeps its place, and a taken name waits
+                // (GF663).
+                if rates.contains_key(text) {
+                    return;
+                }
+                rates = rates
+                    .into_iter()
+                    .map(|(k, v)| (if k == model { text.to_owned() } else { k }, v))
+                    .collect();
             } else {
                 let Some(n) = number() else {
                     return;
@@ -1372,6 +1367,23 @@ impl SettingsScreen {
             cx,
         );
     }
+}
+
+/// Whether a catalog field's box `key` takes `text` (its commit isn't
+/// ignored); `None` for a box that isn't one of theirs.
+pub(super) fn takes(key: &str, text: &str) -> Option<bool> {
+    if let Some(k) = key.strip_prefix("catalog:") {
+        let meta = catalog::SDK_SETTINGS_CATALOG.iter().find(|m| m.key == k)?;
+        return Some(matches!(commit_for(meta, text), CatalogCommit::Key(..)));
+    }
+    if key == "acw:top" || key.starts_with("acw:model:") {
+        return Some(!matches!(
+            auto_compact::parse_input(text, key != "acw:top"),
+            Parsed::Ignore
+        ));
+    }
+    let field = key.strip_prefix("pr:")?;
+    Some(field.starts_with("key:") || !matches!(catalog::number_edit(text), NumberEdit::Ignore))
 }
 
 /// The rate inputs, in the TS's grid order, with their placeholders.
