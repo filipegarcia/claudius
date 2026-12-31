@@ -26,15 +26,18 @@
 //! mouse means a cover. The check runs after the frame it reads, hides the page at once
 //! and asks for a frame only when its answer changed.
 
+use std::any::TypeId;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use futures::channel::oneshot;
+use gpui_kit::component::input;
 use gpui_kit::{
-    App, AsyncApp, Bounds, Element, ElementId, Global, GlobalElementId, Hitbox, HitboxBehavior,
-    InspectorElementId, IntoElement, LayoutId, MouseDownEvent, Pixels, Point, Refineable as _,
-    SharedString, Style, StyleRefinement, Styled, Window, point, px,
+    App, AppContext as _, AsyncApp, Bounds, DispatchPhase, Element, ElementId, FocusHandle, Global,
+    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, KeyContext, LayoutId,
+    MouseDownEvent, Pixels, Point, Refineable as _, SharedString, Style, StyleRefinement, Styled,
+    Window, point, px,
 };
 
 use crate::sandbox::{self, Served};
@@ -49,6 +52,13 @@ pub type LinkHandler = Rc<dyn Fn(&str, &mut App)>;
 
 /// Told that the page asked for remote content the pane didn't load.
 pub type RemoteHandler = Rc<dyn Fn(&mut App)>;
+
+/// Told that the user pressed the mouse in the page.
+pub type PressHandler = Rc<dyn Fn()>;
+
+/// The key context of a pane that shows its page. With the focus in it the page has the
+/// keyboard, as an `<iframe>` has: the app's own keys leave it alone (GF847).
+pub const KEY_CONTEXT: &str = "WebPage";
 
 /// What a pane shows: a file of a workspace, through the preview route.
 #[derive(Clone)]
@@ -66,6 +76,8 @@ pub struct PaneSpec {
     pub remote: bool,
     /// Told when a page without its remote content asks for some.
     pub on_remote: Option<RemoteHandler>,
+    /// Set by the pane itself.
+    pub on_press: Option<PressHandler>,
 }
 
 impl PaneSpec {
@@ -82,6 +94,7 @@ impl PaneSpec {
             on_link: None,
             remote: false,
             on_remote: None,
+            on_press: None,
         }
     }
 
@@ -170,6 +183,19 @@ pub trait NativePane: 'static {
     fn place(&mut self, bounds: Bounds<Pixels>, shown: bool);
     /// Hands the keyboard back to the window (a mouse press outside the page).
     fn blur(&self);
+    /// Whether the page has the window's keyboard.
+    fn has_keyboard(&self) -> bool {
+        false
+    }
+    /// Edits in the page, if it has the keyboard.
+    fn edit(&self, _: Edit) {}
+}
+
+/// The edits the app has actions of its own for, which would take them from the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    Copy,
+    SelectAll,
 }
 
 /// Makes the native web views. The app installs the wry one ([`crate::native`]);
@@ -267,6 +293,8 @@ pub struct PaneState(Rc<RefCell<Slot>>);
 #[derive(Default)]
 struct Slot {
     pane: Option<Box<dyn NativePane>>,
+    /// GPUI's focus while the page has the keyboard.
+    focus: Option<FocusHandle>,
     /// What the pane shows, and whether its web view is being made or failed (no retry).
     page: Option<Page>,
     pending: bool,
@@ -405,6 +433,11 @@ impl Element for HtmlPane {
                 }
             }
             s.place();
+            let focus = s.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+            // A hidden page keeps no focus: its keys are the window's again.
+            if s.pane.is_some() && s.shown() {
+                window.set_focus_handle(&focus, cx);
+            }
         }
         Some(PaneState(slot))
     }
@@ -422,23 +455,52 @@ impl Element for HtmlPane {
         let Some(PaneState(slot)) = slot.as_ref() else {
             return;
         };
-        let (has_pane, visible) = {
+        let (has_pane, shown, visible) = {
             let s = slot.borrow();
-            (s.pane.is_some() && s.hitbox.is_some(), s.visible)
+            (s.pane.is_some() && s.hitbox.is_some(), s.shown(), s.visible)
         };
         if !has_pane {
             return;
         }
+        if shown {
+            if let Ok(context) = KeyContext::parse(KEY_CONTEXT) {
+                window.set_key_context(context);
+            }
+            // Ahead of the app's own copy, which takes the text selected in the app.
+            for (action, edit) in [
+                (TypeId::of::<input::Copy>(), Edit::Copy),
+                (TypeId::of::<input::SelectAll>(), Edit::SelectAll),
+            ] {
+                let weak = Rc::downgrade(slot);
+                window.on_action(action, move |_, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble
+                        && let Some(slot) = weak.upgrade()
+                        && let Some(pane) = slot.borrow().pane.as_ref()
+                    {
+                        pane.edit(edit);
+                        cx.stop_propagation();
+                    }
+                });
+            }
+        }
         // A press elsewhere takes the keyboard back from the page (gpui-webview's
         // element does the same).
         let weak = Rc::downgrade(slot);
-        window.on_mouse_event(move |e: &MouseDownEvent, _, _, _| {
-            if !visible.contains(&e.position)
-                && let Some(slot) = weak.upgrade()
-                && let Ok(s) = slot.try_borrow()
-                && let Some(pane) = s.pane.as_ref()
-            {
-                pane.blur();
+        window.on_mouse_event(move |e: &MouseDownEvent, _, window, cx| {
+            if visible.contains(&e.position) {
+                return;
+            }
+            let Some(slot) = weak.upgrade() else { return };
+            let focused = match slot.try_borrow() {
+                Ok(s) => {
+                    let Some(pane) = s.pane.as_ref() else { return };
+                    pane.blur();
+                    s.focus.as_ref().is_some_and(|f| f.is_focused(window))
+                }
+                Err(_) => return,
+            };
+            if focused {
+                window.blur(cx);
             }
         });
         check_after_frame(Rc::downgrade(slot), window, cx);
@@ -447,7 +509,12 @@ impl Element for HtmlPane {
 
 /// Makes the pane's web view once this frame is drawn, then asks for a frame to place
 /// it. A slot dropped meanwhile (scrolled away) makes nothing.
-fn create_after_frame(slot: Weak<RefCell<Slot>>, spec: PaneSpec, window: &Window, cx: &mut App) {
+fn create_after_frame(
+    slot: Weak<RefCell<Slot>>,
+    mut spec: PaneSpec,
+    window: &Window,
+    cx: &mut App,
+) {
     window.defer(cx, move |window, cx| {
         let Some(slot) = slot.upgrade() else { return };
         {
@@ -460,6 +527,12 @@ fn create_after_frame(slot: Weak<RefCell<Slot>>, spec: PaneSpec, window: &Window
             slot.borrow_mut().pending = false;
             return;
         };
+        let focus = slot
+            .borrow_mut()
+            .focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        spec.on_press = Some(press_takes_focus(focus, window, cx));
         let made = factory.create(&spec, window, cx);
         let mut s = slot.borrow_mut();
         s.pending = false;
@@ -482,6 +555,24 @@ fn create_after_frame(slot: Weak<RefCell<Slot>>, spec: PaneSpec, window: &Window
     });
 }
 
+/// GPUI's focus follows a press in the page: at once, so that the next key finds it
+/// there, or right after when the app is in use.
+fn press_takes_focus(focus: FocusHandle, window: &Window, cx: &App) -> PressHandler {
+    let (handle, app) = (window.window_handle(), cx.to_async());
+    Rc::new(move || {
+        let take = move |app: &mut AsyncApp, focus: &FocusHandle| {
+            app.update_window(handle, |_, window, cx| window.focus(focus, cx))
+        };
+        if take(&mut app.clone(), &focus).is_err() {
+            let focus = focus.clone();
+            app.spawn(async move |cx| {
+                let _ = take(cx, &focus);
+            })
+            .detach();
+        }
+    })
+}
+
 /// After the frame: is the page covered? Hide it at once when it became covered, ask
 /// for a frame when the answer changed (to show it again, or redraw the placeholder).
 fn check_after_frame(slot: Weak<RefCell<Slot>>, window: &Window, cx: &mut App) {
@@ -491,8 +582,10 @@ fn check_after_frame(slot: Weak<RefCell<Slot>>, window: &Window, cx: &mut App) {
         let Some(hitbox) = s.hitbox.clone() else {
             return;
         };
-        if s.pane.is_none() {
-            return;
+        let Some(pane) = s.pane.as_ref() else { return };
+        // The focus went elsewhere in the app: so does the keyboard.
+        if pane.has_keyboard() && !s.focus.as_ref().is_some_and(|f| f.is_focused(window)) {
+            pane.blur();
         }
         let covered = occluded(s.visible, |p| hitbox.is_hovered_at(p, window));
         if covered != s.occluded {

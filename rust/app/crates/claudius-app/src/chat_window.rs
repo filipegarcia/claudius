@@ -25,8 +25,9 @@ use std::sync::Arc;
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_chat::{TranscriptSource, TranscriptView};
 use claudius_client::effect::Effect as ChatEffect;
-use claudius_composer::focus::HostFocus;
+use claudius_composer::focus::{FocusAt, HostFocus};
 use claudius_composer::resize::{STORAGE_KEY as COMPOSER_HEIGHT_KEY, Store as ComposerResizeStore};
+use claudius_composer::view::focus_where;
 use claudius_composer::{ComposerEvent, ComposerTarget, ComposerView, HostFacts};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts};
@@ -968,6 +969,10 @@ impl Render for DetachedChatWindow {
             // The cards' `window` key listeners, as the main window's.
             .on_key_down(
                 cx.listener(|this: &mut Self, e: &KeyDownEvent, window, cx| {
+                    // A web page's keys are its own (GF847).
+                    if focus_where(window, cx, None) == FocusAt::Page {
+                        return;
+                    }
                     // An open overlay is modal: its field keeps the keys.
                     if this.overlay.is_none()
                         && this

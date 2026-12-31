@@ -52,6 +52,8 @@ use std::sync::Arc;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_chat::{TranscriptSource, TranscriptView};
 use claudius_client::effect::Effect as ChatEffect;
+use claudius_composer::focus::FocusAt;
+use claudius_composer::view::focus_where;
 use claudius_composer::{ComposerTarget, ComposerView};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
@@ -803,6 +805,10 @@ impl Shell {
     /// A key the window saw: the shown chat's prompt cards answer Escape
     /// (and the resurrected ask its shortcuts), as their `window` listeners.
     fn prompt_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A web page's keys are its own (GF847).
+        if focus_where(window, cx, None) == FocusAt::Page {
+            return;
+        }
         // An open overlay (U10a) is modal: its field keeps the keys. So is
         // the file-permissions modal (U18f), and "Close all tabs"' confirm
         // (U35a).

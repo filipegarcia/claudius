@@ -4,12 +4,13 @@
 //! (made, placed shown / hidden, dropped). The host is a clipped box (a scroll box's
 //! content mask) with the pane at an offset, and optionally a cover drawn after it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_webview::{
-    HtmlPane, NativePane, PaneFactory, PaneSpec, PreviewServer, Served, set_factory,
+    Edit, HtmlPane, KEY_CONTEXT, NativePane, PaneFactory, PaneSpec, PressHandler, PreviewServer,
+    Served, set_factory,
 };
 use futures::channel::oneshot;
 use gpui::{
@@ -22,6 +23,7 @@ type Log = Rc<RefCell<Vec<String>>>;
 struct FakePane {
     name: String,
     log: Log,
+    keyboard: Rc<Cell<bool>>,
 }
 
 impl NativePane for FakePane {
@@ -39,6 +41,15 @@ impl NativePane for FakePane {
 
     fn blur(&self) {
         self.log.borrow_mut().push(format!("blur {}", self.name));
+        self.keyboard.set(false);
+    }
+
+    fn has_keyboard(&self) -> bool {
+        self.keyboard.get()
+    }
+
+    fn edit(&self, edit: Edit) {
+        self.log.borrow_mut().push(format!("edit {edit:?}"));
     }
 }
 
@@ -51,6 +62,23 @@ impl Drop for FakePane {
 struct FakeFactory {
     log: Log,
     fail: bool,
+    page: Rc<Page>,
+}
+
+/// The last page made: whether it has the keyboard, and what tells of a press in it.
+#[derive(Default)]
+struct Page {
+    keyboard: Rc<Cell<bool>>,
+    on_press: RefCell<Option<PressHandler>>,
+}
+
+impl Page {
+    /// The user presses the mouse in the page, as `mac::watch_presses` tells it.
+    fn press(&self) {
+        self.keyboard.set(true);
+        let on_press = self.on_press.borrow().clone().expect("a page");
+        on_press();
+    }
 }
 
 impl PaneFactory for FakeFactory {
@@ -66,9 +94,11 @@ impl PaneFactory for FakeFactory {
         if self.fail {
             anyhow::bail!("no web view here");
         }
+        *self.page.on_press.borrow_mut() = spec.on_press.clone();
         Ok(Box::new(FakePane {
             name: spec.rel_path.clone(),
             log: self.log.clone(),
+            keyboard: self.page.keyboard.clone(),
         }))
     }
 }
@@ -158,10 +188,19 @@ fn settle(vcx: &mut VisualTestContext, log: &Log) -> Vec<String> {
 }
 
 fn open(cx: &mut TestAppContext, fail: bool) -> (gpui::Entity<Host>, &mut VisualTestContext, Log) {
+    open_page(cx, fail, Rc::default())
+}
+
+fn open_page(
+    cx: &mut TestAppContext,
+    fail: bool,
+    page: Rc<Page>,
+) -> (gpui::Entity<Host>, &mut VisualTestContext, Log) {
     let log: Log = Rc::default();
     let factory = Rc::new(FakeFactory {
         log: log.clone(),
         fail,
+        page,
     });
     cx.update(|cx| set_factory(Some(factory), cx));
     let (host, vcx) = cx.add_window_view(|_, _| Host {
@@ -377,4 +416,85 @@ fn without_a_factory_nothing_is_made(cx: &mut TestAppContext) {
         cx.notify();
     });
     assert_eq!(settle(vcx, &log), Vec::<String>::new());
+}
+
+/// Whether the page has GPUI's focus.
+fn page_focused(vcx: &mut VisualTestContext) -> bool {
+    vcx.update(|window, _| {
+        window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains(KEY_CONTEXT))
+    })
+}
+
+/// GF847: a press in the page gives it the focus, and the focus going elsewhere gives
+/// the keyboard back.
+#[gpui::test]
+fn the_focus_and_the_keyboard_go_together(cx: &mut TestAppContext) {
+    let page = Rc::new(Page::default());
+    let (_host, vcx, log) = open_page(cx, false, page.clone());
+    let other = vcx.update(|_, cx| cx.focus_handle());
+    vcx.update(|window, cx| window.focus(&other, cx));
+    settle(vcx, &log);
+    page.press();
+    vcx.run_until_parked();
+    assert!(!vcx.update(|window, _| other.is_focused(window)));
+    assert!(page_focused(vcx));
+    assert_eq!(settle(vcx, &log), Vec::<String>::new(), "it keeps both");
+
+    vcx.update(|window, cx| window.focus(&other, cx));
+    vcx.run_until_parked();
+    assert!(!page_focused(vcx));
+    assert_eq!(settle(vcx, &log), ["blur site/index.html"]);
+
+    // A press that comes while the app is in use takes the focus after.
+    vcx.update(|_, _| page.press());
+    vcx.run_until_parked();
+    assert!(page_focused(vcx));
+}
+
+/// A page that is covered or scrolled out gives the focus back: the keys are for what
+/// covers it.
+#[gpui::test]
+fn a_hidden_page_keeps_no_focus(cx: &mut TestAppContext) {
+    let page = Rc::new(Page::default());
+    let (host, vcx, log) = open_page(cx, false, page.clone());
+    settle(vcx, &log);
+    for hide in [
+        |h: &mut Host| h.cover = Cover::Menu,
+        |h: &mut Host| h.top = 400.,
+        |h: &mut Host| h.open = false,
+    ] {
+        page.press();
+        vcx.run_until_parked();
+        assert!(page_focused(vcx));
+        host.update(vcx, |h, cx| {
+            hide(h);
+            cx.notify();
+        });
+        settle(vcx, &log);
+        assert!(!page_focused(vcx));
+        host.update(vcx, |h, cx| {
+            (h.cover, h.top, h.open) = (Cover::None, 50., true);
+            cx.notify();
+        });
+        settle(vcx, &log);
+    }
+}
+
+/// Copy and Select All, which the app has actions for, act in the page.
+#[gpui::test]
+fn the_edit_actions_are_the_pages(cx: &mut TestAppContext) {
+    use gpui_kit::component::input::{Copy, SelectAll};
+    let page = Rc::new(Page::default());
+    let (_host, vcx, log) = open_page(cx, false, page.clone());
+    settle(vcx, &log);
+    vcx.dispatch_action(Copy);
+    assert_eq!(settle(vcx, &log), Vec::<String>::new());
+    page.press();
+    vcx.run_until_parked();
+    vcx.dispatch_action(Copy);
+    vcx.dispatch_action(SelectAll);
+    assert_eq!(settle(vcx, &log), ["edit Copy", "edit SelectAll"]);
 }

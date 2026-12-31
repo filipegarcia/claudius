@@ -48,7 +48,14 @@ pub enum FocusAt {
     /// (a gpui-component input, textarea or code editor, by its `Input`
     /// key context; the composer's own sudo field is one too).
     Field,
+    /// A web page shown in the app (an HTML preview): it has the keyboard
+    /// from a press in it on, as an `<iframe>` has (GF847).
+    Page,
 }
+
+/// The key context of a web page that has the focus
+/// (`claudius_webview::pane::KEY_CONTEXT`).
+pub const WEB_PAGE: &str = "WebPage";
 
 /// `inOtherEditor()` (PromptInput.tsx:487–494; inline at :536–543):
 /// `ae && ae !== document.body && ae !== taRef.current && (INPUT ||
@@ -126,7 +133,8 @@ impl Pending {
     ///
     /// - become-ready (:504–509): not while a permission card is up
     ///   (`[data-permission-modal]`), nor another editor holds focus;
-    /// - window focus (:535–545): not while another editor holds focus;
+    /// - window focus (:535–545): not while another editor holds focus, nor
+    ///   a web page (the window's `focus` goes to the `<iframe>`'s document);
     /// - a handler's: always;
     ///
     /// and none of them on a disabled box or under a window overlay.
@@ -135,7 +143,9 @@ impl Pending {
             return false;
         }
         let other = in_other_editor(at);
-        self.action || (self.activation && !other) || (self.ready && !host.permission_up && !other)
+        self.action
+            || (self.activation && !other && at != FocusAt::Page)
+            || (self.ready && !host.permission_up && !other)
     }
 }
 

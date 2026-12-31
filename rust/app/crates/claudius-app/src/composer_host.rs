@@ -394,6 +394,9 @@ fn probe_of(slot: Rc<RefCell<Option<WeakEntity<ComposerView>>>>) -> FieldProbe {
         match focus_where(window, cx, editor.as_ref()) {
             FocusAt::Elsewhere => None,
             FocusAt::Box => composer.map(|c| c.read(cx).model().value().to_owned()),
+            // A page's own field can't be read: a card that comes up takes no
+            // focus from it.
+            FocusAt::Page => Some(UNREAD_FIELD.to_owned()),
             FocusAt::Field => Some(
                 composer
                     .and_then(|c| sudo_text(&c, window, cx))

@@ -266,3 +266,16 @@ fn key_path_is_the_box_with_focus_else_the_pickers_while_mounted() {
     assert_eq!(key_path(false, true), KeyPath::Picker);
     assert_eq!(key_path(false, false), KeyPath::None);
 }
+
+#[test]
+fn coming_back_to_the_window_leaves_a_web_page_the_focus() {
+    let queued = |ready, activation, action| Pending {
+        ready,
+        activation,
+        action,
+    };
+    assert!(!queued(false, true, false).lands(FocusAt::Page, NONE, false));
+    // `focus()` over an `<iframe>` takes the focus all the same.
+    assert!(queued(true, false, false).lands(FocusAt::Page, NONE, false));
+    assert!(queued(false, false, true).lands(FocusAt::Page, NONE, false));
+}

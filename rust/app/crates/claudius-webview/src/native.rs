@@ -23,12 +23,17 @@ struct WryPane {
     // First, so a question that is up is answered before its page goes.
     #[cfg(target_os = "macos")]
     _ui: crate::page_ui::PageUi,
+    // Before the web view, whose place among the views it changes.
+    #[cfg(target_os = "macos")]
+    _keys: crate::mac::KeyGuard,
     webview: Rc<gpui_webview::WebView>,
     _links: Task<()>,
     #[cfg(target_os = "macos")]
     _load: Task<()>,
     #[cfg(target_os = "macos")]
     _clicks: Option<crate::mac::Clicks>,
+    #[cfg(target_os = "macos")]
+    _presses: Option<crate::mac::Clicks>,
 }
 
 impl NativePane for WryPane {
@@ -41,6 +46,16 @@ impl NativePane for WryPane {
 
     fn blur(&self) {
         let _ = self.webview.focus_parent();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn has_keyboard(&self) -> bool {
+        crate::mac::has_keyboard(self.webview.raw())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn edit(&self, edit: crate::pane::Edit) {
+        crate::mac::edit(self.webview.raw(), edit);
     }
 }
 
@@ -133,6 +148,11 @@ impl PaneFactory for WryPanes {
                 eprintln!("[webview] this WebKit has no switch for WebRTC");
             }
             let clicks = mac::watch_clicks(webview.raw(), gesture);
+            let presses = spec
+                .on_press
+                .clone()
+                .and_then(|on_press| mac::watch_presses(webview.raw(), on_press));
+            let keys = mac::stop_keys(webview.raw());
             // The page loads once its rules are on, and not at all without them.
             let rules = config.rules.map(mac::compile_rules);
             let (view, url) = (Rc::downgrade(&webview), config.url);
@@ -157,10 +177,12 @@ impl PaneFactory for WryPanes {
             });
             Ok(Box::new(WryPane {
                 _ui: ui,
+                _keys: keys,
                 webview,
                 _links: links_task,
                 _load: load,
                 _clicks: clicks,
+                _presses: presses,
             }))
         }
         // Elsewhere nothing tells the user's click, so the page's links open nothing.

@@ -7,6 +7,8 @@
 //! - [`watch_clicks`]: the user's own clicks in the page. A navigation's type can't tell
 //!   them from a script's `click()`, so they are read where they arrive, as the app's
 //!   events.
+//! - [`watch_presses`], [`has_keyboard`], [`stop_keys`]: the keyboard is the page's from
+//!   a press in it on, as an `<iframe>`'s is (GF847).
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
@@ -17,12 +19,13 @@ use block2::RcBlock;
 use futures::channel::oneshot;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol as _};
-use objc2::{MainThreadMarker, msg_send, sel};
-use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSView};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSResponder, NSView};
 use objc2_foundation::{NSError, NSPointInRect, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore};
 use wry::WebViewExtMacOS as _;
 
+use crate::pane::{Edit, PressHandler};
 use crate::sandbox::Gesture;
 
 /// Compiles `rules` (WebKit's content blocker JSON); `None` when it couldn't. WebKit
@@ -113,6 +116,113 @@ pub fn watch_clicks(webview: &wry::WebView, gesture: Rc<RefCell<Gesture>>) -> Op
     monitor.map(Clicks)
 }
 
+/// Runs `on_press` at each press in the shown page, and gives the page the keyboard: a
+/// press alone doesn't always.
+pub fn watch_presses(webview: &wry::WebView, on_press: PressHandler) -> Option<Clicks> {
+    let page = webview.webview();
+    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        // SAFETY: AppKit passes a live event, on the main thread.
+        if in_page(unsafe { event.as_ref() }, &page) {
+            if !holds_keyboard(&page)
+                && let Some(window) = page.window()
+            {
+                window.makeFirstResponder(Some(&page));
+            }
+            on_press();
+        }
+        event.as_ptr()
+    });
+    // SAFETY: the block returns the event it was given.
+    let monitor = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown,
+            &handler,
+        )
+    };
+    monitor.map(Clicks)
+}
+
+/// Whether the page has its window's keyboard.
+pub fn has_keyboard(webview: &wry::WebView) -> bool {
+    holds_keyboard(&webview.webview())
+}
+
+fn holds_keyboard(page: &NSView) -> bool {
+    page.window()
+        .and_then(|w| w.firstResponder())
+        .and_then(|r| r.downcast::<NSView>().ok())
+        .is_some_and(|v| v.isDescendantOf(page))
+}
+
+/// Sends `edit` to the page, if it has the keyboard.
+pub fn edit(webview: &wry::WebView, edit: Edit) {
+    let page = webview.webview();
+    if !holds_keyboard(&page) {
+        return;
+    }
+    let action = match edit {
+        Edit::Copy => sel!(copy:),
+        Edit::SelectAll => sel!(selectAll:),
+    };
+    if let Some(first) = page.window().and_then(|w| w.firstResponder()) {
+        // SAFETY: both actions take one sender, which may be nil.
+        unsafe { first.tryToPerform_with(action, None) };
+    }
+}
+
+define_class!(
+    // SAFETY: `NSResponder` has no subclassing requirements, and there is no `Drop`.
+    #[unsafe(super(NSResponder))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ClaudiusKeyStop"]
+    struct KeyStop;
+
+    impl KeyStop {
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, _: &NSEvent) {}
+
+        #[unsafe(method(keyUp:))]
+        fn key_up(&self, _: &NSEvent) {}
+    }
+);
+
+/// Keeps the keys the page doesn't use from the views above it; dropped, it steps out.
+pub struct KeyGuard {
+    page: Retained<NSView>,
+    next: Option<Retained<NSResponder>>,
+    stop: Retained<KeyStop>,
+}
+
+impl Drop for KeyGuard {
+    fn drop(&mut self) {
+        // SAFETY: the page's own neighbours on the main thread; `next` was its next
+        // responder and is alive.
+        unsafe {
+            let ours: &NSResponder = &self.stop;
+            if self.page.nextResponder().is_some_and(|r| *r == *ours) {
+                self.page.setNextResponder(self.next.as_deref());
+            }
+        }
+    }
+}
+
+/// Puts a responder that takes the plain keys between the page and the view above it:
+/// WebKit hands back the ones the page didn't use, which would act in the app.
+pub fn stop_keys(webview: &wry::WebView) -> KeyGuard {
+    let page: Retained<NSView> = Retained::into_super(Retained::into_super(webview.webview()));
+    let mtm = page.mtm();
+    // SAFETY: `NSResponder`'s designated initializer.
+    let stop: Retained<KeyStop> = unsafe { msg_send![KeyStop::alloc(mtm), init] };
+    // SAFETY: responders of this thread's window; the guard keeps both alive, as
+    // `nextResponder` doesn't.
+    let next = unsafe { page.nextResponder() };
+    unsafe {
+        stop.setNextResponder(next.as_deref());
+        page.setNextResponder(Some(&stop));
+    }
+    KeyGuard { page, next, stop }
+}
+
 /// Whether `event` is a click on `page`, or Return pressed in it.
 fn in_page(event: &NSEvent, page: &NSView) -> bool {
     let Some(window) = page.window() else {
@@ -122,11 +232,7 @@ fn in_page(event: &NSEvent, page: &NSView) -> bool {
         return false;
     }
     if event.r#type() == NSEventType::KeyDown {
-        return ENTER.contains(&event.keyCode())
-            && window
-                .firstResponder()
-                .and_then(|r| r.downcast::<NSView>().ok())
-                .is_some_and(|v| v.isDescendantOf(page));
+        return ENTER.contains(&event.keyCode()) && holds_keyboard(page);
     }
     let at = page.convertPoint_fromView(event.locationInWindow(), None);
     NSPointInRect(at, page.bounds())

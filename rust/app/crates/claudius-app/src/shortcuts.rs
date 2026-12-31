@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use claudius_composer::focus::WEB_PAGE;
 use gpui_kit::{Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
@@ -2061,6 +2062,9 @@ pub(crate) fn intercept_shift_tab(
         let k = &ev.keystroke;
         let m = &k.modifiers;
         if k.key != "tab" || !m.shift {
+            return;
+        }
+        if ev.context_stack.iter().any(|c| c.contains(WEB_PAGE)) {
             return;
         }
         let chord = !m.platform && !m.control && !m.alt;

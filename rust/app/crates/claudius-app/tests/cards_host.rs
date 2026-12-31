@@ -18,6 +18,7 @@ use claudius_app::store::LocalStore;
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::{DEMO_START_MS, EventLine, FixtureTranscripts, ids};
 use claudius_chat::script::Script;
+use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::{FixturePromptSource, FixturePrompts, PromptSource};
 use gpui::{
@@ -495,4 +496,83 @@ fn the_close_all_confirm_keeps_the_keys_from_the_question_behind_it() {
     cx.simulate_keystrokes("2");
     settle(cx);
     assert_eq!(option(&shell, cx), Some(1));
+}
+
+/// GF847: after a press in a preview the keys are the page's: they leave the
+/// message box's draft and the permission card alone, and the app's menu
+/// shortcuts still work.
+#[test]
+fn keys_in_a_preview_leave_the_message_box_and_the_card_alone() {
+    use claudius_app::overlays::OverlayKind;
+    use claudius_webview::{NativePane, PaneFactory, PaneSpec, PressHandler};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Pane;
+    impl NativePane for Pane {
+        fn place(&mut self, _: gpui::Bounds<gpui::Pixels>, _: bool) {}
+        fn blur(&self) {}
+    }
+    #[derive(Default)]
+    struct Factory(RefCell<Option<PressHandler>>);
+    impl PaneFactory for Factory {
+        fn create(
+            &self,
+            spec: &PaneSpec,
+            _: &mut gpui::Window,
+            _: &mut gpui::App,
+        ) -> anyhow::Result<Box<dyn NativePane>> {
+            *self.0.borrow_mut() = spec.on_press.clone();
+            Ok(Box::new(Pane))
+        }
+    }
+
+    assert_eq!(
+        claudius_composer::focus::WEB_PAGE,
+        claudius_webview::KEY_CONTEXT
+    );
+    let mut app = app();
+    let (shell, prompts, cx) = open_with_prompts(&mut app, &html_write(), &[]);
+    let factory = Rc::new(Factory::default());
+    let installed = factory.clone();
+    cx.update(|_, cx| claudius_webview::set_factory(Some(installed), cx));
+    let fx = FixtureComposer::builtin(FixtureTranscripts::builtin(), None);
+    shell.update(cx, |s, cx| s.set_composer_target(fx, cx));
+    click(cx, "file-preview-toggle");
+    let composer = cx.read(|cx| shell.read(cx).composer().expect("the composer"));
+    let text =
+        |cx: &mut VisualTestContext| composer.read_with(cx, |c, _| c.model().value().to_owned());
+    cx.update(|window, cx| {
+        let f = gpui::Focusable::focus_handle(composer.read(cx), cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+    cx.simulate_input("keep this");
+    settle(cx);
+    assert_eq!(text(cx), "keep this");
+
+    let press = factory.0.borrow().clone().expect("the page is made");
+    press();
+    settle(cx);
+    for keys in ["cmd-a", "cmd-backspace", "backspace", "x", "enter"] {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(text(cx), "keep this", "{keys}");
+    }
+
+    // A card that comes up takes neither the focus nor the page's keys.
+    assert!(claudius_prompts::target::samples::seed(&prompts, "permission").is_empty());
+    settle(cx);
+    press();
+    settle(cx);
+    cx.simulate_keystrokes("escape enter");
+    settle(cx);
+    assert!(prompts.posts().is_empty(), "{:?}", prompts.posts());
+
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).overlay_kind()),
+        Some(OverlayKind::Palette)
+    );
 }

@@ -105,7 +105,7 @@ use gpui_kit::{
 use serde_json::json;
 
 use crate::dispatch::{Host, PickerClaim, SendFacts, TOAST_MS};
-use crate::focus::{FocusAt, HostFocus, KeyPath, Pending, ReadyDeps};
+use crate::focus::{FocusAt, HostFocus, KeyPath, Pending, ReadyDeps, WEB_PAGE};
 use crate::intake;
 use crate::model::{
     AtMenuView, Composer, EmojiMenu, Incoming, Key, Menu, Out, SessionView, SlashArgMenu, SlashMenu,
@@ -255,7 +255,10 @@ pub fn focus_where(window: &Window, cx: &App, editor: Option<&FocusHandle>) -> F
     if editor == Some(&focused) {
         return FocusAt::Box;
     }
-    if window.context_stack().iter().any(|c| c.contains("Input")) {
+    let stack = window.context_stack();
+    if stack.iter().any(|c| c.contains(WEB_PAGE)) {
+        FocusAt::Page
+    } else if stack.iter().any(|c| c.contains("Input")) {
         FocusAt::Field
     } else {
         FocusAt::Elsewhere
@@ -556,6 +559,10 @@ impl ComposerView {
         let focus = editor.read(cx).focus_handle(cx);
         let weak = cx.entity().downgrade();
         let intercept = cx.intercept_keystrokes(move |ev, window, cx| {
+            // A web page's keys are its own.
+            if ev.context_stack.iter().any(|c| c.contains(WEB_PAGE)) {
+                return;
+            }
             let Some(view) = weak.upgrade() else { return };
             // The lightbox's window `keydown` listener (ImageLightbox.tsx:34):
             // Escape closes it, and goes no further.
