@@ -72,6 +72,7 @@ pub enum Call {
     Remote {
         op: RemoteOp,
     },
+    CancelSigning,
     PrStatus,
     ReadFile {
         path: String,
@@ -114,6 +115,7 @@ impl Call {
             Call::Rebase { .. } => "rebase",
             Call::PullMerge => "pull_merge",
             Call::Remote { .. } => "remote",
+            Call::CancelSigning => "cancel_signing",
             Call::PrStatus => "pr_status",
             Call::ReadFile { .. } => "read_file",
             Call::SaveFile { .. } => "save_file",
@@ -199,6 +201,7 @@ impl FixtureGitData {
             ahead: Some(2.),
             behind: Some(1.),
             operation: None,
+            more: Default::default(),
             files,
         };
         let b =
@@ -715,6 +718,10 @@ impl GitData for FixtureGitData {
         })
     }
 
+    fn cancel_signing(&self, _ws: &str) -> GitFuture<()> {
+        self.answer(Call::CancelSigning, |r| r.status.more.signing = None)
+    }
+
     fn pr_status(&self, _ws: &str) -> BoxFuture<'static, PrStatusPayload> {
         if self.record(Call::PrStatus).is_some() {
             return ready(PrStatusPayload::default());
@@ -722,6 +729,7 @@ impl GitData for FixtureGitData {
         ready(self.with_repo(|r| PrStatusPayload {
             badge: r.badge.clone(),
             base: r.base_divergence.clone(),
+            ..PrStatusPayload::default()
         }))
     }
 

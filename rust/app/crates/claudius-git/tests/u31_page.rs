@@ -30,6 +30,7 @@ fn status(files: Vec<GitFileChange>) -> GitStatusPayload {
         ahead: Some(0.),
         behind: Some(0.),
         operation: None,
+        more: Default::default(),
         files,
     }
 }

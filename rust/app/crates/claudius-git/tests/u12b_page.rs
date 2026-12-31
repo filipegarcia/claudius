@@ -30,6 +30,7 @@ fn status(files: Vec<GitFileChange>) -> GitStatusPayload {
         ahead: Some(0.),
         behind: Some(0.),
         operation: None,
+        more: Default::default(),
         files,
     }
 }
@@ -339,7 +340,9 @@ fn the_items_call_the_page_actions() {
     assert_eq!(
         reqs(&outs),
         [Req::Shell {
-            command: "git stash push --include-untracked -m 'Shelved c.txt' -- 'c.txt'".into()
+            command:
+                "git stash push --include-untracked -m 'Shelved c.txt' -- ':(top,literal)c.txt'"
+                    .into()
         }]
     );
 }

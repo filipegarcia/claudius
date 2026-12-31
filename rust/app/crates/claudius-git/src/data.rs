@@ -154,6 +154,16 @@ pub trait GitData: Send + Sync + 'static {
     fn rebase(&self, ws: &str, onto: &str, checkout_branch: Option<&str>) -> MergeFuture;
     fn pull_merge(&self, ws: &str) -> MergeFuture;
     fn remote(&self, ws: &str, op: RemoteOp) -> GitFuture<Option<String>>;
+    /// Push `branch`, the one the question named: the server refuses when
+    /// another one is current by now (not TS, GF697).
+    fn push_branch(&self, ws: &str, branch: &str) -> GitFuture<Option<String>> {
+        let _ = branch;
+        self.remote(ws, RemoteOp::Push)
+    }
+    /// Stop a commit that waits for its signing program (not TS, GF998).
+    fn cancel_signing(&self, _ws: &str) -> GitFuture<()> {
+        futures::future::ready(Ok(())).boxed()
+    }
     /// `{ badge, base }` (`None` fields for no badge/base, a non-ok answer or a
     /// failed fetch).
     fn pr_status(&self, ws: &str) -> BoxFuture<'static, PrStatusPayload>;
@@ -336,6 +346,21 @@ pub mod request {
         post_json(
             git_url(ws, "remote"),
             body(vec![("op", Some(json!(op.as_str())))]),
+        )
+    }
+    pub fn push_branch(ws: &str, branch: &str) -> Request {
+        post_json(
+            git_url(ws, "remote"),
+            body(vec![
+                ("op", Some(json!(RemoteOp::Push.as_str()))),
+                ("branch", Some(json!(branch))),
+            ]),
+        )
+    }
+    pub fn cancel_signing(ws: &str) -> Request {
+        post_json(
+            git_url(ws, "commit"),
+            body(vec![("cancel", Some(json!(true)))]),
         )
     }
     pub fn pr_status(ws: &str) -> Request {
@@ -647,18 +672,37 @@ impl GitData for TransportGitData {
         self.ok(request::remote(ws, op), |r| Ok(output_of(r)))
     }
 
+    fn push_branch(&self, ws: &str, branch: &str) -> GitFuture<Option<String>> {
+        self.ok(request::push_branch(ws, branch), |r| Ok(output_of(r)))
+    }
+
+    fn cancel_signing(&self, ws: &str) -> GitFuture<()> {
+        self.ok(request::cancel_signing(ws), |_| Ok(()))
+    }
+
     fn pr_status(&self, ws: &str) -> BoxFuture<'static, PrStatusPayload> {
         let res = self.send(request::pr_status(ws));
         async move {
+            let none = PrStatusPayload {
+                failed: true,
+                ..PrStatusPayload::default()
+            };
             let Some(res) = res.await.ok().filter(Response::ok) else {
-                return PrStatusPayload::default();
+                return none;
             };
             let Ok(j) = parse_json(&res) else {
-                return PrStatusPayload::default();
+                return none;
             };
             let badge = field(&j, "badge").and_then(|v| serde_json::from_value(v.clone()).ok());
             let base = field(&j, "base").and_then(|v| serde_json::from_value(v.clone()).ok());
-            PrStatusPayload { badge, base }
+            let default_base =
+                field(&j, "defaultBase").and_then(|v| serde_json::from_value(v.clone()).ok());
+            PrStatusPayload {
+                badge,
+                base,
+                failed: field(&j, "lookup").and_then(Value::as_str) == Some("failed"),
+                default_base,
+            }
         }
         .boxed()
     }

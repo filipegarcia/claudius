@@ -38,6 +38,7 @@ fn status(branch: &str, ahead: f64, behind: f64, files: Vec<GitFileChange>) -> G
         ahead: Some(ahead),
         behind: Some(behind),
         operation: None,
+        more: Default::default(),
         files,
     }
 }
@@ -769,6 +770,7 @@ fn pr_status_refreshes_on_explicit_refresh_upstream_move_and_minute_timer() {
         Reply::Pr(PrStatusPayload {
             badge: None,
             base: Some(div1.clone()),
+            ..Default::default()
         }),
     );
     assert_eq!(p.base_divergence, Some(div1.clone()));
@@ -795,6 +797,7 @@ fn pr_status_refreshes_on_explicit_refresh_upstream_move_and_minute_timer() {
         Reply::Pr(PrStatusPayload {
             badge: None,
             base: Some(div2.clone()),
+            ..Default::default()
         }),
     );
     assert_eq!(p.base_divergence, Some(div2.clone()));
@@ -836,6 +839,7 @@ fn pr_status_refreshes_on_explicit_refresh_upstream_move_and_minute_timer() {
         Reply::Pr(PrStatusPayload {
             badge: None,
             base: Some(div1),
+            ..Default::default()
         }),
     );
     assert_eq!(p.base_divergence, None);
@@ -957,6 +961,7 @@ mod view_tests {
                 ahead: Some(2.),
                 behind: Some(0.),
                 operation: None,
+                more: Default::default(),
                 files: vec![],
             },
             base_divergence: Some(BaseDivergence {
@@ -1004,6 +1009,7 @@ mod view_tests {
                 ahead: Some(0.),
                 behind: Some(0.),
                 operation: None,
+                more: Default::default(),
                 files: vec![GitFileChange::new("big.lock", " ", "D")],
             },
             ..Repo::default()

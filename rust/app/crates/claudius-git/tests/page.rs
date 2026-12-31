@@ -8,9 +8,9 @@ use claudius_git::commit_box::ComboStep;
 use claudius_git::console::ConsoleStatus;
 use claudius_git::data::{DeleteTarget, MergeFailure, RemoteOp, StageOp};
 use claudius_git::page::{
-    Busy, GitPage, Out, PULL_REFUSED, Reply, Req, SELECT_FIRST, Scope, Then, ahead_behind,
-    branch_label, conflict_prompt, new_chat_url, pull_conflict_prompt, pull_resolve_title,
-    pull_title, push_title, remote_delete_command,
+    Busy, ConflictOf, Conflicts, GitPage, Out, PULL_REFUSED, Reply, Req, SELECT_FIRST, Scope, Then,
+    ahead_behind, branch_label, conflict_prompt, new_chat_url, pull_resolve_title, pull_title,
+    push_title, remote_delete_command,
 };
 use claudius_git::types::{
     BranchInfo, CommitOk, CommitPrefixConfig, DiffPayload, GitFileChange, GitStatusPayload, PrBadge,
@@ -38,6 +38,7 @@ fn status(branch: &str, files: Vec<GitFileChange>) -> GitStatusPayload {
         ahead: Some(2.),
         behind: Some(0.),
         operation: None,
+        more: Default::default(),
         files,
     }
 }
@@ -144,14 +145,17 @@ fn the_remote_delete_command_splits_the_remote() {
 
 #[test]
 fn the_conflict_prompts_use_merge_or_rebase_verbs() {
-    let c = vec!["a.ts".to_owned()];
-    let m = conflict_prompt(false, "feat", &c);
+    let c = |from| Conflicts {
+        from,
+        paths: vec!["a.ts".into()],
+    };
+    let m = conflict_prompt(&c(ConflictOf::Merge("feat".into())), None);
     assert!(m.starts_with("I just ran `git merge feat` in this workspace and there are merge conflicts in the following file(s):\n\n- a.ts\n\nPlease resolve them."));
     assert!(m.ends_with("  - Stop once every conflicted file has been staged."));
-    let r = conflict_prompt(true, "x onto main", &c);
+    let r = conflict_prompt(&c(ConflictOf::Rebase("x onto main".into())), None);
     assert!(r.starts_with("I just ran a rebase (x onto main) in this workspace"));
     assert!(r.contains("run `git rebase --continue`"));
-    let p = pull_conflict_prompt(&c);
+    let p = conflict_prompt(&c(ConflictOf::Pull), None);
     assert!(p.starts_with("I just ran `git pull` in this workspace"));
     assert!(p.contains("Do NOT run `git merge --abort` or otherwise revert the pull."));
     assert_eq!(new_chat_url("a b"), "/?new=1&prompt=a%20b");
@@ -193,6 +197,7 @@ fn the_first_status_arms_the_poll_loads_the_badge_and_renders_the_prefix() {
         Reply::Pr(claudius_git::types::PrStatusPayload {
             badge: Some(badge.clone()),
             base: None,
+            ..Default::default()
         }),
     );
     assert_eq!(p.pr_badge, Some(badge));
@@ -546,7 +551,7 @@ fn the_row_revert_runs_at_once_and_the_row_delete_asks() {
     p.remove_single("a.ts");
     assert_eq!(
         p.question.as_ref().unwrap().message,
-        "Delete a.ts? Runs `git rm` — stages the deletion, ready to commit."
+        "Delete a.ts with its uncommitted changes? They are lost for good. Runs `git rm` — stages the deletion, ready to commit."
     );
     let outs = p.answer(true);
     let t = ticket(&outs, |r| {
@@ -713,10 +718,12 @@ fn pull_with_claude_offers_a_chat_on_conflicts() {
     );
     let q = p.question.clone().unwrap();
     assert_eq!(q.message, "Open Claude Code to resolve 1 conflict?");
-    let Then::OpenChat(url) = q.then else {
-        panic!("a chat")
+    let conflicts = Conflicts {
+        from: ConflictOf::Pull,
+        paths: vec!["a.ts".into()],
     };
-    assert_eq!(url, new_chat_url(&pull_conflict_prompt(&["a.ts".into()])));
+    assert_eq!(q.then, Then::Resolve(conflicts.clone()));
+    let url = new_chat_url(&conflict_prompt(&conflicts, p.data.as_ref()));
     assert_eq!(p.answer(true), [Out::Navigate(url)]);
 }
 
@@ -863,7 +870,11 @@ fn the_combo_generates_commits_clears_and_pushes() {
     let outs = p.reply(t, Reply::Done(Ok(())));
     assert_eq!(p.commit_box.combo_step, Some(ComboStep::Push));
     assert_eq!(p.busy, Some(Busy::Push));
-    let t = ticket(&outs, |r| *r == Req::Remote { op: RemoteOp::Push });
+    let t = ticket(&outs, |r| {
+        *r == Req::Push {
+            branch: "feat/4715-search".into(),
+        }
+    });
     p.reply(t, Reply::Output(Err("git push exited 1: rejected".into())));
     assert_eq!(
         p.commit_box.error.as_deref(),
@@ -1354,16 +1365,12 @@ fn checkout_and_rebase_names_both_branches() {
             output: None,
         })),
     );
-    let Then::OpenChat(url) = p.question.clone().unwrap().then else {
-        panic!("a chat")
-    };
     assert_eq!(
-        url,
-        new_chat_url(&conflict_prompt(
-            true,
-            "main onto feat/4715-search",
-            &["x".into()]
-        ))
+        p.question.clone().unwrap().then,
+        Then::Resolve(Conflicts {
+            from: ConflictOf::Rebase("main onto feat/4715-search".into()),
+            paths: vec!["x".into()],
+        })
     );
     assert_eq!(
         last_console(&p).0,
@@ -1384,7 +1391,11 @@ fn update_and_push_from_the_menu_run_without_asking() {
     assert!(!p.branches.open);
     open_popover(&mut p);
     let outs = p.branch_action(BranchAction::Push);
-    let t = ticket(&outs, |r| *r == Req::Remote { op: RemoteOp::Push });
+    let t = ticket(&outs, |r| {
+        *r == Req::Push {
+            branch: "feat/4715-search".into(),
+        }
+    });
     p.reply(t, Reply::Output(Err("git push exited 1: denied\nx".into())));
     assert_eq!(p.branches.action_error.as_deref(), Some("denied"));
 }
@@ -1534,4 +1545,189 @@ fn a_click_asks_nothing_behind_an_open_question() {
     assert_eq!(p.question, first);
     p.answer(false);
     assert!(p.question.is_none());
+}
+
+// ---- a workspace below the repository's top, submodules (not TS) ------------
+
+/// `app/` of a repository with a change in and outside it, and a submodule.
+fn below_the_top() -> GitPage {
+    let (mut p, outs) = GitPage::new(scope());
+    let t = ticket(&outs, |r| *r == Req::Status);
+    let mut st = status(
+        "main",
+        vec![
+            GitFileChange::new("src/a.txt", " ", "M"),
+            GitFileChange::new("app/src/a.txt", " ", "M"),
+            GitFileChange::new("app/sub", " ", "M"),
+        ],
+    );
+    st.more.prefix = "app/".into();
+    st.more.submodules = vec!["app/sub".into()];
+    st.more.push_remote = Some("backup".into());
+    p.reply(t, Reply::Status(Ok(st), 1.));
+    p
+}
+
+/// GF696: the file of that name in the workspace isn't taken for the one at
+/// the top.
+#[test]
+fn a_listed_path_is_opened_from_the_workspaces_folder() {
+    let mut p = below_the_top();
+    assert_eq!(
+        p.jump_to_source("app/src/a.txt"),
+        [Out::Navigate(
+            "/ws1/files?path=src%2Fa.txt".replace("ws1", &p.scope().id)
+        )]
+    );
+    let outs = p.menu_run(claudius_git::menu::MenuAction::Reveal(
+        "app/src/a.txt".into(),
+    ));
+    assert_eq!(
+        reqs(&outs),
+        [Req::Reveal {
+            path: "src/a.txt".into()
+        }]
+    );
+    for reveal in [false, true] {
+        p.op_error = None;
+        let outs = if reveal {
+            p.menu_run(claudius_git::menu::MenuAction::Reveal("src/a.txt".into()))
+        } else {
+            p.jump_to_source("src/a.txt")
+        };
+        assert!(outs.is_empty());
+        let e = p.op_error.as_deref().unwrap();
+        assert!(e.starts_with("src/a.txt is outside this workspace's folder (app)"));
+    }
+}
+
+/// GF713, GF735: the prompt's paths lead there from the chat's folder, and it
+/// names what has no markers.
+#[test]
+fn the_conflict_prompt_leads_to_each_file() {
+    let mut p = below_the_top();
+    let d = p.data.as_mut().unwrap();
+    d.files = vec![
+        GitFileChange::new("src/a.txt", "U", "U"),
+        GitFileChange::new("app/src/a.txt", "D", "U"),
+        GitFileChange::new("app/sub", "U", "U"),
+    ];
+    let paths: Vec<String> = d.files.iter().map(|f| f.path.clone()).collect();
+    let prompt = |from| {
+        conflict_prompt(
+            &Conflicts {
+                from,
+                paths: paths.clone(),
+            },
+            p.data.as_ref(),
+        )
+    };
+    let merge = prompt(ConflictOf::Pull);
+    assert!(
+        merge.contains("\n- ../src/a.txt\n- src/a.txt (deleted on my branch"),
+        "{merge}"
+    );
+    assert!(
+        merge.contains("\n- sub (a submodule: no markers."),
+        "{merge}"
+    );
+    let rebase = prompt(ConflictOf::Rebase("x onto y".into()));
+    assert!(
+        rebase.contains("- src/a.txt (changed on my branch"),
+        "{rebase}"
+    );
+}
+
+/// GF712.
+#[test]
+fn a_submodule_is_not_deleted_rolled_back_or_shelved() {
+    use claudius_git::menu::MenuAction;
+    let mut p = below_the_top();
+    let file = p.data.as_ref().unwrap().files[2].clone();
+    for action in [
+        MenuAction::Remove(file.path.clone()),
+        MenuAction::Rollback(file.path.clone()),
+        MenuAction::Shelve(file),
+    ] {
+        p.op_error = None;
+        assert!(p.menu_run(action).is_empty());
+        assert!(p.question.is_none());
+        let e = p.op_error.as_deref().unwrap();
+        assert!(
+            e.starts_with("app/sub is a git repository of its own"),
+            "{e}"
+        );
+    }
+}
+
+/// GF697: the push is of the branch that was asked about.
+#[test]
+fn a_push_names_its_remote_and_keeps_its_branch() {
+    let mut p = below_the_top();
+    p.run_remote(RemoteOp::Push);
+    let q = p.question.clone().unwrap();
+    assert!(q.message.starts_with("Push main"), "{}", q.message);
+    assert!(q.message.ends_with(" to 'backup'?"), "{}", q.message);
+    // Another branch by the time of the answer.
+    p.data.as_mut().unwrap().branch = Some("private".into());
+    assert_eq!(
+        reqs(&p.answer(true)),
+        [Req::Push {
+            branch: "main".into()
+        }]
+    );
+}
+
+/// GF996: a merge that stopped is read at once.
+#[test]
+fn a_failed_merge_reads_the_status_again() {
+    let mut p = loaded(Vec::new());
+    p.run_pull_with_claude();
+    let outs = p.answer(true);
+    let t = ticket(&outs, |r| *r == Req::PullMerge);
+    let after = p.reply(
+        t,
+        Reply::Merge(Err(MergeFailure {
+            conflicts: None,
+            message: "The merge stopped".into(),
+            output: None,
+        })),
+    );
+    assert!(reqs(&after).contains(&Req::Status));
+    assert_eq!(p.op_error.as_deref(), Some("The merge stopped"));
+}
+
+/// GF1050: a lookup that failed leaves what is known, and else says so.
+#[test]
+fn a_failed_lookup_doesnt_change_the_base() {
+    use claudius_git::types::{BaseDivergence, PrStatusPayload};
+    let base = |b: &str| BaseDivergence {
+        base: b.into(),
+        base_ref: format!("origin/{b}"),
+        behind: 5.,
+        ..Default::default()
+    };
+    let failed = PrStatusPayload {
+        failed: true,
+        default_base: Some(base("main")),
+        ..Default::default()
+    };
+    let mut p = loaded(Vec::new());
+    let ask = |p: &mut GitPage, payload| {
+        let outs = p.refresh();
+        let t = ticket(&outs, |r| *r == Req::PrStatus);
+        p.reply(t, Reply::Pr(payload));
+    };
+    ask(&mut p, failed.clone());
+    let chip = p.base_chip().unwrap();
+    assert_eq!(chip.text, "base unknown");
+    assert!(chip.title.contains("5 commits behind origin/main"));
+    assert!(!chip.title.contains("rebase"));
+    let known = PrStatusPayload {
+        base: Some(base("release")),
+        ..Default::default()
+    };
+    ask(&mut p, known);
+    ask(&mut p, failed);
+    assert_eq!(p.base_chip().unwrap().text, "↓5 behind release");
 }

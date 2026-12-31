@@ -18,6 +18,7 @@ use crate::diff::DIFF_ROW_PAGE;
 use crate::editor::{FileEditor, old_ref, shows_split};
 use crate::menu::{self, MenuAction, MenuItem};
 use crate::poll::{GIT_POLL_INTERVAL_MS, StatusPoll};
+use crate::pr_badge::{self, BaseChip};
 use crate::types::{
     BaseDivergence, BranchInfo, CommitOk, CommitPrefixConfig, DiffPayload, FilePayload,
     GitFileChange, GitStatusPayload, PrBadge, PrStatusPayload, ShellOut, js_number, js_slice_to,
@@ -145,6 +146,12 @@ pub enum Req {
     Remote {
         op: RemoteOp,
     },
+    /// Push this branch, if it is still the current one (GF697).
+    Push {
+        branch: String,
+    },
+    /// Stop the commit that waits for its signing program (GF998).
+    CancelSigning,
     PrStatus,
     ReadFile {
         path: String,
@@ -196,13 +203,16 @@ pub struct Question {
 pub enum Then {
     Discard(Vec<String>),
     Remote(RemoteOp),
+    /// Push the branch the question named.
+    Push(String),
     PullWithClaude,
     Remove {
         path: String,
         untracked: bool,
     },
     Rollback(String),
-    OpenChat(String),
+    /// A new chat that resolves these.
+    Resolve(Conflicts),
     DeleteLocal(String),
     ForceDelete {
         name: String,
@@ -212,6 +222,24 @@ pub enum Then {
     Shelve(GitFileChange),
     /// `git <operation> --abort`.
     AbortOperation(&'static str),
+}
+
+/// What Claude is asked to resolve. The prompt is written on a yes, when the
+/// list has been read again and says what kind each conflict is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflicts {
+    pub from: ConflictOf,
+    /// From the repository's top.
+    pub paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConflictOf {
+    Pull,
+    /// The branch that was merged.
+    Merge(String),
+    /// `x onto y`.
+    Rebase(String),
 }
 
 /// What the view does for the page.
@@ -275,6 +303,7 @@ enum Purpose {
     },
     Remote(RemoteOp),
     PushFor(OpFor),
+    CancelSigning,
     UpdateFor,
     PullMerge,
     /// The message request. The TS's handlers are closures of the render
@@ -468,6 +497,10 @@ pub struct GitPage {
     pub draft_message: String,
     pub pr_badge: Option<PrBadge>,
     pub base_divergence: Option<BaseDivergence>,
+    /// The last lookup failed and none before it answered for this branch
+    /// (not TS, GF1050), with the comparison with the default branch.
+    pub base_unknown: bool,
+    pub default_base: Option<BaseDivergence>,
     pr_key: String,
     pr_refresh_key: String,
     pr_nonce: u64,
@@ -583,70 +616,93 @@ fn with_output(message: &str, output: Option<&str>) -> String {
     }
 }
 
-const RESOLVE_STEPS: [&str; 6] = [
+/// How one conflict differs from a text with markers (not TS, GF735).
+fn conflict_note(status: Option<&GitStatusPayload>, path: &str, rebase: bool) -> &'static str {
+    let Some(d) = status else { return "" };
+    if d.more.submodules.iter().any(|s| s == path) {
+        return " (a submodule: no markers. Choose the commit it should be at, check that out inside it, then `git add` it)";
+    }
+    let Some(f) = d.files.iter().find(|f| f.path == path) else {
+        return "";
+    };
+    // In a rebase "ours" is the branch it goes onto.
+    match (f.index.as_str(), f.worktree.as_str(), rebase) {
+        ("D", "D", _) => " (deleted on both sides: no markers. `git rm` it)",
+        ("D", "U", false) | ("U", "D", true) => {
+            " (deleted on my branch, changed on the other: no markers. Keep it with `git add`, or delete it with `git rm`)"
+        }
+        ("U", "D", false) | ("D", "U", true) => {
+            " (changed on my branch, deleted on the other: no markers. Keep it with `git add`, or delete it with `git rm`)"
+        }
+        ("A", "U", _) | ("U", "A", _) => {
+            " (only one side has it under this name, maybe after a rename: no markers. Keep it with `git add`, or delete it with `git rm`)"
+        }
+        _ => "",
+    }
+}
+
+const RESOLVE_STEPS: [&str; 7] = [
     "Please resolve them. For each file:",
     "  1. Read the file and find the conflict markers (<<<<<<<, =======, >>>>>>>).",
     "  2. Decide which side to keep — or how to combine — based on the intent of each change.",
     "  3. Remove the conflict markers and write the resolved content back.",
     "  4. Run `git add <file>` to mark it as resolved.",
+    "A file without markers was deleted, renamed or isn't text: `git status` says which. Decide which side is right, and don't write markers into it.",
     "",
 ];
 
-/// `runPullWithClaude`'s prompt (page.tsx:506).
-pub fn pull_conflict_prompt(conflicts: &[String]) -> String {
-    let files: Vec<String> = conflicts.iter().map(|p| format!("- {p}")).collect();
-    let mut lines = vec![
-        "I just ran `git pull` in this workspace and there are merge conflicts in the following file(s):".to_owned(),
-        String::new(),
-        files.join("\n"),
-        String::new(),
-    ];
-    lines.extend(RESOLVE_STEPS.iter().map(|s| (*s).to_owned()));
-    lines.extend(
-        [
-            "Important constraints:",
-            "  - Do NOT run `git merge --abort` or otherwise revert the pull.",
-            "  - Do NOT run `git commit`. I will review the staged resolution and commit it myself in the Git UI.",
-            "  - Stop once every conflicted file has been staged.",
-        ]
-        .map(str::to_owned),
-    );
-    lines.join("\n")
-}
-
-/// `buildConflictPrompt` (page.tsx:1133): merge verbs or rebase verbs.
-pub fn conflict_prompt(rebase: bool, label: &str, conflicts: &[String]) -> String {
-    let files: Vec<String> = conflicts.iter().map(|p| format!("- {p}")).collect();
-    let intro = if rebase {
-        format!(
+/// `runPullWithClaude`'s prompt (page.tsx:506) and `buildConflictPrompt`
+/// (page.tsx:1133), with merge verbs or rebase verbs.
+///
+/// Not TS: the paths lead there from the workspace's folder, where the chat
+/// starts (GF713), and what has no markers is named (GF735).
+pub fn conflict_prompt(c: &Conflicts, status: Option<&GitStatusPayload>) -> String {
+    let rebase = matches!(c.from, ConflictOf::Rebase(_));
+    let files: Vec<String> = c
+        .paths
+        .iter()
+        .map(|p| {
+            let path = status.map_or_else(|| p.clone(), |d| d.more.from_workspace(p));
+            format!("- {path}{}", conflict_note(status, p, rebase))
+        })
+        .collect();
+    let intro = match &c.from {
+        ConflictOf::Pull => {
+            "I just ran `git pull` in this workspace and there are merge conflicts in the following file(s):".to_owned()
+        }
+        ConflictOf::Merge(name) => format!(
+            "I just ran `git merge {name}` in this workspace and there are merge conflicts in the following file(s):"
+        ),
+        ConflictOf::Rebase(label) => format!(
             "I just ran a rebase ({label}) in this workspace and there are conflicts in the following file(s):"
-        )
-    } else {
-        format!(
-            "I just ran `git merge {label}` in this workspace and there are merge conflicts in the following file(s):"
-        )
+        ),
     };
-    let finalise = if rebase {
-        [
+    let finalise: &[&str] = match &c.from {
+        ConflictOf::Rebase(_) => &[
             "Important constraints:",
             "  - Do NOT run `git rebase --abort` or otherwise revert the rebase.",
             "  - After staging the fixes for the current step, run `git rebase --continue`.",
             "  - Subsequent commits in the rebase may surface more conflicts — repeat the process for each.",
             "  - Stop once `git status` reports the rebase is finished (no in-progress rebase).",
-        ]
-        .join("\n")
-    } else {
-        [
+        ],
+        from => &[
             "Important constraints:",
-            "  - Do NOT run `git merge --abort` or otherwise revert the merge.",
+            if *from == ConflictOf::Pull {
+                "  - Do NOT run `git merge --abort` or otherwise revert the pull."
+            } else {
+                "  - Do NOT run `git merge --abort` or otherwise revert the merge."
+            },
             "  - Do NOT run `git commit`. I will review the staged resolution and commit it myself in the Git UI.",
             "  - Stop once every conflicted file has been staged.",
-        ]
-        .join("\n")
+        ],
     };
     let mut lines = vec![intro, String::new(), files.join("\n"), String::new()];
-    lines.extend(RESOLVE_STEPS.iter().map(|s| (*s).to_owned()));
-    lines.push(finalise);
+    lines.extend(
+        RESOLVE_STEPS
+            .iter()
+            .chain(finalise)
+            .map(|s| (*s).to_owned()),
+    );
     lines.join("\n")
 }
 
@@ -685,6 +741,8 @@ impl GitPage {
             draft_message: String::new(),
             pr_badge: None,
             base_divergence: None,
+            base_unknown: false,
+            default_base: None,
             pr_key: String::new(),
             pr_refresh_key: String::new(),
             pr_nonce: 0,
@@ -852,6 +910,16 @@ impl GitPage {
             .filter(|d| d.is_repo)
             .and_then(|d| d.behind)
             .unwrap_or(0.)
+    }
+
+    /// The chip about the base branch, if there is something to say.
+    pub fn base_chip(&self) -> Option<BaseChip> {
+        if self.base_unknown {
+            return Some(pr_badge::unknown_base_chip(self.default_base.as_ref()));
+        }
+        self.base_divergence
+            .as_ref()
+            .and_then(pr_badge::base_divergence_chip)
     }
 
     /// `commitPrefix` (page.tsx:1578).
@@ -1052,6 +1120,8 @@ impl GitPage {
             self.pr_key = key;
             self.pr_badge = None;
             self.base_divergence = None;
+            self.base_unknown = false;
+            self.default_base = None;
         }
         let refresh_key = if self.pr_key.is_empty() {
             String::new()
@@ -1294,7 +1364,11 @@ impl GitPage {
             Then::PullWithClaude => self.pull_merge_now(),
             Then::Remove { path, untracked } => self.remove_now(path, untracked),
             Then::Rollback(path) => self.revert_single(&path),
-            Then::OpenChat(url) => vec![Out::Navigate(url)],
+            Then::Push(branch) => self.push_now(Purpose::Remote(RemoteOp::Push), Some(branch)),
+            Then::Resolve(c) => {
+                let prompt = conflict_prompt(&c, self.data.as_ref());
+                vec![Out::Navigate(new_chat_url(&prompt))]
+            }
             Then::DeleteLocal(name) => {
                 let op = self.branches.begin_delete_local(&name, false);
                 self.branch_op(op)
@@ -1349,7 +1423,30 @@ impl GitPage {
         )]
     }
 
-    /// The row's revert (`runRevertSingle`, page.tsx:651): no question.
+    /// Whether `path` is listed as a submodule.
+    fn is_submodule(&self, path: &str) -> bool {
+        self.data
+            .as_ref()
+            .is_some_and(|d| d.more.submodules.iter().any(|s| s == path))
+    }
+
+    /// What this page doesn't do to a submodule (GF712): the reason, in the
+    /// banner.
+    fn refuse_submodule(&mut self, path: &str) -> bool {
+        // git lists files one by one, a folder only when it is a repository.
+        let refused = path.ends_with('/') || self.is_submodule(path);
+        if refused {
+            self.op_error = Some(format!(
+                "{path} is a git repository of its own. Use git in that folder: its changes aren't saved here."
+            ));
+        }
+        refused
+    }
+
+    /// The row's revert once its question is answered (`runRevertSingle`,
+    /// page.tsx:651). Not TS (GF634): the button asks first
+    /// ([`Self::revert_row`]), as nothing brings the edits back,
+    /// and a list that moved or a second click could mean another row.
     pub fn revert_single(&mut self, path: &str) -> Vec<Out> {
         if self.busy.is_some() || self.deleting_path.is_some() {
             return Vec::new();
@@ -1370,13 +1467,23 @@ impl GitPage {
         if self.busy.is_some() || self.deleting_path.is_some() {
             return Vec::new();
         }
-        let untracked = self
+        if self.refuse_submodule(path) {
+            return Vec::new();
+        }
+        let file = self
             .data
             .as_ref()
-            .and_then(|d| d.files.iter().find(|f| f.path == path))
-            .is_some_and(|f| f.untracked);
+            .and_then(|d| d.files.iter().find(|f| f.path == path));
+        let untracked = file.is_some_and(|f| f.untracked);
+        // Not TS (GF712): what goes that no commit has.
+        let edited =
+            file.is_some_and(|f| f.worktree != "D" && !(f.index == "D" && f.worktree == " "));
         let message = if untracked {
             format!("Delete {path} from disk? This cannot be undone.")
+        } else if edited {
+            format!(
+                "Delete {path} with its uncommitted changes? They are lost for good. Runs `git rm` — stages the deletion, ready to commit."
+            )
         } else {
             format!("Delete {path}? Runs `git rm` — stages the deletion, ready to commit.")
         };
@@ -1432,8 +1539,20 @@ impl GitPage {
         )]
     }
 
+    /// The row's revert button: one row at a time, and it asks (not TS,
+    /// GF634).
+    pub fn revert_row(&mut self, path: &str) -> Vec<Out> {
+        if self.busy.is_some() || self.deleting_path.is_some() {
+            return Vec::new();
+        }
+        self.rollback_with_confirm(path)
+    }
+
     /// "Rollback…" (`rollbackWithConfirm`): tracked files only.
     pub fn rollback_with_confirm(&mut self, path: &str) -> Vec<Out> {
+        if self.refuse_submodule(path) {
+            return Vec::new();
+        }
         let Some(file) = self
             .data
             .as_ref()
@@ -1504,10 +1623,15 @@ impl GitPage {
                 } else {
                     String::new()
                 };
-                self.ask(
-                    format!("Push {target}{detail} to remote?"),
-                    Then::Remote(op),
-                )
+                let remote = match self.data.as_ref().and_then(|d| d.more.push_remote.as_ref()) {
+                    Some(r) => format!("'{r}'"),
+                    None => "remote".into(),
+                };
+                let then = match self.current_branch() {
+                    Some(b) => Then::Push(b),
+                    None => Then::Remote(op),
+                };
+                self.ask(format!("Push {target}{detail} to {remote}?"), then)
             }
             RemoteOp::Pull => self.ask(
                 format!("Pull --ff-only into {target}? This aborts on non-fast-forward."),
@@ -1521,6 +1645,28 @@ impl GitPage {
         self.busy = Some(Busy::of_remote(op));
         self.op_error = None;
         vec![self.send(Purpose::Remote(op), Req::Remote { op })]
+    }
+
+    /// The branch, when the status names one.
+    fn current_branch(&self) -> Option<String> {
+        let b = self.data.as_ref()?.branch.as_ref()?;
+        (!b.is_empty()).then(|| b.clone())
+    }
+
+    /// A push of `branch`, or of the current one when it isn't known.
+    fn push_now(&mut self, purpose: Purpose, branch: Option<String>) -> Vec<Out> {
+        self.busy = Some(Busy::Push);
+        self.op_error = None;
+        let req = match branch {
+            Some(branch) => Req::Push { branch },
+            None => Req::Remote { op: RemoteOp::Push },
+        };
+        vec![self.send(purpose, req)]
+    }
+
+    /// Stop the commit that waits for its signing program (GF998).
+    pub fn cancel_signing(&mut self) -> Vec<Out> {
+        vec![self.send(Purpose::CancelSigning, Req::CancelSigning)]
     }
 
     /// "Pull + resolve" (`runPullWithClaude`, page.tsx:457).
@@ -1627,8 +1773,11 @@ impl GitPage {
     /// `runPushSilent` (page.tsx:415): no question, the error back to the
     /// caller.
     fn push_silent(&mut self, who: OpFor) -> Vec<Out> {
-        self.busy = Some(Busy::Push);
-        vec![self.send(Purpose::PushFor(who), Req::Remote { op: RemoteOp::Push })]
+        let branch = self.current_branch();
+        let error = self.op_error.take();
+        let out = self.push_now(Purpose::PushFor(who), branch);
+        self.op_error = error;
+        out
     }
 
     // ---- branches ---------------------------------------------------------
@@ -1831,13 +1980,20 @@ impl GitPage {
         let kind = if rebase { "rebase" } else { "merge" };
         let n = conflicts.len();
         if n > 0 {
-            let prompt = conflict_prompt(rebase, target, &conflicts);
+            let from = if rebase {
+                ConflictOf::Rebase(target.into())
+            } else {
+                ConflictOf::Merge(target.into())
+            };
             out.extend(self.ask_after(
                 format!(
                     "Open Claude Code to resolve {n} {kind} conflict{}?",
                     plural(n)
                 ),
-                Then::OpenChat(new_chat_url(&prompt)),
+                Then::Resolve(Conflicts {
+                    from,
+                    paths: conflicts,
+                }),
             ));
         }
         (out, format!("{n} conflict{} during {kind}", plural(n)))
@@ -2027,11 +2183,17 @@ impl GitPage {
             MenuAction::CreatePatch(sel) => self.fetch_patch(sel, false),
             MenuAction::CopyPatch(sel) => self.fetch_patch(sel, true),
             MenuAction::Shelve(file) => {
+                if self.refuse_submodule(&file.path) {
+                    return Vec::new();
+                }
                 let q = menu::shelve_question(&file.path);
                 self.ask(q, Then::Shelve(file))
             }
             MenuAction::CopyPath(path) => vec![Out::Clipboard(path)],
             MenuAction::Reveal(path) => {
+                let Some(path) = self.inside_workspace(&path) else {
+                    return Vec::new();
+                };
                 vec![self.send(Purpose::Reveal, Req::Reveal { path })]
             }
             MenuAction::Refresh => self.refresh(),
@@ -2061,7 +2223,28 @@ impl GitPage {
         if gone {
             return Vec::new();
         }
-        vec![Out::Navigate(menu::files_url(&self.scope.id, path))]
+        match self.inside_workspace(path) {
+            Some(path) => vec![Out::Navigate(menu::files_url(&self.scope.id, &path))],
+            None => Vec::new(),
+        }
+    }
+
+    /// A listed path as the Files page and Reveal take it, from the
+    /// workspace's folder. That may be below the repository's top, where the
+    /// list counts from (not TS, GF696): a file outside it is named in the
+    /// banner instead of opening another one.
+    fn inside_workspace(&mut self, path: &str) -> Option<String> {
+        let Some(d) = &self.data else {
+            return Some(path.to_owned());
+        };
+        let inside = d.more.inside_workspace(path).map(str::to_owned);
+        if inside.is_none() {
+            self.op_error = Some(format!(
+                "{path} is outside this workspace's folder ({}), so it can't be opened here.",
+                d.more.prefix.trim_end_matches('/')
+            ));
+        }
+        inside
     }
 
     /// F4 on the page (page.tsx:865): Jump to Source for the selection.
@@ -2255,9 +2438,20 @@ impl GitPage {
         match (purpose, reply) {
             (Purpose::Status(id), Reply::Status(r, took)) => self.status_answered(id, r, took),
             (Purpose::Pr(key), Reply::Pr(payload)) => {
-                if key == self.pr_refresh_key {
+                if key != self.pr_refresh_key {
+                    return Vec::new();
+                }
+                if payload.failed {
+                    // What an earlier answer said about this branch stays.
+                    if self.pr_badge.is_none() && self.base_divergence.is_none() {
+                        self.base_unknown = true;
+                        self.default_base = payload.default_base;
+                    }
+                } else {
                     self.pr_badge = payload.badge;
                     self.base_divergence = payload.base;
+                    self.base_unknown = false;
+                    self.default_base = None;
                 }
                 Vec::new()
             }
@@ -2379,6 +2573,12 @@ impl GitPage {
                     }
                 }
             }
+            (Purpose::CancelSigning, Reply::Done(r)) => {
+                if let Err(e) = r {
+                    self.op_error = Some(e);
+                }
+                self.refresh()
+            }
             (Purpose::PushFor(who), Reply::Output(r)) => {
                 self.busy = None;
                 let (mut out, result) = match r {
@@ -2448,10 +2648,12 @@ impl GitPage {
                         );
                         let mut out = self.refresh();
                         let n = conflicts.len();
-                        let prompt = pull_conflict_prompt(&conflicts);
                         out.extend(self.ask_after(
                             format!("Open Claude Code to resolve {n} conflict{}?", plural(n)),
-                            Then::OpenChat(new_chat_url(&prompt)),
+                            Then::Resolve(Conflicts {
+                                from: ConflictOf::Pull,
+                                paths: conflicts,
+                            }),
                         ));
                         out
                     }
@@ -2462,7 +2664,8 @@ impl GitPage {
                             &with_output(&f.message, f.output.as_deref()),
                         );
                         self.op_error = Some(f.message);
-                        Vec::new()
+                        // It may have stopped with the merge open (GF996).
+                        self.refresh()
                     }
                 }
             }
@@ -2755,7 +2958,11 @@ impl GitPage {
                             ConsoleStatus::Error,
                             &with_output(&f.message, f.output.as_deref()),
                         );
-                        self.branch_result(Err(summarize_git_error(&f.message)))
+                        // It may have stopped with the merge or rebase open
+                        // (GF996), or after the switch.
+                        let mut out = self.refresh();
+                        out.extend(self.branch_result(Err(summarize_git_error(&f.message))));
+                        out
                     }
                 }
             }

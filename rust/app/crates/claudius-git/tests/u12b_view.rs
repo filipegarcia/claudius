@@ -419,7 +419,7 @@ fn each_menu_item_runs_its_action() {
             command: format!(
                 "git stash push -m {} -- {}",
                 menu::sh_quote(&format!("Shelved {VIEWER}")),
-                menu::sh_quote(VIEWER)
+                menu::sh_quote(&format!(":(top,literal){VIEWER}"))
             )
         }
     );

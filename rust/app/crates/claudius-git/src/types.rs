@@ -64,8 +64,54 @@ pub struct GitStatusPayload {
     /// its git command ([`Self::open_operation`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<String>,
+    #[serde(flatten)]
+    pub more: StatusMore,
     #[serde(default)]
     pub files: Vec<GitFileChange>,
+}
+
+/// What else only the Rust server says about the work tree; each is left out
+/// when there is nothing to say.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StatusMore {
+    /// The workspace's folder under the repository's top, with a `/` at its
+    /// end (GF696): `files` count from the top.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub prefix: String,
+    /// The listed paths that are submodules (GF712).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<String>,
+    /// Where Push goes, when there is more than one remote (GF697).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push_remote: Option<String>,
+    /// The signing program a commit waits for (GF998).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signing: Option<String>,
+}
+
+impl StatusMore {
+    /// `path` (from the top) as seen from the workspace's folder, `../` for
+    /// each folder it has to leave.
+    pub fn from_workspace(&self, path: &str) -> String {
+        let here: Vec<&str> = self.prefix.split('/').filter(|p| !p.is_empty()).collect();
+        let parts: Vec<&str> = path.split('/').collect();
+        let same = here
+            .iter()
+            .zip(&parts[..parts.len() - 1])
+            .take_while(|(a, b)| a == b)
+            .count();
+        format!(
+            "{}{}",
+            "../".repeat(here.len() - same),
+            parts[same..].join("/")
+        )
+    }
+
+    /// [`Self::from_workspace`] of a path inside the workspace's folder.
+    pub fn inside_workspace<'a>(&self, path: &'a str) -> Option<&'a str> {
+        path.strip_prefix(self.prefix.as_str())
+    }
 }
 
 impl GitStatusPayload {
@@ -150,6 +196,13 @@ pub struct PrStatusPayload {
     pub badge: Option<PrBadge>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<BaseDivergence>,
+    /// Not TS (GF1050): the pull request couldn't be looked up, so `base`
+    /// isn't known.
+    #[serde(default)]
+    pub failed: bool,
+    /// The comparison with the default branch, when `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_base: Option<BaseDivergence>,
 }
 
 /// `{ diff, binary }`: `GET git/diff`.

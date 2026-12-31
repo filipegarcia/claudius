@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use claudius_git::data::StageOp;
 use claudius_git::fixture::{Call, FixtureGitData};
-use claudius_git::page::Scope;
+use claudius_git::page::{Scope, Then};
 use claudius_git::types::GitFileChange;
 use claudius_git::view::GitScreen;
 use claudius_gpui_theme::ThemeName;
@@ -152,6 +152,16 @@ impl Ui {
         self.cx.run_until_parked();
     }
 
+    /// The question (GF634) names the row that was seen.
+    #[track_caller]
+    fn asked_to_revert(&self, path: &str) {
+        let then = self.cx.read(|cx| {
+            let page = self.screen.read(cx).page().unwrap();
+            page.question.as_ref().map(|q| q.then.clone())
+        });
+        assert_eq!(then, Some(Then::Rollback(path.to_owned())));
+    }
+
     fn reverted(&self) -> Vec<Vec<String>> {
         self.data
             .calls()
@@ -184,7 +194,7 @@ fn a_file_added_above_leaves_the_rows_and_a_click_acts_on_the_one_seen() {
     assert!(ui.scrolled() > 510., "scrolled by the new row's height");
     assert_eq!(ui.revert(&seen), aimed, "the same row in the same place");
     ui.click(aimed);
-    assert_eq!(ui.reverted(), [vec![seen]]);
+    ui.asked_to_revert(&seen);
 }
 
 #[test]
@@ -200,7 +210,7 @@ fn a_file_removed_above_leaves_the_rows_and_a_click_acts_on_the_one_seen() {
     ui.poll();
     assert_eq!(ui.revert(&seen), aimed, "the same row in the same place");
     ui.click(aimed);
-    assert_eq!(ui.reverted(), [vec![seen]]);
+    ui.asked_to_revert(&seen);
 }
 
 #[test]
@@ -238,7 +248,7 @@ fn the_error_line_coming_and_going_leaves_the_rows() {
     assert_eq!(ui.scrolled(), 500.);
     assert_eq!(ui.revert(&seen), aimed);
     ui.click(aimed);
-    assert_eq!(ui.reverted(), [vec![seen]]);
+    ui.asked_to_revert(&seen);
 }
 
 #[test]

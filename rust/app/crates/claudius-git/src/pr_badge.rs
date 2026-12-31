@@ -98,5 +98,22 @@ pub fn base_divergence_chip(d: &BaseDivergence) -> Option<BaseChip> {
     (d.behind > 0.).then(|| base_divergence_label(d))
 }
 
+/// Not TS (GF1050): the pull request couldn't be looked up. The branch may go
+/// into another one than the default, so nothing is advised.
+pub fn unknown_base_chip(default: Option<&BaseDivergence>) -> BaseChip {
+    let mut title = "The pull request of this branch couldn't be looked up (offline, signed out or a limit reached), so the branch it goes into isn't known.".to_owned();
+    if let Some(d) = default {
+        title.push_str(&format!(
+            " Compared with the default branch, it is {} behind {}, as of the last fetch.",
+            commits(d.behind),
+            d.base_ref,
+        ));
+    }
+    BaseChip {
+        text: "base unknown".into(),
+        title,
+    }
+}
+
 /// Tooltip for `git-pr-new-commits` (`app/[workspaceId]/git/page.tsx`, `943dad22`).
 pub const PR_NEW_COMMITS_TITLE: &str = "The pull request has new commits this branch doesn't have yet. Fetch, then Pull to bring them in. (Also shown when this branch was rebased or rewritten locally and not pushed yet.)";

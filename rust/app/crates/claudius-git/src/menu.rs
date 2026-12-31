@@ -429,19 +429,17 @@ pub fn shelve_question(path: &str) -> String {
 /// The shelve command (page.tsx:838): untracked files need
 /// `--include-untracked` or stash ignores the pathspec.
 ///
-/// Not TS (GF1047): a rename is unstaged first and both its names are
-/// stashed. With the new name alone, neither file is left on disk and the
-/// old one stays staged as deleted.
+/// Not TS:
+/// * each path is a literal one from the repository's top ([`top_path`]);
+/// * a rename is unstaged first and both its names are stashed (GF1047).
+///   With the new name alone, neither file is left on disk and the old one
+///   stays staged as deleted.
 pub fn shelve_command(file: &GitFileChange) -> String {
     let message = sh_quote(&format!("Shelved {}", file.path));
     if (file.index == "R" || file.worktree == "R")
         && let Some(old) = &file.old_path
     {
-        let both = format!(
-            "{} {}",
-            sh_quote(&format!(":(literal){old}")),
-            sh_quote(&format!(":(literal){}", file.path))
-        );
+        let both = format!("{} {}", top_path(old), top_path(&file.path));
         return format!(
             "git reset -q -- {both} && git stash push --include-untracked -m {message} -- {both}"
         );
@@ -453,15 +451,22 @@ pub fn shelve_command(file: &GitFileChange) -> String {
     };
     format!(
         "git stash push {flags}-m {message} -- {}",
-        sh_quote(&file.path)
+        top_path(&file.path)
     )
+}
+
+/// A listed path for the console, quoted. The list counts from the
+/// repository's top while the console runs in the workspace's folder, which
+/// may be below it (GF696), and git reads `a[1].txt` as a pattern (GF1118).
+fn top_path(path: &str) -> String {
+    sh_quote(&format!(":(top,literal){path}"))
 }
 
 /// Show History's command (page.tsx:846).
 pub fn history_command(path: &str) -> String {
     format!(
         "git log --follow -n 200 --date=short --format='%h  %ad  %<(18,trunc)%an  %s' -- {}",
-        sh_quote(path)
+        top_path(path)
     )
 }
 

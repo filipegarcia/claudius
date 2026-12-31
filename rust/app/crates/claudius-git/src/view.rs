@@ -787,6 +787,8 @@ fn request(data: &Arc<dyn GitData>, ws: &str, req: Req) -> BoxFuture<'static, Re
             .boxed(),
         Req::PullMerge => data.pull_merge(ws).map(Reply::Merge).boxed(),
         Req::Remote { op } => data.remote(ws, op).map(Reply::Output).boxed(),
+        Req::Push { branch } => data.push_branch(ws, &branch).map(Reply::Output).boxed(),
+        Req::CancelSigning => data.cancel_signing(ws).map(Reply::Done).boxed(),
         Req::PrStatus => data.pr_status(ws).map(Reply::Pr).boxed(),
         Req::ReadFile { path } => data.read_file(ws, &path).map(Reply::File).boxed(),
         Req::SaveFile { path, text } => data.save_file(ws, &path, &text).map(Reply::Done).boxed(),
@@ -1812,11 +1814,7 @@ impl GitScreen {
         if let Some(badge) = &p.pr_badge {
             row = row.child(pr_badge_element(badge, c, cx));
         }
-        if let Some(chip) = p
-            .base_divergence
-            .as_ref()
-            .and_then(pr_badge::base_divergence_chip)
-        {
+        if let Some(chip) = p.base_chip() {
             row = row.child(
                 div()
                     .id("git-behind-base")
@@ -2515,6 +2513,41 @@ impl GitScreen {
         )
     }
 
+    /// A commit waits for its signing program (not TS, GF998).
+    fn signing_bar(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let program = p.data.as_ref()?.more.signing.as_deref()?;
+        let amber = step("amber-500");
+        Some(
+            div()
+                .debug_selector(|| "git-signing".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(4.))
+                .border_b_1()
+                .border_color(a(amber, 30.))
+                .bg(a(amber, 10.))
+                .map(text_px(11., 14.))
+                .text_color(h(c.foreground))
+                .child(icon("AlertTriangle", 12., h(amber)))
+                .child(div().flex_1().min_w_0().truncate().child(format!(
+                    "Waiting for your signing program ({program}). It may be asking for a passphrase."
+                )))
+                .child(
+                    header_button("git-signing-cancel", true, c)
+                        .pressable(Role::Button, "Cancel", c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.act(GitPage::cancel_signing, cx);
+                        }))
+                        .child("Cancel")
+                        .a11y(),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn banner(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let text = p.banner()?.to_owned();
         let red300 = h(step("red-300"));
@@ -3128,7 +3161,7 @@ impl GitScreen {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             let path = path.clone();
-                            this.act(|p| p.revert_single(&path), cx);
+                            this.act(|p| p.revert_row(&path), cx);
                         }))
                     })
                     .when(!deleting, |d| d.hover(move |d| d.bg(amber)))
@@ -4168,6 +4201,7 @@ impl Render for GitScreen {
         let header = self.header(p, &c, cx);
         let banner = self.banner(p, &c, cx);
         let operation = self.operation_bar(p, &c, cx);
+        let signing = self.signing_bar(p, &c, cx);
         let changes = self.changes(p, &c, cx);
         let commit = self.commit_box(p, &c, cx);
         let diff = self.diff_pane(p, &c, cx);
@@ -4179,6 +4213,7 @@ impl Render for GitScreen {
         root.child(header)
             .children(banner)
             .children(operation)
+            .children(signing)
             .child(
                 div()
                     .flex()

@@ -310,12 +310,15 @@ impl Backend {
     }
 
     /// Ends the engine's sessions (in-process), waiting up to `limit`.
+    /// Commits, pulls, moves and the like get what is left of it (GF1109).
     pub fn shutdown(&self, limit: Duration) {
+        let end = std::time::Instant::now() + limit;
         if let Some(engine) = self.engine().cloned() {
             let done = self.rt.spawn(async move { engine.shutdown().await });
             let _ = self
                 .rt
                 .block_on(async { tokio::time::timeout(limit, done).await });
+            claudius_server::finish::wait_for_jobs(end);
         }
     }
 

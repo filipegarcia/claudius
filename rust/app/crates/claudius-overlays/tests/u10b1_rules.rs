@@ -492,6 +492,7 @@ fn status(files: Vec<GitFileChange>) -> GitStatusPayload {
     GitStatusPayload {
         is_repo: true,
         operation: None,
+        more: Default::default(),
         files,
         ..Default::default()
     }

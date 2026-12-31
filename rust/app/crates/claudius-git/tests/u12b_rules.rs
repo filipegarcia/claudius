@@ -135,7 +135,7 @@ fn an_unversioned_row_has_no_rollback_or_history_but_can_be_added() {
     assert!(entry(&items, "change-menu-git-unstage").disabled);
     assert_eq!(
         shelve_command(&f),
-        "git stash push --include-untracked -m 'Shelved new.ts' -- 'new.ts'"
+        "git stash push --include-untracked -m 'Shelved new.ts' -- ':(top,literal)new.ts'"
     );
 }
 
@@ -340,7 +340,7 @@ fn history_and_jump_quote_and_encode_the_path() {
     // page.tsx:846 showHistory, :811 jumpToSource.
     assert_eq!(
         history_command("it's.ts"),
-        "git log --follow -n 200 --date=short --format='%h  %ad  %<(18,trunc)%an  %s' -- 'it'\\''s.ts'"
+        "git log --follow -n 200 --date=short --format='%h  %ad  %<(18,trunc)%an  %s' -- ':(top,literal)it'\\''s.ts'"
     );
     assert_eq!(
         files_url("ws1", "app/[id]/page tsx"),
@@ -348,8 +348,33 @@ fn history_and_jump_quote_and_encode_the_path() {
     );
     assert_eq!(
         shelve_command(&tracked()),
-        "git stash push -m 'Shelved src/a.ts' -- 'src/a.ts'"
+        "git stash push -m 'Shelved src/a.ts' -- ':(top,literal)src/a.ts'"
     );
+}
+
+/// `script`, run by a real shell in `dir`.
+#[cfg(unix)]
+fn shell(dir: &std::path::Path, script: &str) -> String {
+    let mut cmd = std::process::Command::new("sh");
+    cmd.args(["-c", script])
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null());
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    let out = cmd
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{script}: {out:?}");
+    String::from_utf8(out.stdout).unwrap()
 }
 
 /// The command the menu runs, by a real shell in a real repository (GF1047).
@@ -357,26 +382,7 @@ fn history_and_jump_quote_and_encode_the_path() {
 #[test]
 fn shelving_a_staged_rename_brings_the_old_file_back() {
     let dir = tempfile::tempdir().unwrap();
-    let sh = |script: &str| {
-        let mut cmd = std::process::Command::new("sh");
-        cmd.args(["-c", script]).current_dir(dir.path());
-        for (k, _) in std::env::vars_os() {
-            if k.to_string_lossy().starts_with("GIT_") {
-                cmd.env_remove(k);
-            }
-        }
-        let out = cmd
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_SYSTEM", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@example.com")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@example.com")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{script}: {out:?}");
-        String::from_utf8(out.stdout).unwrap()
-    };
+    let sh = |script: &str| shell(dir.path(), script);
     sh("git init -q && printf '1\\n2\\n3\\n4\\n' > old && git add . && git commit -qm base");
     sh("git mv old \"new it's\" && echo 5 >> \"new it's\"");
     let mut f = GitFileChange::new("new it's", "R", "M");
@@ -388,6 +394,35 @@ fn shelving_a_staged_rename_brings_the_old_file_back() {
     );
     sh("git stash pop -q");
     assert_eq!(sh("cat \"new it's\""), "1\n2\n3\n4\n5\n");
+}
+
+/// In a workspace below the repository's top, and with a name that is also a
+/// pattern: only the listed file is shelved, and its history shown (GF696,
+/// GF1118).
+#[cfg(unix)]
+#[test]
+fn shelve_and_history_take_the_listed_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    std::fs::create_dir(&app).unwrap();
+    let top = |script: &str| shell(dir.path(), script);
+    top(
+        "git init -q && mkdir src app/src && echo 1 > src/a.txt && git add . && git commit -qm outer",
+    );
+    top(
+        "echo 1 > app/src/a.txt; echo 1 > 'k[1].txt'; echo 1 > k1.txt; git add .; git commit -qm inner",
+    );
+    let all = "src/a.txt app/src/a.txt 'k[1].txt' k1.txt";
+    top(&format!("for f in {all}; do echo 2 > \"$f\"; done"));
+    for path in ["src/a.txt", "k[1].txt"] {
+        shell(&app, &shelve_command(&GitFileChange::new(path, " ", "M")));
+    }
+    assert_eq!(
+        top("git status --porcelain"),
+        " M app/src/a.txt\n M k1.txt\n"
+    );
+    let log = shell(&app, &history_command("src/a.txt"));
+    assert!(log.contains("outer") && !log.contains("inner"), "{log}");
 }
 
 // ---- the console -------------------------------------------------------------

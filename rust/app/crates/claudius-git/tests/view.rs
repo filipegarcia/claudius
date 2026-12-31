@@ -384,9 +384,12 @@ fn stage_unstage_and_discard_send_their_requests() {
 fn the_row_buttons_revert_and_delete() {
     let mut app = app();
     let mut ui = open(&mut app);
-    // Revert: no question.
+    // Revert asks too (GF634).
     ui.data.clear_calls();
     ui.click(&format!("changes-revert-worktree-{VIEWER}"));
+    assert!(ui.data.calls().is_empty());
+    assert!(ui.page(|p| p.question.clone().unwrap().message.contains(VIEWER)));
+    ui.click("git-question-ok");
     assert_eq!(
         ui.data.calls()[0],
         Call::Stage {
@@ -705,6 +708,20 @@ fn an_error_shows_as_in_ts() {
     );
     // The last good status stays on screen.
     assert!(ui.drawn("changes-list"));
+}
+
+/// Not TS (GF998): the wait is said and can be ended.
+#[test]
+fn a_commit_waiting_for_a_signature_can_be_cancelled() {
+    let mut app = app();
+    let data = FixtureGitData::demo();
+    let mut status = data.repo().status;
+    status.more.signing = Some("gpg".into());
+    data.set_status(status);
+    let mut ui = open_with(&mut app, data, None);
+    assert!(ui.drawn("git-signing"));
+    ui.click("git-signing-cancel");
+    assert!(ui.data.actions().contains(&Call::CancelSigning));
 }
 
 #[test]
