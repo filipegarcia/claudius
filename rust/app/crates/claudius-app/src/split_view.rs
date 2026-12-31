@@ -21,9 +21,12 @@ use claudius_client::effect::Effect as ChatEffect;
 use claudius_composer::ComposerView;
 use claudius_prompts::{ChatPrompts, PromptSource};
 use futures::StreamExt as _;
-use gpui_kit::{AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
+use gpui_kit::{
+    AppContext as _, Context, Entity, FocusHandle, Focusable as _, Subscription, Window,
+};
 
 use crate::chat::{ChatPage, ChatSync, LiveChat};
+use crate::pane::{Claim, PaneId};
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{ChatSlot, PAGE_ORIGIN, Shell};
 use crate::tab_store::TabPage;
@@ -175,6 +178,8 @@ pub(crate) struct SplitPaneState {
     pub(crate) chat_views: Vec<(String, Entity<TranscriptView>)>,
     /// `titleEditNonce` for the split pane (`session.focusTitle` while split focused).
     pub(crate) title_edit: u64,
+    /// The session the user just put here (`requestClaim`).
+    pub(crate) claim: Option<Claim>,
 }
 
 impl SplitPaneState {
@@ -191,6 +196,7 @@ impl SplitPaneState {
             l.set_chat(None);
         }
         self.new_pending = false;
+        self.claim = None;
     }
 }
 
@@ -303,11 +309,25 @@ impl Shell {
         self.split.divider_focus.clone()
     }
 
-    /// Move active-pane focus to `pane`.
-    pub fn focus_pane(&mut self, pane: SplitPaneId, cx: &mut Context<Self>) {
+    /// The user is in `pane` (a press or the focus in it): the shortcuts go
+    /// to its chat.
+    pub fn set_active_pane(&mut self, pane: SplitPaneId, cx: &mut Context<Self>) {
         if self.split.focused != pane {
             self.split.focused = pane;
             cx.notify();
+        }
+    }
+
+    /// Move to `pane`, the caret with it (`focusPane`): its box takes the
+    /// focus on the next frame.
+    pub fn focus_pane(&mut self, pane: SplitPaneId, cx: &mut Context<Self>) {
+        self.set_active_pane(pane, cx);
+        let composer = match pane {
+            SplitPaneId::Primary => self.composer(),
+            SplitPaneId::Split => self.split_composer(),
+        };
+        if let Some(c) = composer {
+            c.update(cx, |c, cx| c.focus_box(cx));
         }
     }
 
@@ -334,6 +354,7 @@ impl Shell {
                 .unwrap_or_default();
             let next = current.or_else(|| pick_split_candidate(&tabs, Some(id)));
             if let Some(next_id) = next {
+                self.claim = Some(Claim::new(&next_id, cx));
                 self.update_state(cx, |s| s.select_tab(&next_id));
             } else {
                 self.update_state(cx, |s| s.new_tab());
@@ -343,6 +364,7 @@ impl Shell {
         self.split.new_pending = false;
         self.split.focused = SplitPaneId::Split;
         self.sync_split_chat(cx);
+        self.split.claim = Some(Claim::new(id, cx));
         cx.notify();
     }
 
@@ -353,9 +375,9 @@ impl Shell {
             self.store.set_split_session(&ws, None);
         }
         self.split.teardown_chat();
-        self.split.focused = SplitPaneId::Primary;
         self.split.dragging = false;
         self.split.drag_ratio = None;
+        self.focus_pane(SplitPaneId::Primary, cx);
         cx.notify();
     }
 
@@ -580,8 +602,11 @@ impl Shell {
             None => format!("{PAGE_ORIGIN}{pathname}?new=1"),
         };
         // Isolated TabPage so the split pane never touches the primary boot
-        // guard markers.
-        let page = TabPage::new();
+        // guard markers; the write lanes are the window's (GF520).
+        let page = TabPage {
+            lanes: self.tab.lanes(),
+            ..TabPage::new()
+        };
         let Some(ChatPage { chat, mut ui }) = self.data.open_chat_on(ws, &href, &pathname, page)
         else {
             return;
@@ -639,6 +664,10 @@ impl Shell {
                 if let Some(l) = &self.split.live_transcripts {
                     l.changed();
                 }
+                if let Some(slot) = &self.split.chat {
+                    Claim::check(&mut self.split.claim, &slot.chat, cx);
+                }
+                crate::limits::follow(self, PaneId::Split, cx);
                 cx.notify();
             }
             // Secondary pane NEVER updates the main route or reloads the page.
@@ -677,6 +706,15 @@ impl Shell {
             self.split.focused = SplitPaneId::Primary;
         }
         if !self.split_open() {
+            // Closed, or off the chat page: PromptInput unmounted (GF393).
+            // What it held goes to its session's draft, and its overlay goes.
+            self.close_overlay_of(PaneId::Split, cx);
+            if let Some(c) = &self.split.composer {
+                c.update(cx, |c, cx| {
+                    c.set_page(None, window, cx);
+                    c.set_session(None, window, cx);
+                });
+            }
             return;
         }
         self.sync_split_chat_view(cx);
@@ -707,9 +745,12 @@ impl Shell {
                 Some(l) => Arc::new(l.clone()),
                 None => self.transcripts.clone(),
             };
-            let on_action = crate::card_host::on_action(cx.entity().downgrade(), tab.clone());
-            let on_row_action = crate::row_host::on_row_action(cx.entity().downgrade());
-            let on_pill_action = crate::pill_host::on_pill_action(cx.entity().downgrade());
+            let on_action =
+                crate::card_host::on_action(cx.entity().downgrade(), PaneId::Split, tab.clone());
+            let on_row_action =
+                crate::row_host::on_row_action(cx.entity().downgrade(), PaneId::Split);
+            let on_pill_action =
+                crate::pill_host::on_pill_action(cx.entity().downgrade(), PaneId::Split);
             let id = tab.clone();
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, id, theme, cx);
@@ -725,7 +766,42 @@ impl Shell {
             view
         };
         crate::card_host::sync(self, &view, cx);
-        crate::row_host::sync(self, &view, cx);
+        crate::row_host::sync(self, PaneId::Split, &view, cx);
+    }
+
+    /// Focus reaching a pane's box, by Tab too, makes the pane the active one
+    /// (`onFocusCapture`).
+    pub(crate) fn watch_box_focus(
+        &mut self,
+        composer: &Entity<ComposerView>,
+        pane: SplitPaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = composer.focus_handle(cx);
+        cx.on_focus_in(&focus, window, move |this, _, cx| {
+            if this.split_open() {
+                this.set_active_pane(pane, cx);
+            }
+        })
+        .detach();
+    }
+
+    /// A session goes from one pane's box to the other's: the box it leaves
+    /// lets go first, so that its last typing is on its way to the draft
+    /// before the other reads it (GF520).
+    pub(crate) fn hand_over_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(main), Some(split)) = (self.composer(), self.split_composer()) else {
+            return;
+        };
+        let main_to = self.chat_tab();
+        let split_to = self.split_open().then(|| self.split_chat_tab()).flatten();
+        for (composer, own, other) in [(main, &main_to, &split_to), (split, &split_to, &main_to)] {
+            let has = composer.read(cx).model().session_id().map(str::to_owned);
+            if has.is_some() && has != *own && has == *other {
+                composer.update(cx, |c, cx| c.leave_session(window, cx));
+            }
+        }
     }
 
     fn sync_split_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -752,16 +828,18 @@ impl Shell {
                 v.set_focus_probe(probe);
                 v.set_stored_max_height(max_height.as_deref(), cx);
             });
-            self.split.composer_sub = Some(cx.subscribe_in(
-                &view,
-                window,
-                |this: &mut Shell, _, e, window, cx| this.on_composer_event(e, window, cx),
-            ));
+            self.split.composer_sub =
+                Some(
+                    cx.subscribe_in(&view, window, |this: &mut Shell, _, e, window, cx| {
+                        this.on_composer_event(PaneId::Split, e, window, cx)
+                    }),
+                );
+            self.watch_box_focus(&view, SplitPaneId::Split, window, cx);
             self.split.composer = Some(view);
         }
         let composer = self.split.composer.clone().expect("made above");
         let tab = self.split_chat_tab();
-        let host = self.composer_host_facts(cx);
+        let host = self.composer_host_facts(PaneId::Split, cx);
         let page = self.chat_page();
         let chat_size = self.chat_size();
         composer.update(cx, |v, cx| {
@@ -795,9 +873,16 @@ impl Shell {
             return;
         };
         let prompts = ChatPrompts::new(target, theme, cx);
-        let probe = crate::composer_host::field_probe(&self.slash);
+        // The pane's own box, not the main one's.
+        let probe = self
+            .split
+            .composer
+            .as_ref()
+            .map(crate::composer_host::composer_probe);
         prompts.overlays.update(cx, |v, _| {
-            v.set_field_probe(probe);
+            if let Some(probe) = probe {
+                v.set_field_probe(probe);
+            }
             v.set_split_ask(true);
         });
         prompts.set_chat_size(chat_size, cx);

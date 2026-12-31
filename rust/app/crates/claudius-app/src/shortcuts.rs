@@ -28,6 +28,8 @@ use gpui_kit::{Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keys
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
+use crate::pane::PaneId;
+
 /// The key context of the shell's root element.
 pub const CONTEXT: &str = "ClaudiusShell";
 
@@ -2064,13 +2066,26 @@ pub(crate) fn intercept_shift_tab(
         let chord = !m.platform && !m.control && !m.alt;
         let in_field = ev.context_stack.iter().any(|c| c.contains("Input"));
         let Some(shell) = shell.upgrade() else { return };
+        // Whose chat: the active pane's of the main window, or the pop-out's.
+        // The other windows (a Git file, the browser) have none.
+        let at = window.window_handle().window_id();
+        let s = shell.read(cx);
+        let pane = if s.main_window.window_id() == at {
+            s.focused_pane().into()
+        } else if s.pane(PaneId::Window(at), cx).is_some() {
+            PaneId::Window(at)
+        } else {
+            return;
+        };
         // An open picker's window capture listener takes Tab, Shift or not,
         // and stops it before this bubble-phase one (U07h): the composer's
         // interceptor picks, wherever the focus is.
-        if picker_first(&shell, window, cx) {
+        if picker_first(&shell, pane, window, cx) {
             return;
         }
-        let took = shell.update(cx, |s, cx| s.shift_tab(chord, in_field, window, cx));
+        let took = shell.update(cx, |s, cx| {
+            s.shift_tab_in(pane, chord, in_field, window, cx)
+        });
         if took {
             cx.stop_propagation();
         }
@@ -2081,13 +2096,20 @@ pub(crate) fn intercept_shift_tab(
 /// window's, capture phase: SlashCommandPicker.tsx:217).
 fn picker_first(
     shell: &gpui_kit::Entity<crate::shell::Shell>,
+    pane: PaneId,
     window: &gpui_kit::Window,
     cx: &gpui_kit::App,
 ) -> bool {
-    shell
-        .read(cx)
-        .composer()
-        .is_some_and(|c| c.read(cx).picker_listens(window, cx))
+    let shell = shell.read(cx);
+    // Either pane's in the main window: it listens wherever the focus is.
+    let composers = match pane {
+        PaneId::Window(_) => [shell.pane(pane, cx).and_then(|p| p.composer), None],
+        _ => [shell.composer(), shell.split_composer()],
+    };
+    composers
+        .iter()
+        .flatten()
+        .any(|c| c.read(cx).picker_listens(window, cx))
 }
 
 #[cfg(test)]

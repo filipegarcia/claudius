@@ -667,7 +667,7 @@ pub(crate) fn on_key(
 ) {
     let m = e.keystroke.modifiers;
     let mod_key = m.platform || m.control;
-    if shell.state.on_chat() && shell.overlay_kind().is_none() {
+    if shell.state.on_chat() && shell.main_overlay_kind().is_none() {
         if mod_key
             && !m.alt
             && !m.shift

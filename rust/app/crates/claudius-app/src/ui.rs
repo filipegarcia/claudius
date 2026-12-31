@@ -23,6 +23,7 @@ use crate::nav::{
     self, HIDDEN_TABS_CONTEXT, MAIN_CONTEXT, SESSION_TABS_CONTEXT, SIDE_NAV_CONTEXT,
     WORKSPACE_RAIL_CONTEXT,
 };
+use crate::pane::PaneId;
 use crate::shell::Shell;
 use crate::shortcuts::{self, Binding};
 use crate::tabs::{
@@ -245,7 +246,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         // Contained per pane while split view is open; root-level when closed.
         .children(
             (!this.split_open())
-                .then(|| crate::overlays::chat_element(this, cx))
+                .then(|| crate::overlays::chat_element(this, PaneId::Main, cx))
                 .flatten(),
         )
         // Chat prompt modals (`ChatSurface.tsx:3091-3180`, `z-50`: expanded

@@ -48,10 +48,11 @@ use claudius_overlays::{
     TranscriptViewerOverlayView, WorktreesEvent, WorktreesOverlayView,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
-    IntoElement as _, Subscription, Task, Window,
+    AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
+    IntoElement, Subscription, Task, Window,
 };
 
+use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 
 /// Which overlay is open.
@@ -189,6 +190,8 @@ pub(crate) struct OverlaySlot {
     /// What the open Context, Skills or Output style overlay reads: the
     /// chat's session (and for Skills, its lists), as last drawn (GF194).
     reads: Option<String>,
+    /// The pane it opened in, which it reads and acts on (GF35).
+    pane: PaneId,
     /// The shell's focus-lost fallback, once [`sync`] registered it.
     focus_lost: Option<Subscription>,
     /// The context / skills / diff overlays' routes (U10b1).
@@ -218,6 +221,18 @@ impl Shell {
     /// The open overlay.
     pub fn overlay_kind(&self) -> Option<OverlayKind> {
         self.overlay.view.as_ref().map(|(k, _)| *k)
+    }
+
+    /// The pane the open overlay is in.
+    pub fn overlay_pane(&self) -> PaneId {
+        self.overlay.pane
+    }
+
+    /// The open overlay, unless a pop-out has it: what holds the main
+    /// window's keys.
+    pub(crate) fn main_overlay_kind(&self) -> Option<OverlayKind> {
+        self.overlay_kind()
+            .filter(|_| self.overlay.pane.in_main_window())
     }
 
     /// The command palette, while it's open.
@@ -863,7 +878,17 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.remember_focus(window, cx);
+        self.open_viewer_in(PaneId::Main, model, window, cx);
+    }
+
+    fn open_viewer_in(
+        &mut self,
+        pane: PaneId,
+        model: TranscriptViewerModel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remember_focus(pane, window, cx);
         let theme = self.theme;
         let view = cx.new(|cx| TranscriptViewerOverlayView::new(model, theme, window, cx));
         let sub = cx.subscribe_in(
@@ -897,22 +922,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(tab) = self.chat_tab() else {
-            return false;
-        };
-        let (rows, raw_json) = self
-            .chat_view(&tab)
-            .map(|v| extract_viewer_rows(v.read(cx)))
-            .unwrap_or_default();
-        let title = self
-            .tab_views()
-            .into_iter()
-            .find(|t| t.id == tab)
-            .map(|t| t.label)
-            .unwrap_or_default();
-        let model = TranscriptViewerModel::from_rows(Some(tab), title, rows, raw_json);
-        self.open_transcript_viewer(model, window, cx);
-        true
+        self.open_overlay_in(PaneId::Main, "transcript", window, cx)
     }
 
     /// The routes the context, skills and diff overlays read (U10b1).
@@ -921,49 +931,17 @@ impl Shell {
         cx.notify();
     }
 
-    /// The session the overlays may ask the server about: the live chat's
-    /// once it is awake (`/context` and `/skills` would otherwise resume it
-    /// server-side, outside the chat: a restored tab's, or one another
-    /// process owns), else the chat route's bound tab (fixture mode).
-    fn overlay_session(&self) -> Option<String> {
-        match self.live_chat() {
-            Some(c) => Some(c.state())
-                .filter(|s| !s.resting())
-                .and_then(|s| s.session_id.clone()),
-            None => self.chat_tab(),
-        }
-    }
-
-    /// `diffRefreshToken(session.recentEdits)`.
-    fn diff_token(&self) -> String {
-        match self.live_chat() {
-            Some(c) => diff_refresh_token(
-                c.page_state()
-                    .recent_edits
-                    .iter()
-                    .map(|e| e.done.unwrap_or(false)),
-            ),
-            None => diff_refresh_token(std::iter::empty()),
-        }
-    }
-
-    /// Why `/context` has nothing to load: the tab's resume failed, or
-    /// another process runs the session.
-    fn context_unavailable(&self) -> Option<String> {
-        let chat = self.live_chat()?;
-        if let Some(r) = chat.resting() {
-            return r.error;
-        }
-        let s = chat.state();
-        (s.resting() && s.is_owned_elsewhere())
-            .then(|| "This session is running in another Claudius process.".to_owned())
-    }
-
-    fn show_context(&mut self, error: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_context(
+        &mut self,
+        pane: &Pane,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let theme = self.theme;
-        let sid = self.overlay_session();
+        let sid = pane.awake_session();
         let data = self.overlay.sources.clone().map(|s| s.data);
-        self.remember_focus(window, cx);
+        self.remember_focus(pane.id, window, cx);
         let v = cx.new(|cx| {
             let mut v = ContextOverlayView::new(sid, data, theme, cx);
             if let Some(e) = error {
@@ -990,6 +968,20 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.open_overlay_in(PaneId::Main, name, window, cx)
+    }
+
+    /// [`Self::open_named_overlay`] over the chat of `at`, in `window`.
+    pub fn open_overlay_in(
+        &mut self,
+        at: PaneId,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(pane) = self.pane(at, cx) else {
+            return false;
+        };
         let theme = self.theme;
         let sources = self.overlay.sources.clone();
         match name {
@@ -997,15 +989,15 @@ impl Shell {
                 // The breakdown needs the session: a restored tab wakes for
                 // it, and the overlay loads once it is up
                 // ([`Self::follow_session`]).
-                let mut error = self.context_unavailable();
+                let mut error = context_unavailable(&pane);
                 let failed = error.is_some();
-                if let Some(chat) = self.live_chat()
+                if let Some(chat) = &pane.chat
                     && let Some(tab) = chat.resting()
                 {
                     chat.switch_to(&tab.session);
                     error = None;
                 }
-                self.show_context(error, window, cx);
+                self.show_context(&pane, error, window, cx);
                 if failed {
                     // Tried again: the same error counts as news.
                     self.overlay.reads = None;
@@ -1013,9 +1005,9 @@ impl Shell {
                 true
             }
             "skills" => {
-                let sid = self.overlay_session();
+                let sid = pane.awake_session();
                 let ws_root = self.state.active_workspace().map(|w| w.root_path.clone());
-                let (agents, skills, commands, cwd) = match self.live_chat() {
+                let (agents, skills, commands, cwd) = match &pane.chat {
                     Some(c) => {
                         let s = c.page_state();
                         (
@@ -1029,7 +1021,7 @@ impl Shell {
                 };
                 let model = SkillsModel::new(agents, skills, commands, cwd);
                 let data = sources.map(|s| s.data);
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let v = cx.new(|cx| SkillsOverlayView::new(model, sid, data, theme, cx));
                 let sub = self.close_on(&v, window, cx);
                 self.show(OverlayKind::Skills, OverlayView::Skills(v), sub, window, cx);
@@ -1040,34 +1032,58 @@ impl Shell {
                 // ChatSurface.tsx:390, :3039; U21p6i13), not the store's:
                 // on a workspace another client deleted, its routes' 404
                 // (`workspace not found`, the TS's red status error).
-                let ws = self.state.route().workspace().map(str::to_owned);
-                let token = self.diff_token();
+                let ws = self.pane_workspace(&pane);
+                let token = diff_token(&pane);
                 let (git, data) = match sources {
                     Some(s) => (Some(s.git), Some(s.data)),
                     None => (None, None),
                 };
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let v = cx.new(|cx| DiffOverlayView::with_data(ws, &token, git, data, theme, cx));
                 let sub = self.close_on(&v, window, cx);
                 self.show(OverlayKind::Diff, OverlayView::Diff(v), sub, window, cx);
                 true
             }
-            "transcript" => self.open_transcript_viewer_from_chat(window, cx),
+            "transcript" => {
+                let Some(tab) = pane.tab.clone() else {
+                    return false;
+                };
+                let (rows, raw_json) = pane
+                    .view
+                    .as_ref()
+                    .map(|v| extract_viewer_rows(v.read(cx)))
+                    .unwrap_or_default();
+                let title = match at {
+                    PaneId::Window(_) => pane
+                        .read(|s| s.session_title.as_str().map(str::to_owned))
+                        .flatten()
+                        .unwrap_or_else(|| crate::tabs::short_id(&tab)),
+                    _ => self
+                        .tab_views()
+                        .into_iter()
+                        .find(|t| t.id == tab)
+                        .map(|t| t.label)
+                        .unwrap_or_default(),
+                };
+                let model = TranscriptViewerModel::from_rows(Some(tab), title, rows, raw_json);
+                self.open_viewer_in(at, model, window, cx);
+                true
+            }
             "status" => {
-                let facts = self.status_facts(cx);
+                let facts = self.status_facts(&pane, cx);
                 let data = sources.map(|s| s.data);
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let view =
                     cx.new(|cx| StatusOverlayView::with_data(facts, data, theme, window, cx));
                 let sub = cx.subscribe_in(
                     &view,
                     window,
-                    |this: &mut Shell, _, e: &StatusEvent, window, cx| match e {
+                    move |this: &mut Shell, _, e: &StatusEvent, window, cx| match e {
                         StatusEvent::Close => this.close_overlay(window, cx),
                         StatusEvent::Navigate(href) => {
                             let href = href.clone();
                             this.close_overlay(window, cx);
-                            this.open_url(&href, cx);
+                            this.open_page(at, &href, cx);
                         }
                     },
                 );
@@ -1081,15 +1097,15 @@ impl Shell {
                 true
             }
             "rename" => {
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let view = cx.new(|cx| RenameOverlayView::new(theme, window, cx));
                 let sub = cx.subscribe_in(
                     &view,
                     window,
-                    |this: &mut Shell, _, e: &RenameEvent, window, cx| match e {
+                    move |this: &mut Shell, _, e: &RenameEvent, window, cx| match e {
                         RenameEvent::Close => this.close_overlay(window, cx),
                         RenameEvent::Submit(title) => {
-                            this.rename_submit(title.clone(), window, cx);
+                            this.rename_submit(at, title.clone(), window, cx);
                         }
                     },
                 );
@@ -1103,19 +1119,21 @@ impl Shell {
                 true
             }
             "worktrees" => {
-                let cwd = self
+                let cwd = pane
                     .read_chat(cx, |s| s.cwd.as_str().map(str::to_owned))
                     .flatten();
                 let data = self.overlay_data_arc();
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let view =
                     cx.new(|cx| WorktreesOverlayView::new(cwd.as_deref(), data, theme, window, cx));
                 let sub = cx.subscribe_in(
                     &view,
                     window,
-                    |this: &mut Shell, _, e: &WorktreesEvent, window, cx| match e {
+                    move |this: &mut Shell, _, e: &WorktreesEvent, window, cx| match e {
                         WorktreesEvent::Close => this.close_overlay(window, cx),
-                        WorktreesEvent::Open(path) => this.open_worktree(path.clone(), window, cx),
+                        WorktreesEvent::Open(path) => {
+                            this.open_worktree(at, path.clone(), window, cx)
+                        }
                     },
                 );
                 self.show(
@@ -1130,18 +1148,20 @@ impl Shell {
             "output-style" => {
                 // `overlay === "output-style" && session.sessionId`: the
                 // command checked for a session first.
-                let Some(sid) = self.chat_session_id(cx) else {
+                let Some(sid) = pane.session(cx) else {
                     return true;
                 };
                 let data = self.overlay_data_arc();
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let view = cx.new(|cx| OutputStyleOverlayView::new(&sid, data, theme, window, cx));
                 let sub = cx.subscribe_in(
                     &view,
                     window,
-                    |this: &mut Shell, _, e: &OutputStyleEvent, window, cx| match e {
+                    move |this: &mut Shell, _, e: &OutputStyleEvent, window, cx| match e {
                         OutputStyleEvent::Close => this.close_overlay(window, cx),
-                        OutputStyleEvent::Notice(text) => this.chat_toast(text.clone(), cx),
+                        OutputStyleEvent::Notice(text) => {
+                            this.pane_toast(at, text.clone(), None, cx)
+                        }
                     },
                 );
                 self.show(
@@ -1154,7 +1174,7 @@ impl Shell {
                 true
             }
             "mobile" => {
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let view = cx.new(|cx| {
                     MobileQrOverlayView::new(claudius_overlays::mobile::URL, theme, window, cx)
                 });
@@ -1178,19 +1198,19 @@ impl Shell {
                 true
             }
             "cost" => {
-                let facts = self.cost_facts(cx);
+                let facts = self.cost_facts(&pane, cx);
                 let data = self.overlay_data_arc();
-                self.remember_focus(window, cx);
+                self.remember_focus(at, window, cx);
                 let view = cx.new(|cx| CostOverlayView::new(facts, Some(data), theme, window, cx));
                 let sub = cx.subscribe_in(
                     &view,
                     window,
-                    |this: &mut Shell, _, e: &CostEvent, window, cx| match e {
+                    move |this: &mut Shell, _, e: &CostEvent, window, cx| match e {
                         CostEvent::Close => this.close_overlay(window, cx),
                         CostEvent::Navigate(href) => {
                             let href = href.clone();
                             this.close_overlay(window, cx);
-                            this.open_url(&href, cx);
+                            this.open_page(at, &href, cx);
                         }
                     },
                 );
@@ -1201,54 +1221,35 @@ impl Shell {
         }
     }
 
-    /// Reads the chat on screen: the mounted live chat, else the
-    /// composer's bound session over its target.
-    fn read_chat<T>(&self, cx: &App, f: impl FnOnce(&ChatState) -> T) -> Option<T> {
-        if let Some(chat) = self.live_chat() {
-            return Some(f(&chat.page_state()));
-        }
-        let target = self.composer_target.clone()?;
-        let id = self.composer()?.read(cx).model().session_id()?.to_owned();
-        let mut f = Some(f);
-        let mut out = None;
-        target.read(&id, &mut |s| {
-            if let Some(f) = f.take() {
-                out = Some(f(s));
-            }
-        });
-        out
-    }
-
-    /// `session.sessionId`.
-    fn chat_session_id(&self, cx: &App) -> Option<String> {
-        match self.live_chat() {
-            Some(chat) => chat.shown_session(),
-            None => self
-                .composer()
-                .and_then(|c| c.read(cx).model().session_id().map(str::to_owned)),
+    /// The workspace of `pane`'s chat: the route's for the main window's
+    /// (`workspaceId={activeWorkspaceId}`, U21p6i13).
+    fn pane_workspace(&self, pane: &Pane) -> Option<String> {
+        match pane.id {
+            PaneId::Window(_) => pane.workspace.clone(),
+            _ => self.state.route().workspace().map(str::to_owned),
         }
     }
 
     /// The status card's facts now (a chat with no session: the hook's
     /// initial state), with the chat's workspace: `workspaceId=
     /// {activeWorkspaceId}`, `kind === "workspace" ? contextId : null`
-    /// (ChatSurface.tsx:494, :3164), the route's, as the diff card's.
-    fn status_facts(&self, cx: &App) -> StatusFacts {
-        let mut facts = self.read_chat(cx, status_facts_of).unwrap_or_default();
-        facts.workspace_id = self.state.route().workspace().map(str::to_owned);
+    /// (ChatSurface.tsx:494, :3164), as the diff card's.
+    fn status_facts(&self, pane: &Pane, cx: &App) -> StatusFacts {
+        let mut facts = pane.read_chat(cx, status_facts_of).unwrap_or_default();
+        facts.workspace_id = self.pane_workspace(pane);
         if facts.session_id.is_none() {
             // A restored tab's picture isn't in yet.
-            facts.session_id = self.chat_session_id(cx);
+            facts.session_id = pane.session(cx);
         }
         facts
     }
 
     /// The cost overlay's facts now (ChatSurface.tsx:3027-3035).
-    fn cost_facts(&self, cx: &App) -> CostFacts {
-        let mut facts = self.read_chat(cx, cost_facts_of).unwrap_or_default();
-        if self.live_chat().is_some() {
+    fn cost_facts(&self, pane: &Pane, cx: &App) -> CostFacts {
+        let mut facts = pane.read_chat(cx, cost_facts_of).unwrap_or_default();
+        if pane.chat.is_some() {
             // Its breakdown's route resumes the session.
-            facts.session_id = self.overlay_session();
+            facts.session_id = pane.awake_session();
         }
         facts
     }
@@ -1263,19 +1264,22 @@ impl Shell {
             .unwrap_or_else(|| Arc::new(FixtureOverlayData::demo()))
     }
 
-    /// ChatSurface's `showToast(text)`: the chat's toast, the composer's.
-    pub(crate) fn chat_toast(&self, text: String, cx: &mut Context<Self>) {
-        self.chat_toast_for(text, None, cx);
+    /// [`Self::chat_toast_for`] in `pane`'s chat.
+    pub(crate) fn pane_toast(
+        &self,
+        pane: PaneId,
+        text: String,
+        ms: Option<f64>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(p) = self.pane(pane, cx) {
+            p.toast(text, ms, cx);
+        }
     }
 
     /// `showToast(text, ms)`.
     pub(crate) fn chat_toast_for(&self, text: String, ms: Option<f64>, cx: &mut Context<Self>) {
-        if let Some(c) = self.composer() {
-            c.update(cx, |c, cx| match ms {
-                Some(ms) => c.show_toast_for(text, ms, cx),
-                None => c.show_toast(text, cx),
-            });
-        }
+        self.pane_toast(PaneId::Main, text, ms, cx);
     }
 
     /// `onRenameSubmit(title)` (ChatSurface.tsx:2237-2246): with no
@@ -1283,24 +1287,33 @@ impl Shell {
     /// `renameTitle(title)`, and once it settles `setOverlay(null)` (any
     /// of ChatSurface's overlays open then) and the toast `/rename <title>`
     /// shows (`Renamed`, the warning, or `Rename failed: …`).
-    fn rename_submit(&mut self, title: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(target), Some(sid)) = (self.composer_target.clone(), self.chat_session_id(cx))
-        else {
+    fn rename_submit(
+        &mut self,
+        at: PaneId,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.pane(at, cx) else {
+            return;
+        };
+        let (Some(target), Some(sid)) = (&pane.target, pane.session(cx)) else {
             return;
         };
         let rx = target.call(&sid, SessionCall::RenameTitle { title });
         cx.spawn_in(window, async move |this, cx| {
             let v = rx.await.ok();
             this.update_in(cx, |this, window, cx| {
-                if this
-                    .overlay_kind()
-                    .is_some_and(OverlayKind::is_chat_surface)
+                if this.overlay.pane == at
+                    && this
+                        .overlay_kind()
+                        .is_some_and(OverlayKind::is_chat_surface)
                 {
                     this.close_overlay(window, cx);
                 }
                 for a in settle(&Then::Renamed, Settled::Call(v.as_ref())) {
                     if let Action::Toast { text, ms } = a {
-                        this.chat_toast_for(text, ms, cx);
+                        this.pane_toast(at, text, ms, cx);
                     }
                 }
             })
@@ -1311,13 +1324,22 @@ impl Shell {
 
     /// WorktreesOverlay's `onOpen(path)` (ChatSurface.tsx:3083-3088):
     /// `setOverlay(null)`, `createSessionAt(path)` on the chat, the toast.
-    fn open_worktree(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_worktree(
+        &mut self,
+        at: PaneId,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_overlay(window, cx);
         let toast = opened_toast(&path);
-        if let Some(chat) = self.live_chat() {
+        let Some(pane) = self.pane(at, cx) else {
+            return;
+        };
+        if let Some(chat) = &pane.chat {
             chat.start_fresh_at(&path);
         }
-        self.chat_toast(toast, cx);
+        pane.toast(toast, None, cx);
     }
 
     fn close_on<V: gpui_kit::EventEmitter<OverlayEvent>>(
@@ -1348,7 +1370,7 @@ impl Shell {
             SLASH_COMMANDS,
             &crate::shortcuts::palette_rows(mac(), crate::shortcuts::active(cx)),
         );
-        self.remember_focus(window, cx);
+        self.remember_focus(PaneId::Main, window, cx);
         let theme = self.theme;
         let view = cx.new(|cx| CommandPaletteView::new(items, theme, window, cx));
         let sub = cx.subscribe_in(
@@ -1383,6 +1405,7 @@ impl Shell {
             crate::shortcuts::active(cx),
         ));
         self.open_help_view(
+            PaneId::Main,
             OverlayKind::Cheatsheet,
             HelpContent::Shortcuts(model),
             window,
@@ -1399,7 +1422,21 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (commands, skills) = match self.live_chat() {
+        self.open_help_in(PaneId::Main, topic, window, cx);
+    }
+
+    /// [`Self::open_help`] over the chat of `at`.
+    pub(crate) fn open_help_in(
+        &mut self,
+        at: PaneId,
+        topic: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.pane(at, cx) else {
+            return;
+        };
+        let (commands, skills) = match &pane.chat {
             Some(chat) => {
                 let s = chat.page_state();
                 (s.slash_commands.clone(), s.skills.clone())
@@ -1407,28 +1444,29 @@ impl Shell {
             None => (Vec::new(), Vec::new()),
         };
         let model = HelpModel::new(commands, skills, topic);
-        self.open_help_view(OverlayKind::Help, HelpContent::Commands(model), window, cx);
-        self.load_help_commands(window, cx);
+        let content = HelpContent::Commands(model);
+        self.open_help_view(at, OverlayKind::Help, content, window, cx);
+        self.load_help_commands(&pane, window, cx);
     }
 
     /// `useSdkCommands(sessionId)` for the open `/help`: the composer's
     /// list at once, then the session's. A failed read keeps what shows.
-    fn load_help_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn load_help_commands(&mut self, pane: &Pane, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, OverlayView::Help(help))) = &self.overlay.view else {
             return;
         };
         let help = help.downgrade();
-        let loaded = self
-            .composer()
+        let loaded = pane
+            .composer
+            .as_ref()
             .and_then(|c| c.read(cx).model().sdk_commands().map(sdk_command_infos));
         if loaded.is_some() {
             let _ = help.update(cx, |v, cx| v.set_rich_commands(loaded, cx));
         }
-        let (Some(target), Some(sid)) = (self.composer_target.clone(), self.chat_session_id(cx))
-        else {
+        let Some(sid) = pane.session(cx) else {
             return;
         };
-        let rx = target.fetch(FetchRequest {
+        let Some(rx) = pane.fetch(FetchRequest {
             id: FetchId(0),
             method: "GET",
             url: format!(
@@ -1437,7 +1475,9 @@ impl Shell {
             ),
             headers: Vec::new(),
             body: None,
-        });
+        }) else {
+            return;
+        };
         cx.spawn_in(window, async move |_, cx| {
             if let Ok(FetchOutcome::Response { status, body }) = rx.await
                 && (200..300).contains(&status)
@@ -1454,12 +1494,13 @@ impl Shell {
 
     fn open_help_view(
         &mut self,
+        at: PaneId,
         kind: OverlayKind,
         content: HelpContent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.remember_focus(window, cx);
+        self.remember_focus(at, window, cx);
         let theme = self.theme;
         let view = cx.new(|cx| HelpOverlayView::new(content, theme, window, cx));
         let sub = cx.subscribe_in(
@@ -1474,10 +1515,52 @@ impl Shell {
 
     /// The focus to give back: what had it before the first overlay (the
     /// one being replaced has had it since). Read before the new overlay's
-    /// field takes it.
-    fn remember_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// field takes it. An overlay another window has closes: the shell has
+    /// one.
+    fn remember_focus(&mut self, at: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let was = self.overlay.pane;
+        if was != at && !(was.in_main_window() && at.in_main_window()) {
+            self.close_overlay_of(was, cx);
+        }
         if self.overlay.view.is_none() {
             self.overlay.restore = window.focused(cx);
+        }
+        self.overlay.pane = at;
+    }
+
+    /// Closes the overlay `pane` has open, from outside its window.
+    pub(crate) fn close_overlay_of(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if self.overlay.pane != pane || self.overlay.view.take().is_none() {
+            return;
+        }
+        self.overlay._sub = None;
+        let restore = self.overlay.restore.take();
+        let window = match pane {
+            PaneId::Window(id) => self
+                .detached_chats
+                .values()
+                .find(|e| e.window.window_id() == id)
+                .map(|e| e.window),
+            _ => Some(self.main_window),
+        };
+        // Deferred: that window may be the one being updated.
+        cx.defer(move |cx| {
+            if let (Some(window), Some(restore)) = (window, restore) {
+                let _ = window.update(cx, |_, window, cx| window.focus(&restore, cx));
+            }
+        });
+        self.draw_window_overlay(pane, cx);
+        cx.notify();
+    }
+
+    /// Hands a pop-out the overlay it draws, or takes it away.
+    fn draw_window_overlay(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        let PaneId::Window(id) = pane else { return };
+        let drawn = (self.overlay.pane == pane)
+            .then(|| overlay_view(self, cx))
+            .flatten();
+        if let Some(view) = self.detached_view(id) {
+            view.update(cx, |v, cx| v.set_overlay(drawn, cx));
         }
     }
 
@@ -1493,6 +1576,7 @@ impl Shell {
         self.overlay._sub = Some(sub);
         self.overlay.reads = self.overlay_reads(cx);
         self.overlay_focus(window, cx);
+        self.draw_window_overlay(self.overlay.pane, cx);
         cx.notify();
     }
 
@@ -1521,7 +1605,7 @@ impl Shell {
     /// ([`sync`]'s fallback).
     pub(crate) fn drop_chat_overlay(&mut self, cx: &mut Context<Self>) {
         if self
-            .overlay_kind()
+            .main_overlay_kind()
             .is_some_and(OverlayKind::is_chat_surface)
         {
             self.overlay.view = None;
@@ -1534,14 +1618,16 @@ impl Shell {
     /// What the open overlay's props say it reads, for the ones that load
     /// it when they change (`sessionId`; Skills' lists too).
     fn overlay_reads(&self, cx: &App) -> Option<String> {
-        match self.overlay_kind()? {
+        let kind = self.overlay_kind()?;
+        let pane = self.pane(self.overlay.pane, cx)?;
+        match kind {
             OverlayKind::Context => Some(format!(
                 "{:?} {:?}",
-                self.overlay_session(),
-                self.context_unavailable()
+                pane.awake_session(),
+                context_unavailable(&pane)
             )),
             OverlayKind::Skills => {
-                let lists = self.live_chat().map(|c| {
+                let lists = pane.chat.as_ref().map(|c| {
                     let s = c.page_state();
                     (
                         s.agents.len(),
@@ -1550,12 +1636,12 @@ impl Shell {
                         s.cwd.clone(),
                     )
                 });
-                Some(format!("{:?} {lists:?}", self.overlay_session()))
+                Some(format!("{:?} {lists:?}", pane.awake_session()))
             }
             // Its route answers once the session is up.
-            OverlayKind::OutputStyle => self
-                .chat_session_id(cx)
-                .map(|id| format!("{id} {}", self.overlay_session().is_some())),
+            OverlayKind::OutputStyle => pane
+                .session(cx)
+                .map(|id| format!("{id} {}", pane.awake_session().is_some())),
             _ => None,
         }
     }
@@ -1572,11 +1658,12 @@ impl Shell {
         };
         let reads = self.overlay_reads(cx);
         if reads.is_some() && reads != self.overlay.reads {
-            if name == "context" {
+            let at = self.overlay.pane;
+            if name != "context" {
+                self.open_overlay_in(at, name, window, cx);
+            } else if let Some(pane) = self.pane(at, cx) {
                 // Never wakes the tab: only opening it does.
-                self.show_context(self.context_unavailable(), window, cx);
-            } else {
-                self.open_named_overlay(name, window, cx);
+                self.show_context(&pane, context_unavailable(&pane), window, cx);
             }
         }
     }
@@ -1587,13 +1674,66 @@ impl Shell {
             return;
         }
         self.overlay._sub = None;
-        let restore = self
-            .overlay
-            .restore
-            .take()
-            .unwrap_or_else(|| self.focus.clone());
-        window.focus(&restore, cx);
+        let pane = self.overlay.pane;
+        let own = match pane {
+            PaneId::Window(id) => self.detached_view(id).map(|v| v.read(cx).root_focus()),
+            _ => Some(self.focus.clone()),
+        };
+        if let Some(restore) = self.overlay.restore.take().or(own) {
+            window.focus(&restore, cx);
+        }
+        self.draw_window_overlay(pane, cx);
         cx.notify();
+    }
+}
+
+/// `diffRefreshToken(session.recentEdits)`.
+fn diff_token(pane: &Pane) -> String {
+    match &pane.chat {
+        Some(c) => diff_refresh_token(
+            c.page_state()
+                .recent_edits
+                .iter()
+                .map(|e| e.done.unwrap_or(false)),
+        ),
+        None => diff_refresh_token(std::iter::empty()),
+    }
+}
+
+/// Why `/context` has nothing to load: the tab's resume failed, or
+/// another process runs the session.
+fn context_unavailable(pane: &Pane) -> Option<String> {
+    let chat = pane.chat.as_ref()?;
+    if let Some(r) = chat.resting() {
+        return r.error;
+    }
+    let s = chat.state();
+    (s.resting() && s.is_owned_elsewhere())
+        .then(|| "This session is running in another Claudius process.".to_owned())
+}
+
+/// The open overlay follows its pane's session.
+fn follow(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.follow_session(window, cx);
+    // The open `/diff` follows the session's edits (`refreshToken`).
+    if let Some(v) = shell.diff_overlay()
+        && let Some(pane) = shell.pane(shell.overlay.pane, cx)
+    {
+        let token = diff_token(&pane);
+        v.update(cx, |v, cx| v.set_refresh_token(&token, cx));
+    }
+}
+
+/// [`sync`] for a pop-out: its chat changed.
+pub(crate) fn sync_window(
+    shell: &mut Shell,
+    pane: PaneId,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if shell.overlay.pane == pane && shell.overlay.view.is_some() {
+        follow(shell, window, cx);
+        shell.draw_window_overlay(pane, cx);
     }
 }
 
@@ -1613,11 +1753,8 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         });
         shell.overlay.focus_lost = Some(sub);
     }
-    shell.follow_session(window, cx);
-    // The open `/diff` follows the session's edits (`refreshToken`).
-    if let Some(v) = shell.diff_overlay() {
-        let token = shell.diff_token();
-        v.update(cx, |v, cx| v.set_refresh_token(&token, cx));
+    if shell.overlay.pane.in_main_window() {
+        follow(shell, window, cx);
     }
     // Keep the in-session find bar's entries in sync with the active chat
     // transcript (and close it if the user navigated away from chat).
@@ -1663,9 +1800,13 @@ pub(crate) fn transcript_search_element_for_pane(
 /// The open ChatSurface overlay (`OverlayKind::is_chat_surface`, `z-50`,
 /// `ChatSurface.tsx:3004-3089`), drawn before the chat's `z-50` prompt cards
 /// (U21c2x).
-pub(crate) fn chat_element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub(crate) fn chat_element(
+    shell: &Shell,
+    pane: PaneId,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     let (kind, _) = shell.overlay.view.as_ref()?;
-    kind.is_chat_surface().then(|| element(shell, cx))?
+    (kind.is_chat_surface() && shell.overlay.pane == pane).then(|| element(shell, cx))?
 }
 
 /// The open layout overlay (`CommandPalette` / `Cheatsheet`, `z-50`,
@@ -1678,65 +1819,71 @@ pub(crate) fn layout_element(shell: &Shell, cx: &mut Context<Shell>) -> Option<A
 
 /// The open overlay, over the whole window (its theme follows the shell's).
 fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    overlay_view(shell, cx).map(IntoElement::into_any_element)
+}
+
+/// The open overlay's view, on its pane's facts of now.
+fn overlay_view(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyView> {
+    let pane = shell.pane(shell.overlay.pane, cx)?;
     let theme = shell.theme;
     match &shell.overlay.view {
         Some((_, OverlayView::Palette(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Help(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Context(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Skills(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Diff(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::TranscriptViewer(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Status(v))) => {
-            let facts = shell.status_facts(cx);
+            let facts = shell.status_facts(&pane, cx);
             v.update(cx, |v, cx| {
                 v.set_theme(theme, cx);
                 v.set_facts(facts, cx);
             });
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Rename(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Worktrees(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         // `overlay === "output-style" && session.sessionId`.
         Some((_, OverlayView::OutputStyle(v))) => {
-            shell.chat_session_id(cx)?;
+            pane.session(cx)?;
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Mobile(v))) => {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         Some((_, OverlayView::Cost(v))) => {
-            let facts = shell.cost_facts(cx);
+            let facts = shell.cost_facts(&pane, cx);
             v.update(cx, |v, cx| {
                 v.set_theme(theme, cx);
                 v.set_facts(facts, cx);
             });
-            Some(v.clone().into_any_element())
+            Some(v.clone().into())
         }
         None => None,
     }

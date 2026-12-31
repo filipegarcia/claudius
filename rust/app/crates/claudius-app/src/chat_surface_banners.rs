@@ -52,15 +52,17 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, relative,
+    AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle,
+    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    px, relative,
 };
 use serde_json::Value;
 
 use crate::chat::AppEnv;
 use crate::chat_banners::{SM_BREAKPOINT_PX, read_bound};
 use crate::nav::FocusLevel;
+use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 use crate::shortcuts;
 use crate::ui::{Colors, icon, tooltip};
@@ -2924,106 +2926,156 @@ pub fn tab_claim_copy(owner: Option<&serde_json::Value>) -> TabClaimCopy {
 /// another tab holds the write lock, or (U23a) another Claudius process owns
 /// the session (`ownedElsewhere`, the process copy). The app-level resting
 /// tabs (U23) have `holder_tab_id: None`, so `read_only()` is false there.
-pub(crate) fn tab_claim_el(this: &Shell, tab: &str, cx: &mut Context<Shell>) -> Option<AnyElement> {
-    let (read_only, owner) = read_bound(this, tab, |s| (s.read_only(), s.owned_elsewhere.clone()))?;
+pub(crate) fn pane_claim_el(
+    this: &Shell,
+    at: PaneId,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let (read_only, owner) = this
+        .pane(at, cx)?
+        .read(|s| (s.read_only(), s.owned_elsewhere.clone()))?;
     if !read_only {
         return None;
     }
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
-    let copy = tab_claim_copy(owner.as_ref());
+    Some(tab_claim_banner(
+        owner.as_ref(),
+        this.theme,
+        chat_col(this),
+        cx.listener(move |this, _, _, cx| this.answer_claim(at, SurfaceBannerAct::TakeOver, cx)),
+        cx.listener(move |this, _, _, cx| {
+            this.answer_claim(at, SurfaceBannerAct::CreateNewSession, cx)
+        }),
+    ))
+}
+
+impl Shell {
+    /// The claim banner's "Take over" and "Open as new session" in `at`.
+    pub(crate) fn answer_claim(
+        &mut self,
+        at: PaneId,
+        act: SurfaceBannerAct,
+        cx: &mut Context<Self>,
+    ) {
+        if at == PaneId::Main {
+            self.surface_banner_act(act, cx);
+        } else if let Some(pane) = self.pane(at, cx) {
+            answer_claim(&pane, act);
+            cx.notify();
+        }
+    }
+}
+
+/// [`Shell::answer_claim`] off the main pane.
+pub(crate) fn answer_claim(pane: &Pane, act: SurfaceBannerAct) {
+    match (&pane.chat, act) {
+        (Some(chat), SurfaceBannerAct::CreateNewSession) => {
+            chat.start_fresh();
+        }
+        (Some(chat), act) => {
+            if let Some(tab) = &pane.tab {
+                chat.tell(tab, move |s, env| act.apply(s, env));
+            }
+        }
+        (None, _) => {}
+    }
+}
+
+/// The banner itself, for any window.
+pub(crate) fn tab_claim_banner(
+    owner: Option<&serde_json::Value>,
+    theme: ThemeName,
+    col: Pixels,
+    on_take_over: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_open_new: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let c = Colors::of(theme);
+    let copy = tab_claim_copy(owner);
     let msg = copy.message;
     let detail = copy.detail.clone();
-    Some(
-        div()
-            .id("tab-claim-banner")
-            .debug_selector(|| "tab-claim-banner".into())
-            .role(A11yRole::Status)
-            .aria_value(msg)
-            .flex_none()
-            .border_t_1()
-            .border_b_1()
-            .border_color(step_alpha("amber-500", 0.3))
-            .bg(step_alpha("amber-500", 0.1))
-            .px(px(16.))
-            .py(px(8.))
-            .text_size(px(12.))
-            .text_color(Colors::step("amber-200"))
-            .child(
-                div()
-                    .mx_auto()
-                    .w_full()
-                    .max_w(col)
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(icon(IconName::Eye, 14., Colors::step("amber-200")))
-                    .child({
-                        let text = div()
-                            .id("tab-claim-message")
-                            .debug_selector(|| "tab-claim-message".into())
-                            .min_w_0()
-                            .flex_1()
-                            .child(msg);
-                        match detail {
-                            Some(d) => text.tooltip(tooltip(d)),
-                            None => text,
-                        }
-                    })
-                    .child(
-                        div()
-                            .id("tab-claim-take-over")
-                            .pressable(A11yRole::Button, "Take over", c.accent)
-                            .debug_selector(|| "tab-claim-take-over".into())
-                            .flex_none()
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(step_alpha("amber-500", 0.4))
-                            .bg(step_alpha("amber-500", 0.2))
-                            .px(px(8.))
-                            .py(px(2.))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
-                            .cursor_pointer()
-                            .tooltip(tooltip(copy.take_over_title.into()))
-                            .child("Take over")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::TakeOver, cx);
-                            }))
-                            .a11y(),
-                    )
-                    .child(
-                        div()
-                            .id("tab-claim-open-new")
-                            .pressable(A11yRole::Button, "Open as new session", c.accent)
-                            .debug_selector(|| "tab-claim-open-new".into())
-                            .flex_none()
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(c.border)
-                            .bg(c.panel_2)
-                            .px(px(8.))
-                            .py(px(2.))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(c.foreground)
-                            .hover({
-                                let bg = c.panel;
-                                move |d| d.bg(bg)
-                            })
-                            .cursor_pointer()
-                            .tooltip(tooltip("Start a fresh session in this tab".into()))
-                            .child("Open as new session")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::CreateNewSession, cx);
-                            }))
-                            .a11y(),
-                    ),
-            )
-            .a11y_live(Live::Polite)
-            .into_any_element(),
-    )
+    div()
+        .id("tab-claim-banner")
+        .debug_selector(|| "tab-claim-banner".into())
+        .role(A11yRole::Status)
+        .aria_value(msg)
+        .flex_none()
+        .border_t_1()
+        .border_b_1()
+        .border_color(step_alpha("amber-500", 0.3))
+        .bg(step_alpha("amber-500", 0.1))
+        .px(px(16.))
+        .py(px(8.))
+        .text_size(px(12.))
+        .text_color(Colors::step("amber-200"))
+        .child(
+            div()
+                .mx_auto()
+                .w_full()
+                .max_w(col)
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(icon(IconName::Eye, 14., Colors::step("amber-200")))
+                .child({
+                    let text = div()
+                        .id("tab-claim-message")
+                        .debug_selector(|| "tab-claim-message".into())
+                        .min_w_0()
+                        .flex_1()
+                        .child(msg);
+                    match detail {
+                        Some(d) => text.tooltip(tooltip(d)),
+                        None => text,
+                    }
+                })
+                .child(
+                    div()
+                        .id("tab-claim-take-over")
+                        .pressable(A11yRole::Button, "Take over", c.accent)
+                        .debug_selector(|| "tab-claim-take-over".into())
+                        .flex_none()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(step_alpha("amber-500", 0.4))
+                        .bg(step_alpha("amber-500", 0.2))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
+                        .cursor_pointer()
+                        .tooltip(tooltip(copy.take_over_title.into()))
+                        .child("Take over")
+                        .on_click(on_take_over)
+                        .a11y(),
+                )
+                .child(
+                    div()
+                        .id("tab-claim-open-new")
+                        .pressable(A11yRole::Button, "Open as new session", c.accent)
+                        .debug_selector(|| "tab-claim-open-new".into())
+                        .flex_none()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(c.border)
+                        .bg(c.panel_2)
+                        .px(px(8.))
+                        .py(px(2.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c.foreground)
+                        .hover({
+                            let bg = c.panel;
+                            move |d| d.bg(bg)
+                        })
+                        .cursor_pointer()
+                        .tooltip(tooltip("Start a fresh session in this tab".into()))
+                        .child("Open as new session")
+                        .on_click(on_open_new)
+                        .a11y(),
+                ),
+        )
+        .a11y_live(Live::Polite)
+        .into_any_element()
 }
 
 /// 12. `SessionRecapBanner` (`ChatSurface.tsx:2903`).

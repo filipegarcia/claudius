@@ -66,6 +66,7 @@ use gpui_kit::{
 use crate::chat::{ChatPage, ChatSync, LiveChat, bound_tab_state};
 use crate::data::{ActiveSessionState, ShellChange, ShellData, WorkspaceIcon};
 use crate::nav::FocusLevel;
+use crate::pane::{Claim, PaneId};
 use crate::rail::LiveRail;
 use crate::route::{Route, WorkspacePage};
 use crate::shortcuts::{self, *};
@@ -360,9 +361,11 @@ pub struct Shell {
     pub(crate) main_window: gpui_kit::AnyWindowHandle,
     /// Detached / pop-out chat windows keyed by session id (U41).
     pub(crate) detached_chats: crate::chat_window::DetachedChatRegistry,
+    /// The session the user just moved to the main pane (`requestClaim`).
+    pub(crate) claim: Option<Claim>,
     /// The window's `sessionStorage` and page loads, which its chats
     /// share (U04f).
-    tab: WindowTab,
+    pub(crate) tab: WindowTab,
     icons: HashMap<String, IconEntry>,
     pub(crate) store: LocalStore,
     pub(crate) window_hidden: bool,
@@ -656,6 +659,7 @@ impl Shell {
             split,
             main_window: window.window_handle(),
             detached_chats: Default::default(),
+            claim: None,
             tab: WindowTab::new(),
             icons: HashMap::new(),
             store,
@@ -802,7 +806,7 @@ impl Shell {
         // An open overlay (U10a) is modal: its field keeps the keys. So is
         // the file-permissions modal (U18f), and "Close all tabs"' confirm
         // (U35a).
-        if self.overlay_kind().is_some()
+        if self.main_overlay_kind().is_some()
             || self.confirm.is_some()
             || self.file_permissions_modal().is_some()
             || self.bash_viewer().is_some()
@@ -843,9 +847,12 @@ impl Shell {
             view
         } else {
             let source = self.transcripts.clone();
-            let on_action = crate::card_host::on_action(cx.entity().downgrade(), tab.clone());
-            let on_row_action = crate::row_host::on_row_action(cx.entity().downgrade());
-            let on_pill_action = crate::pill_host::on_pill_action(cx.entity().downgrade());
+            let on_action =
+                crate::card_host::on_action(cx.entity().downgrade(), PaneId::Main, tab.clone());
+            let on_row_action =
+                crate::row_host::on_row_action(cx.entity().downgrade(), PaneId::Main);
+            let on_pill_action =
+                crate::pill_host::on_pill_action(cx.entity().downgrade(), PaneId::Main);
             let id = tab.clone();
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, id, theme, cx);
@@ -861,7 +868,7 @@ impl Shell {
             view
         };
         crate::card_host::sync(self, &view, cx);
-        crate::row_host::sync(self, &view, cx);
+        crate::row_host::sync(self, PaneId::Main, &view, cx);
         crate::webview_host::sync(self, &view, cx);
     }
 
@@ -1175,7 +1182,10 @@ impl Shell {
         if text.is_empty() || !self.state.on_chat() {
             return;
         }
-        if let Some(c) = self.composer.clone() {
+        if let Some(c) = self
+            .pane(self.focused_pane().into(), cx)
+            .and_then(|p| p.composer)
+        {
             c.update(cx, |c, cx| c.append(text, window, cx));
         }
     }
@@ -1204,13 +1214,15 @@ impl Shell {
                 v.set_stored_max_height(max_height.as_deref(), cx);
             });
             // A slash command's host half (U07d).
-            self.slash.sub = Some(cx.subscribe_in(
-                &view,
-                window,
-                |this: &mut Shell, _, e, window, cx| this.on_composer_event(e, window, cx),
-            ));
+            self.slash.sub =
+                Some(
+                    cx.subscribe_in(&view, window, |this: &mut Shell, _, e, window, cx| {
+                        this.on_composer_event(PaneId::Main, e, window, cx)
+                    }),
+                );
             // What the cards' field probe reads (U08e).
             self.slash.track(&view);
+            self.watch_box_focus(&view, crate::split_view::SplitPaneId::Primary, window, cx);
             self.composer = Some(view);
             self.send_prompts_from_the_box(window, cx);
         }
@@ -1218,7 +1230,7 @@ impl Shell {
         // The chat container's drops (U07c4) and dictation (U07c3).
         crate::composer_host::sync_composer_host(self, &composer, cx);
         let tab = self.chat_tab();
-        let host = self.composer_host_facts(cx);
+        let host = self.composer_host_facts(PaneId::Main, cx);
         let page = self.chat_page();
         let gone = self.take_page_gone();
         let chat_size = self.chat_size();
@@ -2416,7 +2428,10 @@ impl Shell {
                     l.changed();
                 }
                 // Now, not on the next frame: a covered window gets none.
-                crate::limits::follow(self, cx);
+                crate::limits::follow(self, PaneId::Main, cx);
+                if let Some(slot) = &self.chat {
+                    Claim::check(&mut self.claim, &slot.chat, cx);
+                }
                 cx.notify();
             }
             Some(ChatEffect::ReplaceUrl { url }) => {
@@ -2811,6 +2826,7 @@ impl Render for Shell {
         crate::status::sync_transcript_verbose(self, cx);
         crate::status::sync_transcript_clock(self, cx);
         self.sync_rail_view(window, cx);
+        self.hand_over_drafts(window, cx);
         self.sync_composer(window, cx);
         crate::chat_banners::sync_notices(self, window, cx);
         crate::chat_surface_banners::sync_surface_banners(self, window, cx);

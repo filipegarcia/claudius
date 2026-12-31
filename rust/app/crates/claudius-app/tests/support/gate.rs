@@ -186,12 +186,15 @@ impl Transport for Gated {
         if stream {
             headers.insert("content-type", "text/event-stream".parse().unwrap());
             let id = seen.url.split('/').nth(3).unwrap_or_default().to_owned();
-            let events = [
+            let mut events = vec![
                 json!({"type": "replay_done", "hasMoreAbove": false}),
                 json!({"type": "ready", "sessionId": id}),
-            ]
-            .map(|e| format!("data: {e}\n\n"))
-            .concat();
+            ];
+            // A rule that answers a stream with an array adds its events.
+            if let (_, Value::Array(more)) = self.reply(&seen) {
+                events.extend(more);
+            }
+            let events: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
             let first = futures::stream::iter([Ok(Bytes::from(events))]);
             return Ok(StreamResponse {
                 status: 200,

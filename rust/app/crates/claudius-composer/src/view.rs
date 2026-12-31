@@ -751,6 +751,22 @@ impl ComposerView {
         self.follow_ready(window, cx);
     }
 
+    /// Lets the session go before another box takes it: what is typed goes to
+    /// its draft now. The next [`Self::set_session`] binds as usual.
+    pub fn leave_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let outs = self.model.bind(None);
+        self.reread(window, cx);
+        self.run(outs, window, cx);
+        self.follow_ready(window, cx);
+    }
+
+    /// The page asks for the caret (`focusPane`): the box takes the focus on
+    /// the next frame.
+    pub fn focus_box(&mut self, cx: &mut Context<Self>) {
+        self.pending_focus.on_action();
+        cx.notify();
+    }
+
     /// The chat page the composer is drawn on (U07n): the workspace whose
     /// chat route shows it, `None` on any other route. ChatSurface is the
     /// page of `app/[workspaceId]/page.tsx`, so leaving it for another

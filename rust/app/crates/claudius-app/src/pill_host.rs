@@ -48,6 +48,7 @@ use claudius_settings::{Scope, SettingsData};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, WeakEntity};
 use serde_json::{Map, Value};
 
+use crate::pane::PaneId;
 use crate::route::{Route, WorkspacePage};
 use crate::settings::SettingsScreen;
 use crate::shell::Shell;
@@ -227,8 +228,8 @@ impl Shell {
     }
 }
 
-/// What a transcript's pill asks of the shell.
-pub(crate) fn on_pill_action(shell: WeakEntity<Shell>) -> PillActionHandler {
+/// What a pill of the transcript in `pane` asks of the shell.
+pub(crate) fn on_pill_action(shell: WeakEntity<Shell>, pane: PaneId) -> PillActionHandler {
     Box::new(move |action, window, cx| match action.clone() {
         PillAction::OpenUrl(url) => {
             crate::link_target::open(&url, cx);
@@ -237,8 +238,12 @@ pub(crate) fn on_pill_action(shell: WeakEntity<Shell>) -> PillActionHandler {
             let shell = shell.clone();
             cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
-                    let href = cost_settings_href(s.state().route().workspace());
-                    s.open_url(&href, cx);
+                    let workspace = match pane {
+                        PaneId::Window(_) => s.pane(pane, cx).and_then(|p| p.workspace),
+                        _ => s.state().route().workspace().map(str::to_owned),
+                    };
+                    let href = cost_settings_href(workspace.as_deref());
+                    s.open_page(pane, &href, cx);
                 });
             });
         }
@@ -246,31 +251,31 @@ pub(crate) fn on_pill_action(shell: WeakEntity<Shell>) -> PillActionHandler {
             let shell = shell.clone();
             cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
-                    s.open_url(THRESHOLD_HREF, cx);
+                    s.open_page(pane, THRESHOLD_HREF, cx);
                 });
             });
         }
         PillAction::SwitchToSonnet => {
             let shell = shell.clone();
             cx.defer(move |cx| {
-                let _ = shell.update(cx, |s, _cx| {
-                    if let Some(target) = s.active_status_target() {
-                        target.act(Box::new(|state, env| {
-                            state.set_model(Some(SONNET_TARGET), None, env)
-                        }));
-                    }
+                let _ = shell.update(cx, |s, cx| {
+                    s.pane_act(
+                        pane,
+                        Box::new(|state, env| state.set_model(Some(SONNET_TARGET), None, env)),
+                        cx,
+                    );
                 });
             });
         }
         PillAction::StepEffortDown => {
             let shell = shell.clone();
             cx.defer(move |cx| {
-                let _ = shell.update(cx, |s, _cx| {
-                    if let Some(target) = s.active_status_target() {
-                        target.act(Box::new(|state, env| {
-                            state.set_effort(EFFORT_STEP_DOWN, false, env)
-                        }));
-                    }
+                let _ = shell.update(cx, |s, cx| {
+                    s.pane_act(
+                        pane,
+                        Box::new(|state, env| state.set_effort(EFFORT_STEP_DOWN, false, env)),
+                        cx,
+                    );
                 });
             });
         }
@@ -284,7 +289,7 @@ pub(crate) fn on_pill_action(shell: WeakEntity<Shell>) -> PillActionHandler {
             let shell = shell.clone();
             window.defer(cx, move |window, cx| {
                 let _ = shell.update(cx, |s, cx| {
-                    if let Some(c) = s.composer() {
+                    if let Some(c) = s.pane(pane, cx).and_then(|p| p.composer) {
                         c.update(cx, |c, cx| c.inject_recalled(&text, window, cx));
                     }
                 });

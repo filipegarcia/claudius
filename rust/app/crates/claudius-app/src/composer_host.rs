@@ -77,9 +77,17 @@ use gpui_kit::{
 
 use crate::chat::LiveChat;
 use crate::nav::FocusLevel;
+use crate::pane::{PaneId, session_of};
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Appearance, Shell};
 use crate::split_view::SplitPaneId;
+
+/// A bare `/advisor` where the rail's picker isn't this chat's
+/// (ChatSurface.tsx:1913).
+pub const SPLIT_ADVISOR: &str = "In the split pane, use /advisor <model> or /advisor off";
+pub const WINDOW_ADVISOR: &str = "In this window, use /advisor <model> or /advisor off";
+/// A bare `/goal` where no goal banner is mounted.
+pub const PANE_GOAL: &str = "Here, use /goal <text> or /goal clear";
 
 /// A host request a seam took.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -259,7 +267,7 @@ pub(crate) fn focus_probe_for_pane(
             let s = s.read(cx);
             HostFocus {
                 permission_up: s.permission_up_for_pane(pane, cx),
-                overlay_open: s.overlay_kind().is_some() || !s.is_pane_active(pane),
+                overlay_open: s.main_overlay_kind().is_some() || !s.is_pane_active(pane),
             }
         })
     })
@@ -336,7 +344,7 @@ pub(crate) fn land_after_cards(
         return;
     }
     shell.slash.cards_closed = None;
-    if shell.overlay_kind().is_some() || !shell.is_pane_active(closed.pane) {
+    if shell.main_overlay_kind().is_some() || !shell.is_pane_active(closed.pane) {
         return;
     }
     let composer = match closed.pane {
@@ -537,9 +545,11 @@ impl Shell {
     ///
     /// The card is mounted with the right rail (`!isFocus &&
     /// <BackgroundTasksPanel>`, ChatSurface.tsx:2940; here `screens.rs`'s
-    /// `with_rail`), and its picker is the status line's popover (U09b).
-    pub(crate) fn composer_host_facts(&self, cx: &gpui_kit::App) -> HostFacts {
-        let card = self.card_mounted(cx);
+    /// `with_rail`), and its picker is the status line's popover (U09b). It
+    /// is the main pane's: the split pane has none (`openRailModelPicker`),
+    /// nor has a pop-out while it has no rail.
+    pub(crate) fn composer_host_facts(&self, pane: PaneId, cx: &gpui_kit::App) -> HostFacts {
+        let card = pane == PaneId::Main && self.card_mounted(cx);
         let picker = match self.status_view().filter(|_| card) {
             Some(v) => PickerClaim {
                 open: true,
@@ -549,7 +559,10 @@ impl Shell {
         };
         HostFacts {
             picker,
-            workspace_id: self.state.route().workspace().map(str::to_owned),
+            workspace_id: match pane {
+                PaneId::Window(_) => self.pane(pane, cx).and_then(|p| p.workspace),
+                _ => self.state.route().workspace().map(str::to_owned),
+            },
             is_zen: self.state.focus() == FocusLevel::Zen,
         }
     }
@@ -567,9 +580,10 @@ impl Shell {
                 .is_some_and(|r| r.read(cx).model().is_some())
     }
 
-    /// The composer asked for something.
+    /// The composer of `pane` asked for something.
     pub(crate) fn on_composer_event(
         &mut self,
+        pane: PaneId,
         e: &ComposerEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -587,7 +601,11 @@ impl Shell {
             }
         };
         match h.clone() {
-            Host::Help { topic } => self.open_help(topic, window, cx),
+            Host::Help { topic } => self.open_help_in(pane, topic, window, cx),
+            Host::Navigate(url) if pane != PaneId::Main => match session_of(&url) {
+                Some(id) => self.open_session_in(pane, &id, cx),
+                None => self.open_page(pane, &url, cx),
+            },
             Host::Navigate(url) => {
                 // `router.push("/?…")` (`/rewind`, `/resume`, the
                 // cleared-from banner's Rewind) leaves the chat page for
@@ -608,7 +626,8 @@ impl Shell {
             // `requestOpenModelPicker()`: opens the model picker, or keeps
             // it open.
             Host::ModelPicker { .. } => {
-                if let Some(v) = self.status_view()
+                if pane == PaneId::Main
+                    && let Some(v) = self.status_view()
                     && v.read(cx).open() != Some(Popup::Model)
                 {
                     v.update(cx, |v, cx| v.toggle(Popup::Model, cx));
@@ -635,7 +654,7 @@ impl Shell {
             // All ChatSurface overlays (`context`, `skills`, `diff`, `transcript`,
             // `status`, `rename`, `worktrees`, `output-style`, `mobile`, `cost`).
             Host::Overlay(name) => {
-                if !self.open_named_overlay(name, window, cx) {
+                if !self.open_overlay_in(pane, name, window, cx) {
                     self.slash.seams.push(Seam::Overlay(name))
                 }
             }
@@ -649,6 +668,13 @@ impl Shell {
             // mounted card opens its picker (`setPickerOpen(true)`), whose
             // advisor section is the `/advisor` dialog; no card, no one
             // listens.
+            Host::AdvisorPicker if pane != PaneId::Main => {
+                let text = match pane {
+                    PaneId::Window(_) => WINDOW_ADVISOR,
+                    _ => SPLIT_ADVISOR,
+                };
+                self.pane_toast(pane, text.into(), None, cx);
+            }
             Host::AdvisorPicker => {
                 if self.card_mounted(cx)
                     && let Some(v) = self.status_view()
@@ -660,6 +686,10 @@ impl Shell {
             // `setGoalEditNonce(n + 1)`: the goal banner opens its editor
             // while it is mounted (`session.sessionId && !isZen`,
             // ChatSurface.tsx:2527); a later mount ignores an old nonce.
+            Host::EditGoal if pane != PaneId::Main => {
+                // Neither has the session header yet (GF43).
+                self.pane_toast(pane, PANE_GOAL.into(), None, cx);
+            }
             Host::EditGoal => {
                 if self.state.focus() != FocusLevel::Zen
                     && let Some(g) = self.goal_view()

@@ -49,8 +49,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, deferred,
-    div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, WindowId,
+    deferred, div, px,
 };
 
 use crate::advisor::{self, AdvisorBadge};
@@ -237,6 +237,8 @@ pub struct StatusLineView {
     width: f32,
     /// The window's width at the last render (Tailwind's `sm:`).
     pub(crate) viewport: f32,
+    /// The window it was last drawn in, whose Escape closes its popover.
+    drawn_in: Option<WindowId>,
     pub(crate) open: Option<Popup>,
     /// Where the model picker draws while it's open.
     picker_anchor: PickerAnchor,
@@ -310,9 +312,16 @@ impl StatusLineView {
         // key goes on to whatever has focus (an interceptor that doesn't
         // stop it).
         let weak = cx.entity().downgrade();
-        let keys = cx.intercept_keystrokes(move |ev, _window, cx| {
+        let keys = cx.intercept_keystrokes(move |ev, window, cx| {
             if ev.keystroke.key == "escape" {
-                weak.update(cx, |v, cx| v.close(cx)).ok();
+                let at = window.window_handle().window_id();
+                weak.update(cx, |v, cx| {
+                    // The window's own listener: not another window's key.
+                    if v.drawn_in == Some(at) {
+                        v.close(cx);
+                    }
+                })
+                .ok();
             }
         });
         let mut view = StatusLineView {
@@ -323,6 +332,7 @@ impl StatusLineView {
             props: None,
             width: 0.,
             viewport: 0.,
+            drawn_in: None,
             open: None,
             picker_anchor: PickerAnchor::Chip,
             models: ModelList::Loading,
@@ -1105,6 +1115,7 @@ impl Render for StatusLineView {
         // A press's click-outside and its trigger have both run by now.
         self.seams.downed_out = None;
         self.viewport = f32::from(window.viewport_size().width);
+        self.drawn_in = Some(window.window_handle().window_id());
         self.ensure_model_search(window, cx);
         let c = Colors::of(self.theme);
         let Some(m) = self.model() else {

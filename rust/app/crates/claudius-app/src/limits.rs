@@ -31,20 +31,23 @@
 //! Leaving the chat route unmounts ChatSurface: the hook's state, its cwd
 //! and `auditedSessionRef` go, and the chat asks again when it comes back.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
-use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledText, Task, TextRun,
-    Window, div, font, px,
+    AnyElement, App, ClickEvent, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, StyledText, Task,
+    TextRun, Window, div, font, px,
 };
 use serde_json::{Value, json};
 
+use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 use crate::ui::{Colors, icon, tooltip};
 
@@ -240,12 +243,20 @@ pub fn override_audits(outcome: &FetchOutcome) -> bool {
     }
 }
 
-/// The hook's state on the shell.
+/// The hook's state of each pane on screen, on the shell: `useLimits` runs
+/// in every `ChatSurface`, the split pane's and a pop-out's too (GF42).
 #[derive(Default)]
 pub(crate) struct Limits {
+    panes: HashMap<PaneId, PaneLimits>,
+    today: Option<TodayFn>,
+}
+
+/// One pane's.
+#[derive(Default)]
+struct PaneLimits {
     /// The cwd last asked about (the effect's key).
     cwd: Option<String>,
-    /// Bumped per `GET`: an older one's answer is dropped.
+    /// The `GET` whose answer counts: an older one's is dropped.
     generation: u64,
     /// `state` (`null` until an answer).
     state: Value,
@@ -253,10 +264,9 @@ pub(crate) struct Limits {
     error: Option<String>,
     /// `auditedSessionRef`.
     audited: Option<String>,
-    /// The bound session and its cap, at the last render.
+    /// The pane's session and its cap, at the last look.
     session: Option<String>,
     facts: Option<CapFacts>,
-    today: Option<TodayFn>,
     get: Option<Task<()>>,
 }
 
@@ -267,6 +277,11 @@ impl Limits {
             None => claudius_core::limits_store::today_key(),
         }
     }
+
+    /// The pane is gone: its `ChatSurface` unmounted.
+    pub(crate) fn drop_pane(&mut self, pane: PaneId) {
+        self.panes.remove(&pane);
+    }
 }
 
 /// `new Date().toISOString()`.
@@ -274,110 +289,142 @@ fn now_iso() -> String {
     claudius_core::js_date::to_iso_string(claudius_core::now_ms() as f64).unwrap_or_default()
 }
 
-/// Before each render (after the composer binds): [`follow`]s the cap and
-/// pauses the composer's send while breached.
+/// Before each render (after the composers bind): [`follow`]s the caps of the
+/// main window's panes and pauses their sends while breached.
 pub(crate) fn sync_limits(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let breached = follow(this, cx);
-    pause_send(this, breached, window, cx);
+    for at in [PaneId::Main, PaneId::Split] {
+        let breached = follow(this, at, cx);
+        let composer = match at {
+            PaneId::Main => this.composer(),
+            _ => this.split_composer(),
+        };
+        if let Some(c) = composer {
+            c.update(cx, |c, cx| c.set_send_paused(breached, window, cx));
+        }
+    }
 }
 
-/// Asks for the limits when the bound session's cwd changes, works out the
+/// Asks for the limits when the cwd of `at`'s session changes, works out the
 /// cap and sends the one-shot breach audit; whether the cap is breached.
-/// Also when the chat or the limits change, as a covered window has no
+/// Also when a chat or the limits change, as a covered window has no
 /// render (GF149).
-pub(crate) fn follow(this: &mut Shell, cx: &mut Context<Shell>) -> bool {
-    if !this.state.on_chat() {
-        if this.limits.cwd.is_some() || this.limits.facts.is_some() || !this.limits.state.is_null()
-        {
-            let today = this.limits.today.take();
-            this.limits = Limits {
-                today,
-                ..Limits::default()
-            };
-        }
+pub(crate) fn follow(this: &mut Shell, at: PaneId, cx: &mut Context<Shell>) -> bool {
+    let on_screen = match at {
+        PaneId::Main => this.state.on_chat(),
+        PaneId::Split => this.split_open(),
+        PaneId::Window(_) => true,
+    };
+    let Some(pane) = this.pane(at, cx).filter(|_| on_screen) else {
+        this.limits.drop_pane(at);
         return false;
-    }
-    let bound = this.chat_tab().and_then(|tab| {
-        crate::chat_banners::read_bound(this, &tab, |s| {
-            (
-                s.session_id.clone(),
-                s.cwd.as_str().map(str::to_owned),
-                s.usage.clone(),
-            )
-        })
+    };
+    let bound = pane.read(|s| {
+        (
+            s.session_id.clone(),
+            s.cwd.as_str().map(str::to_owned),
+            s.usage.clone(),
+        )
     });
     let (session, cwd, usage) = bound.unwrap_or((None, None, Value::Null));
+    let limits = this.limits.panes.entry(at).or_default();
     // With no target to ask over yet, the cwd stays unasked until one is
     // set.
-    if cwd != this.limits.cwd && (cwd.is_none() || this.composer_target.is_some()) {
-        this.limits.cwd = cwd.clone();
-        this.limits.generation += 1;
-        this.limits.get = None;
+    if cwd != limits.cwd && (cwd.is_none() || pane.target.is_some()) {
+        limits.cwd = cwd.clone();
+        limits.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        limits.get = None;
         if let Some(cwd) = cwd {
-            get_limits(this, &cwd, cx);
+            get_limits(this, &pane, &cwd, cx);
         }
     }
-    let facts = cap_facts(
-        &this.limits.state,
-        &usage,
-        session.as_deref(),
-        &this.limits.today(),
-    );
-    if facts.breached
-        && let Some(id) = session.as_deref()
-        && this.limits.audited.as_deref() != Some(id)
-    {
-        this.limits.audited = Some(id.to_owned());
-        let ev = audit_event(&now_iso(), "breach", id, &facts, None);
-        send_audit(this, ev, cx);
-    }
+    let today = this.limits.today();
+    let limits = this.limits.panes.entry(at).or_default();
+    let facts = cap_facts(&limits.state, &usage, session.as_deref(), &today);
     let breached = facts.breached;
-    this.limits.session = session;
-    this.limits.facts = Some(facts);
+    let news = session
+        .clone()
+        .filter(|id| breached && limits.audited.as_deref() != Some(id));
+    limits.session = session;
+    limits.facts = Some(facts.clone());
+    if let Some(id) = news {
+        limits.audited = Some(id.clone());
+        let ev = audit_event(&now_iso(), "breach", &id, &facts, None);
+        send_audit(this, &pane, ev, cx);
+    }
+    // A pop-out draws its own banner and pauses its own box.
+    if let PaneId::Window(id) = at
+        && let Some(view) = this.detached_view(id)
+    {
+        view.update(cx, |v, cx| v.set_cap(facts, cx));
+    }
     breached
 }
 
-fn pause_send(this: &mut Shell, on: bool, window: &mut Window, cx: &mut Context<Shell>) {
-    if let Some(c) = this.composer() {
-        c.update(cx, |c, cx| c.set_send_paused(on, window, cx));
-    }
-}
+/// Tells the `GET`s apart, of a pane that left and came back too.
+static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 /// The hook's effect: `GET` the state for `cwd`.
-fn get_limits(this: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
-    let (Some(target), Some(url)) = (this.composer_target.clone(), limits_url(cwd)) else {
+fn get_limits(this: &mut Shell, pane: &Pane, cwd: &str, cx: &mut Context<Shell>) {
+    let (Some(target), Some(url)) = (&pane.target, limits_url(cwd)) else {
         return;
     };
-    let generation = this.limits.generation;
+    let at = pane.id;
+    let limits = this.limits.panes.entry(at).or_default();
+    let generation = limits.generation;
     let rx = target.fetch(claudius_status::target::get(url));
-    this.limits.get = Some(cx.spawn(async move |this, cx| {
+    limits.get = Some(cx.spawn(async move |this, cx| {
         let outcome = rx
             .await
             .unwrap_or_else(|_| FetchOutcome::Failed("TypeError: Failed to fetch".into()));
         this.update(cx, |this, cx| {
-            if this.limits.generation != generation {
+            let Some(limits) = this
+                .limits
+                .panes
+                .get_mut(&at)
+                .filter(|l| l.generation == generation)
+            else {
                 return;
-            }
+            };
             match get_answer(&outcome) {
                 Ok(state) => {
-                    this.limits.state = state;
-                    this.limits.error = None;
+                    limits.state = state;
+                    limits.error = None;
                 }
-                Err(e) => this.limits.error = Some(e),
+                Err(e) => limits.error = Some(e),
             }
-            follow(this, cx);
+            follow(this, at, cx);
             cx.notify();
         })
         .ok();
     }));
 }
 
+/// A `POST`'s state for `cwd`: every pane there has it, so that a session
+/// keeps its override when it moves to another pane.
+fn landed(this: &mut Shell, cwd: &str, state: &Value, cx: &mut Context<Shell>) {
+    let panes: Vec<PaneId> = this
+        .limits
+        .panes
+        .iter_mut()
+        .filter(|(_, l)| l.cwd.as_deref() == Some(cwd))
+        .map(|(at, l)| {
+            l.state = state.clone();
+            *at
+        })
+        .collect();
+    for at in panes {
+        follow(this, at, cx);
+    }
+    cx.notify();
+}
+
 /// `void limits.audit(event)`.
-fn send_audit(this: &mut Shell, event: Value, cx: &mut Context<Shell>) {
-    let (Some(target), Some(url)) = (
-        this.composer_target.clone(),
-        this.limits.cwd.as_deref().and_then(limits_url),
-    ) else {
+fn send_audit(this: &mut Shell, pane: &Pane, event: Value, cx: &mut Context<Shell>) {
+    let cwd = this.limits.panes.get(&pane.id).and_then(|l| l.cwd.clone());
+    let (Some(target), Some(cwd)) = (&pane.target, cwd) else {
+        return;
+    };
+    let Some(url) = limits_url(&cwd) else {
         return;
     };
     let rx = target.fetch(post(url, &json!({"action": "audit", "event": event})));
@@ -387,26 +434,31 @@ fn send_audit(this: &mut Shell, event: Value, cx: &mut Context<Shell>) {
             return;
         };
         if let Some(state) = post_answer(&outcome) {
-            this.update(cx, |this, cx| {
-                this.limits.state = state;
-                cx.notify();
-            })
-            .ok();
+            this.update(cx, |this, cx| landed(this, &cwd, &state, cx))
+                .ok();
         }
     })
     .detach();
 }
 
 impl Shell {
-    /// The bound session's cap at the last render (`capBreached` and its
+    /// The main pane's session's cap at the last look (`capBreached` and its
     /// numbers), on the chat route.
     pub fn cap_facts(&self) -> Option<&CapFacts> {
-        self.limits.facts.as_ref()
+        self.pane_cap(PaneId::Main)
     }
 
-    /// `useLimits`'s `state` and `error`.
+    /// `pane`'s.
+    pub fn pane_cap(&self, pane: PaneId) -> Option<&CapFacts> {
+        self.limits.panes.get(&pane)?.facts.as_ref()
+    }
+
+    /// `useLimits`'s `state` and `error`, in the main pane.
     pub fn limits_state(&self) -> (&Value, Option<&str>) {
-        (&self.limits.state, self.limits.error.as_deref())
+        match self.limits.panes.get(&PaneId::Main) {
+            Some(l) => (&l.state, l.error.as_deref()),
+            None => (&Value::Null, None),
+        }
     }
 
     /// Sets the cap's `todayKey()` (tests: a day boundary).
@@ -414,18 +466,30 @@ impl Shell {
         self.limits.today = Some(today);
     }
 
-    /// CapBreachBanner's "Continue (override)" (`onOverride`, :495):
-    /// `setOverride(sessionId, true)`, then the override's audit with the
-    /// click's cap and spend.
+    /// CapBreachBanner's "Continue (override)" (`onOverride`, :495) in the
+    /// main pane.
     pub fn override_cap(&mut self, cx: &mut Context<Self>) {
-        let (Some(id), Some(facts), Some(target)) = (
-            self.limits.session.clone(),
-            self.limits.facts.clone(),
-            self.composer_target.clone(),
+        self.override_cap_in(PaneId::Main, cx);
+    }
+
+    /// `setOverride(sessionId, true)` for `at`'s session, then the
+    /// override's audit with the click's cap and spend.
+    pub fn override_cap_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        let Some(pane) = self.pane(at, cx) else {
+            return;
+        };
+        let Some(limits) = self.limits.panes.get(&at) else {
+            return;
+        };
+        let (Some(id), Some(facts), Some(cwd), Some(target)) = (
+            limits.session.clone(),
+            limits.facts.clone(),
+            limits.cwd.clone(),
+            pane.target.clone(),
         ) else {
             return;
         };
-        let Some(url) = self.limits.cwd.as_deref().and_then(limits_url) else {
+        let Some(url) = limits_url(&cwd) else {
             return;
         };
         let body = json!({"action": "override", "sessionId": id, "on": true});
@@ -436,12 +500,12 @@ impl Shell {
             };
             this.update(cx, |this, cx| {
                 if let Some(state) = post_answer(&outcome) {
-                    this.limits.state = state;
+                    landed(this, &cwd, &state, cx);
                 }
                 if override_audits(&outcome) {
                     let day = this.limits.today();
                     let ev = audit_event(&now_iso(), "override", &id, &facts, Some(&day));
-                    send_audit(this, ev, cx);
+                    send_audit(this, &pane, ev, cx);
                 }
                 cx.notify();
             })
@@ -479,8 +543,32 @@ fn red(pct: f32) -> Hsla {
 /// CapBreachBanner over the composer, while the bound session's cap is
 /// breached: `border-y border-red-500/30 bg-red-500/10 px-4 py-2 text-xs
 /// text-red-200`, its row in the chat column.
-pub(crate) fn cap_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
-    let facts = this.limits.facts.as_ref().filter(|f| f.breached)?;
+pub(crate) fn cap_banner_el(
+    this: &Shell,
+    pane: PaneId,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let facts = this.pane_cap(pane).filter(|f| f.breached)?;
+    let (col, _) = claudius_gpui_theme::density::chat_column(
+        this.notices_width(),
+        // `max-w-[var(--chat-col)]` (CapBreachBanner.tsx:14).
+        this.chat_size(),
+    );
+    Some(cap_banner(
+        facts,
+        this.theme(),
+        col,
+        cx.listener(move |this, _, _, cx| this.override_cap_in(pane, cx)),
+    ))
+}
+
+/// The banner itself, for any window.
+pub(crate) fn cap_banner(
+    facts: &CapFacts,
+    theme: ThemeName,
+    col: Pixels,
+    on_override: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     let (text, mono) = cap_banner_text(facts);
     let color = Colors::step("red-200");
     let sans = font(fonts::SANS);
@@ -500,68 +588,61 @@ pub(crate) fn cap_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<Any
         at = r.end;
     }
     runs.push(run(text.len() - at, sans));
-    let (col, _) = claudius_gpui_theme::density::chat_column(
-        this.notices_width(),
-        // `max-w-[var(--chat-col)]` (CapBreachBanner.tsx:14).
-        this.chat_size(),
-    );
-    Some(
-        div()
-            .debug_selector(|| "cap-breach-banner".into())
-            .flex_none()
-            .border_t_1()
-            .border_b_1()
-            .border_color(red(0.3))
-            .bg(red(0.1))
-            .px(px(16.))
-            .py(px(8.))
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(color)
-            .child(
-                div()
-                    .debug_selector(|| "cap-breach-row".into())
-                    .w_full()
-                    .max_w(col)
-                    .mx_auto()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex_none()
-                            .child(icon(IconName::TriangleAlert, 14., color)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .child(StyledText::new(text).with_runs(runs)),
-                    )
-                    .child(
-                        div()
-                            .id("cap-breach-override")
-                            .pressable(Role::Button, OVERRIDE_LABEL, this.theme())
-                            .debug_selector(|| "cap-breach-override".into())
-                            .flex_none()
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(red(0.4))
-                            .bg(red(0.2))
-                            .hover(|d| d.bg(red(0.3)))
-                            .px(px(8.))
-                            .py(px(2.))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .cursor_pointer()
-                            .child(OVERRIDE_LABEL)
-                            .tooltip(tooltip(OVERRIDE_TITLE.into()))
-                            .on_click(cx.listener(|this, _, _, cx| this.override_cap(cx)))
-                            .a11y(),
-                    ),
-            )
-            .into_any_element(),
-    )
+    div()
+        .debug_selector(|| "cap-breach-banner".into())
+        .flex_none()
+        .border_t_1()
+        .border_b_1()
+        .border_color(red(0.3))
+        .bg(red(0.1))
+        .px(px(16.))
+        .py(px(8.))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(color)
+        .child(
+            div()
+                .debug_selector(|| "cap-breach-row".into())
+                .w_full()
+                .max_w(col)
+                .mx_auto()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_none()
+                        .child(icon(IconName::TriangleAlert, 14., color)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(StyledText::new(text).with_runs(runs)),
+                )
+                .child(
+                    div()
+                        .id("cap-breach-override")
+                        .pressable(Role::Button, OVERRIDE_LABEL, theme)
+                        .debug_selector(|| "cap-breach-override".into())
+                        .flex_none()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(red(0.4))
+                        .bg(red(0.2))
+                        .hover(|d| d.bg(red(0.3)))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .cursor_pointer()
+                        .child(OVERRIDE_LABEL)
+                        .tooltip(tooltip(OVERRIDE_TITLE.into()))
+                        .on_click(on_override)
+                        .a11y(),
+                ),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

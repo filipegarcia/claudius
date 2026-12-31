@@ -32,6 +32,7 @@ use futures::channel::oneshot;
 use gpui_kit::{App, Context, Entity, WeakEntity};
 use serde_json::Value;
 
+use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 use crate::targets::settings_reply;
 
@@ -171,9 +172,12 @@ fn image_loader(shell: &mut Shell) -> Option<ImageLoader> {
 
 /// The route's workspace as the cards' file link.
 fn file_link(shell: &Shell) -> Option<FileLink> {
-    let state = shell.state();
-    let id = state.route().workspace()?;
-    state
+    link_of(shell, shell.state().route().workspace()?)
+}
+
+fn link_of(shell: &Shell, id: &str) -> Option<FileLink> {
+    shell
+        .state()
         .workspaces()
         .iter()
         .find(|w| w.id == id)
@@ -203,6 +207,20 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
         v.set_chat_size(chat_size, cx);
         v.set_prose_max_cols(prose_cols, cx);
         v.set_image_loader(images, cx);
+    });
+}
+
+/// A pop-out's transcript: where its files link, and the settings the cards
+/// read. Its images and prose width are its own chat's.
+pub(crate) fn sync_window(shell: &Shell, pane: &Pane, cx: &mut Context<Shell>) {
+    let Some(view) = &pane.view else { return };
+    let link = pane.workspace.as_deref().and_then(|id| link_of(shell, id));
+    let show = show_previews(shell.store.get(SHOW_PREVIEWS_KEY));
+    let editor = editor(shell.store.get(EDITOR_KEY));
+    let size = shell.cards.workflow_size.unwrap_or("medium");
+    view.update(cx, |v, cx| {
+        v.set_file_link(link, cx);
+        v.set_card_settings(show, editor, size, cx);
     });
 }
 
@@ -248,29 +266,29 @@ fn ask_workflow_size(shell: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
     .detach();
 }
 
-/// Where a tab's card links go. The shell's part runs after the view's
-/// click (`defer`), outside the view's update.
-pub(crate) fn on_action(shell: WeakEntity<Shell>, tab: String) -> ActionHandler {
+/// Where the card links of a tab in `pane` go. The shell's part runs after
+/// the view's click (`defer`), outside the view's update.
+pub(crate) fn on_action(shell: WeakEntity<Shell>, pane: PaneId, tab: String) -> ActionHandler {
     Box::new(move |action, _window, cx| match action {
         CardAction::OpenInEditor(link) => {
             if let Err(why) = open_in_editor(link, cx) {
                 eprintln!("[cards] {why}");
                 let shell = shell.clone();
                 cx.defer(move |cx| {
-                    let _ = shell.update(cx, |s, cx| s.chat_toast(why, cx));
+                    let _ = shell.update(cx, |s, cx| s.pane_toast(pane, why, None, cx));
                 });
             }
         }
         CardAction::OpenFiles(link) => {
             let (shell, href) = (shell.clone(), link.href.clone());
             cx.defer(move |cx| {
-                let _ = shell.update(cx, |s, cx| s.open_url(&href, cx));
+                let _ = shell.update(cx, |s, cx| s.open_page(pane, &href, cx));
             });
         }
         CardAction::ReopenAsk { tool_use_id } => {
             let (shell, tab, id) = (shell.clone(), tab.clone(), tool_use_id.clone());
             cx.defer(move |cx| {
-                let _ = shell.update(cx, |s, cx| reopen_ask(s, &tab, &id, cx));
+                let _ = shell.update(cx, |s, cx| reopen_ask(s, pane, &tab, &id, cx));
             });
         }
     })
@@ -312,16 +330,25 @@ pub(crate) fn open_in_editor(link: &EditorLink, cx: &mut App) -> Result<(), Stri
 /// ask into view (`scrollIntoView({ block: "center" })`; it is the
 /// transcript's last item, T07b2b, so the transcript goes to its end);
 /// another resurrects the question, or toasts when its input has none.
-fn reopen_ask(shell: &mut Shell, tab: &str, tool_use_id: &str, cx: &mut Context<Shell>) {
-    let mut input = None;
-    shell
-        .transcripts
-        .read(tab, &mut |st| input = ask_input(st, tool_use_id));
-    let (Some(input), Some(prompts)) = (input, shell.tab_prompts(tab)) else {
+fn reopen_ask(
+    shell: &mut Shell,
+    pane: PaneId,
+    tab: &str,
+    tool_use_id: &str,
+    cx: &mut Context<Shell>,
+) {
+    let Some(pane) = shell
+        .pane(pane, cx)
+        .filter(|p| p.tab.as_deref() == Some(tab))
+    else {
+        return;
+    };
+    let input = pane.read(|st| ask_input(st, tool_use_id)).flatten();
+    let (Some(input), Some(prompts)) = (input, pane.prompts) else {
         return;
     };
     if prompts.reopen_ask(tool_use_id, &input, cx)
-        && let Some(view) = shell.chat_view(tab)
+        && let Some(view) = pane.view
     {
         view.update(cx, |v, cx| v.jump_to_latest(cx));
     }

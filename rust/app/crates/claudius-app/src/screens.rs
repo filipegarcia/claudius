@@ -20,6 +20,7 @@ use gpui_kit::assets::IconName;
 use serde_json::Value;
 
 use crate::nav::FocusLevel;
+use crate::pane::PaneId;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Shell, focus_label};
 use crate::split_view::{SPLIT_RATIO_STEP, SplitPaneId};
@@ -537,11 +538,15 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             // ChatSurface.tsx:2821-2853: session errors + session-ended-hint.
             .children(crate::chat_surface_banners::error_list_el(this, &tab.id))
             // ChatSurface.tsx:2867: TabClaimBanner when read-only.
-            .children(crate::chat_surface_banners::tab_claim_el(this, &tab.id, cx))
+            .children(crate::chat_surface_banners::pane_claim_el(
+                this,
+                PaneId::Main,
+                cx,
+            ))
             // CapBreachBanner (U07g) over the composer, then
             // ResumeFromSummaryPanel, ContextWarningBanner (U09n), and
             // SessionRecapBanner (ChatSurface.tsx:2903).
-            .children(crate::limits::cap_banner_el(this, cx))
+            .children(crate::limits::cap_banner_el(this, PaneId::Main, cx))
             .children(crate::chat_banners::resume_offer_el(this, cx))
             .children(crate::chat_banners::context_banner_el(this, cx))
             .children(
@@ -905,6 +910,12 @@ fn split_chat(
                     ))
                     .children(transcript),
             )
+            .children(crate::chat_surface_banners::pane_claim_el(
+                this,
+                PaneId::Split,
+                cx,
+            ))
+            .children(crate::limits::cap_banner_el(this, PaneId::Split, cx))
             .children(prompts.as_ref().map(|p| p.docked_permission.clone()))
             .children(composer)
             .into_any_element();
@@ -953,7 +964,7 @@ fn split_view(
         .h_full()
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, _, _, cx| this.focus_pane(SplitPaneId::Primary, cx)),
+            cx.listener(|this, _, _, cx| this.set_active_pane(SplitPaneId::Primary, cx)),
         )
         .child(chat_pane_header(
             SplitPaneId::Primary,
@@ -965,11 +976,7 @@ fn split_view(
         ))
         .child(with_status_line(this, chat(this, c, window, cx)))
         .children(primary_prompts.as_ref().map(|p| p.ask_overlay.clone()))
-        .children(
-            primary_active
-                .then(|| crate::overlays::chat_element(this, cx))
-                .flatten(),
-        )
+        .children(crate::overlays::chat_element(this, PaneId::Main, cx))
         .children(primary_prompts.as_ref().map(|p| p.overlays.clone()));
 
     let secondary_pane = div()
@@ -984,7 +991,7 @@ fn split_view(
         .h_full()
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, _, _, cx| this.focus_pane(SplitPaneId::Split, cx)),
+            cx.listener(|this, _, _, cx| this.set_active_pane(SplitPaneId::Split, cx)),
         )
         .child(chat_pane_header(
             SplitPaneId::Split,
@@ -996,11 +1003,7 @@ fn split_view(
         ))
         .child(split_chat(this, c, window, cx))
         .children(split_prompts.as_ref().map(|p| p.ask_overlay.clone()))
-        .children(
-            split_active
-                .then(|| crate::overlays::chat_element(this, cx))
-                .flatten(),
-        )
+        .children(crate::overlays::chat_element(this, PaneId::Split, cx))
         .children(split_prompts.as_ref().map(|p| p.overlays.clone()));
 
     let entity = cx.entity().downgrade();

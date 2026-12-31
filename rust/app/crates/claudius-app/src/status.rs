@@ -23,6 +23,7 @@ use claudius_chat::TranscriptSource;
 use claudius_chat::verbose::Verbose;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
+use claudius_status::modes;
 use claudius_status::notify::Permission;
 use claudius_status::seams::{Focus, Mark, WorkspaceEntry};
 use claudius_status::target::closed;
@@ -39,6 +40,7 @@ use crate::chat::LiveChat;
 use crate::data::{Workspace, WorkspaceIcon};
 use crate::fixture::FixtureShellData;
 use crate::nav::FocusLevel;
+use crate::pane::PaneId;
 use crate::shell::Shell;
 
 #[derive(Default)]
@@ -328,8 +330,23 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.shift_tab_in(PaneId::Main, chord, in_field, window, cx)
+    }
+
+    /// [`Self::shift_tab`] on the chat of `pane` (`paneActiveRef`).
+    pub(crate) fn shift_tab_in(
+        &mut self,
+        pane: PaneId,
+        chord: bool,
+        in_field: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(p) = self.pane(pane, cx) else {
+            return false;
+        };
         let status = self.status_view().filter(|_| self.state.on_chat());
-        let (in_box, box_empty) = self.composer().map_or((false, true), |c| {
+        let (in_box, box_empty) = p.composer.as_ref().map_or((false, true), |c| {
             let c = c.read(cx);
             (
                 c.editor().read(cx).focus_handle(cx).is_focused(window),
@@ -338,11 +355,31 @@ impl Shell {
         });
         let rule = crate::shortcuts::shift_tab(crate::shortcuts::ShiftTabTarget {
             chord,
-            on_chat: status.is_some(),
+            on_chat: match pane {
+                PaneId::Main => status.is_some(),
+                _ => p.tab.is_some(),
+            },
             in_box,
             box_empty,
             in_field,
         });
+        if pane != PaneId::Main {
+            if rule != crate::shortcuts::ShiftTab::Cycle {
+                return false;
+            }
+            // The settings are the workspace's, which the status line read.
+            let disabled = self
+                .status_view()
+                .map(|v| v.read(cx).settings().disabled_modes())
+                .unwrap_or_default();
+            let mode = p.read(|s| claudius_status::line::StatusProps::of(s).permission_mode);
+            let waking = p.chat.as_ref().is_some_and(|c| c.snapshot().is_waking());
+            if let Some(mode) = mode.filter(|m| m != modes::UNKNOWN_MODE.mode && !waking) {
+                let next = modes::next_permission_mode(&mode, &disabled);
+                p.act(Box::new(move |s, env| s.set_permission_mode(next, env)));
+            }
+            return true;
+        }
         match (rule, status) {
             (crate::shortcuts::ShiftTab::Cycle, Some(v)) => v.update(cx, |v, cx| v.cycle_mode(cx)),
             _ => false,

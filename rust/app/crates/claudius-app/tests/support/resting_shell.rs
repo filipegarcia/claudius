@@ -179,14 +179,17 @@ pub fn app() -> TestAppContext {
 
 /// The shell, its chat resting on A.
 pub fn open(app: &mut TestAppContext, data: Arc<Data>) -> (Entity<Shell>, &mut VisualTestContext) {
+    open_stored(app, data, LocalStore::in_memory())
+}
+
+/// [`open`] with what an earlier run saved.
+pub fn open_stored(
+    app: &mut TestAppContext,
+    data: Arc<Data>,
+    store: LocalStore,
+) -> (Entity<Shell>, &mut VisualTestContext) {
     let (shell, cx) = app.add_window_view(|window, cx| {
-        Shell::with_store(
-            data,
-            Appearance::Fixed(ThemeName::Dark),
-            LocalStore::in_memory(),
-            window,
-            cx,
-        )
+        Shell::with_store(data, Appearance::Fixed(ThemeName::Dark), store, window, cx)
     });
     cx.simulate_resize(size(px(1440.), px(900.)));
     wait(cx, "the chat resting on A", |cx| {

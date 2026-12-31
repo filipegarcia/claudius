@@ -14,12 +14,15 @@
 //!   browser, a fork opens `/?session=<id>` (the chat mounts anew on it)
 //!   and a failed one is the chat's toast.
 
+use std::collections::HashMap;
+
 use claudius_chat::TranscriptView;
 use claudius_chat::tips::{self, TipContext};
 use claudius_chat::view::{RowAction, RowActionHandler};
 use gpui_kit::{Context, Entity, WeakEntity};
 use serde_json::Value;
 
+use crate::pane::{PaneId, session_of};
 use crate::shell::Shell;
 
 /// The shell's part.
@@ -28,8 +31,8 @@ pub(crate) struct RowHost {
     /// The launch was counted (`bumped`, the module-level guard).
     bumped: bool,
     /// `planModeUsed` and the session it latched for
-    /// (`planModeLatchSessionId`).
-    plan: Option<(Option<String>, bool)>,
+    /// (`planModeLatchSessionId`), of each pane.
+    plan: HashMap<PaneId, Option<(Option<String>, bool)>>,
 }
 
 /// `ChatSurface`'s plan-mode latch (`ChatSurface.tsx:404-411`): a new
@@ -60,15 +63,26 @@ pub fn has_default_mode(extra: &serde_json::Map<String, Value>) -> bool {
         .is_some_and(claudius_agent::js::truthy)
 }
 
-/// Hands the bound transcript view its tips' context.
-pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Context<Shell>) {
+/// Hands `at`'s transcript view its tips' context.
+pub(crate) fn sync(
+    shell: &mut Shell,
+    at: PaneId,
+    view: &Entity<TranscriptView>,
+    cx: &mut Context<Shell>,
+) {
+    let Some(pane) = shell.pane(at, cx) else {
+        return;
+    };
     if !shell.row_host.bumped {
         shell.row_host.bumped = true;
         let next = tips::bumped_startup_count(shell.store.get(tips::STARTUP_COUNT_KEY));
         shell.store.set(tips::STARTUP_COUNT_KEY, &next);
     }
     let state = shell.state();
-    let workspace = state.route().workspace().map(str::to_owned);
+    let workspace = match at {
+        PaneId::Window(_) => pane.workspace.clone(),
+        _ => state.route().workspace().map(str::to_owned),
+    };
     let open_tabs = workspace
         .as_deref()
         .and_then(|w| state.strip(w))
@@ -77,7 +91,7 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
         .as_deref()
         .and_then(|id| state.workspaces().iter().find(|w| w.id == id))
         .is_some_and(|w| has_default_mode(&w.extra));
-    let shown = shell.live_chat().map(|c| c.page_state());
+    let shown = pane.chat.as_ref().map(|c| c.page_state());
     // Restore files needs the session live, for its checkpoints.
     let live = shown.as_ref().is_none_or(|s| !s.resting());
     let (session, plan) = match shown {
@@ -87,7 +101,10 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
         }
         None => (None, false),
     };
-    let used = plan_mode_used(&mut shell.row_host.plan, session.as_deref(), plan);
+    let used = {
+        let latch = shell.row_host.plan.entry(at).or_default();
+        plan_mode_used(latch, session.as_deref(), plan)
+    };
     let ctx = TipContext {
         open_tabs,
         plan_mode_nudge_eligible: used && !default_mode,
@@ -104,9 +121,9 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
     });
 }
 
-/// Where a tab's row actions go. The shell's part runs after the view's
-/// click (`defer`), outside the view's update.
-pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
+/// Where the row actions of a tab in `pane` go. The shell's part runs after
+/// the view's click (`defer`), outside the view's update.
+pub(crate) fn on_row_action(shell: WeakEntity<Shell>, pane: PaneId) -> RowActionHandler {
     Box::new(move |action, window, cx| {
         let shell = shell.clone();
         match action.clone() {
@@ -114,7 +131,7 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
                 let Some(window) = window else { return };
                 window.defer(cx, move |window, cx| {
                     let _ = shell.update(cx, |s, cx| {
-                        if let Some(c) = s.composer() {
+                        if let Some(c) = s.pane(pane, cx).and_then(|p| p.composer) {
                             c.update(cx, |c, cx| c.send_from_page(&cmd, window, cx));
                         }
                     });
@@ -144,6 +161,12 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
             }
             RowAction::Navigate(href) => cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
+                    if pane != PaneId::Main {
+                        return match session_of(&href) {
+                            Some(id) => s.open_session_in(pane, &id, cx),
+                            None => s.open_page(pane, &href, cx),
+                        };
+                    }
                     // `router.push("/?session=<id>")` leaves the chat page
                     // for the root, which sends it back to the workspace:
                     // the chat mounts anew and boots from the URL, as the
@@ -157,15 +180,14 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
             }),
             RowAction::JumpToSession(session_id) => cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
-                    s.update_state(cx, |st| st.select_tab(&session_id));
+                    s.select_tab_routed(&session_id, cx);
+                    if !pane.in_main_window() {
+                        let _ = s.main_window.update(cx, |_, w, _| w.activate_window());
+                    }
                 });
             }),
             RowAction::Toast(text) => cx.defer(move |cx| {
-                let _ = shell.update(cx, |s, cx| {
-                    if let Some(c) = s.composer() {
-                        c.update(cx, |c, cx| c.show_toast(text, cx));
-                    }
-                });
+                let _ = shell.update(cx, |s, cx| s.pane_toast(pane, text, None, cx));
             }),
         }
     })

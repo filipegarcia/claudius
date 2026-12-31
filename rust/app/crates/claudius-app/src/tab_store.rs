@@ -154,6 +154,12 @@ impl WindowTab {
         Self::default()
     }
 
+    /// The write lanes, which the split pane's and the pop-outs' chats share:
+    /// a session's draft goes from one box to another (GF520).
+    pub(crate) fn lanes(&self) -> Lanes {
+        self.lanes.clone()
+    }
+
     /// The window's `sessionStorage`.
     pub fn storage(&self) -> &TabStore {
         &self.storage
