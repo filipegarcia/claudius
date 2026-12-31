@@ -158,6 +158,8 @@ fn main() -> anyhow::Result<()> {
         );
         return Ok(());
     }
+    // Before any thread or child: the engine's chats run in this process.
+    claudius_agent::fd_limit::raise();
     // `--smoke` (U21c2w2c): CI's launch check, over the fixture; never on
     // macOS, where its window would open on the user's screen.
     let smoke = match claudius_app::smoke::parse(&std::env::args_os().skip(1).collect::<Vec<_>>()) {

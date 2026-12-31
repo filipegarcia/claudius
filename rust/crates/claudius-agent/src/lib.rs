@@ -38,6 +38,7 @@ pub const SDK_VERSION: &str = "0.3.358";
 
 pub mod binary;
 pub mod error;
+pub mod fd_limit;
 pub mod folder;
 pub mod hooks;
 pub mod js;

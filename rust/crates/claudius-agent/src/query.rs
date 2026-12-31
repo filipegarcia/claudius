@@ -492,8 +492,9 @@ impl Query {
         #[cfg(unix)]
         {
             prepare_fork();
-            // SAFETY: the closure only makes system calls (`proc_pidinfo`
-            // on macOS, `getrlimit`, `fcntl`, `close`): no allocation, no
+            // SAFETY: the closure only makes system calls (`close_range`
+            // on Linux, `proc_pidinfo` on macOS, `getrlimit`, `fcntl`,
+            // `close`): no allocation, no
             // locks.
             unsafe {
                 cmd.pre_exec(close_leaked_fds);
@@ -890,36 +891,30 @@ pub fn prepare_fork() {
 /// the probe made each spawn's window last 10 ms, and hundreds under load.
 /// For that long another CLI whose stdin the host had just ended saw no
 /// EOF (the child held a copy of the write end), and each spawn held
-/// `SPAWN` that long.
+/// `SPAWN` that long. The limit is that high or higher ([`fd_limit`]). Linux
+/// marks them all close-on-exec with one call.
+///
+/// [`fd_limit`]: crate::fd_limit
 #[cfg(unix)]
 pub fn close_leaked_fds() -> std::io::Result<()> {
-    #[cfg(target_os = "macos")]
+    // Linux 5.11 and later; an older kernel answers with an error.
+    // SAFETY: a system call that takes three numbers.
+    #[cfg(target_os = "linux")]
+    if unsafe {
+        libc::syscall(
+            libc::SYS_close_range,
+            3 as libc::c_uint,
+            libc::c_uint::MAX,
+            libc::CLOSE_RANGE_CLOEXEC,
+        )
+    } == 0
     {
-        const MAX: usize = 1024;
-        let mut fds = [libc::proc_fdinfo {
-            proc_fd: 0,
-            proc_fdtype: 0,
-        }; MAX];
-        let size = std::mem::size_of_val(&fds) as libc::c_int;
-        // SAFETY: `proc_pidinfo` (a system call) writes at most `size`
-        // bytes of `proc_fdinfo` records into the buffer we pass.
-        let got = unsafe {
-            libc::proc_pidinfo(
-                libc::getpid(),
-                libc::PROC_PIDLISTFDS,
-                0,
-                fds.as_mut_ptr().cast(),
-                size,
-            )
-        };
-        // A full buffer may have been cut short: probe them all then.
-        if got > 0 && got < size {
-            let n = got as usize / std::mem::size_of::<libc::proc_fdinfo>();
-            for info in &fds[..n] {
-                close_if_inheritable(info.proc_fd);
-            }
-            return Ok(());
-        }
+        return Ok(());
+    }
+    // The second one takes 64 KB of the spawning thread's stack.
+    #[cfg(target_os = "macos")]
+    if close_listed::<1024>() || close_listed::<8192>() {
+        return Ok(());
     }
     let mut lim = libc::rlimit {
         rlim_cur: 0,
@@ -935,6 +930,37 @@ pub fn close_leaked_fds() -> std::io::Result<()> {
         close_if_inheritable(fd);
     }
     Ok(())
+}
+
+/// [`close_leaked_fds`] by the kernel's list of the open descriptors; false,
+/// with nothing closed, when there are `MAX` or more.
+#[cfg(target_os = "macos")]
+fn close_listed<const MAX: usize>() -> bool {
+    let mut fds = [libc::proc_fdinfo {
+        proc_fd: 0,
+        proc_fdtype: 0,
+    }; MAX];
+    let size = std::mem::size_of_val(&fds) as libc::c_int;
+    // SAFETY: `proc_pidinfo` (a system call) writes at most `size` bytes of
+    // `proc_fdinfo` records into the buffer we pass.
+    let got = unsafe {
+        libc::proc_pidinfo(
+            libc::getpid(),
+            libc::PROC_PIDLISTFDS,
+            0,
+            fds.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    // A full buffer may have been cut short.
+    if got <= 0 || got >= size {
+        return false;
+    }
+    let n = got as usize / std::mem::size_of::<libc::proc_fdinfo>();
+    for info in &fds[..n] {
+        close_if_inheritable(info.proc_fd);
+    }
+    true
 }
 
 /// [`close_leaked_fds`]'s step: close `fd` (above stdio) unless it is

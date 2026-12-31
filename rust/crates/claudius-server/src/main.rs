@@ -191,10 +191,11 @@ const JOBS_LIMIT: std::time::Duration = std::time::Duration::from_millis(6500);
 const LEFT_THREADS: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn main() -> anyhow::Result<()> {
+    let open_files = claudius_agent::fd_limit::raise();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let res = rt.block_on(run());
+    let res = rt.block_on(run(open_files));
     rt.shutdown_timeout(LEFT_THREADS);
     claudius_server::logging::flush();
     res
@@ -227,9 +228,12 @@ fn drive_exit() {
     }
 }
 
-async fn run() -> anyhow::Result<()> {
+async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
     claudius_server::logging::init();
     let args = parse_args()?;
+    if let Some((before, after)) = open_files.filter(|(before, after)| before != after) {
+        tracing::info!("open files: {before} -> {after}");
+    }
     // Watched from the start, so an EOF during the boot below still stops
     // the server as soon as it listens.
     let stdin_closed = if args.exit_on_stdin_eof {
