@@ -719,7 +719,7 @@ impl Render for DetachedChatWindow {
                 .into_any_element()
         };
 
-        div()
+        claudius_dialog::follow_keys(div(), window, cx)
             .id("claudius-chat-window")
             .debug_selector(|| "claudius-chat-window".into())
             .track_focus(&self.focus)

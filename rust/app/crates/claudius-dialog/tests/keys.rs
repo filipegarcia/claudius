@@ -10,12 +10,16 @@
 
 use std::sync::Arc;
 
-use claudius_dialog::{Answer, Ids, Look, PAGE_WIDTH, PageDialog, Spec, sync};
+use claudius_dialog::{
+    Answer, Ids, Look, Modal, ModalSpec, PAGE_WIDTH, PageDialog, Platform, Spec, follow_keys, sync,
+    sync_modal,
+};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Render, Styled as _, TestAppContext,
-    TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
+    IntoElement, KeyBinding, KeyDownEvent, KeyUpEvent, Keystroke, ParentElement as _, Render,
+    Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px,
+    size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::component::input::{Input, InputState};
@@ -29,6 +33,9 @@ struct Host {
     /// Opened after the next answer (a prompt's alert).
     then: Option<Spec>,
     dialog: Option<PageDialog>,
+    /// The same for a custom-body modal.
+    want_modal: Option<ModalSpec>,
+    modal: Option<Modal>,
     search: Entity<InputState>,
     /// Another field, focused by the answer when `focus_other` is set (a
     /// page that opens an editor, say).
@@ -57,7 +64,20 @@ impl Render for Host {
                 },
             )
         });
-        div()
+        sync_modal(&mut self.modal, self.want_modal.clone(), window, cx);
+        let modal = self.modal.as_ref().map(|m| {
+            m.render(
+                ThemeName::Dark,
+                div().child("body").into_any_element(),
+                window,
+                cx,
+                |host: &mut Host, _, cx| {
+                    host.want_modal = None;
+                    cx.notify();
+                },
+            )
+        });
+        follow_keys(div(), window, cx)
             .key_context("Host")
             .on_action(cx.listener(|h, _: &HostDismiss, _, _| h.host_keys.push("escape")))
             .on_action(cx.listener(|h, _: &HostSubmit, _, _| h.host_keys.push("enter")))
@@ -66,6 +86,7 @@ impl Render for Host {
             .child(div().w(px(300.)).child(Input::new(&self.search)))
             .child(div().w(px(300.)).child(Input::new(&self.other)))
             .children(dialog)
+            .children(modal)
     }
 }
 
@@ -99,6 +120,8 @@ fn open(app: &mut TestAppContext) -> Ui {
                     pending: None,
                     then: None,
                     dialog: None,
+                    want_modal: None,
+                    modal: None,
                     search: cx.new(|cx| InputState::new(window, cx)),
                     other: cx.new(|cx| InputState::new(window, cx)),
                     focus_other: false,
@@ -146,6 +169,22 @@ impl Ui {
 
     fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// `key` goes down (or repeats: a repeat may come without its flag).
+    fn down(&mut self, key: &'static str, is_held: bool) {
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        });
+        self.settle();
+    }
+
+    fn up(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyUpEvent { keystroke });
         self.settle();
     }
 
@@ -283,14 +322,151 @@ fn confirm_tab_cycles_ok_cancel_and_space_presses_the_focused_one() {
     assert_eq!(ui.focus(), "search");
 }
 
+/// Enter with Cancel focused: OK on macOS, Cancel elsewhere (GF344). On OK,
+/// and in a prompt's field, it is OK everywhere.
 #[test]
-fn confirm_enter_is_ok_even_on_cancel_as_on_macos() {
+fn enter_on_cancel_is_ok_only_on_macos() {
+    let mac = cfg!(target_os = "macos");
+    let here = if mac { Platform::Mac } else { Platform::Other };
+    assert_eq!(Platform::CURRENT, here);
+    assert_eq!(Spec::confirm("?", ids("confirm")).platform, here);
+    for (platform, on_cancel) in [(Platform::Mac, true), (Platform::Other, false)] {
+        let mut app = app();
+        let mut ui = open(&mut app);
+        let confirm = || Spec::confirm("Delete?", ids("confirm")).platform(platform);
+        let prompt = || Spec::prompt("Name", "a", ids("prompt")).platform(platform);
+        ui.show(confirm());
+        ui.keys("tab enter");
+        ui.show(confirm());
+        ui.keys("tab tab enter");
+        ui.show(prompt());
+        ui.keys("tab enter");
+        ui.show(prompt());
+        ui.keys("tab tab enter");
+        // From the field itself, the Enter before it let go.
+        ui.up("enter");
+        ui.show(prompt());
+        ui.keys("enter");
+        let text = |yes: bool| Answer::Prompt(yes.then(|| "a".into()));
+        assert_eq!(
+            ui.answers(),
+            vec![
+                Answer::Confirm(on_cancel),
+                Answer::Confirm(true),
+                text(on_cancel),
+                text(true),
+                text(true),
+            ],
+            "{platform:?}"
+        );
+        assert!(ui.host_keys().is_empty());
+    }
+}
+
+// A key held down (GF345) -------------------------------------------------
+
+#[test]
+fn a_key_down_since_before_the_dialog_answers_nothing_until_it_comes_up() {
+    let confirm = || Spec::confirm("Delete?", ids("confirm"));
+    let prompt = || Spec::prompt("Name", "a", ids("prompt"));
+    let alert = || Spec::alert("Invalid name", ids("alert"));
+    let cases = [
+        (confirm(), "enter", Answer::Confirm(true)),
+        (confirm(), "space", Answer::Confirm(true)),
+        (confirm(), "escape", Answer::Confirm(false)),
+        (prompt(), "enter", Answer::Prompt(Some("a".into()))),
+        (prompt(), "escape", Answer::Prompt(None)),
+        (alert(), "enter", Answer::Alert),
+        (alert(), "space", Answer::Alert),
+        (alert(), "escape", Answer::Alert),
+    ];
+    for (spec, key, answer) in cases {
+        let mut app = app();
+        let mut ui = open(&mut app);
+        let what = format!("{key} on {:?}", spec.kind);
+        ui.down(key, false);
+        ui.show(spec);
+        ui.down(key, true);
+        // Escape's repeats carry no flag on macOS.
+        ui.down(key, false);
+        assert!(ui.is_open(), "{what}: a repeat");
+        ui.up(key);
+        assert!(ui.is_open(), "{what}: its release");
+        assert_eq!(ui.answers(), []);
+        ui.down(key, false);
+        ui.up(key);
+        assert_eq!(ui.answers(), [answer], "{what}: a press of its own");
+        assert!(!ui.is_open());
+    }
+}
+
+/// The Enter that answers a question isn't the next one's answer, even when
+/// the next is the same question again.
+#[test]
+fn a_held_key_answers_one_dialog() {
+    let again = Spec::confirm("Delete?", ids("confirm"));
+    let other = Spec::confirm("Force?", ids("confirm"));
+    for next in [again.clone(), other] {
+        let mut app = app();
+        let mut ui = open(&mut app);
+        ui.host.update(&mut ui.cx, |h, _| h.then = Some(next));
+        ui.show(again.clone());
+        ui.down("enter", false);
+        ui.down("enter", true);
+        ui.down("enter", false);
+        assert_eq!(ui.answers(), [Answer::Confirm(true)]);
+        assert!(ui.is_open());
+        ui.up("enter");
+        ui.keys("enter");
+        assert_eq!(ui.answers().len(), 2);
+        assert!(!ui.is_open());
+    }
+}
+
+/// Another key isn't held, and a release that never reached the window
+/// (let go in another one) doesn't swallow presses for good.
+#[test]
+fn only_the_held_key_waits() {
     let mut app = app();
     let mut ui = open(&mut app);
+    ui.down("enter", false);
     ui.show(Spec::confirm("Delete?", ids("confirm")));
-    ui.keys("tab");
-    ui.keys("enter");
-    assert_eq!(ui.answers(), vec![Answer::Confirm(true)]);
+    ui.keys("escape");
+    assert_eq!(ui.answers(), [Answer::Confirm(false)]);
+
+    ui.down("enter", false);
+    ui.show(Spec::confirm("Delete?", ids("confirm")));
+    ui.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(4));
+    ui.down("enter", false);
+    assert_eq!(ui.answers().last(), Some(&Answer::Confirm(true)));
+}
+
+#[test]
+fn a_held_escape_leaves_a_modal_open() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.down("escape", false);
+    ui.host.update(&mut ui.cx, |h, cx| {
+        h.want_modal = Some(ModalSpec {
+            backdrop: "modal-backdrop".into(),
+            card: "modal-card".into(),
+            label: None,
+            stops: 0,
+            max_width: 400,
+            priority: None,
+            dismiss_on_backdrop: false,
+            window_anchored: false,
+        });
+        cx.notify();
+    });
+    ui.settle();
+    ui.down("escape", false);
+    ui.up("escape");
+    assert!(ui.drawn("modal-card"));
+    ui.keys("escape");
+    assert!(!ui.drawn("modal-card"));
 }
 
 #[test]

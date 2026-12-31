@@ -2645,6 +2645,7 @@ impl Render for Shell {
             .size_full()
             .on_key_down(cx.listener(Self::prompt_key))
             .on_key_down(cx.listener(crate::chrome::on_key));
+        let root = claudius_dialog::follow_keys(root, window, cx);
         let root = crate::menu_bar::on_actions(root, cx);
         on_actions(root, cx)
             .on_show_menu(|at, window, cx| {

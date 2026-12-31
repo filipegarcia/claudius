@@ -924,6 +924,9 @@ fn a_press_on_a_control_focuses_the_shell_not_the_control() {
     assert_eq!(region(&shell, cx), "other");
     keys(cx, "escape");
     assert!(!cx.read(|cx| shell.read(cx).overflow_open()));
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("escape").unwrap(),
+    });
     // "Close all tabs"' confirm gives the focus back to the shell.
     focus_box(&shell, cx);
     click(cx, "tabs-close-all");

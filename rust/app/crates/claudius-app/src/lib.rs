@@ -98,6 +98,7 @@ pub fn init(theme: ThemeName, cx: &mut App) {
     claudius_files::view::bind(cx);
     claudius_git::view::bind(cx);
     claudius_overlays::bind(cx);
+    claudius_dialog::bind(cx);
     menu_bar::install(cx);
     // What the right-click menu's items do (U18c, U18c2).
     claudius_context_menu::init(cx);

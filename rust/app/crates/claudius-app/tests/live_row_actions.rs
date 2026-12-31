@@ -34,7 +34,8 @@ use claudius_client::state::ChatState;
 use claudius_client::{DisplayBlock, Role};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+    Entity, Focusable as _, KeyUpEvent, Keystroke, Modifiers, TestAppContext, TestDispatcher,
+    VisualTestContext, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -222,6 +223,9 @@ fn the_rows_actions_reach_the_server_the_composer_and_the_store() {
     assert!(cx.debug_bounds("restore-files-dialog").is_none());
     assert!(!find_open(cx), "the find bar closes with the dialog");
     let focus_both = cx.update(|window, cx| window.focused(cx));
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("escape").unwrap(),
+    });
     // Without the find bar, Escape still just closes the dialog.
     hover(cx);
     click(cx, "restore-files-button");

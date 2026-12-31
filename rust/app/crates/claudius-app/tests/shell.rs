@@ -380,7 +380,10 @@ fn close_all_confirm_has_the_browsers_keys() {
     assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
     assert_eq!(tabs(&shell, cx).len(), 6);
 
-    // Space on open presses OK.
+    // Space on open presses OK (let go first: a held one does nothing).
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
     cx.click("tabs-close-all");
     cx.press("space");
     assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));

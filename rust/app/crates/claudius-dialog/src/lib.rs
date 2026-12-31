@@ -7,10 +7,14 @@
 //! - **Escape** is the user aborting: `prompt()` returns `null`, `confirm()`
 //!   `false` ("the user responded negatively"), `alert()` closes.
 //! - **Enter** responds positively: `prompt()` returns the field's text,
-//!   `confirm()` `true`, `alert()` closes. Wherever focus is in the dialog,
-//!   as on macOS, where Chromium's dialog buttons don't take Return
-//!   (`PlatformStyle::kReturnClicksFocusedControl` is false there) and the
-//!   default button (OK) does. **Space** presses the focused button.
+//!   `confirm()` `true`, `alert()` closes. On macOS wherever focus is in the
+//!   dialog: Chromium's dialog buttons don't take Return there
+//!   (`PlatformStyle::kReturnClicksFocusedControl` is false) and the default
+//!   button (OK) does. Elsewhere it presses a focused Cancel ([`Platform`]).
+//!   **Space** presses the focused button.
+//! - **A key held down** since before the dialog opened, or since the answer
+//!   to the dialog before it, does nothing in the dialog until it comes up
+//!   (see [`follow_keys`]).
 //! - `prompt()`'s field starts with the default text **selected**, as
 //!   Chromium's prompt does.
 //! - **Focus** moves into the dialog when it opens (the field for a prompt,
@@ -35,7 +39,9 @@
 //! focus), draws [`PageDialog::render`] and maps the [`Answer`] back onto its
 //! model.
 
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
@@ -45,9 +51,10 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnchoredPositionMode, AnyElement, App, AppContext as _, Context, Div, ElementId, Entity,
-    FocusHandle, Focusable as _, Global, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
-    KeyDownEvent, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Window, anchored, deferred, div, point, px,
+    FocusHandle, Focusable as _, Global, Hsla, InteractiveElement, IntoElement, KeyBinding,
+    KeyDownEvent, KeyUpEvent, KeystrokeEvent, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowId, anchored, deferred,
+    div, point, px,
 };
 
 gpui_kit::actions!(page_dialog, [Cancel, Confirm, FocusNext, FocusPrev]);
@@ -59,19 +66,109 @@ pub const CONTEXT: &str = "PageDialog";
 /// Shift-Tab stay inside the modal, and Enter is left to the focused button.
 pub const MODAL_CONTEXT: &str = "ModalDialog";
 
-/// Whether [`bind`] ran in this app.
-struct Bound;
+/// How long after its last press or repeat a key still counts as held. The
+/// slowest repeat a system offers is about 2 s; this only matters for a key
+/// that came up unseen (in another window, or with ⌘ down on macOS).
+const HELD_FOR: Duration = Duration::from_secs(3);
 
-impl Global for Bound {}
+/// The last key that went down in a window (only that one repeats).
+struct Down {
+    key: String,
+    /// Its press or latest repeat.
+    at: Instant,
+    /// It was down when a dialog opened or was answered.
+    spent: bool,
+}
 
-/// Escape, Enter, Tab and Shift-Tab in the dialog. [`sync`] and [`sync_modal`]
-/// call it when a dialog opens, so neither the app nor a page has to; binding
-/// twice is a no-op.
-pub fn bind(cx: &mut App) {
-    if cx.has_global::<Bound>() {
+/// The keys held, per window. Set once [`bind`] ran in this app.
+#[derive(Default)]
+struct Keys {
+    down: HashMap<WindowId, Down>,
+    /// The windows whose key-ups are seen ([`follow_keys`]).
+    followed: HashSet<WindowId>,
+}
+
+impl Global for Keys {}
+
+/// Follows the keys of a window whose root is `root`, so that a dialog
+/// opening in it knows which one is held. For the root of every window that
+/// shows dialogs. (Without it a dialog still knows the key that answered the
+/// one it follows directly.)
+pub fn follow_keys<E: InteractiveElement>(root: E, window: &Window, cx: &mut App) -> E {
+    bind(cx);
+    let id = window.window_handle().window_id();
+    if !cx.global::<Keys>().followed.contains(&id) {
+        cx.global_mut::<Keys>().followed.insert(id);
+    }
+    root.capture_key_up(key_up)
+}
+
+/// A key came up: its next press is a new one.
+fn key_up(e: &KeyUpEvent, window: &mut Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    let down = &mut cx.global_mut::<Keys>().down;
+    if down.get(&id).is_some_and(|d| d.key == e.keystroke.key) {
+        down.remove(&id);
+    }
+}
+
+/// A key went down or repeated, before anything else sees it: a spent one
+/// goes no further while a dialog has the focus.
+fn key_down(e: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+    if e.keystroke.is_modifier_key() {
         return;
     }
-    cx.set_global(Bound);
+    let in_dialog = e
+        .context_stack
+        .iter()
+        .any(|c| c.contains(CONTEXT) || c.contains(MODAL_CONTEXT));
+    let now = cx.background_executor().now();
+    let id = window.window_handle().window_id();
+    let keys = cx.global_mut::<Keys>();
+    let spent = keys.down.get(&id).is_some_and(|d| {
+        d.spent && d.key == e.keystroke.key && now.duration_since(d.at) < HELD_FOR
+    });
+    if in_dialog || keys.followed.contains(&id) {
+        let down = Down {
+            key: e.keystroke.key.clone(),
+            at: now,
+            spent,
+        };
+        keys.down.insert(id, down);
+    }
+    if in_dialog && spent {
+        cx.stop_propagation();
+    }
+}
+
+/// A dialog opened or was answered: the key that is down is used up.
+fn spend_key(window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    if let Some(d) = cx.global_mut::<Keys>().down.get_mut(&id) {
+        d.spent = true;
+    }
+}
+
+/// A dialog closed with none after it: in a window that isn't followed
+/// nothing sees its key come up any more.
+fn forget_unseen(window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    let keys = cx.global_mut::<Keys>();
+    if !keys.followed.contains(&id) {
+        keys.down.remove(&id);
+    }
+}
+
+/// Escape, Enter, Tab and Shift-Tab in the dialog, and the watch for held
+/// keys. [`sync`] and [`sync_modal`] call it when a dialog opens, so a page
+/// needn't; the app calls it at startup, for the key that opens the first
+/// one. Binding twice is a no-op.
+pub fn bind(cx: &mut App) {
+    if cx.has_global::<Keys>() {
+        return;
+    }
+    cx.set_global(Keys::default());
+    cx.intercept_keystrokes(key_down).detach();
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(CONTEXT)),
@@ -92,6 +189,24 @@ pub enum Kind {
     Confirm,
     /// `prompt(message, default)`: a field, Cancel / OK.
     Prompt { default: String },
+}
+
+/// Whose dialog buttons to follow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    /// Enter is always the default button, OK.
+    Mac,
+    /// Enter presses the focused button.
+    Other,
+}
+
+impl Platform {
+    /// This build's.
+    pub const CURRENT: Platform = if cfg!(target_os = "macos") {
+        Platform::Mac
+    } else {
+        Platform::Other
+    };
 }
 
 /// How the dialog closed, as the browser's call returns it.
@@ -202,6 +317,8 @@ pub struct Spec {
     pub message: SharedString,
     pub ids: Ids,
     pub look: Look,
+    /// [`Platform::CURRENT`], but in a test.
+    pub platform: Platform,
 }
 
 impl Spec {
@@ -229,7 +346,13 @@ impl Spec {
             message: message.into(),
             ids,
             look: Look::default(),
+            platform: Platform::CURRENT,
         }
+    }
+
+    pub fn platform(mut self, platform: Platform) -> Spec {
+        self.platform = platform;
+        self
     }
 
     pub fn look(mut self, look: Look) -> Spec {
@@ -329,6 +452,7 @@ pub struct PageDialog {
 impl PageDialog {
     fn open(spec: Spec, restore: Option<FocusHandle>, window: &mut Window, cx: &mut App) -> Self {
         bind(cx);
+        spend_key(window, cx);
         let input = match &spec.kind {
             Kind::Prompt { default } => {
                 let default = default.clone();
@@ -411,12 +535,15 @@ impl PageDialog {
             message,
             ids,
             look,
+            platform,
         } = &self.spec;
         let answer = |ok: bool| {
             let parts = self.parts.clone();
             let on_answer = on_answer.clone();
             move |view: &mut V, window: &mut Window, cx: &mut Context<V>| {
                 let a = parts.answer(ok, cx);
+                // The same question asked again is a new one to answer.
+                spend_key(window, cx);
                 on_answer(view, a, window, cx);
             }
         };
@@ -461,7 +588,8 @@ impl PageDialog {
                 })
                 .child(input)
         });
-        let (cancel, confirm) = (answer(false), answer(true));
+        let (cancel, no, yes) = (answer(false), answer(false), answer(true));
+        let on_cancel = (*platform == Platform::Other).then(|| self.parts.cancel.clone());
         let (next, prev) = (self.parts.clone(), self.parts.clone());
         let role = match kind {
             Kind::Prompt { .. } => Role::Dialog,
@@ -472,7 +600,14 @@ impl PageDialog {
             .aria_label(message.clone())
             .key_context(CONTEXT)
             .on_action(cx.listener(move |view, _: &Cancel, window, cx| cancel(view, window, cx)))
-            .on_action(cx.listener(move |view, _: &Confirm, window, cx| confirm(view, window, cx)))
+            .on_action(cx.listener(move |view, _: &Confirm, window, cx| {
+                if on_cancel.as_ref().is_some_and(|h| h.is_focused(window)) {
+                    no(view, window, cx);
+                } else {
+                    yes(view, window, cx);
+                }
+            }))
+            .capture_key_up(key_up)
             .on_action(
                 cx.listener(move |_, _: &FocusNext, window, cx| next.cycle(true, window, cx)),
             )
@@ -529,6 +664,7 @@ pub fn sync(slot: &mut Option<PageDialog>, want: Option<Spec>, window: &mut Wind
         None => {
             if let Some(d) = slot.take() {
                 d.close(window, cx);
+                forget_unseen(window, cx);
             }
         }
         Some(want) => {
@@ -586,6 +722,7 @@ impl Modal {
         cx: &mut App,
     ) -> Self {
         bind(cx);
+        spend_key(window, cx);
         let focus = cx.focus_handle();
         let stops: Vec<FocusHandle> = (0..spec.stops)
             .map(|_| cx.focus_handle().tab_stop(true))
@@ -684,6 +821,7 @@ impl Modal {
         let prev_stops = self.stops.clone();
         let mut backdrop_el = hit(backdrop)
             .key_context(MODAL_CONTEXT)
+            .capture_key_up(key_up)
             .on_action(cx.listener(move |view, _: &Cancel, window, cx| {
                 esc_close(view, window, cx);
             }))
@@ -752,6 +890,7 @@ pub fn sync_modal(
         None => {
             if let Some(m) = slot.take() {
                 m.close(window, cx);
+                forget_unseen(window, cx);
             }
         }
         Some(want) => {

@@ -450,6 +450,37 @@ fn delete_on_the_list_asks_first() {
     assert_eq!(ui.route(), Route::page(W1, WorkspacePage::Sessions));
 }
 
+/// An Enter held since before the question opened doesn't answer it until it
+/// comes up (GF345): the shell follows its window's keys.
+#[test]
+fn a_held_enter_doesn_t_confirm_a_delete() {
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    let press = |ui: &mut Ui| {
+        ui.cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        ui.settle();
+    };
+    press(&mut ui);
+    let (route, listed) = (ui.route(), ui.listed());
+    ui.data.requests();
+    ui.click("session-delete-2");
+    press(&mut ui);
+    assert!(ui.drawn("sessions-confirm"));
+    ui.cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+    });
+    ui.settle();
+    assert!(ui.drawn("sessions-confirm"));
+    assert_eq!((ui.route(), ui.listed()), (route, listed.clone()));
+    press(&mut ui);
+    assert!(!ui.drawn("sessions-confirm"));
+    assert!(!ui.listed().contains(&listed[2]));
+}
+
 /// The Sessions list delete confirm runs on `claudius-dialog` (U35c): modal
 /// `AlertDialog` named by the question, focus moves to OK on open, Tab /
 /// Shift-Tab stay inside the dialog, Space presses the focused button, Enter
