@@ -33,8 +33,8 @@ url = "2"
 # The versions wry already links.
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSEvent", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSError", "NSGeometry", "NSString", "NSURL", "NSURLRequest"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAlert", "NSApplication", "NSButton", "NSButtonCell", "NSCell", "NSControl", "NSEvent", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSTextField", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSDate", "NSError", "NSGeometry", "NSRange", "NSString", "NSTimer", "NSURL", "NSURLRequest"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigationAction", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWindowFeatures"] }
 
 [dev-dependencies]

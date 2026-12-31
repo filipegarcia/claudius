@@ -20,6 +20,9 @@ pub struct WryPanes;
 
 /// A pane's web view and the tasks that serve it (dropped with it).
 struct WryPane {
+    // First, so a question that is up is answered before its page goes.
+    #[cfg(target_os = "macos")]
+    _ui: crate::page_ui::PageUi,
     webview: Rc<gpui_webview::WebView>,
     _links: Task<()>,
     #[cfg(target_os = "macos")]
@@ -123,8 +126,9 @@ impl PaneFactory for WryPanes {
         let webview = Rc::new(webview);
         #[cfg(target_os = "macos")]
         {
-            use crate::{mac, page_ui};
-            page_ui::install(webview.raw(), None);
+            use crate::{mac, page_ui, sheets};
+            let requests = page_ui::Requests::default();
+            let ui = page_ui::install(webview.raw(), requests, Rc::new(sheets::AppKit));
             if !config.webrtc && !mac::webrtc_off(webview.raw()) {
                 eprintln!("[webview] this WebKit has no switch for WebRTC");
             }
@@ -152,6 +156,7 @@ impl PaneFactory for WryPanes {
                 }
             });
             Ok(Box::new(WryPane {
+                _ui: ui,
                 webview,
                 _links: links_task,
                 _load: load,

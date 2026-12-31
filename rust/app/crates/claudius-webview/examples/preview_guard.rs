@@ -6,7 +6,7 @@
 //! ```
 //!
 //! The page reads its own folder, connects out (to a listener on this machine), asks for
-//! WebKit's mock microphone (never the Mac's own) and for a window, and follows links by
+//! WebKit's mock microphone (never the Mac's own) and for a window, opens a dialog, and follows links by
 //! itself, then again after a click the example posts to its own hidden window (which opens
 //! one). It exits 1 when something got through that shouldn't, or a file of the page's own
 //! didn't load.
@@ -32,15 +32,27 @@ mod mac {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use claudius_webview::dialogs::{Answer, Question};
+    use claudius_webview::page_ui::{Done, TakeDown};
     use claudius_webview::sandbox::{self, Gesture, Served};
     use claudius_webview::{mac, native, page_ui};
     use futures::channel::mpsc;
-    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
     use objc2_foundation::NSPoint;
 
     use crate::support;
 
     const FONT: &[u8] = include_bytes!("../../claudius-gpui-theme/assets/fonts/Geist-Regular.ttf");
+
+    /// A preview's page never gets to ask the user anything.
+    struct Nobody;
+
+    impl page_ui::Sheets for Nobody {
+        fn ask(&self, q: &Question, _: bool, _: &NSWindow, _: Done<Answer>) -> TakeDown {
+            println!("the user was asked: {q:?}");
+            std::process::exit(1)
+        }
+    }
 
     fn page(port: u16) -> String {
         format!(
@@ -62,6 +74,7 @@ mod mac {
   if (navigator.mediaDevices) seen('devices');
   await attempt('microphone', () => navigator.mediaDevices.getUserMedia({{ audio: true }}));
   if (window.open('https://example.com/window') === null) seen('no-window');
+  if (!confirm('Delete?') && prompt('Name?') === null) seen('no-dialogs');
   if (getComputedStyle(document.body).color === 'rgb(1, 2, 3)') seen('style');
   document.getElementById('l').click();
   location.href = 'https://example.com/itself';
@@ -141,7 +154,7 @@ mod mac {
             .build_as_child(&parent)
             .expect("a web view");
         webview.set_visible(true).unwrap();
-        page_ui::install(&webview, None);
+        let ui = page_ui::install(&webview, page_ui::Requests::default(), Rc::new(Nobody));
         support::mock_capture(&webview);
         assert!(mac::webrtc_off(&webview), "WebKit's WebRTC switch");
         let _clicks = mac::watch_clicks(&webview, gesture).expect("a monitor");
@@ -196,6 +209,7 @@ mod mac {
             "font",
             "image",
             "module",
+            "no-dialogs",
             "no-fetch",
             "no-json",
             "no-microphone",
@@ -211,6 +225,7 @@ mod mac {
             && alone.is_empty()
             && clicked == ["https://example.com/link"];
         println!("{}", if ok { "ok" } else { "FAILED" });
+        drop(ui);
         std::process::exit(i32::from(!ok));
     }
 }

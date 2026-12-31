@@ -23,7 +23,8 @@
 //!   one goes to the OS as a link click would, at most once a second.
 //!
 //! On macOS what a page asks of the app past that goes through `crate::page_ui`: the
-//! microphone and the camera are refused.
+//! microphone and the camera are refused, and a page's `alert`, `confirm` and `prompt`
+//! ask on its window, naming the site.
 //!
 //! Differences: downloads are refused (Electron asks where to save; there is no
 //! download UI here), and the window shows at once on a white page rather than at
@@ -180,6 +181,9 @@ pub enum PageEvent {
 
 /// The viewer window's root: the web view, filling the window.
 pub struct BrowserView {
+    // First, so a question that is up is answered before its page goes.
+    #[cfg(target_os = "macos")]
+    _ui: Option<crate::page_ui::PageUi>,
     /// None when wry couldn't make it (the window closes).
     webview: Option<Entity<gpui_webview::WebView>>,
     focus: FocusHandle,
@@ -259,8 +263,19 @@ pub fn open(
         cx.new(|cx| {
             let (events, mut incoming) = mpsc::unbounded::<PageEvent>();
             let builder = browser_builder(&config, events.clone());
-            let built = gpui_webview::WebView::build(builder, window, cx)
-                .and_then(|webview| start(webview.raw(), &config, events).map(|()| webview));
+            #[cfg(target_os = "macos")]
+            let mut ui = None;
+            let built = gpui_webview::WebView::build(builder, window, cx).and_then(|webview| {
+                #[cfg(target_os = "macos")]
+                {
+                    use crate::{page_ui, sheets};
+                    let requests = page_requests(events);
+                    let sheets = Rc::new(sheets::AppKit);
+                    ui = Some(page_ui::install(webview.raw(), requests, sheets));
+                }
+                webview.raw().load_url(&config.url)?;
+                Ok(webview)
+            });
             let webview = match built {
                 Ok(webview) => Some(cx.new(|_| webview)),
                 Err(e) => {
@@ -284,6 +299,8 @@ pub fn open(
                 }
             });
             BrowserView {
+                #[cfg(target_os = "macos")]
+                _ui: ui,
                 webview,
                 focus: cx.focus_handle(),
                 initial: config.url.clone(),
@@ -304,8 +321,8 @@ pub fn open(
 
 /// The viewer's wry builder, from its [`BrowserConfig`]: a non-persistent store, no
 /// devtools, no IPC handler, no initialization script, downloads refused, and every
-/// page event sent to the window. It loads nothing yet ([`start`]). Public for
-/// `examples/browser_guard.rs`.
+/// page event sent to the window. It loads nothing yet: the page's address goes in
+/// once what it may ask of the app is settled. Public for `examples/browser_guard.rs`.
 #[doc(hidden)]
 pub fn browser_builder<'a>(
     config: &BrowserConfig,
@@ -341,24 +358,17 @@ pub fn browser_builder<'a>(
         .with_download_started_handler(move |_, _| downloads)
 }
 
-/// Loads the viewer's page, once what it may ask of the app is settled. Public for
-/// `examples/browser_guard.rs`.
+/// What the viewer's pages may ask for: their dialogs show, and the windows they ask to
+/// open are the window's [`PageEvent::Child`]. Public for `examples/browser_guard.rs`.
+#[cfg(target_os = "macos")]
 #[doc(hidden)]
-pub fn start(
-    webview: &wry::WebView,
-    config: &BrowserConfig,
-    events: mpsc::UnboundedSender<PageEvent>,
-) -> wry::Result<()> {
-    #[cfg(target_os = "macos")]
-    crate::page_ui::install(
-        webview,
-        Some(Box::new(move |url| {
+pub fn page_requests(events: mpsc::UnboundedSender<PageEvent>) -> crate::page_ui::Requests {
+    crate::page_ui::Requests {
+        on_new_window: Some(Box::new(move |url| {
             let _ = events.unbounded_send(PageEvent::Child(url));
         })),
-    );
-    #[cfg(not(target_os = "macos"))]
-    let _ = events;
-    webview.load_url(&config.url)
+        dialogs: true,
+    }
 }
 
 #[cfg(test)]
