@@ -74,8 +74,8 @@ use gpui_kit::{
     IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, Subscription, Task, Transformation, WeakEntity,
-    Window, WindowBounds, WindowOptions, WindowVisibility, anchored, canvas, deferred, div,
-    percentage, point, px, relative, size,
+    Window, WindowBounds, WindowId, WindowOptions, WindowVisibility, anchored, canvas, deferred,
+    div, percentage, point, px, relative, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -606,6 +606,13 @@ struct RowBounds {
     rows: HashMap<DiffSelection, (Pixels, Pixels)>,
 }
 
+/// A file window, its screen, and the subscription to its events.
+struct FileWindow {
+    window: AnyWindowHandle,
+    screen: Entity<GitScreen>,
+    _events: Subscription,
+}
+
 pub struct GitScreen {
     data: Arc<dyn GitData>,
     mounted: Option<Mounted>,
@@ -614,7 +621,13 @@ pub struct GitScreen {
     /// One file's page: a file window, or the `/git/file` route (U31).
     file_view: bool,
     /// The file windows this page opened.
-    windows: Vec<(AnyWindowHandle, Entity<GitScreen>)>,
+    windows: Vec<FileWindow>,
+    /// The closed ones whose operation still runs: what follows it (a push
+    /// after a commit) is theirs to send (GF656).
+    closing: Vec<(Entity<GitScreen>, Subscription)>,
+    /// A file window that closed: it polls no more.
+    closed: bool,
+    windows_closed: Option<Subscription>,
     /// The prompt's `running` at the last draw (its end refocuses it).
     prompt_running: bool,
     console_input: Option<Entity<InputState>>,
@@ -807,6 +820,9 @@ impl GitScreen {
             prefs: Prefs::default(),
             file_view: false,
             windows: Vec::new(),
+            closing: Vec::new(),
+            closed: false,
+            windows_closed: None,
             prompt_running: false,
             console_input: None,
             console_shown: None,
@@ -875,8 +891,8 @@ impl GitScreen {
         let theme_changed = self.theme != theme;
         self.theme = theme;
         // The file windows it opened follow too, whatever page shows.
-        for (_, child) in &self.windows {
-            child.update(cx, |s, cx| {
+        for child in &self.windows {
+            child.screen.update(cx, |s, cx| {
                 if s.theme != theme {
                     s.theme = theme;
                     cx.notify();
@@ -1465,7 +1481,37 @@ impl GitScreen {
 
     /// The file windows this page opened, and their screens (tests).
     pub fn file_windows(&self) -> Vec<(AnyWindowHandle, Entity<GitScreen>)> {
-        self.windows.clone()
+        self.windows
+            .iter()
+            .map(|w| (w.window, w.screen.clone()))
+            .collect()
+    }
+
+    /// A window closed: a file window's screen goes with it, once its
+    /// operation has ended.
+    fn window_closed(&mut self, id: WindowId, cx: &mut Context<Self>) {
+        let Some(at) = self.windows.iter().position(|w| w.window.window_id() == id) else {
+            return;
+        };
+        let screen = self.windows.remove(at).screen;
+        screen.update(cx, |s, _| {
+            s.closed = true;
+            s.poll_timer = None;
+            s.pr_poll_timer = None;
+        });
+        if !screen.read(cx).operating() {
+            return;
+        }
+        let ended = cx.observe(&screen, |this: &mut Self, screen, cx| {
+            if !screen.read(cx).operating() {
+                this.closing.retain(|(s, _)| *s != screen);
+            }
+        });
+        self.closing.push((screen, ended));
+    }
+
+    fn operating(&self) -> bool {
+        self.page().is_some_and(|p| p.busy.is_some())
     }
 
     /// `openGitFileWindow(wsId, sel)`: a second window (1100 × 800) over
@@ -1511,8 +1557,17 @@ impl GitScreen {
             GitEvent::Navigate(_) => cx.emit(ev.clone()),
             _ => {}
         });
-        self._subscriptions.push(sub);
-        self.windows.push((handle, child));
+        self.windows.push(FileWindow {
+            window: handle,
+            screen: child,
+            _events: sub,
+        });
+        if self.windows_closed.is_none() {
+            let this = cx.entity().downgrade();
+            self.windows_closed = Some(cx.on_window_closed(move |cx, id| {
+                let _ = this.update(cx, |this, cx| this.window_closed(id, cx));
+            }));
+        }
     }
 
     /// ↑ / ↓ scroll the row they select into the changes list, by the
@@ -1576,6 +1631,8 @@ impl GitScreen {
                     })
                     .detach();
                 }
+                // Closed, nothing asks again.
+                Out::Arm { .. } | Out::ArmPr { .. } if self.closed => {}
                 Out::Arm { timer, ms } => {
                     let delay = Duration::from_millis(ms.max(0.) as u64);
                     self.poll_timer = Some(cx.spawn(async move |this, cx| {

@@ -13,7 +13,7 @@ use claudius_git::console::ConsoleStatus;
 use claudius_git::data::{GitData, StageOp};
 use claudius_git::fixture::{Call, FixtureGitData};
 use claudius_git::menu;
-use claudius_git::page::{GitPage, Scope};
+use claudius_git::page::{Busy, GitPage, Scope};
 use claudius_git::types::{DiffPayload, ShellOut};
 use claudius_git::view::{GitEvent, GitScreen};
 use claudius_gpui_theme::ThemeName;
@@ -1094,6 +1094,62 @@ fn the_file_window_shows_the_change_and_shares_the_layout() {
     assert!(gone.debug_bounds("git-window-notice").is_some());
     let none = gone.read(|cx| gone_screen.read(cx).page().map(|p| p.selected.is_none()));
     assert_eq!(none, Some(true));
+}
+
+/// GF656: a closed file window's screen goes, and asks for nothing more; one whose
+/// operation still runs goes when that ends.
+#[test]
+fn a_closed_file_window_goes_with_its_timers() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click(&row("worktree", LIST));
+    ui.click("diff-open-window");
+    ui.click("diff-open-window");
+    let screen = ui.screen.clone();
+    let windows = ui.cx.read(|cx| screen.read(cx).file_windows());
+    assert_eq!(windows.len(), 2);
+    for (window, _) in &windows {
+        window_cx(&app, *window);
+    }
+    let set_busy = |cx: &mut VisualTestContext, s: Entity<GitScreen>, op: Option<Busy>| {
+        s.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    p.busy = op;
+                    Vec::new()
+                },
+                cx,
+            )
+        });
+    };
+    set_busy(&mut ui.cx, windows[1].1.clone(), Some(Busy::Commit));
+    let weak: Vec<_> = windows.iter().map(|(_, s)| s.downgrade()).collect();
+    for (window, _) in windows {
+        app.update_window(window, |_, window, _| window.remove_window())
+            .unwrap();
+    }
+    ui.settle();
+    assert!(ui.cx.read(|cx| screen.read(cx).file_windows()).is_empty());
+    assert!(weak[0].upgrade().is_none(), "its screen is dropped");
+
+    let committing = weak[1].upgrade().expect("its commit runs");
+    set_busy(&mut ui.cx, committing, None);
+    ui.settle();
+    assert!(weak[1].upgrade().is_none(), "dropped after its operation");
+
+    // Only the page itself still polls.
+    let statuses = |ui: &Ui| {
+        let calls = ui.data.calls();
+        calls.iter().filter(|c| **c == Call::Status).count()
+    };
+    let before = statuses(&ui);
+    ui.screen
+        .update(&mut ui.cx, |s, cx| s.sync(None, ThemeName::Dark, cx));
+    ui.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(60));
+    ui.settle();
+    assert_eq!(statuses(&ui), before);
 }
 
 // ---- U21p13n: the text boxes --------------------------------------------------
