@@ -18,6 +18,7 @@
 
 pub mod data_flow;
 mod marks;
+mod tail;
 
 use std::collections::{HashMap, HashSet};
 
@@ -779,8 +780,13 @@ pub fn build(
             anyhow::bail!("Message {target} not found in session {sid}");
         };
         let at_uuid = uuid(&o[at]).to_owned();
-        o.truncate(at + 1);
+        let after = o.split_off(at + 1);
+        let compacted = at > 0 && tail::command(&o[at - 1]).is_some_and(|c| c.name == "/compact");
         o = prune_slice(unanchor_at(&at_uuid, trim_compaction(o)), new_uuid);
+        tail::keep_state(&mut o, &after);
+        if compacted {
+            tail::keep_compacted(&mut o, &at_uuid, &after);
+        }
     }
 
     let mut ids: HashMap<String, String> = HashMap::new();

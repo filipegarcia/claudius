@@ -400,6 +400,28 @@ fn shown_plugin_prompt(content: &str, plugin_prompt: Option<&Value>) -> Option<S
     Some(format!("Prompt from the {label} plugin: {text}"))
 }
 
+/// `HW(text, hostText)`: a prompt's text without what its host put in, or
+/// with what the host shows for it. As it was if that leaves a tag first.
+fn without_host_text(text: &str, host_text: Option<&Value>) -> String {
+    let Some(host) = host_text.filter(|h| claudius_agent::js::truthy(h)) else {
+        return text.to_owned();
+    };
+    let mut out = text.to_owned();
+    for part in host.as_array().into_iter().flatten() {
+        let field = |k: &str| part.get(k).and_then(Value::as_str);
+        if let Some(t) = field("text").filter(|t| !t.is_empty()) {
+            out = out.replacen(t, field("shown").unwrap_or_default(), 1);
+        }
+    }
+    let out = claudius_agent::js::trim(&out);
+    let is_tag = |s: &str| s.starts_with('<') && !s.starts_with("<pasted_content ");
+    let tag_first = is_tag(out) || out.split_once('\n').is_some_and(|(_, s)| is_tag(s));
+    if tag_first && !text.starts_with('<') {
+        return text.to_owned();
+    }
+    out.to_owned()
+}
+
 /// `fs(e, state, mode)` (SDK 0.3.327): [`prompt_of_entry`], and with `shown`
 /// a plugin's prompt reads as [`shown_plugin_prompt`], which is neither a
 /// command nor a `!` input.
@@ -437,7 +459,12 @@ fn prompt_of_entry_as(e: &Value, command_fallback: &mut String, shown: bool) -> 
         _ => {}
     }
     for t in texts {
-        let i = strip_pasted(t).replace('\n', " ");
+        let i = if shown {
+            strip_pasted(&without_host_text(t, e.get("hostText")))
+        } else {
+            strip_pasted(t)
+        };
+        let i = i.replace('\n', " ");
         let i = claudius_agent::js::trim(&i);
         if i.is_empty() {
             continue;
@@ -1103,6 +1130,41 @@ mod tests {
             last_string_field(t, "customTitle").as_deref(),
             Some("two \"q\"")
         );
+    }
+
+    /// GF23: as SDK 0.3.358 titles a fork.
+    #[test]
+    fn a_forks_title_leaves_out_what_the_host_put_in() {
+        for (text, host, want) in [
+            (
+                "SECRET hello",
+                serde_json::json!([{"text": "SECRET"}]),
+                "hello",
+            ),
+            (
+                "SECRET hello",
+                serde_json::json!([{"text": "SECRET", "shown": "$& One:"}]),
+                "$& One: hello",
+            ),
+            (
+                "SECRET a SECRET",
+                serde_json::json!([{"text": "SECRET"}, null]),
+                "a SECRET",
+            ),
+            // Not when a tag would come first: that isn't a prompt.
+            (
+                "SECRET<b>x</b> hello",
+                serde_json::json!([{"text": "SECRET"}]),
+                "SECRET<b>x</b> hello",
+            ),
+            ("SECRET hello", serde_json::json!("SECRET"), "SECRET hello"),
+        ] {
+            let e =
+                serde_json::json!({"type": "user", "hostText": host, "message": {"content": text}});
+            let title = |shown| prompt_of_entry_as(&e, &mut String::new(), shown);
+            assert_eq!(title(true).as_deref(), Some(want), "{host}");
+            assert_eq!(title(false).as_deref(), Some(text));
+        }
     }
 
     #[test]
