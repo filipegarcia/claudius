@@ -52,7 +52,7 @@ use crate::settings::{self, Scope};
 use crate::todos;
 use crate::user_prompt::extract_user_prompt_text;
 use crate::user_rejected::{UserRejectedIds, stamp_user_rejected_tool_results};
-use crate::{log, now_ms, paths, sessions_store, transcript};
+use crate::{log, now_ms, paths, sessions_store};
 
 /// The create route's untyped option reads (S27d).
 pub mod create_options;
@@ -340,7 +340,7 @@ struct State {
     managed_rules_only: bool,
     /// CC 2.1.330 — per-transcript `uuid → ForkedFrom` cache read once before
     /// replaying a forked session.
-    fork_lineage: HashMap<String, HashMap<String, crate::fork_lineage::ForkedFrom>>,
+    fork_lineage: HashMap<String, Arc<HashMap<String, crate::fork_lineage::ForkedFrom>>>,
     queue_dispatch_asap: bool,
 
     pending_permissions: IndexMap<String, PendingPermission>,
@@ -1411,6 +1411,16 @@ impl State {
         self.broadcast_turn_status_if_changed();
     }
 
+    /// The ids of the messages in the buffer.
+    fn buffered_uuids(&self) -> HashSet<String> {
+        self.buffer
+            .iter()
+            .filter(|e| ev_type(e) == "sdk")
+            .filter_map(|e| e["message"].get("uuid")?.as_str())
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// `drainPendingDecisions(reason)`.
     fn drain_pending_decisions(&mut self, reason: &str) {
         for (id, p) in std::mem::take(&mut self.pending_permissions) {
@@ -1999,11 +2009,11 @@ impl Session {
         &self,
         id: &str,
         file: &std::path::Path,
-    ) -> HashMap<String, crate::fork_lineage::ForkedFrom> {
+    ) -> Arc<HashMap<String, crate::fork_lineage::ForkedFrom>> {
         if let Some(cached) = self.with(|st| st.fork_lineage.get(id).cloned()) {
             return cached;
         }
-        let map = crate::fork_lineage::read_forked_from_by_uuid_default(file);
+        let map = Arc::new(crate::fork_lineage::read_forked_from_by_uuid_default(file));
         self.with(|st| {
             st.fork_lineage.insert(id.to_owned(), map.clone());
         });
@@ -2165,16 +2175,9 @@ impl Session {
         // settings and hooks, so that start ends like one whose own folder
         // doesn't answer.
         let cwd = self.cwd.clone();
-        let root =
-            tokio::task::spawn_blocking(move || crate::trusted_cwd::project_config_root_for(&cwd));
-        match root.await {
-            Ok(root) => root.map_err(|silent| unreadable_folder(&silent, &folder::silent_error())),
-            Err(e) => match e.try_into_panic() {
-                Ok(panic) => std::panic::resume_unwind(panic),
-                // The runtime is stopping.
-                Err(_) => std::future::pending().await,
-            },
-        }
+        crate::off_workers(move || crate::trusted_cwd::project_config_root_for(&cwd))
+            .await
+            .map_err(|silent| unreadable_folder(&silent, &folder::silent_error()))
     }
 
     /// [`Self::start`], with what a rebuild sends first: it runs before the
@@ -2238,26 +2241,14 @@ impl Session {
             self.with(|st| st.manual_todo_overrides = overrides);
         }
         self.with(|st| st.is_replaying = true);
-        if let Some(resume) = self.opts.resume.clone() {
-            self.replay_transcript(&resume);
-        }
-        let resume = self.opts.resume.as_deref();
-        let seq = self.with(|st| st.title_seq);
-        if let Some(t) = session_titles::start_title(&self.cwd, &self.id, resume) {
-            self.apply_start_title(seq, t, resume);
-        }
-        // `seedUsageBaseline`, before the first subscriber's echo: the
-        // checkpoint the resumed CLI restores, then the persisted row or a
-        // one-time estimate from the resumed transcripts.
-        if let Some(cp) =
-            resume.and_then(|r| crate::sdk_cost_state::last_recorded_cost_state(r, &self.cwd))
-        {
-            self.with(|st| st.sdk_last_cumulative = cp);
-        }
-        if let Some(totals) = crate::usage_seed::seed_usage_totals(&self.cwd, &self.id, resume) {
-            self.with(|st| st.usage_totals = totals);
-        }
+        // Off the async workers: a long chat takes a while to read.
+        let me = self.arc();
+        crate::off_workers(move || me.load_history()).await;
         self.with(|st| st.is_replaying = false);
+        // Deleted, moved or ended meanwhile: nothing may be started or saved.
+        if cancel.is_cancelled() || self.abort.is_cancelled() {
+            return;
+        }
 
         // The replay may have rebuilt a list: drop it if it's been
         // untouched for `TODOS_AUTO_CLEAR_MS` (an abandoned session), or if
@@ -2706,32 +2697,54 @@ impl Session {
         self.watching_jsonl()
     }
 
-    /// Replays `resume`'s transcript into the buffer and returns what it
-    /// read (empty when there's none or it can't be read).
-    fn replay_transcript(&self, resume: &str) -> Vec<Value> {
+    /// What [`Self::start_with`] reads of the transcripts it resumes: the
+    /// history, the title, the cost checkpoint and the usage totals.
+    fn load_history(&self) {
+        if let Some(resume) = self.opts.resume.as_deref() {
+            self.replay_transcript(resume);
+        }
+        let resume = self.opts.resume.as_deref();
+        let seq = self.with(|st| st.title_seq);
+        if let Some(t) = session_titles::start_title(&self.cwd, &self.id, resume) {
+            self.apply_start_title(seq, t, resume);
+        }
+        // `seedUsageBaseline`, before the first subscriber's echo: the
+        // checkpoint the resumed CLI restores, then the persisted row or a
+        // one-time estimate from the resumed transcripts.
+        if let Some(cp) =
+            resume.and_then(|r| crate::sdk_cost_state::last_recorded_cost_state(r, &self.cwd))
+        {
+            self.with(|st| st.sdk_last_cumulative = cp);
+        }
+        if let Some(totals) = crate::usage_seed::seed_usage_totals(&self.cwd, &self.id, resume) {
+            self.with(|st| st.usage_totals = totals);
+        }
+    }
+
+    /// Replays `resume`'s transcript into the buffer (nothing when there's
+    /// none or it can't be read).
+    fn replay_transcript(&self, resume: &str) {
         // No transcript file yet → nothing to replay. The SDK's
         // `getSessionMessages` also returns [] for one it can't read (no
         // throw, so no TS error event), and decodes it lossily.
         let Some(file) = sessions_store::transcript_file(resume, Some(&self.cwd)) else {
-            return Vec::new();
+            return;
         };
-        let text = match transcript::read_file(&file) {
-            Ok(t) => t,
-            Err(e) => {
-                tracing::debug!(target: log::SESSION, "[session] {}: transcript unreadable — {e}", self.id);
-                return Vec::new();
-            }
-        };
-        let mut historical = transcript::session_messages(&text, true);
         // `if (this.resumeAt)`: the SDK has no by-uuid cutoff, so slice the
         // replay to what the model sees; an unknown uuid keeps it whole.
-        if let Some(at) = self.resume_at()
-            && let Some(cut) = historical
-                .iter()
-                .position(|m| m.get("uuid").and_then(Value::as_str) == Some(at))
-        {
-            historical.truncate(cut + 1);
-        }
+        let resume_at = self.resume_at();
+        let read = crate::transcript_cache::live(&file, |all| {
+            let cut = resume_at.and_then(|at| (0..all.len()).find(|&i| all.uuid(i) == at));
+            let until = cut.map_or(all.len(), |i| i + 1);
+            all.build(&(0..until).collect::<Vec<_>>())
+        });
+        let historical = match read {
+            Ok(messages) => messages,
+            Err(e) => {
+                tracing::debug!(target: log::SESSION, "[session] {}: transcript unreadable — {e}", self.id);
+                return;
+            }
+        };
         tracing::debug!(
             target: log::SESS_LOAD,
             id = %self.id,
@@ -2784,7 +2797,6 @@ impl Session {
         // messages carry `forkedFrom` and their `/loop` calls are marked
         // inherited without yielding mid-replay.
         let forked = self.read_fork_lineage(resume, &file);
-        let loaded = historical.clone();
         self.with(|st| {
             let has_gap = gap.is_some();
             if let Some((rg, earliest)) = gap {
@@ -2836,7 +2848,6 @@ impl Session {
                 st.broadcast(ev);
             }
         });
-        loaded
     }
 
     /// The CLI's environment: `buildQueryEnv(envOverride, restrictedMode)`.
@@ -4533,7 +4544,11 @@ impl Session {
     /// event; nothing is retried here.
     async fn run_thinking_replay_recovery(&self) {
         use crate::session_manager::RecoverError;
-        let messages = self.transcript_messages(&self.id, false);
+        // `getSessionMessages(id, { dir: cwd })`: nothing without a transcript,
+        // or for one it can't read, so no rewind point rather than a failure.
+        let (id, cwd) = (self.id.clone(), self.cwd.clone());
+        let messages =
+            crate::off_workers(move || sessions_store::messages(&id, Some(&cwd), false)).await;
         let Some(plan) = crate::thinking_replay::plan_thinking_replay_recovery(&messages) else {
             self.broadcast(json!({"type": "error", "message":
                 "Could not auto-recover from the thinking-block error (no safe rewind point). Start a new session, or fork before the failing turn."}));
@@ -4555,19 +4570,6 @@ impl Session {
             Err(RecoverError::Create(e)) => format!("Auto-recovery failed: {e}"),
         };
         self.broadcast(json!({"type": "error", "message": message}));
-    }
-
-    /// `getSessionMessages(id, { dir: cwd, includeSystemMessages })`:
-    /// nothing without a transcript file, or for one it can't read (the
-    /// SDK's read catches, so no rewind point rather than a failure).
-    fn transcript_messages(&self, id: &str, include_system: bool) -> Vec<Value> {
-        let Some(file) = sessions_store::transcript_file(id, Some(&self.cwd)) else {
-            return Vec::new();
-        };
-        let Ok(text) = transcript::read_file(&file) else {
-            return Vec::new();
-        };
-        transcript::session_messages(&text, include_system)
     }
 
     /// `flushQueueIfIdle(opts)`. `unless_held` is `opts.unlessHeld`, the
@@ -6042,57 +6044,54 @@ impl Session {
             log_empty();
             return 0;
         };
-        let text = match transcript::read_file(&file) {
-            Ok(t) => t,
+        // What the buffer lacks, each with the time it is sent under: its own,
+        // else 1 ms after the message before it.
+        let read = crate::transcript_cache::live(&file, |disk| {
+            let seen = self.with(|st| st.buffered_uuids());
+            let (mut picked, mut times) = (Vec::new(), Vec::new());
+            let mut carried: Option<i64> = None;
+            for i in 0..disk.len() {
+                carried = disk.at(i).or(carried.map(|c| c + 1));
+                if !seen.contains(disk.uuid(i)) {
+                    picked.push(i);
+                    times.push(carried);
+                }
+            }
+            Ok((disk.len(), disk.build(&picked)?, times))
+        });
+        let (disk_len, missing, times) = match read {
+            Ok(read) => read,
             Err(e) => {
                 tracing::debug!(target: log::SESS_LOAD, id = %self.id, err = %e, "[sess-load] resyncFromDisk FAILED");
                 return 0;
             }
         };
-        let disk = transcript::session_messages(&text, true);
-        if disk.is_empty() {
+        if disk_len == 0 {
             log_empty();
             return 0;
         }
-        let disk_len = disk.len();
         // CC 2.1.330 — read fork lineage once before acquiring the state lock
         // and running the seen-set/broadcast loop, so broadcasts never yield
         // mid-replay and live events can't interleave with replayed history.
-        let forked = self.read_fork_lineage(&self.id, &file);
+        let forked = if missing.is_empty() {
+            Arc::default()
+        } else {
+            self.read_fork_lineage(&self.id, &file)
+        };
         self.with(|st| {
-            let seen: std::collections::HashSet<String> = st
-                .buffer
-                .iter()
-                .filter(|e| ev_type(e) == "sdk")
-                .filter_map(|e| {
-                    e["message"]
-                        .get("uuid")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                })
-                .collect();
-            let mut carried: Option<i64> = None;
+            // Looked at again: the CLI may have sent some meanwhile.
+            let seen = st.buffered_uuids();
             let mut added = 0;
-            for m in disk {
-                let parsed = m
-                    .get("timestamp")
-                    .and_then(Value::as_str)
-                    .and_then(crate::js_date::date_parse);
-                match parsed {
-                    Some(p) => carried = Some(p),
-                    None => carried = carried.map(|c| c + 1),
-                }
-                let Some(uuid) = m.get("uuid").and_then(Value::as_str) else {
-                    continue;
-                };
-                if seen.contains(uuid) {
+            for (m, at) in missing.into_iter().zip(times) {
+                let known = m.get("uuid").and_then(Value::as_str);
+                if known.is_none_or(|uuid| seen.contains(uuid)) {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
                 // An external writer can arm or cancel loops on disk.
-                st.track_scheduled_loops(&m, parsed.or(carried));
+                st.track_scheduled_loops(&m, at);
                 let mut ev = json!({"type": "sdk", "message": m});
-                if let Some(a) = parsed.or(carried) {
+                if let Some(a) = at {
                     ev["at"] = json!(a);
                 }
                 st.broadcast(ev);

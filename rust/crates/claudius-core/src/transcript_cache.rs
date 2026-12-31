@@ -204,7 +204,31 @@ struct Snapshot {
 }
 
 /// The file changed under a cached plan.
-struct Stale;
+pub(crate) struct Stale;
+
+/// A transcript's messages, system ones included, as a live chat reads them:
+/// which there are, and those it asks for.
+pub(crate) struct Live<'a>(&'a Snapshot);
+
+impl Live<'_> {
+    pub fn len(&self) -> usize {
+        self.0.planned.plan.items.len()
+    }
+    pub fn uuid(&self, i: usize) -> &str {
+        self.0.planned.plan.uuid(i)
+    }
+    /// `Date.parse` of the message's `timestamp`.
+    pub fn at(&self, i: usize) -> Option<i64> {
+        self.0.planned.plan.items[i].at
+    }
+    /// The messages at `picked`, in that order.
+    pub fn build(&self, picked: &[usize]) -> Result<Vec<Value>, Stale> {
+        if picked.is_empty() {
+            return Ok(vec![]);
+        }
+        self.0.build(picked)
+    }
+}
 
 impl Snapshot {
     /// Append the messages `range` of `view` to `out` as JSON (`,`-joined).
@@ -241,7 +265,12 @@ impl Snapshot {
     fn values(&self, include_system: bool) -> Result<Vec<Value>, Stale> {
         let view = self.planned.view(include_system);
         let items: Vec<usize> = (0..view.len()).map(|i| view.item(i)).collect();
-        let runs = self.par_runs(&items, |run| {
+        self.build(&items)
+    }
+
+    /// The messages of `items` (plan indices).
+    fn build(&self, items: &[usize]) -> Result<Vec<Value>, Stale> {
+        let runs = self.par_runs(items, |run| {
             let mut scratch = Vec::new();
             run.iter()
                 .map(|&i| self.message(i, &mut scratch))
@@ -428,6 +457,16 @@ fn with_snapshot<T>(
     cache().remove(&snap.path);
     let snap = snapshot(path, true)?;
     f(&snap).map_err(|_| io::Error::other("transcript changed while read"))
+}
+
+/// `f` over the messages of `path`, from the cached plan when the file is
+/// unchanged. It runs again when the file changed meanwhile, so it only
+/// collects; what it returns is acted on afterwards.
+pub(crate) fn live<T>(
+    path: &Path,
+    mut f: impl FnMut(&Live<'_>) -> Result<T, Stale>,
+) -> io::Result<T> {
+    with_snapshot(path, |s| f(&Live(s)))
 }
 
 /// `getSessionMessages` over `path`: the messages, or `Err` where the SDK's

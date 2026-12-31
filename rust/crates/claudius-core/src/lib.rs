@@ -218,6 +218,18 @@ pub fn js_num(v: f64) -> serde_json::Value {
     }
 }
 
+/// Run `f`, which blocks, off the async workers. A panic in it goes on here.
+pub async fn off_workers<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(v) => v,
+        Err(e) => match e.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            // The runtime is stopping.
+            Err(_) => std::future::pending().await,
+        },
+    }
+}
+
 /// `/^[\w-]+$/` — the session-id shape every route checks.
 pub fn is_safe_id(id: &str) -> bool {
     !id.is_empty()

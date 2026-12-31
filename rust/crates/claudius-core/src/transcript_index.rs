@@ -667,6 +667,8 @@ struct Rec {
     content: ContentInfo,
     source_tool_assistant: Option<Box<str>>,
     timestamp: Option<Box<str>>,
+    /// `Date.parse(timestamp)`, for a finite one.
+    at: Option<i64>,
     prompt_source: bool,
     origin_keeps_meta: bool,
     /// `vY` (0.3.352): an assistant entry that only closes a quiet turn,
@@ -900,6 +902,7 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             msg_id: l.message.id,
             content: l.message.content,
             source_tool_assistant: l.source_tool_assistant,
+            at: l.timestamp.as_deref().and_then(crate::js_date::date_parse),
             timestamp: l.timestamp,
             prompt_source: l.prompt_source,
             origin_keeps_meta: l.origin_keeps_meta,
@@ -1471,6 +1474,8 @@ pub(crate) struct Item {
     pub kind: Kind,
     /// A `system` message (left out without `includeSystemMessages`).
     pub system: bool,
+    /// `Date.parse` of its `timestamp`.
+    pub at: Option<i64>,
     /// The end of its `uuid` in [`Plan::uuids`].
     uuid_end: u32,
 }
@@ -1659,6 +1664,7 @@ pub(crate) fn plan(src: &[u8]) -> Plan {
             len: r.len,
             kind,
             system: ty_system,
+            at: r.at,
             uuid_end: u32::try_from(plan.uuids.len()).expect("uuids under 4 GiB"),
         });
     }

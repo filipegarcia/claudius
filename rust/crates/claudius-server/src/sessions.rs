@@ -380,9 +380,11 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if let (Some(resume), Some(cwd)) = (&resume, &cwd)
         && body.get("permissionMode").is_none_or(Value::is_null)
     {
-        opts.permission_mode =
-            app.mgr
-                .resume_permission_mode(resume, cwd, opts.permission_mode.take());
+        // Off the async workers: it reads the transcript.
+        let (mgr, id, dir) = (app.mgr.clone(), resume.clone(), cwd.clone());
+        let fallback = opts.permission_mode.take();
+        let read = move || mgr.resume_permission_mode(&id, &dir, fallback);
+        opts.permission_mode = claudius_core::off_workers(read).await;
     }
     // CC 2.1.334: a resumed `/fork` runs as the agent recorded for it unless
     // the request names one; the workspace default applies when neither does.
@@ -525,8 +527,15 @@ async fn rename(State(app): State<AppState>, body: Bytes) -> Response {
 /// round takes another close, so this only bounds a pathological loop.
 const MAX_FOLLOWS: usize = 8;
 
-fn open_stream(s: &Session, id: &str, tail: Option<usize>, tab_id: Option<String>) -> Subscription {
-    s.resync_from_disk();
+async fn open_stream(
+    s: &Arc<Session>,
+    id: &str,
+    tail: Option<usize>,
+    tab_id: Option<String>,
+) -> Subscription {
+    // Off the async workers, which the other requests need.
+    let read = s.clone();
+    claudius_core::off_workers(move || read.resync_from_disk()).await;
     // The trailing `ready` lands AFTER the replay, so it carries the resumed
     // transcript path too (CC 2.1.301). The client treats an absent field as
     // "no news", so a `ready` without one must not wipe it.
@@ -558,7 +567,7 @@ async fn stream(
         let Some(s) = app.mgr.get_or_resume(&id).await else {
             return (StatusCode::NOT_FOUND, "session not found").into_response();
         };
-        let sub = open_stream(&s, &id, tail, tab_id.clone());
+        let sub = open_stream(&s, &id, tail, tab_id.clone()).await;
         // Closed or replaced since the lookup: this stream would never see
         // another event, so follow the id to its next session.
         tries += 1;

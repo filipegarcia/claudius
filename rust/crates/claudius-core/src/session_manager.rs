@@ -1243,7 +1243,10 @@ impl SessionManager {
             .and_then(|w| w.default_str("model"))
             .map(str::to_owned);
         let default_agent = origin.and_then(|w| w.default_str("agent"));
-        let permission_mode = self.resume_permission_mode(id, &cwd, default_mode);
+        // Off the async workers: it reads the transcript.
+        let (me, sid, dir) = (self.clone(), id.to_owned(), cwd.clone());
+        let read = move || me.resume_permission_mode(&sid, &dir, default_mode);
+        let permission_mode = crate::off_workers(read).await;
         // CC 2.1.334 parity — a reaped `/fork` keeps the agent it was branched
         // under (recorded by the fork route) instead of the workspace default.
         let agent = resume_agent(id, None, default_agent);
