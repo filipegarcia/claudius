@@ -21,6 +21,10 @@ use crate::{GlobalState, TextSelection, text::TextViewStyle};
 pub(crate) type CodeBlockActionsFn =
     dyn Fn(&CodeBlock, &mut Window, &mut App) -> AnyElement + Send + Sync;
 
+/// Draws a fenced code block's frame around the block itself.
+pub(crate) type CodeBlockFrameFn =
+    dyn Fn(&CodeBlock, AnyElement, &mut Window, &mut App) -> AnyElement + Send + Sync;
+
 pub(crate) type CodeBlockHighlighterFn =
     dyn Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync;
 
@@ -246,6 +250,7 @@ pub struct TextView {
     scrollable: bool,
     max_lines: Option<usize>,
     code_block_actions: Option<Arc<CodeBlockActionsFn>>,
+    code_block_frame: Option<Arc<CodeBlockFrameFn>>,
     code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     table_actions: Option<Arc<TableActionsFn>>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
@@ -299,6 +304,7 @@ impl TextView {
             scrollable: false,
             max_lines: None,
             code_block_actions: None,
+            code_block_frame: None,
             code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
@@ -329,6 +335,7 @@ impl TextView {
             scrollable: false,
             max_lines: None,
             code_block_actions: None,
+            code_block_frame: None,
             code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
@@ -359,6 +366,7 @@ impl TextView {
             scrollable: false,
             max_lines: None,
             code_block_actions: None,
+            code_block_frame: None,
             code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
@@ -486,6 +494,21 @@ impl TextView {
     {
         self.code_block_actions = Some(Arc::new(move |code_block, window, cx| {
             f(&code_block, window, cx).into_any_element()
+        }));
+        self
+    }
+
+    /// Draws every fenced code block inside the element `f` returns, which
+    /// must hold the block it is given. The frame takes over the block's
+    /// border, corners and language label (`CodeBlock::lang`). Ids inside it
+    /// are scoped per block.
+    pub fn code_block_frame<F, E>(mut self, f: F) -> Self
+    where
+        F: Fn(&CodeBlock, AnyElement, &mut Window, &mut App) -> E + Send + Sync + 'static,
+        E: IntoElement,
+    {
+        self.code_block_frame = Some(Arc::new(move |code_block, block, window, cx| {
+            f(code_block, block, window, cx).into_any_element()
         }));
         self
     }
@@ -912,6 +935,7 @@ impl Element for TextView {
                 state.preserve_selection_for_reflow();
             }
             state.code_block_actions = self.code_block_actions.clone();
+            state.code_block_frame = self.code_block_frame.clone();
             state.code_block_highlighter = code_block_highlighter;
             state.table_actions = self.table_actions.clone();
             state.link_click_handler = self.link_click_handler.clone();

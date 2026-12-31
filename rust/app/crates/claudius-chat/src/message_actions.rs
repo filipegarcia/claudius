@@ -85,7 +85,7 @@ pub fn background_task_reply(outcome: &FetchOutcome) -> SkillBgPhase {
 }
 
 /// `encodeURIComponent`.
-fn encode_component(s: &str) -> String {
+pub(crate) fn encode_component(s: &str) -> String {
     const KEEP: &[u8] = b"-_.!~*'()";
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

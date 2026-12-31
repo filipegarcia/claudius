@@ -293,6 +293,13 @@ pub trait TranscriptSource: Send + Sync + 'static {
         None
     }
 
+    /// A code block's `!` command (`sendBash`): [`Self::fetch`] for a
+    /// `POST /api/sessions/<id>/bash`. A live source runs it after what the
+    /// chat was asked before, once its session is up.
+    fn bash(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
+        self.fetch(req)
+    }
+
     /// Requests the next older history page for `session_id` (`loadOlder()`,
     /// U10b2a). Returns `Some(rx)` that resolves once the page load settles
     /// (whether it added rows, exhausted history, or failed), or `None` when

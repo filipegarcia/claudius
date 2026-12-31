@@ -212,6 +212,9 @@ pub struct DetachedChatWindow {
     prompts: Option<ChatPrompts>,
     transcript: Option<Entity<TranscriptView>>,
     chat: Option<ChatSlot>,
+    /// The cwd `useProseMaxWidth` last asked the user settings for.
+    prose_asked: Option<String>,
+    prose_cols: Option<f32>,
     tab_store: TabStore,
     store: LocalStore,
 }
@@ -250,6 +253,8 @@ impl DetachedChatWindow {
             prompts: None,
             transcript: None,
             chat: None,
+            prose_asked: None,
+            prose_cols: None,
             tab_store: TabStore::default(),
             store: init.store,
         };
@@ -389,7 +394,41 @@ impl DetachedChatWindow {
         });
     }
 
+    /// `useProseMaxWidth(session.cwd)` (CC 2.1.282), once per cwd.
+    fn ask_prose_width(&mut self, cx: &mut Context<Self>) {
+        let Some(chat) = self.live_chat().cloned() else {
+            return;
+        };
+        let Some(cwd) = chat.state().cwd.as_str().map(str::to_owned) else {
+            return;
+        };
+        if self.prose_asked.as_ref() == Some(&cwd) {
+            return;
+        }
+        let Some(url) = claudius_status::picker::settings_url(Some(&cwd)) else {
+            return;
+        };
+        self.prose_asked = Some(cwd.clone());
+        let rx = chat.fetch(claudius_status::target::get(url));
+        cx.spawn(async move |this, cx| {
+            let Ok(outcome) = rx.await else { return };
+            let Some(cols) = crate::card_host::prose_cols_answer(&outcome) else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.prose_asked.as_ref() == Some(&cwd) {
+                    this.prose_cols = cols;
+                    if let Some(t) = &this.transcript {
+                        t.update(cx, |v, cx| v.set_prose_max_cols(cols, cx));
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
     fn on_live_chat(&mut self, effect: Option<ChatEffect>, cx: &mut Context<Self>) {
+        self.ask_prose_width(cx);
         let Some(slot) = self.chat.as_mut() else {
             return;
         };
@@ -451,10 +490,12 @@ impl DetachedChatWindow {
                 crate::card_host::image_loader_over(transport, rt)
             });
             let rate_limit_pct = self.rate_limit_pct;
+            let prose_cols = self.prose_cols;
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, tab.clone(), theme, cx);
                 v.set_rate_limit_warning_pct(rate_limit_pct, cx);
                 v.set_image_loader(images, cx);
+                v.set_prose_max_cols(prose_cols, cx);
                 v.set_on_row_action(Box::new(|action, _window, cx| {
                     if let RowAction::OpenUrl(url) = action {
                         crate::link_target::open(url, cx);

@@ -245,6 +245,11 @@ impl TranscriptSource for LiveTranscripts {
         Some(chat.fetch(req))
     }
 
+    fn bash(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
+        let chat = self.inner.lock().unwrap().chat.clone()?;
+        Some(chat.bash(req))
+    }
+
     /// The splash's `GET /api/splash-examples` (T07b2d), as [`Self::fetch`].
     fn splash_examples(&self) -> Option<oneshot::Receiver<FetchOutcome>> {
         self.fetch(claudius_chat::splash::examples_request())

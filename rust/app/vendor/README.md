@@ -402,6 +402,13 @@ file the SVG names.
 
 ## `gpui-base-0.10.0/`
 
+GF08 adds `TextViewStyle::with_prose_max_cols`: a cap on paragraphs,
+headings, lists and quotes in advances of their own font's `0` (CSS `ch`).
+Tables, code blocks and custom blocks keep the full width. GF06 adds
+`TextView::code_block_frame`, which hands the host each code block to draw
+inside its own header and footer.
+`claudius-chat/tests/code_block_view.rs` covers both.
+
 T07b2d3 selects single-line input text on Tab entry and converts each
 pasted CRLF, CR or LF to one space. Direct focus preserves the selection.
 The app workspace exercises both directions and Cmd-V in
@@ -705,6 +712,9 @@ with `diff -u` against the pristine crate, and rename both and the `[patch]`
 path to the new version.
 
 ## `gpui-component-0.10.0/`
+
+GF08 and GF06 pass gpui-base's `prose_max_cols` and `code_block_frame`
+through `TextViewStyle` and `TextView`.
 
 GPUI Kit's `gpui-component` 0.10.0 from crates.io (upstream
 [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) commit

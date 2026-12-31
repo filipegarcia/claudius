@@ -38,6 +38,10 @@ pub struct TextViewStyle {
     /// The background of a hovered table body row, or no hover highlight
     /// when `None`.
     table_row_hover: Option<Hsla>,
+    /// The widest a paragraph, heading, list or blockquote gets, in advances
+    /// of its own font's `0` (CSS `max-width: <n>ch`), or no cap when `None`.
+    /// Tables, code blocks and custom blocks keep the full width.
+    prose_max_cols: Option<f32>,
     is_dark: bool,
 }
 
@@ -62,6 +66,7 @@ impl PartialEq for TextViewStyle {
             && self.blockquote_style == other.blockquote_style
             && self.table_background == other.table_background
             && self.table_row_hover == other.table_row_hover
+            && self.prose_max_cols == other.prose_max_cols
             && self.is_dark == other.is_dark
     }
 }
@@ -109,6 +114,7 @@ impl TextViewStyle {
             blockquote_style: StyleRefinement::default(),
             table_background: None,
             table_row_hover: None,
+            prose_max_cols: None,
             is_dark,
         }
     }
@@ -149,6 +155,13 @@ impl TextViewStyle {
     /// Sets the color of borders and horizontal rules.
     pub fn with_border(mut self, color: Hsla) -> Self {
         self.border = color;
+        self
+    }
+
+    /// Caps the width of paragraphs, headings, lists and blockquotes at
+    /// `cols` advances of their font's `0`, or lifts the cap.
+    pub fn with_prose_max_cols(mut self, cols: Option<f32>) -> Self {
+        self.prose_max_cols = cols;
         self
     }
 
@@ -307,6 +320,11 @@ impl TextViewStyle {
     /// The gap between paragraphs.
     pub fn paragraph_gap(&self) -> Rems {
         self.paragraph_gap
+    }
+
+    /// The prose cap, in advances of the block's own `0`.
+    pub fn prose_max_cols(&self) -> Option<f32> {
+        self.prose_max_cols
     }
 
     /// The style refinement for a heading at `level` (1-6).

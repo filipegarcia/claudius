@@ -168,6 +168,15 @@ impl TextView {
         self.inner = self.inner.code_block_actions(f);
         self
     }
+    /// Draws every fenced code block inside the element `f` returns.
+    pub fn code_block_frame<F, E>(mut self, f: F) -> Self
+    where
+        F: Fn(&CodeBlock, gpui::AnyElement, &mut Window, &mut App) -> E + Send + Sync + 'static,
+        E: IntoElement,
+    {
+        self.inner = self.inner.code_block_frame(f);
+        self
+    }
     /// Renders an element in the corner of every table.
     pub fn table_actions<F, E>(mut self, f: F) -> Self
     where
@@ -430,6 +439,7 @@ pub(super) fn resolve_component_style(
         .with_table_head(table_head)
         .with_table_cell(table_cell)
         .with_inline_code(inline_code)
+        .with_prose_max_cols(legacy.prose_max_cols)
         .with_dark(is_dark);
     style
 }

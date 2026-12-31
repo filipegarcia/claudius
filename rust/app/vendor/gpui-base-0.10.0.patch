@@ -237,21 +237,45 @@
  
 --- a/src/text/state.rs
 +++ b/src/text/state.rs
-@@ -287,6 +287,13 @@
-     /// Get the text content.
-     pub(crate) fn source(&self) -> SharedString {
+@@ -131,6 +131,7 @@
+     pub(super) clamped: bool,
+     pub(super) text_view_style: Arc<TextViewStyle>,
+     pub(super) code_block_actions: Option<std::sync::Arc<CodeBlockActionsFn>>,
++    pub(super) code_block_frame: Option<std::sync::Arc<super::text_view::CodeBlockFrameFn>>,
+     pub(super) code_block_highlighter: Option<std::sync::Arc<CodeBlockHighlighterFn>>,
+     pub(super) table_actions: Option<std::sync::Arc<TableActionsFn>>,
+     pub(super) image_source: Option<std::sync::Arc<super::text_view::ImageSourceFn>>,
+@@ -246,6 +247,7 @@
+             list_state: ListState::new(0, gpui::ListAlignment::Top, px(1000.)).measure_all(),
+             text_view_style: Arc::default(),
+             code_block_actions: None,
++            code_block_frame: None,
+             code_block_highlighter: None,
+             table_actions: None,
+             link_click_handler: None,
+@@ -289,6 +291,13 @@
          self.parsed_content.document.source.clone()
-+    }
-+
+     }
+ 
 +    /// Claudius I45: whether the text shown is one markdown-rs panicked on
 +    /// (as of the last parse that landed), so this view shows it as it is:
 +    /// one paragraph, line breaks and spaces kept.
 +    pub fn parse_failed(&self) -> bool {
 +        self.parsed_content.unparsed
-     }
- 
++    }
++
      /// Set whether the text is selectable, default false.
-@@ -1280,6 +1287,9 @@
+     pub fn selectable(mut self, selectable: bool) -> Self {
+         self.selectable = selectable;
+@@ -1183,6 +1192,7 @@
+             link_refs: self.parsed_content.node_cx.link_refs.clone(),
+             style: self.text_view_style.clone(),
+             code_block_actions: self.code_block_actions.clone(),
++            code_block_frame: self.code_block_frame.clone(),
+             code_block_highlighter: self.code_block_highlighter.clone(),
+             table_actions: self.table_actions.clone(),
+             link_click_handler: self.link_click_handler.clone(),
+@@ -1280,6 +1290,9 @@
  pub(crate) struct ParsedContent {
      pub(crate) document: ParsedDocument,
      pub(crate) node_cx: node::NodeContext,
@@ -261,10 +285,11 @@
  }
  
  struct UpdateFuture {
-@@ -1314,6 +1324,20 @@
+@@ -1313,6 +1326,20 @@
+                 Poll::Ready(Some(mut options)) => {
                      let hit_coalesce_budget =
                          merge_pending_options(&mut options, self.rx.as_ref().get_ref());
- 
++
 +                    // Claudius I45c: a link definition can affect earlier blocks
 +                    // and even whether markdown-rs panics. Keep the selection
 +                    // compatible, but invalidate the whole layout in that case.
@@ -278,11 +303,10 @@
 +                        options.pending_text.insert_str(0, previous);
 +                        options.append = false;
 +                    }
-+
+ 
                      let res = parse_content(self.format, self.content.clone(), &options);
                      if let Ok(content) = &res {
-                         self.content = content.clone();
-@@ -1431,10 +1455,20 @@
+@@ -1431,10 +1458,20 @@
          source.push_str(&options.pending_text);
      }
  
@@ -305,7 +329,7 @@
  
      if options.append {
          content.document.source =
-@@ -1444,6 +1478,9 @@
+@@ -1444,6 +1481,9 @@
      } else {
          content.document = new_document;
      }
@@ -729,7 +753,59 @@
              }
              if let Ok(mut state) = c.state.lock() {
                  state.selection = None;
-@@ -3291,7 +3337,9 @@
+@@ -2661,7 +2707,11 @@
+         // the scrolled content so it holds its corner.
+         let lang_label = self
+             .lang()
+-            .filter(|lang| !lang.is_empty() && node_cx.code_block_actions.is_none())
++            .filter(|lang| {
++                !lang.is_empty()
++                    && node_cx.code_block_actions.is_none()
++                    && node_cx.code_block_frame.is_none()
++            })
+             .map(|lang| {
+                 div()
+                     .absolute()
+@@ -2692,6 +2742,10 @@
+             .line_height(relative(1.6))
+             .relative()
+             .refine_style(&style.code_block())
++            // The frame draws them.
++            .when(node_cx.code_block_frame.is_some(), |this| {
++                this.border_0().rounded_none()
++            })
+             .child(
+                 Inline::new(
+                     self.state.clone(),
+@@ -2762,6 +2816,19 @@
+                 Some(actions) => block.id(id).child(actions).into_any_element(),
+                 None => block.children(lang_label).into_any_element(),
+             }
++        };
++        let block = match &node_cx.code_block_frame {
++            Some(frame) => div()
++                .id(block_element_id(
++                    "codeblock-frame",
++                    self.span,
++                    options.ix,
++                ))
++                .w_full()
++                .min_w_0()
++                .child(frame(self, block, window, cx))
++                .into_any_element(),
++            None => block,
+         };
+ 
+         gapped(
+@@ -2784,6 +2851,7 @@
+     pub(crate) link_refs: HashMap<SharedString, LinkMark>,
+     pub(crate) style: Arc<TextViewStyle>,
+     pub(crate) code_block_actions: Option<Arc<CodeBlockActionsFn>>,
++    pub(crate) code_block_frame: Option<Arc<super::text_view::CodeBlockFrameFn>>,
+     pub(crate) code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
+     pub(crate) table_actions: Option<Arc<TableActionsFn>>,
+     pub(crate) image_source: Option<Arc<super::text_view::ImageSourceFn>>,
+@@ -3291,7 +3359,9 @@
                          object_style.underline = Some(link_underline(&node_cx.style));
                      }
                  }
@@ -740,7 +816,101 @@
                  let extensions = node_cx.markdown_extensions.clone();
                  items.push(InlineFlowItem::Object {
                      text: node.shared_text(),
-@@ -5182,7 +5230,7 @@
+@@ -3480,6 +3550,26 @@
+         || body_font_size(node_cx, window) * heading_metrics(level).0,
+         |size| size.to_pixels(window.rem_size()),
+     )
++}
++
++/// The style's prose cap for a block drawn at `size` (and `weight`, when it
++/// isn't the inherited one).
++fn prose_max_width(
++    size: Pixels,
++    weight: Option<FontWeight>,
++    node_cx: &NodeContext,
++    window: &Window,
++) -> Option<Pixels> {
++    let cols = node_cx.style.prose_max_cols()?;
++    let mut font = window.text_style().font();
++    if let Some(weight) = weight {
++        font.weight = weight;
++    }
++    let text_system = window.text_system();
++    let ch = text_system
++        .ch_advance(text_system.resolve_font(&font), size)
++        .ok()?;
++    Some(ch * cols)
+ }
+ 
+ /// The room above and below a horizontal rule.
+@@ -4532,15 +4622,25 @@
+                     )
+                 }))
+                 .into_any_element(),
+-            BlockNode::Paragraph(paragraph) => gapped(
+-                paragraph.render(
++            BlockNode::Paragraph(paragraph) => {
++                let text = paragraph.render(
+                     paragraph.span.map(|span| TextLeafKey::block(span.start)),
+                     node_cx,
+                     window,
+                     cx,
+-                ),
+-                mb,
+-            ),
++                );
++                let cap = prose_max_width(body_font_size(node_cx, window), None, node_cx, window);
++                let text = match cap {
++                    Some(cap) => div()
++                        .debug_selector(|| "prose-cap".into())
++                        .w_full()
++                        .max_w(cap)
++                        .child(text)
++                        .into_any_element(),
++                    None => text,
++                };
++                gapped(text, mb)
++            }
+             BlockNode::Heading {
+                 level,
+                 children,
+@@ -4573,7 +4673,13 @@
+                     text_size * HEADING_BOTTOM_GAP
+                 };
+ 
++                let cap = prose_max_width(text_size, Some(FontWeight::SEMIBOLD), node_cx, window);
+                 div()
++                    .when_some(cap, |this, cap| {
++                        this.debug_selector(|| "prose-cap".into())
++                            .w_full()
++                            .max_w(cap)
++                    })
+                     .pt(top)
+                     .pb(bottom)
+                     .whitespace_normal()
+@@ -4595,6 +4701,10 @@
+             BlockNode::Blockquote { children, .. } => gapped(
+                 div()
+                     .w_full()
++                    .when_some(
++                        prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
++                        |this, cap| this.max_w(cap),
++                    )
+                     .text_color(node_cx.style.muted_foreground())
+                     .border_l_2()
+                     .border_color(node_cx.style.border())
+@@ -4678,6 +4788,10 @@
+             } => div()
+                 .w_full()
+                 .min_w_0()
++                .when_some(
++                    prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
++                    |this, cap| this.max_w(cap),
++                )
+                 .pb(mb)
+                 .children({
+                     let mut items = Vec::with_capacity(children.len());
+@@ -5182,7 +5296,7 @@
                  state.text = "before ".into();
                  state.selection = Some((2..7).into());
              }
@@ -749,7 +919,7 @@
              let paragraph = Paragraph {
                  children: vec![before, formula, after],
                  ..Default::default()
-@@ -5201,8 +5249,8 @@
+@@ -5201,8 +5315,8 @@
          let first =
              InlineNode::custom(MarkdownNode::new("math", ()).text("甲²").markdown("$甲^2$"));
          let second = InlineNode::custom(MarkdownNode::new("math", ()).text("b").markdown("$b$"));
@@ -760,7 +930,7 @@
          let paragraph = Paragraph {
              children: vec![first, second],
              ..Default::default()
-@@ -5228,7 +5276,7 @@
+@@ -5228,7 +5342,7 @@
              preceding.text = "中文 ".into();
              preceding.selection = Some((3..7).into());
          }
@@ -769,7 +939,7 @@
          let paragraph = Paragraph {
              children: vec![before, formula, after],
              ..Default::default()
-@@ -6230,7 +6278,7 @@
+@@ -6230,7 +6344,7 @@
      #[test]
      fn source_across_styles_keeps_the_source_of_an_inline_object() {
          let formula = InlineNode::custom(MarkdownNode::new("math", ()).text("x").markdown("$x$"));
@@ -2373,7 +2543,80 @@
              .size_full(),
 --- a/src/text/text_view.rs
 +++ b/src/text/text_view.rs
-@@ -1019,7 +1019,14 @@
+@@ -20,6 +20,10 @@
+ /// Type for code block actions generator function.
+ pub(crate) type CodeBlockActionsFn =
+     dyn Fn(&CodeBlock, &mut Window, &mut App) -> AnyElement + Send + Sync;
++
++/// Draws a fenced code block's frame around the block itself.
++pub(crate) type CodeBlockFrameFn =
++    dyn Fn(&CodeBlock, AnyElement, &mut Window, &mut App) -> AnyElement + Send + Sync;
+ 
+ pub(crate) type CodeBlockHighlighterFn =
+     dyn Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync;
+@@ -246,6 +250,7 @@
+     scrollable: bool,
+     max_lines: Option<usize>,
+     code_block_actions: Option<Arc<CodeBlockActionsFn>>,
++    code_block_frame: Option<Arc<CodeBlockFrameFn>>,
+     code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
+     table_actions: Option<Arc<TableActionsFn>>,
+     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
+@@ -299,6 +304,7 @@
+             scrollable: false,
+             max_lines: None,
+             code_block_actions: None,
++            code_block_frame: None,
+             code_block_highlighter: None,
+             table_actions: None,
+             link_click_handler: None,
+@@ -329,6 +335,7 @@
+             scrollable: false,
+             max_lines: None,
+             code_block_actions: None,
++            code_block_frame: None,
+             code_block_highlighter: None,
+             table_actions: None,
+             link_click_handler: None,
+@@ -359,6 +366,7 @@
+             scrollable: false,
+             max_lines: None,
+             code_block_actions: None,
++            code_block_frame: None,
+             code_block_highlighter: None,
+             table_actions: None,
+             link_click_handler: None,
+@@ -490,6 +498,21 @@
+         self
+     }
+ 
++    /// Draws every fenced code block inside the element `f` returns, which
++    /// must hold the block it is given. The frame takes over the block's
++    /// border, corners and language label (`CodeBlock::lang`). Ids inside it
++    /// are scoped per block.
++    pub fn code_block_frame<F, E>(mut self, f: F) -> Self
++    where
++        F: Fn(&CodeBlock, AnyElement, &mut Window, &mut App) -> E + Send + Sync + 'static,
++        E: IntoElement,
++    {
++        self.code_block_frame = Some(Arc::new(move |code_block, block, window, cx| {
++            f(code_block, block, window, cx).into_any_element()
++        }));
++        self
++    }
++
+     /// Adds opt-in syntax highlighting for fenced code blocks.
+     ///
+     /// Returned byte ranges are relative to [`CodeBlock::code`]. Invalid
+@@ -912,6 +935,7 @@
+                 state.preserve_selection_for_reflow();
+             }
+             state.code_block_actions = self.code_block_actions.clone();
++            state.code_block_frame = self.code_block_frame.clone();
+             state.code_block_highlighter = code_block_highlighter;
+             state.table_actions = self.table_actions.clone();
+             state.link_click_handler = self.link_click_handler.clone();
+@@ -1019,7 +1043,14 @@
          // line spans when `max_lines` is set, and table cells look for the
          // selection anchor.
          GlobalState::global(cx).push_text_view_state(state.clone());
@@ -3237,3 +3480,58 @@
 +        ix += 1;
 +    }
 +}
+--- a/src/text/style.rs
++++ b/src/text/style.rs
+@@ -38,6 +38,10 @@
+     /// The background of a hovered table body row, or no hover highlight
+     /// when `None`.
+     table_row_hover: Option<Hsla>,
++    /// The widest a paragraph, heading, list or blockquote gets, in advances
++    /// of its own font's `0` (CSS `max-width: <n>ch`), or no cap when `None`.
++    /// Tables, code blocks and custom blocks keep the full width.
++    prose_max_cols: Option<f32>,
+     is_dark: bool,
+ }
+ 
+@@ -62,6 +66,7 @@
+             && self.blockquote_style == other.blockquote_style
+             && self.table_background == other.table_background
+             && self.table_row_hover == other.table_row_hover
++            && self.prose_max_cols == other.prose_max_cols
+             && self.is_dark == other.is_dark
+     }
+ }
+@@ -109,6 +114,7 @@
+             blockquote_style: StyleRefinement::default(),
+             table_background: None,
+             table_row_hover: None,
++            prose_max_cols: None,
+             is_dark,
+         }
+     }
+@@ -149,6 +155,13 @@
+     /// Sets the color of borders and horizontal rules.
+     pub fn with_border(mut self, color: Hsla) -> Self {
+         self.border = color;
++        self
++    }
++
++    /// Caps the width of paragraphs, headings, lists and blockquotes at
++    /// `cols` advances of their font's `0`, or lifts the cap.
++    pub fn with_prose_max_cols(mut self, cols: Option<f32>) -> Self {
++        self.prose_max_cols = cols;
+         self
+     }
+ 
+@@ -307,6 +320,11 @@
+     /// The gap between paragraphs.
+     pub fn paragraph_gap(&self) -> Rems {
+         self.paragraph_gap
++    }
++
++    /// The prose cap, in advances of the block's own `0`.
++    pub fn prose_max_cols(&self) -> Option<f32> {
++        self.prose_max_cols
+     }
+ 
+     /// The style refinement for a heading at `level` (1-6).

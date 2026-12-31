@@ -2707,7 +2707,11 @@ impl CodeBlock {
         // the scrolled content so it holds its corner.
         let lang_label = self
             .lang()
-            .filter(|lang| !lang.is_empty() && node_cx.code_block_actions.is_none())
+            .filter(|lang| {
+                !lang.is_empty()
+                    && node_cx.code_block_actions.is_none()
+                    && node_cx.code_block_frame.is_none()
+            })
             .map(|lang| {
                 div()
                     .absolute()
@@ -2738,6 +2742,10 @@ impl CodeBlock {
             .line_height(relative(1.6))
             .relative()
             .refine_style(&style.code_block())
+            // The frame draws them.
+            .when(node_cx.code_block_frame.is_some(), |this| {
+                this.border_0().rounded_none()
+            })
             .child(
                 Inline::new(
                     self.state.clone(),
@@ -2809,6 +2817,19 @@ impl CodeBlock {
                 None => block.children(lang_label).into_any_element(),
             }
         };
+        let block = match &node_cx.code_block_frame {
+            Some(frame) => div()
+                .id(block_element_id(
+                    "codeblock-frame",
+                    self.span,
+                    options.ix,
+                ))
+                .w_full()
+                .min_w_0()
+                .child(frame(self, block, window, cx))
+                .into_any_element(),
+            None => block,
+        };
 
         gapped(
             block,
@@ -2830,6 +2851,7 @@ pub(crate) struct NodeContext {
     pub(crate) link_refs: HashMap<SharedString, LinkMark>,
     pub(crate) style: Arc<TextViewStyle>,
     pub(crate) code_block_actions: Option<Arc<CodeBlockActionsFn>>,
+    pub(crate) code_block_frame: Option<Arc<super::text_view::CodeBlockFrameFn>>,
     pub(crate) code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     pub(crate) table_actions: Option<Arc<TableActionsFn>>,
     pub(crate) image_source: Option<Arc<super::text_view::ImageSourceFn>>,
@@ -3528,6 +3550,26 @@ fn heading_size(level: u8, node_cx: &NodeContext, window: &Window) -> Pixels {
         || body_font_size(node_cx, window) * heading_metrics(level).0,
         |size| size.to_pixels(window.rem_size()),
     )
+}
+
+/// The style's prose cap for a block drawn at `size` (and `weight`, when it
+/// isn't the inherited one).
+fn prose_max_width(
+    size: Pixels,
+    weight: Option<FontWeight>,
+    node_cx: &NodeContext,
+    window: &Window,
+) -> Option<Pixels> {
+    let cols = node_cx.style.prose_max_cols()?;
+    let mut font = window.text_style().font();
+    if let Some(weight) = weight {
+        font.weight = weight;
+    }
+    let text_system = window.text_system();
+    let ch = text_system
+        .ch_advance(text_system.resolve_font(&font), size)
+        .ok()?;
+    Some(ch * cols)
 }
 
 /// The room above and below a horizontal rule.
@@ -4580,15 +4622,25 @@ impl BlockNode {
                     )
                 }))
                 .into_any_element(),
-            BlockNode::Paragraph(paragraph) => gapped(
-                paragraph.render(
+            BlockNode::Paragraph(paragraph) => {
+                let text = paragraph.render(
                     paragraph.span.map(|span| TextLeafKey::block(span.start)),
                     node_cx,
                     window,
                     cx,
-                ),
-                mb,
-            ),
+                );
+                let cap = prose_max_width(body_font_size(node_cx, window), None, node_cx, window);
+                let text = match cap {
+                    Some(cap) => div()
+                        .debug_selector(|| "prose-cap".into())
+                        .w_full()
+                        .max_w(cap)
+                        .child(text)
+                        .into_any_element(),
+                    None => text,
+                };
+                gapped(text, mb)
+            }
             BlockNode::Heading {
                 level,
                 children,
@@ -4621,7 +4673,13 @@ impl BlockNode {
                     text_size * HEADING_BOTTOM_GAP
                 };
 
+                let cap = prose_max_width(text_size, Some(FontWeight::SEMIBOLD), node_cx, window);
                 div()
+                    .when_some(cap, |this, cap| {
+                        this.debug_selector(|| "prose-cap".into())
+                            .w_full()
+                            .max_w(cap)
+                    })
                     .pt(top)
                     .pb(bottom)
                     .whitespace_normal()
@@ -4643,6 +4701,10 @@ impl BlockNode {
             BlockNode::Blockquote { children, .. } => gapped(
                 div()
                     .w_full()
+                    .when_some(
+                        prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
+                        |this, cap| this.max_w(cap),
+                    )
                     .text_color(node_cx.style.muted_foreground())
                     .border_l_2()
                     .border_color(node_cx.style.border())
@@ -4726,6 +4788,10 @@ impl BlockNode {
             } => div()
                 .w_full()
                 .min_w_0()
+                .when_some(
+                    prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
+                    |this, cap| this.max_w(cap),
+                )
                 .pb(mb)
                 .children({
                     let mut items = Vec::with_capacity(children.len());

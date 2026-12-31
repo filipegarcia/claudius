@@ -70,6 +70,16 @@ pub fn workflow_size_answer(outcome: &FetchOutcome) -> Option<&'static str> {
     )))
 }
 
+/// `useProseMaxWidth`'s `.then` (CC 2.1.282): the prose cap in `ch`
+/// (`Some(None)`: the setting is off), or `None` to keep the last one.
+pub fn prose_cols_answer(outcome: &FetchOutcome) -> Option<Option<f32>> {
+    let data = settings_reply(outcome)?;
+    let settings = claudius_agent::js::prop(Some(&data), "settings").filter(|s| !s.is_null())?;
+    Some(claudius_chat::markdown::prose_max_cols(
+        claudius_agent::js::prop(Some(settings), "maxProseWidth"),
+    ))
+}
+
 /// The input of the row's tool_use block (`AssistantMessage`'s
 /// `onReopenAsk({ toolUseId: b.id, input: b.input })`).
 pub fn ask_input(state: &ChatState, tool_use_id: &str) -> Option<Value> {
@@ -86,6 +96,8 @@ pub(crate) struct CardHost {
     asked: Option<String>,
     /// The last answer; `medium` (`DEFAULT_WORKFLOW_SIZE`) until one lands.
     workflow_size: Option<&'static str>,
+    /// The same answer's `maxProseWidth`, in `ch`.
+    prose_cols: Option<f32>,
     /// The chat transport the image loader fetches over, and the loader.
     images: Option<(Arc<dyn Transport>, ImageLoader)>,
 }
@@ -181,6 +193,7 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
     let show = show_previews(shell.store.get(SHOW_PREVIEWS_KEY));
     let editor = editor(shell.store.get(EDITOR_KEY));
     let size = shell.cards.workflow_size.unwrap_or("medium");
+    let prose_cols = shell.cards.prose_cols;
     // Settings → Chat size: the rows and the plan preview (U21c2).
     let chat_size = shell.chat_size();
     let images = image_loader(shell);
@@ -188,13 +201,21 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
         v.set_file_link(link, cx);
         v.set_card_settings(show, editor, size, cx);
         v.set_chat_size(chat_size, cx);
+        v.set_prose_max_cols(prose_cols, cx);
         v.set_image_loader(images, cx);
     });
 }
 
-/// `useWorkflowSizeGuideline(cwd)`'s effect, over the live chat's
-/// transport. One request per root (the hook asks once per mounted
-/// block); a later root's answer wins, as its abort would.
+/// The chat went off screen (the page unmounted): the next one reads the
+/// user settings again, a change made on the Settings page included.
+pub(crate) fn left_chat(shell: &mut Shell) {
+    shell.cards.asked = None;
+}
+
+/// `useWorkflowSizeGuideline(cwd)`'s effect and `useProseMaxWidth`'s (both
+/// read the user settings), over the live chat's transport. One request
+/// per root (the hook asks once per mounted block) and visit to the chat;
+/// a later root's answer wins, as its abort would.
 fn ask_workflow_size(shell: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
     if shell.cards.asked.as_deref() == Some(cwd) {
         return;
@@ -210,13 +231,16 @@ fn ask_workflow_size(shell: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
     let cwd = cwd.to_owned();
     cx.spawn(async move |this, cx| {
         let Ok(outcome) = rx.await else { return };
-        let Some(size) = workflow_size_answer(&outcome) else {
+        let (Some(size), Some(cols)) =
+            (workflow_size_answer(&outcome), prose_cols_answer(&outcome))
+        else {
             return;
         };
         let _ = this.update(cx, |s, cx| {
-            if s.cards.asked.as_deref() == Some(cwd.as_str()) && s.cards.workflow_size != Some(size)
-            {
+            let last = (s.cards.workflow_size, s.cards.prose_cols);
+            if s.cards.asked.as_deref() == Some(cwd.as_str()) && last != (Some(size), cols) {
                 s.cards.workflow_size = Some(size);
+                s.cards.prose_cols = cols;
                 cx.notify();
             }
         });

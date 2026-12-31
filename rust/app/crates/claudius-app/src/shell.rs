@@ -817,6 +817,9 @@ impl Shell {
     /// Makes the bound tab's transcript view (and keeps the recent ones),
     /// and hands it what its cards read from the host (U06a).
     fn sync_chat_view(&mut self, cx: &mut Context<Self>) {
+        if !self.state.on_chat() {
+            crate::card_host::left_chat(self);
+        }
         let Some(tab) = self.chat_tab() else { return };
         let theme = self.theme;
         let view = if let Some(i) = self.chat_views.iter().position(|(id, _)| *id == tab) {

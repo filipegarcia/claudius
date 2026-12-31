@@ -551,3 +551,57 @@
  
      cx.spawn(async move |cx| {
          let action = run_menu(view_ptr, &items, asset_source.as_ref(), position);
+--- a/src/text/compat.rs
++++ b/src/text/compat.rs
+@@ -166,6 +166,15 @@
+         E: IntoElement,
+     {
+         self.inner = self.inner.code_block_actions(f);
++        self
++    }
++    /// Draws every fenced code block inside the element `f` returns.
++    pub fn code_block_frame<F, E>(mut self, f: F) -> Self
++    where
++        F: Fn(&CodeBlock, gpui::AnyElement, &mut Window, &mut App) -> E + Send + Sync + 'static,
++        E: IntoElement,
++    {
++        self.inner = self.inner.code_block_frame(f);
+         self
+     }
+     /// Renders an element in the corner of every table.
+@@ -430,6 +439,7 @@
+         .with_table_head(table_head)
+         .with_table_cell(table_cell)
+         .with_inline_code(inline_code)
++        .with_prose_max_cols(legacy.prose_max_cols)
+         .with_dark(is_dark);
+     style
+ }
+--- a/src/text/style.rs
++++ b/src/text/style.rs
+@@ -54,6 +54,9 @@
+     /// Default is [`HighlightStyle::default()`], the `background_color` will
+     /// fallback to `cx.theme().accent`, if it is `None`.
+     pub inline_code: HighlightStyle,
++    /// The widest a paragraph, heading, list or blockquote gets, in advances
++    /// of its font's `0` (CSS `ch`). Default: no cap.
++    pub prose_max_cols: Option<f32>,
+     /// Whether content-specific rendering should use dark-mode assets.
+     pub is_dark: bool,
+ }
+@@ -70,6 +73,7 @@
+             table_head: StyleRefinement::default(),
+             table_cell: StyleRefinement::default(),
+             inline_code: HighlightStyle::default(),
++            prose_max_cols: None,
+             is_dark: false,
+         }
+     }
+@@ -93,6 +97,7 @@
+             && self.table_head == other.table_head
+             && self.table_cell == other.table_cell
+             && self.inline_code == other.inline_code
++            && self.prose_max_cols == other.prose_max_cols
+             && self.is_dark == other.is_dark
+     }
+ }

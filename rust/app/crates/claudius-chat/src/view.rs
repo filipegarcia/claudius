@@ -29,6 +29,7 @@
 mod block_a11y;
 mod block_flow;
 mod card_view;
+mod code_view;
 mod frames;
 mod ghost;
 pub mod html_frame;
@@ -559,6 +560,7 @@ pub struct TranscriptView {
     transcript: Transcript,
     list: ListState,
     md: MarkdownBlocks,
+    prose_cols: Option<f32>,
     /// The replies' image cards' disclosures and images (U21p11f2b).
     previews: preview_view::Store,
     /// How the cards' images are fetched (the host's, over the chat).
@@ -646,6 +648,8 @@ pub struct TranscriptView {
     spin: working_view::Spin,
     /// The prompts' Copy / Restore files / Rewind here (U27).
     acts: prompt_actions::Acts,
+    /// The code blocks' Copy and Execute (GF06).
+    code: code_view::CodeBlocks,
     /// Cross-session peer message sender lookups and `↗` open state (U21p5).
     peers: peer_view::Peers,
     /// How the HTML previews' web views fetch the preview route (U06c).
@@ -753,6 +757,7 @@ impl TranscriptView {
             },
             list,
             md: MarkdownBlocks::default(),
+            prose_cols: None,
             previews: Default::default(),
             image_loader: None,
             a11y: A11yCache::default(),
@@ -792,6 +797,7 @@ impl TranscriptView {
             spin: Default::default(),
             frames: Default::default(),
             acts: Default::default(),
+            code: Default::default(),
             peers: Default::default(),
             preview_server: None,
             row_actions_enabled: true,
@@ -1097,6 +1103,21 @@ impl TranscriptView {
             self.list.remeasure();
             cx.notify();
         }
+    }
+
+    /// `--prose-max-width` (`maxProseWidth`, CC 2.1.282), in `ch`: the
+    /// width the prose keeps to, or none.
+    pub fn set_prose_max_cols(&mut self, cols: Option<f32>, cx: &mut Context<Self>) {
+        if self.prose_cols != cols {
+            self.prose_cols = cols;
+            self.md.set_prose_max_cols(cols);
+            self.list.remeasure();
+            cx.notify();
+        }
+    }
+
+    pub fn prose_max_cols(&self) -> Option<f32> {
+        self.prose_cols
     }
 
     /// `(--chat-col, --chat-text)` in this window, and the cards' copy of
@@ -2543,7 +2564,7 @@ impl TranscriptView {
         key: String,
         text: &Arc<str>,
         text_px: f32,
-        math: bool,
+        (math, execute): (bool, bool),
         row_uuid: &str,
         row_occ: &mut usize,
         cx: &mut Context<Self>,
@@ -2599,6 +2620,7 @@ impl TranscriptView {
             text_px,
             leading: self.reply_leading(),
         });
+        let frame = self.code_frame(&key, text_px, execute, cx);
         let el = self.md.element_with_plugins(
             &key,
             text,
@@ -2627,12 +2649,14 @@ impl TranscriptView {
                 ext.plugin(preview_view::PreviewBlocks(previews.clone()))
                     .plugin(preview_view::PreviewInline(previews))
             },
+            Some(frame),
             cx,
         );
         // I45: text markdown-rs panicked on shows as it is, and with the
         // note `MarkdownErrorBoundary` puts under it.
         let (el, shown) = if self.md.parse_failed(&key, cx) {
-            let el = unformattable(el, text_px, &Colors::of(self.theme));
+            let cap = self.md.prose_max_px(text_px, cx);
+            let el = unformattable(el, text_px, cap, &Colors::of(self.theme));
             (el, Shown::Unformattable)
         } else {
             (el, Shown::Markdown { math })
@@ -3433,10 +3457,12 @@ impl TranscriptView {
             } else {
                 (TOO_COSTLY_NOTE, Shown::TooCostly)
             };
-            let el = plain_fallback(styled, note, text, c);
+            let cap = self.md.prose_max_px(text, cx);
+            let el = plain_fallback(styled, note, text, cap, c);
             self.with_a11y(&format!("plain:{key}"), &shown, shown_kind, el)
         } else {
-            self.markdown(key, &shown, text, math, uuid, row_occ, cx)
+            // `allowExecute` (UserMessage.tsx:317): only a reply's.
+            self.markdown(key, &shown, text, (math, kind == "t"), uuid, row_occ, cx)
         };
         let Some(label) = button else {
             return md;
@@ -4464,9 +4490,16 @@ pub fn kb(bytes: usize) -> String {
 
 /// `PlainMarkdownFallback` (`Markdown.tsx:389-398`) with the depth or cost note
 /// (`:514-545`): the raw text, `whitespace-pre-wrap`, and an italic note.
-fn plain_fallback(text: TabText, note: &'static str, text_px: f32, c: &Colors) -> AnyElement {
+fn plain_fallback(
+    text: TabText,
+    note: &'static str,
+    text_px: f32,
+    cap: Option<gpui_kit::Pixels>,
+    c: &Colors,
+) -> AnyElement {
     div()
         .debug_selector(|| "markdown-plain-fallback".into())
+        .when_some(cap, |d, cap| d.max_w(cap))
         .flex()
         .flex_col()
         .child(div().whitespace_normal().child(text))
@@ -4484,9 +4517,15 @@ fn plain_fallback(text: TabText, note: &'static str, text_px: f32, c: &Colors) -
 /// `MarkdownErrorBoundary`'s `PlainMarkdownFallback` (`Markdown.tsx:431`,
 /// I45): `el`, the text gpui-base shows as it is when markdown-rs panicked
 /// on it (line breaks and spaces kept), and the note under it.
-fn unformattable(el: AnyElement, text_px: f32, c: &Colors) -> AnyElement {
+fn unformattable(
+    el: AnyElement,
+    text_px: f32,
+    cap: Option<gpui_kit::Pixels>,
+    c: &Colors,
+) -> AnyElement {
     div()
         .debug_selector(|| "markdown-plain-fallback".into())
+        .when_some(cap, |d, cap| d.max_w(cap))
         .flex()
         .flex_col()
         .child(el)

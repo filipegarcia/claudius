@@ -75,7 +75,7 @@ fn the_cards_follow_the_workspace_and_the_user_settings() {
     std::fs::create_dir_all(&user).unwrap();
     std::fs::write(
         user.join("settings.json"),
-        r#"{ "workflowSizeGuideline": "large" }"#,
+        r#"{ "workflowSizeGuideline": "large", "maxProseWidth": 60 }"#,
     )
     .unwrap();
 
@@ -107,6 +107,50 @@ fn the_cards_follow_the_workspace_and_the_user_settings() {
         })
     );
     assert_eq!(size, "large");
+
+    // ── `maxProseWidth` (CC 2.1.282) from the same settings: the main
+    // pane, the split beside it, then its session in a window of its own
+    let cols = |view: Option<Entity<claudius_chat::TranscriptView>>, cx: &gpui::App| {
+        view.and_then(|v| v.read(cx).prose_max_cols())
+    };
+    let bound = cx.read(|cx| {
+        let s = shell.read(cx);
+        let tab = s.chat_tab().unwrap();
+        assert_eq!(cols(s.chat_view(&tab), cx), Some(60.));
+        tab
+    });
+    // The only tab: the split starts a session of its own.
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.toggle_split(cx)));
+    wait(cx, "the split's prose width", |cx| {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let tab = s.split_chat_tab()?;
+            cols(s.split_chat_view(&tab), cx).filter(|c| *c == 60.)
+        })
+    });
+    // A later visit reads the settings again.
+    std::fs::write(user.join("settings.json"), r#"{ "maxProseWidth": 72 }"#).unwrap();
+    let chat_url = cx.read(|cx| shell.read(cx).state().route().path());
+    for url in [format!("/{}/settings", ws.id), chat_url] {
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url(&url, cx)));
+        settle(cx);
+    }
+    wait(cx, "the new prose width", |cx| {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let tab = s.chat_tab()?;
+            cols(s.chat_view(&tab), cx).filter(|c| *c == 72.)
+        })
+    });
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| assert!(s.pop_out_session(&bound, window, cx)));
+    });
+    let child = cx
+        .read(|cx| shell.read(cx).detached_window(&bound).cloned())
+        .unwrap();
+    wait(cx, "the pop-out's prose width", |cx| {
+        cx.read(|cx| cols(child.view.read(cx).transcript(), cx).filter(|c| *c == 72.))
+    });
 
     w.shutdown();
 }

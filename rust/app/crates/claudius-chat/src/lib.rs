@@ -18,6 +18,7 @@
 //!   line (U27); [`message_actions`]: a prompt's Copy, Restore files and
 //!   Rewind here.
 //! - [`splash`]: the new-session splash's chips and greeting (T07b2d).
+pub mod bang;
 pub mod cards;
 pub mod clock;
 pub mod find_highlight;

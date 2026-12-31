@@ -166,6 +166,9 @@ pub struct MdText {
     /// `<Markdown math>` (a plan, a subagent's text): `text` went through
     /// [`crate::math::prepare`] and its formulas are typeset.
     pub math: bool,
+    /// `allowExecute`: a `!` shell block may be run (not the user's drafted
+    /// feedback).
+    pub execute: bool,
 }
 
 /// `JsonBlock`.
@@ -1056,6 +1059,8 @@ pub(crate) fn pre_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full
 
 /// A markdown section, folded as message text is.
 fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str, math: bool) -> MdText {
+    // The one text without formulas is the user's own draft.
+    let execute = math;
     let prepared;
     let (full, math) = if math {
         let (text, on) = crate::math::prepare(full);
@@ -1078,6 +1083,7 @@ fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str, math
         key,
         fold,
         math,
+        execute,
     }
 }
 

@@ -13,15 +13,19 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use claudius_agent::js;
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla};
 use claudius_theme::{Theme as Tokens, color};
+use gpui_kit::base::text::CodeBlock;
 use gpui_kit::component::text::{
     MarkdownExtensions, RangeHighlight, RenderedText, TextView, TextViewState, TextViewStyle,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, HighlightStyle,
-    IntoElement as _, SharedString, Styled as _, Window, px, relative,
+    IntoElement as _, Pixels, SharedString, Styled as _, Window, px, relative,
 };
+use serde_json::Value;
 
 use crate::find_highlight::{CompiledFind, range_highlight_bg};
 use crate::inline_code::InlineLinkBase;
@@ -322,6 +326,27 @@ pub fn md_style(theme: ThemeName, text_px: f32) -> TextViewStyle {
     }
 }
 
+/// Draws a code block's header and what goes under it around the block
+/// (`TextView::code_block_frame`).
+pub type CodeFrame =
+    Box<dyn Fn(&CodeBlock, AnyElement, &mut Window, &mut App) -> AnyElement + Send + Sync>;
+
+/// `proseMaxWidthCss` (`lib/client/prose-width.ts`, CC 2.1.282): the cap on
+/// prose in `ch` from the raw `maxProseWidth` setting, or `None` for no cap:
+/// not a number (a numeric string counts), not finite, zero or below. At
+/// least 40.
+pub fn prose_max_cols(value: Option<&Value>) -> Option<f32> {
+    let n = match value? {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) if !js::trim(s).is_empty() => js::to_number(s),
+        _ => return None,
+    };
+    if !n.is_finite() || n <= 0.0 {
+        return None;
+    }
+    Some((n + 0.5).floor().max(40.0) as f32)
+}
+
 /// The chat's `<Markdown>` blocks for any host view: cached parsed states
 /// ([`MarkdownCache`]), the chat's [`md_style`], link context menus, and
 /// RaTeX math plugins when `math` is enabled (`<Markdown math>`).
@@ -335,6 +360,8 @@ pub struct MarkdownBlocks {
     style: Option<(ThemeName, u32, TextViewStyle)>,
     /// The inline-code file links (U21p11), while the host has a workspace.
     links: Option<LinkedExt>,
+    /// `--prose-max-width`, in `ch` ([`prose_max_cols`]).
+    prose_cols: Option<f32>,
 }
 
 /// The registrations with the inline-code links plugin for one
@@ -374,7 +401,26 @@ impl MarkdownBlocks {
             math_images: Arc::default(),
             style: None,
             links: None,
+            prose_cols: None,
         }
+    }
+
+    /// Caps paragraphs, headings, lists and quotes at `cols` `ch`; tables and
+    /// code blocks keep the full width.
+    pub fn set_prose_max_cols(&mut self, cols: Option<f32>) {
+        if self.prose_cols != cols {
+            self.prose_cols = cols;
+            self.style = None;
+        }
+    }
+
+    /// The prose cap in pixels at `text_px`, for the text drawn without the
+    /// markdown view.
+    pub fn prose_max_px(&self, text_px: f32, cx: &App) -> Option<Pixels> {
+        let cols = self.prose_cols?;
+        let text = cx.text_system();
+        let font = text.resolve_font(&gpui_kit::font(fonts::SANS));
+        Some(text.ch_advance(font, px(text_px)).ok()? * cols)
     }
 
     /// Draws the inline code that reads as a file of `links`' workspace as a
@@ -464,7 +510,10 @@ impl MarkdownBlocks {
         {
             return style.clone();
         }
-        let style = md_style(theme, text_px);
+        let style = TextViewStyle {
+            prose_max_cols: self.prose_cols,
+            ..md_style(theme, text_px)
+        };
         self.style = Some((key.0, key.1, style.clone()));
         style
     }
@@ -558,6 +607,7 @@ impl MarkdownBlocks {
             find,
             on_link_click,
             |ext| ext,
+            None,
             cx,
         )
     }
@@ -581,6 +631,7 @@ impl MarkdownBlocks {
         + Sync
         + 'static,
         plugins: impl FnOnce(MarkdownExtensions) -> MarkdownExtensions,
+        frame: Option<CodeFrame>,
         cx: &mut Context<V>,
     ) -> AnyElement {
         let math = math && (text.contains("$$") || text.contains("math"));
@@ -598,6 +649,10 @@ impl MarkdownBlocks {
             .style(self.style(theme, text_px))
             .markdown_extensions(ext)
             .w_full()
+            .map(|view| match frame {
+                Some(frame) => view.code_block_frame(frame),
+                None => view,
+            })
             .into_any_element()
     }
 
