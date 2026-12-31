@@ -707,12 +707,17 @@ async fn a_message_sent_as_the_cli_dies_reaches_the_next_one() {
 async fn a_recovery_sends_its_prompt_before_the_queue() {
     for round in 0..15 {
         let c = Chat::new(json!({"turns": [
-            {"match": "say failed", "steps": [open_prompt()]},
+            {"match": "say failed", "steps": [{"$text": "API Error"}, open_prompt()]},
             {"match": "again", "steps": [{"$wait_file": "gate"}]},
         ]}))
         .await;
         c.input("failed", json!({})).await;
-        c.until("the failed turn", || c.read() == ["failed"]).await;
+        // A recovery starts from the CLI's own error: it has the prompt.
+        c.until("the failed turn", || {
+            let events = c.live().buffer_snapshot();
+            events.iter().any(|e| e.to_string().contains("API Error"))
+        })
+        .await;
         assert!(c.input("queued", json!({})).await);
         c.mgr
             .recover_in_place(&c.id, "a0", "again", &[])
