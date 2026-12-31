@@ -50,33 +50,9 @@ fn fixture() -> Value {
 const GAPS: &[(&str, &str, &str)] = &[
     (
         "config",
-        "astral string spread",
-        "a string `mcpServers` spreads into one entry per UTF-16 unit; a Rust string can't \
-         hold the two halves of an emoji, so they are written as U+FFFD where JSON.stringify \
-         writes `\\ud83d` / `\\ude00`",
-    ),
-    (
-        "config",
-        "lone surrogate escapes",
-        "a `\\ud800` escape in a settings file reads as U+FFFD (JSON.parse keeps the lone \
-         surrogate and JSON.stringify writes the escape back), in the GET body and the rewrite",
-    ),
-    (
-        "config",
         "nested past 128 levels",
         "serde_json refuses nesting past 128 levels, so the settings file doesn't load (500); \
          V8 parses and rewrites it",
-    ),
-    (
-        "config",
-        "lone surrogate escape",
-        "the GET body has U+FFFD where TS writes the `\\ud83d` escape",
-    ),
-    (
-        "config",
-        "lone surrogate body",
-        "a `\\ud800` escape in the request body reaches the file as U+FFFD (TS writes the \
-         escape back); an escaped pair is the same character on both sides",
     ),
     (
         "config",

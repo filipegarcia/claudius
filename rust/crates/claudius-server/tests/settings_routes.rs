@@ -52,36 +52,6 @@ fn fixture() -> Value {
 const GAPS: &[(&str, &str, &str)] = &[
     (
         "gaps",
-        "lone surrogate / user",
-        "a `\\ud800` escape in a settings file reads as U+FFFD (JSON.parse keeps the lone surrogate and JSON.stringify writes the escape back), in GET bodies and in every rewrite; a lone-surrogate skillOverrides key is a different key",
-    ),
-    (
-        "gaps",
-        "lone surrogate / project",
-        "a `\\ud800` escape in a settings file reads as U+FFFD (JSON.parse keeps the lone surrogate and JSON.stringify writes the escape back), in GET bodies and in every rewrite; a lone-surrogate skillOverrides key is a different key",
-    ),
-    (
-        "gaps",
-        "lone surrogate / local",
-        "a `\\ud800` escape in a settings file reads as U+FFFD (JSON.parse keeps the lone surrogate and JSON.stringify writes the escape back), in GET bodies and in every rewrite; a lone-surrogate skillOverrides key is a different key",
-    ),
-    (
-        "gaps",
-        "astral string / user",
-        "a string settings file spreads into one key per UTF-16 unit; a Rust string can't hold the two halves of an emoji, so they are written as U+FFFD where JSON.stringify writes `\\ud83d` / `\\ude00`",
-    ),
-    (
-        "gaps",
-        "astral string / project",
-        "a string settings file spreads into one key per UTF-16 unit; a Rust string can't hold the two halves of an emoji, so they are written as U+FFFD where JSON.stringify writes `\\ud83d` / `\\ude00`",
-    ),
-    (
-        "gaps",
-        "astral string / local",
-        "a string settings file spreads into one key per UTF-16 unit; a Rust string can't hold the two halves of an emoji, so they are written as U+FFFD where JSON.stringify writes `\\ud83d` / `\\ude00`",
-    ),
-    (
-        "gaps",
         "nested past 128 levels / user",
         "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
     ),

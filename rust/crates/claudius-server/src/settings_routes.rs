@@ -38,9 +38,9 @@
 //! A cwd that `resolveTrustedCwd` doesn't know is the 400 `unknown cwd` (a
 //! non-string `cwd` is no input: the server's cwd). Bodies are a bare `await
 //! req.json()` (an empty or malformed body is Next's empty 500), read with
-//! ±Infinity kept apart from `null` ([`db_agents::json_parse`]), as are the
-//! files. A throw is the empty 500, logged as `[api/settings/…] <name>:
-//! <message>`: a file that doesn't load, an fs error, or V8's `TypeError`
+//! ±Infinity kept apart from `null` and lone surrogates kept
+//! ([`db_agents::json_parse_js`]), as are the files. A throw is the empty
+//! 500, logged as `[api/settings/…] <name>: <message>`: a file that doesn't load, an fs error, or V8's `TypeError`
 //! (reading a key off a `null` file, a non-string in `add`). The exception
 //! is a permissions save (a `patch` or a `ruleDelta`) or an `/add-dir`
 //! save (CC 2.1.326): from the file's read to its write, a failure is
@@ -61,7 +61,7 @@ use claudius_core::permission_rule_lint::{
     PermissionRuleKind, permission_rule_refusal_message, validate_permission_rule,
 };
 use claudius_core::settings::{self, Scope, UpdateError};
-use claudius_core::{db_agents, log, settings_patch, trusted_cwd};
+use claudius_core::{db_agents, js_string, log, settings_patch, trusted_cwd};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -100,7 +100,7 @@ fn json_text(status: StatusCode, body: &Value) -> Response {
     (
         status,
         [(header::CONTENT_TYPE, "application/json")],
-        js::stringify(body),
+        js_string::stringify(body),
     )
         .into_response()
 }
@@ -139,7 +139,7 @@ fn save_failed(route: &str, scope: Scope, cwd: &str, e: &UpdateError) -> Respons
 
 /// `await req.json()`, uncaught.
 fn body(route: &str, bytes: &[u8]) -> Result<Value, Box<Response>> {
-    db_agents::json_parse(&JsonBody::text(bytes))
+    db_agents::json_parse_js(&JsonBody::text(bytes))
         .map_err(|m| Box::new(failed(route, "SyntaxError", &m)))
 }
 

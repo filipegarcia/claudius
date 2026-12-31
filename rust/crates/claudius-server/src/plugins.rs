@@ -26,7 +26,8 @@
 //! is the empty 500). It is read as `JSON.parse` reads it: a number past
 //! f64 is `null` in what gets written (as `JSON.stringify` writes
 //! Infinity), but `Infinity` where the handler tests it (a truthy
-//! `pluginId`, `enabled` or `source`; a numeric `index`).
+//! `pluginId`, `enabled` or `source`; a numeric `index`). A lone surrogate is
+//! kept ([`js_string`]).
 
 use axum::Router;
 use axum::body::Bytes;
@@ -37,7 +38,7 @@ use axum::routing::{get, post};
 use claudius_agent::js;
 use claudius_core::plugins::{self, PluginsError, PolicyList};
 use claudius_core::settings::{Scope, SettingsError};
-use claudius_core::{db_agents, log, trusted_cwd};
+use claudius_core::{db_agents, js_string, log, trusted_cwd};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -56,7 +57,7 @@ fn json_text(status: StatusCode, body: &Value) -> Response {
     (
         status,
         [(header::CONTENT_TYPE, "application/json")],
-        js::stringify(body),
+        js_string::stringify(body),
     )
         .into_response()
 }
@@ -133,11 +134,11 @@ async fn update(bytes: Bytes) -> Response {
     // `await req.json()`, uncaught. `plain` has a number past f64 as `null`
     // (what JSON.stringify writes); `twin` keeps it as Infinity.
     let text = JsonBody::text(&bytes);
-    let plain = match js::json_parse(&text) {
+    let plain = match js_string::parse(&text) {
         Ok(v) => v,
         Err(msg) => return failed("plugins", &format!("SyntaxError: {msg}")),
     };
-    let Ok(twin) = db_agents::json_parse(&text) else {
+    let Ok(twin) = db_agents::json_parse_js(&text) else {
         return thrown();
     };
     // `!body?.scope || !SCOPES.includes(body.scope)`

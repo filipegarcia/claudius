@@ -25,9 +25,9 @@
 //! A body that isn't JSON is the uncaught `await req.json()` (empty 500).
 //! Bodies are read as `JSON.parse` reads them: through
 //! [`db_agents::json_parse`] where Infinity can reach a check (`String(name)`,
-//! `typeof index`), [`js_string`] for keybindings (a lone surrogate escape is
-//! written back as the escape), [`js::json_parse`] elsewhere (a lone
-//! surrogate becomes U+FFFD, as everywhere settings files are written).
+//! `typeof index`), [`js_string`] for keybindings and a hook group (a lone
+//! surrogate escape is written back as the escape), [`js::json_parse`]
+//! elsewhere (a lone surrogate becomes U+FFFD).
 //! Files are under `paths::home_dir()` (`CLAUDIUS_STATE_HOME`; TS:
 //! `homedir()`).
 
@@ -255,10 +255,13 @@ async fn hooks_get(uri: Uri) -> Response {
         };
         match hooks::list_all(&cwd) {
             Err(t) => threw(HOOKS, &t),
-            Ok(scopes) => ok(&json!({
-                "cwd": cwd,
-                "scopes": scopes.iter().map(hooks::ScopedHooks::to_json).collect::<Vec<_>>(),
-            })),
+            Ok(scopes) => json_text(
+                StatusCode::OK,
+                js_string::stringify(&json!({
+                    "cwd": cwd,
+                    "scopes": scopes.iter().map(hooks::ScopedHooks::to_json).collect::<Vec<_>>(),
+                })),
+            ),
         }
     })
     .await
@@ -327,7 +330,7 @@ async fn hooks_post(bytes: Bytes) -> Response {
             return bad("unknown cwd");
         };
         // The group as `JSON.stringify` writes it: Infinity is `null`.
-        let plain = js::json_parse(&JsonBody::text(&bytes)).unwrap_or_default();
+        let plain = js_string::parse(&JsonBody::text(&bytes)).unwrap_or_default();
         let group = field(&plain, "group").cloned().unwrap_or_default();
         match hooks::add_group(scope, &cwd, event, &group) {
             Err(t) => threw(HOOKS, &t),

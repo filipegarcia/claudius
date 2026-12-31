@@ -12,7 +12,8 @@
 //! is decoded as lossy UTF-8 like `readFile(path, "utf8")`, and parsed like
 //! `JSON.parse`, so any JSON value is a settings value: callers see it the
 //! way the TS callers do, through a spread ([`spread`]) or a property read
-//! that throws on `null` ([`read_settings_js`]). Replayed against the TS in
+//! that throws on `null` ([`read_settings_js`]). A save starts from
+//! [`read_for_save`], which keeps what a Rust string can't hold. Replayed against the TS in
 //! `tests/settings_errors_golden.rs`.
 
 use std::cell::RefCell;
@@ -27,7 +28,7 @@ use serde_json::{Map, Value};
 use crate::db_agents;
 use crate::node_fs::{self, NodeError};
 use crate::settings_load_error::{sanitize_json_parse_reason_utf16, settings_save_failed_message};
-use crate::{paths, safe_path, settings_patch};
+use crate::{js_string, paths, safe_path, settings_patch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -181,7 +182,7 @@ pub fn read_settings_js(
     project_cwd: &str,
 ) -> Result<Option<Map<String, Value>>, SettingsError> {
     let (value, null) = read_parsed(scope, project_cwd)?;
-    Ok((!null).then(|| spread(&value)))
+    Ok((!null).then(|| spread_plain(&value)))
 }
 
 /// `readSettings(scope, cwd)` and whether the file is a literal `null`. A
@@ -191,15 +192,52 @@ pub fn read_settings_raw(scope: Scope, project_cwd: &str) -> Result<(Value, bool
     read_parsed(scope, project_cwd)
 }
 
+/// [`read_settings_raw`] for a save: what a writer changes one key of and
+/// writes back. A lone surrogate (`"\ud83d"`, half an emoji) is kept as its
+/// [`js_string`] stand-in, which [`write_settings_value`] writes back as the
+/// escape; the other readers give U+FFFD, and a save built on one of those
+/// would store it (GF482). Only for a value that goes back into the file or
+/// out through [`js_string::stringify`].
+pub fn read_for_save(scope: Scope, project_cwd: &str) -> Result<(Value, bool), SettingsError> {
+    read_parsed_with(scope, project_cwd, js_string::parse)
+}
+
+/// [`read_settings_js`] for a save ([`read_for_save`]).
+pub fn read_for_save_js(
+    scope: Scope,
+    project_cwd: &str,
+) -> Result<Option<Map<String, Value>>, SettingsError> {
+    let (value, null) = read_for_save(scope, project_cwd)?;
+    Ok((!null).then(|| spread(&value)))
+}
+
+/// [`read_settings`] for a save ([`read_for_save`]).
+pub fn read_for_save_map(
+    scope: Scope,
+    project_cwd: &str,
+) -> Result<Map<String, Value>, SettingsError> {
+    read_for_save(scope, project_cwd).map(|(v, _)| spread(&v))
+}
+
 /// `{ ...await readSettings(scope, cwd) }`: what TS callers that spread
 /// the value build from it (`null` → `{}`).
 pub fn read_settings(scope: Scope, project_cwd: &str) -> Result<Map<String, Value>, SettingsError> {
-    read_parsed(scope, project_cwd).map(|(v, _)| spread(&v))
+    read_parsed(scope, project_cwd).map(|(v, _)| spread_plain(&v))
+}
+
+/// [`spread`] for a value that isn't saved: a string's half of an astral
+/// character is U+FFFD too.
+fn spread_plain(value: &Value) -> Map<String, Value> {
+    let mut m = spread(value);
+    if value.is_string() {
+        m.values_mut().for_each(|v| *v = js_string::lossy_value(v));
+    }
+    m
 }
 
 /// `{ ...value }` for a JSON value: an object's own keys, an array's
-/// indices, a string's UTF-16 units (half of an astral character is
-/// U+FFFD here, a lone surrogate in JS); nothing for the rest.
+/// indices, a string's UTF-16 units (half of an astral character is its
+/// [`js_string`] stand-in); nothing for the rest.
 pub fn spread(value: &Value) -> Map<String, Value> {
     match value {
         Value::Object(m) => m.clone(),
@@ -208,15 +246,7 @@ pub fn spread(value: &Value) -> Map<String, Value> {
             .enumerate()
             .map(|(i, v)| (i.to_string(), v.clone()))
             .collect(),
-        Value::String(s) => s
-            .chars()
-            .flat_map(|c| match c.len_utf16() {
-                1 => vec![c],
-                _ => vec!['\u{fffd}'; 2],
-            })
-            .enumerate()
-            .map(|(i, c)| (i.to_string(), Value::String(c.to_string())))
-            .collect(),
+        Value::String(s) => js_string::spread_string(s).into_iter().collect(),
         _ => Map::new(),
     }
 }
@@ -307,7 +337,8 @@ pub fn with_settings_lock<T>(scope: Scope, project_cwd: &str, f: impl FnOnce() -
 
 /// `writeSettings` — `JSON.stringify(next, null, 2)` + newline, atomic via
 /// tmp+rename (but written in place through a symlink, preserving the
-/// link), keeping the file's mode. Each step fails with Node's error:
+/// link), keeping the file's mode. A lone surrogate's stand-in is written as
+/// its escape. Each step fails with Node's error:
 /// recursive `mkdir`, the temp file's `open`, `chmod`, then `rename`; a
 /// temp file left by a failed step is removed.
 pub fn write_settings(
@@ -328,7 +359,7 @@ pub fn write_settings_value(
     let path = settings_path(scope, project_cwd)?;
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
     node_fs::sys::mkdir_recursive(&dir)?;
-    let mut body = js::stringify_pretty(next);
+    let mut body = js_string::stringify_pretty(next);
     body.push('\n');
     let meta = node_fs::sys::lstat(&path).ok();
     if meta.as_ref().is_some_and(|m| m.file_type().is_symlink()) {
@@ -413,7 +444,7 @@ pub fn try_persist_model_value_to_user_settings_with_catalog(
     catalog: Option<&[Value]>,
 ) -> Result<(), String> {
     with_settings_lock(Scope::User, cwd, || {
-        let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())?
+        let Some(mut current) = read_for_save_js(Scope::User, cwd).map_err(|e| e.to_string())?
         else {
             return Err(null_property_error("model"));
         };
@@ -468,7 +499,7 @@ pub fn try_persist_advisor_to_user_settings(
     advisor: Option<&str>,
 ) -> Result<(), String> {
     with_settings_lock(Scope::User, cwd, || {
-        let mut current = read_settings(Scope::User, cwd).map_err(|e| e.to_string())?;
+        let mut current = read_for_save_map(Scope::User, cwd).map_err(|e| e.to_string())?;
         match advisor {
             Some(a) => {
                 current.insert("advisorModel".into(), Value::String(a.to_owned()));
@@ -489,7 +520,7 @@ pub fn try_persist_advisor_to_user_settings(
 /// `[session.advisor-compat]`).
 pub fn clear_user_advisor_model(cwd: &str) -> Result<(), String> {
     with_settings_lock(Scope::User, cwd, || {
-        let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())?
+        let Some(mut current) = read_for_save_js(Scope::User, cwd).map_err(|e| e.to_string())?
         else {
             return Err(null_property_error("advisorModel"));
         };
@@ -511,7 +542,7 @@ pub fn clear_user_advisor_model(cwd: &str) -> Result<(), String> {
 /// TS logs.
 pub fn drop_user_advisor_model(cwd: &str) -> Result<(), String> {
     with_settings_lock(Scope::User, cwd, || {
-        let (fresh, null) = read_settings_raw(Scope::User, cwd).map_err(|e| e.to_string())?;
+        let (fresh, null) = read_for_save(Scope::User, cwd).map_err(|e| e.to_string())?;
         if null {
             return Err("Cannot convert undefined or null to object".into());
         }
@@ -533,9 +564,10 @@ pub fn drop_user_advisor_model(cwd: &str) -> Result<(), String> {
 // `JSON.stringify` writes for one (each sentinel as `null`).
 
 /// `readSettings(scope, cwd)` as a twin: `{}` when the file is missing, a
-/// literal `null` as `Value::Null`, ±Infinity as sentinels.
+/// literal `null` as `Value::Null`, ±Infinity as sentinels, a lone surrogate
+/// kept as in [`read_for_save`].
 pub fn read_settings_twin(scope: Scope, project_cwd: &str) -> Result<Value, SettingsError> {
-    read_parsed_with(scope, project_cwd, db_agents::json_parse).map(|(v, _)| v)
+    read_parsed_with(scope, project_cwd, db_agents::json_parse_js).map(|(v, _)| v)
 }
 
 /// A twin as `JSON.stringify` sees it: every ±Infinity sentinel is `null`.
@@ -772,7 +804,12 @@ mod tests {
         assert_eq!(s(json!([1, {"b": 2}])), json!({"0": 1, "1": {"b": 2}}));
         assert_eq!(
             s(json!("a\u{e9}\u{1f600}")),
-            json!({"0": "a", "1": "\u{e9}", "2": "\u{fffd}", "3": "\u{fffd}"})
+            json!({
+                "0": "a",
+                "1": "\u{e9}",
+                "2": js_string::lone(0xd83d).to_string(),
+                "3": js_string::lone(0xde00).to_string(),
+            })
         );
         for v in [json!(null), json!(5), json!(true), json!(""), json!([])] {
             assert_eq!(s(v), json!({}));

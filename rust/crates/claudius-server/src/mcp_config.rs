@@ -21,7 +21,8 @@
 //! The bodies are bare `await req.json()`s (an empty or malformed body is
 //! the empty 500), read as `JSON.parse` reads them: a number literal past
 //! f64 is Infinity, truthy, and `String(Infinity)` as a key, but `null`
-//! where `JSON.stringify` writes it into a file.
+//! where `JSON.stringify` writes it into a file, and a lone surrogate is kept
+//! ([`js_string`]).
 
 use axum::Router;
 use axum::body::Bytes;
@@ -32,7 +33,7 @@ use axum::routing::{delete, get, post};
 use claudius_agent::js;
 use claudius_core::mcp_config::{self, McpConfigError};
 use claudius_core::settings::Scope;
-use claudius_core::{log, trusted_cwd};
+use claudius_core::{js_string, log, trusted_cwd};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -52,7 +53,7 @@ fn json_text(status: StatusCode, body: &Value) -> Response {
     (
         status,
         [(header::CONTENT_TYPE, "application/json")],
-        js::stringify(body),
+        js_string::stringify(body),
     )
         .into_response()
 }
@@ -85,14 +86,14 @@ fn scope_str(scope: Scope) -> &'static str {
 /// instead of `null`, for the checks that only see its truthiness or its
 /// `String()`.
 fn read_body(route: &str, bytes: &[u8], infinite: &Value) -> Option<(Value, Value)> {
-    let parsed = match JsonBody::parse_or_message(bytes) {
+    let parsed = match JsonBody::parse_js_overflow(bytes, &Value::Null) {
         Ok(v) => v,
         Err(msg) => {
             tracing::error!(target: log::API, "[api/{route}] SyntaxError: {msg}");
             return None;
         }
     };
-    let checked = JsonBody::lenient_overflow(bytes, parsed.clone(), infinite);
+    let checked = JsonBody::parse_js_overflow(bytes, infinite).unwrap_or_else(|_| parsed.clone());
     Some((parsed, checked))
 }
 

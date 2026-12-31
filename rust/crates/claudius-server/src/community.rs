@@ -26,9 +26,9 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
-use claudius_agent::js;
 use claudius_core::community::{self, PrefsAnswer};
 use claudius_core::fetch;
+use claudius_core::js_string;
 use claudius_core::log;
 use serde_json::{Value, json};
 
@@ -71,7 +71,7 @@ fn json_text(status: u16, body: &Value) -> Response {
     (
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         [(header::CONTENT_TYPE, "application/json")],
-        js::stringify(body),
+        js_string::stringify(body),
     )
         .into_response()
 }
@@ -99,7 +99,7 @@ async fn prefs_put(body: axum::body::Bytes) -> Response {
     // `try { body = await req.json() } catch { 400 }`. A number past f64
     // (Infinity in JS) is only ever compared as "not a string, not null",
     // so any number stands in for it.
-    let Ok(body) = JsonBody::parse_or_message_overflow(&body, &json!(0)) else {
+    let Ok(body) = JsonBody::parse_js_overflow(&body, &json!(0)) else {
         return json_text(400, &json!({"error": "invalid json"}));
     };
     match tokio::task::spawn_blocking(move || community::put_prefs(&body)).await {

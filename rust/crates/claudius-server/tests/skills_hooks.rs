@@ -45,33 +45,16 @@ type Gap = (
     (&'static str, &'static str),
     &'static str,
 );
-const GAPS: &[Gap] = &[
+const GAPS: &[Gap] = &[(
+    "hooks settings files",
+    "cwd=$ROOT%2Fproject",
     (
-        "hooks settings files",
-        "lone in the file",
-        (r"\ud800", "\u{FFFD}"),
-        "settings files are read as JSON.parse reads them but a lone surrogate escape \
-         becomes U+FFFD (settings.rs), so a rewrite writes the character where TS writes \
-         the `\\ud800` escape back",
+        r#""path":"$ROOT/project/.claude/settings.json","disableAllHooks":true"#,
+        r#""path":"$ROOT/project/.claude/settings.json","disableAllHooks":false"#,
     ),
-    (
-        "hooks settings files",
-        r"x\udc00",
-        (r"\udc00", "\u{FFFD}"),
-        "a lone surrogate escape in the POSTed group reads as U+FFFD, so the settings file \
-         gets the character where TS writes the escape",
-    ),
-    (
-        "hooks settings files",
-        "cwd=$ROOT%2Fproject",
-        (
-            r#""path":"$ROOT/project/.claude/settings.json","disableAllHooks":true"#,
-            r#""path":"$ROOT/project/.claude/settings.json","disableAllHooks":false"#,
-        ),
-        "`disableAllHooks: 1e400` in a settings file is Infinity (truthy) in JS but reads \
+    "`disableAllHooks: 1e400` in a settings file is Infinity (truthy) in JS but reads \
          as null (settings.rs keeps no Infinity)",
-    ),
-];
+)];
 
 const WATCH: [&str; 8] = [
     "home/.claude",

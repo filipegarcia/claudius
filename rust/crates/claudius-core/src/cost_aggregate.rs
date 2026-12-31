@@ -1004,6 +1004,7 @@ fn with_override(base: f64, row: &Row, pricing: Option<&Value>) -> Result<f64, T
 pub fn resolve_pricing(cwd: &str) -> Option<Value> {
     let user = settings::read_settings_twin(Scope::User, cwd)
         .ok()
+        .map(|v| js_string::lossy_value(&v))
         .and_then(|v| {
             settings::get_twin(&v, "modelPricing")
                 .ok()

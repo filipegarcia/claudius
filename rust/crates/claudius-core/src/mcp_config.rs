@@ -11,9 +11,10 @@
 //!
 //! The files are parsed as `JSON.parse` reads them (any JSON value, lossy
 //! UTF-8, a leading BOM is a syntax error) and rewritten as
-//! `JSON.stringify(value, null, 2) + "\n"`, so numbers, key order and the
-//! untouched rest of the file come out as the TS writes them. A `.mcp.json`
-//! that is empty or only whitespace counts as missing; an empty settings
+//! `JSON.stringify(value, null, 2) + "\n"`, so numbers, key order, lone
+//! surrogates ([`js_string`] stand-ins in memory, escapes in a file or an
+//! answer) and the untouched rest of the file come out as the TS writes
+//! them. A `.mcp.json` that is empty or only whitespace counts as missing; an empty settings
 //! file doesn't parse. Both writers save through a temp file and a rename
 //! (CC 2.1.319, main's `d2955de1`), written through a symlink and keeping
 //! the file's mode: the settings files with [`settings::write_settings`], a
@@ -47,7 +48,7 @@ use crate::claude_global_config;
 use crate::node_fs::{self, NodeError};
 use crate::settings::{self, Scope};
 use crate::settings_load_error::sanitize_json_parse_reason_utf16;
-use crate::{atomic_write, node_path, paths, safe_path};
+use crate::{atomic_write, js_string, node_path, paths, safe_path};
 
 /// `Object.getOwnPropertyNames(Object.prototype)` (node 22): what
 /// `key in object` finds on every object besides its own keys.
@@ -457,7 +458,7 @@ fn read_json_path(path: &Path) -> Result<Option<Value>> {
     if js::trim(text).is_empty() {
         return Ok(None);
     }
-    js::json_parse(text)
+    js_string::parse(text)
         .map(Some)
         .map_err(McpConfigError::Parse)
 }
@@ -478,7 +479,7 @@ static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 /// one with its mode, a symlink written through).
 fn write_json(base: &str, rel: &str, value: &Value) -> Result<()> {
     let target = safe_path::assert_within(base, rel).map_err(McpConfigError::PathInjection)?;
-    let body = format!("{}\n", js::stringify_pretty(value));
+    let body = format!("{}\n", js_string::stringify_pretty(value));
     atomic_write::save(Path::new(&target), body.as_bytes(), &WRITE_SEQ)?;
     Ok(())
 }
@@ -501,7 +502,7 @@ fn read_settings_value_in(claude_home: &str, scope: Scope, cwd: &str) -> Result<
             .collect();
         return Err(McpConfigError::SettingsParse { path, reason });
     }
-    js::json_parse(text).map_err(|msg| {
+    js_string::parse(text).map_err(|msg| {
         let units: Vec<u16> = msg.encode_utf16().collect();
         let reason: String = char::decode_utf16(sanitize_json_parse_reason_utf16(&units))
             .filter_map(std::result::Result::ok)
@@ -563,16 +564,6 @@ fn js_delete(v: &mut Value, key: &str) -> Result<()> {
     Ok(())
 }
 
-/// One UTF-16 unit of a string as a JS string: a lone surrogate (half of
-/// an astral character) can't be a Rust `char`, so it becomes U+FFFD.
-fn unit_string(unit: u16) -> Value {
-    Value::String(
-        char::from_u32(u32::from(unit))
-            .unwrap_or('\u{FFFD}')
-            .to_string(),
-    )
-}
-
 /// `Object.entries(v)`: an object's own keys (array indexes first), an
 /// array's items, a string's UTF-16 units; nothing for anything else.
 fn entries(v: &Value) -> Vec<(String, Value)> {
@@ -586,11 +577,7 @@ fn entries(v: &Value) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, v)| (i.to_string(), v.clone()))
             .collect(),
-        Value::String(s) => s
-            .encode_utf16()
-            .enumerate()
-            .map(|(i, u)| (i.to_string(), unit_string(u)))
-            .collect(),
+        Value::String(s) => js_string::spread_string(s),
         _ => Vec::new(),
     }
 }
@@ -792,7 +779,7 @@ pub fn bridged_mcp_servers_in(
     let mut loaded_by_engine: HashSet<String> = HashSet::new();
     let engine_cli = read_cli_mcp_servers(Path::new(&engine_config), cwd);
     for name in engine_cli.user.keys().chain(engine_cli.local.keys()) {
-        loaded_by_engine.insert(name.clone());
+        loaded_by_engine.insert(js_string::lossy(name).into_owned());
     }
     let proj_json = read_json(cwd, ".mcp.json").ok().flatten();
     for name in server_record(
@@ -802,7 +789,7 @@ pub fn bridged_mcp_servers_in(
     )
     .keys()
     {
-        loaded_by_engine.insert(name.clone());
+        loaded_by_engine.insert(js_string::lossy(name).into_owned());
     }
 
     let home_cli = if engine_reads_home {
@@ -825,8 +812,10 @@ pub fn bridged_mcp_servers_in(
     let mut out = IndexMap::new();
     for layer in layers {
         for (name, cfg) in layer {
+            // To the CLI, a lone surrogate is U+FFFD.
+            let name = js_string::lossy(&name).into_owned();
             if !loaded_by_engine.contains(&name) {
-                out.insert(name, cfg);
+                out.insert(name, js_string::lossy_value(&cfg));
             }
         }
     }
@@ -1139,8 +1128,8 @@ mod tests {
             entries(&json!("a\u{1F600}")),
             vec![
                 ("0".into(), json!("a")),
-                ("1".into(), json!("\u{FFFD}")),
-                ("2".into(), json!("\u{FFFD}")),
+                ("1".into(), json!(js_string::lone(0xD83D).to_string())),
+                ("2".into(), json!(js_string::lone(0xDE00).to_string())),
             ]
         );
         assert_eq!(entries(&json!([true])), vec![("0".into(), json!(true))]);
@@ -1624,5 +1613,21 @@ mod tests {
         assert_eq!(no_profile.get("su"), Some(&http("https://su/mcp")));
         assert_eq!(no_profile.get("sl"), Some(&http("https://sl/mcp")));
         assert_eq!(no_profile.get("override"), Some(&http("https://sl-ov/mcp")));
+
+        // A lone surrogate, kept in what is saved, is U+FFFD for the CLI.
+        std::fs::write(
+            cwd.join(".mcp.json"),
+            r#"{"mcpServers":{"loaded\ud83d":{"command":"p"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            cwd.join(".claude/settings.local.json"),
+            r#"{"mcpServers":{"n\ud83d":{"command":"\ude00"},"loaded\ud83d":{"command":"l"}}}"#,
+        )
+        .unwrap();
+        let lone = bridged_mcp_servers_in(claude_str, home_cfg_str, cwd_str, None);
+        assert_eq!(lone.get("n\u{fffd}"), Some(&json!({"command": "\u{fffd}"})));
+        let names: Vec<&String> = lone.keys().collect();
+        assert_eq!(names, ["su", "override", "n\u{fffd}"]);
     }
 }

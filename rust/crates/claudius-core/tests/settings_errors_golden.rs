@@ -26,6 +26,7 @@ use std::sync::{Arc, Barrier, LazyLock, OnceLock};
 
 use claudius_agent::js;
 use claudius_core::db;
+use claudius_core::js_string;
 use claudius_core::node_fs::{self, NodeError};
 use claudius_core::paths;
 use claudius_core::session::{RuntimeOptions, Session, SessionOptions};
@@ -36,7 +37,7 @@ use claudius_core::settings_load_error::{
 };
 use regex::Regex;
 use rusqlite::OptionalExtension;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 fn load(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -70,16 +71,11 @@ enum Known {
     /// A lone surrogate in a message (V8's token is half of an astral
     /// character) is dropped: a `String` can't hold it.
     LoneSurrogate,
-    /// A lone surrogate in a value (an escape, or a string spread through
-    /// an astral character) is U+FFFD: TS writes it as a `\udXXX` escape.
-    Fffd,
     /// Nesting past serde_json's limit: Rust throws where V8 parses.
     Depth,
 }
 
 const KNOWN: &[(&str, &str, Known)] = &[
-    ("read", "string astral", Known::Fffd),
-    ("read", "lone surrogate escapes", Known::Fffd),
     ("read", "nested 128", Known::Depth),
     ("read", "nested 129", Known::Depth),
     ("read", "nested 200 objects", Known::Depth),
@@ -90,19 +86,6 @@ const KNOWN: &[(&str, &str, Known)] = &[
         Known::LoneSurrogate,
     ),
     ("read", "malformed \u{1f600}", Known::LoneSurrogate),
-    ("write", "fresh lone", Known::Fffd),
-    ("callers", "setOutputStyle string astral", Known::Fffd),
-    (
-        "callers",
-        "persistModelToUserSettings \"opus\" string astral",
-        Known::Fffd,
-    ),
-    (
-        "callers",
-        "advisor route \"claude-opus-4-8\" string astral",
-        Known::Fffd,
-    ),
-    ("callers", "advisor route null string astral", Known::Fffd),
 ];
 
 // ------------------------------- strings -------------------------------
@@ -136,18 +119,6 @@ fn drop_lone(v: &Value) -> Value {
             Value::Object(m.iter().map(|(k, v)| (k.clone(), drop_lone(v))).collect())
         }
         Value::Array(a) => Value::Array(a.iter().map(drop_lone).collect()),
-        v => v.clone(),
-    }
-}
-
-/// Every `\udXXX` escape in a string (JSON text) as U+FFFD.
-fn fffd(v: &Value) -> Value {
-    static ESC: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\\u[dD][89a-fA-F][0-9a-fA-F]{2}").unwrap());
-    match v {
-        Value::String(s) => Value::String(ESC.replace_all(s, "\u{fffd}").into_owned()),
-        Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), fffd(v))).collect()),
-        Value::Array(a) => Value::Array(a.iter().map(fffd).collect()),
         v => v.clone(),
     }
 }
@@ -419,7 +390,6 @@ impl Tally {
         );
         match kind {
             Known::LoneSurrogate => assert_eq!(got, drop_lone(&want), "{} {name:?}", self.section),
-            Known::Fffd => assert_eq!(fffd(&got), fffd(&want), "{} {name:?}", self.section),
             Known::Depth => {
                 let reason = got["throws"]["reason"].as_str().unwrap_or_default();
                 assert!(
@@ -756,21 +726,31 @@ fn type_of(v: &Value, null: bool) -> &'static str {
 
 fn replay_read(c: &Value) -> Value {
     let (scope, cwd) = (scope_of(c), fill(c["cwd"].as_str().unwrap()));
-    let got = match settings::read_settings_value(scope, &cwd) {
-        Ok(v) => {
-            let props = settings::read_settings_js(scope, &cwd).unwrap();
-            let spread = settings::read_settings(scope, &cwd).unwrap();
+    // A save's read is the TS's `readSettings`; the plain one is the same but
+    // for a lone surrogate, U+FFFD there.
+    let got = match settings::read_for_save(scope, &cwd) {
+        Ok((v, _)) => {
+            let props = settings::read_for_save_js(scope, &cwd).unwrap();
+            let spread = settings::read_for_save_map(scope, &cwd).unwrap();
+            let lossy = |m: &Map<String, Value>| js_string::lossy_value(&Value::Object(m.clone()));
+            let plain = settings::read_settings_value(scope, &cwd).unwrap();
+            assert_eq!(plain, js_string::lossy_value(&v), "{}", c["name"]);
+            let plain = settings::read_settings_js(scope, &cwd).unwrap();
+            assert_eq!(plain.map(Value::Object), props.as_ref().map(lossy));
+            let plain = settings::read_settings(scope, &cwd).unwrap();
+            assert_eq!(Value::Object(plain), lossy(&spread), "{}", c["name"]);
             assert_eq!(props.is_none(), v.is_null() && props.is_none());
             if let Some(p) = &props {
                 assert_eq!(*p, spread, "{}", c["name"]);
             }
             json!({"value": {
                 "type": type_of(&v, props.is_none()),
-                "json": scrub(&js::stringify(&v)),
-                "spread": scrub(&js::stringify(&Value::Object(spread))),
+                "json": scrub(&js_string::stringify(&v)),
+                "spread": scrub(&js_string::stringify(&Value::Object(spread))),
             }})
         }
         Err(e) => {
+            assert_eq!(settings::read_settings_value(scope, &cwd).unwrap_err(), e);
             assert_eq!(settings::read_settings_js(scope, &cwd).unwrap_err(), e);
             assert_eq!(settings::read_settings(scope, &cwd).unwrap_err(), e);
             json!({"throws": err_json(&e)})
@@ -783,7 +763,7 @@ fn replay_read(c: &Value) -> Value {
 
 fn replay_write(c: &Value) -> Value {
     let (scope, cwd) = (scope_of(c), fill(c["cwd"].as_str().unwrap()));
-    let next = js::json_parse(c["next"].as_str().unwrap()).unwrap();
+    let next = js_string::parse(c["next"].as_str().unwrap()).unwrap();
     let res = if c["name"] == "two writes" {
         let first = json!({"first": 1});
         settings::write_settings(scope, &cwd, first.as_object().unwrap())

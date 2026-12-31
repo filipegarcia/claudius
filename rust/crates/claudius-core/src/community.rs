@@ -334,7 +334,7 @@ impl Doc {
 
 /// `readSettings("user", …)` as a [`Doc`].
 fn read_doc() -> Result<Doc, PrefsAnswer> {
-    settings::read_settings_raw(Scope::User, "")
+    settings::read_for_save(Scope::User, "")
         .map(|(v, null)| Doc::new(v, null))
         .map_err(|e| PrefsAnswer::Threw(e.to_string()))
 }
@@ -383,7 +383,7 @@ pub fn put_prefs(body: &Value) -> PrefsAnswer {
             let done = match nick {
                 Value::String(s) if !s.is_empty() => {
                     // `body.nick.length > 64`: UTF-16 units.
-                    if s.encode_utf16().count() > 64 {
+                    if js_string::len16(s) > 64 {
                         return bad("nick too long");
                     }
                     doc.set("communityNick", nick.clone())

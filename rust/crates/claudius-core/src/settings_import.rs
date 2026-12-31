@@ -332,7 +332,7 @@ fn merge_system(bundle: Option<&Value>) -> Result<(), Thrown> {
 
     if let Some(user) = member(sys, "userSettings")?.filter(|v| js::truthy(v)) {
         settings::with_settings_lock(Scope::User, "", || -> Result<(), Thrown> {
-            let current = settings::read_settings_value(Scope::User, "").map_err(thrown)?;
+            let (current, _) = settings::read_for_save(Scope::User, "").map_err(thrown)?;
             let next = merge_deep(Some(&current), Some(user)).unwrap_or(Value::Null);
             settings::write_settings_value(Scope::User, "", &next).map_err(thrown)?;
             Ok(())
@@ -759,7 +759,7 @@ fn commit_workspace(
             continue;
         }
         settings::with_settings_lock(scope, root_path, || -> Result<(), Thrown> {
-            let current = settings::read_settings_value(scope, root_path).map_err(thrown)?;
+            let (current, _) = settings::read_for_save(scope, root_path).map_err(thrown)?;
             let next = merge_deep(Some(&current), incoming.as_ref()).unwrap_or(Value::Null);
             settings::write_settings_value(scope, root_path, &next).map_err(thrown)?;
             Ok(())

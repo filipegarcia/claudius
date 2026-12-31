@@ -7,12 +7,16 @@
 //!   file, changes it and writes it back, so all the writers of a file have
 //!   to share one lock (`withSettingsFileLock`) or one of them undoes
 //!   another's change.
+//! * [`odd_json_survives_a_save_as_in_the_ts`] (GF482): files holding lone
+//!   surrogates, repeated and out-of-order keys and extreme numbers, with
+//!   the answers and the rewritten files the TS handlers gave
+//!   (`rust/scripts/settings-odd-json-golden.mjs`).
 #![cfg(unix)]
 
 mod common;
 
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
 use common::{Server, World, http};
@@ -237,4 +241,64 @@ fn parallel_saves_keep_every_change() {
         ["settings.json", "settings.local.json"]
     );
     assert_eq!(names(&world.project), [".mcp.json"]);
+}
+
+#[test]
+fn odd_json_survives_a_save_as_in_the_ts() {
+    let fx: Value =
+        serde_json::from_str(include_str!("fixtures/settings_odd_json_golden.json")).unwrap();
+    let odd = fx["odd"].as_str().unwrap();
+    let world = World::new();
+    let root = world.root.path().canonicalize().unwrap();
+    let files: Vec<(&String, PathBuf)> = fx["files"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, f)| (k, root.join(f.as_str().unwrap())))
+        .collect();
+    let server = Server::spawn(&world, &[]);
+    let cases = fx["cases"].as_array().unwrap();
+    let mut differing = Vec::new();
+    for c in cases {
+        for (_, f) in &files {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, odd).unwrap();
+        }
+        let s = |k: &str| c[k].as_str();
+        let (method, url, body) = (
+            s("method").unwrap(),
+            s("url").unwrap(),
+            s("body").unwrap_or_default(),
+        );
+        let (status, text) = http(server.port, method, url, body);
+        let text = text.replace(root.to_str().unwrap(), "$ROOT");
+        let mut changed = Map::new();
+        for (k, f) in &files {
+            let now = std::fs::read_to_string(f).unwrap();
+            if now != odd {
+                changed.insert((*k).clone(), Value::String(now));
+            }
+        }
+        let mut why = Vec::new();
+        if json!(status) != c["status"] {
+            why.push("status");
+        }
+        if s("text").is_some_and(|want| want != text) {
+            why.push("answer");
+        }
+        if Value::Object(changed) != c["changed"] {
+            why.push("files");
+        }
+        if !why.is_empty() {
+            let body: String = body.chars().take(90).collect();
+            differing.push(format!("{method} {url} {body}: {}", why.join(", ")));
+        }
+    }
+    assert!(cases.len() >= 86, "{} cases", cases.len());
+    assert!(
+        differing.is_empty(),
+        "{} of {} cases differ from the TS: {differing:#?}",
+        differing.len(),
+        cases.len()
+    );
 }

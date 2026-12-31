@@ -129,7 +129,7 @@ struct Settings {
 
 impl Settings {
     fn read(scope: Scope, cwd: &str) -> Result<Settings> {
-        let (value, null) = settings::read_settings_raw(scope, cwd)?;
+        let (value, null) = settings::read_for_save(scope, cwd)?;
         Ok(Settings { value, null })
     }
 

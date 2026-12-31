@@ -135,7 +135,7 @@ fn scope_name(scope: Scope) -> &'static str {
 
 /// `readSettings(scope, cwd)` for a property read: `null` throws.
 fn read_object(scope: Scope, cwd: &str, key: &str) -> Result<Map<String, Value>, Thrown> {
-    settings::read_settings_js(scope, cwd)?
+    settings::read_for_save_js(scope, cwd)?
         .ok_or_else(|| Thrown::type_error(settings::null_property_error(key)))
 }
 
@@ -264,7 +264,7 @@ pub fn remove_group(scope: Scope, cwd: &str, event: &str, index: f64) -> Result<
 /// removes it.
 pub fn set_disable_all_hooks(scope: Scope, cwd: &str, disabled: bool) -> Result<(), Thrown> {
     settings::with_settings_lock(scope, cwd, || {
-        let mut next = settings::read_settings(scope, cwd)?;
+        let mut next = settings::read_for_save_map(scope, cwd)?;
         if disabled {
             next.insert("disableAllHooks".into(), Value::Bool(true));
         } else {
