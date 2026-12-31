@@ -7,6 +7,13 @@
 //!   repeat or early fire in the hour daylight saving ends repeats), patches
 //!   it in as `nextRunAt` and sets one timer per job, at most 24 h out. A
 //!   timer that wakes more than 250 ms before its slot (the cap) re-arms.
+//! - A timer is due by the wall clock or by tokio's, whichever says so first
+//!   (GF825). tokio's stops while the computer sleeps, where Node's timers
+//!   keep counting on macOS, so one task ([`Scheduler::tick`]) waits for all
+//!   the timers, at most [`WALL_STEP`] at a time, and compares both clocks.
+//!   It ends when no timer is left to wait for. tokio's clock still counts
+//!   for a wall clock that was days ahead and is set right: the job re-arms
+//!   within 24 h, as in TS.
 //! - A timer that fires reads the job as stored now and runs it if it is
 //!   still enabled. The run re-arms from the store when it ends.
 //! - Missed slots are not caught up: a job has a timer for its next slot
@@ -33,9 +40,10 @@
 //!   whose owner died from one still going.
 //! - A job's `effort` (CC 2.1.312) goes to the run's options when truthy.
 //!
-//! Time comes from a [`Clock`] (`Date.now()`) and timers are tokio's, so a
-//! test drives both on the paused clock ([`TokioClock`]); run ids come from
-//! [`SchedulerConfig::run_id`] (`randomUUID()`).
+//! Time comes from a [`Clock`] (`Date.now()`) and waits are tokio's, so a
+//! test drives both on the paused clock, or moves the wall clock alone
+//! ([`TokioClock`]); run ids come from [`SchedulerConfig::run_id`]
+//! (`randomUUID()`).
 //!
 //! TS boots this in `instrumentation.ts` whenever Next starts, and every
 //! schedule route calls `boot()` too. Here it is on by default as well
@@ -77,7 +85,7 @@
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
@@ -100,6 +108,9 @@ use crate::scheduler_store::{JobPatch, JsValue, SchedulerStore, StoreError, prop
 pub const MAX_TIMEOUT_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 /// How early a timer may wake and still fire (`fireAt > Date.now() + 250`).
 pub const EARLY_WAKE_MS: f64 = 250.0;
+/// The longest wait before the wall clock is looked at again (GF825): how
+/// late a slot that passed in the computer's sleep may be noticed after it.
+pub const WALL_STEP: Duration = Duration::from_secs(30);
 /// How long a finished run's live buffer stays replayable.
 pub const LIVE_LINGER_MS: u64 = 5000;
 /// Node's timer limit: a delay past it (or below 1 ms) is 1 ms.
@@ -149,11 +160,51 @@ impl Clock for SystemClock {
     }
 }
 
+/// Wait until `delay` has passed by `clock` or by tokio's clock, whichever
+/// comes first: a wait of hours that counts the computer's sleep, as Node's
+/// timers do on macOS. Looks at `clock` every [`WALL_STEP`].
+/// Counted from the call, not from the first poll.
+pub fn wall_sleep(
+    clock: Arc<dyn Clock>,
+    delay: Duration,
+) -> impl Future<Output = ()> + Send + 'static {
+    let deadline = tokio::time::Instant::now() + delay;
+    let due_ms = clock.now_ms() + delay.as_secs_f64() * 1000.0;
+    async move {
+        while let Some(left) = left_until(
+            due_ms,
+            deadline,
+            clock.now_ms(),
+            tokio::time::Instant::now(),
+        ) {
+            tokio::time::sleep(left.min(WALL_STEP)).await;
+        }
+    }
+}
+
+/// How long until the wall clock says `due_ms` or tokio's says `deadline`,
+/// whichever is nearer; `None` once either does.
+fn left_until(
+    due_ms: f64,
+    deadline: tokio::time::Instant,
+    now_ms: f64,
+    now: tokio::time::Instant,
+) -> Option<Duration> {
+    if now_ms >= due_ms || now >= deadline {
+        return None;
+    }
+    let wall = Duration::from_millis((due_ms - now_ms).ceil() as u64);
+    Some(wall.min(deadline - now))
+}
+
 /// `base_ms` plus the tokio time elapsed since it was made, in whole ms:
 /// on a paused runtime, the clock tests move with `tokio::time::advance`.
+/// [`TokioClock::jump`] moves it alone, as a night of sleep (tokio's clock
+/// stops then, on macOS and Linux) or a change of the system clock does.
 pub struct TokioClock {
     base_ms: f64,
     start: tokio::time::Instant,
+    jumped_ms: AtomicI64,
 }
 
 impl TokioClock {
@@ -161,13 +212,22 @@ impl TokioClock {
         TokioClock {
             base_ms,
             start: tokio::time::Instant::now(),
+            jumped_ms: AtomicI64::new(0),
         }
+    }
+
+    /// Set this clock `by_ms` ahead (back, when negative) of where it is,
+    /// leaving tokio's where it is.
+    pub fn jump(&self, by_ms: i64) {
+        self.jumped_ms.fetch_add(by_ms, Ordering::SeqCst);
     }
 }
 
 impl Clock for TokioClock {
     fn now_ms(&self) -> f64 {
-        self.base_ms + self.start.elapsed().as_millis() as f64
+        self.base_ms
+            + self.start.elapsed().as_millis() as f64
+            + self.jumped_ms.load(Ordering::SeqCst) as f64
     }
 }
 
@@ -245,11 +305,23 @@ impl Default for SchedulerConfig {
     }
 }
 
+/// One armed job, waited for by [`Scheduler::tick`].
 struct Timer {
     seq: u64,
+    /// When it's due by the wall clock, and by tokio's.
     due_ms: f64,
+    deadline: tokio::time::Instant,
     fired: bool,
-    task: AbortHandle,
+    wake: Wake,
+}
+
+/// What [`Scheduler::on_timer`] is called with: the job as it was armed,
+/// and its slot.
+#[derive(Clone)]
+struct Wake {
+    id: JsValue,
+    stored: Value,
+    fire_at: f64,
 }
 
 #[derive(Default)]
@@ -265,6 +337,8 @@ struct LiveRun {
 struct State {
     /// By [`key_of`] the job id, like the TS `Map` keyed by the id itself.
     timers: HashMap<String, Timer>,
+    /// [`Scheduler::tick`]'s task, while a timer waits.
+    ticker: Option<AbortHandle>,
     /// The jobs with a run in flight (the per-job mutex).
     in_flight: HashSet<String>,
     /// Live run buffers, by run id.
@@ -337,6 +411,8 @@ pub struct Scheduler {
     boot_state: Mutex<Option<Result<(), StoreError>>>,
     fires: Arc<Fires>,
     seq: AtomicU64,
+    /// Tells [`Scheduler::tick`] that the timers changed.
+    timers_changed: tokio::sync::Notify,
     /// `scheduler.lock` next to `jobs.json` (U14c1): boot runs the jobs only
     /// while this process holds it.
     lock: SchedulerLock,
@@ -529,6 +605,7 @@ impl Scheduler {
             boot_state: Mutex::new(None),
             fires: Arc::default(),
             seq: AtomicU64::new(0),
+            timers_changed: tokio::sync::Notify::new(),
             lock: SchedulerLock::new(root),
             forced: AtomicBool::new(false),
             retry: Mutex::new(None),
@@ -789,26 +866,71 @@ impl Scheduler {
         if st.stopped {
             return Ok(());
         }
-        let this = self.clone();
-        let timer_key = key.clone();
-        // From now, not from when the task first runs.
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(delay as u64);
-        let task = tokio::spawn(async move {
-            tokio::time::sleep_until(deadline).await;
-            this.on_timer(&timer_key, seq, id, stored, fire_at);
-        });
         let timer = Timer {
             seq,
             due_ms: now + delay,
+            deadline: tokio::time::Instant::now() + Duration::from_millis(delay as u64),
             fired: false,
-            task: task.abort_handle(),
+            wake: Wake {
+                id,
+                stored,
+                fire_at,
+            },
         };
         tracing::debug!(target: LOG, "[scheduler] armed {key} at {now} due {} fire {fire_at}", now + delay);
-        // A timer set meanwhile is replaced, not left running beside it.
-        if let Some(old) = st.timers.insert(key, timer) {
-            old.task.abort();
+        // A timer set meanwhile is replaced, not left waiting beside it.
+        st.timers.insert(key, timer);
+        // A task whose runtime is gone is finished too.
+        if st.ticker.as_ref().is_none_or(AbortHandle::is_finished) {
+            st.ticker = Some(tokio::spawn(self.clone().tick()).abort_handle());
+        } else {
+            self.timers_changed.notify_one();
         }
         Ok(())
+    }
+
+    /// Wait for the timers and wake each when it's due, until none is left
+    /// waiting ([`Scheduler::arm`] starts another task then).
+    async fn tick(self: Arc<Self>) {
+        loop {
+            let mut due = Vec::new();
+            let mut wait = WALL_STEP;
+            {
+                let mut st = self.state();
+                let now_ms = self.clock.now_ms();
+                let now = tokio::time::Instant::now();
+                let mut waiting = false;
+                for (key, t) in st.timers.iter().filter(|(_, t)| !t.fired) {
+                    waiting = true;
+                    match left_until(t.due_ms, t.deadline, now_ms, now) {
+                        Some(left) => wait = wait.min(left),
+                        None => due.push((t.deadline, t.seq, key.clone(), t.wake.clone())),
+                    }
+                }
+                if !waiting {
+                    // Under the lock `arm` decides under, so no timer is missed.
+                    st.ticker = None;
+                    return;
+                }
+            }
+            if due.is_empty() {
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = self.timers_changed.notified() => {}
+                }
+                continue;
+            }
+            due.sort_by_key(|(deadline, seq, ..)| (*deadline, *seq));
+            for (_, seq, key, w) in due {
+                // One job's panic must not stop the others' timers.
+                let woken = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    self.on_timer(&key, seq, w.id, w.stored, w.fire_at);
+                }));
+                if woken.is_err() {
+                    tracing::error!(target: LOG, "[scheduler] timer panicked {key}");
+                }
+            }
+        }
     }
 
     /// `nextFireAfter(job.cron, job.lastRunAt)`.
@@ -866,8 +988,12 @@ impl Scheduler {
     }
 
     fn disarm_key(&self, key: &str) {
-        if let Some(t) = self.state().timers.remove(key) {
-            t.task.abort();
+        let mut st = self.state();
+        if st.timers.remove(key).is_some() {
+            if st.timers.values().all(|t| t.fired) {
+                // Nothing left to wait for: the task ends.
+                self.timers_changed.notify_one();
+            }
             tracing::debug!(target: LOG, "[scheduler] disarmed {key} at {}", self.clock.now_ms());
         }
     }
@@ -1201,8 +1327,9 @@ impl Scheduler {
         let queries: Vec<QueryHandle> = {
             let mut st = self.state();
             st.stopped = true;
-            for (_, t) in st.timers.drain() {
-                t.task.abort();
+            st.timers.clear();
+            if let Some(t) = st.ticker.take() {
+                t.abort();
             }
             for buf in st.live_runs.values_mut() {
                 if let Some(t) = buf.linger.take() {
