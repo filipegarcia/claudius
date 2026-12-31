@@ -52,10 +52,10 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle,
-    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
-    px, relative,
+    AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Entity, EntityInputHandler,
+    FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Task, Window, div, px, relative,
 };
 use serde_json::Value;
 
@@ -481,6 +481,9 @@ pub struct SurfaceBanners {
     now_ms: Option<f64>,
     // RecapBanner inline rename state
     recap_editing: bool,
+    /// What the title field was filled with, and what it held last.
+    recap_filled: String,
+    recap_draft: String,
     /// The tab whose title the open editor holds.
     recap_tab: Option<String>,
     /// A rename waiting for its reply (`await onRename(value)`): the editor
@@ -635,6 +638,49 @@ fn in_feedback_cooldown(this: &Shell) -> bool {
     };
     let now = current_epoch_ms(this.surface_banners.now_ms);
     last.is_finite() && (now - last) < FEEDBACK_COOLDOWN_MS
+}
+
+/// The title field's `maxLength`, in UTF-16 units.
+const RECAP_MAX_UNITS: usize = 120;
+
+/// `maxLength` on an edit from `before` to `after`, which left the caret at
+/// `caret`: the text with the inserted part cut so that the whole has at most
+/// `max` UTF-16 units, and the caret behind it. `None` when the edit fits, or
+/// only removes text.
+fn cut_to_fit(before: &str, after: &str, caret: usize, max: usize) -> Option<(String, usize)> {
+    let units = |s: &str| s.encode_utf16().count();
+    if units(after) <= max {
+        return None;
+    }
+    // What is behind the caret was there before; an undo may leave the
+    // caret elsewhere.
+    let tail = after
+        .get(caret..)
+        .filter(|t| before.ends_with(t))
+        .map_or(0, str::len);
+    let head: usize = before[..before.len() - tail]
+        .chars()
+        .zip(after[..after.len() - tail].chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let inserted = &after[head..after.len() - tail];
+    let (start, end) = (&after[..head], &after[after.len() - tail..]);
+    let mut left = max.saturating_sub(units(start) + units(end));
+    let mut fits = inserted.len();
+    for (i, c) in inserted.char_indices() {
+        match left.checked_sub(c.len_utf16()) {
+            Some(rest) => left = rest,
+            None => {
+                fits = i;
+                break;
+            }
+        }
+    }
+    (fits < inserted.len()).then(|| {
+        let caret = head + fits;
+        (format!("{start}{}{end}", &inserted[..fits]), caret)
+    })
 }
 
 fn mark_feedback_cooldown(this: &mut Shell) {
@@ -973,13 +1019,14 @@ impl Shell {
                 let sub = cx.subscribe_in(
                     &e,
                     window,
-                    |this: &mut Self, _, ev: &InputEvent, _window, cx| match ev {
+                    |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
                         InputEvent::PressEnter { shift: false, .. } => {
                             this.commit_recap_edit(true, cx);
                         }
                         InputEvent::Blur if this.surface_banners.recap_editing => {
                             this.commit_recap_edit(false, cx);
                         }
+                        InputEvent::Change => this.limit_recap_draft(window, cx),
                         InputEvent::Focus | InputEvent::Blur => cx.notify(),
                         _ => {}
                     },
@@ -989,6 +1036,10 @@ impl Shell {
                 e
             }
         };
+        // As the box shows it: a one-line field drops line breaks.
+        let filled = input.read(cx).value().to_string();
+        self.surface_banners.recap_draft.clone_from(&filled);
+        self.surface_banners.recap_filled = filled;
         self.surface_banners.recap_editing = true;
         self.surface_banners.recap_tab = self.chat_tab();
         self.surface_banners.recap_saving = None;
@@ -997,6 +1048,38 @@ impl Shell {
         self.surface_banners.recap_reveal.goal_hovered = false;
         input.update(cx, |e, cx| e.focus(window, cx));
         cx.notify();
+    }
+
+    /// The title field's `maxLength={120}`: what is typed or pasted is cut
+    /// to fit; a longer title that was already there isn't.
+    fn limit_recap_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.surface_banners.recap_input.clone() else {
+            return;
+        };
+        let (value, caret, composing) = input.update(cx, |e, cx| {
+            let composing = EntityInputHandler::marked_text_range(e, window, cx).is_some();
+            (e.value().to_string(), e.cursor(), composing)
+        });
+        // An input method's text is cut once it is final.
+        if composing {
+            return;
+        }
+        let kept = match cut_to_fit(
+            &self.surface_banners.recap_draft,
+            &value,
+            caret,
+            RECAP_MAX_UNITS,
+        ) {
+            Some((cut, caret)) => {
+                input.update(cx, |e, cx| {
+                    e.set_value(cut.clone(), window, cx);
+                    e.set_selected_range(caret..caret, cx);
+                });
+                cut
+            }
+            None => value,
+        };
+        self.surface_banners.recap_draft = kept;
     }
 
     /// Cancels the inline title editor (`Escape`).
@@ -1022,7 +1105,13 @@ impl Shell {
             .as_ref()
             .map(|i| i.read(cx).value().to_string())
             .unwrap_or_default();
-        let trimmed: String = draft.trim().chars().take(120).collect();
+        // Left as it was: nothing to save, however long or oddly spaced.
+        if draft == self.surface_banners.recap_filled {
+            self.close_recap_edit(focus_composer);
+            cx.notify();
+            return;
+        }
+        let trimmed = claudius_agent::js::trim(&draft).to_owned();
         let current = self
             .chat_tab()
             .and_then(|t| read_bound(self, &t, |s| s.session_title.as_str().map(str::to_owned)))
@@ -1038,6 +1127,12 @@ impl Shell {
         if !self.surface_banner_act(SurfaceBannerAct::RenameTitle(trimmed), cx) {
             self.close_recap_edit(false);
         }
+    }
+
+    /// What the title field holds.
+    pub fn recap_draft(&self, cx: &App) -> String {
+        let input = self.surface_banners.recap_input.as_ref();
+        input.map_or_else(String::new, |i| i.read(cx).value().to_string())
     }
 
     /// Whether `RecapBanner` is currently in inline edit mode.
@@ -1064,6 +1159,7 @@ impl Shell {
     pub fn set_recap_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = &self.surface_banners.recap_input {
             let t = text.to_owned();
+            self.surface_banners.recap_draft.clone_from(&t);
             e.update(cx, |e, cx| e.set_value(t, window, cx));
         }
     }

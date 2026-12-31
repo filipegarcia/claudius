@@ -2005,6 +2005,46 @@ fn long_context_restart_dismisses_nudge_and_remounts_composer() {
     );
 }
 
+/// GF760: a title longer than the field takes is kept when it is left as it
+/// was, and what is typed or pasted is cut to 120 UTF-16 units.
+#[test]
+fn a_long_title_is_kept_and_typing_stops_at_the_limit() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let draft = |cx: &mut VisualTestContext| shell.read_with(cx, |s, cx| s.recap_draft(cx));
+    let long = "a long title ".repeat(12);
+    for title in [long.trim(), "two\nlines", " spaced "] {
+        tr.edit(|s| s.session_title = json!(title));
+        for focus_composer in [true, false] {
+            click(cx, "recap-banner-button");
+            shell.update(cx, |s, cx| s.commit_recap_edit(focus_composer, cx));
+            settle(cx);
+            assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
+        }
+        assert_eq!(tr.acts(), vec![], "{title:?}");
+    }
+    // A long one can be shortened, not made longer.
+    tr.edit(|s| s.session_title = json!(long.trim()));
+    click(cx, "recap-banner-button");
+    cx.simulate_keystrokes("cmd-right");
+    cx.simulate_input("x");
+    settle(cx);
+    assert_eq!(draft(cx), long.trim());
+    cx.simulate_keystrokes("backspace");
+    settle(cx);
+    assert_eq!(draft(cx).len(), long.trim().len() - 1);
+    // Pasted over all of it: the emoji across the limit goes whole.
+    let paste = format!("{}\u{1f600}tail", "b".repeat(119));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(paste));
+    cx.simulate_keystrokes("cmd-a cmd-v");
+    settle(cx);
+    assert_eq!(draft(cx), "b".repeat(119));
+    cx.simulate_keystrokes("cmd-left");
+    cx.simulate_input("cde");
+    settle(cx);
+    assert_eq!(draft(cx), format!("c{}", "b".repeat(119)));
+}
+
 #[test]
 fn a_failed_header_rename_keeps_the_typed_name_and_its_error() {
     let mut app = app();
