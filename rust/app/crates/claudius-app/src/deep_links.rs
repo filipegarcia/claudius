@@ -245,26 +245,38 @@ fn open(shell: &mut Shell, link: &DeepLink, cx: &mut Context<Shell>) {
         shell.page_gone();
     }
     shell.open_url(&link.href(), cx);
-    // The same chat page with a new `?session=`: ChatSurface's URL watcher
-    // switches the mounted chat to it, unless it's still booting (its boot
-    // reads the URL) or already there. A new chat that hasn't started, or
-    // didn't, is neither (GF392).
     if let DeepLink::Workspace {
         id,
         session: Some(session),
     } = link
-        && let Some(slot) = shell.chat.as_ref().filter(|c| &c.workspace == id)
     {
-        let snap = slot.chat.snapshot();
-        match snap.shown_session() {
-            // Its tab may be closed (GF326).
-            Some(active) if active == session => {
-                shell.update_state(cx, |s| s.select_tab(session));
-            }
-            None if !slot.sync.left(&snap) => {}
-            _ => {
-                slot.chat.switch_to(session);
-            }
+        switch_mounted(shell, id, session, cx);
+    }
+}
+
+/// The same chat page with a new `?session=`: ChatSurface's URL watcher
+/// switches the mounted chat to it, unless it's still booting (its boot
+/// reads the URL) or already there. A new chat that hasn't started, or
+/// didn't, is neither (GF392). For a link and a notification (GF316), whose
+/// route alone moves no chat.
+pub(crate) fn switch_mounted(
+    shell: &mut Shell,
+    workspace: &str,
+    session: &str,
+    cx: &mut Context<Shell>,
+) {
+    let Some(slot) = shell.chat.as_ref().filter(|c| c.workspace == workspace) else {
+        return;
+    };
+    let snap = slot.chat.snapshot();
+    match snap.shown_session() {
+        // Its tab may be closed (GF326).
+        Some(active) if active == session => {
+            shell.update_state(cx, |s| s.select_tab(session));
+        }
+        None if !slot.sync.left(&snap) => {}
+        _ => {
+            slot.chat.switch_to(session);
         }
     }
 }

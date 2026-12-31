@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use claudius_app::data::ShellData;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
+use claudius_app::split_view::SplitPaneId;
 use claudius_app::store::LocalStore;
 use claudius_core::notification_bus::{NotificationBus, SessionEventOpts};
 use claudius_core::notifications_db::ListOpts;
@@ -43,11 +44,13 @@ const LIMIT: Duration = Duration::from_secs(30);
 struct Os {
     rows: Mutex<Vec<(String, DeliverGate)>>,
     tests: Mutex<Vec<(String, String)>>,
+    last: Mutex<Option<NotificationRow>>,
 }
 
 impl OsNotifier for Os {
     fn notify(&self, row: &NotificationRow, gate: DeliverGate) {
         self.rows.lock().unwrap().push((row.id.clone(), gate));
+        *self.last.lock().unwrap() = Some(row.clone());
     }
     fn test(&self, title: &str, body: &str) -> bool {
         self.tests.lock().unwrap().push((title.into(), body.into()));
@@ -379,5 +382,58 @@ fn the_notifications_center_runs_over_the_in_process_engine() {
             "Test notification \u{2014} this is how Claude will ping you.".to_owned()
         )]
     );
+
+    // ── GF316: a row of another session of the workspace on screen, with
+    // its chat live: the chat goes to that session, its tab the active one
+    let ready = |s: &Shell| {
+        let chat = s.live_chat().filter(|c| c.workspace_id() == alpha.id)?;
+        let st = chat.state();
+        (st.ready && !st.pending).then_some(())?;
+        chat.session_id()
+    };
+    let bound = |s: &Shell| s.state().strip(&alpha.id)?.bound().map(str::to_owned);
+    let first = wait(cx, &shell, "Alpha's chat again", |cx, s| {
+        cx.read(|cx| ready(s.read(cx)))
+    });
+    click(cx, "tabs-new");
+    let second = wait(cx, &shell, "a second session", |cx, s| {
+        cx.read(|cx| {
+            let id = ready(s.read(cx)).filter(|id| *id != first)?;
+            (bound(s.read(cx)).as_deref() == Some(id.as_str())).then_some(id)
+        })
+    });
+    let row = |cx: &mut VisualTestContext, session: &str, request: &str| {
+        *os.last.lock().unwrap() = None;
+        ask(&alpha.root_path, session, request, "Edit");
+        wait(cx, &shell, "the row", |_, _| {
+            os.last.lock().unwrap().clone()
+        })
+    };
+    let jump = |cx: &mut VisualTestContext, row: &NotificationRow| {
+        center.update(cx, |c, cx| c.jump(row, cx));
+        settle(cx);
+    };
+    let to_first = row(cx, &first, "ra3");
+    jump(cx, &to_first);
+    wait(cx, &shell, "the chat on the first session", |cx, s| {
+        cx.read(|cx| {
+            let s = s.read(cx);
+            (ready(s)? == first && bound(s)? == first).then_some(())
+        })
+    });
+    // In the split pane already, it only takes the focus.
+    shell.update(cx, |s, cx| {
+        s.open_in_split(&second, cx);
+        s.focus_pane(SplitPaneId::Primary, cx);
+    });
+    settle(cx);
+    let to_second = row(cx, &second, "ra4");
+    jump(cx, &to_second);
+    cx.read(|cx| {
+        let s = shell.read(cx);
+        assert_eq!(s.focused_pane(), SplitPaneId::Split);
+        assert_eq!(s.split_session_id().as_deref(), Some(second.as_str()));
+        assert_eq!(bound(s).as_deref(), Some(first.as_str()));
+    });
     w.shutdown();
 }
