@@ -556,26 +556,78 @@ fn prune_slice(e: Vec<Obj>, new_uuid: &mut dyn FnMut() -> String) -> Vec<Obj> {
     }
 }
 
-/// `Pwe`: a `deferred_tools_record` attachment's `nameOnlyAnnouncements`
-/// mapped to the new uuids (unknown and non-string entries dropped).
-fn remap_deferred_tools(e: &Obj, ids: &HashMap<String, String>) -> Option<Value> {
+/// `EVe` (0.3.358): an attachment's type, and its fields that name rows.
+const ROW_FIELDS: [(&str, &[&str]); 7] = [
+    ("hook_additional_context", &["answersRow"]),
+    ("attachment_answer", &["rowUuid"]),
+    ("blocked_prompts_withdrawn", &["prompts", "rest"]),
+    ("opened_file_in_ide", &["promptUuid"]),
+    ("deferred_tools_record", &["nameOnlyAnnouncements"]),
+    ("message_sent_at", &["promptUuid"]),
+    ("prompt_as_file", &["promptUuid"]),
+];
+
+/// `ids.get(v) ?? v`
+fn renamed(v: &Value, ids: &HashMap<String, String>) -> Value {
+    let new = v.as_str().and_then(|s| ids.get(s));
+    new.map_or_else(|| v.clone(), |n| json!(n))
+}
+
+/// `zG`: an attachment whose fields name rows, with the new uuids. A name
+/// that isn't a copied row's stays, except in a `deferred_tools_record`'s
+/// list.
+fn remap_attachment(e: &Obj, ids: &HashMap<String, String>) -> Option<Value> {
     if ty(e) != Some("attachment") {
         return None;
     }
     let att = e.get("attachment")?.as_object()?;
-    if att.get("type").and_then(Value::as_str) != Some("deferred_tools_record") {
+    let kind = att.get("type").and_then(Value::as_str)?;
+    let (_, fields) = ROW_FIELDS.iter().find(|(t, _)| *t == kind)?;
+    let known = |v: &&Value| v.as_str().is_some_and(|s| ids.contains_key(s));
+    let mut out = att.clone();
+    for field in *fields {
+        let next = match att.get(*field) {
+            Some(v @ Value::String(_)) => renamed(v, ids),
+            Some(Value::Array(list)) => list
+                .iter()
+                .filter(|v| kind != "deferred_tools_record" || known(v))
+                .map(|v| renamed(v, ids))
+                .collect(),
+            _ => continue,
+        };
+        out.insert((*field).into(), next);
+    }
+    Some(Value::Object(out))
+}
+
+/// `jG`: the rows a voice call's `origin` names, or else those its answer was
+/// spoken on: the key to replace, and its value.
+fn remap_voice(e: &Obj, ids: &HashMap<String, String>) -> Option<(&'static str, Value)> {
+    let field = |k: &str| e.get(k).and_then(Value::as_object);
+    if let Some(origin) = field("origin")
+        && origin.get("kind").and_then(Value::as_str) == Some("voice-call")
+    {
+        let mut origin = origin.clone();
+        for k in ["requestUuid", "inReplyToUuid"] {
+            if let Some(v) = origin.get_mut(k) {
+                *v = renamed(v, ids);
+            }
+        }
+        return Some(("origin", Value::Object(origin)));
+    }
+    let mut spoken = field("spokenOnCall")?.clone();
+    let lines: Vec<Value> = spoken
+        .get("lineUuids")?
+        .as_array()?
+        .iter()
+        .filter(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+        .map(|v| renamed(v, ids))
+        .collect();
+    if lines.is_empty() {
         return None;
     }
-    let Some(Value::Array(list)) = att.get("nameOnlyAnnouncements") else {
-        return None;
-    };
-    let mapped: Vec<Value> = list
-        .iter()
-        .filter_map(|o| o.as_str().and_then(|s| ids.get(s)).map(|n| json!(n)))
-        .collect();
-    let mut att = att.clone();
-    att.insert("nameOnlyAnnouncements".into(), Value::Array(mapped));
-    Some(Value::Object(att))
+    spoken.insert("lineUuids".into(), Value::Array(lines));
+    Some(("spokenOnCall", Value::Object(spoken)))
 }
 
 /// `kwe`: a system entry's `compactMetadata` with preserved uuids mapped to
@@ -831,11 +883,14 @@ pub fn build(
         for k in RESET_KEYS {
             de.shift_remove(k);
         }
-        if let Some(att) = remap_deferred_tools(e, &ids) {
+        if let Some(att) = remap_attachment(e, &ids) {
             de.insert("attachment".into(), att);
         }
         if let Some(meta) = remap_compact_metadata(e, &kept_ids) {
             de.insert("compactMetadata".into(), meta);
+        }
+        if let Some((key, voice)) = remap_voice(e, &ids) {
+            de.insert(key.into(), voice);
         }
         if let Some(new_source) = source_uuid(e).and_then(|s| ids.get(s)) {
             if ty(e) == Some("attachment") {
@@ -924,6 +979,8 @@ pub fn build(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use crate::sessions_store::fork_text;
 
     const S: &str = "0b1e2a3c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -964,6 +1021,115 @@ mod tests {
             let rows: Vec<&str> = text.lines().filter(|l| l.contains("\"odd\"")).collect();
             assert_eq!(rows.len(), 4, "{odd:.20}");
             assert!(rows[1].contains(&format!("\"odd\":{want},")), "{}", rows[1]);
+        }
+    }
+
+    /// GF155: the rows other rows name are the fork's own (0.3.358's `zG` and
+    /// `jG`). A name that isn't a copied row's stays, except in a
+    /// `deferred_tools_record`'s list.
+    #[test]
+    fn names_of_rows_are_the_forks_own() {
+        let att = |fields: Value| json!({"type": "attachment", "attachment": fields});
+        for (row, at, want) in [
+            (
+                att(json!({"type": "hook_additional_context", "answersRow": "a"})),
+                "/attachment/answersRow",
+                json!("A"),
+            ),
+            (
+                att(json!({"type": "attachment_answer", "rowUuid": "a"})),
+                "/attachment/rowUuid",
+                json!("A"),
+            ),
+            (
+                att(json!({"type": "blocked_prompts_withdrawn", "prompts": ["a", "zz", 5]})),
+                "/attachment/prompts",
+                json!(["A", "zz", 5]),
+            ),
+            (
+                att(json!({"type": "blocked_prompts_withdrawn", "rest": ["a"]})),
+                "/attachment/rest",
+                json!(["A"]),
+            ),
+            (
+                att(json!({"type": "opened_file_in_ide", "promptUuid": "a"})),
+                "/attachment/promptUuid",
+                json!("A"),
+            ),
+            (
+                att(json!({"type": "message_sent_at", "promptUuid": "zz"})),
+                "/attachment/promptUuid",
+                json!("zz"),
+            ),
+            (
+                att(json!({"type": "prompt_as_file", "promptUuid": "a"})),
+                "/attachment/promptUuid",
+                json!("A"),
+            ),
+            (
+                att(
+                    json!({"type": "deferred_tools_record", "nameOnlyAnnouncements": ["a", "zz", 5]}),
+                ),
+                "/attachment/nameOnlyAnnouncements",
+                json!(["A"]),
+            ),
+            (
+                att(json!({"type": "deferred_tools_record", "nameOnlyAnnouncements": "a"})),
+                "/attachment/nameOnlyAnnouncements",
+                json!("A"),
+            ),
+            (
+                att(json!({"type": "something_else", "promptUuid": "a"})),
+                "/attachment/promptUuid",
+                json!("a"),
+            ),
+            (
+                json!({"type": "user", "origin": {"kind": "voice-call", "requestUuid": "a", "inReplyToUuid": "zz"}, "spokenOnCall": {"lineUuids": ["a"]}}),
+                "/origin/requestUuid",
+                json!("A"),
+            ),
+            (
+                json!({"type": "user", "origin": {"kind": "voice-call"}, "spokenOnCall": {"lineUuids": ["a"]}}),
+                "/spokenOnCall/lineUuids",
+                json!(["a"]),
+            ),
+            (
+                json!({"type": "user", "origin": {"kind": "human", "requestUuid": "a"}}),
+                "/origin/requestUuid",
+                json!("a"),
+            ),
+            (
+                json!({"type": "assistant", "spokenOnCall": {"lineUuids": ["a", "", "zz", 5]}}),
+                "/spokenOnCall/lineUuids",
+                json!(["A", "zz"]),
+            ),
+            (
+                json!({"type": "assistant", "spokenOnCall": {"lineUuids": ["", 5]}}),
+                "/spokenOnCall/lineUuids",
+                json!(["", 5]),
+            ),
+        ] {
+            let mut row = row;
+            row["uuid"] = json!("b");
+            row["parentUuid"] = json!("a");
+            let first = json!({"type": "user", "uuid": "a", "parentUuid": null, "message": {"content": "a"}});
+            let file = std::path::Path::new("/none/x.jsonl");
+            let (text, _) = fork_text(
+                file,
+                format!("{first}\n{row}").as_bytes(),
+                S,
+                None,
+                Some("t"),
+            )
+            .unwrap();
+            let rows: Vec<Value> = text
+                .lines()
+                .filter(|l| l.contains("forkedFrom"))
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            let new = rows[0]["uuid"].as_str().unwrap();
+            let got = rows[1].pointer(at).unwrap().to_string().replace(new, "A");
+            assert_eq!(got, want.to_string(), "{row}");
         }
     }
 
