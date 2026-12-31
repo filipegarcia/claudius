@@ -445,12 +445,8 @@ async fn job_patch(Path(id): Path<String>, body: Bytes) -> Response {
         Ok(None) => return not_found(),
         Err(e) => return failed(ROUTE, &e),
     };
-    if js::truthy(&next["enabled"]) {
-        if let Err(e) = sched.arm(&next) {
-            return failed(ROUTE, &e);
-        }
-    } else {
-        sched.disarm(&id);
+    if let Err(e) = sched.sync_timer(&id) {
+        return failed(ROUTE, &e);
     }
     json_text(StatusCode::OK, &next)
 }

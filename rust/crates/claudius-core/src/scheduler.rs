@@ -411,6 +411,10 @@ pub struct Scheduler {
     boot_state: Mutex<Option<Result<(), StoreError>>>,
     fires: Arc<Fires>,
     seq: AtomicU64,
+    /// Held from reading a stored job to setting its timer, so the timer
+    /// always follows the newest one read. Taken before `state`, never inside
+    /// [`Scheduler::arm`].
+    arming: Mutex<()>,
     /// Tells [`Scheduler::tick`] that the timers changed.
     timers_changed: tokio::sync::Notify,
     /// `scheduler.lock` next to `jobs.json` (U14c1): boot runs the jobs only
@@ -605,6 +609,7 @@ impl Scheduler {
             boot_state: Mutex::new(None),
             fires: Arc::default(),
             seq: AtomicU64::new(0),
+            arming: Mutex::new(()),
             timers_changed: tokio::sync::Notify::new(),
             lock: SchedulerLock::new(root),
             forced: AtomicBool::new(false),
@@ -948,6 +953,7 @@ impl Scheduler {
     /// The timer's callback: re-arm when it woke early (the 24 h cap),
     /// else fire the job as stored now if it's still enabled.
     fn on_timer(self: &Arc<Self>, key: &str, seq: u64, id: JsValue, stored: Value, fire_at: f64) {
+        let _arming = lock(&self.arming);
         match self.state().timers.get_mut(key) {
             Some(t) if t.seq == seq => t.fired = true,
             _ => return,
@@ -975,9 +981,25 @@ impl Scheduler {
         }
     }
 
+    /// After a job was changed in the store: set or clear its timer from the
+    /// job as stored now, not as one request wrote it. Two changes whose
+    /// timers are set in the other order still end with the last one's
+    /// (`withJobsLock` keeps the order in TS).
+    pub fn sync_timer(self: &Arc<Self>, id: &JsValue) -> Result<(), StoreError> {
+        let _arming = lock(&self.arming);
+        match self.store.get_job(id)? {
+            Some(job) if enabled_job(&job) => self.arm(&job),
+            _ => {
+                self.disarm(id);
+                Ok(())
+            }
+        }
+    }
+
     /// `rearmFromStore`: re-arm the job as stored, if it still is and is
     /// enabled.
     fn rearm_from_store(self: &Arc<Self>, id: &JsValue) -> Result<(), StoreError> {
+        let _arming = lock(&self.arming);
         match self.store.get_job(id)? {
             Some(job) if enabled_job(&job) => self.arm(&job),
             _ => Ok(()),
@@ -1034,6 +1056,7 @@ impl Scheduler {
         if let Some(slot) = slot_ms
             && !self.store.claim_slot(&id, slot)
         {
+            let _arming = lock(&self.arming);
             if let Some(current) = self.store.get_job(&id)?
                 && enabled_job(&current)
             {
@@ -1115,7 +1138,18 @@ impl Scheduler {
             saw_result: false,
             last_tool_calls: LastToolCalls::default(),
         };
-        match self.run_query(&job, &run_id, &mut out).await {
+        let ended = self.run_query(&job, &run_id, &mut out).await;
+        // Cut off by [`Scheduler::shutdown`] before its result: recorded as
+        // TS's `recoverInterruptedRuns` would at the next start, and not
+        // announced. The abort itself is ours, so no outcome quotes it.
+        let stopped = self.state().stopped;
+        let interrupted = stopped && !out.saw_result;
+        match ended {
+            _ if interrupted => {
+                out.status = "error";
+                out.note = Some(json!(RUN_INTERRUPTED));
+            }
+            Err(_) if stopped => {}
             // CC 2.1.302 — a session that stopped without a final result
             // didn't complete; the "success" default would call it done.
             Ok(()) if !out.saw_result => {
@@ -1169,7 +1203,7 @@ impl Scheduler {
         self.store.patch_job(&id, &finished)?;
 
         let notify = lock(&self.on_run_finished).clone();
-        if let Some(notify) = notify {
+        if let Some(notify) = notify.filter(|_| !interrupted) {
             let mut event = Map::new();
             event.insert("type".into(), json!("run_finished"));
             event.insert("status".into(), json!(out.status));
@@ -1327,8 +1361,9 @@ impl Scheduler {
             .is_some_and(|b| !b.done && !b.subscribers.is_empty())
     }
 
-    /// Stop: no more timers, and the in-flight runs' CLIs are ended (each
-    /// run is recorded as an error); waits up to 5 s for them to finish.
+    /// Stop: no more timers, and the in-flight runs' CLIs are ended (a run
+    /// without its result yet is recorded as [`RUN_INTERRUPTED`]); waits up
+    /// to 5 s for them to finish.
     pub async fn shutdown(&self) {
         if let Some(t) = lock(&self.retry).take() {
             t.abort();
@@ -1592,6 +1627,38 @@ mod tests {
         }
         assert_eq!(metrics.num_alive_tasks(), before);
         assert!(sched.debug_state().timers.is_empty());
+    }
+
+    /// GF210: two quick changes whose timers are set in the other order.
+    #[tokio::test(start_paused = true)]
+    async fn the_timer_follows_the_stored_job_whatever_order_it_is_set_in() {
+        let (_tmp, sched, _) = pinned();
+        let id = Some(json!("j"));
+        let patch = |k: &str, v: Value| {
+            let patch: JobPatch = vec![(k.to_owned(), Some(v))];
+            sched.store().patch_job(&id, &patch).unwrap();
+        };
+        let due = || sched.debug_state().timers.first().map(|t| t.1);
+        // Disable, then enable; the disabling request sets its timer last.
+        patch("enabled", json!(false));
+        patch("enabled", json!(true));
+        sched.sync_timer(&id).unwrap();
+        let first = due();
+        assert!(first.is_some());
+        sched.sync_timer(&id).unwrap();
+        assert_eq!(due(), first);
+        // Two cron edits, likewise.
+        patch("cron", json!("0 3 * * *"));
+        patch("cron", json!("0 4 * * *"));
+        sched.sync_timer(&id).unwrap();
+        sched.sync_timer(&id).unwrap();
+        let job = sched.store().get_job(&id).unwrap().unwrap();
+        assert_eq!(job["nextRunAt"].as_f64(), due());
+        assert_eq!(due().unwrap() % 86_400_000.0, 4.0 * 3_600_000.0);
+        // Enable, then disable.
+        patch("enabled", json!(false));
+        sched.sync_timer(&id).unwrap();
+        assert_eq!(due(), None);
     }
 
     #[test]

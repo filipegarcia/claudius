@@ -1009,7 +1009,12 @@ async fn shutdown_ends_the_runs_in_flight_and_stops_the_timers() {
     let cwd = root.join("cwd");
     std::fs::create_dir(&cwd).unwrap();
     let script = root.join("script.json");
-    std::fs::write(&script, js::stringify(&fixture()["script"])).unwrap();
+    // Held mid-turn until the shutdown closes its stdin (time is paused, so
+    // the SIGTERM two seconds later never comes).
+    let held_turn = json!({"turns": [{"match": "[gate]", "steps": [
+        {"$mark": "gate"}, {"$expect": ["never"]}, {"$collect_ms": 60_000},
+    ]}]});
+    std::fs::write(&script, held_turn.to_string()).unwrap();
     let sched_root = seed_jobs(&root, &cwd, &[("g", "[gate] G"), ("h", "[plain] H")]);
     let env: HashMap<String, String> = [
         ("PATH", std::env::var("PATH").unwrap_or_default()),
@@ -1054,7 +1059,8 @@ async fn shutdown_ends_the_runs_in_flight_and_stops_the_timers() {
     let runs = std::fs::read_to_string(sched_root.join("jobs/g/runs.jsonl")).unwrap();
     let rec: Value = serde_json::from_str(runs.trim()).unwrap();
     assert_eq!(rec["status"], "error", "{rec}");
-    assert_eq!(rec["note"], "Claude Code process aborted by user", "{rec}");
+    // GF170: cut off by the shutdown, as TS records it at the next start.
+    assert_eq!(rec["note"], "interrupted", "{rec}");
     assert_eq!(run.await.unwrap().unwrap().as_deref(), Some("g#1"));
     assert!(!sched.is_run_live("g#1"));
 
@@ -1068,4 +1074,60 @@ async fn shutdown_ends_the_runs_in_flight_and_stops_the_timers() {
     assert!(!sched_root.join("jobs/h").exists());
     drop(hold);
     inhibitor.await.unwrap();
+}
+
+/// GF170: a stop records a run it cut off as interrupted and announces
+/// nothing; one that had reported its error keeps the reason.
+#[tokio::test]
+async fn a_stop_announces_only_a_run_that_had_its_result() {
+    for (has_result, note) in [(false, "interrupted"), (true, "error_max_turns")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let sched_root = seed_jobs(&root, &root, &[("g", "hold")]);
+        let mut steps = vec![json!({"$mark": "gate"}), json!({"$wait_file": "release"})];
+        if has_result {
+            let result = json!({"type": "result", "subtype": "error_max_turns", "is_error": true,
+                "duration_ms": 1, "duration_api_ms": 1, "num_turns": 1, "total_cost_usd": 0,
+                "usage": {"input_tokens": 0, "output_tokens": 0}});
+            steps.insert(0, result);
+        }
+        let script = json!({"turns": [{"match": "hold", "steps": steps}]});
+        let env = HashMap::from([
+            ("PATH".to_owned(), std::env::var("PATH").unwrap_or_default()),
+            ("FAKE_CLAUDE_SCRIPT".to_owned(), script.to_string()),
+            ("FAKE_CLAUDE_EVENTS".to_owned(), "events.jsonl".to_owned()),
+        ]);
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = told.clone();
+        let sched = Scheduler::new(SchedulerConfig {
+            root: sched_root.clone(),
+            runner: RunnerOptions {
+                claude_bin: Some(fake_cli().clone()),
+                env: Some(env),
+            },
+            on_run_finished: Some(Arc::new(move |f| sink.lock().unwrap().push(f.event))),
+            ..SchedulerConfig::default()
+        });
+        let run = tokio::spawn({
+            let sched = sched.clone();
+            async move { sched.run_now(&Some(json!("g"))).await }
+        });
+        let start = std::time::Instant::now();
+        while !std::fs::read_to_string(root.join("events.jsonl")).is_ok_and(|t| t.contains("gate"))
+        {
+            assert!(start.elapsed() < Duration::from_secs(20), "no run");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        sched.shutdown().await;
+        run.await.unwrap().unwrap();
+        let runs = std::fs::read_to_string(sched_root.join("jobs/g/runs.jsonl")).unwrap();
+        let rec: Value = serde_json::from_str(runs.trim()).unwrap();
+        assert_eq!(rec["status"], "error", "{rec}");
+        assert_eq!(rec["note"], note, "{rec}");
+        assert_eq!(
+            told.lock().unwrap().len(),
+            usize::from(has_result),
+            "{note}"
+        );
+    }
 }
