@@ -68,6 +68,63 @@ const KNOWN: &[(&str, u16, &str)] = &[
     ),
 ];
 
+/// Where Rust does better than the TS on purpose, so the status differs (by
+/// route and request label). `claudius-core/tests/git_keeps_work.rs` tests
+/// what it does instead. What follows in the same repo isn't compared, but
+/// for the statuses.
+const BETTER: &[(&str, &str, u16)] = &[
+    // GF730: `git merge` has no `--no-rebase`; here the merge works.
+    ("merge", "git merge has no --no-rebase", 200),
+    ("merge", "padded name is trimmed", 200),
+    ("merge", "unicode name", 200),
+    ("merge", "BOM-prefixed body", 200),
+    ("merge", "duplicate key: the last wins", 200),
+    ("merge", "cust_x is a workspace here", 200),
+    ("merge", "slow: merge past 15 s still answers", 200),
+    // GF993: one push that names its branch, never a plain one with a
+    // second try, so a canned refusal of the first is the answer.
+    ("remote", "canned push: upper case NO UPSTREAM BRANCH", 500),
+    ("remote", "canned push: --SET-UPSTREAM", 500),
+    ("remote", "canned remotes: origin among others", 500),
+    ("remote", "canned rev-parse: padded", 500),
+    // … and the runs these hold up or fail aren't needed.
+    (
+        "remote",
+        "slow: the push fallback's rev-parse killed at 15 s",
+        200,
+    ),
+    (
+        "remote",
+        "slow: the push fallback's git remote killed at 15 s",
+        200,
+    ),
+];
+
+/// The status [`BETTER`] has for a request.
+fn better(req: &Value) -> Option<u16> {
+    BETTER
+        .iter()
+        .find(|(route, label, _)| req["route"] == *route && req["label"] == *label)
+        .map(|b| b.2)
+}
+
+/// Requests Rust answers with other git commands on purpose: a merge, a
+/// fetch, a push, and a rebase that switches first.
+fn own_calls(req: &Value) -> bool {
+    let body = req["body"].as_str().unwrap_or_default();
+    match req["route"].as_str() {
+        Some("merge") => true,
+        Some("remote") => !body.contains("pull"),
+        _ => body.contains("checkoutBranch"),
+    }
+}
+
+/// The dir name of a request's repo, which its workspace is named after.
+fn repo_of(req: &Value) -> &str {
+    let id = req["id"].as_str().unwrap_or_default();
+    id.strip_prefix("wks_").unwrap_or(id)
+}
+
 /// The options the routes put on git's command line; anything else starting
 /// with `-` came from somewhere else.
 const OPTIONS: &[&str] = &[
@@ -95,6 +152,16 @@ const OPTIONS: &[&str] = &[
     "--count",
     "--",
     "--is-ancestor",
+    // Rust only (`git_keeps_work.rs`): the push and fetch that touch only
+    // what the question named.
+    "--no-prune-tags",
+    "--no-follow-tags",
+    "--get-regexp",
+    // … and the commits a detached HEAD would leave behind.
+    "--not",
+    "--branches",
+    "--tags",
+    "--remotes",
 ];
 
 /// The `-`-named remote and branch two repos are set up with: as in TS, what
@@ -112,6 +179,26 @@ struct World {
 }
 
 impl World {
+    /// Remove the canned answers and holds meant for calls of the TS that
+    /// Rust doesn't make in `repo` (a fake's marks are `<repo>-<verb>-…` and
+    /// `hold-<repo>-<verb>`).
+    fn drop_marks(&self, repo: &str) {
+        let Ok(marks) = std::fs::read_dir(self.path("fakemarks")) else {
+            return;
+        };
+        for mark in marks {
+            let mark = mark.unwrap();
+            let name = mark.file_name().into_string().unwrap();
+            let name = name.strip_prefix("hold-").unwrap_or(&name);
+            if ["push", "remote", "rev-parse", "merge"]
+                .iter()
+                .any(|verb| name.starts_with(&format!("{repo}-{verb}")))
+            {
+                std::fs::remove_file(mark.path()).unwrap();
+            }
+        }
+    }
+
     fn new(fx: &Value) -> World {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
@@ -573,6 +660,9 @@ fn replays_the_ts_golden() {
     let mut states = 0;
     let mut waited = 0;
     let mut known_seen = 0;
+    let mut better_seen = 0;
+    // The repos a `BETTER` request changed, by their dir's name.
+    let mut moved: std::collections::HashSet<String> = Default::default();
     let mut marks: HashMap<String, Instant> = HashMap::new();
     let mut all_calls: Vec<Vec<String>> = vec![];
     // Who ran each call, for its `GIT_OPTIONAL_LOCKS`.
@@ -617,6 +707,10 @@ fn replays_the_ts_golden() {
                 } else {
                     callers.extend(calls.iter().map(|_| git_env::Caller::GitTs));
                 }
+                let (own, repo) = (own_calls(s), repo_of(s));
+                if own {
+                    world.drop_marks(repo);
+                }
                 let what = format!("#{i} {label} ({method} {path})");
                 if let Some((_, st, rust_body)) = KNOWN.iter().find(|(l, ..)| *l == label) {
                     known_seen += 1;
@@ -624,11 +718,23 @@ fn replays_the_ts_golden() {
                     if got != want {
                         failures.push(format!("{what}: known difference moved: {got}"));
                     }
+                } else if let Some(st) = better(s) {
+                    better_seen += 1;
+                    moved.insert(repo.to_owned());
+                    if got["status"] != st {
+                        failures.push(format!("{what}: want {st}, got {got}"));
+                    }
+                } else if own || moved.contains(repo) {
+                    // Its own words, or a repo that has moved on.
+                    let st = &s["got"]["status"];
+                    if got["status"] != *st {
+                        failures.push(format!("{what}: want {st}, got {got}"));
+                    }
                 } else {
                     loose += compare(what.clone(), &want_shape(&s["got"]), &got, &mut failures);
                 }
                 let want_calls = &s["got"]["calls"];
-                if *want_calls != json!(calls) && same_git {
+                if *want_calls != json!(calls) && same_git && !own {
                     failures.push(format!(
                         "{what} calls:\n  want {want_calls}\n  got  {}",
                         json!(calls)
@@ -649,19 +755,35 @@ fn replays_the_ts_golden() {
                         .collect();
                     handles.into_iter().map(|h| h.join().unwrap()).collect()
                 });
+                let mut own_dirs = vec![];
                 for (r, answer) in reqs.iter().zip(answers) {
                     let what = format!("#{i} {}", r["label"].as_str().unwrap());
                     let got = shape(&world, answer);
-                    loose += compare(what, &want_shape(&r["got"]), &got, &mut failures);
+                    if own_calls(r) {
+                        better_seen += usize::from(better(r).is_some());
+                        let st = better(r).map_or(r["got"]["status"].clone(), Value::from);
+                        if got["status"] != st {
+                            failures.push(format!("{what}: want {st}, got {got}"));
+                        }
+                        world.drop_marks(repo_of(r));
+                        own_dirs.push(format!("$ROOT/repos/{}", repo_of(r)));
+                    } else {
+                        loose += compare(what, &want_shape(&r["got"]), &got, &mut failures);
+                    }
                 }
                 let mut calls = world.take_calls();
                 all_calls.extend(calls.iter().cloned());
                 callers.extend(calls.iter().map(|_| git_env::Caller::Mixed));
                 sort_calls(&mut calls);
-                if s["calls"] != json!(calls) && same_git {
+                let mut want: Vec<Vec<String>> =
+                    serde_json::from_value(s["calls"].clone()).unwrap();
+                for list in [&mut want, &mut calls] {
+                    list.retain(|c| !own_dirs.contains(&c[1]));
+                }
+                if want != calls && same_git {
                     failures.push(format!(
                         "#{i} par calls:\n  want {}\n  got  {}",
-                        s["calls"],
+                        json!(want),
                         json!(calls)
                     ));
                 }
@@ -679,8 +801,10 @@ fn replays_the_ts_golden() {
                 if op == "state" {
                     states += 1;
                 }
+                let repo = s["cwd"].as_str().unwrap_or_default().rsplit('/').next();
                 if let Some(got) = got
                     && got != s["got"]
+                    && !repo.is_some_and(|r| moved.contains(r))
                 {
                     let what = format!(
                         "#{i} {op} {}",
@@ -709,6 +833,7 @@ fn replays_the_ts_golden() {
         "{requests} {states} {waited}"
     );
     assert_eq!(known_seen, KNOWN.len());
+    assert_eq!(better_seen, BETTER.len());
 
     for (call, caller) in all_calls.iter().zip(&callers) {
         assert_no_injected_options(call, *caller);

@@ -7,7 +7,8 @@
 //!   holding a NUL; `{ok: true}`, or 500 `{error, code}`.
 //! * `POST commit {message, stagePaths?}`: a non-blank message; the given
 //!   paths are staged first; `{ok: true, sha, subject}`, or 500 `{error,
-//!   code}`.
+//!   code}`. Not TS: with other files staged it is that 500, naming them
+//!   ([`git::commit_paths`]).
 //! * `GET / POST {message} / DELETE commit-draft`: the workspace's draft,
 //!   `{message}` (`null` for none) or `{ok: true}`.
 //! * `POST commit-message {paths}`: a non-empty string array; the diff of
@@ -125,17 +126,14 @@ async fn commit(Path(id): Path<String>, body: Bytes) -> Response {
         _ => return error(StatusCode::BAD_REQUEST, "message required"),
     };
     // `body.stagePaths !== undefined`: stage those first.
-    if let Some(v) = b.get("stagePaths") {
-        let Some(paths) = string_array(Some(v)) else {
-            return error(StatusCode::BAD_REQUEST, "stagePaths must be string[]");
-        };
-        if !paths.is_empty()
-            && let Err(e) = git::stage_paths(&ws.root_path, &paths, StageOp::Stage).await
-        {
-            return git_error(&e);
-        }
-    }
-    match git::commit_staged(&ws.root_path, &message).await {
+    let paths = match b.get("stagePaths") {
+        None => vec![],
+        Some(v) => match string_array(Some(v)) {
+            Some(paths) => paths,
+            None => return error(StatusCode::BAD_REQUEST, "stagePaths must be string[]"),
+        },
+    };
+    match git::commit_paths(&ws.root_path, &message, &paths).await {
         Ok(c) => json_text(StatusCode::OK, &c.to_json()),
         Err(e) => git_error(&e),
     }

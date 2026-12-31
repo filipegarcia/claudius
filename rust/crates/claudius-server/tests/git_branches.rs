@@ -85,6 +85,11 @@ const OPTIONS: &[&str] = &[
     "-d",
     "-D",
     "--delete",
+    // Rust only (GF731): the commits a detached HEAD would leave behind.
+    "--not",
+    "--branches",
+    "--tags",
+    "--remotes",
 ];
 
 struct World {
@@ -474,6 +479,16 @@ fn replays_the_ts_golden() {
                 let calls = world.take_calls();
                 all_calls.extend(calls.iter().cloned());
                 let what = format!("#{i} {label} ({method} {path})");
+                // Not TS (GF731, `git_keeps_work.rs`): refused, so the replay
+                // makes the switch itself.
+                if label == "leaving a commit behind" {
+                    if got["status"] != 400 {
+                        failures.push(format!("{what}: not refused: {got}"));
+                    }
+                    let args = ["switch", "-q", "main"];
+                    world.run(&json!({"op": "git", "cwd": "repos/br", "args": args}));
+                    continue;
+                }
                 if let Some((_, st, rust_body)) = KNOWN.iter().find(|(l, ..)| *l == label) {
                     known_seen += 1;
                     let want = json!({"status": st, "type": "application/json", "body": rust_body});

@@ -45,6 +45,62 @@ use common::{Server, fake_bin, free_port, http, wait_until};
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value, json};
 
+/// Where Rust does better than the TS on purpose, by request label: the
+/// status it answers, and what then puts the repo where the TS left it, so
+/// that the rest of the recording still applies: git commands, or a file to
+/// remove. `claudius-core/tests/git_keeps_work.rs` tests the behaviour.
+struct Better {
+    label: &'static str,
+    status: u16,
+    repo: &'static str,
+    git: &'static [&'static [&'static str]],
+    rm: Option<&'static str>,
+}
+
+const BETTER: &[Better] = &[
+    // GF252: a new file is unstaged and stays.
+    Better {
+        label: "discard a mix",
+        status: 200,
+        repo: "repos/a",
+        git: &[],
+        rm: Some("added.txt"),
+    },
+    Better {
+        label: "discard in an empty repo",
+        status: 200,
+        repo: "repos/empty",
+        git: &[],
+        rm: Some("x.txt"),
+    },
+    // GF958: other files are staged, which the request doesn't name.
+    Better {
+        label: "stage then commit",
+        status: 500,
+        repo: "repos/a",
+        git: &[
+            &["add", "--", "new.txt"],
+            &["commit", "-qm", "fix: the thing\n\nbody line"],
+        ],
+        rm: None,
+    },
+    // GF995: lines that start with `#` are kept.
+    Better {
+        label: "leading comment and blanks",
+        status: 200,
+        repo: "repos/a",
+        git: &[&["commit", "-q", "--amend", "-m", "  real subject\n\nbody"]],
+        rm: None,
+    },
+    Better {
+        label: "only comments",
+        status: 200,
+        repo: "repos/a",
+        git: &[&["reset", "-q", "--soft", "HEAD~1"]],
+        rm: None,
+    },
+];
+
 fn fixture() -> Value {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/git_commit_golden.json");
@@ -68,7 +124,13 @@ const OPTIONS: &[&str] = &[
     "-f",
     "-F",
     "-",
-    "--cleanup=strip",
+    "--cleanup=whitespace",
+    // Rust only: a rollback of a rename or a new file, and the index kept
+    // for a refused commit (`git_keeps_work.rs`).
+    "--worktree",
+    "--stage",
+    "--verify",
+    "--quiet",
     "-1",
     "--pretty=%H%n%s",
     "--no-color",
@@ -666,6 +728,7 @@ fn replays_the_ts_golden() {
     let mut failures = vec![];
     let mut loose = 0;
     let (mut requests, mut states, mut cli_runs) = (0, 0, 0);
+    let mut better_seen = 0;
     let mut all_calls: Vec<Vec<String>> = vec![];
     for (i, s) in steps.iter().enumerate() {
         match s["op"].as_str().unwrap() {
@@ -684,7 +747,18 @@ fn replays_the_ts_golden() {
                 let what = format!("#{i} {label} ({method} {path})");
                 let exact = same_git && s["os"].as_str().is_none_or(|os| os == platform());
                 let want = want_shape(&s["got"]);
-                if want != got {
+                if let Some(b) = BETTER.iter().find(|b| b.label == label) {
+                    better_seen += 1;
+                    if got["status"] != b.status {
+                        failures.push(format!("{what}: want {}, got {got}", b.status));
+                    }
+                    for args in b.git {
+                        world.run(&json!({"op": "git", "cwd": b.repo, "args": args}));
+                    }
+                    if let Some(file) = b.rm {
+                        std::fs::remove_file(world.path(b.repo).join(file)).unwrap();
+                    }
+                } else if want != got {
                     if exact {
                         failures.push(format!("{what}:\n  want {want}\n  got  {got}"));
                     } else if coarse(&want) != coarse(&got) {
@@ -694,7 +768,11 @@ fn replays_the_ts_golden() {
                     }
                 }
                 let want_calls = &s["got"]["calls"];
-                if *want_calls != json!(calls) && same_git {
+                // Rust runs other commands for these on purpose (GF252, GF958,
+                // GF995; `claudius-core/tests/git_keeps_work.rs`).
+                let own_calls = s["route"] == "commit"
+                    || s["body"].as_str().is_some_and(|b| b.contains("discard"));
+                if *want_calls != json!(calls) && same_git && !own_calls {
                     failures.push(format!(
                         "{what} calls:\n  want {want_calls}\n  got  {}",
                         json!(calls)
@@ -750,6 +828,7 @@ fn replays_the_ts_golden() {
         requests >= 160 && states >= 30 && cli_runs >= 19,
         "{requests} {states} {cli_runs}"
     );
+    assert_eq!(better_seen, BETTER.len());
     for call in &all_calls {
         assert_no_injected_options(call);
     }

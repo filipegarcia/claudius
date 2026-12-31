@@ -394,6 +394,8 @@ fn replays_the_ts_golden() {
         } else if want.get("len").is_some() {
             json!({"status": status, "type": content_type, "len": body.len(), "fnv": fnv1a64(body.as_bytes()), "head": head_of(&body)})
         } else {
+            // Not TS (GF729): the open merge is named.
+            let body = body.replacen("\"operation\":\"merge\",", "", 1);
             json!({"status": status, "type": content_type, "body": body})
         };
         let mut want = want.clone();

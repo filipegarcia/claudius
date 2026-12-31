@@ -57,7 +57,7 @@
 //! base divergence's `rev-list` (its range starts with `HEAD...`; the PR's
 //! base is checked the same way and its head must be a hex SHA).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -743,11 +743,14 @@ pub struct GitStatus {
     pub head: Option<String>,
     pub ahead: Option<f64>,
     pub behind: Option<f64>,
+    /// Not TS (GF729): the merge or rebase that is still open.
+    pub operation: Option<Operation>,
     pub files: Vec<GitFileChange>,
 }
 
 impl GitStatus {
-    /// In TS key order; `undefined` fields are left out.
+    /// In TS key order; `undefined` fields are left out, and so is
+    /// `operation` (which TS doesn't have) when there is none.
     pub fn to_json(&self) -> Value {
         let mut o = Map::new();
         o.insert("isRepo".into(), json!(true));
@@ -764,11 +767,74 @@ impl GitStatus {
         if let Some(b) = self.behind {
             o.insert("behind".into(), js_num(b));
         }
+        if let Some(op) = self.operation {
+            o.insert("operation".into(), json!(op.as_str()));
+        }
         o.insert(
             "files".into(),
             Value::Array(self.files.iter().map(GitFileChange::to_json).collect()),
         );
         Value::Object(o)
+    }
+}
+
+/// What git left open until it is continued or aborted (GF729).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    Merge,
+    Rebase,
+    CherryPick,
+    Revert,
+    Am,
+}
+
+impl Operation {
+    /// Its git command, which takes `--continue` and `--abort`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Operation::Merge => "merge",
+            Operation::Rebase => "rebase",
+            Operation::CherryPick => "cherry-pick",
+            Operation::Revert => "revert",
+            Operation::Am => "am",
+        }
+    }
+}
+
+/// The work tree's own git dir: `<root>/.git`, or the one that file names (a
+/// linked worktree, a submodule).
+fn git_dir(root: &str) -> Option<PathBuf> {
+    let dot = Path::new(root).join(".git");
+    if dot.is_dir() {
+        return Some(dot);
+    }
+    let text = std::fs::read_to_string(&dot).ok()?;
+    let dir = text.strip_prefix("gitdir:")?.trim();
+    Some(Path::new(root).join(dir))
+}
+
+/// The merge, rebase, cherry-pick, revert or `am` that is open in the work
+/// tree at `root`, from the files git keeps while it is. A rebase first: it
+/// has a `CHERRY_PICK_HEAD` too while it is stopped.
+pub fn operation_in_progress(root: &str) -> Option<Operation> {
+    let dir = git_dir(root)?;
+    let has = |name: &str| dir.join(name).exists();
+    if has("rebase-merge") {
+        Some(Operation::Rebase)
+    } else if has("rebase-apply") {
+        Some(if has("rebase-apply/applying") {
+            Operation::Am
+        } else {
+            Operation::Rebase
+        })
+    } else if has("MERGE_HEAD") {
+        Some(Operation::Merge)
+    } else if has("CHERRY_PICK_HEAD") {
+        Some(Operation::CherryPick)
+    } else if has("REVERT_HEAD") {
+        Some(Operation::Revert)
+    } else {
+        None
     }
 }
 
@@ -948,6 +1014,7 @@ pub async fn get_status(cwd: &str) -> Result<GitStatus, GitError> {
     }
     let files = parse_porcelain_v1_z(records);
     Ok(GitStatus {
+        operation: operation_in_progress(&root),
         repo_root: root,
         branch,
         head,
@@ -1324,6 +1391,10 @@ async fn ref_exists(root: &str, r: &str) -> bool {
 /// The name is trimmed, the start point isn't; both must pass
 /// [`is_valid_ref_name`] (the start point even without `create`). Git's
 /// dirty-tree refusal comes back as is.
+///
+/// Not TS (GF731): leaving a detached HEAD whose commits are on no branch is
+/// refused ([`commits_left_behind`]). Git only warns, in an output the page
+/// doesn't show.
 pub async fn checkout_branch(
     cwd: &str,
     name: &str,
@@ -1361,7 +1432,41 @@ pub async fn checkout_branch(
     } else {
         return Err(GitError::failed(format!("unknown branch: {name}")));
     };
+    // `switch -c <name>` alone keeps them: the new branch starts at HEAD.
+    let start = start_point.filter(|s| create && !s.is_empty());
+    if (!create || start.is_some())
+        && let Some((count, newest)) = commits_left_behind(&root, start).await
+    {
+        let short = newest.get(..10).unwrap_or(&newest);
+        return Err(GitError::failed(format!(
+            "{count} commit(s) here are on no branch (newest: {short}), and switching would leave them behind. Make a new branch here first to keep them, or run `git switch` in the console to leave them."
+        )));
+    }
     run_branch_command(&args, &root, GitOpts::default()).await
+}
+
+/// The commits of a detached HEAD that no branch, tag, remote branch or
+/// `start` holds: how many, and the newest. `None` without any (or on a
+/// branch, read from the HEAD file so that this costs no git call).
+async fn commits_left_behind(root: &str, start: Option<&str>) -> Option<(usize, String)> {
+    let head = std::fs::read_to_string(git_dir(root)?.join("HEAD")).ok()?;
+    if head.starts_with("ref: refs/heads/") && !head.contains(".invalid") {
+        return None;
+    }
+    let mut args = vec![
+        "rev-list",
+        "HEAD",
+        "--not",
+        "--branches",
+        "--tags",
+        "--remotes",
+    ];
+    args.extend(start);
+    args.push("--");
+    let out = git(&args, Path::new(root), GitOpts::default()).await.ok()?;
+    let mut lines = out.stdout.lines();
+    let newest = lines.next()?.to_owned();
+    Some((lines.count() + 1, newest))
 }
 
 /// `renameBranch`: `git branch -m <old> <new>` on the trimmed names (no
@@ -1570,84 +1675,216 @@ fn caught_output(e: ExecError) -> String {
     }
 }
 
-/// `/no upstream branch|--set-upstream/i`: no `u` flag, so only ASCII
-/// letters fold.
-fn says_no_upstream(msg: &str) -> bool {
-    let lower = msg.to_ascii_lowercase();
-    lower.contains("no upstream branch") || lower.contains("--set-upstream")
-}
-
-/// `gitRemote`: `fetch --all --prune`, `pull --ff-only` or `push`, each
+/// `gitRemote`: `fetch --all --prune`, `pull --ff-only` or a push, each
 /// under the hook timeout, as the combined output. A failed fetch or pull
-/// is its `git <verb> …` message; a failed push is its output alone, unless
-/// that names a missing upstream: then the branch (`rev-parse --abbrev-ref
-/// HEAD`) is pushed with `-u` to `origin`, or to the only remote (`git
-/// remote`, JS-trimmed lines). The remote and the branch come from git, and
-/// as in TS no `--` keeps a `-`-named one from reading as an option.
+/// is its `git <verb> …` message; a failed push is its output alone.
+///
+/// Not TS: the fetch adds `--no-prune-tags`, because with
+/// `fetch.pruneTags` or `remote.<name>.pruneTags` the `--prune` would also
+/// delete the tags that exist only here (GF994); and the push is
+/// [`push_current_branch`].
 pub async fn git_remote(cwd: &str, op: RemoteOp) -> Result<String, GitError> {
     let Some(root) = get_repo_root(cwd).await else {
         return Err(not_a_repo());
     };
-    let hook = GitOpts {
-        input: None,
-        timeout_ms: Some(HOOK_TIMEOUT_MS),
+    let args: &[&str] = match op {
+        RemoteOp::Fetch => &["fetch", "--all", "--prune", "--no-prune-tags"],
+        RemoteOp::Pull => &["pull", "--ff-only"],
+        RemoteOp::Push => return push_current_branch(&root).await,
     };
-    let run = |args: &'static [&'static str]| {
-        let root = root.clone();
-        async move {
-            git(args, Path::new(&root), hook)
-                .await
-                .map(|o| combined(&o))
-                .map_err(|e| GitError::failed(e.message()))
+    git(args, Path::new(&root), HOOK_OPTS)
+        .await
+        .map(|o| combined(&o))
+        .map_err(|e| GitError::failed(e.message()))
+}
+
+/// The options of a run that uses the network or runs hooks.
+const HOOK_OPTS: GitOpts<'static> = GitOpts {
+    input: None,
+    timeout_ms: Some(HOOK_TIMEOUT_MS),
+};
+
+/// The `push.*`, `remote.*`, `branch.*` and `submodule.*` settings, in git's
+/// order (a later value wins).
+struct PushConfig(Vec<(String, Option<String>)>);
+
+impl PushConfig {
+    async fn read(root: &str) -> PushConfig {
+        let args = [
+            "config",
+            "-z",
+            "--get-regexp",
+            r"^(push|remote|branch|submodule)\.",
+        ];
+        // Exit 1: nothing is set.
+        let out = git(&args, Path::new(root), GitOpts::default())
+            .await
+            .map(|o| o.stdout)
+            .unwrap_or_default();
+        PushConfig(
+            out.split('\0')
+                .filter(|e| !e.is_empty())
+                .map(|e| match e.split_once('\n') {
+                    Some((k, v)) => (k.to_owned(), Some(v.to_owned())),
+                    None => (e.to_owned(), None),
+                })
+                .collect(),
+        )
+    }
+    fn get(&self, key: &str) -> Option<&str> {
+        let (_, v) = self.0.iter().rev().find(|(k, _)| k == key)?;
+        v.as_deref()
+    }
+    /// git's booleans; a key without a value is true.
+    fn is_true(&self, key: &str) -> bool {
+        match self.0.iter().rev().find(|(k, _)| k == key) {
+            None => false,
+            Some((_, None)) => true,
+            Some((_, Some(v))) => !matches!(
+                v.to_ascii_lowercase().as_str(),
+                "" | "false" | "no" | "off" | "0"
+            ),
         }
-    };
-    match op {
-        RemoteOp::Fetch => return run(&["fetch", "--all", "--prune"]).await,
-        RemoteOp::Pull => return run(&["pull", "--ff-only"]).await,
-        RemoteOp::Push => {}
     }
-    let msg = match git(&["push"], Path::new(&root), hook).await {
-        Ok(o) => return Ok(combined(&o)),
-        Err(e) => caught_output(e),
-    };
-    if !says_no_upstream(&msg) {
-        return Err(GitError::failed(msg));
+    /// A remote's name under `key`; `.` is this repository, so not one.
+    fn remote(&self, key: &str) -> Option<&str> {
+        self.get(key).filter(|r| !r.is_empty() && *r != ".")
     }
-    let thrown = |e: ExecError| GitError::failed(e.message());
+    /// The remotes with a URL.
+    fn remotes(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = vec![];
+        for (k, _) in &self.0 {
+            if let Some((name, "url" | "pushurl")) =
+                k.strip_prefix("remote.").and_then(|r| r.rsplit_once('.'))
+                && !out.contains(&name)
+            {
+                out.push(name);
+            }
+        }
+        out
+    }
+    /// Where `remote.<remote>.push` sends `branch`, when that is not the
+    /// branch of the same name.
+    fn mapped_elsewhere(&self, remote: &str, branch: &str) -> Option<String> {
+        let key = format!("remote.{remote}.push");
+        let full = format!("refs/heads/{branch}");
+        self.0
+            .iter()
+            .filter(|(k, _)| *k == key)
+            .filter_map(|(_, v)| v.as_deref())
+            .find_map(|spec| {
+                let (src, dst) = spec.trim_start_matches('+').split_once(':')?;
+                let dst = if [branch, full.as_str(), "HEAD", "@"].contains(&src) {
+                    dst.to_owned()
+                } else {
+                    let (before, after) = src.split_once('*')?;
+                    let star = full.strip_prefix(before)?.strip_suffix(after)?;
+                    dst.replacen('*', star, 1)
+                };
+                (dst != full && dst != branch).then_some(dst)
+            })
+    }
+}
+
+/// Push the current branch, and nothing else, to the branch of the same name
+/// (`push --no-follow-tags <remote> refs/heads/<b>:refs/heads/<b>`).
+///
+/// Not TS, whose plain `git push` sends (or deletes) whatever `push.default`,
+/// `remote.<name>.push`, `mirror`, `push.followTags` and the submodule
+/// settings say, while the question names one branch (GF993):
+/// * the remote is the branch's `pushRemote`, `remote.pushDefault`, the
+///   branch's `remote`, `origin`, or the only one;
+/// * settings that send this branch under another name, and a mirror, are
+///   refused with what to run instead: the question named neither;
+/// * submodules are checked, never pushed;
+/// * `-u` makes the pushed branch the upstream when there is none, as TS
+///   does, or when it has another name (a new branch made from
+///   `origin/main`, which a plain push always refuses, GF997). Not when the
+///   branch is pushed and pulled in different places on purpose (a push
+///   remote of its own, `push.default` `current`, `matching` or `nothing`).
+async fn push_current_branch(root: &str) -> Result<String, GitError> {
+    let refuse = |m: String| Err(GitError::failed(m));
     let head = git(
-        &["rev-parse", "--abbrev-ref", "HEAD"],
-        Path::new(&root),
+        &["symbolic-ref", "--quiet", "HEAD"],
+        Path::new(root),
         GitOpts::default(),
     )
     .await
-    .map_err(thrown)?;
-    let br = js::trim(&head.stdout);
-    if br.is_empty() || br == "HEAD" {
-        return Err(GitError::failed("no current branch (detached HEAD)"));
-    }
-    let listed = git(&["remote"], Path::new(&root), GitOpts::default())
-        .await
-        .map_err(thrown)?;
-    let remotes: Vec<&str> = listed
-        .stdout
-        .split('\n')
-        .map(js::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if remotes.is_empty() {
-        return Err(GitError::failed("no remotes configured"));
-    }
-    let remote = if remotes.contains(&"origin") {
-        "origin"
-    } else if remotes.len() == 1 {
-        remotes[0]
-    } else {
-        return Err(GitError::failed(msg));
+    .map(|o| js::trim(&o.stdout).to_owned())
+    .unwrap_or_default();
+    let Some(branch) = head.strip_prefix("refs/heads/") else {
+        return refuse("no current branch (detached HEAD)".into());
     };
-    git(&["push", "-u", remote, br], Path::new(&root), hook)
+    let config = PushConfig::read(root).await;
+    let tracked = config.remote(&format!("branch.{branch}.remote"));
+    let remotes = config.remotes();
+    let remote = match config
+        .remote(&format!("branch.{branch}.pushremote"))
+        .or_else(|| config.remote("remote.pushdefault"))
+        .or(tracked)
+    {
+        Some(r) => r,
+        None if remotes.is_empty() => return refuse("no remotes configured".into()),
+        None if remotes.contains(&"origin") => "origin",
+        None if remotes.len() == 1 => remotes[0],
+        None => {
+            return refuse(format!(
+                "'{branch}' has no upstream, and none of the remotes ({}) is named origin. Run `git push -u <remote> {branch}` in the console once to choose one.",
+                remotes.join(", ")
+            ));
+        }
+    };
+    // Neither may read as an option.
+    if remote.starts_with('-') || branch.starts_with('-') {
+        return refuse("invalid remote or branch name".into());
+    }
+    if config.is_true(&format!("remote.{remote}.mirror")) {
+        return refuse(format!(
+            "'{remote}' is set up as a mirror: a push there replaces every branch and tag, not only '{branch}'. Nothing was pushed. Run `git push {remote}` in the console if you want that."
+        ));
+    }
+    let default = config
+        .get("push.default")
+        .unwrap_or("simple")
+        .to_ascii_lowercase();
+    let full = format!("refs/heads/{branch}");
+    let upstream = tracked.and_then(|_| config.get(&format!("branch.{branch}.merge")));
+    let other_upstream = upstream.filter(|u| *u != full && tracked == Some(remote));
+    let elsewhere = config.mapped_elsewhere(remote, branch).or_else(|| {
+        other_upstream
+            .filter(|_| matches!(default.as_str(), "upstream" | "tracking"))
+            .map(str::to_owned)
+    });
+    if let Some(target) = elsewhere {
+        let target = target.strip_prefix("refs/heads/").unwrap_or(&target);
+        return refuse(format!(
+            "Your git settings push '{branch}' to '{target}' on '{remote}', a different name. Nothing was pushed. Run `git push {remote} {branch}:{target}` in the console if you want that."
+        ));
+    }
+    let same_place = tracked.is_none() || tracked == Some(remote);
+    let set_upstream = same_place
+        && upstream != Some(full.as_str())
+        && !matches!(default.as_str(), "current" | "matching" | "nothing");
+    let submodules = match config.get("push.recursesubmodules") {
+        Some(v) => !matches!(
+            v.to_ascii_lowercase().as_str(),
+            "no" | "false" | "off" | "0"
+        ),
+        None => config.is_true("submodule.recurse"),
+    };
+    let spec = format!("{full}:{full}");
+    let mut args = vec!["push", "--no-follow-tags"];
+    if submodules {
+        args.push("--recurse-submodules=check");
+    }
+    if set_upstream {
+        args.push("-u");
+    }
+    args.extend([remote, &spec]);
+    git(&args, Path::new(root), HOOK_OPTS)
         .await
         .map(|o| combined(&o))
-        .map_err(thrown)
+        .map_err(|e| GitError::failed(caught_output(e)))
 }
 
 /// `PullMergeResult` / `RebaseResult`.
@@ -1707,12 +1944,15 @@ pub async fn list_conflicts(root: &str) -> Vec<String> {
 /// The shared run of `pullWithMerge`, `mergeBranchIntoCurrent` and
 /// `rebaseCurrentOnto` in `root`, under the hook timeout: the combined
 /// output, or on any failure the unmerged paths (whatever left them) with
-/// the output, or the output (`fallback` when blank) as the error.
+/// the output, or the output (`fallback` when blank) as the error. Not TS
+/// (GF729): the error says so when git left the merge open (a hook that
+/// stopped its commit).
 async fn merge_like(args: &[&str], root: &str, fallback: &str) -> MergeOutcome {
     let opts = GitOpts {
         input: None,
         timeout_ms: Some(HOOK_TIMEOUT_MS),
     };
+    let open_before = operation_in_progress(root);
     let output = match git(args, Path::new(root), opts).await {
         Ok(o) => return MergeOutcome::Ok(combined(&o)),
         Err(e) => caught_output(e),
@@ -1722,11 +1962,20 @@ async fn merge_like(args: &[&str], root: &str, fallback: &str) -> MergeOutcome {
         return MergeOutcome::Conflicts { conflicts, output };
     }
     let message = js::trim(&output);
-    MergeOutcome::Error(if message.is_empty() {
+    let mut message = if message.is_empty() {
         fallback.to_owned()
     } else {
         message.to_owned()
-    })
+    };
+    if open_before.is_none()
+        && let Some(op) = operation_in_progress(root)
+    {
+        let op = op.as_str();
+        message.push_str(&format!(
+            "\nThe {op} is still open, with the other side's changes in your files. Finish it with `git {op} --continue`, or undo it with `git {op} --abort`."
+        ));
+    }
+    MergeOutcome::Error(message)
 }
 
 fn not_a_repo_outcome() -> MergeOutcome {
@@ -1747,10 +1996,9 @@ pub async fn pull_with_merge(cwd: &str) -> MergeOutcome {
     .await
 }
 
-/// `mergeBranchIntoCurrent`: `git merge --no-rebase --no-edit <name>` on
-/// the JS-trimmed name. `git merge` has no `--no-rebase`, so git always
-/// refuses with its usage (exit 129); with unmerged paths already in the
-/// tree that reads as conflicts.
+/// `mergeBranchIntoCurrent`: `git merge --no-edit <name>` on the JS-trimmed
+/// name. Not TS: it passes `--no-rebase` too, which `git merge` doesn't
+/// have, so every merge there ends in git's usage (GF730).
 pub async fn merge_branch_into_current(cwd: &str, name: &str) -> MergeOutcome {
     let Some(root) = get_repo_root(cwd).await else {
         return not_a_repo_outcome();
@@ -1759,12 +2007,7 @@ pub async fn merge_branch_into_current(cwd: &str, name: &str) -> MergeOutcome {
     if !is_valid_ref_name(trimmed) {
         return MergeOutcome::Error("invalid branch name".into());
     }
-    merge_like(
-        &["merge", "--no-rebase", "--no-edit", trimmed],
-        &root,
-        "git merge failed",
-    )
-    .await
+    merge_like(&["merge", "--no-edit", trimmed], &root, "git merge failed").await
 }
 
 /// `rebaseCurrentOnto`: `git rebase <onto>` on the JS-trimmed name.
@@ -1780,12 +2023,33 @@ pub async fn rebase_current_onto(cwd: &str, onto: &str) -> MergeOutcome {
 }
 
 /// `checkoutAndRebaseOnto`: [`checkout_branch`] to `branch` (its error's
-/// message is the error), then [`rebase_current_onto`], which checks `onto`
-/// only after the switch.
+/// message is the error), then [`rebase_current_onto`]. Not TS (GF731):
+/// `onto` is checked before the switch, so a bad one changes nothing.
 pub async fn checkout_and_rebase_onto(cwd: &str, branch: &str, onto: &str) -> MergeOutcome {
+    let Some(root) = get_repo_root(cwd).await else {
+        return not_a_repo_outcome();
+    };
+    let onto = js::trim(onto);
+    if !is_valid_ref_name(onto) {
+        return MergeOutcome::Error("invalid branch name".into());
+    }
+    let commit = format!("{onto}^{{commit}}");
+    let sha = match git(
+        &["rev-parse", "--verify", "--quiet", &commit],
+        Path::new(&root),
+        GitOpts::default(),
+    )
+    .await
+    {
+        Ok(o) => js::trim(&o.stdout).to_owned(),
+        Err(ExecError::Thrown(m)) => return MergeOutcome::Error(m),
+        Err(_) => return MergeOutcome::Error(format!("nothing to rebase onto: '{onto}'")),
+    };
     if let Err(e) = checkout_branch(cwd, branch, false, None).await {
         return MergeOutcome::Error(e.message);
     }
+    // `HEAD` is another commit after the switch.
+    let onto = if onto == "HEAD" { &sha } else { onto };
     rebase_current_onto(cwd, onto).await
 }
 
@@ -1848,13 +2112,216 @@ fn strs(args: &[String]) -> Vec<&str> {
     args.iter().map(String::as_str).collect()
 }
 
+/// One of git's seven unmerged pairs.
+fn is_unmerged(f: &GitFileChange) -> bool {
+    f.index == "U"
+        || f.worktree == "U"
+        || matches!(
+            (f.index.as_str(), f.worktree.as_str()),
+            ("A", "A") | ("D", "D")
+        )
+}
+
+/// Refuse `paths` while one still has a conflict's markers (GF729): `add`
+/// marks it as resolved, and the markers get committed.
+fn refuse_conflict_markers<'a>(
+    root: &str,
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<(), GitError> {
+    let mut marked = vec![];
+    for p in paths {
+        let target = crate::node_path::resolve(&[root, p]);
+        if !target.starts_with(&format!("{root}/")) {
+            continue;
+        }
+        let Ok(text) = std::fs::read(&target) else {
+            continue;
+        };
+        let has = |marker: &[u8]| text.split(|b| *b == b'\n').any(|l| l.starts_with(marker));
+        if has(b"<<<<<<< ") && has(b">>>>>>> ") {
+            marked.push(p);
+        }
+    }
+    if marked.is_empty() {
+        return Ok(());
+    }
+    Err(GitError::failed(format!(
+        "Conflict markers are still in: {}. Nothing was staged or committed. Resolve them first; if the lines belong there, use `git add` and `git commit` in the console.",
+        marked.join(", ")
+    )))
+}
+
+/// What stands where git would write `path`: a file or a link in the place
+/// of one of its folders, or something at the path itself. An empty folder is
+/// not in the way (git removes it).
+fn in_the_way(root: &str, path: &str) -> Option<String> {
+    let mut at = String::new();
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if !at.is_empty() {
+            at.push('/');
+        }
+        at.push_str(part);
+        let full = Path::new(root).join(&at);
+        let meta = std::fs::symlink_metadata(&full).ok()?;
+        let taken = if parts.peek().is_some() {
+            !meta.is_dir()
+        } else {
+            !meta.is_dir() || holds_a_file(&full)
+        };
+        if taken {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// Whether anything but folders is under `dir` (or it can't be read).
+fn holds_a_file(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    entries.into_iter().any(|e| match e {
+        Ok(e) => match e.file_type() {
+            Ok(t) if t.is_dir() => holds_a_file(&e.path()),
+            _ => true,
+        },
+        Err(_) => true,
+    })
+}
+
+/// "Rollback" of the listed paths. Not TS, whose `reset` + `checkout` +
+/// `clean -fd` of every path deletes files no commit has (GF252, GF729,
+/// GF959, GF960):
+/// * while a merge or rebase is open it is refused: it would drop the other
+///   side's changes from the result;
+/// * a changed or deleted tracked file gets HEAD's version back; a new one
+///   (`A`, also `add -N`; a copy) is only unstaged, and stays on disk;
+/// * a rename gets its old file back; the new one goes only when it still
+///   has the old text;
+/// * a file that is unstaged but still there (`rm --cached`) stays as it is;
+/// * nothing is done when something else is in the place of a file to bring
+///   back;
+/// * an untracked file is deleted, as the question says; nothing else is.
+async fn discard(root: &str, paths: &[&str]) -> Result<(), GitError> {
+    let status = get_status(root).await?;
+    if let Some(op) = status.operation {
+        let op = op.as_str();
+        return Err(GitError::failed(format!(
+            "A {op} is open, so nothing was rolled back: that would drop changes the {op} brings in. Finish it, or undo all of it with `git {op} --abort` in the console."
+        )));
+    }
+    // `status` can list one path twice: `D  f` and `?? f`.
+    let (mut unstage, mut restore, mut rebuild, mut clean) = (vec![], vec![], vec![], vec![]);
+    // (old, new) of each rename.
+    let mut renames: Vec<(&str, &str)> = vec![];
+    let mut blocked: Vec<(&str, String)> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for p in paths.iter().copied().filter(|p| seen.insert(*p)) {
+        let untracked = status.files.iter().any(|f| f.path == p && f.untracked);
+        let Some(f) = status.files.iter().find(|f| f.path == p && !f.untracked) else {
+            if untracked {
+                clean.push(p);
+            }
+            continue;
+        };
+        let (x, y) = (f.index.as_str(), f.worktree.as_str());
+        unstage.push(p);
+        if is_unmerged(f) {
+            // Both deleted, deleted by us, added by them: HEAD has no such
+            // file, so it only leaves the index.
+            if matches!((x, y), ("D", "D") | ("D", "U") | ("U", "A")) {
+                continue;
+            }
+        } else if x == "R" || y == "R" {
+            let old = f.old_path.as_deref().filter(|o| !o.is_empty());
+            let Some(old) = old.filter(|_| x != "C" && y != "C" && x != y) else {
+                return Err(GitError::failed(format!(
+                    "'{p}' was renamed more than once, so nothing was rolled back. Unstage it first."
+                )));
+            };
+            if let Some(what) = in_the_way(root, old) {
+                blocked.push((old, what));
+                continue;
+            }
+            unstage.push(old);
+            restore.push(old);
+            renames.push((old, p));
+            continue;
+        } else if x == "A" || x == "C" || y == "A" || y == "C" {
+            if y == "D" {
+                // Only the index still has it: back on disk first.
+                match in_the_way(root, p) {
+                    Some(what) => blocked.push((p, what)),
+                    None => rebuild.push(p),
+                }
+            }
+            continue;
+        }
+        let on_disk = std::fs::symlink_metadata(Path::new(root).join(p));
+        let replaced = matches!(&on_disk, Ok(m) if m.is_dir())
+            && [x, y].iter().any(|c| matches!(*c, "D" | "T"));
+        if on_disk.is_err() || replaced {
+            if let Some(what) = in_the_way(root, p) {
+                blocked.push((p, what));
+                continue;
+            }
+        } else if x == "D" {
+            continue;
+        }
+        restore.push(p);
+    }
+    if !blocked.is_empty() {
+        let list: Vec<String> = blocked
+            .iter()
+            .map(|(p, what)| format!("'{p}' ('{what}' is there now)"))
+            .collect();
+        return Err(GitError::failed(format!(
+            "Something else is in the place of: {}. Nothing was rolled back. Move it away first.",
+            list.join(", ")
+        )));
+    }
+    // The first failure ends it: what follows relies on it.
+    on_paths(root, &["restore", "--worktree"], &rebuild).await?;
+    on_paths(root, &["reset", "HEAD"], &unstage).await?;
+    on_paths(root, &["checkout"], &restore).await?;
+    for (old, new) in renames {
+        if same_as_head(root, old, new).await {
+            clean.push(new);
+        }
+    }
+    on_paths(root, &["clean", "-fd"], &clean).await
+}
+
+/// `git <head> -- <paths>`; nothing for no paths.
+async fn on_paths(root: &str, head: &[&str], paths: &[&str]) -> Result<(), GitError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let args = with_paths(head, paths);
+    match git(&strs(&args), Path::new(root), GitOpts::default()).await {
+        Ok(_) => Ok(()),
+        Err(e) => Err(GitError::failed(e.message())),
+    }
+}
+
+/// Whether the file `new` holds just what HEAD has at `old`.
+async fn same_as_head(root: &str, old: &str, new: &str) -> bool {
+    let full = Path::new(root).join(new);
+    if !std::fs::symlink_metadata(full).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let old = format!("HEAD:{old}");
+    let head = stdout_of(&["rev-parse", "--verify", "--quiet", &old], root).await;
+    let now = stdout_of(&["hash-object", "--", new], root).await;
+    head.is_ok() && head == now
+}
+
 /// `stagePaths(cwd, paths, op)`: no paths is done before anything runs.
 /// * `stage`: `add -A --` of the paths status lists with a worktree change
 ///   (an unknown or fully staged path is dropped; none left is done);
 /// * `unstage`: `restore --staged --` of every path;
-/// * `discard`: `reset HEAD --` of the listed paths in the index, `checkout
-///   --` of the listed tracked ones HEAD has (not a fresh add), then `clean
-///   -fd --` of every path; each failure is collected;
+/// * `discard`: [`discard`];
 /// * `remove`: `rm -f --` of the listed tracked paths, then an `unlink` of
 ///   each untracked one (ENOENT is fine); failures collected.
 ///
@@ -1881,6 +2348,13 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
             if to_stage.is_empty() {
                 return Ok(());
             }
+            refuse_conflict_markers(
+                &root,
+                to_stage
+                    .iter()
+                    .copied()
+                    .filter(|p| by_path.get(p).is_some_and(|f| is_unmerged(f))),
+            )?;
             git(
                 &strs(&with_paths(&["add", "-A"], &to_stage)),
                 Path::new(&root),
@@ -1899,36 +2373,7 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
             .map_err(failed)?;
         }
         StageOp::Discard => {
-            let status = get_status(&root).await?;
-            let by_path = files_by_path(&status.files);
-            let (mut to_unstage, mut in_head) = (vec![], vec![]);
-            for p in &all {
-                let Some(f) = by_path.get(p) else { continue };
-                if !f.untracked && f.index != " " {
-                    to_unstage.push(*p);
-                }
-                if !f.untracked && f.index != "A" {
-                    in_head.push(*p);
-                }
-            }
-            let mut errors = vec![];
-            if !to_unstage.is_empty() {
-                collect_failure(
-                    &strs(&with_paths(&["reset", "HEAD"], &to_unstage)),
-                    &root,
-                    &mut errors,
-                )
-                .await;
-            }
-            if !in_head.is_empty() {
-                let args = with_paths(&["checkout"], &in_head);
-                collect_failure(&strs(&args), &root, &mut errors).await;
-            }
-            let args = with_paths(&["clean", "-fd"], &all);
-            collect_failure(&strs(&args), &root, &mut errors).await;
-            if !errors.is_empty() {
-                return Err(GitError::failed(errors.join("; ")));
-            }
+            discard(&root, &all).await?;
         }
         StageOp::Remove => {
             let status = get_status(&root).await?;
@@ -2031,7 +2476,8 @@ impl Commit {
     }
 }
 
-/// `commitStaged(cwd, message)`: `commit -F - --cleanup=strip` with the
+/// `commitStaged(cwd, message)`: `commit -F - --cleanup=whitespace` (not
+/// TS's `strip`, which drops every line that starts with `#`, GF995) with the
 /// message on stdin, under the hook timeout (pre-commit hooks), then `log -1
 /// --pretty=%H%n%s` for the new commit's sha and subject (each JS-trimmed).
 /// A failure is its `git <verb> …` message.
@@ -2048,7 +2494,7 @@ pub async fn commit_staged(cwd: &str, message: &str) -> Result<Commit, GitError>
         timeout_ms: Some(HOOK_TIMEOUT_MS),
     };
     git(
-        &["commit", "-F", "-", "--cleanup=strip"],
+        &["commit", "-F", "-", "--cleanup=whitespace"],
         Path::new(&root),
         opts,
     )
@@ -2065,6 +2511,116 @@ pub async fn commit_staged(cwd: &str, message: &str) -> Result<Commit, GitError>
     let sha = js::trim(lines.next().unwrap_or_default()).to_owned();
     let subject = js::trim(lines.next().unwrap_or_default()).to_owned();
     Ok(Commit { sha, subject })
+}
+
+/// The commit route: stage `paths`, then [`commit_staged`]; no paths is
+/// just the commit.
+///
+/// Not TS:
+/// * files that are staged but not in `paths` would be committed too. They
+///   are named and the commit refused (GF958). In an open merge or rebase
+///   they belong to it;
+/// * a file that still has conflict markers is refused (GF729);
+/// * when git refuses the commit (a hook), the index is put back as it was
+///   (GF958).
+pub async fn commit_paths(cwd: &str, message: &str, paths: &[String]) -> Result<Commit, GitError> {
+    if paths.is_empty() {
+        return commit_staged(cwd, message).await;
+    }
+    let Some(root) = get_repo_root(cwd).await else {
+        return Err(not_a_repo());
+    };
+    let status = get_status(&root).await?;
+    let ticked = |f: &&GitFileChange| paths.contains(&f.path);
+    if status.operation.is_none() {
+        let others: Vec<&str> = status
+            .files
+            .iter()
+            .filter(|f| !f.untracked && f.index != " " && !is_unmerged(f) && !ticked(f))
+            .map(|f| f.path.as_str())
+            .collect();
+        if !others.is_empty() {
+            return Err(GitError::failed(format!(
+                "Staged but not selected, so the commit would include: {}. Nothing was committed. Select or unstage them first.",
+                others.join(", ")
+            )));
+        }
+    }
+    if status.operation.is_some() {
+        refuse_conflict_markers(
+            &root,
+            status.files.iter().filter(ticked).map(|f| f.path.as_str()),
+        )?;
+    }
+    let before = IndexBefore::read(&root).await;
+    stage_paths(&root, paths, StageOp::Stage).await?;
+    let staged = index_entries(&root).await;
+    let result = commit_staged(&root, message).await;
+    if result.is_err() && staged.is_some() && staged == index_entries(&root).await {
+        before.put_back(&root).await;
+    }
+    result
+}
+
+/// What the index holds (`ls-files --stage -z`), whatever its cached stats.
+async fn index_entries(root: &str) -> Option<String> {
+    stdout_of(&["ls-files", "--stage", "-z"], root).await.ok()
+}
+
+/// HEAD's commit, `None` before the first one.
+async fn head_commit(root: &str) -> Option<String> {
+    stdout_of(&["rev-parse", "--verify", "--quiet", "HEAD"], root)
+        .await
+        .ok()
+}
+
+/// The index file before the commit route staged anything.
+struct IndexBefore {
+    /// The file, and its bytes (`None`: there was none yet).
+    file: Option<(PathBuf, Option<Vec<u8>>)>,
+    head: Option<String>,
+}
+
+impl IndexBefore {
+    async fn read(root: &str) -> IndexBefore {
+        let file = git_dir(root).and_then(|dir| {
+            let index = dir.join("index");
+            match std::fs::read(&index) {
+                Ok(bytes) => Some((index, Some(bytes))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some((index, None)),
+                Err(_) => None,
+            }
+        });
+        IndexBefore {
+            file,
+            head: head_commit(root).await,
+        }
+    }
+
+    /// Best effort, under git's own `index.lock`. Not once there is a new
+    /// commit (only what came after it failed).
+    async fn put_back(self, root: &str) {
+        let Some((index, bytes)) = self.file else {
+            return;
+        };
+        if head_commit(root).await != self.head {
+            return;
+        }
+        let lock = index.with_file_name("index.lock");
+        let Ok(mut file) = std::fs::File::create_new(&lock) else {
+            return;
+        };
+        let done = match bytes {
+            Some(bytes) => std::fs::metadata(&index)
+                .and_then(|m| std::fs::set_permissions(&lock, m.permissions()))
+                .and_then(|()| std::io::Write::write_all(&mut file, &bytes))
+                .and_then(|()| std::fs::rename(&lock, &index)),
+            None => std::fs::remove_file(&index).and_then(|()| std::fs::remove_file(&lock)),
+        };
+        if done.is_err() {
+            let _ = std::fs::remove_file(&lock);
+        }
+    }
 }
 
 // ----------------------- base divergence (CC 2.1.348) -----------------------
