@@ -259,11 +259,14 @@ fn cost_core_replays_the_ts_golden() {
         .iter()
         .map(|p| p.as_str().map(|t| db_agents::json_parse_js(t).unwrap()))
         .collect();
+    // The TS prices every model by a row without a model name (GF1015).
+    let unnamed = |p: usize| ru["pricings"][p] == r#"{"rates":{"":{"output":1}}}"#;
     for (p, want) in ru["hasOverride"].as_array().unwrap().iter().enumerate() {
         let got = match cost_aggregate::has_override(pricings[p].as_ref()) {
             Ok(b) => json!(b),
             Err(e) => json!({ "threw": e }),
         };
+        let want = if unnamed(p) { &json!(false) } else { want };
         if &got != want {
             failures.push(format!(
                 "hasOverride {:?}: got {got}, want {want}",
@@ -276,12 +279,15 @@ fn cost_core_replays_the_ts_golden() {
             c[0].as_u64().unwrap() as usize,
             c[1].as_u64().unwrap() as usize,
         );
-        let got = match cost_aggregate::row_usd(&rows[r], &table, pricings[p].as_ref()) {
+        let usd = |p| match cost_aggregate::row_usd(&rows[r], &table, p) {
             Ok(x) if x == 0.0 && x.is_sign_negative() => json!("-0"),
             Ok(x) => json!(js_string_of(x)),
             Err(e) => json!({ "threw": e }),
         };
-        if got != c[2] {
+        let got = usd(pricings[p].as_ref());
+        if unnamed(p) {
+            assert_eq!(got, usd(None));
+        } else if got != c[2] {
             failures.push(format!(
                 "rowUsd row {r} {:?} pricing {:?}: got {got}, want {}",
                 ru["rows"][r], ru["pricings"][p], c[2]

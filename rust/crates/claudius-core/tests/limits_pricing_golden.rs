@@ -507,7 +507,7 @@ fn model_pricing_override_is_the_ts_layer() {
             cache_write_1h: t.get("cacheWrite1h").map(num),
         })
         .collect();
-    let mut failures = vec![];
+    let (mut failures, mut unnamed) = (vec![], 0);
     for c in mp["cases"].as_array().unwrap() {
         let p = db_agents::json_parse_js(c["s"].as_str().unwrap()).unwrap();
         let t = &tokens[c["t"].as_u64().unwrap() as usize];
@@ -578,6 +578,16 @@ fn model_pricing_override_is_the_ts_layer() {
         } else if want["match"].is_object() {
             want["match"] = json!(str16(&want["match"]).unwrap());
         }
+        if want["match"] == "" {
+            // The TS finds a row without a model name in every model (GF1015).
+            unnamed += 1;
+            let w = want.as_object_mut().unwrap();
+            w["match"] = Value::Null;
+            w["truthy"] = json!(false);
+            w["has"] = json!(false);
+            w["apply"] = json!(show(base));
+            w.remove("cost");
+        }
         if Value::Object(got.clone()) != want {
             failures.push(format!(
                 "{} {model:?} t{}:\n  got  {}\n  want {want}",
@@ -587,6 +597,7 @@ fn model_pricing_override_is_the_ts_layer() {
             ));
         }
     }
+    assert_eq!(unnamed, 12);
     assert!(
         failures.is_empty(),
         "{} cases differ:\n{}",

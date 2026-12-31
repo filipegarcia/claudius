@@ -61,7 +61,9 @@ use claudius_core::permission_rule_lint::{
     PermissionRuleKind, permission_rule_refusal_message, validate_permission_rule,
 };
 use claudius_core::settings::{self, Scope, UpdateError};
-use claudius_core::{db_agents, js_string, log, settings_patch, trusted_cwd};
+use claudius_core::{
+    db_agents, js_string, log, model_pricing_override, settings_patch, trusted_cwd,
+};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -226,7 +228,14 @@ async fn put_full(bytes: Bytes) -> Response {
     let patch = match b.get("patch") {
         None => None,
         Some(raw) => match settings_patch::parse_settings_patch(raw) {
-            Some(p) => Some(p),
+            Some(mut p) => {
+                // GF1015: the TS saves them, and they price every model.
+                let pricing = p.set.get_mut("modelPricing");
+                if let Some(Err(why)) = pricing.map(model_pricing_override::drop_unnamed_rows) {
+                    return bad_request(why);
+                }
+                Some(p)
+            }
             None => return bad_request("invalid patch"),
         },
     };
