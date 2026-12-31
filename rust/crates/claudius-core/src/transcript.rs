@@ -339,7 +339,7 @@ fn normalize_origin(origin: &Value) -> Value {
 
 // ---------- 1. parse + delivery bookkeeping ----------
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Delivery {
     counts: HashMap<String, i64>,
     copies: HashMap<String, String>,
@@ -402,17 +402,18 @@ impl Delivery {
     }
 
     /// `lU`
-    pub(crate) fn finish(mut self) -> HashMap<String, i64> {
+    pub(crate) fn finish(&self) -> HashMap<String, i64> {
+        let mut counts = self.counts.clone();
         for m in &self.mixed {
-            self.counts.remove(&format!("uuid:{m}"));
+            counts.remove(&format!("uuid:{m}"));
         }
         for (key, uuids) in &self.delivery_copies {
-            let r = self.counts.get(key).copied().unwrap_or(0).max(0) as usize;
+            let r = counts.get(key).copied().unwrap_or(0).max(0) as usize;
             for u in &uuids[uuids.len().saturating_sub(r)..] {
-                self.counts.insert(format!("entry:{u}"), 1);
+                counts.insert(format!("entry:{u}"), 1);
             }
         }
-        self.counts
+        counts
     }
 }
 

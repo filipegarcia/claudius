@@ -6350,6 +6350,7 @@ impl Session {
             st.drain_pending_decisions("Aborted");
             st.loops.clear();
         });
+        crate::transcript_cache::forget(&self.id);
         // The `!` shell and its process group go with the session.
         crate::bash_mode::drop_bash_session(&self.id);
         if let Some(h) = self.handle() {

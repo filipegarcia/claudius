@@ -6,7 +6,7 @@ use super::*;
 use crate::transcript;
 
 #[path = "../tests/common_transcript/mod.rs"]
-mod synth;
+pub(crate) mod synth;
 
 fn stringify(v: Vec<Value>) -> String {
     js::stringify(&Value::Array(v))
@@ -99,7 +99,7 @@ fn random_chain_ends_agree() {
         });
         nonempty += usize::from(!plan(&bytes).items.is_empty());
         // The chain doesn't end at the last main-chain end of the file.
-        let (recs, ..) = parse(&bytes, None);
+        let recs = plan_parsed(&bytes, None).2.recs;
         let last = recs.iter().rposition(|r| r.is_main() && r.is_turn());
         let (n, _, leaf) = resolve_chain(&recs);
         late += usize::from(leaf.map(|l| n.slots[l].rec) != last);
@@ -701,7 +701,8 @@ fn telling_lines(rng: &mut synth::Rng) -> Vec<Vec<u8>> {
 fn facts_agree(dir: &std::path::Path, bytes: &[u8]) -> (Facts, usize) {
     let file = dir.join("s-1.jsonl");
     std::fs::write(&file, bytes).unwrap();
-    let (planned, facts) = plan_and_facts(bytes, "s-1");
+    let (planned, facts, _) = plan_parsed(bytes, Some("s-1"));
+    let facts = facts.unwrap();
     let text = String::from_utf8_lossy(bytes);
     assert_eq!(facts.mode, crate::session_manager::mode_in(&file), "{text}");
     let lines = crate::jsonl_lines::JsonlLines::new(bytes);
@@ -775,14 +776,11 @@ fn a_line_past_the_string_limit_leaves_no_facts() {
     let units = js_string::len16(&long);
     let text = format!("{mode}\n{long}\n");
     let facts = |max_units| {
-        facts_within(
-            text.as_bytes(),
-            Want {
-                id: "s-1",
-                max_units,
-            },
-        )
-        .1
+        let want = Want {
+            id: "s-1",
+            max_units,
+        };
+        plan_within(text.as_bytes(), Some(want)).1.unwrap()
     };
     assert!(facts(units).mode.is_some());
     assert!(facts(units - 1).mode.is_none());

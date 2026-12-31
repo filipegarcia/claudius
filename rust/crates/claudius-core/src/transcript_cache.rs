@@ -15,6 +15,12 @@
 //! falls back to a cold load. Concurrent cold loads of one file wait for
 //! the first instead of each reading it.
 //!
+//! A live chat's file grows with every message, and its plan with it: for a
+//! big one the lines are kept as read ([`Growing`]), and only what was
+//! appended is read next time. That holds while it is the same file, bigger,
+//! with the same bytes just before the place read up to; anything else is
+//! read whole again.
+//!
 //! The cache holds plans only (32 bytes and a uuid per message, about
 //! 2 MB for a 30 000-message session), [`BUDGET`] bytes in all, least
 //! recently used out first.
@@ -28,12 +34,19 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use claudius_agent::js;
 use serde_json::Value;
 
-use crate::transcript_index::{self, Facts, Plan, decode};
+use crate::transcript_index::{self, Facts, Parsed, Plan, decode};
 
 /// The cache's memory bound: the plans' heap bytes, all files together.
 pub const BUDGET: usize = 32 << 20;
 /// At most this many files.
 const MAX_FILES: usize = 512;
+/// The bound of what is kept to grow plans, all files together: about
+/// 20 MB for a transcript of 100 MB.
+const GROWING_BUDGET: usize = 128 << 20;
+/// A smaller transcript is read whole each time: that takes about 1 ms.
+const GROW_FROM: u64 = 1 << 20;
+/// How many bytes before the place read up to must still be the same.
+const GUARD: usize = 4 << 10;
 /// Below this many bytes of lines the messages are built on one thread.
 const PARALLEL_BYTES: usize = 2 << 20;
 
@@ -82,10 +95,109 @@ impl FileKey {
     }
 }
 
+/// The bytes of a file that end at `upto`.
+struct Guard {
+    upto: u64,
+    bytes: Box<[u8]>,
+}
+
+impl Guard {
+    /// For `src`, the file from `base` on, read up to `upto`.
+    fn of(src: &[u8], base: u64, upto: u64) -> Arc<Guard> {
+        let end = (upto - base) as usize;
+        Arc::new(Guard {
+            upto,
+            bytes: src[end.saturating_sub(GUARD)..end].into(),
+        })
+    }
+    fn start(&self) -> u64 {
+        self.upto - self.bytes.len() as u64
+    }
+}
+
+/// A transcript as read so far, for what is appended to it.
+struct Growing {
+    /// The file when it was read.
+    key: FileKey,
+    /// Just before the end of its last whole line.
+    guard: Arc<Guard>,
+    parsed: Parsed,
+    /// The plan of `parsed`.
+    plan: Option<Arc<Plan>>,
+}
+
+impl Growing {
+    fn heap_bytes(&self) -> usize {
+        self.parsed.heap_bytes() + self.plan.as_ref().map_or(0, |p| p.heap_bytes()) + GUARD
+    }
+
+    /// Read what `file` has more, and plan it. `None` when it isn't the file
+    /// read before with something appended (or can't be read).
+    fn read(mut self, path: &Path, file: &File) -> Option<(Growing, Planned)> {
+        let before = FileKey::of(&file.metadata().ok()?)?;
+        let same_file = (before.dev, before.ino) == (self.key.dev, self.key.ino);
+        if !same_file || !(before == self.key || before.size > self.key.size) {
+            return None;
+        }
+        let base = self.guard.start();
+        let mut src = vec![0; usize::try_from(before.size.checked_sub(base)?).ok()?];
+        read_at(file, &mut src, base).ok()?;
+        crate::read_meter::note(path, |r| r.bytes += src.len() as u64);
+        #[cfg(test)]
+        tests::after_read(path);
+        let key = read_as(before, FileKey::of(&file.metadata().ok()?)?, before.size)?;
+        let new = src.strip_prefix(&*self.guard.bytes)?;
+        let (lines, tail) = new.split_at(transcript_index::whole_lines(new));
+        let upto = self.guard.upto + lines.len() as u64;
+        if self
+            .parsed
+            .grow(lines, usize::try_from(self.guard.upto).ok()?)
+        {
+            self.plan = None;
+        }
+        let plan = if tail.is_empty() {
+            let known = self.plan.take();
+            let plan = known.unwrap_or_else(|| Arc::new(self.parsed.plan()));
+            self.plan = Some(plan.clone());
+            plan
+        } else {
+            Arc::new(self.parsed.plan_with(tail, usize::try_from(upto).ok()?))
+        };
+        self.guard = Guard::of(&src, base, upto);
+        self.key = key;
+        let planned = Planned {
+            key,
+            plan,
+            facts: None,
+            guard: Some(self.guard.clone()),
+            no_system: OnceLock::new(),
+        };
+        Some((self, planned))
+    }
+}
+
+/// The key of a file read up to `size`, when all that can have happened from
+/// `before` the read to `after` it is an append.
+fn read_as(before: FileKey, after: FileKey, size: u64) -> Option<FileKey> {
+    let same_file = (before.dev, before.ino) == (after.dev, after.ino);
+    let held = before == after || after.size > before.size;
+    if !same_file || !held || after.size < size {
+        return None;
+    }
+    // The end of a file that has grown since is read next time.
+    Some(if after.size == size {
+        after
+    } else {
+        FileKey { size, ..before }
+    })
+}
+
 /// One file's plan, as cached.
 struct Planned {
     key: FileKey,
-    plan: Plan,
+    plan: Arc<Plan>,
+    /// Of a plan that can grow.
+    guard: Option<Arc<Guard>>,
     /// Collected by the first load that wants them.
     facts: Option<Arc<Facts>>,
     /// The items left without system messages, made on first use.
@@ -144,6 +256,8 @@ struct Cache {
     bytes: usize,
     /// One lock per file being planned, so concurrent cold loads share.
     building: HashMap<PathBuf, Arc<Mutex<()>>>,
+    /// Least recently used first.
+    growing: Vec<(PathBuf, Growing)>,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -168,6 +282,26 @@ impl Cache {
         if let Some((p, _)) = self.files.remove(path) {
             self.bytes = self.bytes.saturating_sub(p.heap_bytes());
         }
+    }
+
+    fn take_growing(&mut self, path: &Path) -> Option<Growing> {
+        let i = self.growing.iter().position(|(p, _)| p == path)?;
+        Some(self.growing.remove(i).1)
+    }
+
+    fn keep_growing(&mut self, path: &Path, g: Growing, budget: usize) {
+        self.take_growing(path);
+        let mut bytes = g.heap_bytes();
+        if bytes > budget {
+            return;
+        }
+        let mut fits = |(_, g): &(PathBuf, Growing)| {
+            bytes += g.heap_bytes();
+            bytes <= budget
+        };
+        let kept = self.growing.iter().rev().take_while(|g| fits(g)).count();
+        self.growing.drain(..self.growing.len() - kept);
+        self.growing.push((path.to_owned(), g));
     }
 
     fn insert(&mut self, path: &Path, p: Arc<Planned>) {
@@ -201,15 +335,30 @@ enum Lines {
     File(File),
 }
 
+/// What a reader asks for besides the messages.
+#[derive(Clone, Copy, Default)]
+struct Ask {
+    facts: bool,
+    /// Keep a file of this size or more as [`Growing`], and take messages
+    /// from one that only grew meanwhile.
+    grow_from: Option<u64>,
+}
+
 /// A plan and the lines it reads.
 struct Snapshot {
+    ask: Ask,
     planned: Arc<Planned>,
     lines: Lines,
     path: PathBuf,
 }
 
 /// The file changed under a cached plan.
-pub(crate) struct Stale;
+pub(crate) enum Stale {
+    /// Its size or times did.
+    Moved,
+    /// A line isn't there any more.
+    Wrong,
+}
 
 /// A transcript's messages, system ones included, as a live chat reads them:
 /// which there are, and those it asks for.
@@ -335,13 +484,16 @@ impl Snapshot {
             Lines::Buffer(b) => &b[item.start..item.start + item.len],
             Lines::File(f) => {
                 scratch.resize(item.len, 0);
-                read_at(f, scratch, item.start as u64).map_err(|_| Stale)?;
+                read_at(f, scratch, item.start as u64).map_err(|_| Stale::Wrong)?;
                 crate::read_meter::note(&self.path, |r| r.bytes += item.len as u64);
                 &scratch[..]
             }
         };
         crate::read_meter::note(&self.path, |r| r.built += 1);
-        self.planned.plan.message(i, &decode(bytes)).ok_or(Stale)
+        self.planned
+            .plan
+            .message(i, &decode(bytes))
+            .ok_or(Stale::Wrong)
     }
 
     /// A cached plan's file still is what the plan was made from.
@@ -349,10 +501,24 @@ impl Snapshot {
         match &self.lines {
             Lines::Buffer(_) => Ok(()),
             Lines::File(f) => match f.metadata().ok().as_ref().and_then(FileKey::of) {
-                Some(k) if k == self.planned.key => Ok(()),
-                _ => Err(Stale),
+                Some(k) if k == self.planned.key || self.only_grew(f, k) => Ok(()),
+                _ => Err(Stale::Moved),
             },
         }
+    }
+
+    /// For a live chat, which hears of the new lines by itself.
+    fn only_grew(&self, f: &File, now: FileKey) -> bool {
+        let Some(guard) = self.planned.guard.as_ref() else {
+            return false;
+        };
+        let key = self.planned.key;
+        let mut bytes = vec![0; guard.bytes.len()];
+        self.ask.grow_from.is_some()
+            && (now.dev, now.ino) == (key.dev, key.ino)
+            && now.size > key.size
+            && read_at(f, &mut bytes, guard.start()).is_ok()
+            && *bytes == *guard.bytes
     }
 }
 
@@ -371,7 +537,7 @@ fn read_at(f: &File, buf: &mut [u8], at: u64) -> io::Result<()> {
 
 /// Read and plan `file` (opened at `path`), caching the plan when the file
 /// held still while it was read.
-fn plan_cold(path: &Path, mut file: File, want_facts: bool) -> io::Result<Snapshot> {
+fn plan_cold(path: &Path, mut file: File, ask: Ask) -> io::Result<Snapshot> {
     #[cfg(test)]
     tests::count_cold(path);
     let before = file.metadata()?;
@@ -383,15 +549,24 @@ fn plan_cold(path: &Path, mut file: File, want_facts: bool) -> io::Result<Snapsh
     crate::read_meter::whole(path, buf.len());
     #[cfg(test)]
     tests::after_read(path);
-    let (plan, facts) = if want_facts {
-        // `<session id>.jsonl`
-        let id = path.file_stem().unwrap_or_default().to_string_lossy();
-        let (plan, facts) = transcript_index::plan_and_facts(&buf, &id);
-        (plan, Some(Arc::new(facts)))
-    } else {
-        (transcript_index::plan(&buf), None)
-    };
+    // `<session id>.jsonl`
+    let id = path.file_stem().unwrap_or_default().to_string_lossy();
+    let (plan, facts, parsed) = transcript_index::plan_parsed(&buf, ask.facts.then_some(&*id));
+    let plan = Arc::new(plan);
+    let size = buf.len() as u64;
     let key = FileKey::of(&before);
+    let after = file.metadata().ok().as_ref().and_then(FileKey::of);
+    let grown = ask.grow_from.is_some_and(|from| cfg!(unix) && size >= from);
+    let kept = key.zip(after).filter(|_| grown);
+    let growing = kept.and_then(|(before, after)| {
+        let upto = transcript_index::whole_lines(&buf);
+        Some(Growing {
+            key: read_as(before, after, size)?,
+            guard: Guard::of(&buf, 0, upto as u64),
+            parsed,
+            plan: (upto == buf.len()).then(|| plan.clone()),
+        })
+    });
     let planned = Arc::new(Planned {
         key: key.unwrap_or(FileKey {
             dev: 0,
@@ -401,41 +576,69 @@ fn plan_cold(path: &Path, mut file: File, want_facts: bool) -> io::Result<Snapsh
             ctime: (0, 0),
         }),
         plan,
-        facts,
+        guard: growing.as_ref().map(|g| g.guard.clone()),
+        facts: facts.map(Arc::new),
         no_system: OnceLock::new(),
     });
-    let after = file.metadata().ok();
-    if let Some(key) = key
-        && buf.len() as u64 == key.size
-        && after.as_ref().and_then(FileKey::of) == Some(key)
-    {
-        cache().insert(path, planned.clone());
+    let mut c = cache();
+    if let Some(growing) = growing {
+        c.keep_growing(path, growing, GROWING_BUDGET);
+    } else {
+        c.take_growing(path);
     }
+    if key.is_some_and(|key| size == key.size && after == Some(key)) {
+        c.insert(path, planned.clone());
+    }
+    drop(c);
     Ok(Snapshot {
         planned,
         lines: Lines::Buffer(buf),
+        ask,
         path: path.to_owned(),
     })
 }
 
 /// The snapshot of `path` to answer from: the cached plan when the file is
-/// unchanged (and has the facts, if wanted), else a cold load. `fresh` skips
-/// the cache.
-fn snapshot(path: &Path, fresh: bool, want_facts: bool) -> io::Result<Snapshot> {
+/// unchanged (and has the facts, if wanted), the plan grown by what was
+/// appended, else a cold load. `fresh` always loads.
+fn snapshot(path: &Path, fresh: bool, ask: Ask) -> io::Result<Snapshot> {
     let file = File::open(path)?;
     let key = FileKey::of(&file.metadata()?);
     let Some(key) = key else {
-        return plan_cold(path, file, want_facts);
+        return plan_cold(path, file, ask);
+    };
+    let of_file = |planned, file| Snapshot {
+        ask,
+        planned,
+        lines: Lines::File(file),
+        path: path.to_owned(),
     };
     let cached = |file: File| -> Result<Snapshot, File> {
         match cache().get(path, key) {
-            Some(planned) if !fresh && (!want_facts || planned.facts.is_some()) => Ok(Snapshot {
-                planned,
-                lines: Lines::File(file),
-                path: path.to_owned(),
-            }),
+            Some(planned) if !fresh && (!ask.facts || planned.facts.is_some()) => {
+                Ok(of_file(planned, file))
+            }
             _ => Err(file),
         }
+    };
+    let grown = |file: File| -> Result<Snapshot, File> {
+        // A plan grown has no facts.
+        if fresh || ask.facts {
+            return Err(file);
+        }
+        // Taken out: a read that fails or panics leaves none.
+        let Some(growing) = cache().take_growing(path) else {
+            return Err(file);
+        };
+        let Some((growing, planned)) = growing.read(path, &file) else {
+            return Err(file);
+        };
+        let planned = Arc::new(planned);
+        let mut c = cache();
+        c.keep_growing(path, growing, GROWING_BUDGET);
+        c.insert(path, planned.clone());
+        drop(c);
+        Ok(of_file(planned, file))
     };
     let file = match cached(file) {
         Ok(s) => return Ok(s),
@@ -444,9 +647,9 @@ fn snapshot(path: &Path, fresh: bool, want_facts: bool) -> io::Result<Snapshot> 
     // One cold load per file at a time; the others then hit the cache.
     let lock = cache().building.entry(path.to_owned()).or_default().clone();
     let building = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let out = match cached(file) {
+    let out = match cached(file).or_else(grown) {
         Ok(s) => Ok(s),
-        Err(file) => plan_cold(path, file, want_facts),
+        Err(file) => plan_cold(path, file, ask),
     };
     drop(building);
     // Clones are only made and dropped under the cache's lock, so the last
@@ -466,47 +669,72 @@ fn snapshot(path: &Path, fresh: bool, want_facts: bool) -> io::Result<Snapshot> 
 /// plan turns out stale.
 fn with_snapshot<T>(
     path: &Path,
-    want_facts: bool,
+    ask: Ask,
     mut f: impl FnMut(&Snapshot) -> Result<T, Stale>,
 ) -> io::Result<T> {
-    let snap = snapshot(path, false, want_facts)?;
-    if let Ok(v) = f(&snap) {
-        return Ok(v);
+    let mut stale = match f(&snapshot(path, false, ask)?) {
+        Ok(v) => return Ok(v),
+        Err(stale) => stale,
+    };
+    if matches!(stale, Stale::Moved) && cache().growing.iter().any(|(p, _)| p == path) {
+        // A page asked for while the chat writes: read what it wrote.
+        match f(&snapshot(path, false, ask)?) {
+            Ok(v) => return Ok(v),
+            Err(again) => stale = again,
+        }
     }
-    cache().remove(&snap.path);
-    let snap = snapshot(path, true, want_facts)?;
-    f(&snap).map_err(|_| io::Error::other("transcript changed while read"))
+    let mut c = cache();
+    c.remove(path);
+    if matches!(stale, Stale::Wrong) {
+        c.take_growing(path);
+    }
+    drop(c);
+    f(&snapshot(path, true, ask)?).map_err(|_| io::Error::other("transcript changed while read"))
 }
 
 /// What a chat's start asks of its transcript besides the messages, or `None`
 /// when it can't be read. One pass answers for all of them, and for the
 /// replay, as long as the file stays as it is.
 pub(crate) fn facts(path: &Path) -> Option<Arc<Facts>> {
-    snapshot(path, false, true).ok()?.planned.facts.clone()
+    let ask = Ask {
+        facts: true,
+        grow_from: Some(GROW_FROM),
+    };
+    snapshot(path, false, ask).ok()?.planned.facts.clone()
+}
+
+/// Forget what is kept to grow session `id`'s plan: the chat has ended.
+pub(crate) fn forget(id: &str) {
+    let growing = &mut cache().growing;
+    growing.retain(|(p, _)| p.file_stem().is_none_or(|stem| stem != id));
 }
 
 /// `f` over the messages of `path`, from the cached plan when the file is
-/// unchanged. It runs again when the file changed meanwhile, so it only
+/// unchanged, or grown by what was appended. It runs again when the file changed meanwhile, so it only
 /// collects; what it returns is acted on afterwards.
 pub(crate) fn live<T>(
     path: &Path,
-    want_facts: bool,
+    facts: bool,
     mut f: impl FnMut(&Live<'_>) -> Result<T, Stale>,
 ) -> io::Result<T> {
-    with_snapshot(path, want_facts, |s| f(&Live(s)))
+    let ask = Ask {
+        facts,
+        grow_from: Some(GROW_FROM),
+    };
+    with_snapshot(path, ask, |s| f(&Live(s)))
 }
 
 /// `getSessionMessages` over `path`: the messages, or `Err` where the SDK's
 /// read fails (callers answer `[]`).
 pub fn values(path: &Path, include_system: bool) -> io::Result<Vec<Value>> {
-    with_snapshot(path, false, |s| s.values(include_system))
+    with_snapshot(path, Ask::default(), |s| s.values(include_system))
 }
 
 /// [`values`] as `JSON.stringify` writes the array's items (`,`-joined,
 /// without the brackets), appended to `out`.
 pub fn write_all(path: &Path, include_system: bool, out: &mut String) -> io::Result<()> {
     let at = out.len();
-    with_snapshot(path, false, |s| {
+    with_snapshot(path, Ask::default(), |s| {
         out.truncate(at);
         let len = s.planned.view(include_system).len();
         s.write(include_system, 0..len, out)
@@ -539,7 +767,7 @@ pub fn page(
     before: Option<&str>,
     limit: f64,
 ) -> io::Result<Page> {
-    with_snapshot(path, false, |s| {
+    with_snapshot(path, Ask::default(), |s| {
         let view = s.planned.view(include_system);
         let end = match before {
             Some(b) => match view.position(b) {
@@ -573,6 +801,7 @@ pub fn empty_page(before: Option<&str>, limit: f64) -> Page {
 pub fn clear() {
     let mut c = cache();
     c.files.clear();
+    c.growing.clear();
     c.bytes = 0;
 }
 
@@ -779,8 +1008,9 @@ mod tests {
             &path,
             Arc::new(Planned {
                 key,
-                plan: wrong,
+                plan: wrong.into(),
                 facts: None,
+                guard: None,
                 no_system: OnceLock::new(),
             }),
         );
@@ -797,7 +1027,7 @@ mod tests {
         let path = tmp.path().join("t.jsonl");
         std::fs::write(&path, chain('c', 4)).unwrap();
         full(&path);
-        let snap = snapshot(&path, false, false).unwrap();
+        let snap = snapshot(&path, false, Ask::default()).unwrap();
         assert!(matches!(snap.lines, Lines::File(_)), "cached");
         let mut out = String::new();
         assert!(snap.write(true, 0..4, &mut out).is_ok());
@@ -824,11 +1054,11 @@ mod tests {
         std::fs::write(&path, chain('d', 3)).unwrap();
         full(&path);
         assert!(matches!(
-            snapshot(&path, false, false).unwrap().lines,
+            snapshot(&path, false, Ask::default()).unwrap().lines,
             Lines::File(_)
         ));
         assert!(matches!(
-            snapshot(&path, true, false).unwrap().lines,
+            snapshot(&path, true, Ask::default()).unwrap().lines,
             Lines::Buffer(_)
         ));
     }
@@ -843,8 +1073,9 @@ mod tests {
                 mtime: (0, 0),
                 ctime: (0, 0),
             },
-            plan: transcript_index::plan(text.as_bytes()),
+            plan: transcript_index::plan(text.as_bytes()).into(),
             facts: None,
+            guard: None,
             no_system: OnceLock::new(),
         })
     }
@@ -856,8 +1087,9 @@ mod tests {
             .reserve_exact(bytes / std::mem::size_of::<transcript_index::Item>());
         Arc::new(Planned {
             key: planned(1).key,
-            plan,
+            plan: plan.into(),
             facts: None,
+            guard: None,
             no_system: OnceLock::new(),
         })
     }
@@ -927,8 +1159,9 @@ mod tests {
             Path::new("/huge"),
             Arc::new(Planned {
                 key: planned(1).key,
-                plan: huge,
+                plan: huge.into(),
                 facts: None,
+                guard: None,
                 no_system: OnceLock::new(),
             }),
         );
@@ -952,5 +1185,247 @@ mod tests {
             }
         );
         assert_eq!(empty_page(Some("x"), 50.0), Page::BeforeNotFound);
+    }
+
+    const LIVE: Ask = Ask {
+        facts: false,
+        grow_from: Some(0),
+    };
+
+    /// What a live chat gets of `path`: the messages, from a plan checked
+    /// against one made of the whole file.
+    fn live_agrees(path: &Path, what: &str) -> Vec<Value> {
+        let got = with_snapshot(path, LIVE, |s| {
+            let whole = transcript_index::plan(&std::fs::read(path).unwrap());
+            let plan = &s.planned.plan;
+            assert_eq!(plan.items.len(), whole.items.len(), "{what}");
+            for i in 0..whole.items.len() {
+                let (a, b) = (&plan.items[i], &whole.items[i]);
+                assert_eq!(format!("{a:?}"), format!("{b:?}"), "{what}: {i}");
+                assert_eq!(plan.uuid(i), whole.uuid(i), "{what}: {i}");
+            }
+            s.values(true)
+        });
+        got.unwrap()
+    }
+
+    fn append(path: &Path, bytes: &[u8]) {
+        let mut f = std::fs::File::options().append(true).open(path).unwrap();
+        std::io::Write::write_all(&mut f, bytes).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_grown_plan_is_the_whole_files_plan() {
+        use crate::transcript_index::tests::synth;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("t.jsonl");
+        let mut rng = synth::Rng::new(21);
+        let (mut steps, mut appends) = (0, 0);
+        for seed in 0..1200u64 {
+            let all = if seed % 2 == 0 {
+                synth::chaos(seed)
+            } else {
+                synth::chain_ends(seed)
+            };
+            let other = synth::chaos(seed + 50_000);
+            std::fs::write(&path, b"").unwrap();
+            live_agrees(&path, "empty");
+            let mut at = 0;
+            while at < all.len() {
+                let more = 1 + rng.below(all.len() / 6 + 1);
+                let next = &all[at..(at + more).min(all.len())];
+                at += next.len();
+                append(&path, next);
+                appends += 1;
+                let what = format!("seed {seed} at {at}");
+                let got = live_agrees(&path, &what);
+                steps += 1;
+                if rng.chance(0.1) {
+                    let text = std::fs::read(&path).unwrap();
+                    let text = String::from_utf8_lossy(&text).into_owned();
+                    let want = crate::transcript::reference_session_messages(&text, true);
+                    assert_eq!(got, want, "{what}");
+                }
+                if !rng.chance(0.08) {
+                    continue;
+                }
+                // Something else than an append happens to it.
+                let mut now = std::fs::read(&path).unwrap();
+                let kind = rng.below(7);
+                match kind {
+                    0 => now.truncate(rng.below(now.len())),
+                    // Cut, then longer than it was.
+                    1 => {
+                        let size = now.len();
+                        now.truncate(rng.below(size));
+                        while now.len() <= size {
+                            now.push(b'\n');
+                            now.extend_from_slice(&other);
+                        }
+                    }
+                    // Other bytes, the same size.
+                    2 => {
+                        let i = rng.below(now.len());
+                        now[i] = if now[i] == b'x' { b'y' } else { b'x' };
+                    }
+                    // Its last lines gone.
+                    3 => {
+                        for _ in 0..=rng.below(3) {
+                            let line = now[..now.len().saturating_sub(1)].iter();
+                            now.truncate(
+                                line.clone().rposition(|&b| b == b'\n').map_or(0, |i| i + 1),
+                            );
+                        }
+                    }
+                    // A longer line in the middle.
+                    4 => {
+                        let i = rng.below(now.len());
+                        now.splice(i..i, other.iter().copied().take(300));
+                    }
+                    _ => {}
+                }
+                if kind == 5 {
+                    let new = tmp.path().join("new");
+                    now.extend_from_slice(b"\n");
+                    now.extend_from_slice(&other);
+                    std::fs::write(&new, &now).unwrap();
+                    std::fs::rename(&new, &path).unwrap();
+                } else {
+                    std::fs::write(&path, &now).unwrap();
+                }
+                live_agrees(&path, &format!("{what}, change {kind}"));
+                steps += 1;
+            }
+        }
+        // Nearly every append was read alone.
+        let whole = colds(&path);
+        assert!(whole < steps - appends * 8 / 10, "{whole} of {steps}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_ends_growing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("one-chat.jsonl");
+        let more = |i: usize| line(&format!("z{i}"), None, "user", "more") + "\n";
+        // A first line longer than the guard.
+        let long = line("long", None, "user", &"x".repeat(3 * GUARD)) + "\n";
+        std::fs::write(&path, &long).unwrap();
+        live_agrees(&path, "first");
+        assert_eq!(colds(&path), 1);
+        append(&path, more(1).as_bytes());
+        live_agrees(&path, "grown");
+        assert_eq!(colds(&path), 1);
+        // A page takes what a live chat has read, and never starts it.
+        append(&path, more(2).as_bytes());
+        full(&path);
+        assert_eq!(colds(&path), 1);
+        // The chat ends.
+        forget("another-chat");
+        append(&path, more(3).as_bytes());
+        live_agrees(&path, "another ended");
+        assert_eq!(colds(&path), 1);
+        forget("one-chat");
+        append(&path, more(4).as_bytes());
+        full(&path);
+        append(&path, more(5).as_bytes());
+        full(&path);
+        assert_eq!(colds(&path), 3);
+        // Too small to keep.
+        let ask = Ask {
+            grow_from: Some(1 << 20),
+            ..LIVE
+        };
+        snapshot(&path, true, ask).unwrap();
+        append(&path, more(6).as_bytes());
+        snapshot(&path, false, ask).unwrap();
+        assert_eq!(colds(&path), 5);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_during_a_read_is_read_next_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("t.jsonl");
+        std::fs::write(&path, chain('h', 4)).unwrap();
+        // During the whole read, then during one of new lines.
+        for _ in 0..2 {
+            *TOUCH.lock().unwrap() = Some(path.clone());
+            snapshot(&path, false, LIVE).unwrap();
+            assert!(TOUCH.lock().unwrap().is_none(), "touched");
+            append(
+                &path,
+                (line("h901", Some("h900"), "user", "next") + "\n").as_bytes(),
+            );
+        }
+        live_agrees(&path, "after");
+        assert_eq!(colds(&path), 1);
+        // And while messages are built from the plan: a live chat takes
+        // them, a page doesn't.
+        let live = snapshot(&path, false, LIVE).unwrap();
+        let page = snapshot(&path, false, Ask::default()).unwrap();
+        append(&path, b"{}\n");
+        assert!(live.values(true).is_ok());
+        assert!(matches!(page.values(true), Err(Stale::Moved)));
+        // Not one that was rewritten.
+        std::fs::write(&path, chain('i', 90)).unwrap();
+        assert!(live.values(true).is_err());
+    }
+
+    /// The one change that goes unseen, which no writer here makes: bytes
+    /// changed in place, the size kept, and an append before the next look at
+    /// the file. A message is still built from its line as it is now, and one
+    /// whose uuid isn't the planned one has the file read whole.
+    #[cfg(unix)]
+    #[test]
+    fn a_message_edited_in_place_is_the_edited_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("edited.jsonl");
+        let text = chain('j', 90);
+        std::fs::write(&path, &text).unwrap();
+        live_agrees(&path, "first");
+        for (from, to, whole) in [("j says 0", "j spoke0", 1), ("\"j000\"", "\"j999\"", 2)] {
+            let edited = std::fs::read_to_string(&path).unwrap().replace(from, to);
+            std::fs::write(&path, edited).unwrap();
+            append(&path, b"{}\n");
+            let got = with_snapshot(&path, LIVE, |s| s.values(true)).unwrap();
+            assert_eq!(got.len(), 90);
+            assert!(got[0].to_string().contains(to), "{}", got[0]);
+            assert_eq!(colds(&path), whole);
+        }
+    }
+
+    #[test]
+    fn what_is_kept_to_grow_is_bounded() {
+        let growing = |lines: usize| {
+            let text = chain('k', lines);
+            let (plan, _, parsed) = transcript_index::plan_parsed(text.as_bytes(), None);
+            Growing {
+                key: planned(1).key,
+                guard: Guard::of(text.as_bytes(), 0, text.len() as u64),
+                parsed,
+                plan: Some(plan.into()),
+            }
+        };
+        let per = growing(50).heap_bytes();
+        assert!(per > 50 * 300 && per < 50 * 1000, "{per}");
+        let mut c = Cache::default();
+        let budget = per * 3;
+        for name in ["/a", "/b", "/c"] {
+            c.keep_growing(Path::new(name), growing(50), budget);
+        }
+        // `/a` is read again, so `/b` goes first.
+        let a = c.take_growing(Path::new("/a")).unwrap();
+        c.keep_growing(Path::new("/a"), a, budget);
+        c.keep_growing(Path::new("/d"), growing(50), budget);
+        let kept = |c: &Cache| -> Vec<String> {
+            let paths = c.growing.iter().map(|(p, _)| p.display().to_string());
+            paths.collect()
+        };
+        assert_eq!(kept(&c), ["/c", "/a", "/d"]);
+        // One that doesn't fit leaves the others alone.
+        c.keep_growing(Path::new("/huge"), growing(400), budget);
+        assert_eq!(kept(&c), ["/c", "/a", "/d"]);
     }
 }

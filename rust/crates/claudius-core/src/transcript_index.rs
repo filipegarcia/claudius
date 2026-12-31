@@ -1076,47 +1076,106 @@ fn chunks(src: &[u8], n: usize) -> Vec<(usize, usize)> {
     out
 }
 
-/// `xve`: the entries and the queued-command delivery map. A big
-/// transcript's lines are read on several threads; `aU` then sees the
-/// objects it reads in file order.
-fn parse(src: &[u8], want: Option<Want<'_>>) -> (Vec<Rec>, HashMap<String, i64>, LineFacts) {
-    let n = if src.len() >= PARALLEL_BYTES {
-        workers()
-    } else {
-        1
-    };
-    let parts: Vec<(Vec<Event>, LineFacts)> = if n <= 1 {
-        vec![parse_lines(src, 0, src.len(), want)]
-    } else {
-        std::thread::scope(|s| {
-            let handles: Vec<_> = chunks(src, n)
-                .into_iter()
-                .map(|(from, to)| s.spawn(move || parse_lines(src, from, to, want)))
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        })
-    };
-    let mut recs = Vec::with_capacity(parts.iter().map(|(events, _)| events.len()).sum());
-    let mut delivery = tr::Delivery::default();
-    let mut facts = LineFacts::default();
-    for (events, more) in parts {
-        facts.then(more);
-        for event in events {
-            match event {
-                Event::Entry(r) => {
-                    if let Some(o) = r.full.as_deref() {
-                        delivery.observe(o);
+/// `xve`: a transcript's entries and what `aU` saw of its queued commands.
+/// Lines are added in file order, all at once or as the file grows.
+#[derive(Default)]
+pub(crate) struct Parsed {
+    recs: Vec<Rec>,
+    delivery: tr::Delivery,
+    /// About what the entries and `delivery` hold besides `recs` itself.
+    held: usize,
+}
+
+impl Parsed {
+    /// Add the lines of `src`, which starts at `base` in the file. A big
+    /// one's are read on several threads; `aU` then sees the objects it
+    /// reads in file order. Returns their facts, and whether they changed
+    /// anything here.
+    fn add(&mut self, src: &[u8], base: usize, want: Option<Want<'_>>) -> (LineFacts, bool) {
+        let n = if src.len() >= PARALLEL_BYTES {
+            workers()
+        } else {
+            1
+        };
+        let parts: Vec<(Vec<Event>, LineFacts)> = if n <= 1 {
+            vec![parse_lines(src, 0, src.len(), want)]
+        } else {
+            std::thread::scope(|s| {
+                let handles: Vec<_> = chunks(src, n)
+                    .into_iter()
+                    .map(|(from, to)| s.spawn(move || parse_lines(src, from, to, want)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect()
+            })
+        };
+        let events: usize = parts.iter().map(|(events, _)| events.len()).sum();
+        if self.recs.capacity() - self.recs.len() < events {
+            // An eighth of room, where `push` would double it.
+            self.recs.reserve_exact(events.max(self.recs.len() / 8));
+        }
+        let mut facts = LineFacts::default();
+        for (events, mut more) in parts {
+            more.links.iter_mut().for_each(|(_, row)| row.pos += base);
+            facts.then(more);
+            for event in events {
+                match event {
+                    Event::Entry(mut r) => {
+                        // Its strings, and the entry it keeps whole or in
+                        // part, once more in `delivery`.
+                        self.held += 200;
+                        if r.full.is_some() || r.compact_meta.is_some() {
+                            self.held += r.len * 4;
+                        }
+                        if let Some(o) = r.full.as_deref() {
+                            self.delivery.observe(o);
+                        }
+                        r.start += base;
+                        self.recs.push(r);
                     }
-                    recs.push(r);
+                    Event::Observe(o) => {
+                        self.held += 200;
+                        self.delivery.observe(&o);
+                    }
                 }
-                Event::Observe(o) => delivery.observe(&o),
             }
         }
+        (facts, events > 0)
     }
-    (recs, delivery.finish(), facts)
+
+    /// Add whole lines appended at `base`. `false`: the plan stays as it is.
+    pub fn grow(&mut self, src: &[u8], base: usize) -> bool {
+        self.add(src, base, None).1
+    }
+
+    pub fn plan(&self) -> Plan {
+        resolve(&self.recs, &self.delivery.finish())
+    }
+
+    /// The plan with `tail`, a last line without its line break, which isn't
+    /// kept: it may be half written.
+    pub fn plan_with(&mut self, tail: &[u8], base: usize) -> Plan {
+        self.with_tail(tail, base, None).0
+    }
+
+    fn with_tail(&mut self, tail: &[u8], base: usize, want: Option<Want<'_>>) -> (Plan, LineFacts) {
+        if tail.is_empty() {
+            return (self.plan(), LineFacts::default());
+        }
+        let (recs, delivery, held) = (self.recs.len(), self.delivery.clone(), self.held);
+        let (facts, _) = self.add(tail, base, want);
+        let plan = self.plan();
+        self.recs.truncate(recs);
+        (self.delivery, self.held) = (delivery, held);
+        (plan, facts)
+    }
+
+    /// About the heap bytes held.
+    pub fn heap_bytes(&self) -> usize {
+        self.recs.capacity() * std::mem::size_of::<Rec>() + self.held
+    }
 }
 
 // ───────────────────────────── chain ─────────────────────────────
@@ -1666,23 +1725,32 @@ impl Plan {
     }
 }
 
+/// Where the last whole line of `src` ends.
+pub(crate) fn whole_lines(src: &[u8]) -> usize {
+    src.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1)
+}
+
 /// `getSessionMessages`' plan for the JSONL in `src` (as raw bytes).
 pub(crate) fn plan(src: &[u8]) -> Plan {
-    let (recs, delivered, _) = parse(src, None);
-    resolve(&recs, &delivered)
+    plan_parsed(src, None).0
 }
 
-/// [`plan`], and the [`Facts`] of session `id`'s transcript.
-pub(crate) fn plan_and_facts(src: &[u8], id: &str) -> (Plan, Facts) {
+/// [`plan`], the [`Facts`] of session `id`'s transcript if it's given, and
+/// the whole lines as read.
+pub(crate) fn plan_parsed(src: &[u8], id: Option<&str>) -> (Plan, Option<Facts>, Parsed) {
     let max_units = js_string::MAX_STRING_LENGTH;
-    facts_within(src, Want { id, max_units })
+    plan_within(src, id.map(|id| Want { id, max_units }))
 }
 
-fn facts_within(src: &[u8], want: Want<'_>) -> (Plan, Facts) {
-    let (recs, delivered, facts) = parse(src, Some(want));
-    let plan = resolve(&recs, &delivered);
-    let facts = facts.finish((!plan.items.is_empty()).then(|| plan.uuid(0)));
-    (plan, facts)
+fn plan_within(src: &[u8], want: Option<Want<'_>>) -> (Plan, Option<Facts>, Parsed) {
+    let (lines, tail) = src.split_at(whole_lines(src));
+    let mut parsed = Parsed::default();
+    let (mut facts, _) = parsed.add(lines, 0, want);
+    let (plan, more) = parsed.with_tail(tail, lines.len(), want);
+    facts.then(more);
+    let first = (!plan.items.is_empty()).then(|| plan.uuid(0));
+    let facts = want.map(|_| facts.finish(first));
+    (plan, facts, parsed)
 }
 
 /// The plan of a transcript's entries and deliveries.
@@ -1855,4 +1923,4 @@ pub fn messages_from_text(text: &str, include_system: bool) -> Vec<Value> {
 
 #[cfg(test)]
 #[path = "transcript_index_tests.rs"]
-mod tests;
+pub(crate) mod tests;

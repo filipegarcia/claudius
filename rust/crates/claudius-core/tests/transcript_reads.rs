@@ -270,3 +270,30 @@ async fn waking_a_chat_reads_its_transcript_once() {
     assert_eq!((reads.whole, reads.built), (1, 2), "{reads:?}");
     mgr.close_all().await;
 }
+
+/// GF879's own case: a long chat, and `claude` writing to it.
+#[test]
+fn each_write_to_a_long_chat_reads_only_what_was_written() {
+    let mut shape = synth::Shape::new(7, 8_000_000, 8);
+    shape.result_bytes = 1500;
+    let mut bytes = Vec::new();
+    synth::realistic(&shape, &mut bytes).unwrap();
+    let c = Chat::new("long", &bytes);
+    let s = c.session();
+    assert!(s.resync_from_disk() > 0);
+    let last = transcript::reference_session_messages(&String::from_utf8_lossy(&bytes), true);
+    let mut parent = last.last().unwrap()["uuid"].as_str().unwrap().to_owned();
+    read_meter::take(&c.file);
+    // Fewer than the buffer holds, or what it lost is sent again (GF556).
+    let sent = s.resync_from_disk();
+    read_meter::take(&c.file);
+    for i in 0..20 {
+        let uuid = format!("new-{i}");
+        c.append(row(&uuid, Some(&parent), &"y".repeat(4000)).as_bytes());
+        assert_eq!(s.resync_from_disk(), 1 + sent, "write {i}");
+        parent = uuid;
+    }
+    let reads = read_meter::take(&c.file);
+    assert_eq!(reads.whole, 0, "{reads:?}");
+    assert!(reads.bytes < 500_000, "{reads:?}");
+}
