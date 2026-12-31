@@ -72,6 +72,7 @@ gpui_kit::actions!(
         Minimize,
         ZoomWindow,
         BringAllToFront,
+        ShowMainWindow,
         CloseWindow,
         WhatsNew,
         OpenGitHub,
@@ -722,7 +723,18 @@ pub fn install(cx: &mut App) {
     let menus = model(cfg!(target_os = "macos"), shortcuts::active(cx));
     let times = cx.try_global::<Installed>().map_or(0, |i| i.0);
     cx.set_global(Installed(times + 1));
-    cx.set_menus(gpui_menus(&menus));
+    let mut menus = gpui_menus(&menus);
+    // The way back to a closed main window while another one is open
+    // (GF536); menu.ts has none.
+    if crate::main_window::is_closed(cx)
+        && let Some(window) = menus.iter_mut().find(|m| m.name == "Window")
+    {
+        window.items.push(MenuItem::separator());
+        window
+            .items
+            .push(MenuItem::action("Main Window", ShowMainWindow));
+    }
+    cx.set_menus(menus);
 }
 
 /// Builds the menu bar again (after the keymap changed), if it is set.
@@ -772,6 +784,7 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
+    cx.on_action(|_: &ShowMainWindow, cx| crate::main_window::show_main(cx));
     // View's zoom items zoom every window (U18a1), from whichever window
     // has the focus, as Electron's per-host zoom does.
     cx.on_action(|_: &ResetZoom, cx| crate::zoom::step(crate::zoom::Step::Reset, cx));
@@ -809,7 +822,9 @@ pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(
         cx.listener(|_: &mut Shell, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()),
     )
-    .on_action(cx.listener(|_: &mut Shell, _: &CloseWindow, window, _| window.remove_window()))
+    .on_action(cx.listener(|_: &mut Shell, _: &CloseWindow, window, cx| {
+        crate::main_window::close(window, cx)
+    }))
     // Plain text has no style to match: the focused field pastes.
     .on_action(
         cx.listener(|_: &mut Shell, _: &PasteAndMatchStyle, window, cx| {

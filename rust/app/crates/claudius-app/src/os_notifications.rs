@@ -93,7 +93,7 @@ impl Shell {
             cx.defer(move |cx| {
                 cx.activate(true);
                 if let Some(w) = window {
-                    w.update(cx, |_, window, _| window.activate_window()).ok();
+                    crate::main_window::show(w, cx);
                 }
             });
         }

@@ -20,6 +20,8 @@
 
 #![cfg(target_os = "macos")]
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use claudius_app::chat_window::{
@@ -29,6 +31,8 @@ use claudius_app::chat_window::{
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::link_target::{self, LinkTarget};
+use claudius_app::main_window;
+use claudius_app::menu_bar::{CloseWindow, ShowMainWindow};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::shortcuts::CloseTab;
 use claudius_app::store::LocalStore;
@@ -181,26 +185,7 @@ fn double_click_tab_detaches_into_standalone_frameless_window_and_docks_back() {
 
     // Click "Move to main window" to dock back (the click closes the child
     // window, so dispatch mouse down/up directly and settle the main window).
-    {
-        let b = child_cx.bounds("chat-window-dock");
-        let p = point(
-            b.origin.x + b.size.width / 2.,
-            b.origin.y + b.size.height / 2.,
-        );
-        child_cx.simulate_event(MouseDownEvent {
-            position: p,
-            modifiers: Modifiers::none(),
-            button: MouseButton::Left,
-            click_count: 1,
-            first_mouse: false,
-        });
-        child_cx.simulate_event(MouseUpEvent {
-            position: p,
-            modifiers: Modifiers::none(),
-            button: MouseButton::Left,
-            click_count: 1,
-        });
-    }
+    dock(&mut child_cx);
     main_cx.settle();
 
     // Child window closed, registry cleared, tab restored & selected in main window.
@@ -483,4 +468,128 @@ fn escape_in_a_popped_out_chat_denies_its_permission() {
     child.settle();
     assert_eq!(prompts.posts().len(), 1, "{:?}", prompts.posts());
     assert!(!child.drawn("permission-modal"));
+}
+
+/// Clicks "Move to main window". The click closes the window, so its events are sent
+/// one by one, with nothing drawn after them.
+fn dock(child_cx: &mut VisualTestContext) {
+    let b = child_cx.bounds("chat-window-dock");
+    let p = point(
+        b.origin.x + b.size.width / 2.,
+        b.origin.y + b.size.height / 2.,
+    );
+    child_cx.simulate_event(MouseDownEvent {
+        position: p,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 1,
+        first_mouse: false,
+    });
+    child_cx.simulate_event(MouseUpEvent {
+        position: p,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 1,
+    });
+}
+
+/// A main window kept as `main.rs` keeps it, with a popped-out chat: the
+/// chat, its window, and how often the main window was hidden and the app
+/// told to quit.
+struct Kept {
+    shell: Entity<Shell>,
+    main: AnyWindowHandle,
+    main_cx: VisualTestContext,
+    chat: String,
+    popped: VisualTestContext,
+    hidden: Rc<Cell<usize>>,
+    quits: Rc<Cell<usize>>,
+}
+
+fn kept(app: &mut TestAppContext) -> Kept {
+    let (shell, main, mut main_cx) = open(app);
+    let (hidden, quits) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (hide, quit) = (hidden.clone(), quits.clone());
+    app.update(|cx| {
+        main_window::keep(
+            &shell,
+            move |_, _| hide.set(hide.get() + 1),
+            move |_| quit.set(quit.get() + 1),
+            cx,
+        )
+    });
+    let ids = tabs(&shell, &mut main_cx);
+    let primary = primary_tab(&shell, &mut main_cx).unwrap();
+    let at = ids.iter().position(|id| *id != primary).unwrap();
+    double_click(&mut main_cx, &format!("tab-{at}"));
+    let popped = app
+        .update(|cx| cx.windows())
+        .into_iter()
+        .find(|w| *w != main)
+        .expect("the popped-out window");
+    Kept {
+        shell,
+        main,
+        main_cx,
+        chat: ids[at].clone(),
+        popped: VisualTestContext::from_window(popped, app),
+        hidden,
+        quits,
+    }
+}
+
+#[test]
+fn a_chat_docks_after_the_main_window_was_closed() {
+    let mut app = app();
+    let mut k = kept(&mut app);
+    // The window's close button, with the chat still popped out.
+    assert!(!k.main_cx.simulate_close(), "the window stays");
+    app.run_until_parked();
+    assert_eq!((k.hidden.get(), k.quits.get()), (1, 0));
+    assert!(app.update(|cx| main_window::is_closed(cx)));
+
+    dock(&mut k.popped);
+    app.run_until_parked();
+    assert!(!app.update(|cx| main_window::is_closed(cx)));
+    assert_eq!(app.update(|cx| cx.windows()), [k.main]);
+    assert_eq!(primary_tab(&k.shell, &mut k.main_cx), Some(k.chat.clone()));
+    assert_eq!(k.quits.get(), 0, "docking doesn't quit");
+
+    // The only window left: it closes, and the app with it.
+    app.dispatch_action(k.main, CloseWindow);
+    app.run_until_parked();
+    assert_eq!((k.hidden.get(), k.quits.get()), (1, 1));
+}
+
+#[test]
+fn a_closed_main_window_comes_back_for_a_link_and_the_menu() {
+    let mut app = app();
+    let mut k = kept(&mut app);
+    let closed = |app: &mut TestAppContext| app.update(|cx| main_window::is_closed(cx));
+    k.main_cx.dispatch_action(CloseWindow);
+    app.run_until_parked();
+    assert!(closed(&mut app));
+    let shell = k.shell.clone();
+    app.update(|cx| {
+        shell.update(cx, |s, cx| {
+            s.open_deep_links(vec!["claudius://session/none".into()], cx)
+        })
+    });
+    app.run_until_parked();
+    assert!(!closed(&mut app));
+
+    k.main_cx.dispatch_action(CloseWindow);
+    app.run_until_parked();
+    assert!(closed(&mut app));
+    // From the pop-out, as the menu bar sends it.
+    k.popped.dispatch_action(ShowMainWindow);
+    app.run_until_parked();
+    assert!(!closed(&mut app));
+
+    // Closed again, then the last window on screen goes: the app quits.
+    k.main_cx.dispatch_action(CloseWindow);
+    app.run_until_parked();
+    k.popped.dispatch_action(CloseWindow);
+    app.run_until_parked();
+    assert_eq!(k.quits.get(), 1);
 }

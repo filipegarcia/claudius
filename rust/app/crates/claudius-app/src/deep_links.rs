@@ -145,12 +145,15 @@ where
         .collect()
 }
 
-/// Registers the OS's open-URL handler on `app` (before `run`): each
+/// Registers the OS's handlers on `app` (before `run`): the Dock's icon
+/// shows the main window again, and of the URLs it opens each
 /// batch goes into `urls`, for [`Shell::set_deep_links`].
 pub fn forward_open_urls(app: Application, urls: UnboundedSender<Vec<String>>) -> Application {
     app.on_open_urls(move |batch| {
         let _ = urls.unbounded_send(batch);
     });
+    // The Dock's icon while no window is on screen (macOS).
+    app.on_reopen(crate::main_window::show_main);
     app
 }
 
@@ -207,9 +210,7 @@ impl Shell {
         let window = self.deep_links.window;
         cx.defer(move |cx| {
             cx.activate(true);
-            window
-                .update(cx, |_, window, _| window.activate_window())
-                .ok();
+            crate::main_window::show(window, cx);
         });
         flush(self, cx);
     }

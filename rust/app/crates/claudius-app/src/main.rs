@@ -371,6 +371,7 @@ fn main() -> anyhow::Result<()> {
                                     .update(cx, |_, window, _| window.activate_window())
                                     .ok();
                             }
+                            claudius_app::main_window::show_main(cx);
                         });
                     }
                 })
@@ -644,7 +645,14 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureAgentsData::demo()),
             };
-            match open_main_window(data, transcripts, sessions, appearance, store, cx) {
+            let opened = open_main_window(data, transcripts, sessions, appearance, store, cx);
+            if let Ok(shell) = &opened {
+                // Closed while a pop-out is open, it stays, hidden (GF519,
+                // GF536); the app quits with its last window.
+                let hide = claudius_app::main_window::hide;
+                claudius_app::main_window::keep(shell, hide, |cx| cx.quit(), cx);
+            }
+            match opened {
                 Ok(shell) => shell.update(cx, |s, cx| {
                     if let Some(composer) = composer {
                         s.set_composer_target(composer, cx);
@@ -717,12 +725,6 @@ fn main() -> anyhow::Result<()> {
                     })
                     .ok();
             }
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit();
-                }
-            })
-            .detach();
             cx.activate(true);
         });
     // Linux's and Windows' `run` return once the app quits.

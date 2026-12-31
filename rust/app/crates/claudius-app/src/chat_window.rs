@@ -481,7 +481,7 @@ impl DetachedChatWindow {
             shell.detached_chats.remove_by_window_id(id);
             shell.dock_session(&ws, &sid, cx)
         });
-        let _ = main_window.update(cx, |_, w, _| w.activate_window());
+        crate::main_window::show(main_window, cx);
         window.remove_window();
     }
 
@@ -1029,7 +1029,7 @@ impl Render for DetachedChatWindow {
                     let _ = this
                         .main_shell
                         .update(cx, |shell, cx| shell.start_new_chat_with_text(&text, cx));
-                    let _ = main_window.update(cx, |_, w, _| w.activate_window());
+                    crate::main_window::show(main_window, cx);
                 },
             ))
             .child(titlebar)
@@ -1193,7 +1193,7 @@ impl Shell {
         if let Some(slot) = &self.chat {
             Claim::check(&mut self.claim, &slot.chat, cx);
         }
-        let _ = self.main_window.update(cx, |_, w, _| w.activate_window());
+        crate::main_window::show(self.main_window, cx);
         cx.notify();
     }
 

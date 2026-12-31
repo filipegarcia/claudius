@@ -37,6 +37,7 @@ mod keybindings;
 pub mod limits;
 pub mod link_target;
 pub mod live;
+pub mod main_window;
 mod mcp;
 mod memory;
 pub mod menu_bar;
