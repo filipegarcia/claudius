@@ -161,6 +161,18 @@ impl Entry {
         Value::Object(m)
     }
 
+    /// The child's `exit` handler.
+    fn exit(&mut self, (code, signal): (Option<i32>, Option<&'static str>)) {
+        self.status = Status::Exited;
+        self.exit_code = code;
+        self.exit_signal = signal;
+        let code = code.map_or_else(|| "null".to_owned(), |c| c.to_string());
+        self.push_log(&format!(
+            "[exit] code={code} signal={}",
+            signal.unwrap_or("-")
+        ));
+    }
+
     /// `pushLog(e, chunk)`.
     fn push_log(&mut self, chunk: &str) {
         for line in chunk.split('\n') {
@@ -832,10 +844,15 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
     Ok(state)
 }
 
+/// How long an exit waits for the output written before it: tokio can report
+/// it before it has seen the pipes become readable. Not until they close,
+/// since a process the child started can keep them open.
+const EXIT_DRAIN: Duration = Duration::from_millis(100);
+
 /// The child's `data` and `exit` handlers, and the signals sent to it,
 /// until both pipes close and it is reaped. `biased`, as in
-/// [`crate::customization_build`]: stdout before stderr, and the exit only
-/// once neither pipe has anything ready.
+/// [`crate::customization_build`]: stdout before stderr, and the exit is
+/// logged once both pipes closed, or [`EXIT_DRAIN`] after it.
 async fn watch(
     mut child: tokio::process::Child,
     entry: Shared,
@@ -845,6 +862,9 @@ async fn watch(
     let mut stderr = child.stderr.take();
     let (mut ob, mut eb) = (vec![0u8; READ_CHUNK], vec![0u8; READ_CHUNK]);
     let mut exited = false;
+    let mut ended = None;
+    let drain = tokio::time::sleep(EXIT_DRAIN);
+    tokio::pin!(drain);
     while stdout.is_some() || stderr.is_some() || !exited {
         tokio::select! {
             biased;
@@ -861,15 +881,19 @@ async fn watch(
             }
             status = child.wait(), if !exited => {
                 exited = true;
-                let (code, signal) = status.map_or((None, None), exit_of);
-                let mut e = guard(&entry);
-                e.status = Status::Exited;
-                e.exit_code = code;
-                e.exit_signal = signal;
-                let code = code.map_or_else(|| "null".to_owned(), |c| c.to_string());
-                e.push_log(&format!("[exit] code={code} signal={}", signal.unwrap_or("-")));
+                ended = Some(status.map_or((None, None), exit_of));
+                drain.as_mut().reset(tokio::time::Instant::now() + EXIT_DRAIN);
+            }
+            // The timer only fires after the pipes were looked at again.
+            () = &mut drain, if ended.is_some() => {
+                if let Some(exit) = ended.take() {
+                    guard(&entry).exit(exit);
+                }
             }
         }
+    }
+    if let Some(exit) = ended {
+        guard(&entry).exit(exit);
     }
 }
 
@@ -1005,6 +1029,39 @@ mod tests {
             error_message: None,
             signals: None,
         }
+    }
+
+    /// GF1115: the child is already gone when its watcher first runs, so the
+    /// exit can be seen before its last lines.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_last_lines_come_before_the_exit() {
+        let run = |script: &str| {
+            let mut cmd = tokio::process::Command::new("sh");
+            cmd.args(["-c", script])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let child = cmd.spawn().unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            child
+        };
+        let shared: Shared = Arc::new(Mutex::new(entry()));
+        let (_tx, rx) = mpsc::unbounded_channel();
+        watch(run("echo out; echo err >&2; exit 3"), shared.clone(), rx).await;
+        let e = guard(&shared).snapshot();
+        assert_eq!(e["logs"], json!(["out", "err", "[exit] code=3 signal=-"]));
+        assert_eq!(e["exitCode"], 3);
+
+        // A process left behind with the pipes open doesn't hold the exit up.
+        let shared: Shared = Arc::new(Mutex::new(entry()));
+        let (_tx, rx) = mpsc::unbounded_channel();
+        let watcher = tokio::spawn(watch(run("echo out; sleep 3 & exit 0"), shared.clone(), rx));
+        tokio::time::sleep(Duration::from_millis(1_000)).await;
+        let e = guard(&shared).snapshot();
+        assert_eq!(e["logs"], json!(["out", "[exit] code=0 signal=-"]));
+        assert_eq!(e["status"], "exited");
+        watcher.abort();
     }
 
     #[test]
