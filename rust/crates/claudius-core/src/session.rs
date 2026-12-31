@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 
 use async_trait::async_trait;
 use claudius_agent::{
@@ -175,6 +175,32 @@ pub struct SendOptions {
     pub priority_now: bool,
     pub inline_pastes: Vec<String>,
 }
+
+/// A message for [`Session::submit`], its fields as the `input` route's body
+/// holds them.
+pub struct NewMessage<'a> {
+    pub text: &'a Value,
+    pub images: Option<&'a Value>,
+    pub uuid: Value,
+    pub slash: bool,
+    pub from_suggestion: bool,
+    pub from_goal: bool,
+    /// Queue it even when it could be sent.
+    pub force_queue: bool,
+    pub inline_pastes: Vec<String>,
+}
+
+/// What [`Session::submit`] did with a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Submitted {
+    Queued,
+    Sent,
+    /// The session took nothing ([`Session::send_input_value`]'s `Ok(false)`).
+    NotTaken,
+}
+
+/// [`Session::order`], held.
+type Ordered<'a> = MutexGuard<'a, ()>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnStatus {
@@ -1562,7 +1588,16 @@ pub struct Session {
     input_rx: Mutex<Option<mpsc::UnboundedReceiver<Value>>>,
     abort: CancellationToken,
     sub_count: watch::Sender<usize>,
-    draining: AtomicBool,
+    /// Held over each step that the TS runs without serving another request:
+    /// the check and the send or insert of a new message, a drain's pop and
+    /// send, a queue change and its re-read. So the chat, the queue and the
+    /// CLI see the messages in one order.
+    ///
+    /// Taken before the manager's lock and `st`, never while holding either
+    /// or inside a database closure, and never held across an `.await`.
+    /// [`Self::mark_ended`] doesn't take it: a session can end between a pop
+    /// and its send ([`Self::put_back_queued`]).
+    order: Mutex<()>,
     tool_budget_limits: Mutex<[Option<f64>; 2]>,
     /// `jsonlWatcher` + `jsonlResyncTimer`: see [`Session::start_jsonl_watcher`].
     jsonl_watcher: Mutex<WatchSlot>,
@@ -1776,7 +1811,7 @@ impl Session {
             input_rx: Mutex::new(Some(input_rx)),
             abort: CancellationToken::new(),
             sub_count,
-            draining: AtomicBool::new(false),
+            order: Mutex::new(()),
             tool_budget_limits: Mutex::new([None, None]),
             jsonl_watcher: Mutex::new(WatchSlot::Idle),
             jsonl_watch_pending: AtomicUsize::new(0),
@@ -1795,6 +1830,12 @@ impl Session {
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
         f(&mut self.st.lock().unwrap())
+    }
+
+    /// See [`Session::order`]'s field. It guards no data, so a panic under it
+    /// leaves nothing to distrust.
+    fn ordered(&self) -> Ordered<'_> {
+        self.order.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn handle(&self) -> Option<QueryHandle> {
@@ -1889,9 +1930,6 @@ impl Session {
     }
     pub fn subscriber_count_watch(&self) -> watch::Receiver<usize> {
         self.sub_count.subscribe()
-    }
-    pub fn queue_dispatch_asap(&self) -> bool {
-        self.with(|st| st.queue_dispatch_asap)
     }
     pub fn buffer_snapshot(&self) -> Vec<Value> {
         self.with(|st| st.buffer.clone())
@@ -2985,8 +3023,11 @@ impl Session {
     /// automatic clears of a non-empty list announce themselves with
     /// `todos_auto_cleared`.
     pub fn clear_todos(&self, reason: TodosClearReason) {
-        let at = now_ms();
-        let prev_count = self.with(|st| {
+        // The cutoff, the clear and its broadcast in one step: a list written
+        // meanwhile is either cleared by it or shown after it. Saved after
+        // that, so a slow database holds up nothing else.
+        let (at, prev_count) = self.with(|st| {
+            let at = now_ms();
             let prev = st.latest_todos.as_ref().map_or(0, Vec::len);
             st.latest_todos = None;
             st.latest_todos_at = at as f64;
@@ -2995,17 +3036,17 @@ impl Session {
             st.reset_todo_progress();
             st.todos_stale = false;
             st.tool_uses_since_todo_touch = 0;
-            prev
+            st.broadcast(json!({"type": "session_snapshot", "todos": [], "todosStale": false}));
+            if reason != TodosClearReason::Manual && prev > 0 {
+                st.broadcast(
+                    json!({"type": "todos_auto_cleared", "reason": reason.as_str(), "count": prev}),
+                );
+            }
+            (at, prev)
         });
         let mut patch = Map::new();
         patch.insert("todosClearedAt".into(), json!(at));
         let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
-        self.with(|st| {
-            st.broadcast(json!({"type": "session_snapshot", "todos": [], "todosStale": false}));
-            if reason != TodosClearReason::Manual && prev_count > 0 {
-                st.broadcast(json!({"type": "todos_auto_cleared", "reason": reason.as_str(), "count": prev_count}));
-            }
-        });
         tracing::debug!(
             target: log::SESS_LOAD,
             id = %self.id,
@@ -3694,19 +3735,15 @@ impl Session {
     }
 
     fn load_queue_if_needed(&self) {
+        if !self.with(|st| st.queue_loaded) {
+            self.load_queue(&self.ordered());
+        }
+    }
+
+    fn load_queue(&self, _: &Ordered) {
         if self.with(|st| st.queue_loaded) {
             return;
         }
-        let rows = queue_db::list_queue(&self.cwd, &self.id);
-        self.with(|st| {
-            if !st.queue_loaded {
-                st.queue = rows;
-                st.queue_loaded = true;
-            }
-        });
-    }
-
-    fn refresh_queue_cache(&self) {
         let rows = queue_db::list_queue(&self.cwd, &self.id);
         self.with(|st| {
             st.queue = rows;
@@ -3714,16 +3751,27 @@ impl Session {
         });
     }
 
+    /// `refreshQueueCache()`: a read that fails keeps the rows as they were.
+    fn refresh_queue(&self, _: &Ordered) {
+        let rows = queue_db::read_queue(&self.cwd, &self.id);
+        self.with(|st| {
+            if let Ok(rows) = rows {
+                st.queue = rows;
+            }
+            st.queue_loaded = true;
+        });
+    }
+
     fn send_queue_snapshot(&self, sub_id: u64, tx: &mpsc::UnboundedSender<Value>) {
         self.load_queue_if_needed();
-        let ev = self.with(|st| {
-            (!st.queue.is_empty() || st.sdk_queued_turns > 0.0).then(|| st.queue_event(&self.id))
+        // Sent under the lock: a newer `queue:updated` must not come first.
+        self.with(|st| {
+            if (!st.queue.is_empty() || st.sdk_queued_turns > 0.0)
+                && st.subs.iter().any(|s| s.id == sub_id)
+            {
+                let _ = tx.send(st.queue_event(&self.id));
+            }
         });
-        if let Some(ev) = ev
-            && self.still_subscribed(sub_id)
-        {
-            let _ = tx.send(ev);
-        }
     }
 
     fn broadcast_queue(&self) {
@@ -3752,15 +3800,28 @@ impl Session {
         images: Option<&Value>,
         opts: SendOptions,
     ) -> Result<bool, String> {
+        self.send_ordered(&self.ordered(), text, images, opts)
+    }
+
+    fn send_ordered(
+        &self,
+        _: &Ordered,
+        text: &Value,
+        images: Option<&Value>,
+        opts: SendOptions,
+    ) -> Result<bool, String> {
         // U23a: another process took the session over: its CLI owns the
         // transcript now, so nothing more goes to ours (it's being closed).
         if !self.with(|st| st.done) && self.claim_lost_to().is_some() {
             return Ok(false);
         }
         let uuid = input::uuid_or_new(opts.uuid.clone());
-        let queued = self.with(|st| -> Result<Option<Value>, String> {
+        // The chat's bubble and the CLI's copy leave under one lock, so any
+        // two sends keep one order. The channel is unbounded: a CLI that
+        // doesn't read holds nothing up here.
+        self.with(|st| -> Result<bool, String> {
             if st.done {
-                return Ok(None);
+                return Ok(false);
             }
             let was_mid_turn = st.turn_in_flight;
             st.bus.mark_user_input();
@@ -3786,13 +3847,14 @@ impl Session {
                 }}));
                 st.turn_in_flight = true;
                 st.broadcast_turn_status_if_changed();
-                return Ok(Some(json!({
+                let _ = self.input_tx.send(json!({
                     "type": "user",
                     "message": {"role": "user", "content": text},
                     "parent_tool_use_id": null,
                     "session_id": self.id,
                     "uuid": uuid,
-                })));
+                }));
+                return Ok(true);
             }
             let today = local_date_key();
             match &st.last_seen_local_date {
@@ -3875,11 +3937,42 @@ impl Session {
             if !opts.inline_pastes.is_empty() {
                 msg["inline_pastes"] = json!(opts.inline_pastes);
             }
-            Ok(Some(msg))
-        })?;
-        let Some(m) = queued else { return Ok(false) };
-        let _ = self.input_tx.send(m);
-        Ok(true)
+            let _ = self.input_tx.send(msg);
+            Ok(true)
+        })
+    }
+
+    /// The `input` route's decision, in one step with what it decides: send
+    /// the message now, or queue it (asked to, or in "wait" mode while Claude
+    /// is busy or earlier messages wait). The server is the only one that
+    /// knows. Rows held by a Stop don't count (CC 2.1.352): a message sent
+    /// after Stop starts the next turn, and its success sends them after it.
+    pub fn submit(&self, m: NewMessage) -> anyhow::Result<Submitted> {
+        let order = self.ordered();
+        self.load_queue(&order);
+        let queue = m.force_queue
+            || self.with(|st| {
+                !st.queue_dispatch_asap
+                    && (!st.is_idle_for_dispatch() || st.queue.iter().any(|r| !r.held_by_stop))
+            });
+        if queue {
+            self.enqueue_ordered(&order, m)?;
+            return Ok(Submitted::Queued);
+        }
+        let opts = SendOptions {
+            uuid: Some(m.uuid),
+            slash: m.slash,
+            priority_now: false,
+            inline_pastes: m.inline_pastes,
+        };
+        let sent = self
+            .send_ordered(&order, m.text, m.images, opts)
+            .map_err(anyhow::Error::msg)?;
+        Ok(if sent {
+            Submitted::Sent
+        } else {
+            Submitted::NotTaken
+        })
     }
 
     /// `enqueueMessage`: `text` and `uuid` of any JS type (S29a).
@@ -3892,29 +3985,49 @@ impl Session {
         from_suggestion: bool,
         from_goal: bool,
     ) -> anyhow::Result<Value> {
-        self.load_queue_if_needed();
         let uuid = input::uuid_or_new(uuid);
+        let m = NewMessage {
+            text,
+            images,
+            uuid: uuid.clone(),
+            slash,
+            from_suggestion,
+            from_goal,
+            force_queue: true,
+            inline_pastes: vec![],
+        };
+        self.enqueue_ordered(&self.ordered(), m)?;
+        Ok(uuid)
+    }
+
+    fn enqueue_ordered(&self, order: &Ordered, m: NewMessage) -> anyhow::Result<()> {
+        self.load_queue(order);
         let row = queue_db::enqueue_tail(
             &self.cwd,
             NewQueued {
                 session_id: &self.id,
-                uuid: uuid.clone(),
-                text: text.clone(),
-                images,
-                slash,
-                from_suggestion,
-                from_goal,
+                uuid: m.uuid,
+                text: m.text.clone(),
+                images: m.images,
+                slash: m.slash,
+                from_suggestion: m.from_suggestion,
+                from_goal: m.from_goal,
             },
         )?;
         self.with(|st| st.queue.push(row));
+        self.queue_changed();
+        Ok(())
+    }
+
+    /// The database and the cache changed: tell the tabs.
+    fn queue_changed(&self) {
         self.broadcast_queue();
         self.hand_queue_over();
-        Ok(uuid)
     }
 
     /// Once this session has ended, tell the one that took its place about a
-    /// row written behind its back: it may have read the queue already.
-    /// Without one, the row waits for the next `start()`.
+    /// change made behind its back: it may have read the queue already.
+    /// Without one, the queue waits for the next `start()`.
     fn hand_queue_over(&self) {
         if !self.with(|st| st.done) {
             return;
@@ -3924,9 +4037,10 @@ impl Session {
             if let Some(next) = mgr.bound(&me.id).await
                 && !Arc::ptr_eq(&next, &me)
             {
-                next.refresh_queue_cache();
+                let order = next.ordered();
+                next.refresh_queue(&order);
                 next.broadcast_queue();
-                next.flush_queue_if_idle(true);
+                next.flush_queue(&order, true);
             }
         });
     }
@@ -3940,11 +4054,12 @@ impl Session {
     }
 
     pub fn remove_queued(&self, uuid: &str) -> anyhow::Result<bool> {
-        self.load_queue_if_needed();
+        let order = self.ordered();
+        self.load_queue(&order);
         let ok = queue_db::remove_by_uuid(&self.cwd, &self.id, uuid)?;
         if ok {
             self.with(|st| st.queue.retain(|r| r.uuid != uuid));
-            self.broadcast_queue();
+            self.queue_changed();
         }
         Ok(ok)
     }
@@ -3955,52 +4070,94 @@ impl Session {
         text: Option<&str>,
         images: Option<Option<&[ImageInput]>>,
     ) -> anyhow::Result<bool> {
-        self.load_queue_if_needed();
+        let order = self.ordered();
+        self.load_queue(&order);
         let ok = queue_db::update_by_uuid(&self.cwd, &self.id, uuid, text, images)?;
         if ok {
-            self.refresh_queue_cache();
-            self.broadcast_queue();
+            self.refresh_queue(&order);
+            self.queue_changed();
         }
         Ok(ok)
     }
 
     pub fn move_queued(&self, uuid: &str, up: bool) -> anyhow::Result<bool> {
-        self.load_queue_if_needed();
+        let order = self.ordered();
+        self.load_queue(&order);
         let ok = queue_db::move_by_uuid(&self.cwd, &self.id, uuid, up)?;
         if ok {
-            self.refresh_queue_cache();
-            self.broadcast_queue();
+            self.refresh_queue(&order);
+            self.queue_changed();
         }
         Ok(ok)
     }
 
     /// `sendQueuedNow`: `uuid` as a queue snapshot holds it (S29a).
     pub fn send_queued_now(&self, uuid: &Value, priority_now: bool) -> anyhow::Result<bool> {
+        self.send_queued(&self.ordered(), uuid, priority_now)
+    }
+
+    /// The `queue/send-all` route: every queued message in order, with nothing
+    /// else sent or queued in between. They join the running turn up to the
+    /// first slash command, which always runs as its own turn: it and what
+    /// follows go without priority, so the order stays. The uuids sent.
+    pub fn send_all_queued(&self) -> anyhow::Result<Vec<Value>> {
+        let order = self.ordered();
+        self.load_queue(&order);
+        let rows: Vec<(Value, bool)> =
+            self.with(|st| st.queue.iter().map(|r| (r.uuid.clone(), r.slash)).collect());
+        let mut sent = vec![];
+        let mut join_running_turn = true;
+        for (uuid, slash) in rows {
+            join_running_turn &= !slash;
+            if self.send_queued(&order, &uuid, join_running_turn)? {
+                sent.push(uuid);
+            }
+        }
+        Ok(sent)
+    }
+
+    fn send_queued(
+        &self,
+        order: &Ordered,
+        uuid: &Value,
+        priority_now: bool,
+    ) -> anyhow::Result<bool> {
         // CC 2.1.311 — `send_input` drops input once the CLI has ended, so a
         // dead session leaves the row queued for its restart to drain.
         if self.with(|st| st.done) {
             return Ok(false);
         }
-        self.load_queue_if_needed();
+        self.load_queue(order);
         let Some(row) = queue_db::pop_by_uuid(&self.cwd, &self.id, uuid)? else {
             return Ok(false);
         };
+        self.send_popped(order, &row, priority_now)
+            .map_err(anyhow::Error::msg)
+    }
+
+    /// Send a row that was just popped; back in the queue when the session no
+    /// longer takes it.
+    fn send_popped(
+        &self,
+        order: &Ordered,
+        row: &queue_db::QueuedRow,
+        priority_now: bool,
+    ) -> Result<bool, String> {
         self.with(|st| st.queue.retain(|r| r.uuid != row.uuid));
         self.broadcast_queue();
-        let sent = self
-            .send_input_value(
-                &row.text,
-                row.images.clone().map(Value::Array).as_ref(),
-                SendOptions {
-                    uuid: Some(row.uuid.clone()),
-                    slash: row.slash,
-                    priority_now,
-                    ..Default::default()
-                },
-            )
-            .map_err(anyhow::Error::msg)?;
+        let sent = self.send_ordered(
+            order,
+            &row.text,
+            row.images.clone().map(Value::Array).as_ref(),
+            SendOptions {
+                uuid: Some(row.uuid.clone()),
+                slash: row.slash,
+                priority_now,
+                ..Default::default()
+            },
+        )?;
         if !sent {
-            self.put_back_queued(&row);
+            self.put_back_queued(row);
         }
         Ok(sent)
     }
@@ -4008,12 +4165,6 @@ impl Session {
     pub fn queue_length(&self) -> usize {
         self.load_queue_if_needed();
         self.with(|st| st.queue.len())
-    }
-
-    /// CC 2.1.352 — queued rows a drain may send (not held by a Stop).
-    pub fn unheld_queue_length(&self) -> usize {
-        self.load_queue_if_needed();
-        self.with(|st| st.queue.iter().filter(|r| !r.held_by_stop).count())
     }
 
     pub fn queue_snapshot(&self) -> Vec<Value> {
@@ -4040,8 +4191,9 @@ impl Session {
     fn spawn_drain_queue_after_success(&self) {
         let me = self.arc();
         tokio::spawn(async move {
-            me.release_queue_holds();
-            me.flush_queue_if_idle(false);
+            let order = me.ordered();
+            me.release_queue_holds(&order);
+            me.flush_queue(&order, false);
         });
     }
 
@@ -4049,8 +4201,8 @@ impl Session {
     /// session's queue, only right before the success drain. The cache
     /// mirrors the DB's flag, so nothing is written when nothing is held,
     /// and a failed write leaves the cache held like the DB.
-    fn release_queue_holds(&self) {
-        self.load_queue_if_needed();
+    fn release_queue_holds(&self, order: &Ordered) {
+        self.load_queue(order);
         if !self.with(|st| st.queue.iter().any(|r| r.held_by_stop)) {
             return;
         }
@@ -4141,6 +4293,12 @@ impl Session {
     /// `flushQueueIfIdle(opts)`. `unless_held` is `opts.unlessHeld`, the
     /// `start()` drain's (CC 2.1.316): a head held by a Stop stays queued.
     pub fn flush_queue_if_idle(&self, unless_held: bool) {
+        self.flush_queue(&self.ordered(), unless_held);
+    }
+
+    /// Where the TS skips a drain that meets another (`isDraining`), the
+    /// second one waits here and looks again.
+    fn flush_queue(&self, order: &Ordered, unless_held: bool) {
         // CC 2.1.318: a session scheduled for thinking-replay recovery is
         // about to be rebuilt with the failed prompt re-sent; the queue
         // waits for the rebuilt session.
@@ -4149,34 +4307,15 @@ impl Session {
         }) {
             return;
         }
-        if self.draining.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let _guard = scopeguard(|| self.draining.store(false, Ordering::Release));
-        self.load_queue_if_needed();
+        self.load_queue(order);
         if self.with(|st| st.queue.is_empty() || !st.is_idle_for_dispatch()) {
             return;
         }
         let Ok(Some(head)) = queue_db::pop_head(&self.cwd, &self.id, unless_held) else {
             return;
         };
-        self.with(|st| st.queue.retain(|r| r.uuid != head.uuid));
-        self.broadcast_queue();
-        let sent = self.send_input_value(
-            &head.text,
-            head.images.clone().map(Value::Array).as_ref(),
-            SendOptions {
-                uuid: Some(head.uuid.clone()),
-                slash: head.slash,
-                ..Default::default()
-            },
-        );
-        match sent {
-            Ok(true) => {}
-            Ok(false) => self.put_back_queued(&head),
-            Err(e) => {
-                tracing::warn!(target: log::API, id = %self.id, "[queue] flushQueueIfIdle: {e}");
-            }
+        if let Err(e) = self.send_popped(order, &head, false) {
+            tracing::warn!(target: log::API, id = %self.id, "[queue] flushQueueIfIdle: {e}");
         }
     }
 
@@ -4622,16 +4761,18 @@ impl Session {
         };
         // Taken before any await: only wake-ups armed up to the Stop are ended.
         let stop_at = crate::now_ms();
-        if self.with(|st| st.status() != TurnStatus::Idle)
-            && queue_db::hold_all(&self.cwd, &self.id).is_ok()
-        {
-            let non_empty = self.with(|st| {
-                st.queue.iter_mut().for_each(|r| r.held_by_stop = true);
-                !st.queue.is_empty()
-            });
-            // CC 2.1.352 — let the queue strip say the rows are held.
-            if non_empty {
-                self.broadcast_queue();
+        // An idle session's Stop waits for nothing.
+        if self.with(|st| st.status() != TurnStatus::Idle) {
+            let _order = self.ordered();
+            if queue_db::hold_all(&self.cwd, &self.id).is_ok() {
+                let non_empty = self.with(|st| {
+                    st.queue.iter_mut().for_each(|r| r.held_by_stop = true);
+                    !st.queue.is_empty()
+                });
+                // CC 2.1.352 — let the queue strip say the rows are held.
+                if non_empty {
+                    self.broadcast_queue();
+                }
             }
         }
         // `query.interrupt(userStop ? {cancelLoopWakeups: true} : undefined)`:
@@ -6108,16 +6249,6 @@ pub fn join_system_prompt_appends(parts: &[&str]) -> String {
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n")
-}
-
-struct ScopeGuard<F: FnMut()>(F);
-impl<F: FnMut()> Drop for ScopeGuard<F> {
-    fn drop(&mut self) {
-        (self.0)()
-    }
-}
-fn scopeguard<F: FnMut()>(f: F) -> ScopeGuard<F> {
-    ScopeGuard(f)
 }
 
 /// Bridges the agent crate's callback traits to a (weakly held) session.

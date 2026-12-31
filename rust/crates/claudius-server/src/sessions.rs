@@ -17,7 +17,7 @@ use axum::routing::{any, get, patch, post};
 use claudius_core::managed_settings;
 use claudius_core::session::create_options;
 use claudius_core::session::{
-    PermissionDecision, PlanDecision, SendOptions, Session, SetModelError, Subscription,
+    NewMessage, PermissionDecision, PlanDecision, Session, SetModelError, Submitted, Subscription,
     TodoItemAction, TodosClearReason,
 };
 use claudius_core::{is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces};
@@ -692,28 +692,6 @@ async fn input_once(
             claudius_core::asset_ingest::record_send_uses(&cwd, &sid, &mid, now, &imgs)
         });
     }
-    let force_queue = truthy("forceQueue");
-    let wait = !s.queue_dispatch_asap();
-    // CC 2.1.347 — a docked non-blocking ask must not hold up the next send.
-    let is_idle = s.is_idle_for_dispatch();
-    // CC 2.1.352 — rows held by a Stop don't count: a message sent after Stop
-    // starts the next turn, and its success sends the held rows after it.
-    let queue_len = s.unheld_queue_length();
-    if force_queue || (wait && (!is_idle || queue_len > 0)) {
-        return Some(
-            match s.enqueue_message(
-                &text,
-                images,
-                Some(uuid.clone()),
-                truthy("slash"),
-                truthy("fromSuggestion"),
-                truthy("fromGoal"),
-            ) {
-                Ok(_) => js_ok(&json!({"ok": true, "queued": true, "uuid": uuid})),
-                Err(_) => crate::body::thrown(),
-            },
-        );
-    }
     let inline_pastes: Vec<String> = b
         .get("inlinePastes")
         .and_then(Value::as_array)
@@ -726,25 +704,25 @@ async fn input_once(
         .unwrap_or_default();
     // `sendInput` throws (V8's TypeError) on images it can't iterate, or on
     // a `text` that isn't a string.
-    let sent = s.send_input_value(
-        &text,
+    let submitted = s.submit(NewMessage {
+        text: &text,
         images,
-        SendOptions {
-            uuid: Some(uuid.clone()),
-            slash: truthy("slash"),
-            priority_now: false,
-            inline_pastes,
-        },
-    );
-    match sent {
+        uuid: uuid.clone(),
+        slash: truthy("slash"),
+        from_suggestion: truthy("fromSuggestion"),
+        from_goal: truthy("fromGoal"),
+        force_queue: truthy("forceQueue"),
+        inline_pastes,
+    });
+    let queued = match submitted {
         Err(e) => {
             tracing::error!(target: log::API, "[input] {e}");
             return Some(crate::body::thrown());
         }
-        Ok(false) if !app.mgr.is_bound(&s) => return s.lost_claim().map(owned),
-        Ok(_) => {}
-    }
-    Some(js_ok(&json!({"ok": true, "queued": false, "uuid": uuid})))
+        Ok(Submitted::NotTaken) if !app.mgr.is_bound(&s) => return s.lost_claim().map(owned),
+        Ok(done) => done == Submitted::Queued,
+    };
+    Some(js_ok(&json!({"ok": true, "queued": queued, "uuid": uuid})))
 }
 
 async fn interrupt(State(app): State<AppState>, Path(id): Path<String>) -> Response {
@@ -1591,19 +1569,9 @@ async fn queue_send_all(State(app): State<AppState>, Path(id): Path<String>) -> 
         Ok(live) => live.session,
         Err(reason) => return dead_session(&reason),
     };
-    let mut dispatched = vec![];
-    let mut join_running_turn = true;
-    for item in s.queue_snapshot() {
-        if item["slash"] == true {
-            join_running_turn = false;
-        }
-        // `item.uuid` as the queue holds it, of any type (S29a).
-        match s.send_queued_now(&item["uuid"], join_running_turn) {
-            Ok(true) => dispatched.push(item["uuid"].clone()),
-            Ok(false) => {}
-            Err(_) => return crate::body::thrown(),
-        }
-    }
+    let Ok(dispatched) = s.send_all_queued() else {
+        return crate::body::thrown();
+    };
     js_ok(&json!({"ok": true, "dispatched": dispatched}))
 }
 

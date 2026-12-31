@@ -137,17 +137,22 @@ fn images_json(images: Option<&[ImageInput]>) -> Option<String> {
 }
 
 pub fn list_queue(cwd: &str, session_id: &str) -> Vec<QueuedRow> {
+    read_queue(cwd, session_id).unwrap_or_default()
+}
+
+/// [`list_queue`] that tells a failed query from an empty queue, as
+/// `listQueue` does (it answers `[]` only for a database that won't open).
+pub fn read_queue(cwd: &str, session_id: &str) -> anyhow::Result<Vec<QueuedRow>> {
     let Ok(db) = open_db(cwd, Mode::ReadWrite) else {
-        return vec![];
+        return Ok(vec![]);
     };
-    db.with(|c| {
+    Ok(db.with(|c| {
         let mut st = c.prepare(&format!(
             "SELECT {COLS} FROM queued_messages WHERE session_id = ? ORDER BY position ASC"
         ))?;
         let rows = st.query_map(js_params![session_id], to_row)?;
         rows.collect()
-    })
-    .unwrap_or_default()
+    })?)
 }
 
 #[derive(Default)]
