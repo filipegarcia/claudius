@@ -15,8 +15,6 @@
 //! frame is the native `card_plain`'s (640 px, `--panel`), and the `title`
 //! the TS puts on one span of the text is a tooltip over the whole text.
 
-use std::time::Duration;
-
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_self_update::UpdaterStatus;
@@ -25,10 +23,10 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, AnyView, App, ClickEvent, Context, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextRun,
-    Window, div, px,
+    AnyElement, AnyView, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextRun, Window, div,
+    px,
 };
 
 use crate::card::{self, Button, OPEN_UPDATER, OPEN_UPDATER_HREF, SUBTITLE, Span, TITLE, Tone};
@@ -165,19 +163,11 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
 /// stills it under reduced motion, as `globals.css` does.
 fn spinning_icon(name: &str, size: f32, color: Hsla) -> AnyElement {
     match icons::icon(name) {
-        Some(i) => Icon::new(i)
-            .size(px(size))
-            .text_color(color)
-            .with_animation(
-                "updater-spin",
-                gpui_kit::Animation::new(Duration::from_secs(1)).repeat(),
-                |icon, delta| {
-                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
-                        delta,
-                    )))
-                },
-            )
-            .into_any_element(),
+        Some(i) => claudius_gpui_theme::motion::spin(
+            Icon::new(i).size(px(size)).text_color(color),
+            "updater-spin",
+        )
+        .into_any_element(),
         None => div().size(px(size)).into_any_element(),
     }
 }

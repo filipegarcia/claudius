@@ -1,5 +1,5 @@
 //! U27a1: the working row's `Loader2` turns on screen (`animate-spin`,
-//! MessageList.tsx:815), on the transcript's one frame timer, and holds
+//! MessageList.tsx:815), on the window's one clock, and holds
 //! still under reduced motion (`globals.css`). U27a1a: so does a streaming
 //! reply's header dot fade and come back (`animate-pulse`,
 //! AssistantMessage.tsx:96), at its phase. Read pixel by pixel from
@@ -136,12 +136,21 @@ impl Stage {
         self.cx.run_until_parked();
     }
 
-    /// `ms` later on the test clock, drawn.
+    /// `ms` later on the test clock, without a draw (GF836): what moves is
+    /// changed in the finished picture.
     fn later(&mut self, ms: u64) {
+        let draws = self.draws();
         self.cx
             .background_executor
             .advance_clock(Duration::from_millis(ms));
-        self.draw();
+        self.cx.run_until_parked();
+        assert_eq!(self.draws(), draws, "nothing is drawn");
+    }
+
+    fn draws(&mut self) -> usize {
+        self.cx
+            .update_window(self.handle, |_, window, _| window.frames_drawn())
+            .expect("the window")
     }
 
     fn frame(&mut self) -> (Vec<u8>, usize) {

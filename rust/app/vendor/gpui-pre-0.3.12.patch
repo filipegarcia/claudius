@@ -1080,16 +1080,23 @@
      SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
      TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
      Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-@@ -1071,6 +1071,36 @@
-     dispatch_tree_index: usize,
+@@ -29,6 +29,7 @@
+ 
+ use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
+ use crate::interactive::TouchEvent;
++use crate::live::{self, Motion};
+ use anyhow::{Context as _, Result, anyhow};
+ use collections::{FxHashMap, FxHashSet};
+ use derive_more::{Deref, DerefMut};
+@@ -1072,7 +1073,37 @@
      accessed_element_states_index: usize,
      line_layout_index: LineLayoutIndex,
-+}
+ }
 +
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
-+
+ 
 +/// Claudius T07b2d6b: where a focus whose element went still is, as
 +/// Chromium keeps the sequential focus navigation starting point where a
 +/// removed focused node was: Tab goes to the first stop after that place,
@@ -1114,10 +1121,12 @@
 +    /// from the innermost one still drawn, so the window's bindings (gpui-kit
 +    /// `Root`'s Tab) still match.
 +    ancestors: SmallVec<[crate::DispatchMark; 8]>,
- }
- 
++}
++
  #[derive(Clone, Default)]
-@@ -1267,6 +1297,8 @@
+ pub(crate) struct PaintIndex {
+     scene_index: usize,
+@@ -1267,6 +1298,8 @@
      modifiers: Modifiers,
      capslock: Capslock,
      scale_factor: f32,
@@ -1126,7 +1135,22 @@
      pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
      appearance: WindowAppearance,
      pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
-@@ -1294,6 +1326,11 @@
+@@ -1277,6 +1310,14 @@
+         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
+     hovered: Rc<Cell<bool>>,
+     pub(crate) needs_present: Rc<Cell<bool>>,
++    /// Claudius GF836: the next change of what moves in the shown scene, and
++    /// where its beats are counted from.
++    live_task: Option<Task<()>>,
++    live_origin: Instant,
++    #[cfg(any(test, feature = "test-support"))]
++    frames_drawn: usize,
++    #[cfg(any(test, feature = "test-support"))]
++    live_ticks: usize,
+     /// Tracks recent input event timestamps to determine if input is arriving at a high rate.
+     /// Used to selectively enable VRR optimization only when input rate exceeds 60fps.
+     pub(crate) input_rate_tracker: Rc<RefCell<InputRateTracker>>,
+@@ -1294,6 +1335,11 @@
      /// Incremented every time focus moves. Used to invalidate a
      /// pending keyboard activation state when focus changes.
      pub(crate) focus_generation: u64,
@@ -1138,12 +1162,13 @@
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
      pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
-@@ -1569,6 +1606,113 @@
+@@ -1568,7 +1614,114 @@
+     #[cfg(debug_assertions)]
      pub(crate) type_name: &'static str,
  }
- 
-+// Claudius U18a1: the platform boundary under `Window::set_zoom_factor`.
 +
++// Claudius U18a1: the platform boundary under `Window::set_zoom_factor`.
+ 
 +/// A length from the platform's window points to the window's zoomed
 +/// logical pixels.
 +pub(crate) fn unzoomed(value: Pixels, zoom: f32) -> Pixels {
@@ -1252,7 +1277,7 @@
  fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
      // TODO, BUG: if you open a window with the currently active window
      // on the stack, this will erroneously fallback to `None`
-@@ -2242,7 +2386,12 @@
+@@ -2242,7 +2395,12 @@
              let mut cx = cx.to_async();
              Box::new(move |event| {
                  handle
@@ -1266,7 +1291,7 @@
                      .with_context(|| {
                          format!("dispatching input for window {:?}", handle.window_id())
                      })
-@@ -2254,14 +2403,7 @@
+@@ -2254,14 +2412,7 @@
              let mut cx = cx.to_async();
              Box::new(move || {
                  handle
@@ -1282,7 +1307,7 @@
                      .with_context(|| {
                          format!(
                              "hit-testing window controls for window {:?}",
-@@ -2390,6 +2532,7 @@
+@@ -2390,6 +2541,7 @@
              modifiers,
              capslock,
              scale_factor,
@@ -1290,7 +1315,20 @@
              bounds_observers: SingleSubscriberSet::new(),
              appearance,
              appearance_observers: SingleSubscriberSet::new(),
-@@ -2416,6 +2559,9 @@
+@@ -2399,6 +2551,12 @@
+             visibility_observers: SingleSubscriberSet::new(),
+             hovered,
+             needs_present,
++            live_task: None,
++            live_origin: cx.background_executor().now(),
++            #[cfg(any(test, feature = "test-support"))]
++            frames_drawn: 0,
++            #[cfg(any(test, feature = "test-support"))]
++            live_ticks: 0,
+             input_rate_tracker,
+             #[cfg(feature = "profiler")]
+             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
+@@ -2416,6 +2574,9 @@
              focus: None,
              focus_enabled: true,
              focus_generation: 0,
@@ -1300,7 +1338,15 @@
              pending_input: None,
              pending_modifier: ModifierState::default(),
              pending_input_observers: SingleSubscriberSet::new(),
-@@ -2623,6 +2769,18 @@
+@@ -2499,6 +2660,7 @@
+             self.visibility_observers
+                 .clone()
+                 .retain(|callback| callback(visibility, self, cx));
++            self.show_live(cx);
+         }
+         #[cfg(feature = "profiler")]
+         if self.invalidator.is_dirty() || self.needs_present.get() {
+@@ -2623,6 +2785,18 @@
              return;
          }
  
@@ -1319,7 +1365,7 @@
          self.focus = Some(handle.id);
          self.focus_generation = self.focus_generation.wrapping_add(1);
          self.clear_pending_keystrokes(cx);
-@@ -2641,6 +2799,17 @@
+@@ -2641,6 +2815,17 @@
          if self.focus.is_some() {
              self.focus_generation = self.focus_generation.wrapping_add(1);
          }
@@ -1337,7 +1383,7 @@
          self.focus = None;
          self.refresh();
      }
-@@ -2651,14 +2820,26 @@
+@@ -2651,14 +2836,26 @@
          self.focus_enabled = false;
      }
  
@@ -1366,7 +1412,7 @@
          }
      }
  
-@@ -2668,11 +2849,105 @@
+@@ -2668,11 +2865,105 @@
              return;
          }
  
@@ -1474,7 +1520,7 @@
      /// Accessor for the text system.
      pub fn text_system(&self) -> &Rc<WindowTextSystem> {
          &self.text_system
-@@ -2731,7 +3006,18 @@
+@@ -2731,7 +3022,18 @@
      /// - `Some(&[])` is an empty region, so the window receives no pointer or touch input.
      /// - `None` resets the region to the default, so the whole window receives input again.
      pub fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
@@ -1494,7 +1540,7 @@
      }
  
      /// Return the `WindowBounds` to indicate that how a window should be opened
-@@ -2786,6 +3072,7 @@
+@@ -2786,6 +3088,7 @@
                  &KeystrokeEvent {
                      keystroke: keystroke.clone(),
                      input_preference,
@@ -1502,7 +1548,7 @@
                      action: action.map(|action| action.boxed_clone()),
                      context_stack: context_stack.clone(),
                  },
-@@ -2798,6 +3085,7 @@
+@@ -2798,6 +3101,7 @@
      pub(crate) fn dispatch_keystroke_interceptors(
          &mut self,
          keystroke: &Keystroke,
@@ -1510,7 +1556,7 @@
          input_preference: InputPreference,
          context_stack: Vec<KeyContext>,
          cx: &mut App,
-@@ -2807,6 +3095,7 @@
+@@ -2807,6 +3111,7 @@
                  &KeystrokeEvent {
                      keystroke: keystroke.clone(),
                      input_preference,
@@ -1518,7 +1564,7 @@
                      action: None,
                      context_stack: context_stack.clone(),
                  },
-@@ -3001,9 +3290,18 @@
+@@ -3001,9 +3306,18 @@
      /// the platform window, then notifies observers. Normally called automatically
      /// by the platform's resize callback, but exposed publicly for test infrastructure.
      pub fn bounds_changed(&mut self, cx: &mut App) {
@@ -1540,7 +1586,7 @@
  
          self.refresh();
  
-@@ -3085,7 +3383,14 @@
+@@ -3085,7 +3399,14 @@
  
      /// Returns the regions of this window obscured by system UI and the keyboard.
      pub fn insets(&self) -> WindowInsets {
@@ -1556,7 +1602,7 @@
      }
  
      /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
-@@ -3166,7 +3471,11 @@
+@@ -3166,7 +3487,11 @@
      /// During drawing this is a consistent frame snapshot. Outside drawing it
      /// reflects the latest platform sample, not a synchronous geometry query.
      pub fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
@@ -1569,7 +1615,7 @@
      }
  
      /// Returns a conservative rectangle avoiding platform-known obscured content.
-@@ -3174,7 +3483,7 @@
+@@ -3174,7 +3499,7 @@
      /// Intersects the visual viewport with the full layout area inset by system
      /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
      pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
@@ -1578,7 +1624,7 @@
          let viewport = self.viewport_size();
          let left = insets.left.max(Pixels::ZERO).min(viewport.width);
          let top = insets.top.max(Pixels::ZERO).min(viewport.height);
-@@ -3227,7 +3536,10 @@
+@@ -3227,7 +3552,10 @@
  
      /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
      pub fn show_window_menu(&self, position: Point<Pixels>) {
@@ -1590,7 +1636,7 @@
      }
  
      /// Handle window movement for Linux and macOS.
-@@ -3241,12 +3553,17 @@
+@@ -3241,12 +3569,17 @@
      /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
      pub fn set_client_inset(&mut self, inset: Pixels) {
          self.client_inset = Some(inset);
@@ -1610,7 +1656,7 @@
      }
  
      /// Returns the client_inset value by [`Self::set_client_inset`].
-@@ -3331,10 +3648,51 @@
+@@ -3331,10 +3664,51 @@
      /// Overrides the display scale factor for tests.
      #[cfg(any(test, feature = "test-support"))]
      pub fn set_scale_factor(&mut self, scale_factor: f32) {
@@ -1663,10 +1709,15 @@
      /// The size of an em for the base font of the application. Adjusting this value allows the
      /// UI to scale, just like zooming a web page.
      pub fn rem_size(&self) -> Pixels {
-@@ -3748,10 +4106,18 @@
+@@ -3748,10 +4122,23 @@
          let previous_focus_path = self.rendered_frame.focus_path();
          let previous_window_active = self.rendered_frame.window_active;
          mem::swap(&mut self.rendered_frame, &mut self.next_frame);
++        #[cfg(any(test, feature = "test-support"))]
++        {
++            self.frames_drawn += 1;
++        }
++        self.show_live(cx);
 +        // Claudius T07b2d6b: before the frame that was drawn is cleared.
 +        self.focus_place = Self::next_focus_place(
 +            self.focus,
@@ -1682,19 +1733,89 @@
  
          if previous_focus_path != current_focus_path
              || previous_window_active != current_window_active
-@@ -3784,6 +4150,11 @@
-             self.focus_listeners
-                 .clone()
+@@ -3786,6 +4173,11 @@
                  .retain(|listener| listener(&event, self, cx));
-+        }
-+
+         }
+ 
 +        // A listener can start another traversal for the next frame.
 +        if self.focus_generation == generation_before_listeners {
 +            self.pending_tab_focus = false;
-         }
- 
++        }
++
          debug_assert!(self.rendered_entity_stack.is_empty());
-@@ -4343,6 +4714,7 @@
+         self.record_entities_accessed(cx);
+         self.reset_cursor_style(cx);
+@@ -3815,6 +4207,69 @@
+         arena_scope.exit(&cx.element_arena)
+     }
+ 
++    /// Claudius GF836: what moves in the drawn scene, as it is now, and a
++    /// timer for its next beat. Nothing moves under reduced motion, and a
++    /// window that can't be seen has no timer.
++    fn show_live(&mut self, cx: &mut App) {
++        self.live_task = None;
++        if !self.rendered_frame.scene.has_live() || !self.is_visible() {
++            return;
++        }
++        let now = cx.background_executor().now();
++        let still = cx.reduce_motion();
++        self.rendered_frame.scene.show_live(now, still);
++        self.needs_present.set(true);
++        if still {
++            return;
++        }
++        let next = cx
++            .background_executor()
++            .timer(live::until_next_beat(self.live_origin, now));
++        self.live_task = Some(self.spawn(cx, async move |cx| {
++            next.await;
++            cx.update(|window, cx| window.live_beat(cx)).ok();
++        }));
++    }
++
++    fn live_beat(&mut self, cx: &mut App) {
++        if self.invalidator.is_dirty() {
++            // The draw that is due shows it.
++            return;
++        }
++        #[cfg(any(test, feature = "test-support"))]
++        {
++            self.live_ticks += 1;
++        }
++        self.show_live(cx);
++        self.platform_window.schedule_frame();
++        self.invalidator.wake_platform();
++    }
++
++    /// Claudius GF836: what `f` paints keeps moving as `live` says, without a
++    /// draw, until the window's next one. Only during paint.
++    pub fn with_live<R>(&mut self, live: Motion, f: impl FnOnce(&mut Self) -> R) -> R {
++        self.invalidator.debug_assert_paint();
++        let scale_factor = self.scale_factor();
++        self.next_frame
++            .scene
++            .push_live(live::SceneLive { live, scale_factor });
++        let result = f(self);
++        self.next_frame.scene.pop_live();
++        result
++    }
++
++    /// How often the window was drawn (tests).
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn frames_drawn(&self) -> usize {
++        self.frames_drawn
++    }
++
++    /// How often [`Self::with_live`]'s parts moved without a draw (tests).
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn live_ticks(&self) -> usize {
++        self.live_ticks
++    }
++
+     fn record_entities_accessed(&mut self, cx: &mut App) {
+         let entities = cx.entities.take_accessed();
+         let handle = self.handle;
+@@ -4343,6 +4798,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
@@ -1702,12 +1823,10 @@
          );
  
          self.text_system
-@@ -4727,6 +5099,37 @@
-             );
-             result
+@@ -4729,6 +5185,37 @@
          }
-+    }
-+
+     }
+ 
 +    /// Where the next tab stop painted in this frame goes in the Tab order.
 +    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
 +    /// before that stop, and after every stop painted before it: an element
@@ -1737,22 +1856,24 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-     }
- 
++    }
++
      /// Executes the given closure within the context of a tab group.
-@@ -5318,6 +5721,11 @@
-         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
+     #[inline]
+     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
+@@ -5316,6 +5803,11 @@
              return Ok(());
          }
+         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
++            return Ok(());
++        }
 +        // Claudius GF911: one that fits no texture isn't drawn.
 +        let full = data.size(frame_index);
 +        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
-+            return Ok(());
-+        }
+             return Ok(());
+         }
  
-         let params = RenderImageParams {
-             image_id: data.id,
-@@ -5566,6 +5974,18 @@
+@@ -5566,6 +6058,18 @@
          self.next_frame.window_control_hitboxes.push((area, hitbox));
      }
  
@@ -1771,7 +1892,7 @@
      /// Sets the key context for the current element. This context will be used to translate
      /// keybindings into actions.
      ///
-@@ -6358,8 +6778,12 @@
+@@ -6358,8 +6862,12 @@
          let input_preference = self.input_preference(event, cx);
  
          cx.propagate_event = true;
@@ -1784,14 +1905,14 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,9 +7183,30 @@
+@@ -6759,7 +7267,28 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
 +            .or_else(|| self.departed_focus_node_id(focus_id))
              .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
-     }
- 
++    }
++
 +    /// Claudius T07b2d6b: for the window's focus, while it is the handle
 +    /// whose element went or none since, the node of the innermost focus
 +    /// handle or view above where it was that is still drawn (Chromium
@@ -1810,12 +1931,10 @@
 +            .ancestors
 +            .iter()
 +            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
-+    }
-+
+     }
+ 
      fn dispatch_action_on_node(
-         &mut self,
-         node_id: DispatchNodeId,
-@@ -7345,26 +7790,6 @@
+@@ -7345,26 +7874,6 @@
  
          // Fall back to built-in action handling.
          match request.action {
@@ -3278,15 +3397,17 @@
      }
 --- a/src/gpui.rs
 +++ b/src/gpui.rs
-@@ -44,6 +44,7 @@
+@@ -43,7 +43,9 @@
+ mod interactive;
  mod key_dispatch;
  mod keymap;
++mod live;
  mod path_builder;
 +mod picture;
  mod platform;
  mod platform_scheduler;
  mod scene;
-@@ -134,6 +135,7 @@
+@@ -134,9 +136,11 @@
  pub use interactive::*;
  pub use keymap::*;
  pub use path_builder::*;
@@ -3294,6 +3415,10 @@
  pub use platform::*;
  pub use profiler::*;
  pub use refineable::*;
++pub use live::{Motion, Wave};
+ pub use scene::*;
+ pub use shared_uri::*;
+ pub use spring::*;
 --- /dev/null
 +++ b/src/picture.rs
 @@ -0,0 +1,179 @@
@@ -3476,3 +3601,369 @@
 +    image.scale_factor = kept;
 +    Ok(image)
 +}
+--- /dev/null
++++ b/src/live.rs
+@@ -0,0 +1,115 @@
++//! Claudius GF836: parts of a painted window that keep moving without a new
++//! draw, as a browser's compositor runs a CSS animation.
++//!
++//! A pulse changes only the opacity of what an element painted and a spin only
++//! how it is turned, and the finished [`crate::Scene`] holds both for each
++//! primitive. So the window changes them there, [`FPS`] times a second and for
++//! all of them at once, and presents the scene again. No view renders, and
++//! nothing is laid out or painted.
++
++use std::time::Duration;
++
++use scheduler::Instant;
++
++use crate::{Pixels, Point, Primitive, TransformationMatrix, radians};
++
++/// How often moving parts are shown anew, at most.
++pub(crate) const FPS: u32 = 30;
++
++/// How a part moves, in cycles without end.
++#[derive(Clone, Copy, Debug)]
++pub enum Wave {
++    /// Its opacity is this function's of the phase (0 to 1), times its own.
++    Opacity(fn(f32) -> f32),
++    /// It turns clockwise around this point of the window, once per cycle.
++    /// Only sprites of one color turn (an SVG's, or a glyph's).
++    Turn(Point<Pixels>),
++}
++
++/// A movement, for [`crate::Window::with_live`].
++#[derive(Clone, Copy, Debug)]
++pub struct Motion {
++    /// How it moves.
++    pub wave: Wave,
++    /// How long a cycle takes.
++    pub cycle: Duration,
++    /// When the first cycle began.
++    pub start: Instant,
++}
++
++impl Motion {
++    fn phase(&self, now: Instant) -> f32 {
++        let cycle = self.cycle.as_nanos().max(1);
++        let elapsed = now.saturating_duration_since(self.start).as_nanos();
++        ((elapsed % cycle) as f64 / cycle as f64) as f32
++    }
++}
++
++/// A movement in a scene, its center in the scene's pixels.
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct SceneLive {
++    pub live: Motion,
++    pub scale_factor: f32,
++}
++
++/// What a movement does to a primitive at one moment.
++#[derive(Clone, Copy)]
++pub(crate) enum Look {
++    Opacity(f32),
++    Turn(TransformationMatrix),
++}
++
++impl SceneLive {
++    /// Its look at `now`; at phase 0 when `still` (reduced motion).
++    pub fn look(&self, now: Instant, still: bool) -> Look {
++        let phase = if still { 0. } else { self.live.phase(now) };
++        match self.live.wave {
++            Wave::Opacity(at) => Look::Opacity(at(phase)),
++            Wave::Turn(center) => {
++                let center = center.scale(self.scale_factor);
++                let back = center.map(|c| crate::ScaledPixels(-c.0));
++                Look::Turn(
++                    TransformationMatrix::unit()
++                        .translate(center)
++                        .rotate(radians(phase * std::f32::consts::TAU))
++                        .translate(back),
++                )
++            }
++        }
++    }
++}
++
++impl Look {
++    pub fn apply(self, primitive: &mut Primitive) {
++        match (self, primitive) {
++            (Look::Opacity(o), Primitive::Shadow(p)) => p.color = p.color.opacity(o),
++            (Look::Opacity(o), Primitive::Quad(p)) => {
++                p.background = p.background.opacity(o);
++                p.border_color = p.border_color.opacity(o);
++            }
++            (Look::Opacity(o), Primitive::Path(p)) => p.color = p.color.opacity(o),
++            (Look::Opacity(o), Primitive::Underline(p)) => p.color = p.color.opacity(o),
++            (Look::Opacity(o), Primitive::MonochromeSprite(p)) => p.color = p.color.opacity(o),
++            (Look::Opacity(o), Primitive::SubpixelSprite(p)) => p.color = p.color.opacity(o),
++            (Look::Opacity(o), Primitive::PolychromeSprite(p)) => p.opacity *= o,
++            (Look::Turn(t), Primitive::MonochromeSprite(p)) => {
++                p.transformation = t.compose(p.transformation)
++            }
++            (Look::Turn(t), Primitive::SubpixelSprite(p)) => {
++                p.transformation = t.compose(p.transformation)
++            }
++            _ => {}
++        }
++    }
++}
++
++/// The time from `origin` to the next beat after `now`: beat `n` is `n / FPS`
++/// seconds after `origin`, so movements that began at different times share
++/// their frames, and a late frame doesn't move the ones after it.
++pub(crate) fn until_next_beat(origin: Instant, now: Instant) -> Duration {
++    const SECOND: u128 = 1_000_000_000;
++    let elapsed = now.saturating_duration_since(origin).as_nanos();
++    let beat = elapsed * u128::from(FPS) / SECOND + 1;
++    let at = (beat * SECOND).div_ceil(u128::from(FPS));
++    Duration::from_nanos((at - elapsed) as u64)
++}
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -6,8 +6,10 @@
+ 
+ use crate::{
+     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
+-    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
++    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, live::SceneLive, point,
+ };
++use scheduler::Instant;
++use smallvec::SmallVec;
+ use std::{
+     fmt::Debug,
+     iter::Peekable,
+@@ -50,8 +52,21 @@
+     pub subpixel_sprites: Vec<SubpixelSprite>,
+     pub polychrome_sprites: Vec<PolychromeSprite>,
+     pub surfaces: Vec<PaintSurface>,
++    /// Claudius GF836: the movements being painted in, and what was painted
++    /// in one, as it is without it.
++    live_stack: Vec<SceneLive>,
++    live: Vec<LivePrimitive>,
+ }
+ 
++/// Claudius GF836: a primitive that moves without a new draw.
++struct LivePrimitive {
++    /// From the innermost movement out.
++    lives: SmallVec<[SceneLive; 1]>,
++    base: Primitive,
++    /// Its place in its kind's vector.
++    at: usize,
++}
++
+ #[expect(missing_docs)]
+ impl Scene {
+     pub fn clear(&mut self) {
+@@ -66,6 +81,8 @@
+         self.subpixel_sprites.clear();
+         self.polychrome_sprites.clear();
+         self.surfaces.clear();
++        self.live_stack.clear();
++        self.live.clear();
+     }
+ 
+     pub fn len(&self) -> usize {
+@@ -84,6 +101,44 @@
+         self.paint_operations.push(PaintOperation::EndLayer);
+     }
+ 
++    /// Claudius GF836: what is painted until [`Self::pop_live`] moves.
++    pub(crate) fn push_live(&mut self, live: SceneLive) {
++        self.live_stack.push(live);
++        self.paint_operations.push(PaintOperation::StartLive(live));
++    }
++
++    pub(crate) fn pop_live(&mut self) {
++        self.live_stack.pop();
++        self.paint_operations.push(PaintOperation::EndLive);
++    }
++
++    /// Whether anything moves (Claudius GF836).
++    pub(crate) fn has_live(&self) -> bool {
++        !self.live.is_empty()
++    }
++
++    /// Shows what moves as it is at `now` (Claudius GF836), or at rest. Only
++    /// after [`Self::finish`].
++    pub(crate) fn show_live(&mut self, now: Instant, still: bool) {
++        for live in &self.live {
++            let mut look = live.base.clone();
++            for movement in &live.lives {
++                movement.look(now, still).apply(&mut look);
++            }
++            let at = live.at;
++            match look {
++                Primitive::Shadow(p) => self.shadows[at] = p,
++                Primitive::Quad(p) => self.quads[at] = p,
++                Primitive::Path(p) => self.paths[at] = p,
++                Primitive::Underline(p) => self.underlines[at] = p,
++                Primitive::MonochromeSprite(p) => self.monochrome_sprites[at] = p,
++                Primitive::SubpixelSprite(p) => self.subpixel_sprites[at] = p,
++                Primitive::PolychromeSprite(p) => self.polychrome_sprites[at] = p,
++                Primitive::Surface(p) => self.surfaces[at] = p,
++            }
++        }
++    }
++
+     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
+         let mut primitive = primitive.into();
+         let clipped_bounds = primitive
+@@ -134,6 +189,23 @@
+                 self.surfaces.push(surface.clone());
+             }
+         }
++        if !self.live_stack.is_empty() {
++            let at = match &primitive {
++                Primitive::Shadow(_) => self.shadows.len(),
++                Primitive::Quad(_) => self.quads.len(),
++                Primitive::Path(_) => self.paths.len(),
++                Primitive::Underline(_) => self.underlines.len(),
++                Primitive::MonochromeSprite(_) => self.monochrome_sprites.len(),
++                Primitive::SubpixelSprite(_) => self.subpixel_sprites.len(),
++                Primitive::PolychromeSprite(_) => self.polychrome_sprites.len(),
++                Primitive::Surface(_) => self.surfaces.len(),
++            } - 1;
++            self.live.push(LivePrimitive {
++                lives: self.live_stack.iter().rev().copied().collect(),
++                base: primitive.clone(),
++                at,
++            });
++        }
+         self.paint_operations
+             .push(PaintOperation::Primitive(primitive));
+     }
+@@ -144,11 +216,40 @@
+                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
+                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
+                 PaintOperation::EndLayer => self.pop_layer(),
++                PaintOperation::StartLive(live) => self.push_live(*live),
++                PaintOperation::EndLive => self.pop_live(),
+             }
+         }
+     }
+ 
+     pub fn finish(&mut self) {
++        // Claudius GF836: where each moving primitive goes. The sorts below
++        // are stable, so that is after those of a lower order and after the
++        // ones before it of its own.
++        fn sorted<T, K: Ord>(all: &[T], at: usize, key: impl Fn(&T) -> K) -> usize {
++            let own = key(&all[at]);
++            let lower = all.iter().filter(|other| key(other) < own).count();
++            lower + all[..at].iter().filter(|other| key(other) == own).count()
++        }
++        for live in &mut self.live {
++            let at = live.at;
++            live.at = match &live.base {
++                Primitive::Shadow(_) => sorted(&self.shadows, at, |p| p.order),
++                Primitive::Quad(_) => sorted(&self.quads, at, |p| p.order),
++                Primitive::Path(_) => sorted(&self.paths, at, |p| p.order),
++                Primitive::Underline(_) => sorted(&self.underlines, at, |p| p.order),
++                Primitive::MonochromeSprite(_) => sorted(&self.monochrome_sprites, at, |p| {
++                    (p.order, p.tile.texture_id.index)
++                }),
++                Primitive::SubpixelSprite(_) => sorted(&self.subpixel_sprites, at, |p| {
++                    (p.order, p.tile.texture_id.index)
++                }),
++                Primitive::PolychromeSprite(_) => sorted(&self.polychrome_sprites, at, |p| {
++                    (p.order, p.tile.texture_id.index)
++                }),
++                Primitive::Surface(_) => sorted(&self.surfaces, at, |p| p.order),
++            };
++        }
+         self.shadows.sort_by_key(|shadow| shadow.order);
+         self.quads.sort_by_key(|quad| quad.order);
+         self.paths.sort_by_key(|path| path.order);
+@@ -215,6 +316,8 @@
+     Primitive(Primitive),
+     StartLayer(Bounds<ScaledPixels>),
+     EndLayer,
++    StartLive(SceneLive),
++    EndLive,
+ }
+ 
+ #[derive(Clone)]
+@@ -944,6 +1047,83 @@
+             xy_position: self.xy_position.scale(factor),
+             st_position: self.st_position,
+             content_mask: self.content_mask.scale(factor),
++        }
++    }
++}
++
++#[cfg(test)]
++mod live_tests {
++    use super::*;
++    use crate::live::{Motion, Wave};
++    use std::time::Duration;
++
++    fn quad(x: f32, order_by: f32) -> Quad {
++        let bounds = Bounds {
++            origin: point(ScaledPixels(x), ScaledPixels(0.)),
++            size: Size {
++                width: ScaledPixels(order_by),
++                height: ScaledPixels(10.),
++            },
++        };
++        Quad {
++            bounds,
++            content_mask: ContentMask { bounds },
++            background: crate::red().into(),
++            ..Default::default()
++        }
++    }
++
++    fn half(start: Instant) -> SceneLive {
++        SceneLive {
++            live: Motion {
++                wave: Wave::Opacity(|phase| 1. - phase),
++                cycle: Duration::from_secs(2),
++                start,
++            },
++            scale_factor: 2.,
+         }
+     }
++
++    fn alphas(scene: &Scene) -> Vec<(f32, f32)> {
++        scene
++            .quads
++            .iter()
++            .map(|q| (q.bounds.origin.x.0, q.background.solid.a))
++            .collect()
++    }
++
++    /// Sorting moves the quads: the moving one is still the one that fades,
++    /// from its own look each time, and in a replayed scene too.
++    #[test]
++    fn a_moving_primitive_is_found_after_sorting_and_replay() {
++        let start = Instant::now();
++        let at = |seconds: f32| start + Duration::from_secs_f32(seconds);
++        let mut scene = Scene::default();
++        // Overlapping quads take rising orders, the ones apart order 1.
++        scene.insert_primitive(quad(0., 10.));
++        scene.insert_primitive(quad(5., 10.));
++        scene.push_live(half(start));
++        scene.insert_primitive(quad(100., 10.));
++        scene.pop_live();
++        scene.insert_primitive(quad(200., 10.));
++        let end = scene.len();
++        scene.finish();
++        assert!(scene.has_live());
++        for _ in 0..2 {
++            scene.show_live(at(1.), false);
++        }
++        let mut seen = alphas(&scene);
++        assert_eq!(seen.iter().find(|q| q.0 == 100.), Some(&(100., 0.5)));
++        seen.retain(|q| q.0 != 100.);
++        assert!(seen.iter().all(|q| q.1 == 1.), "{seen:?}");
++
++        let mut next = Scene::default();
++        next.replay(0..end, &scene);
++        next.finish();
++        assert!(alphas(&next).iter().all(|q| q.1 == 1.), "the look at rest");
++        next.show_live(at(1.5), false);
++        assert!(alphas(&next).contains(&(100., 0.25)));
++        next.show_live(at(1.5), true);
++        assert!(alphas(&next).contains(&(100., 1.)), "still");
++    }
+ }

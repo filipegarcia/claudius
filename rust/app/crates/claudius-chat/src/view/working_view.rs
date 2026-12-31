@@ -350,7 +350,6 @@ impl TranscriptView {
                     h(c.accent),
                     "working-row-spinner",
                     "working-row-spinner",
-                    &self.frames,
                 )),
                 self.spin.working_label(),
             )

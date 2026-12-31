@@ -54,7 +54,6 @@ use claudius_gpui_theme::tracking::{TRACKING_WIDER, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
-use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -1091,21 +1090,10 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
 /// as `globals.css` does (U16a1).
 fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
     let el = match icons::icon(name) {
-        Some(i) => Icon::new(i)
-            .size(px(size))
-            .text_color(color)
-            .with_animation(
-                id,
-                gpui_kit::Animation::new(Duration::from_secs(1))
-                    .repeat()
-                    .with_max_fps(claudius_gpui_theme::motion::PULSE_FPS),
-                |icon, delta| {
-                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
-                        delta,
-                    )))
-                },
-            )
-            .into_any_element(),
+        Some(i) => {
+            claudius_gpui_theme::motion::spin(Icon::new(i).size(px(size)).text_color(color), id)
+                .into_any_element()
+        }
         None => div().size(px(size)).into_any_element(),
     };
     tag(div().flex_none().child(el), id).into_any_element()

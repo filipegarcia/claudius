@@ -404,3 +404,37 @@ fn pressable_helpers_table_has_no_duplicate_crates_or_empty_names() {
         }
     }
 }
+
+/// The lines of code (not comments) of every crate's `src` that `refused`
+/// names, as `file:line`.
+fn lines_where(refused: impl Fn(&str) -> bool) -> Vec<String> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = Vec::new();
+    for e in fs::read_dir(crates).unwrap().flatten() {
+        rs_files(&e.path().join("src"), &mut files);
+    }
+    assert!(files.len() > 100, "the scan finds the crates");
+    let mut found = Vec::new();
+    for f in files {
+        for (n, line) in fs::read_to_string(&f).unwrap().lines().enumerate() {
+            if !line.trim_start().starts_with("//") && refused(line) {
+                let at = f.strip_prefix(crates).unwrap().display();
+                found.push(format!("{at}:{}", n + 1));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// GF839: a repeating GPUI animation draws the whole window at the screen's
+/// rate for as long as it shows.
+#[test]
+fn no_animation_without_end_draws_the_window() {
+    let found = lines_where(|line| line.contains(".repeat()"));
+    assert!(
+        found.is_empty(),
+        "use `claudius_gpui_theme::motion::{{pulse, spin}}`:\n{}",
+        found.join("\n")
+    );
+}

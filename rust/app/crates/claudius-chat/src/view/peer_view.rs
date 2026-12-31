@@ -348,7 +348,6 @@ impl TranscriptView {
                     h(c.muted),
                     ElementId::Name(SharedString::from(format!("peer-open-spin-{}", u.uuid))),
                     "peer-open-spinner",
-                    &self.frames,
                 ))
             } else {
                 icon("ArrowUpRight", 12., h(c.muted)).map(IntoElement::into_any_element)

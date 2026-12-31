@@ -1061,58 +1061,49 @@ fn the_three_handles_are_named_separators_and_no_tab_stops() {
 // ---- U12g: the busy icons ---------------------------------------------------
 
 #[test]
-fn the_busy_icons_spin_and_ask_for_frames_only_while_busy() {
+fn the_busy_icons_show_while_busy_and_ask_for_no_frames() {
     let mut app = app();
     let mut ui = open(&mut app);
     ui.quiet();
     assert_eq!(ui.frames_asked(), 0, "an idle page asks for no frames");
     assert!(!ui.drawn("git-refresh-spinner"));
     // statusLoading: the header's and the list's Refresh (page.tsx:1782,
-    // ChangesList.tsx:491), one frame request each per draw.
+    // ChangesList.tsx:491). They turn without a draw (GF836).
     ui.set(|p| p.status_loading = true);
     assert!(ui.drawn("git-refresh-spinner"));
     assert!(ui.drawn("changes-refresh-spinner"));
-    assert_eq!(ui.frames_asked(), 2);
-    assert_eq!(ui.frames_asked(), 2, "and on every frame after");
+    assert_eq!(ui.frames_asked(), 0);
     ui.set(|p| p.status_loading = false);
     assert!(!ui.drawn("git-refresh-spinner"));
     assert!(!ui.drawn("changes-refresh-spinner"));
-    assert_eq!(ui.frames_asked(), 0, "idle again: no more frames");
     // Cancelling (CommitBox.tsx:492).
     ui.set(|p| p.commit_box.cancelling = true);
     assert!(ui.drawn("commit-and-push-spinner"));
-    assert_eq!(ui.frames_asked(), 1);
+    assert_eq!(ui.frames_asked(), 0);
     // `infinite`: still turning past its first second.
     ui.cx.executor().advance_clock(Duration::from_millis(1500));
     ui.settle();
     assert!(ui.drawn("commit-and-push-spinner"));
-    assert_eq!(ui.frames_asked(), 1, "past a turn");
+    assert_eq!(ui.frames_asked(), 0, "past a turn");
     ui.set(|p| p.commit_box.cancelling = false);
     assert!(!ui.drawn("commit-and-push-spinner"));
     assert_eq!(ui.frames_asked(), 0);
-    // Generate's pulse (:427) redraws on a 30 fps timer, not every frame.
+    // Generate's pulse (:427) moves on the window's clock, without a draw.
     ui.set(|p| p.commit_box.generating = true);
     assert!(ui.drawn("commit-generate-pulse"));
     assert_eq!(ui.frames_asked(), 0);
     let notes = ui.notes();
     ui.cx.executor().advance_clock(Duration::from_millis(40));
     ui.cx.run_until_parked();
-    assert!(notes.get() > 0, "the pulse's timer redraws the page");
+    assert_eq!(notes.get(), 0, "the pulse draws nothing");
     ui.set(|p| p.commit_box.generating = false);
     assert!(!ui.drawn("commit-generate-pulse"));
-    // The timer its last frame set fires once more, then nothing.
-    ui.cx.executor().advance_clock(Duration::from_millis(40));
-    ui.settle();
-    let notes = ui.notes();
-    ui.cx.executor().advance_clock(Duration::from_millis(40));
-    ui.cx.run_until_parked();
-    assert_eq!(notes.get(), 0, "and stops with it");
     // The console prompt while a command runs (GitConsole.tsx:448).
     ui.click("git-console-toggle");
     ui.quiet();
     ui.set(|p| p.console.prompt.running = true);
     assert!(ui.drawn("git-console-prompt-spinner"));
-    assert_eq!(ui.frames_asked(), 1);
+    assert_eq!(ui.frames_asked(), 0);
     ui.set(|p| p.console.prompt.running = false);
     assert!(!ui.drawn("git-console-prompt-spinner"));
     assert_eq!(ui.frames_asked(), 0);
@@ -1136,7 +1127,7 @@ fn the_file_pages_refresh_spins_while_its_status_loads() {
     assert_eq!(ui.frames_asked(), 0);
     ui.set(|p| p.status_loading = true);
     assert!(ui.drawn("git-window-refresh-spinner"));
-    assert_eq!(ui.frames_asked(), 1);
+    assert_eq!(ui.frames_asked(), 0);
     ui.set(|p| p.status_loading = false);
     assert!(!ui.drawn("git-window-refresh-spinner"));
     assert_eq!(ui.frames_asked(), 0);
@@ -1144,8 +1135,7 @@ fn the_file_pages_refresh_spins_while_its_status_loads() {
 
 #[test]
 fn reduce_motion_holds_the_spinners_still() {
-    // GPUI's `with_animation` under `App::reduce_motion`: one static frame,
-    // no frame requests (the app sets the flag from the OS and the user's
+    // Under `App::reduce_motion` they are drawn, and still (the app sets the flag from the OS and the user's
     // `prefersReducedMotion`).
     let mut app = app();
     let mut ui = open(&mut app);

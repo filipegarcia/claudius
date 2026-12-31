@@ -8,9 +8,8 @@
 //! AskUserQuestion pill) are [`CardAction`]s the host handles.
 //!
 //! `animate-pulse` (the running dot, a live ask's pill, a running chip, a
-//! workflow's live summary) is an animation at up to [`PULSE_FPS`], on the
-//! view's one frame timer (U27a1, [`super::frames`]); it stops when the
-//! element stops rendering (the call settles). A `<pre>`
+//! workflow's live summary) changes the finished picture and draws no
+//! row again (GF836, [`motion::pulse`]). A `<pre>`
 //! lays out as its [`PreBox`]: `white-space: pre` keeps each line whole and
 //! the box scrolls sideways.
 //!
@@ -30,11 +29,9 @@
 //! (`leading-7 2xl:leading-8`, `TranscriptView::reply_leading`) below a
 //! header, as `rust/scripts/tool-cards-layout.test.mjs` measures (U21p11g).
 
-use std::time::Duration;
-
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
-use claudius_gpui_theme::{fonts, inner_radius};
+use claudius_gpui_theme::{fonts, inner_radius, motion};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Element, ElementId, FontFeatures, FontWeight,
@@ -44,7 +41,6 @@ use gpui_kit::{
 };
 
 use super::block_flow::{self, Flow};
-use super::frames::{Frames, animated};
 use super::html_frame;
 use super::pre_wrap::PreWrapText;
 use super::preview_view::{Loaded, picture_height, want};
@@ -52,8 +48,7 @@ use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, t
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
     FilePreviewCard, FilesLink, FoundCard, FoundFiles, GoalCard, GoalState, JsonView, MdText,
-    PULSE_SECS, PreBox, PreFold, PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard,
-    pulse_opacity,
+    PreBox, PreFold, PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard,
 };
 use crate::find_highlight;
 use crate::rows::{Fold, ToolRow};
@@ -117,28 +112,15 @@ const DETACHED_TITLE: &str =
 /// A running call's elapsed time's `title` (ToolCall.tsx:341).
 const ELAPSED_TITLE: &str = "Time since this tool call started";
 
-/// How often the transcript's animations redraw, at most, all of them
-/// together ([`Frames`]): each frame re-renders the transcript's visible
-/// rows, and a 2 s fade between 1 and 0.5 is smooth at 30.
-pub const PULSE_FPS: f32 = 30.;
-
-/// `animate-pulse` on `el` ([`pulse_opacity`]), in a box a test finds by
-/// `selector`; `id` keys the animation's start, and its frames are the
-/// view's `frames`. Reduce motion holds it at full opacity (GPUI's rule for
-/// a repeating animation).
-pub(super) fn pulsing<E>(el: E, id: String, selector: &'static str, frames: &Frames) -> Div
+/// `animate-pulse` on `el`, in a box a test finds by `selector`; `id` keys
+/// the animation's start. Reduced motion holds it at full opacity.
+pub(super) fn pulsing<E>(el: E, id: String, selector: &'static str) -> Div
 where
-    E: Styled + IntoElement + 'static,
+    E: IntoElement + 'static,
 {
     div()
         .debug_selector(move || selector.into())
-        .child(animated(
-            el,
-            sid(id),
-            Duration::from_secs_f32(PULSE_SECS),
-            frames,
-            |el, phase| el.opacity(pulse_opacity(phase)),
-        ))
+        .child(motion::pulse(el, sid(id)))
 }
 
 /// A `<pre>`'s scroll box (`overflow-auto scroll-thin`, `max-h-*`: ToolCall.tsx:437,
@@ -221,8 +203,8 @@ fn chip_colors(c: &Colors, tone: ChipTone) -> (Hsla, Hsla, Hsla) {
     }
 }
 
-/// `key` is the card's, for the running dot's pulse; `frames`, the view's.
-fn chip(c: &Colors, chip: &Chip, key: &str, frames: &Frames) -> Div {
+/// `key` is the card's, for the running dot's pulse.
+fn chip(c: &Colors, chip: &Chip, key: &str) -> Div {
     let (border, bg, fg) = chip_colors(c, chip.tone);
     let dot = |dim: bool| {
         div()
@@ -247,12 +229,9 @@ fn chip(c: &Colors, chip: &Chip, key: &str, frames: &Frames) -> Div {
         .when(chip.dim, |d| d.opacity(0.6))
         .map(|d| match chip.mark {
             ChipMark::Pulse { dim: true } => d.child(dot(true)),
-            ChipMark::Pulse { dim: false } => d.child(pulsing(
-                dot(false),
-                format!("pulse-{key}"),
-                "chip-pulse",
-                frames,
-            )),
+            ChipMark::Pulse { dim: false } => {
+                d.child(pulsing(dot(false), format!("pulse-{key}"), "chip-pulse"))
+            }
             ChipMark::Dot => d.child(dot(false)),
             ChipMark::Check => d.children(icon("CheckCircle2", 12., fg)),
             ChipMark::Alert => d.children(icon("AlertCircle", 12., fg)),
@@ -813,8 +792,7 @@ impl TranscriptView {
                 .a11y();
             // A live ask's pill pulses (`animate-pulse`); a historic one is still.
             if pill.live {
-                pulsing(pill_el, pulse_key, "tool-call-answer-pulse", &self.frames)
-                    .into_any_element()
+                pulsing(pill_el, pulse_key, "tool-call-answer-pulse").into_any_element()
             } else {
                 pill_el.into_any_element()
             }
@@ -1019,12 +997,7 @@ impl TranscriptView {
                     .rounded_full()
                     .bg(h(c.accent));
                 d = d.child(if t.status.pulses() {
-                    pulsing(
-                        dot,
-                        format!("pulse-{}", t.key),
-                        "tool-call-pulse",
-                        &self.frames,
-                    )
+                    pulsing(dot, format!("pulse-{}", t.key), "tool-call-pulse")
                 } else {
                     // CC 2.1.302: still and dimmed while reconnecting.
                     dot.opacity(0.4)
@@ -1888,7 +1861,7 @@ impl TranscriptView {
                                 .child("disconnected"),
                         )
                     })
-                    .child(chip(c, &t.chip, &t.key, &self.frames))
+                    .child(chip(c, &t.chip, &t.key))
                     .when_some(t.stats.clone(), |d, s| {
                         d.child(header_text(10.).text_color(muted).child(s))
                     }),
@@ -2251,7 +2224,7 @@ impl TranscriptView {
                     .items_center()
                     .gap(px(8.))
                     .whitespace_nowrap()
-                    .child(chip(c, &w.chip, &w.key, &self.frames))
+                    .child(chip(c, &w.chip, &w.key))
                     .when_some(w.stats.clone(), |d, s| {
                         d.child(header_text(10.).text_color(muted).child(s))
                     }),
@@ -2352,7 +2325,6 @@ impl TranscriptView {
                                     dot,
                                     format!("pulse-summary-{}", w.key),
                                     "workflow-live-pulse",
-                                    &self.frames,
                                 )
                                     .flex_none()
                                     .into_any_element()

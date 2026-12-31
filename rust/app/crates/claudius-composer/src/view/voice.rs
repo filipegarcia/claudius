@@ -438,7 +438,8 @@ impl ComposerView {
             .on_click(cx.listener(|this, _, window, cx| this.toggle_voice(window, cx)))
             .a11y();
         Some(if look.pulse {
-            pulsing(button)
+            // `animate-pulse` on the whole button, background and glyph.
+            claudius_gpui_theme::motion::pulse(button, "composer-mic-pulse").into_any_element()
         } else {
             button.into_any_element()
         })
@@ -540,21 +541,4 @@ impl ComposerView {
             .a11y_live(Live::Polite)
             .into_any_element()
     }
-}
-
-/// `animate-pulse` on the whole button, background and glyph
-/// (claudius-chat's curve). Reduce motion holds it at full opacity (GPUI's
-/// rule for a repeating animation).
-fn pulsing(el: impl IntoElement + gpui_kit::Styled + 'static) -> AnyElement {
-    use gpui_kit::{Animation, AnimationExt as _};
-    el.with_animation(
-        "composer-mic-pulse",
-        Animation::new(std::time::Duration::from_secs_f32(
-            claudius_chat::cards::PULSE_SECS,
-        ))
-        .repeat()
-        .with_max_fps(30.),
-        |el, phase| el.opacity(claudius_chat::cards::pulse_opacity(phase)),
-    )
-    .into_any_element()
 }

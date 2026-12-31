@@ -1390,20 +1390,9 @@ fn status_dot(status: TabStatus, selector: String, c: &Colors) -> AnyElement {
             .into_any_element();
     }
     let selector = format!("{selector}-pulse");
-    dot.debug_selector({
-        let selector = selector.clone();
-        move || selector.clone()
-    })
-    .with_animation(
-        ElementId::Name(selector.into()),
-        // An opacity a frame at 30 fps is smooth for a 2 s cycle, and
-        // halves the shell's redraws while a session runs.
-        gpui_kit::Animation::new(crate::motion::PULSE)
-            .repeat()
-            .with_max_fps(30.),
-        |d, t| d.opacity(crate::motion::pulse_opacity(t)),
-    )
-    .into_any_element()
+    let id = ElementId::Name(selector.clone().into());
+    let dot = dot.debug_selector(move || selector.clone());
+    claudius_gpui_theme::motion::pulse(dot, id).into_any_element()
 }
 
 /// `SessionTabs.tsx`: `h-9`, `bg-[var(--panel)]`, the tabs (the ones that

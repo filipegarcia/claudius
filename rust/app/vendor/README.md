@@ -403,6 +403,13 @@ GF923 makes a screen reader's press run the control's own click listener
 (`elements/div.rs`, `window.rs`). `crates/claudius-select/tests/a11y.rs` and
 `crates/claudius-prompts/tests/a11y.rs` check it.
 
+GF836 lets parts of a painted window move without a new draw
+(`Window::with_live`, `live.rs`, `scene.rs`, `window.rs`): a pulse or a spin
+changes the finished scene's colors or transformations 30 times a second, all
+of them on one clock, and the scene is presented again. Nothing moves under
+reduced motion or in a window that can't be seen.
+`crates/claudius-app/tests/nav_letter.rs` counts the draws.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

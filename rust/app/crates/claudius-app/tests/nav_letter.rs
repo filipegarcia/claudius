@@ -252,8 +252,8 @@ fn a_letter_takes_five_draws() {
     ui.work(true);
     ui.run(GLYPH_STEP / 2, &[8]);
     let drawn = count(&mut ui, 10);
-    // The bound session's tab has a pulsing dot meanwhile, 30 draws a
-    // second. (Its place in the strip is the fixture's.)
+    // The bound session's tab has a pulsing dot meanwhile, which draws
+    // nothing (GF836). (Its place in the strip is the fixture's.)
     let pulsing = |ui: &mut Ui| {
         ["tab-dot-0-pulse", "tab-dot-1-pulse", "tab-dot-2-pulse"]
             .into_iter()
@@ -262,8 +262,44 @@ fn a_letter_takes_five_draws() {
             .count()
     };
     assert_eq!(pulsing(&mut ui), 1);
-    let dot = 30 * (GLYPH_STEP * 10).as_millis() as usize / 1000;
     // A letter: the step itself, then four for its fade.
     assert_eq!(still, 0);
-    assert!(drawn <= dot + 50, "{drawn} draws, {dot} of them the dot's");
+    assert!(drawn <= 50, "{drawn} draws");
+}
+
+/// GF836: a pulsing dot changes the finished picture and draws nothing, so
+/// what is left of a turn's draws is the letter's. Each dot used to draw the
+/// whole window 30 times a second on a timer of its own.
+#[test]
+fn pulsing_dots_draw_nothing() {
+    let (text, mut app) = app();
+    let mut ui = open(text, &mut app);
+    let dots = |ui: &mut Ui| {
+        ["tab-dot-0-pulse", "tab-dot-1-pulse", "tab-dot-2-pulse"]
+            .into_iter()
+            .chain(["tab-dot-3-pulse", "tab-dot-4-pulse", "tab-dot-5-pulse"])
+            .filter(|s| ui.cx.debug_bounds(s).is_some())
+            .count()
+    };
+    let count = |ui: &mut Ui, seconds: u64| {
+        ui.run(Duration::from_millis(500), &[8]);
+        let before = ui.draws.get();
+        ui.run(Duration::from_secs(seconds), &[8]);
+        ui.draws.get() - before
+    };
+    // Tabs that wait for an answer, no turn of the page's own.
+    ui.change(|f| {
+        for s in &mut f.sessions {
+            s.status = Some(LiveStatus::NeedsInput);
+        }
+    });
+    assert!(dots(&mut ui) >= 3, "{} dots", dots(&mut ui));
+    let waiting = count(&mut ui, 10);
+    // And with a turn: the letter's steps and their fades.
+    ui.work(true);
+    let working = count(&mut ui, 10);
+    assert!(
+        waiting == 0 && working <= 150,
+        "in 10 s {waiting} draws while waiting, {working} during a turn"
+    );
 }

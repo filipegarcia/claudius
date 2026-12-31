@@ -1,18 +1,13 @@
 //! The page's busy indicators (U12g): when each one moves. Tailwind's
 //! `animate-spin` (`spin 1s linear infinite`, one turn a second) turns the
 //! refresh arrows and the `Loader2`s; `animate-pulse` fades Generate's
-//! sparkles. The view draws them as the other pages do: a private
-//! `spinning_icon` over GPUI's `with_animation`, and the shared
-//! [`claudius_gpui_theme::motion::pulse`]. Both ask for frames only while
-//! they are drawn, and `App::reduce_motion` holds them still, as
+//! sparkles. The view draws them as the other pages do, with the shared
+//! [`claudius_gpui_theme::motion`]: `App::reduce_motion` holds them still, as
 //! `globals.css`'s reduced-motion rule stills the CSS ones.
-
-use std::time::Duration;
 
 use crate::page::GitPage;
 
-/// `animate-spin`'s turn.
-pub const SPIN: Duration = Duration::from_secs(1);
+pub use claudius_gpui_theme::motion::SPIN;
 
 /// Which indicators move, from the page's busy flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

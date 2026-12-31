@@ -29,6 +29,7 @@ use crate::{
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
 use crate::interactive::TouchEvent;
+use crate::live::{self, Motion};
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, FxHashSet};
 use derive_more::{Deref, DerefMut};
@@ -1309,6 +1310,14 @@ pub struct Window {
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
     hovered: Rc<Cell<bool>>,
     pub(crate) needs_present: Rc<Cell<bool>>,
+    /// Claudius GF836: the next change of what moves in the shown scene, and
+    /// where its beats are counted from.
+    live_task: Option<Task<()>>,
+    live_origin: Instant,
+    #[cfg(any(test, feature = "test-support"))]
+    frames_drawn: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    live_ticks: usize,
     /// Tracks recent input event timestamps to determine if input is arriving at a high rate.
     /// Used to selectively enable VRR optimization only when input rate exceeds 60fps.
     pub(crate) input_rate_tracker: Rc<RefCell<InputRateTracker>>,
@@ -2542,6 +2551,12 @@ impl Window {
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
             needs_present,
+            live_task: None,
+            live_origin: cx.background_executor().now(),
+            #[cfg(any(test, feature = "test-support"))]
+            frames_drawn: 0,
+            #[cfg(any(test, feature = "test-support"))]
+            live_ticks: 0,
             input_rate_tracker,
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
@@ -2645,6 +2660,7 @@ impl Window {
             self.visibility_observers
                 .clone()
                 .retain(|callback| callback(visibility, self, cx));
+            self.show_live(cx);
         }
         #[cfg(feature = "profiler")]
         if self.invalidator.is_dirty() || self.needs_present.get() {
@@ -4106,6 +4122,11 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.frames_drawn += 1;
+        }
+        self.show_live(cx);
         // Claudius T07b2d6b: before the frame that was drawn is cleared.
         self.focus_place = Self::next_focus_place(
             self.focus,
@@ -4184,6 +4205,69 @@ impl Window {
         // Exit the scope to obtain the arena-clear token this draw owes; the
         // scope's teardown itself happens in `ElementArenaScope::drop`.
         arena_scope.exit(&cx.element_arena)
+    }
+
+    /// Claudius GF836: what moves in the drawn scene, as it is now, and a
+    /// timer for its next beat. Nothing moves under reduced motion, and a
+    /// window that can't be seen has no timer.
+    fn show_live(&mut self, cx: &mut App) {
+        self.live_task = None;
+        if !self.rendered_frame.scene.has_live() || !self.is_visible() {
+            return;
+        }
+        let now = cx.background_executor().now();
+        let still = cx.reduce_motion();
+        self.rendered_frame.scene.show_live(now, still);
+        self.needs_present.set(true);
+        if still {
+            return;
+        }
+        let next = cx
+            .background_executor()
+            .timer(live::until_next_beat(self.live_origin, now));
+        self.live_task = Some(self.spawn(cx, async move |cx| {
+            next.await;
+            cx.update(|window, cx| window.live_beat(cx)).ok();
+        }));
+    }
+
+    fn live_beat(&mut self, cx: &mut App) {
+        if self.invalidator.is_dirty() {
+            // The draw that is due shows it.
+            return;
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.live_ticks += 1;
+        }
+        self.show_live(cx);
+        self.platform_window.schedule_frame();
+        self.invalidator.wake_platform();
+    }
+
+    /// Claudius GF836: what `f` paints keeps moving as `live` says, without a
+    /// draw, until the window's next one. Only during paint.
+    pub fn with_live<R>(&mut self, live: Motion, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.invalidator.debug_assert_paint();
+        let scale_factor = self.scale_factor();
+        self.next_frame
+            .scene
+            .push_live(live::SceneLive { live, scale_factor });
+        let result = f(self);
+        self.next_frame.scene.pop_live();
+        result
+    }
+
+    /// How often the window was drawn (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn frames_drawn(&self) -> usize {
+        self.frames_drawn
+    }
+
+    /// How often [`Self::with_live`]'s parts moved without a draw (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn live_ticks(&self) -> usize {
+        self.live_ticks
     }
 
     fn record_entities_accessed(&mut self, cx: &mut App) {

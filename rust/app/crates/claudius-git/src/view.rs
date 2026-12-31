@@ -69,14 +69,13 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, AppContext as _,
-    Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Div, ElementId, Empty,
-    Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement,
-    IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Task, Transformation, WeakEntity,
-    Window, WindowBounds, WindowId, WindowOptions, WindowVisibility, anchored, canvas, deferred,
-    div, percentage, point, px, relative, size,
+    Action, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, ClipboardItem,
+    Context, CursorStyle, DispatchPhase, Div, ElementId, Empty, Entity, EventEmitter, FocusHandle,
+    Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Subscription,
+    Task, WeakEntity, Window, WindowBounds, WindowId, WindowOptions, WindowVisibility, anchored,
+    canvas, deferred, div, point, px, relative, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -306,18 +305,14 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
 
 /// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
 /// infinite`), as the other pages' `spinning_icon` (U12g), in a box a test
-/// finds by `id` (which also keys the animation's clock). GPUI asks for a
-/// frame only while it is drawn, and stills it under reduced motion, as
-/// `globals.css` does.
+/// finds by `id` (which also keys the animation's clock). Reduced motion
+/// stills it, as `globals.css` does.
 fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
     let el = match icons::icon(name) {
-        Some(i) => Icon::new(i)
-            .size(px(size))
-            .text_color(color)
-            .with_animation(id, Animation::new(motion::SPIN).repeat(), |icon, t| {
-                icon.transform(Transformation::rotate(percentage(t)))
-            })
-            .into_any_element(),
+        Some(i) => {
+            let icon = Icon::new(i).size(px(size)).text_color(color);
+            claudius_gpui_theme::motion::spin(icon, id).into_any_element()
+        }
         None => div().size(px(size)).into_any_element(),
     };
     div()

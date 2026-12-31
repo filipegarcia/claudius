@@ -14,7 +14,6 @@
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, icons};
@@ -24,9 +23,9 @@ use claudius_overlays::view::style::{Colors, a, h, icon, step, tagged};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, AppContext as _, Context, Div, EventEmitter, FocusHandle,
-    FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, EventEmitter, FocusHandle, FontWeight,
+    HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px,
 };
 
 use crate::modal::{
@@ -323,20 +322,10 @@ fn spinner() -> AnyElement {
         Some(i) => div()
             .debug_selector(move || sel)
             .flex_none()
-            .child(
-                Icon::new(i)
-                    .size(px(14.))
-                    .text_color(gpui_kit::white())
-                    .with_animation(
-                        "file-permissions-spin",
-                        gpui_kit::Animation::new(Duration::from_secs(1)).repeat(),
-                        |icon, delta| {
-                            icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
-                                delta,
-                            )))
-                        },
-                    ),
-            )
+            .child(claudius_gpui_theme::motion::spin(
+                Icon::new(i).size(px(14.)).text_color(gpui_kit::white()),
+                "file-permissions-spin",
+            ))
             .into_any_element(),
         None => div().size(px(14.)).into_any_element(),
     }
