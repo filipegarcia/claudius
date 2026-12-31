@@ -12,6 +12,7 @@ mod test_bins;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Barrier, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -234,7 +235,10 @@ impl Chat {
 }
 
 /// Holds the workspace's database until dropped: a query from the session
-/// waits.
+/// waits. Some of them wait on an async worker, and one that was waiting for
+/// the runtime's timers and I/O just before takes those with it until another
+/// is woken: with every worker idle, no timeout of a test would ever fire.
+/// So the holder keeps waking one, as other requests do in the app.
 struct HeldDb {
     release: Option<std::sync::mpsc::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -245,10 +249,15 @@ impl HeldDb {
         let db = open_db(cwd, Mode::ReadWrite).unwrap();
         let (release, wait) = std::sync::mpsc::channel::<()>();
         let (held, is_held) = std::sync::mpsc::channel();
+        let runtime = tokio::runtime::Handle::current();
         let thread = std::thread::spawn(move || {
             db.with(|_| {
                 held.send(()).unwrap();
-                let _ = wait.recv();
+                while let Err(RecvTimeoutError::Timeout) =
+                    wait.recv_timeout(Duration::from_millis(5))
+                {
+                    runtime.spawn(async {});
+                }
                 Ok(())
             })
             .unwrap();
@@ -295,7 +304,9 @@ async fn a_message_queued_as_the_session_goes_idle_is_sent() {
     .await;
     assert!(!c.input("first", json!({})).await);
     c.until("the prompt", || {
-        c.live().status() == TurnStatus::NeedsInput && c.seen(|e| e["message"]["type"] == "result")
+        c.live().status() == TurnStatus::NeedsInput
+            && c.seen(|e| e["message"]["type"] == "result")
+            && c.seen(|e| e["type"] == "permission_request")
     })
     .await;
     let request = {
