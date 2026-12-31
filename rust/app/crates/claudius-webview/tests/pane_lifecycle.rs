@@ -27,9 +27,14 @@ struct FakePane {
 }
 
 impl NativePane for FakePane {
-    fn place(&mut self, b: Bounds<Pixels>, shown: bool) {
+    fn place(&mut self, b: Bounds<Pixels>, zoom: f32, shown: bool) {
+        let at = if zoom == 1. {
+            String::new()
+        } else {
+            format!(" at {zoom}")
+        };
         self.log.borrow_mut().push(format!(
-            "place {} {},{} {}x{} {}",
+            "place {} {},{} {}x{} {}{at}",
             self.name,
             f32::from(b.origin.x),
             f32::from(b.origin.y),
@@ -212,6 +217,55 @@ fn open_page(
     });
     vcx.simulate_resize(size(px(1000.), px(800.)));
     (host, vcx, log)
+}
+
+/// The OS places the page in window points, which the app's zoom scales: its
+/// bounds and its content follow every zoom step, and a page made at one starts at it.
+/// (On Linux the web view counts the zoom it was made at itself.)
+#[cfg(not(target_os = "linux"))]
+#[gpui::test]
+fn a_page_follows_the_zoom(cx: &mut TestAppContext) {
+    let (host, vcx, log) = open(cx, false);
+    let zoomed = |vcx: &mut VisualTestContext, zoom: f32| {
+        vcx.update(|window, cx| window.set_zoom_factor(zoom, cx));
+        settle(vcx, &log)
+    };
+    vcx.simulate_resize(size(px(2000.), px(1600.)));
+    settle(vcx, &log);
+    assert_eq!(
+        zoomed(vcx, 2.),
+        ["place site/index.html 20,100 1400x600 shown at 2"]
+    );
+    assert_eq!(
+        zoomed(vcx, 0.5),
+        ["place site/index.html 5,25 350x150 shown at 0.5"]
+    );
+    assert_eq!(
+        zoomed(vcx, 1.),
+        ["place site/index.html 10,50 700x300 shown"]
+    );
+    // At the window's corner only the size and the content change.
+    host.update(vcx, |h, cx| {
+        h.top = 0.;
+        cx.notify();
+    });
+    settle(vcx, &log);
+    assert_eq!(
+        zoomed(vcx, 1.5),
+        ["place site/index.html 15,0 1050x450 shown at 1.5"]
+    );
+    host.update(vcx, |h, cx| {
+        h.rel = "other.html";
+        cx.notify();
+    });
+    assert_eq!(
+        settle(vcx, &log),
+        [
+            "drop site/index.html",
+            "create ws/other.html",
+            "place other.html 15,0 1050x450 shown at 1.5"
+        ]
+    );
 }
 
 /// Create on reveal, hide while clipped, drop on scroll-out, make again on the way

@@ -667,3 +667,25 @@ fn the_store_file_keeps_the_level_across_launches() {
     let (_shell, cx) = open_shell(&mut app, LocalStore::open(&path));
     assert_eq!(zoom_of(cx), factor(1.5));
 }
+
+/// The in-app browser's window keeps the web's own size while the app's
+/// windows zoom (GF581).
+#[gpui::test]
+fn the_browser_window_keeps_its_own_size(cx: &mut TestAppContext) {
+    use claudius_webview::browser::BrowserView;
+    let mut ui = probe(cx);
+    let browser = ui.cx.update(|_, cx| {
+        cx.open_window(WindowOptions::default(), |_, cx| {
+            cx.new(|cx| BrowserView::blank(cx))
+        })
+        .expect("the window")
+    });
+    ui.cx.update(|_, cx| zoom::set_level(2., cx));
+    ui.cx.settle();
+    let app = ui.cx.update(|window, _| window.zoom_factor());
+    let seen = ui
+        .cx
+        .update(|_, cx| browser.update(cx, |_, window, _| window.zoom_factor()))
+        .expect("the browser's window");
+    assert_eq!((app, seen), (factor(2.), 1.));
+}
