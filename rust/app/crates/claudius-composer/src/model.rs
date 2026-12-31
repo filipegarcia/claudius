@@ -153,6 +153,8 @@ pub enum Out {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionView {
     pub session_id: Option<String>,
+    /// `session.resting`: a restored tab, without a live session.
+    pub resting: bool,
     pub ready: bool,
     pub pending: bool,
     /// `sendDisabled`: `capBreached || session.readOnly` (read-only is the
@@ -223,6 +225,7 @@ impl SessionView {
             .collect();
         SessionView {
             session_id: state.session_id.clone(),
+            resting: state.resting(),
             ready: state.ready,
             pending: state.pending,
             send_disabled: state.read_only(),

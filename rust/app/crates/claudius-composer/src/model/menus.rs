@@ -668,7 +668,10 @@ impl Composer {
     /// `@` search's, and ChatSurface's `useEmojiCompletionEnabled(cwd)`),
     /// the init's command and skill names (the slash list).
     pub fn observe(&mut self, view: &SessionView) -> Vec<Out> {
-        self.last_view = Some(view.clone());
+        let woke = self
+            .last_view
+            .replace(view.clone())
+            .is_some_and(|was| was.resting && !view.resting && was.session_id == view.session_id);
         let changed = self.cwd != view.cwd
             || self.slash_commands != view.slash_commands
             || self.skills != view.skills
@@ -685,6 +688,10 @@ impl Composer {
             self.sync_menus();
         }
         let mut out = std::mem::take(&mut self.menu_out);
+        if woke {
+            // No session answered while the tab rested (GF306).
+            self.load_sdk_commands(&mut out);
+        }
         if self.emoji_dep.as_ref() != Some(&self.cwd) {
             for id in [self.emoji_fetch.take(), self.spellcheck_fetch.take()]
                 .into_iter()
