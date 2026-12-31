@@ -1,13 +1,13 @@
 //! The MCP elicitation card on screen (`McpElicitationPrompt.tsx`): the
 //! schema-driven form, or the sign-in link. One view per request.
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role};
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
@@ -38,6 +38,7 @@ pub struct ElicitationView {
     selects: Vec<(String, Option<PageSelect>)>,
     /// The enum field whose select list is open.
     select_open: Option<String>,
+    body_scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -53,6 +54,7 @@ impl ElicitationView {
             inputs: Vec::new(),
             selects: Vec::new(),
             select_open: None,
+            body_scroll: ScrollHandle::new(),
             _subs: Vec::new(),
         }
     }
@@ -307,95 +309,98 @@ impl ElicitationView {
                 .child(e)
         });
         let key = f.key.clone();
-        let body: AnyElement =
-            match &f.kind {
-                FieldKind::Boolean { .. } => {
-                    let on = matches!(self.form.value(&key), Some(FieldValue::Bool(true)));
-                    let k = key.clone();
-                    clickable(format!("mcp-elicitation-field-{key}"))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .text_size(px(14.))
-                        .child(Self::tick(on, false, &c))
-                        .child(div().font_weight(FontWeight::MEDIUM).child(f.label.clone()))
-                        .pressable(Role::CheckBox, f.label.clone(), c.accent)
-                        .toggle(on)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set(&k, FieldValue::Bool(!on), cx)
-                        }))
-                        .a11y()
-                        .into_any_element()
+        let body: AnyElement = match &f.kind {
+            FieldKind::Boolean { .. } => {
+                let on = matches!(self.form.value(&key), Some(FieldValue::Bool(true)));
+                let k = key.clone();
+                clickable(format!("mcp-elicitation-field-{key}"))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(14.))
+                    .child(Self::tick(on, false, &c))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(f.label.clone()))
+                    .pressable(Role::CheckBox, f.label.clone(), c.accent)
+                    .toggle(on)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.set(&k, FieldValue::Bool(!on), cx)),
+                    )
+                    .a11y()
+                    .into_any_element()
+            }
+            FieldKind::MultiEnum { options, .. } => {
+                let picked = match self.form.value(&key) {
+                    Some(FieldValue::Multi(p)) => p.clone(),
+                    _ => Vec::new(),
+                };
+                let mut list = div().flex().flex_col().gap(px(4.));
+                for (i, o) in options.iter().enumerate() {
+                    let on = picked.contains(&o.value);
+                    let (k, v) = (key.clone(), o.value.clone());
+                    list = list.child(
+                        clickable(format!("mcp-elicitation-option-{key}-{i}"))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_size(px(14.))
+                            .pressable(Role::CheckBox, o.label.clone(), c.accent)
+                            .toggle(on)
+                            .child(Self::tick(on, false, &c))
+                            .child(o.label.clone())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.form.toggle_multi(&k, &v, !on);
+                                cx.notify();
+                            }))
+                            .a11y(),
+                    );
                 }
-                FieldKind::MultiEnum { options, .. } => {
-                    let picked = match self.form.value(&key) {
-                        Some(FieldValue::Multi(p)) => p.clone(),
-                        _ => Vec::new(),
-                    };
-                    let mut list = div().flex().flex_col().gap(px(4.));
-                    for (i, o) in options.iter().enumerate() {
-                        let on = picked.contains(&o.value);
-                        let (k, v) = (key.clone(), o.value.clone());
-                        list = list.child(
-                            clickable(format!("mcp-elicitation-option-{key}-{i}"))
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .text_size(px(14.))
-                                .pressable(Role::CheckBox, o.label.clone(), c.accent)
-                                .toggle(on)
-                                .child(Self::tick(on, false, &c))
-                                .child(o.label.clone())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.form.toggle_multi(&k, &v, !on);
-                                    cx.notify();
-                                }))
-                                .a11y(),
-                        );
-                    }
-                    div().child(self.label(f)).child(list).into_any_element()
-                }
-                FieldKind::Enum { .. } => {
-                    let k = key.clone();
-                    let select = self.select(&key).map(|s| {
-                        s.render(c.theme, cx, move |this: &mut Self, a, _, cx| {
-                            this.select_answer(&k, a, cx)
-                        })
-                    });
-                    div()
-                        .child(self.label(f))
-                        .children(select)
-                        .into_any_element()
-                }
-                FieldKind::String { .. } | FieldKind::Number { .. } => {
-                    let input = self.input(&key);
-                    let focused = input
-                        .as_ref()
-                        .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
-                    let border = if error.is_some() {
-                        a(step("red-500"), 60.)
-                    } else if focused {
-                        a(c.accent, 60.)
-                    } else {
-                        h(c.border)
-                    };
-                    let k = key.clone();
-                    div()
-                        .child(self.label(f))
-                        .child(
-                            div()
-                                .debug_selector(move || format!("mcp-elicitation-field-{k}"))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(border)
-                                .bg(h(c.panel_2))
-                                .children(input.map(|i| {
-                                    Input::new(&i).appearance(false).px(px(8.)).py(px(4.))
-                                })),
-                        )
-                        .into_any_element()
-                }
-            };
+                div().child(self.label(f)).child(list).into_any_element()
+            }
+            FieldKind::Enum { .. } => {
+                let k = key.clone();
+                let select = self.select(&key).map(|s| {
+                    s.render(c.theme, cx, move |this: &mut Self, a, _, cx| {
+                        this.select_answer(&k, a, cx)
+                    })
+                });
+                div()
+                    .child(self.label(f))
+                    .children(select)
+                    .into_any_element()
+            }
+            FieldKind::String { .. } | FieldKind::Number { .. } => {
+                let input = self.input(&key);
+                let focused = input
+                    .as_ref()
+                    .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
+                let border = if error.is_some() {
+                    a(step("red-500"), 60.)
+                } else if focused {
+                    a(c.accent, 60.)
+                } else {
+                    h(c.border)
+                };
+                let k = key.clone();
+                div()
+                    .child(self.label(f))
+                    .child(
+                        div()
+                            .debug_selector(move || format!("mcp-elicitation-field-{k}"))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(border)
+                            .bg(h(c.panel_2))
+                            .children(input.map(|i| {
+                                Input::new(&i)
+                                    .aria_label(f.label.clone())
+                                    .appearance(false)
+                                    .px(px(8.))
+                                    .py(px(4.))
+                            })),
+                    )
+                    .into_any_element()
+            }
+        };
         div()
             .child(body)
             .children(help)
@@ -632,8 +637,9 @@ impl Render for ElicitationView {
             panel(&c, 560.)
                 .debug_selector(|| "mcp-elicitation-modal".into())
                 .child(header)
-                .child(body)
-                .child(footer),
+                .child(body.scroll_focus_into_view(&self.body_scroll))
+                .child(footer)
+                .a11y_texts(),
         )
     }
 }

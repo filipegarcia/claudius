@@ -1024,7 +1024,10 @@ impl Element for BlockA11y {
         // with an assistive technology connected; read the view's layout then.
         if self.plan.is_some() && window.is_a11y_active() {
             let outer = PARTS.take();
-            let (_, mut layouts) = collect_text_geometry(|| self.child.prepaint(window, cx));
+            // The plan has the texts (GF924).
+            let (_, mut layouts) = collect_text_geometry(|| {
+                window.with_a11y_texts(false, |window| self.child.prepaint(window, cx))
+            });
             self.parts = PARTS.replace(outer);
             self.layout = (layouts.len() == 1).then(|| layouts.remove(0));
         } else {

@@ -72,6 +72,8 @@ pub(crate) mod a11y;
 mod prompts;
 
 pub use a11y::A11ySubtreeBuilder;
+#[cfg(any(test, feature = "test-support"))]
+pub use a11y::UnreadText;
 
 use self::a11y::A11y;
 #[cfg(not(target_family = "wasm"))]
@@ -2914,6 +2916,39 @@ impl Window {
         if let Some(sink) = self.text_sinks.last_mut() {
             sink.push(text.clone());
         }
+    }
+
+    /// Claudius GF924: a text element was placed at `bounds`. GPUI's own say
+    /// so in their `prepaint`, as a text element of an app's own does.
+    pub fn place_a11y_text(&mut self, text: &str, bounds: Bounds<Pixels>) {
+        if !self.a11y.is_active() {
+            return;
+        }
+        let path = self.element_id_stack.hash();
+        let scale = self.scale_factor();
+        let scaled = |v: Pixels| f64::from(v.0 * scale);
+        let bounds = accesskit::Rect {
+            x0: scaled(bounds.left()),
+            y0: scaled(bounds.top()),
+            x1: scaled(bounds.right()),
+            y1: scaled(bounds.bottom()),
+        };
+        self.a11y.nodes.place_text(text, bounds, path);
+    }
+
+    /// Claudius GF924: the plain texts drawn in `f` have accessibility nodes
+    /// (`true`), or have none whatever is asked for inside (`false`). Only
+    /// during prepaint.
+    pub fn with_a11y_texts<R>(&mut self, on: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+        use a11y::TextNodes;
+        let around = self.a11y.nodes.texts;
+        self.a11y.nodes.texts = match (around, on) {
+            (TextNodes::Never, _) | (_, false) => TextNodes::Never,
+            (_, true) => TextNodes::On,
+        };
+        let result = f(self);
+        self.a11y.nodes.texts = around;
+        result
     }
 
     /// Claudius T07b2d6b: the place the focus holds in the rendered frame's

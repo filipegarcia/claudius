@@ -422,6 +422,14 @@ with nodes above and below the shown ones, outside its clip
 `crates/claudius-a11y/tests/screen_reader.rs` and
 `crates/claudius-chat/tests/screen_reader_rows.rs` check them.
 
+GF924 gives plain texts nodes (`elements/text.rs`, `elements/div.rs`,
+`window.rs`, `window/a11y.rs`): in the part of a window marked with
+`Window::with_a11y_texts`, each text drawn is a label a screen reader reads, in
+the order drawn, unless the control it is in speaks for it. Tests read
+`Window::a11y_unread_texts` for the ones nothing says.
+`crates/claudius-prompts/tests/a11y.rs` and
+`crates/claudius-app/tests/a11y_tree.rs` check the cards and Settings.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

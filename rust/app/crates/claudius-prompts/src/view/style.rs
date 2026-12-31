@@ -6,6 +6,7 @@ use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked_text};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
@@ -287,6 +288,23 @@ pub fn pill(text: impl Into<SharedString>, fg: Hsla, border: Hsla, bg: Hsla) -> 
         .line_height(relative(PAGE_LEADING))
         .text_color(fg)
         .child(text.into())
+}
+
+/// A button's `title`: its tooltip, and what a screen reader says after its
+/// name, before `more`.
+pub fn titled(
+    button: A11yExtra<Stateful<Div>>,
+    title: impl Into<SharedString>,
+    more: &str,
+) -> A11yExtra<Stateful<Div>> {
+    let title: SharedString = title.into();
+    let description = match more {
+        "" => title.clone(),
+        more => format!("{title}. {more}").into(),
+    };
+    button
+        .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+        .aria_description(description)
 }
 
 /// `el` read out as `text`, the text drawn in it: one static text, whatever the

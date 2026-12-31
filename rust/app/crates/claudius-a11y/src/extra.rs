@@ -283,6 +283,8 @@ pub struct A11yExtra<E> {
     holding: hold::Holding,
     /// A keyboard scroller's, when it is one.
     keys: Option<Keys<E>>,
+    /// [`Self::a11y_texts`], or [`Self::a11y_no_texts`].
+    texts: Option<bool>,
 }
 
 impl<E> A11yExtra<E> {
@@ -296,6 +298,7 @@ impl<E> A11yExtra<E> {
             area: None,
             holding: hold::Holding::default(),
             keys: None,
+            texts: None,
         }
     }
 
@@ -304,6 +307,22 @@ impl<E> A11yExtra<E> {
             always_record: true,
             ..Self::new(inner)
         }
+    }
+
+    /// The plain texts drawn inside have nodes a screen reader reads, in the
+    /// order drawn, as a browser's text nodes (GF924). One in a control that
+    /// speaks for it (a button, a link, a heading, …) has none. For what is
+    /// drawn `deferred`, say it inside that.
+    pub fn a11y_texts(mut self) -> Self {
+        self.texts = Some(true);
+        self
+    }
+
+    /// The plain texts drawn inside have no nodes, whatever is around it or
+    /// inside: `aria-hidden`, a copy that only sizes a box.
+    pub fn a11y_no_texts(mut self) -> Self {
+        self.texts = Some(false);
+        self
     }
 
     /// The properties it writes.
@@ -618,6 +637,16 @@ pub trait A11yExt: Element + Sized {
         A11yExtra::new(self).a11y_required(required)
     }
 
+    /// See [`A11yExtra::a11y_texts`].
+    fn a11y_texts(self) -> A11yExtra<Self> {
+        A11yExtra::new(self).a11y_texts()
+    }
+
+    /// See [`A11yExtra::a11y_no_texts`].
+    fn a11y_no_texts(self) -> A11yExtra<Self> {
+        A11yExtra::new(self).a11y_no_texts()
+    }
+
     /// See [`A11yExtra::a11y_url`].
     fn a11y_url(self, url: impl Into<SharedString>) -> A11yExtra<Self> {
         A11yExtra::new(self).a11y_url(url)
@@ -757,6 +786,11 @@ impl<E: Element> Element for A11yExtra<E> {
                 Prepainted::Seen(e.prepaint(id, inspector, bounds, same_mut(layout), window, cx))
             }
             Inner::Taken => unreachable!("the element is being moved"),
+        };
+        let texts = self.texts;
+        let element = |window: &mut Window| match texts {
+            Some(on) => window.with_a11y_texts(on, element),
+            None => element(window),
         };
         // A screen reader's "scroll into view" of what is inside, as Tab's
         // reveal (GF925): in the area as it was last painted.

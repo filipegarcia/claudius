@@ -1763,6 +1763,8 @@ impl Render for SettingsScreen {
                     this.release_other_json_resizer();
                 }))
                 .child(page)
+                // GF924: "Record" follows its shortcut's name.
+                .a11y_texts()
         };
         let mut page = div()
             .w_full()

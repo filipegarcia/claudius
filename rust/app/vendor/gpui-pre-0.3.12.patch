@@ -1088,7 +1088,16 @@
  use anyhow::{Context as _, Result, anyhow};
  use collections::{FxHashMap, FxHashSet};
  use derive_more::{Deref, DerefMut};
-@@ -1073,6 +1074,36 @@
+@@ -71,6 +72,8 @@
+ mod prompts;
+ 
+ pub use a11y::A11ySubtreeBuilder;
++#[cfg(any(test, feature = "test-support"))]
++pub use a11y::UnreadText;
+ 
+ use self::a11y::A11y;
+ #[cfg(not(target_family = "wasm"))]
+@@ -1073,6 +1076,36 @@
      line_layout_index: LineLayoutIndex,
  }
  
@@ -1125,7 +1134,7 @@
  #[derive(Clone, Default)]
  pub(crate) struct PaintIndex {
      scene_index: usize,
-@@ -1267,6 +1298,8 @@
+@@ -1267,6 +1300,8 @@
      modifiers: Modifiers,
      capslock: Capslock,
      scale_factor: f32,
@@ -1134,7 +1143,7 @@
      pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
      appearance: WindowAppearance,
      pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
-@@ -1277,6 +1310,14 @@
+@@ -1277,6 +1312,14 @@
          SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
      hovered: Rc<Cell<bool>>,
      pub(crate) needs_present: Rc<Cell<bool>>,
@@ -1149,7 +1158,7 @@
      /// Tracks recent input event timestamps to determine if input is arriving at a high rate.
      /// Used to selectively enable VRR optimization only when input rate exceeds 60fps.
      pub(crate) input_rate_tracker: Rc<RefCell<InputRateTracker>>,
-@@ -1294,6 +1335,11 @@
+@@ -1294,6 +1337,11 @@
      /// Incremented every time focus moves. Used to invalidate a
      /// pending keyboard activation state when focus changes.
      pub(crate) focus_generation: u64,
@@ -1161,7 +1170,7 @@
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
      pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
-@@ -1567,6 +1613,113 @@
+@@ -1567,6 +1615,113 @@
      pub(crate) inner: Box<dyn Any>,
      #[cfg(debug_assertions)]
      pub(crate) type_name: &'static str,
@@ -1275,7 +1284,7 @@
  }
  
  fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
-@@ -2242,7 +2395,12 @@
+@@ -2242,7 +2397,12 @@
              let mut cx = cx.to_async();
              Box::new(move |event| {
                  handle
@@ -1289,7 +1298,7 @@
                      .with_context(|| {
                          format!("dispatching input for window {:?}", handle.window_id())
                      })
-@@ -2254,14 +2412,7 @@
+@@ -2254,14 +2414,7 @@
              let mut cx = cx.to_async();
              Box::new(move || {
                  handle
@@ -1305,7 +1314,7 @@
                      .with_context(|| {
                          format!(
                              "hit-testing window controls for window {:?}",
-@@ -2390,6 +2541,7 @@
+@@ -2390,6 +2543,7 @@
              modifiers,
              capslock,
              scale_factor,
@@ -1313,7 +1322,7 @@
              bounds_observers: SingleSubscriberSet::new(),
              appearance,
              appearance_observers: SingleSubscriberSet::new(),
-@@ -2399,6 +2551,12 @@
+@@ -2399,6 +2553,12 @@
              visibility_observers: SingleSubscriberSet::new(),
              hovered,
              needs_present,
@@ -1326,7 +1335,7 @@
              input_rate_tracker,
              #[cfg(feature = "profiler")]
              window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
-@@ -2416,6 +2574,9 @@
+@@ -2416,6 +2576,9 @@
              focus: None,
              focus_enabled: true,
              focus_generation: 0,
@@ -1336,7 +1345,7 @@
              pending_input: None,
              pending_modifier: ModifierState::default(),
              pending_input_observers: SingleSubscriberSet::new(),
-@@ -2499,6 +2660,7 @@
+@@ -2499,6 +2662,7 @@
              self.visibility_observers
                  .clone()
                  .retain(|callback| callback(visibility, self, cx));
@@ -1344,7 +1353,7 @@
          }
          #[cfg(feature = "profiler")]
          if self.invalidator.is_dirty() || self.needs_present.get() {
-@@ -2623,6 +2785,18 @@
+@@ -2623,6 +2787,18 @@
              return;
          }
  
@@ -1363,7 +1372,7 @@
          self.focus = Some(handle.id);
          self.focus_generation = self.focus_generation.wrapping_add(1);
          self.clear_pending_keystrokes(cx);
-@@ -2641,6 +2815,17 @@
+@@ -2641,6 +2817,17 @@
          if self.focus.is_some() {
              self.focus_generation = self.focus_generation.wrapping_add(1);
          }
@@ -1381,7 +1390,7 @@
          self.focus = None;
          self.refresh();
      }
-@@ -2651,14 +2836,26 @@
+@@ -2651,14 +2838,26 @@
          self.focus_enabled = false;
      }
  
@@ -1410,7 +1419,7 @@
          }
      }
  
-@@ -2668,11 +2865,105 @@
+@@ -2668,11 +2867,138 @@
              return;
          }
  
@@ -1467,6 +1476,39 @@
 +        }
 +    }
 +
++    /// Claudius GF924: a text element was placed at `bounds`. GPUI's own say
++    /// so in their `prepaint`, as a text element of an app's own does.
++    pub fn place_a11y_text(&mut self, text: &str, bounds: Bounds<Pixels>) {
++        if !self.a11y.is_active() {
++            return;
++        }
++        let path = self.element_id_stack.hash();
++        let scale = self.scale_factor();
++        let scaled = |v: Pixels| f64::from(v.0 * scale);
++        let bounds = accesskit::Rect {
++            x0: scaled(bounds.left()),
++            y0: scaled(bounds.top()),
++            x1: scaled(bounds.right()),
++            y1: scaled(bounds.bottom()),
++        };
++        self.a11y.nodes.place_text(text, bounds, path);
++    }
++
++    /// Claudius GF924: the plain texts drawn in `f` have accessibility nodes
++    /// (`true`), or have none whatever is asked for inside (`false`). Only
++    /// during prepaint.
++    pub fn with_a11y_texts<R>(&mut self, on: bool, f: impl FnOnce(&mut Self) -> R) -> R {
++        use a11y::TextNodes;
++        let around = self.a11y.nodes.texts;
++        self.a11y.nodes.texts = match (around, on) {
++            (TextNodes::Never, _) | (_, false) => TextNodes::Never,
++            (_, true) => TextNodes::On,
++        };
++        let result = f(self);
++        self.a11y.nodes.texts = around;
++        result
++    }
++
 +    /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
 +    /// order, if its element went ([`FocusPlace`]), given up for a
 +    /// traversal: `Some(after)` for the place just after `after`'s node, or
@@ -1518,7 +1560,7 @@
      /// Accessor for the text system.
      pub fn text_system(&self) -> &Rc<WindowTextSystem> {
          &self.text_system
-@@ -2731,7 +3022,18 @@
+@@ -2731,7 +3057,18 @@
      /// - `Some(&[])` is an empty region, so the window receives no pointer or touch input.
      /// - `None` resets the region to the default, so the whole window receives input again.
      pub fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
@@ -1538,7 +1580,7 @@
      }
  
      /// Return the `WindowBounds` to indicate that how a window should be opened
-@@ -2786,6 +3088,7 @@
+@@ -2786,6 +3123,7 @@
                  &KeystrokeEvent {
                      keystroke: keystroke.clone(),
                      input_preference,
@@ -1546,7 +1588,7 @@
                      action: action.map(|action| action.boxed_clone()),
                      context_stack: context_stack.clone(),
                  },
-@@ -2798,6 +3101,7 @@
+@@ -2798,6 +3136,7 @@
      pub(crate) fn dispatch_keystroke_interceptors(
          &mut self,
          keystroke: &Keystroke,
@@ -1554,7 +1596,7 @@
          input_preference: InputPreference,
          context_stack: Vec<KeyContext>,
          cx: &mut App,
-@@ -2807,6 +3111,7 @@
+@@ -2807,6 +3146,7 @@
                  &KeystrokeEvent {
                      keystroke: keystroke.clone(),
                      input_preference,
@@ -1562,7 +1604,7 @@
                      action: None,
                      context_stack: context_stack.clone(),
                  },
-@@ -3001,9 +3306,18 @@
+@@ -3001,9 +3341,18 @@
      /// the platform window, then notifies observers. Normally called automatically
      /// by the platform's resize callback, but exposed publicly for test infrastructure.
      pub fn bounds_changed(&mut self, cx: &mut App) {
@@ -1584,7 +1626,7 @@
  
          self.refresh();
  
-@@ -3085,7 +3399,14 @@
+@@ -3085,7 +3434,14 @@
  
      /// Returns the regions of this window obscured by system UI and the keyboard.
      pub fn insets(&self) -> WindowInsets {
@@ -1600,7 +1642,7 @@
      }
  
      /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
-@@ -3166,7 +3487,11 @@
+@@ -3166,7 +3522,11 @@
      /// During drawing this is a consistent frame snapshot. Outside drawing it
      /// reflects the latest platform sample, not a synchronous geometry query.
      pub fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
@@ -1613,7 +1655,7 @@
      }
  
      /// Returns a conservative rectangle avoiding platform-known obscured content.
-@@ -3174,7 +3499,7 @@
+@@ -3174,7 +3534,7 @@
      /// Intersects the visual viewport with the full layout area inset by system
      /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
      pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
@@ -1622,7 +1664,7 @@
          let viewport = self.viewport_size();
          let left = insets.left.max(Pixels::ZERO).min(viewport.width);
          let top = insets.top.max(Pixels::ZERO).min(viewport.height);
-@@ -3227,7 +3552,10 @@
+@@ -3227,7 +3587,10 @@
  
      /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
      pub fn show_window_menu(&self, position: Point<Pixels>) {
@@ -1634,7 +1676,7 @@
      }
  
      /// Handle window movement for Linux and macOS.
-@@ -3241,12 +3569,17 @@
+@@ -3241,12 +3604,17 @@
      /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
      pub fn set_client_inset(&mut self, inset: Pixels) {
          self.client_inset = Some(inset);
@@ -1654,7 +1696,7 @@
      }
  
      /// Returns the client_inset value by [`Self::set_client_inset`].
-@@ -3331,10 +3664,51 @@
+@@ -3331,8 +3699,49 @@
      /// Overrides the display scale factor for tests.
      #[cfg(any(test, feature = "test-support"))]
      pub fn set_scale_factor(&mut self, scale_factor: f32) {
@@ -1662,8 +1704,8 @@
 +        // Claudius U18a1: the display's, under the window's zoom.
 +        self.scale_factor = scale_factor * self.zoom_factor;
          self.refresh();
-     }
- 
++    }
++
 +    /// Claudius U18a1: the window's zoom (Chromium's page zoom, Electron's
 +    /// `webContents.zoomFactor`); 1.0 unless [`Self::set_zoom_factor`]
 +    /// changed it.
@@ -1702,12 +1744,10 @@
 +        }
 +        self.bounds_changed(cx);
 +        self.invalidate_character_coordinates();
-+    }
-+
+     }
+ 
      /// The size of an em for the base font of the application. Adjusting this value allows the
-     /// UI to scale, just like zooming a web page.
-     pub fn rem_size(&self) -> Pixels {
-@@ -3748,10 +4122,23 @@
+@@ -3748,10 +4157,23 @@
          let previous_focus_path = self.rendered_frame.focus_path();
          let previous_window_active = self.rendered_frame.window_active;
          mem::swap(&mut self.rendered_frame, &mut self.next_frame);
@@ -1731,7 +1771,7 @@
  
          if previous_focus_path != current_focus_path
              || previous_window_active != current_window_active
-@@ -3786,6 +4173,11 @@
+@@ -3786,6 +4208,11 @@
                  .retain(|listener| listener(&event, self, cx));
          }
  
@@ -1743,12 +1783,10 @@
          debug_assert!(self.rendered_entity_stack.is_empty());
          self.record_entities_accessed(cx);
          self.reset_cursor_style(cx);
-@@ -3813,8 +4205,71 @@
-         // Exit the scope to obtain the arena-clear token this draw owes; the
-         // scope's teardown itself happens in `ElementArenaScope::drop`.
+@@ -3815,6 +4242,69 @@
          arena_scope.exit(&cx.element_arena)
-+    }
-+
+     }
+ 
 +    /// Claudius GF836: what moves in the drawn scene, as it is now, and a
 +    /// timer for its next beat. Nothing moves under reduced motion, and a
 +    /// window that can't be seen has no timer.
@@ -1771,8 +1809,8 @@
 +            next.await;
 +            cx.update(|window, cx| window.live_beat(cx)).ok();
 +        }));
-     }
- 
++    }
++
 +    fn live_beat(&mut self, cx: &mut App) {
 +        if self.invalidator.is_dirty() {
 +            // The draw that is due shows it.
@@ -1815,7 +1853,7 @@
      fn record_entities_accessed(&mut self, cx: &mut App) {
          let entities = cx.entities.take_accessed();
          let handle = self.handle;
-@@ -4343,6 +4798,7 @@
+@@ -4343,6 +4833,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
@@ -1823,7 +1861,7 @@
          );
  
          self.text_system
-@@ -4484,8 +4940,12 @@
+@@ -4484,8 +4975,12 @@
      pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
          self.invalidator.debug_assert_prepaint();
          let index = self.prepaint_index();
@@ -1836,12 +1874,10 @@
              self.next_frame.hitboxes.truncate(index.hitboxes_index);
              self.next_frame
                  .tooltip_requests
-@@ -4727,6 +5187,37 @@
-             );
-             result
+@@ -4729,6 +5224,37 @@
          }
-+    }
-+
+     }
+ 
 +    /// Where the next tab stop painted in this frame goes in the Tab order.
 +    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
 +    /// before that stop, and after every stop painted before it: an element
@@ -1871,25 +1907,29 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-     }
- 
++    }
++
      /// Executes the given closure within the context of a tab group.
-@@ -5318,6 +5809,11 @@
-         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
+     #[inline]
+     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
+@@ -5316,6 +5842,11 @@
              return Ok(());
          }
+         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
++            return Ok(());
++        }
 +        // Claudius GF911: one that fits no texture isn't drawn.
 +        let full = data.size(frame_index);
 +        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
-+            return Ok(());
-+        }
+             return Ok(());
+         }
  
-         let params = RenderImageParams {
-             image_id: data.id,
-@@ -5566,6 +6062,18 @@
+@@ -5564,6 +6095,18 @@
+     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
+         self.invalidator.debug_assert_paint();
          self.next_frame.window_control_hitboxes.push((area, hitbox));
-     }
- 
++    }
++
 +    /// The control area under the mouse in the rendered frame, what the
 +    /// platform's hit test answers (Windows' `WM_NCHITTEST`): the first
 +    /// control hitbox inserted that the mouse hits.
@@ -1900,12 +1940,10 @@
 +            .iter()
 +            .find(|(_, hitbox)| self.mouse_hit_test.ids.contains(&hitbox.id))
 +            .map(|(area, _)| *area)
-+    }
-+
+     }
+ 
      /// Sets the key context for the current element. This context will be used to translate
-     /// keybindings into actions.
-     ///
-@@ -6358,8 +6866,12 @@
+@@ -6358,8 +6901,12 @@
          let input_preference = self.input_preference(event, cx);
  
          cx.propagate_event = true;
@@ -1918,7 +1956,7 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,9 +7271,30 @@
+@@ -6759,9 +7306,30 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
@@ -1949,7 +1987,7 @@
      fn dispatch_action_on_node(
          &mut self,
          node_id: DispatchNodeId,
-@@ -7320,6 +7853,43 @@
+@@ -7320,9 +7888,46 @@
              .entry(node_id)
              .or_default()
              .push((action, Box::new(listener)));
@@ -1975,9 +2013,9 @@
 +        let result = f(self);
 +        self.a11y.nodes.scroller = parent;
 +        result
-+    }
-+
-+    #[cfg(not(target_family = "wasm"))]
+     }
+ 
+     #[cfg(not(target_family = "wasm"))]
 +    fn reveal_a11y_node(&mut self, node_id: accesskit::NodeId, cx: &mut App) {
 +        let Some((rect, scroller)) = self.a11y.nodes.scrolled.get(&node_id).cloned() else {
 +            return;
@@ -1990,10 +2028,13 @@
 +            target = (scroller.reveal)(target, self, cx);
 +            next = scroller.parent.clone();
 +        }
-     }
- 
-     #[cfg(not(target_family = "wasm"))]
-@@ -7339,38 +7909,26 @@
++    }
++
++    #[cfg(not(target_family = "wasm"))]
+     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
+         // Take listeners out temporarily so the closures can borrow Window
+         // mutably, then restore them afterward.
+@@ -7339,38 +7944,26 @@
                  .action_listeners
                  .insert(request.target_node, listeners);
              if matched {
@@ -2166,7 +2207,43 @@
              ("aaa a\u{a0}b", "aaa a\u{a0}", 4),
 --- a/src/elements/text.rs
 +++ b/src/elements/text.rs
-@@ -640,18 +640,23 @@
+@@ -281,9 +281,10 @@
+         _inspector_id: Option<&InspectorElementId>,
+         bounds: Bounds<Pixels>,
+         text_layout: &mut Self::RequestLayoutState,
+-        _window: &mut Window,
++        window: &mut Window,
+         _cx: &mut App,
+     ) {
++        window.place_a11y_text(self, bounds);
+         text_layout.prepaint(bounds, self)
+     }
+ 
+@@ -355,9 +356,10 @@
+         _inspector_id: Option<&InspectorElementId>,
+         bounds: Bounds<Pixels>,
+         text_layout: &mut Self::RequestLayoutState,
+-        _window: &mut Window,
++        window: &mut Window,
+         _cx: &mut App,
+     ) {
++        window.place_a11y_text(self, bounds);
+         text_layout.prepaint(bounds, self.as_ref())
+     }
+ 
+@@ -581,9 +583,10 @@
+         _inspector_id: Option<&InspectorElementId>,
+         bounds: Bounds<Pixels>,
+         _: &mut Self::RequestLayoutState,
+-        _window: &mut Window,
++        window: &mut Window,
+         _cx: &mut App,
+     ) {
++        window.place_a11y_text(&self.text, bounds);
+         self.layout.prepaint(bounds, &self.text)
+     }
+ 
+@@ -640,18 +643,23 @@
      ) -> LayoutId {
          let text_style = window.text_style();
          let font_size = text_style.font_size.to_pixels(window.rem_size());
@@ -2337,10 +2414,13 @@
          self
      }
  
-@@ -1375,6 +1386,21 @@
-         self
-     }
- 
+@@ -1372,6 +1383,21 @@
+     /// `AccessibleId` on Linux stacks whose deployed adapter exposes it.
+     fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+         self.interactivity().aria.author_id = Some(id.into());
++        self
++    }
++
 +    /// Claudius U22h3: the element controls the one whose
 +    /// [`accessibility_id`][Self::accessibility_id] is `author_id`
 +    /// (`aria-controls`), which becomes AccessKit's `controls` relation.
@@ -2353,12 +2433,9 @@
 +    /// one in the frame (a list after its field, or in a `deferred` layer).
 +    fn aria_controls(mut self, author_id: impl Into<SharedString>) -> Self {
 +        self.interactivity().aria.controls.push(author_id.into());
-+        self
-+    }
-+
-     /// Set the accessible label for this element.
-     fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-         self.interactivity().aria.label = Some(label.into());
+         self
+     }
+ 
 @@ -2175,6 +2201,8 @@
      pub(crate) column_index: Option<usize>,
      pub(crate) row_count: Option<usize>,
@@ -2377,11 +2454,10 @@
  
      pub(crate) a11y_action_listeners:
          Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
-@@ -2373,6 +2403,15 @@
-                 }
+@@ -2374,6 +2404,15 @@
              },
          );
-+
+ 
 +        // Claudius U22h3: before the focus, which the gate reads it for.
 +        if !self.aria.controls.is_empty() && window.a11y.is_active() {
 +            if let Some(global_id) = global_id {
@@ -2390,10 +2466,32 @@
 +                    .set_controls(global_id.accesskit_node_id(), self.aria.controls.clone());
 +            }
 +        }
- 
++
          if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
              window.set_focus_handle(focus_handle, cx);
-@@ -2613,6 +2652,7 @@
+ 
+@@ -2446,9 +2485,17 @@
+ 
+                             let scroll_offset =
+                                 self.clamp_scroll_position(bounds, &style, window, cx);
+-                            let result = window.with_element_opacity(style.opacity, |window| {
+-                                f(&style, scroll_offset, hitbox, window, cx)
+-                            });
++                            let prepaint = |window: &mut Window| {
++                                window.with_element_opacity(style.opacity, |window| {
++                                    f(&style, scroll_offset, hitbox, window, cx)
++                                })
++                            };
++                            // Claudius GF924: nobody sees its texts.
++                            let result = if style.visibility == Visibility::Hidden {
++                                window.with_a11y_texts(false, prepaint)
++                            } else {
++                                prepaint(window)
++                            };
+                             (result, element_state)
+                         },
+                     )
+@@ -2613,6 +2660,7 @@
                                          if let Some(focus_handle) = &self.tracked_focus_handle {
                                              window.next_frame.tab_stops.insert(focus_handle);
                                          }
@@ -2401,10 +2499,13 @@
                                          if let Some(hitbox) = hitbox {
                                              #[cfg(debug_assertions)]
                                              self.paint_debug_info(
-@@ -2809,6 +2849,42 @@
-         }
-     }
- 
+@@ -2806,7 +2854,43 @@
+                 }),
+                 render_debug_text,
+             )
++        }
++    }
++
 +    /// Claudius GF923: an assistive technology's press runs the element's own click
 +    /// listeners, as Enter does. [`Self::write_a11y_info`] offers the action by the same rule.
 +    fn paint_a11y_press(
@@ -2421,7 +2522,7 @@
 +                .any(|(action, _)| *action == accesskit::Action::Click)
 +        {
 +            return;
-+        }
+         }
 +        let Some(global_id) = global_id else {
 +            return;
 +        };
@@ -2439,12 +2540,10 @@
 +                }
 +            },
 +        );
-+    }
-+
+     }
+ 
      fn paint_mouse_listeners(
-         &mut self,
-         hitbox: &Hitbox,
-@@ -2825,7 +2901,12 @@
+@@ -2825,7 +2909,12 @@
          // If this element can be focused, register a mouse down listener
          // that will automatically transfer focus when hitting the element.
          // This behavior can be suppressed by using `cx.prevent_default()`.
@@ -2982,7 +3081,7 @@
  use std::sync::{
      Arc,
      atomic::{AtomicBool, Ordering},
-@@ -266,9 +267,65 @@
+@@ -266,11 +267,71 @@
              }
              return;
          }
@@ -2995,7 +3094,7 @@
 +                || self.nodes.focus_controls_ancestor_of_current())
 +        {
              self.nodes.set_active_descendant(node_id);
-+        }
+         }
 +    }
 +
 +    /// Claudius U22h3: `node_id` controls the nodes whose author id
@@ -3018,9 +3117,11 @@
 +            focus: self.nodes.focus,
 +            active_descendant: self.nodes.active_descendant,
 +            controls: self.nodes.controls.len(),
++            #[cfg(any(test, feature = "test-support"))]
++            unread: self.nodes.unread.len(),
 +        })
-+    }
-+
+     }
+ 
 +    /// Claudius GF934: forgets the nodes made since `checkpoint`, as
 +    /// [`Window::transact`] does with the hitboxes: they are made again.
 +    pub(crate) fn roll_back(&mut self, checkpoint: A11yCheckpoint) {
@@ -3033,10 +3134,12 @@
 +            self.focus_ids.remove(&id);
 +            #[cfg(debug_assertions)]
 +            nodes.node_info.remove(&id);
-         }
++        }
 +        let seen = &nodes.seen_ids;
 +        nodes.author_ids.retain(|_, id| seen.contains(id));
 +        nodes.controls.truncate(checkpoint.controls);
++        #[cfg(any(test, feature = "test-support"))]
++        nodes.unread.truncate(checkpoint.unread);
 +        nodes.focus = checkpoint.focus;
 +        nodes.active_descendant = checkpoint.active_descendant;
 +        if let Some(node) = nodes.nodes_stack.last_mut() {
@@ -3046,10 +3149,12 @@
 +                node.set_children(children);
 +            }
 +        }
-     }
- 
++    }
++
      /// Clear per-frame state and push the root node to start a new frame.
-@@ -299,6 +356,28 @@
+     pub(crate) fn begin_frame(&mut self) {
+         self.focus_ids.clear();
+@@ -299,6 +360,37 @@
      }
  }
  
@@ -3062,6 +3167,13 @@
 +    pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
 +        self.a11y.debug.last_tree_update()
 +    }
++
++    /// Claudius GF924: the last frame's texts that a screen reader can't
++    /// read, in the order drawn (tests).
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn a11y_unread_texts(&self) -> &[UnreadText] {
++        &self.a11y.nodes.unread
++    }
 +}
 +
 +/// Claudius GF934: a place in a frame's nodes ([`A11y::checkpoint`]).
@@ -3073,12 +3185,14 @@
 +    focus: Option<NodeId>,
 +    active_descendant: Option<NodeId>,
 +    controls: usize,
++    #[cfg(any(test, feature = "test-support"))]
++    unread: usize,
 +}
 +
  /// Builder API for synthetic children. See the docs for
  /// [`Element::a11y_synthetic_children`].
  pub struct A11ySubtreeBuilder<'a> {
-@@ -368,7 +447,21 @@
+@@ -368,7 +460,26 @@
      }
  }
  
@@ -3093,6 +3207,11 @@
 +}
 +
  pub(crate) struct A11yNodeBuilder {
++    /// Claudius GF924: whether the texts drawn now have nodes, and the ones
++    /// drawn unread.
++    pub(crate) texts: TextNodes,
++    #[cfg(any(test, feature = "test-support"))]
++    unread: Vec<UnreadText>,
 +    /// Claudius GF925: the innermost scroll area being prepainted, and this
 +    /// frame's nodes in one with their bounds (in device pixels).
 +    pub(crate) scroller: Option<Rc<A11yScroller>>,
@@ -3100,7 +3219,7 @@
      ids_stack: SmallVec<[NodeId; 16]>,
      nodes_stack: SmallVec<[accesskit::Node; 16]>,
      /// This is the exact type required by accesskit, so we can't just make it a
-@@ -383,6 +476,10 @@
+@@ -383,19 +494,153 @@
      /// pattern, which allows a focused container to act as if a descendant is
      /// focused.
      active_descendant: Option<NodeId>,
@@ -3111,10 +3230,136 @@
      #[cfg(debug_assertions)]
      node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
  }
-@@ -390,12 +487,16 @@
+ 
++/// Claudius GF924: whether plain texts have nodes where they are drawn.
++#[derive(Clone, Copy, Default, PartialEq, Eq)]
++pub(crate) enum TextNodes {
++    /// Nothing around them said.
++    #[default]
++    Unset,
++    On,
++    /// Off, also in a scope inside: a hidden subtree, a second copy.
++    Never,
++}
++
++/// Claudius GF924: a text drawn without a node of its own that says it (tests).
++#[cfg(any(test, feature = "test-support"))]
++#[derive(Clone, Debug, PartialEq)]
++pub struct UnreadText {
++    /// The text.
++    pub text: SharedString,
++    /// The control around it that doesn't say it either; `None` when it isn't
++    /// in one.
++    pub lost_in: Option<accesskit::Role>,
++}
++
++/// A control whose name stands for the texts in it.
++fn speaks_for_its_texts(role: accesskit::Role) -> bool {
++    use accesskit::Role::*;
++    matches!(
++        role,
++        Button
++            | DefaultButton
++            | Link
++            | CheckBox
++            | RadioButton
++            | Switch
++            | Tab
++            | MenuItem
++            | MenuItemCheckBox
++            | MenuItemRadio
++            | MenuListOption
++            | ListBoxOption
++            | Label
++            | Heading
++            | Image
++            | Math
++            | TextInput
++            | MultilineTextInput
++            | SearchInput
++            | PasswordInput
++            | NumberInput
++            | UrlInput
++            | EmailInput
++            | ComboBox
++            | EditableComboBox
++            | Slider
++            | ProgressIndicator
++            | Splitter
++    )
++}
++
++/// `text` as it is compared: lower case, white space folded.
++#[cfg(any(test, feature = "test-support"))]
++fn folded(text: &str) -> String {
++    let words: Vec<&str> = text.split_whitespace().collect();
++    words.join(" ").to_lowercase()
++}
++
  impl A11yNodeBuilder {
++    /// Claudius GF924: a text element of the ids in `path` was placed at
++    /// `bounds`. It gets a static text's node where [`Self::texts`] is on,
++    /// unless the control it is in speaks for it.
++    pub(crate) fn place_text(&mut self, text: &str, bounds: accesskit::Rect, path: u64) {
++        let is_space = |c: char| c.is_ascii_whitespace() || c == '\u{a0}';
++        let text = text.trim_matches(is_space);
++        if text.is_empty() || self.texts == TextNodes::Never {
++            return;
++        }
++        let control = self
++            .nodes_stack
++            .iter()
++            .rev()
++            .find(|node| speaks_for_its_texts(node.role()));
++        #[cfg(any(test, feature = "test-support"))]
++        {
++            let lost_in = control.map(|node| {
++                let said = [node.label(), node.value(), node.description()];
++                let text = folded(text);
++                let says = said
++                    .iter()
++                    .flatten()
++                    .any(|said| folded(said).contains(&text));
++                (node.role(), says)
++            });
++            let unread = match lost_in {
++                Some((_, says)) => !says,
++                None => self.texts != TextNodes::On,
++            };
++            if unread {
++                self.unread.push(UnreadText {
++                    text: text.to_owned().into(),
++                    lost_in: lost_in.map(|(role, _)| role),
++                });
++            }
++        }
++        if control.is_some() || self.texts != TextNodes::On {
++            return;
++        }
++        let mut n = 0u32;
++        let id = loop {
++            let mut hasher = std::hash::DefaultHasher::default();
++            (path, "a11y-text", text, n).hash(&mut hasher);
++            let id = NodeId(hasher.finish());
++            if !self.seen_ids.contains(&id) {
++                break id;
++            }
++            n += 1;
++        };
++        let mut node = accesskit::Node::new(accesskit::Role::Label);
++        node.set_value(text);
++        node.set_bounds(bounds);
++        // A text in a live region is read when a screen reader comes to it;
++        // the region's value is what is announced.
++        node.set_live(accesskit::Live::Off);
++        self.push_leaf(id, node);
++    }
++
      fn new() -> Self {
          Self {
++            texts: TextNodes::Unset,
++            #[cfg(any(test, feature = "test-support"))]
++            unread: Vec::new(),
 +            scroller: None,
 +            scrolled: FxHashMap::default(),
              ids_stack: SmallVec::new(),
@@ -3128,7 +3373,7 @@
              #[cfg(debug_assertions)]
              node_info: FxHashMap::default(),
          }
-@@ -426,32 +527,91 @@
+@@ -426,32 +671,91 @@
      /// top-of-stack node.
      ///
      /// Returns `true` if the node was successfully pushed.
@@ -3222,7 +3467,7 @@
          self.all_nodes.push((id, node));
          true
      }
-@@ -487,6 +647,10 @@
+@@ -487,6 +791,13 @@
          self.nodes_stack.push(root_node);
          self.focus = None;
          self.active_descendant = None;
@@ -3230,10 +3475,13 @@
 +        self.controls.clear();
 +        self.scroller = None;
 +        self.scrolled.clear();
++        self.texts = TextNodes::Unset;
++        #[cfg(any(test, feature = "test-support"))]
++        self.unread.clear();
      }
  
      /// Returns whether a node with the given ID has been pushed in this frame.
-@@ -575,6 +739,7 @@
+@@ -575,6 +886,7 @@
              _ => self.focus.unwrap_or(ROOT_NODE_ID),
          };
  
@@ -3241,7 +3489,7 @@
          let nodes = std::mem::take(&mut self.all_nodes);
          let update = TreeUpdate {
              nodes,
-@@ -584,6 +749,28 @@
+@@ -584,6 +896,28 @@
          };
  
          Self::repair_tree_update(update)
@@ -3270,7 +3518,7 @@
      }
  
      /// Accesskit panics on invalid [`TreeUpdate`]s. This function defensively
-@@ -877,8 +1064,90 @@
+@@ -877,8 +1211,90 @@
          a11y.nodes.pop(); // second
  
          a11y.nodes.pop(); // container

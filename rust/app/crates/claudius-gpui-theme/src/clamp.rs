@@ -752,11 +752,12 @@ impl Element for ClampedText {
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut Window,
+        window: &mut Window,
         _: &mut App,
     ) {
+        window.place_a11y_text(&self.text, bounds);
     }
 
     fn paint(

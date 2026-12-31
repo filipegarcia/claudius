@@ -2485,9 +2485,17 @@ impl Interactivity {
 
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
-                            let result = window.with_element_opacity(style.opacity, |window| {
-                                f(&style, scroll_offset, hitbox, window, cx)
-                            });
+                            let prepaint = |window: &mut Window| {
+                                window.with_element_opacity(style.opacity, |window| {
+                                    f(&style, scroll_offset, hitbox, window, cx)
+                                })
+                            };
+                            // Claudius GF924: nobody sees its texts.
+                            let result = if style.visibility == Visibility::Hidden {
+                                window.with_a11y_texts(false, prepaint)
+                            } else {
+                                prepaint(window)
+                            };
                             (result, element_state)
                         },
                     )

@@ -298,6 +298,8 @@ impl A11y {
             focus: self.nodes.focus,
             active_descendant: self.nodes.active_descendant,
             controls: self.nodes.controls.len(),
+            #[cfg(any(test, feature = "test-support"))]
+            unread: self.nodes.unread.len(),
         })
     }
 
@@ -317,6 +319,8 @@ impl A11y {
         let seen = &nodes.seen_ids;
         nodes.author_ids.retain(|_, id| seen.contains(id));
         nodes.controls.truncate(checkpoint.controls);
+        #[cfg(any(test, feature = "test-support"))]
+        nodes.unread.truncate(checkpoint.unread);
         nodes.focus = checkpoint.focus;
         nodes.active_descendant = checkpoint.active_descendant;
         if let Some(node) = nodes.nodes_stack.last_mut() {
@@ -365,6 +369,13 @@ impl Window {
     pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
         self.a11y.debug.last_tree_update()
     }
+
+    /// Claudius GF924: the last frame's texts that a screen reader can't
+    /// read, in the order drawn (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn a11y_unread_texts(&self) -> &[UnreadText] {
+        &self.a11y.nodes.unread
+    }
 }
 
 /// Claudius GF934: a place in a frame's nodes ([`A11y::checkpoint`]).
@@ -376,6 +387,8 @@ pub(crate) struct A11yCheckpoint {
     focus: Option<NodeId>,
     active_descendant: Option<NodeId>,
     controls: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    unread: usize,
 }
 
 /// Builder API for synthetic children. See the docs for
@@ -458,6 +471,11 @@ pub(crate) struct A11yScroller {
 }
 
 pub(crate) struct A11yNodeBuilder {
+    /// Claudius GF924: whether the texts drawn now have nodes, and the ones
+    /// drawn unread.
+    pub(crate) texts: TextNodes,
+    #[cfg(any(test, feature = "test-support"))]
+    unread: Vec<UnreadText>,
     /// Claudius GF925: the innermost scroll area being prepainted, and this
     /// frame's nodes in one with their bounds (in device pixels).
     pub(crate) scroller: Option<Rc<A11yScroller>>,
@@ -484,9 +502,135 @@ pub(crate) struct A11yNodeBuilder {
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
 }
 
+/// Claudius GF924: whether plain texts have nodes where they are drawn.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum TextNodes {
+    /// Nothing around them said.
+    #[default]
+    Unset,
+    On,
+    /// Off, also in a scope inside: a hidden subtree, a second copy.
+    Never,
+}
+
+/// Claudius GF924: a text drawn without a node of its own that says it (tests).
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnreadText {
+    /// The text.
+    pub text: SharedString,
+    /// The control around it that doesn't say it either; `None` when it isn't
+    /// in one.
+    pub lost_in: Option<accesskit::Role>,
+}
+
+/// A control whose name stands for the texts in it.
+fn speaks_for_its_texts(role: accesskit::Role) -> bool {
+    use accesskit::Role::*;
+    matches!(
+        role,
+        Button
+            | DefaultButton
+            | Link
+            | CheckBox
+            | RadioButton
+            | Switch
+            | Tab
+            | MenuItem
+            | MenuItemCheckBox
+            | MenuItemRadio
+            | MenuListOption
+            | ListBoxOption
+            | Label
+            | Heading
+            | Image
+            | Math
+            | TextInput
+            | MultilineTextInput
+            | SearchInput
+            | PasswordInput
+            | NumberInput
+            | UrlInput
+            | EmailInput
+            | ComboBox
+            | EditableComboBox
+            | Slider
+            | ProgressIndicator
+            | Splitter
+    )
+}
+
+/// `text` as it is compared: lower case, white space folded.
+#[cfg(any(test, feature = "test-support"))]
+fn folded(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
 impl A11yNodeBuilder {
+    /// Claudius GF924: a text element of the ids in `path` was placed at
+    /// `bounds`. It gets a static text's node where [`Self::texts`] is on,
+    /// unless the control it is in speaks for it.
+    pub(crate) fn place_text(&mut self, text: &str, bounds: accesskit::Rect, path: u64) {
+        let is_space = |c: char| c.is_ascii_whitespace() || c == '\u{a0}';
+        let text = text.trim_matches(is_space);
+        if text.is_empty() || self.texts == TextNodes::Never {
+            return;
+        }
+        let control = self
+            .nodes_stack
+            .iter()
+            .rev()
+            .find(|node| speaks_for_its_texts(node.role()));
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            let lost_in = control.map(|node| {
+                let said = [node.label(), node.value(), node.description()];
+                let text = folded(text);
+                let says = said
+                    .iter()
+                    .flatten()
+                    .any(|said| folded(said).contains(&text));
+                (node.role(), says)
+            });
+            let unread = match lost_in {
+                Some((_, says)) => !says,
+                None => self.texts != TextNodes::On,
+            };
+            if unread {
+                self.unread.push(UnreadText {
+                    text: text.to_owned().into(),
+                    lost_in: lost_in.map(|(role, _)| role),
+                });
+            }
+        }
+        if control.is_some() || self.texts != TextNodes::On {
+            return;
+        }
+        let mut n = 0u32;
+        let id = loop {
+            let mut hasher = std::hash::DefaultHasher::default();
+            (path, "a11y-text", text, n).hash(&mut hasher);
+            let id = NodeId(hasher.finish());
+            if !self.seen_ids.contains(&id) {
+                break id;
+            }
+            n += 1;
+        };
+        let mut node = accesskit::Node::new(accesskit::Role::Label);
+        node.set_value(text);
+        node.set_bounds(bounds);
+        // A text in a live region is read when a screen reader comes to it;
+        // the region's value is what is announced.
+        node.set_live(accesskit::Live::Off);
+        self.push_leaf(id, node);
+    }
+
     fn new() -> Self {
         Self {
+            texts: TextNodes::Unset,
+            #[cfg(any(test, feature = "test-support"))]
+            unread: Vec::new(),
             scroller: None,
             scrolled: FxHashMap::default(),
             ids_stack: SmallVec::new(),
@@ -651,6 +795,9 @@ impl A11yNodeBuilder {
         self.controls.clear();
         self.scroller = None;
         self.scrolled.clear();
+        self.texts = TextNodes::Unset;
+        #[cfg(any(test, feature = "test-support"))]
+        self.unread.clear();
     }
 
     /// Returns whether a node with the given ID has been pushed in this frame.
