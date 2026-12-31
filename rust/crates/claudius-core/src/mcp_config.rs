@@ -20,11 +20,12 @@
 //! `.mcp.json` with [`atomic_write::save`] (`writeJson`), so a failed save
 //! leaves the old file whole.
 //!
-//! An add or a remove is a read-modify-write of one file, so the two are
-//! serialized per file (CC 2.1.318, `withFileLock`): overlapping requests
-//! (a double submit, two tabs) can't drop each other's server. The lock is
-//! in-process, as in TS: it can't stop the CLI writing the file between
-//! our read and write.
+//! An add or a remove is a read-modify-write of one file, so it takes that
+//! file's settings lock (CC 2.1.318 and 2.1.330,
+//! [`settings::with_settings_file_lock`]): neither an overlapping add nor
+//! any other save of the same settings file can drop its server, or be
+//! dropped by it. The lock is in-process, as in TS: it can't stop the CLI
+//! writing the file between our read and write.
 //!
 //! The odd shapes follow the JS the TS runs on them: `name in servers`
 //! also finds `Object.prototype` (and, for an array, `Array.prototype`)
@@ -34,15 +35,13 @@
 //! `TypeError` (`in` on a primitive, a property set on a primitive file,
 //! a `null` settings file) the call fails ([`McpConfigError::Type`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::js;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
-use tokio::sync::OwnedMutexGuard;
 
 use crate::claude_global_config;
 use crate::node_fs::{self, NodeError};
@@ -964,84 +963,6 @@ pub fn list_configured(cwd: &str) -> Result<Vec<ConfiguredServer>> {
     list_configured_with_errors(cwd).map(|r| r.servers)
 }
 
-/// One file's lock, and how many callers hold or wait for it.
-struct FileLockEntry {
-    lock: Arc<tokio::sync::Mutex<()>>,
-    users: usize,
-}
-
-/// `fileChains`: the per-file locks. A file has an entry only while
-/// someone holds or waits for its lock (TS deletes a chain once its last
-/// link settles), so the map doesn't grow with every file ever written.
-static FILE_LOCKS: LazyLock<Mutex<HashMap<PathBuf, FileLockEntry>>> =
-    LazyLock::new(Default::default);
-
-fn file_locks() -> MutexGuard<'static, HashMap<PathBuf, FileLockEntry>> {
-    FILE_LOCKS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A caller's place in a file's queue. Leaving it, done, failed or
-/// cancelled while waiting, drops the file's entry once nobody else is in
-/// it.
-struct Ticket {
-    file: PathBuf,
-}
-
-impl Drop for Ticket {
-    fn drop(&mut self) {
-        let mut locks = file_locks();
-        if let Some(entry) = locks.get_mut(&self.file) {
-            entry.users -= 1;
-            if entry.users == 0 {
-                locks.remove(&self.file);
-            }
-        }
-    }
-}
-
-/// A held file lock ([`lock_file`]); dropping it lets the next caller in.
-pub struct FileLock {
-    // Fields drop in order: the lock is released before the ticket leaves
-    // the queue, so a file keeps its entry for as long as its lock is held.
-    // (The other order would be as safe: the caller's work is done by the
-    // time this drops.)
-    _guard: OwnedMutexGuard<()>,
-    _ticket: Ticket,
-}
-
-/// `withFileLock(file, …)`'s wait: the lock on `file`, once every earlier
-/// caller on it is done (first come, first served; a failed call doesn't
-/// wedge it). Keyed on the path as given, which [`target_file`] resolves
-/// as `assertWithin` does, never through `realpath`.
-pub async fn lock_file(file: &Path) -> FileLock {
-    let (lock, ticket) = {
-        let mut locks = file_locks();
-        let entry = locks
-            .entry(file.to_path_buf())
-            .or_insert_with(|| FileLockEntry {
-                lock: Arc::default(),
-                users: 0,
-            });
-        entry.users += 1;
-        (
-            entry.lock.clone(),
-            Ticket {
-                file: file.to_path_buf(),
-            },
-        )
-    };
-    FileLock {
-        _guard: lock.lock_owned().await,
-        _ticket: ticket,
-    }
-}
-
-/// How many callers hold or wait for `file`'s lock; `None` once nobody
-/// does and its entry is gone.
-pub fn file_lock_users(file: &Path) -> Option<usize> {
-    file_locks().get(file).map(|e| e.users)
-}
-
 /// `mcpTargetFile(scope, cwd)`: the file an add or remove in `scope`
 /// rewrites, and so the lock it takes: `projectMcpJsonPath(cwd)` or
 /// `pathFor("user" | "local", cwd)`. Every cwd shares the user scope's.
@@ -1056,17 +977,20 @@ pub fn target_file(scope: Scope, cwd: &str) -> Result<PathBuf> {
 }
 
 /// `upsertServer(scope, cwd, name, config)`: [`upsert_server_unlocked`]
-/// under the scope file's lock.
+/// under the lock every save of the scope's file takes
+/// ([`settings::with_settings_file_lock`], CC 2.1.330).
 pub async fn upsert_server(scope: Scope, cwd: &str, name: &str, config: &Value) -> Result<()> {
-    let _lock = lock_file(&target_file(scope, cwd)?).await;
-    upsert_server_unlocked(scope, cwd, name, config)
+    settings::with_settings_file_lock(target_file(scope, cwd)?, || {
+        upsert_server_unlocked(scope, cwd, name, config)
+    })
 }
 
 /// `removeServer(scope, cwd, name)`: [`remove_server_unlocked`] under the
-/// scope file's lock.
+/// same lock.
 pub async fn remove_server(scope: Scope, cwd: &str, name: &str) -> Result<bool> {
-    let _lock = lock_file(&target_file(scope, cwd)?).await;
-    remove_server_unlocked(scope, cwd, name)
+    settings::with_settings_file_lock(target_file(scope, cwd)?, || {
+        remove_server_unlocked(scope, cwd, name)
+    })
 }
 
 /// `upsertServerUnlocked(scope, cwd, name, config)`: set
@@ -1159,6 +1083,8 @@ fn remove_server_unlocked(scope: Scope, cwd: &str, name: &str) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[test]

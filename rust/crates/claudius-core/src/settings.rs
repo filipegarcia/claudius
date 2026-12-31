@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
 
 use claudius_agent::js;
 use serde_json::{Map, Value};
@@ -225,66 +225,78 @@ static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 // ─── Per-file re-entrant settings lock (CC 2.1.330) ──────────────────────
 
-static SETTINGS_FILE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+/// One file's callers, by ticket: whose turn it is, and the next to give.
+#[derive(Default)]
+struct Queue {
+    serving: u64,
+    next: u64,
+}
+
+/// The files somebody holds or waits for (`settingsFileChains`); an entry
+/// goes with its last caller.
+static QUEUES: LazyLock<Mutex<HashMap<PathBuf, Queue>>> = LazyLock::new(Default::default);
+/// Some file's turn moved on.
+static NEXT_TURN: Condvar = Condvar::new();
 
 thread_local! {
-    static HELD_SETTINGS_LOCKS: RefCell<HashSet<PathBuf>> = RefCell::new(HashSet::new());
+    /// The files this thread holds (`settingsLockHeld`).
+    static HELD: RefCell<HashSet<PathBuf>> = RefCell::default();
 }
 
-fn settings_file_locks() -> &'static Mutex<HashMap<PathBuf, Arc<Mutex<()>>>> {
-    SETTINGS_FILE_LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
-}
+/// This thread's turn on a file; dropping it, on a panic too, lets the next
+/// caller in.
+struct Turn(PathBuf);
 
-struct HeldLockGuard(PathBuf);
-
-impl Drop for HeldLockGuard {
-    fn drop(&mut self) {
-        HELD_SETTINGS_LOCKS.with(|held| {
-            held.borrow_mut().remove(&self.0);
-        });
+impl Turn {
+    fn wait(file: &Path) -> Turn {
+        let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+        let queue = queues.entry(file.to_path_buf()).or_default();
+        let mine = queue.next;
+        queue.next += 1;
+        drop(
+            NEXT_TURN
+                .wait_while(queues, |q| q.get(file).is_some_and(|q| q.serving != mine))
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        HELD.with_borrow_mut(|held| held.insert(file.to_path_buf()));
+        Turn(file.to_path_buf())
     }
 }
 
-/// Run `f` holding `file`'s in-process settings lock (re-entrant on the same
-/// thread, CC 2.1.330).
+impl Drop for Turn {
+    fn drop(&mut self) {
+        HELD.with_borrow_mut(|held| held.remove(&self.0));
+        let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(queue) = queues.get_mut(&self.0) {
+            queue.serving += 1;
+            if queue.serving == queue.next {
+                queues.remove(&self.0);
+            }
+        }
+        NEXT_TURN.notify_all();
+    }
+}
+
+/// `withSettingsFileLock(file, fn)`: run `f` holding `file`'s settings lock.
 ///
-/// Serializes read-modify-write sequences targeting the same settings file so
-/// concurrent saves don't drop each other's changes. A panic or error inside
-/// `f` releases the lock cleanly for subsequent callers.
+/// The one lock of a settings file or `.mcp.json`: everything that reads
+/// one, changes it and writes it back does so in here, or a save landing
+/// between the two is undone (GF89). First come, first served, as the TS's
+/// promise chain. Re-entrant on the same thread, so a writer may call
+/// another one of the same file. `f` can't await, so the lock never outlives
+/// the thread that took it.
+///
+/// `file` is a resolved path ([`settings_path`],
+/// [`crate::mcp_config::target_file`]), compared as text as in the TS: two
+/// links to one file are two locks. In-process only: the CLI, or another
+/// Claudius, can still write between the read and the write.
 pub fn with_settings_file_lock<T>(file: impl AsRef<Path>, f: impl FnOnce() -> T) -> T {
-    let key = file.as_ref().to_path_buf();
-    let already_held = HELD_SETTINGS_LOCKS.with(|held| held.borrow().contains(&key));
-    if already_held {
+    let file = file.as_ref();
+    if HELD.with_borrow(|held| held.contains(file)) {
         return f();
     }
-    let file_mutex = {
-        let mut map = settings_file_locks()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        Arc::clone(
-            map.entry(key.clone())
-                .or_insert_with(|| Arc::new(Mutex::new(()))),
-        )
-    };
-    let result = {
-        let _file_guard = file_mutex.lock().unwrap_or_else(|e| e.into_inner());
-        HELD_SETTINGS_LOCKS.with(|held| {
-            held.borrow_mut().insert(key.clone());
-        });
-        let _held_guard = HeldLockGuard(key.clone());
-        f()
-    };
-    {
-        let mut map = settings_file_locks()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if Arc::strong_count(&file_mutex) == 2
-            && map.get(&key).is_some_and(|m| Arc::ptr_eq(m, &file_mutex))
-        {
-            map.remove(&key);
-        }
-    }
-    result
+    let _turn = Turn::wait(file);
+    f()
 }
 
 /// Run a read-modify-write of one scope's settings file under its lock
@@ -1002,5 +1014,36 @@ mod tests {
                 "missing rule {i} in {allow:?}"
             );
         }
+    }
+
+    /// First come, first served, as the TS's chain: of two saves of one key,
+    /// the later one wins. The queue goes with its last caller.
+    #[test]
+    fn settings_lock_serves_callers_in_order() {
+        const N: u64 = 6;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let queued = || QUEUES.lock().unwrap().get(&file).map(|q| q.next);
+        let served = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            with_settings_file_lock(&file, || {
+                for i in 0..N {
+                    let (file, served) = (&file, &served);
+                    s.spawn(move || {
+                        with_settings_file_lock(file, || served.lock().unwrap().push(i));
+                    });
+                    // The next one comes once this one is in the queue.
+                    while queued() < Some(i + 2) {
+                        std::thread::yield_now();
+                    }
+                }
+                // Another file, and this one again, don't wait.
+                with_settings_file_lock(dir.path().join("other.json"), || {
+                    with_settings_file_lock(&file, || assert!(served.lock().unwrap().is_empty()));
+                });
+            });
+        });
+        assert_eq!(*served.lock().unwrap(), (0..N).collect::<Vec<_>>());
+        assert_eq!(queued(), None);
     }
 }

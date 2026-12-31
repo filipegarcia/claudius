@@ -2,7 +2,8 @@
 //! `d2955de1`): `.mcp.json` saves write a temp file and rename it, so a
 //! reader never sees an empty or cut-off file and a save that fails part way
 //! leaves the old one whole; adds and removes on one file wait for each
-//! other (`withFileLock`, keyed on the resolved file), so overlapping ones
+//! other, and for any other save of a settings file (`withSettingsFileLock`,
+//! keyed on the resolved file), so overlapping ones
 //! keep every server. The single-request cases (mode kept, symlinks written
 //! through, read-only folders, stale temps, a folder in the way, a few
 //! overlapping batches) replay the TS through the routes in
@@ -15,9 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use claudius_core::mcp_config::{self, file_lock_users, lock_file, target_file};
+use claudius_core::mcp_config::{self, target_file};
 use claudius_core::paths;
-use claudius_core::settings::Scope;
+use claudius_core::settings::{self, Scope, with_settings_file_lock};
 use serde_json::{Value, json};
 
 const WRITERS: usize = 8;
@@ -123,7 +124,6 @@ async fn concurrent_adds_never_tear_or_drop_a_server() {
     let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "every save kept the mode");
     assert_eq!(names(Path::new(&cwd)), [".mcp.json"], "no temp file left");
-    assert_eq!(file_lock_users(&file), None, "the lock's entry is gone");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -162,7 +162,6 @@ async fn overlapping_adds_and_removes_keep_every_server() {
     want.sort();
     assert_eq!(got, want);
     assert_eq!(names(Path::new(&cwd)), [".mcp.json"]);
-    assert_eq!(file_lock_users(&file), None);
 }
 
 /// The user scope's file is the same for every cwd, so is its lock.
@@ -191,34 +190,51 @@ async fn user_scope_requests_from_different_cwds_share_the_lock() {
     }
     assert_eq!(servers(&file).len(), N, "every add landed");
     assert_eq!(names(&home.join(".claude")), ["settings.json"]);
-    assert_eq!(file_lock_users(&file), None);
+}
+
+/// Holds `file`'s lock on a thread of its own until told to let go.
+struct Held {
+    release: std::sync::mpsc::Sender<()>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+fn hold(file: PathBuf) -> Held {
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let (locked, held) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        with_settings_file_lock(file, || {
+            locked.send(()).unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(20));
+        });
+    });
+    held.recv().unwrap();
+    Held { release, thread }
+}
+
+impl Held {
+    fn release(self) {
+        self.release.send(()).unwrap();
+        self.thread.join().unwrap();
+    }
 }
 
 /// While one caller holds a file's lock, an add or remove on that file
-/// waits (from any spelling of the cwd), one on another file doesn't, and
-/// a waiter that gives up leaves no entry behind.
+/// waits (from any spelling of the cwd) and one on another file doesn't.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_held_lock_holds_back_only_its_own_file() {
     let (_dir, cwd) = cwd();
     let mcp_json = PathBuf::from(format!("{cwd}/.mcp.json"));
     let key = target_file(Scope::Project, &cwd).unwrap();
     assert_eq!(key, mcp_json);
-    let held = lock_file(&key).await;
-    assert_eq!(file_lock_users(&key), Some(1));
+    let held = hold(key);
 
     // The same file through a cwd spelled another way waits.
     let spelled = format!("{cwd}/./sub/..//");
     std::fs::create_dir(format!("{cwd}/sub")).unwrap();
-    let waiting = tokio::spawn({
-        let cwd = spelled.clone();
-        async move { mcp_config::upsert_server(Scope::Project, &cwd, "late", &server("late")).await }
+    let waiting = tokio::spawn(async move {
+        mcp_config::upsert_server(Scope::Project, &spelled, "late", &server("late")).await
     });
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while file_lock_users(&key) < Some(2) {
-        assert!(std::time::Instant::now() < deadline, "the add queued");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!waiting.is_finished());
     assert!(!mcp_json.exists(), "nothing written while the lock is held");
 
@@ -231,27 +247,59 @@ async fn a_held_lock_holds_back_only_its_own_file() {
     .expect("the local scope's file has its own lock")
     .unwrap();
 
-    // A waiter that is dropped leaves the queue.
-    let gives_up = tokio::spawn({
-        let cwd = cwd.clone();
-        async move { mcp_config::remove_server(Scope::Project, &cwd, "late").await }
-    });
-    while file_lock_users(&key) < Some(3) {
-        assert!(std::time::Instant::now() < deadline, "the remove queued");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    gives_up.abort();
-    assert!(gives_up.await.unwrap_err().is_cancelled());
-    assert_eq!(file_lock_users(&key), Some(2));
-
-    drop(held);
+    held.release();
     waiting.await.unwrap().unwrap();
     assert_eq!(servers(&mcp_json).keys().collect::<Vec<_>>(), ["late"]);
-    assert_eq!(
-        file_lock_users(&key),
-        None,
-        "the entry is dropped once idle"
-    );
+}
+
+/// GF89: an MCP add or remove takes the lock every other save of that
+/// settings file takes, so it can't read the file in the middle of one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_mcp_save_waits_for_a_settings_save_of_the_same_file() {
+    let (_dir, cwd) = cwd();
+    let local = PathBuf::from(format!("{cwd}/.claude/settings.local.json"));
+    mcp_config::upsert_server(Scope::Local, &cwd, "gone", &server("gone"))
+        .await
+        .unwrap();
+    let (read, go_on) = (std::sync::Barrier::new(2), std::sync::Barrier::new(2));
+    std::thread::scope(|s| {
+        // A settings save, stopped between its read and its write.
+        s.spawn(|| {
+            settings::with_settings_lock(Scope::Local, &cwd, || {
+                let mut current = settings::read_settings(Scope::Local, &cwd).unwrap();
+                read.wait();
+                go_on.wait();
+                current.insert("saved".into(), json!(true));
+                settings::write_settings(Scope::Local, &cwd, &current).unwrap();
+            });
+        });
+        read.wait();
+        let rt = tokio::runtime::Handle::current();
+        let (a, b, rt2) = (cwd.clone(), cwd.clone(), rt.clone());
+        let add = s.spawn(move || {
+            rt.block_on(mcp_config::upsert_server(
+                Scope::Local,
+                &a,
+                "new",
+                &server("new"),
+            ))
+            .unwrap();
+        });
+        let remove = s.spawn(move || {
+            rt2.block_on(mcp_config::remove_server(Scope::Local, &b, "gone"))
+                .unwrap()
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        let early = (add.is_finished(), remove.is_finished());
+        go_on.wait();
+        add.join().unwrap();
+        assert!(remove.join().unwrap(), "the server was there");
+        assert_eq!(early, (false, false), "both waited for the save");
+    });
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&local).unwrap()).unwrap();
+    assert_eq!(v["saved"], json!(true), "the settings save landed");
+    let kept: Vec<&String> = v["mcpServers"].as_object().unwrap().keys().collect();
+    assert_eq!(kept, ["new"], "so did the add and the remove");
 }
 
 /// A failed save releases the lock: the next caller goes ahead.
@@ -272,7 +320,6 @@ async fn a_failed_save_does_not_wedge_the_lock() {
         )),
         "{msg}"
     );
-    assert_eq!(file_lock_users(&file), None);
     tokio::time::timeout(
         Duration::from_secs(5),
         mcp_config::upsert_server(Scope::Project, &cwd, "b", &server("b")),
