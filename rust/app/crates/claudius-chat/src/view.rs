@@ -1365,6 +1365,15 @@ impl TranscriptView {
         }
     }
 
+    /// `useRateLimitWarningPct` (Settings; default 50): below it a rate-limit
+    /// warning has no pill.
+    pub fn set_rate_limit_warning_pct(&mut self, pct: f64, cx: &mut Context<Self>) {
+        if self.opts.rate_limit_warning_pct != pct {
+            self.opts.rate_limit_warning_pct = pct;
+            self.redraw(cx);
+        }
+    }
+
     /// `SystemPillLevers`: the session's model and effort (the rate-limit
     /// pill's burn-down chips) and plan tier ("Get more usage").
     pub fn set_levers(&mut self, levers: Levers, cx: &mut Context<Self>) {

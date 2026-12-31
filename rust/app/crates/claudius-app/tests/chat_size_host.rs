@@ -588,3 +588,56 @@ fn chat_size_full_fills_the_pane_and_survives_reload() {
     );
     assert_eq!(aligned(cx2), px(768.));
 }
+
+/// GF109: the chat's rate-limit pill keeps to Settings' threshold, at once
+/// and from the start.
+#[test]
+fn the_rate_limit_threshold_reaches_the_open_chat() {
+    let mut app = app();
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Go on.");
+    s.text("msg_1", "Going.");
+    s.rate_limit(
+        json!({"status": "allowed_warning", "rateLimitType": "five_hour",
+        "utilization": 0.6}),
+    );
+    s.result();
+    let src = FixtureTranscripts::new();
+    src.insert(ids::DEMO, &s.lines());
+    let transcripts: Arc<dyn TranscriptSource> = Arc::new(src);
+    let mut store = LocalStore::in_memory();
+    store.set("claudius.rateLimitWarningPct", "90");
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        let mut shell = Shell::with_parts(
+            data,
+            transcripts,
+            Appearance::Fixed(ThemeName::Dark),
+            store,
+            window,
+            cx,
+        );
+        shell.set_settings_data(
+            Arc::new(FixtureSettingsData::demo()),
+            "/Users/demo/src/claudius".into(),
+            cx,
+        );
+        shell
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    settle(cx);
+    assert!(cx.debug_bounds("assistant-message").is_some());
+    assert!(
+        cx.debug_bounds("rate-limit-pill").is_none(),
+        "60% is under 90%"
+    );
+    let screen = cx
+        .read(|cx| shell.read(cx).settings_screen().cloned())
+        .unwrap();
+    cx.update(|_, cx| screen.update(cx, |_, cx| cx.emit(SettingsEvent::RateLimitPct(50))));
+    // No forced redraw: the change asks for its own.
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rate-limit-pill").is_some());
+}

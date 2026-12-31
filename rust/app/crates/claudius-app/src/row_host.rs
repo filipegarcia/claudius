@@ -94,7 +94,9 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
         last_shown_at: tips::read_last_shown(shell.store.get(tips::LAST_SHOWN_KEY)),
         dismissed: tips::read_dismissals(shell.store.get(tips::DISMISSALS_KEY)),
     };
+    let rate_limit_pct = shell.rate_limit_warning_pct();
     view.update(cx, |v, cx| {
+        v.set_rate_limit_warning_pct(rate_limit_pct, cx);
         v.set_tip_context(ctx, cx);
         v.set_row_actions_enabled(live, cx);
         v.set_workspace_id(workspace, cx);

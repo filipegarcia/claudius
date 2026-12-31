@@ -176,6 +176,7 @@ pub(crate) struct DetachedChatInit {
     pub title: String,
     pub theme: ThemeName,
     pub chat_size: ChatSize,
+    pub rate_limit_pct: f64,
     pub live_chat: bool,
     pub data: Arc<dyn ShellData>,
     pub transcripts: Arc<dyn TranscriptSource>,
@@ -193,6 +194,8 @@ pub struct DetachedChatWindow {
     title: String,
     theme: ThemeName,
     chat_size: ChatSize,
+    /// The rate-limit warning threshold (`useRateLimitWarningPct`).
+    rate_limit_pct: f64,
     live_chat: bool,
     claim_requested: bool,
     focus: FocusHandle,
@@ -230,6 +233,7 @@ impl DetachedChatWindow {
             title: init.title,
             theme: init.theme,
             chat_size: init.chat_size,
+            rate_limit_pct: init.rate_limit_pct,
             live_chat: init.live_chat,
             claim_requested: false,
             focus: cx.focus_handle(),
@@ -285,6 +289,14 @@ impl DetachedChatWindow {
                 p.set_theme(theme, cx);
             }
             cx.notify();
+        }
+    }
+
+    /// Settings changed the rate-limit warning threshold (GF109).
+    pub fn set_rate_limit_pct(&mut self, pct: f64, cx: &mut Context<Self>) {
+        self.rate_limit_pct = pct;
+        if let Some(t) = &self.transcript {
+            t.update(cx, |v, cx| v.set_rate_limit_warning_pct(pct, cx));
         }
     }
 
@@ -438,8 +450,10 @@ impl DetachedChatWindow {
                 let (transport, rt) = c.transport();
                 crate::card_host::image_loader_over(transport, rt)
             });
+            let rate_limit_pct = self.rate_limit_pct;
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, tab.clone(), theme, cx);
+                v.set_rate_limit_warning_pct(rate_limit_pct, cx);
                 v.set_image_loader(images, cx);
                 v.set_on_row_action(Box::new(|action, _window, cx| {
                     if let RowAction::OpenUrl(url) = action {
@@ -856,6 +870,7 @@ impl Shell {
             title: title.clone(),
             theme: self.theme,
             chat_size: self.chat_size(),
+            rate_limit_pct: self.rate_limit_warning_pct(),
             live_chat: self.state.is_live_chat(),
             data: self.data.clone(),
             transcripts: self.transcripts.clone(),
@@ -950,6 +965,14 @@ impl Shell {
         let theme = self.theme;
         for entry in self.detached_chats.values() {
             entry.view.update(cx, |v, cx| v.set_theme(theme, cx));
+        }
+    }
+
+    /// The rate-limit warning threshold into the open detached windows.
+    pub(crate) fn sync_detached_rate_limits(&self, cx: &mut Context<Self>) {
+        let pct = self.rate_limit_warning_pct();
+        for entry in self.detached_chats.values() {
+            entry.view.update(cx, |v, cx| v.set_rate_limit_pct(pct, cx));
         }
     }
 }

@@ -855,6 +855,10 @@ impl GitScreen {
     }
 
     /// The page state (tests, the screenshots).
+    pub fn theme(&self) -> ThemeName {
+        self.theme
+    }
+
     pub fn page(&self) -> Option<&GitPage> {
         self.mounted.as_ref().map(|m| &m.page)
     }
@@ -868,6 +872,15 @@ impl GitScreen {
     pub fn sync(&mut self, scope: Option<Scope>, theme: ThemeName, cx: &mut Context<Self>) {
         let theme_changed = self.theme != theme;
         self.theme = theme;
+        // The file windows it opened follow too, whatever page shows.
+        for (_, child) in &self.windows {
+            child.update(cx, |s, cx| {
+                if s.theme != theme {
+                    s.theme = theme;
+                    cx.notify();
+                }
+            });
+        }
         match (scope, self.mounted.as_mut()) {
             (None, None) => {}
             (None, Some(_)) => {
@@ -4221,19 +4234,6 @@ fn submenu_rect(p: &GitPage, vw: Pixels, vh: Pixels) -> Option<(f64, f64, f64, f
     Some((x, y, change_menu::EST_WIDTH, h))
 }
 
-/// claudius-gpui-theme gives code editors the chat block's `#0a0a0a`; the
-/// TS's editor paints on `var(--background)` (as the Files page's, whose
-/// rule this is).
-fn paint_editors_on_background(theme: ThemeName, cx: &mut App) {
-    let want = Some(hsla(Tokens::of(theme).palette.background));
-    let t = gpui_kit::component::Theme::global_mut(cx);
-    if t.highlight_theme.style.editor_background != want {
-        let mut h = (*t.highlight_theme).clone();
-        h.style.editor_background = want;
-        t.highlight_theme = Arc::new(h);
-    }
-}
-
 /// A key on the console's prompt: ↑ / ↓ walk the history (GitConsole.tsx:175),
 /// ahead of the input's own caret moves. Whether it was taken.
 fn prompt_key(this: &mut GitScreen, ks: &gpui_kit::Keystroke, cx: &mut Context<GitScreen>) -> bool {
@@ -4501,7 +4501,6 @@ impl GitScreen {
         let mode = p.selected.as_ref().map_or(DiffMode::Worktree, |s| s.mode);
         let split = shows_split(p.split_mode, mode);
         let old = e.old_content.clone();
-        paint_editors_on_background(self.theme, cx);
         // ── the editable side
         let remake = self.editor_view.as_ref().is_none_or(|v| v.path != path);
         if remake {

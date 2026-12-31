@@ -271,11 +271,6 @@ fn main() -> anyhow::Result<()> {
                 Arc::new(fixture)
             }
         };
-    let appearance = match std::env::var("CLAUDIUS_APP_THEME") {
-        Ok(s) => Appearance::parse(&s)
-            .ok_or_else(|| anyhow::anyhow!("CLAUDIUS_APP_THEME={s}: not `system` or a theme id"))?,
-        Err(_) => Appearance::System,
-    };
     // Over the fixture, the bundled sessions' transcripts; the demo session
     // streams a reply every few seconds (a word each 60 ms).
     let fixture = if backend.is_none() {
@@ -315,6 +310,10 @@ fn main() -> anyhow::Result<()> {
     } else {
         LocalStore::open(store::default_path())
     };
+    // `CLAUDIUS_APP_THEME`, else the palette the user picked last (GF108).
+    let appearance =
+        Appearance::at_launch(std::env::var("CLAUDIUS_APP_THEME").ok().as_deref(), &store)
+            .map_err(anyhow::Error::msg)?;
     let workspaces_fixture = workspaces_fixture.unwrap_or_else(FixtureWorkspacesData::demo);
     let demo_notifications = demo_notifications.unwrap_or_else(FixtureNotificationsData::demo);
     // Deep links (U18b): the launch argv's `claudius://` arguments, then

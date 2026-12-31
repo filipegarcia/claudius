@@ -350,6 +350,23 @@ impl RailPanel {
         self.refresh(cx);
     }
 
+    /// The page wrote (or removed) `key` itself, as another hook on the same
+    /// `localStorage` key does: the rail reads it again, reporting nothing.
+    pub fn sync_pref(&mut self, key: &str, value: Option<String>, cx: &mut Context<Self>) {
+        if self.prefs.get(key) == value.as_ref() {
+            return;
+        }
+        match value {
+            Some(v) => {
+                self.prefs.insert(key.to_owned(), v);
+            }
+            None => {
+                self.prefs.remove(key);
+            }
+        }
+        self.refresh(cx);
+    }
+
     /// `CollapsibleSection`'s toggle (CollapsibleSection.tsx:59).
     pub fn toggle_section(&mut self, key: &str, cx: &mut Context<Self>) {
         let next = !rail::is_collapsed(&self.prefs, key);

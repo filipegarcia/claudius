@@ -347,3 +347,34 @@ fn without_git_data_the_route_is_the_placeholder() {
     assert!(drawn(cx, "placeholder"));
     assert!(!drawn(cx, "git-file-waiting"));
 }
+
+/// GF564: a new palette reaches the Git page and the file windows it opened
+/// at once.
+#[test]
+fn a_theme_change_reaches_the_git_page_and_its_file_windows() {
+    let mut app = app();
+    let (shell, cx, _) = open(&mut app);
+    go(&shell, cx, &Route::page(W1, WorkspacePage::Git).path());
+    let git = cx
+        .read(|cx| shell.read(cx).git_screen().cloned())
+        .expect("the Git page");
+    git.update(cx, |s, cx| {
+        s.open_file_window(
+            DiffSelection {
+                path: LIST.into(),
+                mode: DiffMode::Worktree,
+            },
+            cx,
+        )
+    });
+    settle(cx);
+    let (_, child) = cx.read(|cx| git.read(cx).file_windows())[0].clone();
+    // No forced redraw after the change.
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_appearance(Appearance::Fixed(ThemeName::Paper), window, cx)
+        })
+    });
+    assert_eq!(cx.read(|cx| git.read(cx).theme()), ThemeName::Paper);
+    assert_eq!(cx.read(|cx| child.read(cx).theme()), ThemeName::Paper);
+}

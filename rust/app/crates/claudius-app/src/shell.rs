@@ -82,6 +82,14 @@ pub const PAGE_ORIGIN: &str = claudius_transport::in_process::IN_PROCESS_ORIGIN;
 /// Stored under `claudius.chatColRem` for the fill-the-pane column (CC 2.1.349).
 pub use claudius_theme::chat::CHAT_COL_FULL;
 
+/// The palette the user picked (`STORAGE_KEY`, `lib/client/theme.ts`);
+/// absent while the app follows the system.
+pub const THEME_KEY: &str = "claudius.theme";
+
+/// The rate-limit warning threshold (`STORAGE_KEY`,
+/// `lib/client/useRateLimitWarning.ts`).
+pub(crate) const RATE_LIMIT_KEY: &str = claudius_panels::usage::RATE_LIMIT_WARNING_KEY;
+
 /// The mounted chat of the workspace on screen.
 pub(crate) struct ChatSlot {
     pub(crate) workspace: String,
@@ -158,6 +166,21 @@ impl Appearance {
             Appearance::System => Appearance::Fixed(ThemeName::Light),
             Appearance::Fixed(ThemeName::Light) => Appearance::Fixed(ThemeName::Dark),
             Appearance::Fixed(_) => Appearance::System,
+        }
+    }
+
+    /// The appearance a launch starts with (GF108): `CLAUDIUS_APP_THEME`
+    /// when set (`Err` for one that names nothing), else the palette the
+    /// user picked last ([`THEME_KEY`]), else the system's. The TS falls
+    /// back to `dark`; the native app follows the system.
+    pub fn at_launch(env: Option<&str>, store: &LocalStore) -> Result<Appearance, String> {
+        match env {
+            Some(s) => Appearance::parse(s)
+                .ok_or_else(|| format!("CLAUDIUS_APP_THEME={s}: not `system` or a theme id")),
+            None => Ok(store
+                .get(THEME_KEY)
+                .and_then(ThemeName::from_id)
+                .map_or(Appearance::System, Appearance::Fixed)),
         }
     }
 
@@ -973,7 +996,9 @@ impl Shell {
         let theme = self.theme;
         let viewport = f32::from(window.viewport_size().width);
         if let Some(r) = &self.rail_view {
+            let threshold = self.store.get(RATE_LIMIT_KEY).map(str::to_owned);
             r.update(cx, |r, cx| {
+                r.sync_pref(RATE_LIMIT_KEY, threshold, cx);
                 r.set_theme(theme, cx);
                 r.set_viewport_width(viewport);
             });
@@ -1734,11 +1759,8 @@ impl Shell {
             &screen,
             |this: &mut Shell, _, ev: &crate::settings::SettingsEvent, cx| match ev {
                 crate::settings::SettingsEvent::Theme(theme) => {
-                    this.appearance = Appearance::Fixed(*theme);
-                    this.theme = *theme;
-                    claudius_gpui_theme::apply(*theme, cx);
-                    this.sync_settings(cx);
-                    cx.notify();
+                    this.keep_appearance(Appearance::Fixed(*theme));
+                    this.show_theme(*theme, cx);
                 }
                 crate::settings::SettingsEvent::ChatSize { col, text } => {
                     this.store.set(
@@ -1762,8 +1784,8 @@ impl Shell {
                     cx.notify();
                 }
                 crate::settings::SettingsEvent::RateLimitPct(pct) => {
-                    this.store
-                        .set("claudius.rateLimitWarningPct", &pct.to_string());
+                    this.store.set(RATE_LIMIT_KEY, &pct.to_string());
+                    this.sync_detached_rate_limits(cx);
                     this.sync_settings(cx);
                     cx.notify();
                 }
@@ -1919,7 +1941,7 @@ impl Shell {
         let chat_col_full = self.chat_col_full();
         let rate_limit_pct = self
             .store
-            .get("claudius.rateLimitWarningPct")
+            .get(RATE_LIMIT_KEY)
             .and_then(|raw| raw.trim().parse::<i64>().ok())
             .map_or(50, crate::settings::clamp_context_pct);
         let context_pct = self
@@ -2345,12 +2367,36 @@ impl Shell {
     /// changed).
     pub(crate) fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.appearance.theme(window.appearance());
+        self.show_theme(theme, cx);
+    }
+
+    /// The app is on `theme`: every open page and window follows at once
+    /// (GF564). The pages the render doesn't sync are synced here, also for
+    /// the same palette: Settings outlines the one picked, not the system's.
+    fn show_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
         if theme != self.theme {
             self.theme = theme;
             claudius_gpui_theme::apply(theme, cx);
             self.sync_detached_themes(cx);
         }
+        self.sync_git(cx);
+        self.sync_settings(cx);
         cx.notify();
+    }
+
+    /// The user picked `appearance`: kept for the next launch (`setTheme`,
+    /// `lib/client/theme.ts`; GF108). Following the system keeps nothing.
+    fn keep_appearance(&mut self, appearance: Appearance) {
+        self.appearance = appearance;
+        match appearance {
+            Appearance::Fixed(theme) => self.store.set(THEME_KEY, theme.id()),
+            Appearance::System => self.store.remove(THEME_KEY),
+        }
+    }
+
+    /// The chat's rate-limit threshold (`useRateLimitWarningPct().value`).
+    pub(crate) fn rate_limit_warning_pct(&self) -> f64 {
+        claudius_panels::usage::rate_limit_warning_pct(self.store.get(RATE_LIMIT_KEY))
     }
 
     pub fn set_appearance(
@@ -2359,7 +2405,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.appearance = appearance;
+        self.keep_appearance(appearance);
         self.apply_theme(window, cx);
     }
 

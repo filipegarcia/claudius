@@ -620,7 +620,6 @@ impl Shell {
             }
             Host::Theme(name) => {
                 if let Some(t) = ThemeName::from_id(&name) {
-                    self.store.set("claudius.theme", &name);
                     self.set_appearance(Appearance::Fixed(t), window, cx);
                 }
             }
