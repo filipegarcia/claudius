@@ -33,7 +33,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
-use gpui_kit::{App, Context, Focusable as _, Window};
+use gpui_kit::{AnyWindowHandle, App, Context, Focusable as _, Window};
 use serde_json::{Value, json};
 
 use crate::chat::LiveChat;
@@ -300,21 +300,39 @@ pub(crate) fn sync_transcripts(shell: &mut Shell, cx: &mut Context<Shell>) {
         pills: crate::pill_host::settings(shell),
         cards: crate::card_host::settings(shell),
         size: shell.chat_size(),
+        todos: crate::chat_surface_banners::todos_expanded(shell),
     };
     if shell.display.as_ref() == Some(&now) {
         return;
     }
     shell.display = Some(now);
-    // Each in an update of its own window: GPUI takes a view updated in this
-    // one's frame for this window's.
-    let this = cx.entity().downgrade();
     for window in shell.detached_chats.values().map(|e| e.window) {
-        let this = this.clone();
+        shell.tell_pop_out(window, cx);
+    }
+}
+
+impl Shell {
+    /// Brings the pop-out in `window` in step, in an update of its own
+    /// window: GPUI takes a view updated in this one's frame for this
+    /// window's.
+    fn tell_pop_out(&self, window: AnyWindowHandle, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| s.sync_detached(window, cx));
             });
         });
+    }
+
+    /// `at`'s notices show something else now.
+    pub(crate) fn notices_changed(&self, at: PaneId, cx: &mut Context<Self>) {
+        cx.notify();
+        if let PaneId::Window(id) = at {
+            let mut open = self.detached_chats.values().map(|e| e.window);
+            if let Some(window) = open.find(|w| w.window_id() == id) {
+                self.tell_pop_out(window, cx);
+            }
+        }
     }
 }
 
@@ -327,6 +345,8 @@ pub(crate) struct Display {
     pills: (bool, bool),
     cards: (bool, &'static str, &'static str),
     size: claudius_theme::chat::ChatSize,
+    /// Whether the to-do banners are open.
+    todos: bool,
 }
 
 /// [`sync_transcripts`] for the one in `at`.

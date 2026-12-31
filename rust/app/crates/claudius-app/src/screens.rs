@@ -20,6 +20,7 @@ use gpui_kit::assets::IconName;
 use serde_json::Value;
 
 use crate::nav::FocusLevel;
+use crate::notice_host::NoticeHost;
 use crate::pane::PaneId;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Shell, focus_label};
@@ -467,6 +468,8 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
     if draws_transcript(this, &tab.id) {
         let transcript = this.chat_view(&tab.id);
         let prompts = this.chat_prompts(&tab.id);
+        let pane = this.pane(PaneId::Main, cx).expect("the main pane");
+        let host = NoticeHost::of(this, &pane, cx);
         let chat = div()
             .debug_selector(|| "chat-session".into())
             .relative()
@@ -476,7 +479,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             .min_h_0()
             .size_full()
             // ChatSurface.tsx:2515-2689 in exact mount order.
-            .child(crate::chat_surface_banners::loading_bar_el(this, &tab.id))
+            .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
             .children(prompts.as_ref().map(|p| p.banner.clone()))
             .children(crate::chat_surface_banners::session_header_el(
                 this,
@@ -485,42 +488,18 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 window,
                 cx,
             ))
-            .children(crate::chat_surface_banners::todos_auto_cleared_el(
-                this, &tab.id, cx,
-            ))
-            .children(crate::chat_surface_banners::todos_banner_el(
-                this, &tab.id, cx,
-            ))
+            .children(crate::notice_host::todos(&pane, &host))
             .children(
                 crate::chat_surface_banners::feedback_banner_el(this, window, cx)
                     .map(|e| e.pane("feedback-banner")),
             )
-            .children(
-                crate::chat_surface_banners::opus_overload_el(this, &tab.id, cx)
-                    .map(|e| e.pane("opus-overload-nudge")),
-            )
-            .children(
-                crate::chat_surface_banners::long_context_credits_el(this, &tab.id, cx)
-                    .map(|e| e.pane("long-context-credits")),
-            )
-            .children(
-                crate::chat_surface_banners::auth_failed_el(this, &tab.id, cx)
-                    .map(|e| e.pane("auth-failed")),
-            )
-            .children(
-                crate::chat_surface_banners::token_expiring_el(this, &tab.id, cx)
-                    .map(|e| e.pane("token-expiring")),
-            )
-            // The notice panels (U04m), then SkippedSessionNotice,
-            // OpenElsewhereNotice and MemoryIndexLimitNotice (CC 2.1.354)
-            // and ClearedFromBanner (U04j, U07j).
-            .children(crate::chat_banners::notice_panels_el(this, &tab.id, cx))
+            .children(crate::notice_host::nudges(&pane, &host))
+            // The notice panels (U04m).
+            .children(crate::chat_banners::notice_panels_el(&pane, &host))
+            // SkippedSessionNotice (U04j, U07j), whose "Open anyway" loads
+            // the page: only the main pane has one.
             .children(crate::chat_banners::skipped_notice_el(this, &tab.id, cx))
-            .children(crate::chat_notices::open_elsewhere_notice_el(
-                this, &tab.id, cx,
-            ))
-            .children(crate::chat_notices::memory_notice_el(this, cx))
-            .children(crate::chat_banners::cleared_banner_el(this, &tab.id, cx));
+            .children(crate::notice_host::notices(&pane, &host, cx));
         // `<div data-pane-name="message-list" className="flex flex-1
         // flex-col overflow-hidden">` (ChatSurface.tsx:2690-2910): the
         // search and the transcript over the bottom banners and the
@@ -541,7 +520,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                     .children(transcript),
             )
             // ChatSurface.tsx:2821-2853: session errors + session-ended-hint.
-            .children(crate::chat_surface_banners::error_list_el(this, &tab.id))
+            .children(crate::chat_surface_banners::error_list_el(&pane, &host))
             // ChatSurface.tsx:2867: TabClaimBanner when read-only.
             .children(crate::chat_surface_banners::pane_claim_el(
                 this,
@@ -555,7 +534,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             .children(crate::chat_banners::resume_offer_el(this, cx))
             .children(crate::chat_banners::context_banner_el(this, cx))
             .children(
-                crate::chat_surface_banners::session_recap_el(this, &tab.id, cx)
+                crate::chat_surface_banners::session_recap_el(&pane, &host)
                     .map(|e| e.pane("session-recap")),
             )
             // ChatSurface.tsx:3872: what auto mode blocked, over the composer.
@@ -893,6 +872,8 @@ fn split_chat(
                 .debug_selector(|| "split-composer-host".into())
                 .child(comp)
         });
+        let pane = this.pane(PaneId::Split, cx).expect("the split pane");
+        let host = NoticeHost::of(this, &pane, cx);
         return div()
             .debug_selector(|| "split-chat-session".into())
             .relative()
@@ -901,7 +882,9 @@ fn split_chat(
             .flex_1()
             .min_h_0()
             .size_full()
+            .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
             .children(prompts.as_ref().map(|p| p.banner.clone()))
+            .children(crate::notice_host::above(&pane, &host, cx))
             .child(
                 div()
                     .flex()
@@ -915,12 +898,14 @@ fn split_chat(
                     ))
                     .children(transcript),
             )
+            .children(crate::chat_surface_banners::error_list_el(&pane, &host))
             .children(crate::chat_surface_banners::pane_claim_el(
                 this,
                 PaneId::Split,
                 cx,
             ))
             .children(crate::limits::cap_banner_el(this, PaneId::Split, cx))
+            .children(crate::notice_host::recap(&pane, &host))
             .children(prompts.as_ref().map(|p| p.docked_permission.clone()))
             .children(composer)
             .into_any_element();
@@ -931,7 +916,12 @@ fn split_chat(
                 .debug_selector(|| "split-chat-booting".into())
                 .text_size(px(13.))
                 .text_color(c.muted)
-                .child("Loading session…"),
+                // A session that can't start says why.
+                .child(
+                    this.split_live_chat()
+                        .and_then(|c| c.state().create_error.clone())
+                        .unwrap_or_else(|| "Loading session…".into()),
+                ),
         )
         .into_any_element()
 }

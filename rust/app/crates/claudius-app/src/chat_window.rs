@@ -53,6 +53,7 @@ use crate::limits::CapFacts;
 use crate::menu_bar::{
     CloseWindow, DeleteSelection, Minimize, PasteAndMatchStyle, ToggleFullscreen, ZoomWindow,
 };
+use crate::notice_host::{NoticeFacts, NoticeHost};
 use crate::pane::{Claim, Pane, PaneId};
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{ChatSlot, PAGE_ORIGIN, Shell};
@@ -223,16 +224,18 @@ pub struct DetachedChatWindow {
     /// The session the window was opened for (`requestClaim` on mount).
     claim: Option<Claim>,
     window: AnyWindowHandle,
-    /// The open overlay, which the shell owns ([`crate::overlays`]).
     /// The user is in this window: what happens in its session is seen.
     active: bool,
     hidden: bool,
     _window_subs: [Subscription; 2],
+    /// The open overlay, which the shell owns ([`crate::overlays`]).
     overlay: Option<AnyView>,
     /// The find bar, the shell's while it is open here.
     search: Option<Entity<TranscriptSearchView>>,
     /// The session's cost cap, as the shell worked it out.
     cap: Option<CapFacts>,
+    /// What the shell knows for this chat's notices.
+    notices: NoticeFacts,
     /// `isZen`, the shell's.
     zen: bool,
     lanes: Lanes,
@@ -299,6 +302,7 @@ impl DetachedChatWindow {
             overlay: None,
             search: None,
             cap: None,
+            notices: NoticeFacts::default(),
             zen: false,
             lanes: init.lanes,
             focus: cx.focus_handle(),
@@ -356,6 +360,22 @@ impl DetachedChatWindow {
     /// The shell opened or closed this window's overlay.
     pub(crate) fn set_overlay(&mut self, overlay: Option<AnyView>, cx: &mut Context<Self>) {
         self.overlay = overlay;
+        cx.notify();
+    }
+
+    pub(crate) fn set_notices(&mut self, facts: NoticeFacts, cx: &mut Context<Self>) {
+        if self.notices != facts {
+            self.notices = facts;
+            cx.notify();
+        }
+    }
+
+    /// The window's page load: its chat starts over on the same session.
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.teardown_chat();
+        self.transcript = None;
+        self.prompts = None;
+        self.mount_live_chat(cx);
         cx.notify();
     }
 
@@ -910,11 +930,6 @@ impl DetachedChatWindow {
         }
     }
 
-    fn answer_claim(&mut self, act: SurfaceBannerAct, cx: &mut Context<Self>) {
-        crate::chat_surface_banners::answer_claim(&self.pane(self.window.window_id()), act);
-        cx.notify();
-    }
-
     /// The cap banner's "Continue (override)".
     fn override_cap(&mut self, cx: &mut Context<Self>) {
         let (shell, pane) = (
@@ -1029,14 +1044,25 @@ impl Render for DetachedChatWindow {
             )
             .child(dock_btn);
 
+        let pane = self.pane(self.window.window_id());
+        let host = NoticeHost {
+            at: pane.id,
+            shell: self.main_shell.clone(),
+            theme: self.theme,
+            chat_size: self.chat_size,
+            width: window.viewport_size().width,
+            facts: self.notices.clone(),
+        };
         let tab_claim_banner = read_only.then(|| {
             crate::chat_surface_banners::tab_claim_banner(
                 owner.as_ref(),
                 self.theme,
                 col,
-                cx.listener(|this, _, _, cx| this.answer_claim(SurfaceBannerAct::TakeOver, cx)),
-                cx.listener(|this, _, _, cx| {
-                    this.answer_claim(SurfaceBannerAct::CreateNewSession, cx)
+                host.on(|s, at, _, cx| {
+                    s.surface_banner_act_in(at, SurfaceBannerAct::TakeOver, cx);
+                }),
+                host.on(|s, at, _, cx| {
+                    s.surface_banner_act_in(at, SurfaceBannerAct::CreateNewSession, cx);
                 }),
             )
         });
@@ -1064,7 +1090,9 @@ impl Render for DetachedChatWindow {
                 .flex_1()
                 .min_h_0()
                 .size_full()
+                .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
                 .children(prompts.map(|p| p.banner.clone()))
+                .children(crate::notice_host::above(&pane, &host, cx))
                 .child(
                     div()
                         .flex()
@@ -1074,8 +1102,10 @@ impl Render for DetachedChatWindow {
                         .children(self.search.clone())
                         .children(self.transcript.clone()),
                 )
+                .children(crate::chat_surface_banners::error_list_el(&pane, &host))
                 .children(tab_claim_banner)
                 .children(cap_banner)
+                .children(crate::notice_host::recap(&pane, &host))
                 .children(prompts.map(|p| p.docked_permission.clone()))
                 .children(composer)
                 .children(prompts.map(|p| p.ask_overlay.clone()))
@@ -1335,6 +1365,8 @@ impl Shell {
     ) {
         let pane = PaneId::Window(window_id);
         self.limits.drop_pane(pane);
+        self.notices.drop_pane(pane);
+        self.surface_banners.drop_pane(pane);
         self.close_overlay_of(pane, cx);
         self.close_search_of(pane, cx);
         if self.detached_chats.remove_by_window_id(window_id).is_some() {
@@ -1358,10 +1390,13 @@ impl Shell {
             crate::row_host::sync(self, at, view, cx);
         }
         crate::notifications::sync(self, cx);
+        crate::chat_banners::sync_pane_notices(self, at, cx);
+        let facts = NoticeFacts::of(self, &pane);
         let zen = self.state.focus() == crate::nav::FocusLevel::Zen;
         let size = self.chat_size();
         if let Some(view) = self.detached_view(id) {
             view.update(cx, |v, cx| {
+                v.set_notices(facts, cx);
                 v.set_zen(zen, cx);
                 v.set_chat_size(size, cx);
             });

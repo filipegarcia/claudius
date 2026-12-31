@@ -43,6 +43,7 @@ mod memory;
 pub mod menu_bar;
 pub mod motion;
 pub mod nav;
+mod notice_host;
 mod notifications;
 mod os_notifications;
 pub mod overlays;

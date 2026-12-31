@@ -42,14 +42,16 @@ use claudius_gpui_theme::{ThemeName, density, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
-    InteractiveText, IntoElement, ParentElement as _, Pixels, PromptLevel,
+    AnyElement, App, ClickEvent, Context, FontWeight, HighlightStyle, Hsla,
+    InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _, Pixels, PromptLevel,
     StatefulInteractiveElement as _, Styled as _, StyledText, Task, TextRun, UnderlineStyle,
     Window, div, font, px, relative,
 };
 use serde_json::Value;
 
 use crate::chat::LiveChat;
+use crate::notice_host::NoticeHost;
+use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 use crate::tabs::short_id;
 use crate::ui::{Colors, icon, tooltip};
@@ -316,12 +318,9 @@ pub(crate) fn skipped_notice_el(
 
 /// ClearedFromBanner over the composer's cleared-from for the tab's
 /// session (none until the composer is bound to it).
-pub(crate) fn cleared_banner_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let composer = this.composer()?;
+pub(crate) fn cleared_banner_el(p: &Pane, h: &NoticeHost, cx: &App) -> Option<AnyElement> {
+    let composer = p.composer.as_ref()?;
+    let tab = p.tab.as_deref()?;
     let from = {
         let m = composer.read(cx).model();
         if m.session_id() != Some(tab) {
@@ -329,10 +328,9 @@ pub(crate) fn cleared_banner_el(
         }
         m.cleared_from(tab)
     };
-    let has_user = read_bound(this, tab, |s| {
-        s.messages.iter().any(|m| m.role == Role::User)
-    })
-    .unwrap_or(false);
+    let has_user = p
+        .read(|s| s.messages.iter().any(|m| m.role == Role::User))
+        .unwrap_or(false);
     cleared_banner(from.as_deref(), has_user)?;
     let amber = Amber::new();
     let text = format!("{CLEARED_LEAD}{CLEARED_REST}");
@@ -346,19 +344,19 @@ pub(crate) fn cleared_banner_el(
             )
             .child(
                 button("cleared-from-banner-rewind", &amber)
-                    .pressable(A11yRole::Button, "Rewind", this.theme())
+                    .pressable(A11yRole::Button, "Rewind", h.theme)
                     .ml_auto()
                     .gap(px(4.))
                     .child(icon(IconName::RotateCcw, 12., amber.text))
                     .child("Rewind")
                     .tooltip(tooltip(REWIND_TITLE.into()))
-                    .on_click(cx.listener(|this, _, window, cx| this.rewind_cleared(window, cx)))
+                    .on_click(h.on(|this, at, window, cx| this.rewind_cleared_in(at, window, cx)))
                     .a11y(),
             )
             .child(
                 dismiss("cleared-from-banner-dismiss", &amber)
-                    .pressable(A11yRole::Button, CLEARED_DISMISS_LABEL, this.theme())
-                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_cleared(cx)))
+                    .pressable(A11yRole::Button, CLEARED_DISMISS_LABEL, h.theme)
+                    .on_click(h.on(|this, at, _, cx| this.dismiss_cleared_in(at, cx)))
                     .a11y(),
             )
             .into_any_element(),
@@ -393,16 +391,16 @@ impl Shell {
     }
 
     /// The cleared-from banner's Rewind (the composer's).
-    pub fn rewind_cleared(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(c) = self.composer() {
+    fn rewind_cleared_in(&mut self, at: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(c) = self.pane(at, cx).and_then(|p| p.composer) {
             c.update(cx, |c, cx| c.rewind_cleared(window, cx));
         }
         cx.notify();
     }
 
     /// The cleared-from banner's ×.
-    pub fn dismiss_cleared(&mut self, cx: &mut Context<Self>) {
-        if let Some(c) = self.composer() {
+    fn dismiss_cleared_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        if let Some(c) = self.pane(at, cx).and_then(|p| p.composer) {
             c.update(cx, |c, cx| c.dismiss_cleared(cx));
         }
         cx.notify();
@@ -895,8 +893,8 @@ pub type NoticeSink = Arc<dyn Fn(&str, &NoticeAct) + Send + Sync>;
 /// The panels' state on the shell: the armed fades and the window width.
 #[derive(Default)]
 pub(crate) struct Notices {
-    /// Each panel's fade, with the notice it was armed for.
-    fades: Vec<(NoticeKind, Value, Task<()>)>,
+    /// Each pane's panels' fades, with the notice each was armed for.
+    fades: Vec<(PaneId, NoticeKind, Value, Task<()>)>,
     /// The viewport's width at the last render.
     width: Pixels,
     sink: Option<NoticeSink>,
@@ -912,6 +910,14 @@ pub(crate) struct Notices {
     pub(crate) memory: crate::chat_notices::MemoryNotice,
 }
 
+impl Notices {
+    /// The window `at` was in is gone.
+    pub(crate) fn drop_pane(&mut self, at: PaneId) {
+        self.fades.retain(|(p, ..)| *p != at);
+        self.memory.drop_pane(at);
+    }
+}
+
 /// Before each render: the window width, and the fades of the bound
 /// session's notices. A notice gets its timer when it shows; one that
 /// changed or went loses its own (the effect's cleanup); off the chat
@@ -919,14 +925,22 @@ pub(crate) struct Notices {
 pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     this.notices.width = window.viewport_size().width;
     sync_compact_clock(this, cx);
-    crate::chat_notices::sync_memory_notice(this, cx);
     if answered_off_route(this) {
         this.notices.resume_answered = None;
     }
+    for at in [PaneId::Main, PaneId::Split] {
+        sync_pane_notices(this, at, cx);
+    }
+}
+
+/// [`sync_notices`] for what `at` shows of its own session.
+pub(crate) fn sync_pane_notices(this: &mut Shell, at: PaneId, cx: &mut Context<Shell>) {
+    crate::chat_notices::sync_memory_notice(this, at, cx);
+    crate::chat_surface_banners::sync_pane_banners(this, at, cx);
     let current: Vec<(NoticeKind, Value)> = this
-        .chat_tab()
-        .and_then(|tab| {
-            read_bound(this, &tab, |s| {
+        .pane(at, cx)
+        .and_then(|p| {
+            p.read(|s| {
                 NoticeKind::ALL
                     .iter()
                     .filter(|k| k.fade_ms(k.of(s)).is_some())
@@ -937,9 +951,14 @@ pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Conte
         .unwrap_or_default();
     this.notices
         .fades
-        .retain(|(k, v, _)| current.iter().any(|(ck, cv)| ck == k && cv == v));
+        .retain(|(p, k, v, _)| *p != at || current.iter().any(|(ck, cv)| ck == k && cv == v));
     for (kind, notice) in current {
-        if this.notices.fades.iter().any(|(k, _, _)| *k == kind) {
+        if this
+            .notices
+            .fades
+            .iter()
+            .any(|(p, k, ..)| *p == at && *k == kind)
+        {
             continue;
         }
         let Some(ms) = kind.fade_ms(&notice) else {
@@ -950,37 +969,29 @@ pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Conte
             cx.background_executor()
                 .timer(Duration::from_millis(ms))
                 .await;
-            this.update(cx, |this, cx| this.fade_notice(kind, &key, cx))
+            this.update(cx, |this, cx| this.fade_notice(at, kind, &key, cx))
                 .ok();
         });
-        this.notices.fades.push((kind, notice, task));
+        this.notices.fades.push((at, kind, notice, task));
     }
 }
 
 /// The notice panels over the tab's session, in ChatSurface's order.
-pub(crate) fn notice_panels_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Vec<AnyElement> {
-    let panels: Vec<NoticePanel> = read_bound(this, tab, |s| {
-        NoticeKind::ALL
-            .iter()
-            .filter_map(|k| notice_panel(*k, k.of(s)))
-            .collect()
-    })
-    .unwrap_or_default();
+pub(crate) fn notice_panels_el(p: &Pane, h: &NoticeHost) -> Vec<AnyElement> {
+    let panels: Vec<NoticePanel> = p
+        .read(|s| {
+            NoticeKind::ALL
+                .iter()
+                .filter_map(|k| notice_panel(*k, k.of(s)))
+                .collect()
+        })
+        .unwrap_or_default();
     if panels.is_empty() {
         return Vec::new();
     }
-    let c = Colors::of(this.theme);
-    let width = this.notices.width;
-    let wide = width >= px(SM_BREAKPOINT_PX);
-    let (col, _) = density::chat_column(width, this.chat_size());
-    panels
-        .iter()
-        .map(|p| panel_el(p, wide, col, this.theme, &c, cx))
-        .collect()
+    let c = Colors::of(h.theme);
+    let wide = h.width >= px(SM_BREAKPOINT_PX);
+    panels.iter().map(|p| panel_el(p, wide, h, &c)).collect()
 }
 
 /// `c-500/{pct}`.
@@ -1030,14 +1041,8 @@ pub(crate) fn tone_colors(
 
 /// One panel: `border-y {tone} px-4 py-1.5 text-xs`, its row in the chat
 /// column (`mx-auto flex max-w-[var(--chat-col)] items-center gap-2`).
-fn panel_el(
-    p: &NoticePanel,
-    wide: bool,
-    col: Pixels,
-    theme: ThemeName,
-    c: &Colors,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
+fn panel_el(p: &NoticePanel, wide: bool, h: &NoticeHost, c: &Colors) -> AnyElement {
+    let (theme, col) = (h.theme, h.col());
     let (border, bg, text, icon_color) = tone_colors(p.kind, p.tone, theme, c);
     let kind = p.kind;
     let detail_name = kind.detail_selector();
@@ -1075,8 +1080,8 @@ fn panel_el(
             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
             .cursor_pointer()
             .child("Re-enable")
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.notice_act(NoticeAct::ReEnableAdvisor(model.clone()), cx)
+            .on_click(h.on(move |this, at, _, cx| {
+                this.notice_act_in(at, NoticeAct::ReEnableAdvisor(model.clone()), cx)
             }))
             .a11y()
     });
@@ -1096,7 +1101,7 @@ fn panel_el(
         })
         .cursor_pointer()
         .child(icon(IconName::X, 14., c.muted))
-        .on_click(cx.listener(move |this, _, _, cx| this.notice_act(NoticeAct::Dismiss(kind), cx)))
+        .on_click(h.on(move |this, at, _, cx| this.notice_act_in(at, NoticeAct::Dismiss(kind), cx)))
         .a11y();
     let warning = p.warning.clone().map(|w| {
         let amber = Colors::step("amber-200");
@@ -1203,8 +1208,20 @@ impl Shell {
     /// A notice panel's click, on the bound session: its live chat, else
     /// the sink a test set over the fixture.
     pub fn notice_act(&mut self, act: NoticeAct, cx: &mut Context<Self>) {
-        let Some(tab) = self.chat_tab() else { return };
-        if let Some(chat) = self.chat_for_session(&tab) {
+        self.notice_act_in(PaneId::Main, act, cx);
+    }
+
+    /// [`Self::notice_act`] on `at`'s session.
+    fn notice_act_in(&mut self, at: PaneId, act: NoticeAct, cx: &mut Context<Self>) {
+        let Some(pane) = self.pane(at, cx) else {
+            return;
+        };
+        let Some(tab) = pane.tab else { return };
+        let chat = match at {
+            PaneId::Main => self.chat_for_session(&tab),
+            _ => pane.chat,
+        };
+        if let Some(chat) = chat {
             match act {
                 NoticeAct::Dismiss(_) => chat.on_shown(&tab, move |s, env| act.apply(s, env)),
                 NoticeAct::ReEnableAdvisor(_) => chat.tell(&tab, move |s, env| act.apply(s, env)),
@@ -1228,17 +1245,21 @@ impl Shell {
 
     /// The panels whose fade is armed, in arming order (tests).
     pub fn notice_fades(&self) -> Vec<NoticeKind> {
-        self.notices.fades.iter().map(|(k, _, _)| *k).collect()
+        self.notices.fades.iter().map(|(_, k, ..)| *k).collect()
     }
 
     /// A fade's timer fired: the panel dismisses the notice it was armed
     /// for, if it still shows it.
-    fn fade_notice(&mut self, kind: NoticeKind, notice: &Value, cx: &mut Context<Self>) {
-        let Some(tab) = self.chat_tab() else {
-            return;
-        };
-        if read_bound(self, &tab, |s| kind.of(s) == notice).unwrap_or(false) {
-            self.notice_act(NoticeAct::Dismiss(kind), cx);
+    fn fade_notice(
+        &mut self,
+        at: PaneId,
+        kind: NoticeKind,
+        notice: &Value,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = self.pane(at, cx);
+        if shown.and_then(|p| p.read(|s| kind.of(s) == notice)) == Some(true) {
+            self.notice_act_in(at, NoticeAct::Dismiss(kind), cx);
         }
     }
 }

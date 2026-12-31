@@ -20,7 +20,9 @@ use claudius_app::split_view::{SplitPaneId, split_session_key};
 use claudius_app::store::LocalStore;
 use claudius_chat::verbose::Verbose;
 use claudius_chat::view::{CardAction, PillAction, RowAction};
-use claudius_client::event::ServerEvent;
+use claudius_client::AgentTodo;
+use claudius_client::event::{JsObject, ServerEvent};
+use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_composer::ComposerView;
 use claudius_composer::model::Incoming;
 use claudius_git::data::TransportGitData;
@@ -1044,4 +1046,152 @@ fn a_pop_out_finds_and_cycles_the_focus_mode() {
     own_cx.update(|window, _| window.remove_window());
     settle(cx);
     assert!(!cx.read(|cx| shell.read(cx).transcript_search_open()));
+}
+
+type Put = fn(&mut ChatState);
+
+fn obj(v: Value) -> Option<JsObject> {
+    serde_json::from_value(v).unwrap()
+}
+
+fn in_two_days() -> f64 {
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap();
+    (now + Duration::from_secs(48 * 3600)).as_millis() as f64
+}
+
+/// GF43: each notice, its ×, and what brings it up. `None`: it has none.
+const NOTICES: [(&str, Option<&str>, Put); 12] = [
+    (
+        "todos-auto-cleared-toast",
+        Some("todos-auto-cleared-dismiss"),
+        |s| s.todos_auto_cleared = json!({"id": 7, "reason": "stale", "count": 2}),
+    ),
+    ("opus-overload-nudge", Some("opus-overload-dismiss"), |s| {
+        s.opus_overload_nudge = obj(json!({"model": "claude-opus-4-6"}))
+    }),
+    ("long-context-credits", Some("long-context-dismiss"), |s| {
+        s.long_context_credits_nudge = obj(json!({"reason": "billing"}))
+    }),
+    ("auth-failed", Some("auth-failed-dismiss"), |s| {
+        s.auth_failed_nudge = obj(json!({"reason": "invalid"}))
+    }),
+    (
+        "token-expiring-panel",
+        Some("token-expiring-dismiss"),
+        |s| s.token_expiring_nudge = obj(json!({"expiresAt": in_two_days(), "kind": "sign_in"})),
+    ),
+    (
+        "auto-mode-off-notice",
+        Some("auto-mode-off-notice-dismiss"),
+        |s| s.auto_mode_off_notice = json!({"uuid": "n", "model": "Haiku 4.5"}),
+    ),
+    (
+        "mode-change-refused-notice",
+        Some("mode-change-refused-notice-dismiss"),
+        |s| {
+            s.mode_change_refused_notice =
+                json!({"uuid": "n", "requested": "auto", "mode": "default", "reason": "no"})
+        },
+    ),
+    ("session-recap-banner", Some("session-recap-dismiss"), |s| {
+        s.session_recap = SessionRecap {
+            status: RecapStatus::Ready,
+            text: Some(json!("Where it stands.")),
+            ..SessionRecap::idle()
+        }
+    }),
+    ("todos-banner", None, |s| {
+        s.latest_todos = vec![AgentTodo {
+            id: "t1".into(),
+            content: "Ship it".into(),
+            status: "in_progress".into(),
+            active_form: None,
+        }]
+    }),
+    ("loading-bar-indicator", None, |s| s.pending = true),
+    ("session-error", None, |s| {
+        s.errors = vec![json!("Couldn't send: the network is down")]
+    }),
+    ("session-ended-hint", None, |s| s.process_exited = true),
+];
+
+/// B in `at` shows its own notices, and their buttons act on it alone.
+fn shows_its_own_notices(
+    server: &Gated,
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    at: PaneId,
+) {
+    let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+    wait(cx, "the chat read", |_| {
+        let s = chat.state();
+        s.ready && !s.replaying && !s.pending
+    });
+    // Where the pane starts: its box is the last in its window.
+    let host = match at {
+        PaneId::Split => "split-composer-host",
+        _ => "chat-window-composer",
+    };
+    for (name, close, f) in NOTICES {
+        assert!(cx.debug_bounds(name).is_none(), "{name} before");
+        chat.act(move |s, _| {
+            f(s);
+            Vec::new()
+        });
+        wait(cx, name, |cx| cx.debug_bounds(name).is_some());
+        let left = cx.debug_bounds(host).unwrap().left();
+        assert!(cx.debug_bounds(name).unwrap().left() >= left, "{name}");
+        if let Some(close) = close {
+            click(cx, close);
+            wait(cx, close, |cx| cx.debug_bounds(name).is_none());
+        }
+    }
+    // The to-dos' own buttons.
+    assert!(cx.debug_bounds("todos-banner-list").is_some());
+    click(cx, "todos-banner-chevron");
+    wait(cx, "the list folded", |cx| {
+        cx.debug_bounds("todos-banner-list").is_none()
+    });
+    click(cx, "todos-banner-clear");
+    let cleared = |id: &str| {
+        let url = format!("/api/sessions/{id}/clear-todos");
+        !server.seen("POST", &url).is_empty()
+    };
+    wait(cx, "the to-dos cleared", |_| cleared(B));
+    assert!(!cleared(A));
+    // Asked for the pane's own session, too.
+    wait(cx, "the memory notice", |cx| {
+        cx.debug_bounds("memory-index-limit-notice").is_some()
+    });
+    let left = cx.debug_bounds(host).unwrap().left();
+    let notice = cx.debug_bounds("memory-index-limit-notice").unwrap();
+    assert!(notice.left() >= left);
+}
+
+fn memory_problem(server: &Gated) {
+    server.answer(|r| {
+        let hit = r.url.starts_with("/api/doctor/files?") && r.url.ends_with("kind=memory");
+        let problem = json!({"kind": "memory", "reason": "Only the first 200 lines load."});
+        hit.then(|| (200, json!({"problems": [problem]})))
+    });
+}
+
+#[test]
+fn the_split_pane_shows_its_own_notices() {
+    let server = Gated::new();
+    memory_problem(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    shows_its_own_notices(&server, &shell, cx, PaneId::Split);
+}
+
+#[test]
+fn a_pop_out_shows_its_own_notices() {
+    let server = Gated::new();
+    memory_problem(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    shows_its_own_notices(&server, &shell, &mut own_cx, own);
 }
