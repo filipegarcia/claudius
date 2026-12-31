@@ -13,7 +13,9 @@ use tokio_util::sync::CancellationToken;
 use crate::permission_mode_record::{
     PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
 };
-use crate::session::{EndIf, RuntimeOptions, SendOptions, Session, SessionError, SessionOptions};
+use crate::session::{
+    EndIf, OnStarted, RuntimeOptions, SendOptions, Session, SessionError, SessionOptions,
+};
 use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
 use crate::{log, paths, sessions_store, workspaces};
 
@@ -108,9 +110,6 @@ impl Drop for Hold {
 /// prompt.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Busy;
-
-/// Runs on a started session before anyone else can reach it.
-type OnStarted = Box<dyn FnOnce(&Session) + Send>;
 
 /// The side of a [`Starting`] entry that does the work. Dropped before
 /// [`Self::bind`] or [`Self::fail`] (a panic in `start()`), it closes the
@@ -405,7 +404,7 @@ async fn gone(mut done: watch::Receiver<()>) {
 /// The rest of `create`, on its own task: a TS promise runs to the end
 /// whoever awaits it, so a request dropped halfway (a closed tab) can't
 /// leave the id taken.
-async fn run_start(mut ticket: StartTicket, takeover: bool, on_started: Option<OnStarted>) {
+async fn run_start(mut ticket: StartTicket, takeover: bool, mut on_started: Option<OnStarted>) {
     // Two CLIs on one transcript would both append to it.
     if let Some(done) = ticket.closing.take() {
         gone(done).await;
@@ -420,7 +419,7 @@ async fn run_start(mut ticket: StartTicket, takeover: bool, on_started: Option<O
     if let Err(e) = session_locks::acquire_session_lock(&session.id, takeover, &me) {
         return ticket.fail(e.into());
     }
-    session.start().await;
+    session.start_with(&mut on_started).await;
     let (ticket, error) = match session.take_start_error() {
         // `start()` threw: end what it set up and fail the create, and every
         // create waiting on it.

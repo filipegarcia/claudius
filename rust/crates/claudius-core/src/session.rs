@@ -199,6 +199,9 @@ pub enum Submitted {
     NotTaken,
 }
 
+/// Runs on a started session before anyone else can reach it.
+pub(crate) type OnStarted = Box<dyn FnOnce(&Session) + Send>;
+
 /// [`Session::order`], held.
 type Ordered<'a> = MutexGuard<'a, ()>;
 
@@ -2061,6 +2064,13 @@ impl Session {
     /// `start()` — replay history (on resume), load per-session state, spawn
     /// the CLI and begin consuming its stream.
     pub async fn start(&self) {
+        self.start_with(&mut None).await;
+    }
+
+    /// [`Self::start`], with what a rebuild sends first: it runs before the
+    /// queue is drained, so its prompt goes ahead of the messages that wait.
+    /// Left in place when the start ends early or its CLI can't launch.
+    pub(crate) async fn start_with(&self, on_started: &mut Option<OnStarted>) {
         if self.handle().is_some() {
             return;
         }
@@ -2360,6 +2370,9 @@ impl Session {
         // open tab without a manual refresh.
         self.start_jsonl_watcher();
         self.warn_if_transcript_dir_broken();
+        if let Some(f) = on_started.take() {
+            f(self);
+        }
         // `drainQueueOnStart` (CC 2.1.316): a head the user stopped behind
         // stays queued, as the replaced Session would have left it.
         self.spawn_drain_queue_on_start();

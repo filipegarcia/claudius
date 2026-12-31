@@ -667,6 +667,34 @@ async fn a_cli_that_stops_reading_holds_nobody_up() {
     assert_eq!(c.read(), ["first", "big", "q1", "q3", "q2"]);
 }
 
+/// The automatic recovery re-sends the failed prompt into the rebuilt
+/// session; a message queued behind it waits for that turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_recovery_sends_its_prompt_before_the_queue() {
+    for round in 0..15 {
+        let c = Chat::new(json!({"turns": [
+            {"match": "say failed", "steps": [open_prompt()]},
+            {"match": "again", "steps": [{"$wait_file": "gate"}]},
+        ]}))
+        .await;
+        c.input("failed", json!({})).await;
+        c.until("the failed turn", || c.read() == ["failed"]).await;
+        assert!(c.input("queued", json!({})).await);
+        c.mgr
+            .recover_in_place(&c.id, "a0", "again", &[])
+            .await
+            .unwrap();
+        c.until("the prompt", || c.read().len() == 2).await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(c.rows(), ["queued"], "round {round}: sent mid-turn");
+        assert_eq!(c.read().len(), 2, "round {round}");
+        c.open_gate("gate");
+        c.until("the queued one", || c.read().len() == 3).await;
+        assert_eq!(c.read()[2], "queued");
+        c.mgr.remove(&c.id).await;
+    }
+}
+
 /// A row taken back through a session that was just replaced: the next one
 /// forgets it too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
