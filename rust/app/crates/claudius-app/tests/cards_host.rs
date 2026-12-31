@@ -220,33 +220,72 @@ fn an_unknown_saved_editor_is_vscode() {
     );
 }
 
-/// U18c4: the system default's `file:` link opens a file to read, but
-/// never one the system would run (the path is the model's tool input).
-#[test]
-fn the_system_editor_opens_a_file_but_never_one_that_would_run() {
-    let mut first = app();
-    let (_shell, cx) = open(&mut first, &read_call(), &[("claudius.editor", "system")]);
+/// What "Open" hands the OS for `path` with the editor set to the system
+/// default.
+fn system_open(path: &str) -> Option<String> {
+    let mut app = app();
+    let lines = one_call("Read", json!({ "file_path": path }), Some("x"));
+    let (_shell, cx) = open(&mut app, &lines, &[("claudius.editor", "system")]);
     click(cx, "tool-toggle:Read");
     click(cx, "tool-call-open");
+    cx.opened_url()
+}
+
+/// U18c4, GF458: the system default's "Open" hands over the file the card
+/// names, its address escaped, and never one the system would run (the path
+/// is the model's tool input).
+#[test]
+fn the_system_editor_opens_the_named_file_but_never_one_that_would_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file = |name: &str| {
+        let path = root.join(name);
+        std::fs::write(&path, "x").unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let notes = file("notes.txt");
+    assert_eq!(system_open(&notes), Some(format!("file://{notes}")));
+    // `#` and `?` belong to the name, not to the address.
+    let odd = file("a#b?c d.txt");
     assert_eq!(
-        cx.opened_url().as_deref(),
-        Some(format!("file://{ROOT}/src/main.rs").as_str())
+        system_open(&odd),
+        Some(format!("file://{}/a%23b%3Fc%20d.txt", root.display()))
     );
+    // A name that isn't there opens nothing, whatever stands beside it.
+    let script = file("run.command");
+    for path in [format!("{script}#.txt"), format!("{script}?.txt")] {
+        assert_eq!(system_open(&path), None, "{path}");
+    }
 
     for path in [
         "/Users/demo/Downloads/run.command",
         "/Users/demo/Downloads/install.SH",
-        "/Applications/Calculator.app",
         "/Users/demo/Downloads/Setup.pkg",
         "/Users/demo/bin/tool",
+        "~/notes.txt",
+        "notes.txt",
     ] {
-        let mut each = app();
-        let lines = one_call("Read", json!({ "file_path": path }), Some("x"));
-        let (_shell, cx) = open(&mut each, &lines, &[("claudius.editor", "system")]);
-        click(cx, "tool-toggle:Read");
-        click(cx, "tool-call-open");
-        assert_eq!(cx.opened_url(), None, "{path}");
+        assert_eq!(system_open(path), None, "{path}");
     }
+}
+
+/// An editor's own link names the same file: `#` and `?` in the path reach
+/// it escaped.
+#[test]
+fn an_editors_url_keeps_the_whole_path() {
+    let mut app = app();
+    let lines = one_call(
+        "Read",
+        json!({"file_path": "/x/a#b?c.rs", "offset": 3}),
+        Some("x"),
+    );
+    let (_shell, cx) = open(&mut app, &lines, &[("claudius.editor", "vscode")]);
+    click(cx, "tool-toggle:Read");
+    click(cx, "tool-call-open");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("vscode://file//x/a%23b%3Fc.rs:3")
+    );
 }
 
 fn html_write() -> Vec<EventLine> {

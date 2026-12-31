@@ -1214,7 +1214,7 @@ impl Shell {
     }
 
     /// ChatSurface's `showToast(text)`: the chat's toast, the composer's.
-    fn chat_toast(&self, text: String, cx: &mut Context<Self>) {
+    pub(crate) fn chat_toast(&self, text: String, cx: &mut Context<Self>) {
         if let Some(c) = self.composer() {
             c.update(cx, |c, cx| c.show_toast(text, cx));
         }

@@ -17,7 +17,8 @@
 //! [`open_ext`]). The browser tab only ever shows a file; the system's
 //! default handler can run one, so only an inert, viewable type (PDF, text,
 //! audio, video, a raster image: [`VIEWABLE`]) is opened, and anything else
-//! is revealed in the file manager instead (U12d2, [`open_mode`]).
+//! is revealed in the file manager instead (U12d2, [`open_mode`]). A tool
+//! card's "Open" follows the same rule ([`local_open_plan`], GF458).
 
 use std::sync::Arc;
 
@@ -143,11 +144,36 @@ pub fn open_plan(
     Some((path, open_mode(&ext)))
 }
 
-/// Hands the written file to the system: opened through the app-built
+/// What a card's "Open" does with a file on this computer when the editor is the
+/// system default (GF458): the file `path` really is (links followed, so its
+/// type is checked on what opens, not on the name it was given), and
+/// [`open_mode`] of it. The error says why it can't be opened: the path isn't
+/// absolute, or no regular file is there.
+pub fn local_open_plan(path: &str) -> Result<(std::path::PathBuf, OpenMode), String> {
+    let given = std::path::Path::new(path);
+    // `//host/share` is another computer on Windows: looking at it signs in there.
+    if !given.is_absolute() || path.starts_with("//") || path.starts_with(r"\\") {
+        return Err(format!("Can't open {path}: it isn't a full path."));
+    }
+    let real = given
+        .canonicalize()
+        .map_err(|_| format!("Can't open {path}: it isn't on this computer."))?;
+    if !real.is_file() {
+        return Err(format!("Can't open {path}: it isn't a file."));
+    }
+    let ext = real
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mode = open_mode(&ext);
+    Ok((real, mode))
+}
+
+/// Hands the file to the system: opened through the app-built
 /// `file:` URL's door ([`claudius_context_menu::open_app_url`]), or
 /// revealed in the file manager (GPUI's `reveal_path`: `NSWorkspace`'s
 /// select-in-Finder on macOS, no process spawned).
-fn hand_to_system(path: &std::path::Path, mode: OpenMode, cx: &mut gpui_kit::App) {
+pub(crate) fn hand_to_system(path: &std::path::Path, mode: OpenMode, cx: &mut gpui_kit::App) {
     match mode {
         OpenMode::Open => {
             if let Ok(url) = url::Url::from_file_path(path) {
@@ -241,8 +267,61 @@ pub(crate) fn element(shell: &Shell) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::{OpenMode, never_open, open_ext, open_mode, open_path, open_plan};
+    use super::{OpenMode, local_open_plan, never_open, open_ext, open_mode, open_path, open_plan};
     use std::path::Path;
+
+    /// GF458: a card's file opens only as a viewable type, checked on the file
+    /// a link leads to; a path that isn't one says why.
+    #[cfg(unix)]
+    #[test]
+    fn a_cards_file_opens_by_what_it_really_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let at = |name: &str| root.join(name).to_str().unwrap().to_owned();
+        for name in [
+            "notes.txt",
+            "PHOTO.PNG",
+            "run.tool",
+            "main.rs",
+            "a.webloc",
+            "bare",
+        ] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        std::fs::create_dir(root.join("Thing.pdf")).unwrap();
+        for (link, to) in [("safe.txt", "run.tool"), ("tool.command", "notes.txt")] {
+            std::os::unix::fs::symlink(root.join(to), root.join(link)).unwrap();
+        }
+        for (name, real, mode) in [
+            ("notes.txt", "notes.txt", OpenMode::Open),
+            ("PHOTO.PNG", "PHOTO.PNG", OpenMode::Open),
+            ("run.tool", "run.tool", OpenMode::Reveal),
+            ("main.rs", "main.rs", OpenMode::Reveal),
+            ("a.webloc", "a.webloc", OpenMode::Reveal),
+            ("bare", "bare", OpenMode::Reveal),
+            ("safe.txt", "run.tool", OpenMode::Reveal),
+            ("tool.command", "notes.txt", OpenMode::Open),
+        ] {
+            assert_eq!(
+                local_open_plan(&at(name)),
+                Ok((root.join(real), mode)),
+                "{name}"
+            );
+        }
+        for (path, why) in [
+            (at("gone.txt"), "it isn't on this computer."),
+            (at("run.tool#.txt"), "it isn't on this computer."),
+            (at("Thing.pdf"), "it isn't a file."),
+            ("~/notes.txt".to_owned(), "it isn't a full path."),
+            ("notes.txt".to_owned(), "it isn't a full path."),
+            ("//host/share/a.txt".to_owned(), "it isn't a full path."),
+        ] {
+            assert_eq!(
+                local_open_plan(&path),
+                Err(format!("Can't open {path}: {why}"))
+            );
+        }
+    }
 
     #[test]
     fn open_writes_under_its_own_folder() {
