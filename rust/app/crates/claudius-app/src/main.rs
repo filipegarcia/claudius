@@ -331,6 +331,8 @@ fn main() -> anyhow::Result<()> {
         .with_assets(IconAssets)
         .run(move |cx| {
             claudius_app::init(ThemeName::DEFAULT, cx);
+            // Not in `init`: no test asks macOS for anything.
+            claudius_app::app_nap::hold(cx);
             // The text fields' spelling: macOS's spell checker (U18c1a). Not
             // in `init`, so the tests' screenshots don't depend on the
             // machine's dictionary.
