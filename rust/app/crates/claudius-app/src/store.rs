@@ -18,8 +18,10 @@
 //!
 //! Like `localStorage`, a failed read or write is swallowed: a missing or
 //! unreadable file is an empty store, and a write that fails leaves the
-//! value in memory only. Each write replaces the file (a temp file, then a
-//! rename).
+//! value in memory only, for the next write to try again. Each write
+//! replaces the file (a temp file, then a rename), but only this store's own
+//! change is new in it: the rest is what the file holds, as a pop-out window
+//! and another running app each keep a store over the same file (GF522).
 
 use std::path::{Path, PathBuf};
 
@@ -51,6 +53,22 @@ pub fn default_path() -> PathBuf {
 pub struct LocalStore {
     path: Option<PathBuf>,
     items: IndexMap<String, String>,
+    /// The keys changed since the last write that landed.
+    unsaved: Vec<String>,
+}
+
+/// The file's items, `None` when it can't be read or isn't an object.
+fn read_items(path: &Path) -> Option<IndexMap<String, String>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let map = serde_json::from_str::<Map<String, Value>>(&text).ok()?;
+    Some(
+        map.into_iter()
+            .filter_map(|(k, v)| match v {
+                Value::String(s) => Some((k, s)),
+                _ => None,
+            })
+            .collect(),
+    )
 }
 
 impl LocalStore {
@@ -62,21 +80,11 @@ impl LocalStore {
     /// The store in `path` (read now; an absent or bad file is empty).
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let items = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Map<String, Value>>(&t).ok())
-            .map(|m| {
-                m.into_iter()
-                    .filter_map(|(k, v)| match v {
-                        Value::String(s) => Some((k, s)),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let items = read_items(&path).unwrap_or_default();
         LocalStore {
             path: Some(path),
             items,
+            unsaved: Vec::new(),
         }
     }
 
@@ -95,22 +103,42 @@ impl LocalStore {
             return;
         }
         self.items.insert(key.to_owned(), value.to_owned());
-        self.flush();
+        self.flush(key);
     }
 
     /// `removeItem`.
     pub fn remove(&mut self, key: &str) {
         if self.items.shift_remove(key).is_some() {
-            self.flush();
+            self.flush(key);
         }
     }
 
-    fn flush(&self) {
+    /// Writes the change of `key` over what the file holds now; a file that
+    /// is gone or can't be read is written whole from memory.
+    fn flush(&mut self, key: &str) {
         let Some(path) = &self.path else {
             return;
         };
-        let map: Map<String, Value> = self
-            .items
+        if !self.unsaved.iter().any(|k| k == key) {
+            self.unsaved.push(key.to_owned());
+        }
+        let items = match read_items(path) {
+            Some(mut items) => {
+                for key in &self.unsaved {
+                    match self.items.get(key) {
+                        Some(v) => {
+                            items.insert(key.clone(), v.clone());
+                        }
+                        None => {
+                            items.shift_remove(key);
+                        }
+                    }
+                }
+                items
+            }
+            None => self.items.clone(),
+        };
+        let map: Map<String, Value> = items
             .iter()
             .map(|(k, v)| (k.clone(), Value::String(v.clone())))
             .collect();
@@ -125,7 +153,9 @@ impl LocalStore {
             std::fs::write(&tmp, text)?;
             std::fs::rename(&tmp, path)
         };
-        let _ = write();
+        if write().is_ok() {
+            self.unsaved.clear();
+        }
     }
 
     // ---- focus mode -------------------------------------------------------
@@ -479,6 +509,32 @@ mod tests {
         std::fs::write(&path, r#"{"a":"1","b":2}"#).unwrap();
         let s = LocalStore::open(&path);
         assert_eq!((s.get("a"), s.get("b")), (Some("1"), None));
+    }
+
+    /// GF522: the main window's store and two pop-outs' copies of it.
+    #[test]
+    fn stores_over_one_file_keep_each_other_s_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("local-storage.json");
+        let mut main = LocalStore::open(&path);
+        main.set("claudius.theme", "dark");
+        main.set("gone", "1");
+        let (mut a, mut b) = (main.clone(), main.clone());
+        main.set("claudius.theme", "paper");
+        main.remove("gone");
+        a.set("height", "300");
+        b.set("other", "x");
+        let read = LocalStore::open(&path);
+        assert_eq!(read.get("claudius.theme"), Some("paper"));
+        assert_eq!(read.get("gone"), None);
+        assert_eq!(read.get("height"), Some("300"));
+        assert_eq!(read.get("other"), Some("x"));
+        // An unreadable file is written whole.
+        std::fs::write(&path, "nope").unwrap();
+        main.set("k", "v");
+        let read = LocalStore::open(&path);
+        assert_eq!(read.get("claudius.theme"), Some("paper"));
+        assert_eq!(read.get("k"), Some("v"));
     }
 
     #[test]
