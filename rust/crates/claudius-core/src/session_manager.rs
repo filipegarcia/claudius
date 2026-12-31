@@ -2,7 +2,7 @@
 //! `lib/server/session-manager.ts` + `lib/server/session-resume.ts`.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -132,7 +132,7 @@ impl StartTicket {
     fn bind(mut self) -> Result<(), StartTicket> {
         let mgr = self.mgr.clone();
         {
-            let mut inner = mgr.inner.lock().unwrap();
+            let mut inner = mgr.inner_unpoisoned();
             if self.cancel.is_cancelled() {
                 drop(inner);
                 return Err(self);
@@ -152,7 +152,7 @@ impl StartTicket {
     fn fail(mut self, error: CreateError) {
         let mgr = self.mgr.clone();
         {
-            let mut inner = mgr.inner.lock().unwrap();
+            let mut inner = mgr.inner_unpoisoned();
             self.clear(&mut inner);
             // The rebuild failed (a CLI that dies on boot, an unreadable
             // settings.json). Keep the dead instance bound: read-only routes
@@ -452,7 +452,7 @@ impl SessionManager {
     fn lock_identity(&self) -> LockIdentity {
         self.lock_identity
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .unwrap_or_else(session_locks::self_identity)
     }
@@ -470,7 +470,7 @@ impl SessionManager {
         let id = opts.id.clone().or_else(|| opts.resume.clone());
         loop {
             let join = {
-                let mut inner = self.inner.lock().unwrap();
+                let mut inner = self.inner_unpoisoned();
                 let id = id.as_deref().unwrap_or_default();
                 if let Some(s) = inner.sessions.get(id).cloned() {
                     cancel_reap_in(&mut inner, id);
@@ -487,7 +487,7 @@ impl SessionManager {
             }
             let session = self.new_session(opts.clone())?;
             let (ticket, done) = {
-                let mut inner = self.inner.lock().unwrap();
+                let mut inner = self.inner_unpoisoned();
                 // Checked again: another caller may have got here first.
                 if inner.sessions.contains_key(&session.id)
                     || inner.starting.contains_key(&session.id)
@@ -506,7 +506,11 @@ impl SessionManager {
         mut opts: SessionOptions,
     ) -> Result<Arc<Session>, CreateError> {
         if opts.runtime.claude_bin.is_none() && opts.runtime.env_override.is_none() {
-            opts.runtime = self.runtime.lock().unwrap().clone();
+            opts.runtime = self
+                .runtime
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
         }
         let session = Session::new(opts)?;
         session.attach_manager(Arc::downgrade(self));
@@ -554,17 +558,17 @@ impl SessionManager {
         Ok((ticket, done))
     }
 
+    /// A panic under this lock must not take every chat with it: each step
+    /// leaves the maps as they can be read.
     fn inner_unpoisoned(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `register(session)`: publish a started session and wire its idle
     /// reaping. Also puts back a dead session whose rebuild failed.
     #[cfg(test)]
     fn register(self: &Arc<Self>, session: Arc<Session>) {
-        self.register_in(&mut self.inner.lock().unwrap(), session);
+        self.register_in(&mut self.inner_unpoisoned(), session);
     }
 
     fn register_in(self: &Arc<Self>, inner: &mut Inner, session: Arc<Session>) {
@@ -580,7 +584,7 @@ impl SessionManager {
                 let (Some(m), Some(s)) = (me.upgrade(), of.upgrade()) else {
                     break;
                 };
-                let mut inner = m.inner.lock().unwrap();
+                let mut inner = m.inner_unpoisoned();
                 if !is_bound(&inner, &s) {
                     break;
                 }
@@ -629,7 +633,7 @@ impl SessionManager {
                 for s in m.list() {
                     m.check_claim(&s);
                 }
-                let mut inner = m.inner.lock().unwrap();
+                let mut inner = m.inner_unpoisoned();
                 if inner.sessions.is_empty() {
                     inner.claim_timer = None;
                     return;
@@ -640,19 +644,13 @@ impl SessionManager {
 
     /// The session bound to `id`: started, and not closing.
     pub fn get(&self, id: &str) -> Option<Arc<Session>> {
-        self.inner.lock().unwrap().sessions.get(id).cloned()
+        self.inner_unpoisoned().sessions.get(id).cloned()
     }
 
     /// `[...this.sessions.values()]`: registration order (a failed rebuild
     /// puts its dead session back last).
     pub fn list(&self) -> Vec<Arc<Session>> {
-        self.inner
-            .lock()
-            .unwrap()
-            .sessions
-            .values()
-            .cloned()
-            .collect()
+        self.inner_unpoisoned().sessions.values().cloned().collect()
     }
 
     pub fn sessions_by_cwd(&self, cwd: &str) -> Vec<Arc<Session>> {
@@ -663,13 +661,13 @@ impl SessionManager {
     /// from [`Self::get`] a moment ago checks this after acting on it: false
     /// means it was closed or replaced meanwhile.
     pub fn is_bound(&self, session: &Arc<Session>) -> bool {
-        is_bound(&self.inner.lock().unwrap(), session)
+        is_bound(&self.inner_unpoisoned(), session)
     }
 
     /// Whether this process runs `id`'s CLI, or is about to: bound, starting
     /// or still closing.
     pub fn hosts(&self, id: &str) -> bool {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner_unpoisoned();
         inner.sessions.contains_key(id)
             || inner.starting.contains_key(id)
             || inner.closing.contains_key(id)
@@ -679,7 +677,7 @@ impl SessionManager {
     pub async fn bound(&self, id: &str) -> Option<Arc<Session>> {
         loop {
             let start = {
-                let inner = self.inner.lock().unwrap();
+                let inner = self.inner_unpoisoned();
                 match inner.starting.get(id) {
                     Some(s) => s.done.clone(),
                     None => return inner.sessions.get(id).cloned(),
@@ -691,7 +689,7 @@ impl SessionManager {
 
     /// Every id with a session in `cwd`: bound, starting or still closing.
     pub fn ids_in_cwd(&self, cwd: &str) -> Vec<String> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner_unpoisoned();
         let bound = inner.sessions.values();
         let starting = inner.starting.values().map(|s| &s.session);
         let closing = inner.closing.iter().filter(|(_, c)| c.cwd == cwd);
@@ -768,7 +766,7 @@ impl SessionManager {
     /// Close this very session, not whichever is bound to its id by now.
     /// False when it wasn't closed ([`Self::unbind_in`]).
     fn close(self: &Arc<Self>, session: &Arc<Session>, when: EndIf) -> bool {
-        let closing = self.unbind_in(&mut self.inner.lock().unwrap(), session, when);
+        let closing = self.unbind_in(&mut self.inner_unpoisoned(), session, when);
         let Some(closing) = closing else { return false };
         self.finish_close(session.clone(), closing);
         true
@@ -795,7 +793,7 @@ impl SessionManager {
         let mut held = false;
         loop {
             let done = {
-                let inner = self.inner.lock().unwrap();
+                let inner = self.inner_unpoisoned();
                 match (inner.closing.get(id), inner.holds.get(id)) {
                     (Some(c), _) => c.done.clone(),
                     (None, Some((_, release))) => {
@@ -817,7 +815,7 @@ impl SessionManager {
         // Announced before the waits below: whoever waits for the same CLI
         // to exit must not get in first.
         let hold = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner_unpoisoned();
             let entry = inner.holds.entry(id.to_owned());
             entry.or_insert_with(|| (0, watch::channel(()).0)).0 += 1;
             Hold {
@@ -827,7 +825,7 @@ impl SessionManager {
         };
         loop {
             let (start, closing, ended) = {
-                let mut inner = self.inner.lock().unwrap();
+                let mut inner = self.inner_unpoisoned();
                 if let Some(s) = inner.starting.get(id) {
                     s.cancel.cancel();
                     (Some(s.done.clone()), None, None)
@@ -862,7 +860,7 @@ impl SessionManager {
     /// Nothing starts from here on: the process is exiting, and a request
     /// served meanwhile must not leave a CLI behind.
     pub fn refuse_starts(&self) {
-        self.inner.lock().unwrap().exiting = true;
+        self.inner_unpoisoned().exiting = true;
     }
 
     /// End every session for the host's exit: the bound ones, those still
@@ -870,7 +868,7 @@ impl SessionManager {
     /// exited, or after [`CLOSE_ALL_MS`].
     pub async fn close_all(self: &Arc<Self>) {
         let live: Vec<Arc<Session>> = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner_unpoisoned();
             inner.stopping = true;
             inner.starting.values().for_each(|s| s.cancel.cancel());
             inner.sessions.values().cloned().collect()
@@ -881,7 +879,7 @@ impl SessionManager {
         let all = async {
             loop {
                 let (start, closing) = {
-                    let inner = self.inner.lock().unwrap();
+                    let inner = self.inner_unpoisoned();
                     (
                         inner.starting.values().next().map(|s| s.done.clone()),
                         inner.closing.values().next().map(|c| c.done.clone()),
@@ -895,7 +893,7 @@ impl SessionManager {
             }
         };
         let _ = tokio::time::timeout(Duration::from_millis(CLOSE_ALL_MS), all).await;
-        self.inner.lock().unwrap().stopping = false;
+        self.inner_unpoisoned().stopping = false;
     }
 
     /// Replace `old` with a new session under the same id, resumed with
@@ -915,7 +913,7 @@ impl SessionManager {
             ..opts
         })?;
         let (closing, ticket, done) = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner_unpoisoned();
             if !is_bound(&inner, old) || !admit(&mut inner) {
                 return Ok(None);
             }
@@ -955,7 +953,7 @@ impl SessionManager {
             return Err(RecoverError::Gone);
         };
         let dropped: Vec<String> = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner_unpoisoned();
             let attempts = inner
                 .thinking_recovery_attempts
                 .entry(id.to_owned())
@@ -1013,7 +1011,7 @@ impl SessionManager {
     /// the consecutive-recovery count and the tool calls those attempts
     /// dropped.
     pub fn note_thinking_recovery_success(&self, id: &str) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner_unpoisoned();
         inner.thinking_recovery_attempts.remove(id);
         inner.thinking_recovery_dropped.remove(id);
         // A turn completed, so the CLI is healthy again: the dead-restart
@@ -1023,7 +1021,12 @@ impl SessionManager {
 
     /// `Date.now()` as the dead-restart budget reads it.
     fn dead_now(&self) -> i64 {
-        match self.dead_restart_clock.lock().unwrap().as_ref() {
+        match self
+            .dead_restart_clock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
             Some(f) => f(),
             None => crate::now_ms(),
         }
@@ -1061,7 +1064,7 @@ impl SessionManager {
     ) -> Result<Restarted, DeadReason> {
         loop {
             let (start, bound) = {
-                let inner = self.inner.lock().unwrap();
+                let inner = self.inner_unpoisoned();
                 let start = inner.starting.get(id);
                 (
                     start.map(|s| (s.done.clone(), s.dead_restart)),
@@ -1131,7 +1134,7 @@ impl SessionManager {
         let window = self
             .reap_ms_override
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .unwrap_or_else(reap_ms);
         let t = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(window)).await;
@@ -1145,7 +1148,7 @@ impl SessionManager {
     /// The idle window of `s` is over: close it, or give it another one.
     fn reap(self: &Arc<Self>, s: &Arc<Session>) {
         {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner_unpoisoned();
             if !is_bound(&inner, s) {
                 return;
             }
@@ -1166,7 +1169,7 @@ impl SessionManager {
             || s.has_live_background_agents();
         // A tab may have subscribed since the check above.
         if keep || !self.close(s, EndIf::Unwatched) {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner_unpoisoned();
             if is_bound(&inner, s) && s.subscriber_count() == 0 {
                 self.schedule_reap_in(&mut inner, s);
             }
@@ -1189,7 +1192,7 @@ impl SessionManager {
         // closing (or being deleted or moved) leaves the disk as the next
         // start must read it.
         let start = {
-            let inner = self.inner.lock().unwrap();
+            let inner = self.inner_unpoisoned();
             inner.starting.get(id).map(|s| s.done.clone())
         };
         if let Some(start) = start {
@@ -1797,7 +1800,9 @@ mod reap_background_agent_tests {
         crate::session::tests::test_config_dir();
         START.with(|s| s.set(Some(Instant::now())));
         let mgr = Arc::new(SessionManager::default());
-        *mgr.reap_ms_override.lock().unwrap() = Some(window_ms);
+        *mgr.reap_ms_override
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(window_ms);
         let session = Session::new(SessionOptions {
             cwd: Some(cwd.path().display().to_string()),
             ..Default::default()

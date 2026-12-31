@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::js;
 use rusqlite::types::ValueRef;
@@ -29,24 +29,36 @@ impl Db {
         &self,
         f: impl FnOnce(&Connection) -> rusqlite::Result<R>,
     ) -> rusqlite::Result<R> {
-        let conn = self.conn.lock().unwrap();
-        f(&conn)
+        f(&self.conn())
     }
 
     pub fn with_mut<R>(
         &self,
         f: impl FnOnce(&mut Connection) -> rusqlite::Result<R>,
     ) -> rusqlite::Result<R> {
-        let mut conn = self.conn.lock().unwrap();
-        f(&mut conn)
+        f(&mut self.conn())
+    }
+
+    /// After a panic under this lock the connection is still good: a
+    /// `Transaction` rolls back as it's dropped, and one begun by hand is
+    /// rolled back here.
+    fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| {
+            self.conn.clear_poison();
+            let conn = e.into_inner();
+            if !conn.is_autocommit() {
+                let _ = conn.execute_batch("ROLLBACK");
+            }
+            conn
+        })
     }
 }
 
 type HandleCache = Mutex<HashMap<(Mode, String), Arc<Db>>>;
 
-fn handles() -> &'static HandleCache {
-    static H: OnceLock<HandleCache> = OnceLock::new();
-    H.get_or_init(Default::default)
+fn handles() -> MutexGuard<'static, HashMap<(Mode, String), Arc<Db>>> {
+    static H: LazyLock<HandleCache> = LazyLock::new(Default::default);
+    H.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn latest_version() -> u32 {
@@ -182,7 +194,7 @@ pub fn sqlite_message(e: &rusqlite::Error) -> String {
 /// `openDb(cwd, mode)` — cached per (mode, cwd).
 pub fn open_db(cwd: &str, mode: Mode) -> anyhow::Result<Arc<Db>> {
     let key = (mode, cwd.to_owned());
-    if let Some(db) = handles().lock().unwrap().get(&key) {
+    if let Some(db) = handles().get(&key) {
         return Ok(db.clone());
     }
     // One first open at a time. Two threads that both missed the cache would
@@ -193,14 +205,14 @@ pub fn open_db(cwd: &str, mode: Mode) -> anyhow::Result<Arc<Db>> {
     // each open and transaction to the end, so they never interleave.
     static OPENING: Mutex<()> = Mutex::new(());
     let _opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(db) = handles().lock().unwrap().get(&key) {
+    if let Some(db) = handles().get(&key) {
         return Ok(db.clone());
     }
     let conn = open_path(&crate::paths::db_path(cwd), mode)?;
     let db = Arc::new(Db {
         conn: Mutex::new(conn),
     });
-    handles().lock().unwrap().insert(key, db.clone());
+    handles().insert(key, db.clone());
     Ok(db)
 }
 
@@ -208,15 +220,11 @@ pub fn open_db(cwd: &str, mode: Mode) -> anyhow::Result<Arc<Db>> {
 /// cwd), without opening one. The notification bus's synchronous state
 /// flush reads through it.
 pub fn cached_db(cwd: &str, mode: Mode) -> Option<Arc<Db>> {
-    handles()
-        .lock()
-        .unwrap()
-        .get(&(mode, cwd.to_owned()))
-        .cloned()
+    handles().get(&(mode, cwd.to_owned())).cloned()
 }
 
 pub fn close_db(cwd: &str) {
-    let mut h = handles().lock().unwrap();
+    let mut h = handles();
     h.remove(&(Mode::ReadWrite, cwd.to_owned()));
     h.remove(&(Mode::ReadOnly, cwd.to_owned()));
 }
@@ -224,6 +232,32 @@ pub fn close_db(cwd: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GF871: the next query works, and sees nothing half written.
+    #[test]
+    fn a_panic_under_the_lock_leaves_a_working_connection() {
+        let db = Db {
+            conn: Mutex::new(Connection::open_in_memory().unwrap()),
+        };
+        db.with(|c| c.execute_batch("CREATE TABLE t (n)")).unwrap();
+        for by_hand in [false, true] {
+            let run = std::panic::AssertUnwindSafe(|| {
+                let _: rusqlite::Result<()> = db.with_mut(|c| {
+                    if by_hand {
+                        c.execute_batch("BEGIN; INSERT INTO t VALUES (1)")?;
+                        panic!("mid-write");
+                    }
+                    let tx = c.transaction()?;
+                    tx.execute("INSERT INTO t VALUES (1)", [])?;
+                    panic!("mid-write");
+                });
+            });
+            assert!(std::panic::catch_unwind(run).is_err());
+            let count = db.with(|c| c.query_row("SELECT count(*) FROM t", [], |r| r.get(0)));
+            assert_eq!(count, Ok(0), "by hand: {by_hand}");
+            db.with_mut(|c| c.transaction()?.commit()).unwrap();
+        }
+    }
 
     #[test]
     fn migrations_are_embedded_and_apply() {

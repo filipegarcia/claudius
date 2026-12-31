@@ -34,7 +34,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use claudius_agent::{Utf8Decoder, folder};
@@ -160,20 +160,24 @@ impl Drop for BashSession {
 static BASH_SESSIONS: LazyLock<Mutex<HashMap<String, Arc<BashSession>>>> =
     LazyLock::new(Default::default);
 
+fn bash_sessions() -> MutexGuard<'static, HashMap<String, Arc<BashSession>>> {
+    BASH_SESSIONS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// `getOrCreateBashSession`: one shell per session id, anchored at the cwd
 /// it was first asked for.
 pub fn get_or_create_bash_session(session_id: &str, cwd: &str) -> Arc<BashSession> {
-    BASH_SESSIONS
-        .lock()
-        .unwrap()
-        .entry(session_id.to_owned())
+    let mut all = bash_sessions();
+    // One whose task panicked answers nothing any more.
+    all.retain(|id, bash| id != session_id || !bash.tx.is_closed());
+    all.entry(session_id.to_owned())
         .or_insert_with(|| Arc::new(BashSession::new(cwd)))
         .clone()
 }
 
 /// `dropBashSession`: dispose the session's shell, if it has one.
 pub fn drop_bash_session(session_id: &str) {
-    if let Some(bash) = BASH_SESSIONS.lock().unwrap().remove(session_id) {
+    if let Some(bash) = bash_sessions().remove(session_id) {
         bash.dispose();
     }
 }

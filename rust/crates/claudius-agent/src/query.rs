@@ -19,11 +19,13 @@
 //! are redelivered as if they had just arrived.
 
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures::FutureExt;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -686,7 +688,8 @@ impl Query {
         // stdout reader / demultiplexer.
         {
             let handle = handle.clone();
-            tokio::spawn(async move {
+            let (after, ends) = (handle.clone(), tx.clone());
+            let read = async move {
                 let mut stdout = stdout;
                 let mut lines = LineSplitter::default();
                 let mut buf = vec![0u8; 64 * 1024];
@@ -745,13 +748,22 @@ impl Query {
                 } else {
                     handle.on_stdout_closed(&tx, read_error).await;
                 }
+            };
+            tokio::spawn(async move {
+                if AssertUnwindSafe(read).catch_unwind().await.is_err() {
+                    // Nobody reads the CLI any more: it ends, and so does
+                    // everyone who waits for it.
+                    after.finish_cleanup(&ends, Some(internal_error()));
+                    after.shared.kill.cancel();
+                }
             });
         }
 
         // initialize — written now, answered asynchronously.
         let init_handle = handle.clone();
         let (id, reply) = handle.write_control_request(init_request, None).await?;
-        tokio::spawn(async move {
+        let after = handle.clone();
+        let answer = async move {
             // Unanswered when stdout closed: `on_stdout_closed` fails the
             // waiter with the cleanup's cause, as for any request. (Deciding
             // there instead would race this task picking up a response that
@@ -788,6 +800,13 @@ impl Query {
             }
             // send_replace: `send` drops the value when no receiver is subscribed yet.
             init_handle.shared.init.send_replace(Some(res));
+        };
+        tokio::spawn(async move {
+            if AssertUnwindSafe(answer).catch_unwind().await.is_err() {
+                let failed = InitFailure::Failed(Arc::new(internal_error()));
+                after.shared.init.send_replace(Some(Err(failed)));
+                after.shared.kill.cancel();
+            }
         });
 
         let query = Query {
@@ -815,6 +834,13 @@ impl Query {
     ) {
         (self.handle, self.messages)
     }
+}
+
+/// What a query whose reader panicked ends with.
+fn internal_error() -> AgentError {
+    AgentError::Io(std::io::Error::other(
+        "internal error while reading Claude Code's output",
+    ))
 }
 
 /// The one-shot pattern of every `query({prompt: "<string>"})` caller in

@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -290,9 +290,9 @@ fn next_taken_at() -> f64 {
 }
 
 /// Locks this process wrote and still holds, for [`release_all`].
-fn held() -> &'static Mutex<HashMap<String, LockIdentity>> {
-    static HELD: OnceLock<Mutex<HashMap<String, LockIdentity>>> = OnceLock::new();
-    HELD.get_or_init(Default::default)
+fn held() -> MutexGuard<'static, HashMap<String, LockIdentity>> {
+    static HELD: LazyLock<Mutex<HashMap<String, LockIdentity>>> = LazyLock::new(Default::default);
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// `acquireSessionLock(id, { takeover, self })`: take `<id>`'s lock for
@@ -318,7 +318,7 @@ pub fn acquire_session_lock(
         taken_at: next_taken_at(),
     };
     if write_session_lock(id, &lock) {
-        held().lock().unwrap().insert(id.to_owned(), me.clone());
+        held().insert(id.to_owned(), me.clone());
     }
     Ok(lock)
 }
@@ -338,7 +338,7 @@ pub fn check_session_lock(id: &str, me: &LockIdentity) -> Option<SessionOwner> {
 /// (a taker's lock stays).
 pub fn release_session_lock(id: &str, me: &LockIdentity) {
     {
-        let mut held = held().lock().unwrap();
+        let mut held = held();
         if held.get(id).is_some_and(|who| who.same_process(me)) {
             held.remove(id);
         }
@@ -357,12 +357,8 @@ pub fn release_session_lock(id: &str, me: &LockIdentity) {
 /// The TS exit hook: drop every lock this process still holds. The server
 /// calls it as it shuts down, after ending its sessions.
 pub fn release_all() {
-    let all: Vec<(String, LockIdentity)> = held()
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let all: Vec<(String, LockIdentity)> =
+        held().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     for (id, who) in all {
         release_session_lock(&id, &who);
     }

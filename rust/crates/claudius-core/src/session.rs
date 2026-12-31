@@ -15,6 +15,7 @@
 //! resume. See `rust/PORT_PLAN.md` for what is still TS-only.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
@@ -25,6 +26,7 @@ use claudius_agent::{
     PermissionResult, Query, QueryHandle, SystemPrompt, ThinkingConfig, ToolDef, ToolOutput,
     ToolPermissionContext, ToolServer, folder, hook_fn, js,
 };
+use futures::FutureExt;
 use indexmap::IndexMap;
 use regex::Regex;
 use serde::Deserialize;
@@ -476,6 +478,8 @@ struct State {
     /// on its own, so [`Session::is_dead`] stays true past the abort
     /// (CC 2.1.311).
     died_on_its_own: bool,
+    /// Ended by [`State::crash`], which has said so.
+    crashed: bool,
     /// `sawLiveInit`: this instance's CLI sent a live (not replayed)
     /// `system/init`, i.e. it came up ([`Session::came_up_live`]).
     saw_live_init: bool,
@@ -1394,6 +1398,19 @@ impl State {
         self.fan_out(&ev);
     }
 
+    /// An internal error in this chat: it ends as one whose CLI is gone, and
+    /// its next message starts it again. Nothing on a chat that has ended.
+    fn crash(&mut self) {
+        if std::mem::replace(&mut self.done, true) {
+            return;
+        }
+        self.crashed = true;
+        self.broadcast(json!({"type": "error", "message": CRASHED, "sessionEnded": true}));
+        self.drain_pending_decisions("Aborted");
+        self.turn_in_flight = false;
+        self.broadcast_turn_status_if_changed();
+    }
+
     /// `drainPendingDecisions(reason)`.
     fn drain_pending_decisions(&mut self, reason: &str) {
         for (id, p) in std::mem::take(&mut self.pending_permissions) {
@@ -1421,6 +1438,9 @@ impl State {
 /// `TODOS_AUTO_CLEAR_MS`: a replayed list untouched this long is dropped at
 /// start.
 const TODOS_AUTO_CLEAR_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
+
+/// Not in the TS, which has no such state.
+const CRASHED: &str = "Claudius hit an internal error in this chat. Send a message to continue.";
 
 /// Why `clear_todos` ran (`todos_auto_cleared.reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1757,7 +1777,14 @@ impl Subscription {
 impl Drop for Subscription {
     fn drop(&mut self) {
         let count = {
-            let mut st = self.session.st.lock().unwrap();
+            // Ending the chat while this thread unwinds could panic again,
+            // which would end the process. The next caller does it.
+            let mut st = if std::thread::panicking() {
+                let st = self.session.st.lock();
+                st.unwrap_or_else(PoisonError::into_inner)
+            } else {
+                self.session.state()
+            };
             st.subs.retain(|s| s.id != self.id);
             if self.tab_id.is_some() && self.tab_id == st.holder_id {
                 st.holder_id = None;
@@ -1852,7 +1879,35 @@ impl Session {
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
-        f(&mut self.st.lock().unwrap())
+        f(&mut self.state())
+    }
+
+    /// The chat's state. After a panic under this lock its parts may not
+    /// agree with each other, so the chat ends here; its next message starts
+    /// it again from the transcript (GF871).
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.st.lock().unwrap_or_else(|e| {
+            self.st.clear_poison();
+            let mut st = e.into_inner();
+            tracing::error!(target: log::SESSION, "[session] {} ended after a panic", self.id);
+            st.crash();
+            self.close_cli_soon();
+            st
+        })
+    }
+
+    /// End the CLI, but not through `abort`: [`Self::is_dead`] stays true, so
+    /// the chat can be started again. On a task of its own, as the caller may
+    /// hold the state's lock.
+    fn close_cli_soon(&self) {
+        let rt = tokio::runtime::Handle::try_current();
+        if let (Some(me), Ok(rt)) = (self.weak.upgrade(), rt) {
+            rt.spawn(async move {
+                if let Some(h) = me.handle() {
+                    h.close().await;
+                }
+            });
+        }
     }
 
     /// See [`Session::order`]'s field. It guards no data, so a panic under it
@@ -1862,7 +1917,10 @@ impl Session {
     }
 
     fn handle(&self) -> Option<QueryHandle> {
-        self.query.lock().unwrap().clone()
+        self.query
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn broadcast(&self, ev: Value) {
@@ -2142,7 +2200,10 @@ impl Session {
                 return;
             }
         };
-        *self.tool_budget_limits.lock().unwrap() = read_tool_budget_limits(&self.cwd);
+        *self
+            .tool_budget_limits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = read_tool_budget_limits(&self.cwd);
         // CC 2.1.331 — hide the permission card's "Always" buttons when managed
         // settings enforce `allowManagedPermissionRulesOnly`.
         let managed_rules_only =
@@ -2370,7 +2431,7 @@ impl Session {
             Err(e) => Err(e.to_string()),
         };
         if let Ok((h, _)) = &spawned {
-            *self.query.lock().unwrap() = Some(h.clone());
+            *self.query.lock().unwrap_or_else(PoisonError::into_inner) = Some(h.clone());
         }
         self.with(|st| {
             // TS `this.query` is set even when the CLI then fails to spawn.
@@ -2418,7 +2479,12 @@ impl Session {
         };
 
         // Input pump: the TS `inputQueue` AsyncIterable.
-        if let Some(mut rx) = self.input_rx.lock().unwrap().take() {
+        if let Some(mut rx) = self
+            .input_rx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
             let h = handle.clone();
             let abort = self.abort.clone();
             tokio::spawn(async move {
@@ -2536,7 +2602,10 @@ impl Session {
 
     fn start_jsonl_watcher(&self) {
         {
-            let mut slot = self.jsonl_watcher.lock().unwrap();
+            let mut slot = self
+                .jsonl_watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if !matches!(*slot, WatchSlot::Idle) {
                 return;
             }
@@ -2567,7 +2636,10 @@ impl Session {
                 let watch = jsonl_watch::watch(&dir, &file_name, fire, on_error);
                 let Some(s) = weak.upgrade() else { return };
                 {
-                    let mut slot = s.jsonl_watcher.lock().unwrap();
+                    let mut slot = s
+                        .jsonl_watcher
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
                     // Stopped meanwhile (`end()`): this watch is dropped unused.
                     if matches!(*slot, WatchSlot::Starting) {
                         *slot = watch.map_or(WatchSlot::Idle, |w| WatchSlot::Running { _watch: w });
@@ -2576,7 +2648,10 @@ impl Session {
                 s.jsonl_watch_pending.fetch_sub(1, Ordering::SeqCst);
             });
         if started.is_err() {
-            *self.jsonl_watcher.lock().unwrap() = WatchSlot::Idle;
+            *self
+                .jsonl_watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = WatchSlot::Idle;
             self.jsonl_watch_pending.fetch_sub(1, Ordering::SeqCst);
         }
     }
@@ -2598,14 +2673,23 @@ impl Session {
 
     /// `stopJsonlWatcher()` — close the watcher and drop a pending resync.
     fn stop_jsonl_watcher(&self) {
-        let slot = std::mem::replace(&mut *self.jsonl_watcher.lock().unwrap(), WatchSlot::Idle);
+        let slot = std::mem::replace(
+            &mut *self
+                .jsonl_watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            WatchSlot::Idle,
+        );
         drop(slot);
     }
 
     /// Whether the JSONL watcher is running (not still starting).
     pub fn watching_jsonl(&self) -> bool {
         matches!(
-            *self.jsonl_watcher.lock().unwrap(),
+            *self
+                .jsonl_watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
             WatchSlot::Running { .. }
         )
     }
@@ -3426,7 +3510,20 @@ impl Session {
 
     // ────────────────────────────── consume ──────────────────────────────
 
+    /// Reads the CLI's messages to their end. A panic ends this chat only.
     async fn consume(
+        self: Arc<Self>,
+        messages: mpsc::UnboundedReceiver<Result<Value, claudius_agent::AgentError>>,
+    ) {
+        let read = AssertUnwindSafe(self.clone().read_messages(messages));
+        if read.catch_unwind().await.is_err() {
+            tracing::error!(target: log::SESSION, "[session] {} ended: its reader panicked", self.id);
+            self.with(State::crash);
+            self.close_cli_soon();
+        }
+    }
+
+    async fn read_messages(
         self: Arc<Self>,
         mut messages: mpsc::UnboundedReceiver<Result<Value, claudius_agent::AgentError>>,
     ) {
@@ -3439,7 +3536,7 @@ impl Session {
                     self.on_message(msg).await
                 }
                 Err(e) => {
-                    if !self.abort.is_cancelled() {
+                    if !self.abort.is_cancelled() && !self.with(|st| st.crashed) {
                         let message = e.to_string();
                         // CC 2.1.311 — the stream ended, so the CLI is gone
                         // (`done` follows below). The flag tells the client to
@@ -3466,13 +3563,34 @@ impl Session {
             st.turn_in_flight = false;
             st.broadcast_turn_status_if_changed();
             // The synthetic `session_idle`: no `result`, no error, no abort.
-            if !saw_result && !saw_error && !self.abort.is_cancelled() {
+            if !saw_result && !saw_error && !st.crashed && !self.abort.is_cancelled() {
                 st.bus.synthetic_idle(st.subs.len(), st.title.as_deref());
             }
         });
     }
 
+    /// `{"type": "claudius_test_panic", "where": "lock" | "reader"}` from the
+    /// tests' CLI. Debug builds only: a release build has no such switch.
+    #[cfg(debug_assertions)]
+    fn test_panic(&self, msg: &Value) {
+        if msg["type"] == "claudius_test_panic" {
+            match msg["where"].as_str() {
+                Some("lock") => self.with(|_| -> () { panic!("asked for by a test") }),
+                _ => panic!("asked for by a test"),
+            }
+        }
+    }
+
+    /// The same under the lock, for a caller that isn't the reader.
+    #[doc(hidden)]
+    #[cfg(debug_assertions)]
+    pub fn panic_under_lock(&self) {
+        self.test_panic(&json!({"type": "claudius_test_panic", "where": "lock"}));
+    }
+
     async fn on_message(&self, msg: Value) {
+        #[cfg(debug_assertions)]
+        self.test_panic(&msg);
         // CC 2.1.332 — drop the engine's duplicate resume-gap informational
         // message when this session already shows its own row above history.
         if self.with(|st| st.resume_gap.is_some())
@@ -4491,7 +4609,10 @@ impl Session {
             return PermissionResult::allow(input).host_decided();
         }
         if let Some(kind) = prompt_events::budget_kind(tool_name) {
-            let limits = *self.tool_budget_limits.lock().unwrap();
+            let limits = *self
+                .tool_budget_limits
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             let env = std::env::var_os(prompt_events::BUDGET_ENV[kind]);
             let cap = prompt_events::resolve_cap(
                 limits[kind],
@@ -5094,7 +5215,11 @@ impl Session {
     ) -> impl std::future::Future<Output = Result<SetPermissionModeResult, String>> + Send + 'static
     {
         let (settled, next) = oneshot::channel::<()>();
-        let previous = self.permission_mode_chain.lock().unwrap().replace(next);
+        let previous = self
+            .permission_mode_chain
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(next);
         let me = self.arc();
         let mode = mode.to_owned();
         let run = tokio::spawn(async move {
@@ -5657,7 +5782,10 @@ impl Session {
     /// U23a `lostClaim()`: the owner that took this session over, if one has
     /// (no re-read).
     pub fn lost_claim(&self) -> Option<crate::session_locks::SessionOwner> {
-        self.lost_claim_to.lock().unwrap().clone()
+        self.lost_claim_to
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// U23a `claimLostTo()`: re-read the session lock through the manager
@@ -5677,7 +5805,10 @@ impl Session {
     /// this session over, once. The manager closes the session right after.
     pub fn announce_claim_lost(&self, owner: &crate::session_locks::SessionOwner) {
         {
-            let mut lost = self.lost_claim_to.lock().unwrap();
+            let mut lost = self
+                .lost_claim_to
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if lost.is_some() {
                 return;
             }

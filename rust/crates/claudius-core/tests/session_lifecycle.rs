@@ -616,3 +616,46 @@ fn a_popped_row_goes_back_where_it_was() {
     put_back(&cwd, &head).unwrap();
     assert_eq!(list_queue(&cwd, "s"), before);
 }
+
+/// A panic under a chat's lock, on a request's task while the reader goes
+/// on: the chat says so once and ends, the others don't notice, and its next
+/// message starts it again (GF871).
+#[cfg(debug_assertions)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_panic_under_the_lock_ends_that_chat_once() {
+    let w = World::new(json!({}));
+    let (id, other) = (new_id(), new_id());
+    w.transcript(&id);
+    w.transcript(&other);
+    let s = w.mgr.create(w.resume(&id)).await.unwrap();
+    answered(&s, "one").await;
+    let mut sub = s.subscribe(None, None);
+    let same = s.clone();
+    let panicked = tokio::task::spawn_blocking(move || same.panic_under_lock());
+    assert!(panicked.await.unwrap_err().is_panic());
+    // The first to come by finds out.
+    assert!(s.is_dead());
+    let pids = w.lines("pids");
+    let alive = || {
+        let kill = std::process::Command::new("kill")
+            .args(["-0", &pids[0]])
+            .stderr(std::process::Stdio::null())
+            .status();
+        kill.unwrap().success()
+    };
+    eventually("its CLI's exit", || !alive()).await;
+    // The reader has ended too by the time a rebuild is over.
+    let new = w.mgr.restart_if_dead(&id, false).await.unwrap().session;
+    let mut ended = 0;
+    while let Ok(ev) = sub.rx.try_recv() {
+        ended += usize::from(ev["sessionEnded"] == true);
+        assert!(ev["type"] != "error" || ev["sessionEnded"] == true, "{ev}");
+    }
+    assert_eq!(ended, 1);
+    answered(&new, "two").await;
+    let third = w.mgr.create(w.resume(&other)).await.unwrap();
+    answered(&third, "three").await;
+    tokio::time::timeout(DEADLINE, w.mgr.close_all())
+        .await
+        .unwrap();
+}

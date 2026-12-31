@@ -91,6 +91,7 @@ use std::time::Duration;
 
 use claudius_agent::query::QueryHandle;
 use claudius_agent::{AgentError, Options, Query, folder, js};
+use futures::FutureExt;
 use serde_json::{Map, Value, json};
 use tokio::task::AbortHandle;
 
@@ -517,6 +518,18 @@ fn to_number(v: Option<&Value>) -> f64 {
 fn truthy_number(n: f64) -> bool {
     n != 0.0 && !n.is_nan()
 }
+
+/// How far a run came, for [`Scheduler::fire`] to clean up after it.
+#[derive(Clone, Default)]
+struct Progress {
+    /// Its job is in `in_flight` on its account.
+    holds: bool,
+    /// Its record, once it's in the runs file.
+    record: Option<Map<String, Value>>,
+}
+
+/// The note of a run that ended by an error of ours. Not in the TS.
+const RUN_FAILED_INSIDE: &str = "Claudius hit an internal error during this run";
 
 /// What a run gathers from its query.
 struct Outcome {
@@ -1040,6 +1053,10 @@ impl Scheduler {
 
     /// `fire(job, reArm, slotMs)`: one run of the job. `slot_ms` is the cron
     /// slot a timer fired for (`None` for Run now).
+    ///
+    /// Not as TS: whatever ends a run early, a panic included, the job is
+    /// free for its next slot and Run now, and doesn't stay "running"
+    /// (GF871).
     async fn fire(
         self: &Arc<Self>,
         job: Value,
@@ -1047,8 +1064,51 @@ impl Scheduler {
         slot_ms: Option<f64>,
     ) -> Result<String, StoreError> {
         let id = prop(&job, "id");
-        let key = key_of(&id);
         let run_id = (self.run_id)(&id);
+        let progress = Mutex::new(Progress::default());
+        let run = self.run_job(&job, re_arm, slot_ms, &run_id, &progress);
+        let res = match AssertUnwindSafe(run).catch_unwind().await {
+            Ok(res) => return res,
+            Err(_) => {
+                tracing::error!(target: LOG, "[scheduler] run panicked {}", key_of(&id));
+                Ok(run_id.clone())
+            }
+        };
+        let Progress { holds, record } = lock(&progress).clone();
+        let left = self.state().queries.remove(&run_id);
+        if let Some(cli) = left {
+            cli.close().await;
+        }
+        if holds {
+            self.end_live_run(&key_of(&id), &run_id);
+        }
+        // Best effort from here on.
+        if let Some(mut record) = record {
+            record.insert("endedAt".into(), js_num(self.clock.now_ms()));
+            record.insert("status".into(), json!("error"));
+            record.insert("note".into(), json!(RUN_FAILED_INSIDE));
+            let _ = self.store.update_run(&Value::Object(record));
+            let failed: JobPatch = vec![("lastStatus".to_owned(), Some(json!("error")))];
+            let _ = self.store.patch_job(&id, &failed);
+        }
+        if re_arm {
+            self.rearm_from_store(&id)?;
+        }
+        res
+    }
+
+    /// [`Self::fire`]'s run, which leaves in `progress` how far it came.
+    async fn run_job(
+        self: &Arc<Self>,
+        job: &Value,
+        re_arm: bool,
+        slot_ms: Option<f64>,
+        run_id: &str,
+        progress: &Mutex<Progress>,
+    ) -> Result<String, StoreError> {
+        let id = prop(job, "id");
+        let key = key_of(&id);
+        let run_id = run_id.to_owned();
 
         // CC 2.1.341 — one run per slot across every Claudius process sharing
         // ~/.claude/claudius/schedule. A process that loses the claim records
@@ -1079,25 +1139,28 @@ impl Scheduler {
         }
 
         if !self.state().in_flight.insert(key.clone()) {
-            self.record_skip(&job, &run_id, SKIP_PREVIOUS_RUN)?;
+            self.record_skip(job, &run_id, SKIP_PREVIOUS_RUN)?;
             if re_arm {
                 self.rearm_from_store(&id)?;
             }
             return Ok(run_id);
         }
+        lock(progress).holds = true;
         // CC 2.1.302 — the folder is only checked when the job is saved; one
         // deleted since then used to read as a failed run, not "didn't
         // start". The job counts as in flight while it's checked, as in TS.
-        let exists = Self::folder_exists(&job).await;
+        let exists = Self::folder_exists(job).await;
         if self.state().stopped {
             // Shut down meanwhile: nothing may start, and nothing is known
             // about the folder.
             self.state().in_flight.remove(&key);
+            lock(progress).holds = false;
             return Ok(run_id);
         }
         if !exists {
             self.state().in_flight.remove(&key);
-            self.record_skip(&job, &run_id, SKIP_FOLDER_MISSING)?;
+            lock(progress).holds = false;
+            self.record_skip(job, &run_id, SKIP_FOLDER_MISSING)?;
             if re_arm {
                 self.rearm_from_store(&id)?;
             }
@@ -1111,6 +1174,7 @@ impl Scheduler {
         // live Claudius owns.
         record.insert("pid".into(), js_num(f64::from(std::process::id())));
         record.insert("transcript".into(), json!([]));
+        lock(progress).record = Some(record.clone());
         self.store.append_run(&Value::Object(record.clone()))?;
         // A run started: any earlier "didn't start" reason no longer applies.
         let running: JobPatch = vec![
@@ -1138,7 +1202,7 @@ impl Scheduler {
             saw_result: false,
             last_tool_calls: LastToolCalls::default(),
         };
-        let ended = self.run_query(&job, &run_id, &mut out).await;
+        let ended = self.run_query(job, &run_id, &mut out).await;
         // Cut off by [`Scheduler::shutdown`] before its result: recorded as
         // TS's `recoverInterruptedRuns` would at the next start, and not
         // announced. The abort itself is ours, so no outcome quotes it.
@@ -1176,6 +1240,7 @@ impl Scheduler {
             }
         }
         self.end_live_run(&key, &run_id);
+        lock(progress).holds = false;
 
         let ended_at = self.clock.now_ms();
         record.insert("endedAt".into(), js_num(ended_at));
@@ -1201,6 +1266,7 @@ impl Scheduler {
             ("lastStatus".to_owned(), Some(json!(out.status))),
         ];
         self.store.patch_job(&id, &finished)?;
+        lock(progress).record = None;
 
         let notify = lock(&self.on_run_finished).clone();
         if let Some(notify) = notify.filter(|_| !interrupted) {
@@ -1219,7 +1285,7 @@ impl Scheduler {
                 event.insert("note".into(), text);
             }
             notify(RunFinished {
-                cwd: prop(&job, "cwd"),
+                cwd: prop(job, "cwd"),
                 run_id: run_id.clone(),
                 job_id: id.clone(),
                 event: Value::Object(event),
@@ -1275,6 +1341,12 @@ impl Scheduler {
                 None => break Ok(()),
                 Some(Err(e)) => break Err(e),
                 Some(Ok(msg)) => {
+                    // From the tests' CLI. Debug builds only: a release build
+                    // has no such switch.
+                    #[cfg(debug_assertions)]
+                    if msg["type"] == "claudius_test_panic" {
+                        panic!("asked for by a test");
+                    }
                     let had_result = out.saw_result;
                     out.count(&msg);
                     // A failure first reported once we stopped the CLI is the
