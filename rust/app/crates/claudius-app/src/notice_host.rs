@@ -110,10 +110,15 @@ pub(crate) fn nudges(p: &Pane, h: &NoticeHost) -> Vec<AnyElement> {
 /// OpenElsewhereNotice and MemoryIndexLimitNotice
 /// (CC 2.1.354) and ClearedFromBanner (U04j, U07j).
 pub(crate) fn notices(p: &Pane, h: &NoticeHost, cx: &App) -> Vec<AnyElement> {
+    let slow = chat_notices::slow_open_el(p, h);
     let elsewhere = chat_notices::open_elsewhere_notice_el(p, h);
     let memory = chat_notices::memory_notice_el(h);
     let cleared = chat_banners::cleared_banner_el(p, h, cx);
-    elsewhere.into_iter().chain(memory).chain(cleared).collect()
+    slow.into_iter()
+        .chain(elsewhere)
+        .chain(memory)
+        .chain(cleared)
+        .collect()
 }
 
 /// SessionRecapBanner (ChatSurface.tsx:2903).

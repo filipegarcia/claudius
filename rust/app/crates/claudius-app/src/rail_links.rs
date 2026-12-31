@@ -58,7 +58,7 @@ pub(crate) fn on_link(
             shell.open_named_overlay("cost", window, cx);
         }
         RailEvent::OpenPermission(docked) => {
-            if let Some(p) = shell.chat_tab().and_then(|t| shell.chat_prompts(&t)) {
+            if let Some(p) = shell.prompt_tab().and_then(|t| shell.chat_prompts(&t)) {
                 p.focus_permission(*docked, window, cx);
             }
         }

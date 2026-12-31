@@ -560,7 +560,7 @@ impl Shell {
     ) -> bool {
         match pane {
             crate::split_view::SplitPaneId::Primary => self
-                .chat_tab()
+                .prompt_tab()
                 .and_then(|t| self.chat_prompts(&t))
                 .is_some_and(|p| p.overlays.read(cx).permission().is_some()),
             crate::split_view::SplitPaneId::Split => self
@@ -609,7 +609,7 @@ impl Shell {
     /// made, is the shown tab's (T07b2a3, `screens.rs`'s `rail_mounted`).
     fn card_mounted(&self, cx: &gpui_kit::App) -> bool {
         (!self.state.is_live_chat() || self.shown_live_chat().is_some())
-            && self.chat_tab().is_some()
+            && self.prompt_tab().is_some()
             && self.state.effective_focus() == FocusLevel::Off
             && self
                 .rail_view()

@@ -38,8 +38,9 @@ const MESSAGE_HOLD: Duration = Duration::from_secs(60);
 /// The same for a setting (some wait on the CLI) and a draft.
 const SETTING_HOLD: Duration = Duration::from_secs(10);
 
-/// A lane's last place: its number, and what resolves once it is given up.
-type Tail = (u64, oneshot::Receiver<()>);
+/// A lane's last place: its number, what resolves once it is given up, and
+/// whether a session's start has it.
+type Tail = (u64, oneshot::Receiver<()>, bool);
 
 #[derive(Default)]
 struct Inner {
@@ -94,16 +95,25 @@ impl Lanes {
 
     /// The next place in the lane `key`.
     pub fn turn(&self, key: &str) -> Turn {
+        self.place(key, false)
+    }
+
+    /// [`Self::turn`]; a session's `start` doesn't wait behind another start
+    /// of it: it is the same request, tried again while the first gets no
+    /// answer (GF1106).
+    fn place(&self, key: &str, start: bool) -> Turn {
         let (done, wait) = oneshot::channel();
         let mut inner = self.0.lock().unwrap();
         inner.next += 1;
         let n = inner.next;
-        let before = inner.tails.insert(key.to_owned(), (n, wait));
+        let before = inner.tails.insert(key.to_owned(), (n, wait, start));
         Turn {
             lanes: self.clone(),
             key: key.to_owned(),
             n,
-            after: before.map(|(_, rx)| rx),
+            after: before
+                .filter(|(_, _, started)| !(start && *started))
+                .map(|(_, rx, _)| rx),
             done: Some(done),
         }
     }
@@ -116,7 +126,7 @@ impl Lanes {
         req: FetchRequest,
     ) -> impl Future<Output = FetchOutcome> + Send + 'static {
         let turn = lane_of(req.method, &req.url, req.body.as_deref())
-            .map(|(key, hold)| (self.turn(&key), hold));
+            .map(|(key, hold)| (self.place(&key, req.url == "/api/sessions"), hold));
         let route = req.url.rsplit('/').next().unwrap_or_default();
         let message = req.method == "POST" && matches!(route, "input" | "bash");
         let saving = (req.method != "GET" && route == "prompt-draft").then(|| self.saving());
@@ -206,7 +216,7 @@ impl Turn {
         if inner
             .tails
             .get(&self.key)
-            .is_some_and(|(n, _)| *n == self.n)
+            .is_some_and(|(n, ..)| *n == self.n)
         {
             inner.tails.remove(&self.key);
         }
@@ -330,6 +340,23 @@ mod tests {
         log.remove(at);
         assert_eq!(log, ["a", "b", "c"]);
         assert!(lanes.0.lock().unwrap().tails.is_empty(), "nothing kept");
+    }
+
+    /// GF1106: a start tried again goes out at once, and what is sent after
+    /// it waits for it alone.
+    #[tokio::test(start_paused = true)]
+    async fn a_start_tried_again_does_not_wait_for_the_first() {
+        let lanes = Lanes::new();
+        let (first, again) = (lanes.place("s", true), lanes.place("s", true));
+        let message = lanes.turn("s");
+        let t0 = tokio::time::Instant::now();
+        let stuck = tokio::spawn(first.run(MESSAGE_HOLD, std::future::pending::<()>()));
+        again
+            .run(MESSAGE_HOLD, tokio::time::sleep(Duration::from_secs(1)))
+            .await;
+        message.run(MESSAGE_HOLD, async {}).await;
+        assert_eq!(t0.elapsed(), Duration::from_secs(1));
+        stuck.abort();
     }
 
     #[tokio::test]

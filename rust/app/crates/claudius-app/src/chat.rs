@@ -142,6 +142,19 @@ pub struct ChatSnapshot {
     pub waking_picture: Option<Resting>,
     /// The tab whose resume is out.
     pub waking: Option<String>,
+    /// The session has been opening for [`SLOW_OPEN`] without an answer
+    /// (GF1106).
+    pub slow_open: Option<SlowOpen>,
+}
+
+/// How long a session may take to open before the page says so.
+pub const SLOW_OPEN: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A session that takes long to open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlowOpen {
+    /// It is an existing one: opening it again makes no second session.
+    pub again: bool,
 }
 
 impl ChatSnapshot {
@@ -367,6 +380,8 @@ enum Call {
     /// waking at `?session=<id>` if resting or calling `switch_session` if
     /// awake.
     SwitchTo(String),
+    /// The session asked for doesn't open: ask again (GF1106).
+    OpenAgain(String),
     /// A fresh session (a resting chat boots one instead of resuming).
     Fresh(Fresh),
 }
@@ -633,6 +648,7 @@ impl LiveChat {
             resting: rest.clone().map(Resting::on),
             waking_picture: None,
             waking: None,
+            slow_open: None,
         });
         let (tx, rx) = mpsc::unbounded_channel();
         let (ui_tx, ui_rx) = unbounded();
@@ -908,6 +924,13 @@ impl LiveChat {
     /// `switch_session` if awake.
     pub fn switch_to(&self, session: &str) -> u64 {
         self.call(Call::SwitchTo(session.to_owned()))
+    }
+
+    /// "Try again" on a session that doesn't open
+    /// ([`ChatSnapshot::slow_open`]): asks for it anew. What was sent to it
+    /// meanwhile still waits for it.
+    pub fn open_again(&self, session: &str) -> u64 {
+        self.call(Call::OpenAgain(session.to_owned()))
     }
 
     /// "+": `createNewSession()`; a resting chat boots a fresh session
@@ -1287,13 +1310,17 @@ async fn host(
                    applied: u64,
                    resting: &Option<Resting>,
                    waking_picture: &Option<Resting>,
-                   waking: &Option<Waking>| {
+                   waking: &Option<Waking>,
+                   slow: bool| {
         snap_tx.send_replace(ChatSnapshot {
             state: Arc::new(m.driver.state.clone()),
             applied,
             resting: resting.clone(),
             waking_picture: waking_picture.clone(),
             waking: waking.as_ref().map(|w| w.session.clone()),
+            slow_open: slow.then(|| SlowOpen {
+                again: waking.is_some() || m.driver.state.catching_up,
+            }),
         });
     };
     // Unmounts the running machine (streams, timers) for a new one. What it
@@ -1309,8 +1336,11 @@ async fn host(
     let mut owned: Option<(String, ChatState)> = None;
     // Titles a resting tab's save failed for: what to show again.
     let (undo_tx, mut undo_rx) = mpsc::unbounded_channel::<(String, Value)>();
-    publish(&m, applied, &resting, &waking_picture, &waking);
+    let mut slow = false;
+    publish(&m, applied, &resting, &waking_picture, &waking, slow);
     let mut due: Option<tokio::time::Instant> = None;
+    // When the session being opened counts as slow; `None`: none is.
+    let mut slow_at: Option<tokio::time::Instant> = None;
     let mut poll = tokio::time::Instant::now() + REST_POLL;
     let mut quitting = std::pin::pin!(io.lanes.quitting());
     let mut quit = false;
@@ -1433,8 +1463,21 @@ async fn host(
                             resting = Some(Resting::on(session));
                         }
                     }
+                    Call::OpenAgain(session) => {
+                        applied = seq;
+                        (slow_at, slow) = (None, false);
+                        if let Some(w) = waking.take_if(|w| w.session == session) {
+                            retire(&mut m);
+                            let mut again = resume(&mut m, &session, &mut observed);
+                            again.held = w.held;
+                            waking = Some(again);
+                        } else if waking.is_none() && resting.is_none() && m.session().is_none() {
+                            m.driver.act(move |s, env| s.switch_session(&session, env));
+                        }
+                    }
                     Call::SwitchTo(session) => {
                         applied = seq;
+                        (slow_at, slow) = (None, false);
                         if let Some(r) = resting.take() {
                             waking = Some(resume(&mut m, &session, &mut observed));
                             waking_picture = (r.session == session).then(|| r.retried());
@@ -1446,6 +1489,7 @@ async fn host(
                     }
                     Call::Fresh(kind) => {
                         applied = seq;
+                        (slow_at, slow) = (None, false);
                         waking_picture = None;
                         give_up(waking.take(), &io);
                         let asleep = resting.take().is_some();
@@ -1556,8 +1600,11 @@ async fn host(
                     Arc::make_mut(p).session_title = title;
                 }
             }
+            _ = tokio::time::sleep_until(slow_at.unwrap_or_else(tokio::time::Instant::now)), if slow_at.is_some() && !slow => {
+                slow = true;
+            }
             _ = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
-                publish(&m, applied, &resting, &waking_picture, &waking);
+                publish(&m, applied, &resting, &waking_picture, &waking, slow);
                 due = None;
                 continue;
             }
@@ -1613,6 +1660,13 @@ async fn host(
         } else {
             owned = None;
         }
+        let opening = waking.is_some()
+            || resting.is_none() && m.session().is_none() && m.driver.state.create_error.is_none();
+        if !opening {
+            (slow_at, slow) = (None, false);
+        } else if slow_at.is_none() {
+            slow_at = Some(tokio::time::Instant::now() + SLOW_OPEN);
+        }
         m.settle();
         if let Some(w) = &waking_picture
             && wake_picture_done(&m.driver.state, &w.session)
@@ -1627,7 +1681,7 @@ async fn host(
     if resting.is_none() {
         m.driver.act(|s, _| s.unmount());
     }
-    publish(&m, applied, &resting, &waking_picture, &waking);
+    publish(&m, applied, &resting, &waking_picture, &waking, slow);
     drop(snap_tx);
     m.finish().await;
 }
@@ -1651,6 +1705,7 @@ mod tests {
             resting: None,
             waking_picture: None,
             waking: None,
+            slow_open: None,
         }
     }
 

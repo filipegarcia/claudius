@@ -96,6 +96,41 @@ pub(crate) fn open_elsewhere_notice_el(p: &Pane, h: &NoticeHost) -> Option<AnyEl
 }
 
 // ---------------------------------------------------------------------------
+// A session that doesn't open (GF1106; the TS shows nothing)
+
+pub const SLOW_OPEN_TEXT: &str = "This chat is taking a long time to open.";
+
+/// Over a pane whose session doesn't open: what happens, and "Try again"
+/// for a session that exists (a new one could be made twice).
+pub(crate) fn slow_open_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let slow = p.chat.as_ref()?.snapshot().slow_open?;
+    let amber = Amber::new();
+    let again = p.tab.clone().filter(|_| slow.again).map(|tab| {
+        banner_button("slow-open-again", &amber)
+            .ml_auto()
+            .pressable(A11yRole::Button, "Try again", h.theme)
+            .child("Try again")
+            .on_click(h.on(move |this, at, _, cx| {
+                if let Some(chat) = this.pane(at, cx).and_then(|p| p.chat) {
+                    chat.open_again(&tab);
+                }
+            }))
+            .a11y()
+    });
+    Some(
+        banner_row("slow-open", &amber)
+            .id("slow-open")
+            .role(A11yRole::Status)
+            .aria_value(SLOW_OPEN_TEXT)
+            .child(icon(IconName::Clock, 14., amber.text))
+            .child(div().min_w_0().child(SLOW_OPEN_TEXT))
+            .children(again)
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+// ---------------------------------------------------------------------------
 // MemoryIndexLimitNotice
 
 /// The bold lead (`<strong>Auto memory:</strong>`).

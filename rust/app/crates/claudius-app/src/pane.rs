@@ -221,7 +221,7 @@ impl Shell {
                     transcripts: self.transcripts.clone(),
                     target: self.composer_target.clone(),
                     view: tab.as_ref().and_then(|t| self.chat_view(t)),
-                    prompts: tab.as_ref().and_then(|t| self.tab_prompts(t)),
+                    prompts: self.prompt_tab().and_then(|t| self.tab_prompts(&t)),
                     tab,
                 }
             }
