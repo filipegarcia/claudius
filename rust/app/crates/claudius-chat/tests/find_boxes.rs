@@ -1146,9 +1146,8 @@ fn step_to(view: &Entity<TranscriptView>, uuid: &str, occ: usize, cx: &mut Visua
         let f = FindHighlight::literal("needle", false, Some(uuid.to_owned()), occ);
         v.set_find_highlight(Some(f), cx);
     });
-    for _ in 0..4 {
-        settle(cx);
-    }
+    // Only the frames the view asks for.
+    cx.run_until_parked();
     let hit = cx.read(|cx| view.read(cx).found()).expect("a place");
     let (b, clip) = (hit.bounds, hit.clip);
     assert!(
@@ -1173,7 +1172,11 @@ fn uuids(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> Vec<Strin
 fn each_step_through_a_long_reply_shows_its_match() {
     let mut app = app();
     let filler = "A paragraph of filler text.\n\n".repeat(40);
-    let code = format!("```\n{}needle\n```\n\n", "a line\n".repeat(60));
+    let code = format!(
+        "```\n{}{} needle\n```\n\n",
+        "a line\n".repeat(60),
+        "x".repeat(900)
+    );
     let text =
         format!("first needle\n\n{filler}second needle\n\n{filler}{code}{filler}last needle");
     let mut s = Script::new("s", DEMO_START_MS);
@@ -1235,4 +1238,42 @@ fn a_match_deep_in_a_box_scrolls_the_box_on_both_axes() {
     for occ in [1, 2, 0, 2, 1] {
         step_to(&view, &uuid, occ, cx);
     }
+}
+
+#[test]
+fn a_match_deep_in_a_tall_prompt_shows_in_the_flow_and_stuck() {
+    let mut app = app();
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user(&format!("{}a needle here", "a prompt line\n\n".repeat(80)));
+    s.text("msg_a", &"A paragraph of filler text.\n\n".repeat(80));
+    s.replay_done();
+    let (view, cx) = open(&mut app, &s.lines());
+    let uuid = uuids(&view, cx).remove(0);
+    assert!(cx.debug_bounds("sticky-prompt").is_some());
+    step_to(&view, &uuid, 0, cx);
+    // Back in the flow, scrolled off its match again.
+    view.update(cx, |v, cx| v.jump_to_message(&uuid, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sticky-prompt").is_none());
+    step_to(&view, &uuid, 0, cx);
+}
+
+/// A match that isn't drawn is given up, not kept for a later draw.
+#[test]
+fn a_jump_with_no_match_drawn_ends() {
+    let mut app = app();
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user("go");
+    s.text("msg_a", &format!("needle\n\n{}", "filler\n\n".repeat(200)));
+    s.replay_done();
+    let (view, cx) = open(&mut app, &s.lines());
+    let uuid = uuids(&view, cx).pop().unwrap();
+    view.update(cx, |v, cx| v.jump_to_row_uuid(&uuid, cx));
+    cx.run_until_parked();
+    let f = FindHighlight::literal("needle", false, Some(uuid), 0);
+    view.update(cx, |v, cx| v.set_find_highlight(Some(f), cx));
+    settle(cx);
+    assert!(cx.read(|cx| view.read(cx).found()).is_none());
 }

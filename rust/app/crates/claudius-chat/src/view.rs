@@ -1645,6 +1645,7 @@ impl TranscriptView {
     /// Scrolls to the bottom and follows the tail again.
     pub fn jump_to_latest(&mut self, cx: &mut Context<Self>) {
         self.pending_center = None;
+        self.pending_find = None;
         self.older.release();
         self.list.set_follow_mode(FollowMode::Tail);
         cx.notify();
@@ -1666,6 +1667,7 @@ impl TranscriptView {
             return;
         };
         self.pending_center = None;
+        self.pending_find = None;
         self.older.release();
         self.list.scroll_to(ListOffset {
             item_ix: ix,
@@ -1707,6 +1709,7 @@ impl TranscriptView {
         self.find_highlight = find.map(CompiledFind::new);
         if self.find_highlight.is_none() {
             self.md.clear_highlights(cx);
+            self.pending_find = None;
         }
         let query_changed = self.opts.find_query != next_query;
         if query_changed {
@@ -2236,6 +2239,7 @@ impl TranscriptView {
             });
         }
         self.center_gen = self.center_gen.wrapping_add(1);
+        self.pending_find = None;
         self.pending_center = Some(PendingCenter {
             token: self.center_gen,
             tool_use_id: tool_use_id.to_owned(),
@@ -2495,6 +2499,7 @@ impl TranscriptView {
             });
             if self.anchored_user.is_some() && anchor {
                 self.pending_center = None;
+                self.pending_find = None;
                 self.older.release();
                 self.list.set_follow_mode(FollowMode::Tail);
             }

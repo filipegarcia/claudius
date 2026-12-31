@@ -54,11 +54,14 @@ impl TranscriptView {
         let view = cx.entity().downgrade();
         let done = canvas(
             move |_, _, cx| {
-                if let Some(hit) = reveal::take() {
-                    cx.defer(move |cx| {
-                        let _ = view.update(cx, |this, cx| this.find_hit(hit, cx));
+                let hit = reveal::take();
+                cx.defer(move |cx| {
+                    let _ = view.update(cx, |this, cx| match hit {
+                        Some(hit) => this.find_hit(hit, cx),
+                        // Nothing drawn yet: the wait runs out by itself.
+                        None => cx.notify(),
                     });
-                }
+                });
             },
             |_, _, _, _| {},
         )
