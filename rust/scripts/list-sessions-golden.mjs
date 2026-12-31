@@ -1540,6 +1540,54 @@ add(
   );
 }
 
+// 24. Titles that keep a joiner (GF157), another session's message as the
+// last summary, and a VS Code prompt that starts with a tag (GF21).
+{
+  const cwd = C("w/ti");
+  const from = (body) => `<cross-session-message from="x">${body}</cross-session-message>`;
+  const human = { entrypoint: "claude-vscode", origin: { kind: "human" } };
+  const prompts = [
+    [from('\n\nsay "hi"\tnow\n')],
+    [from("one line")],
+    [from("\n")],
+    ["<cross-session-message>\n</cross-session-message><cross-session-message>\nsecond\n"],
+    ["<cross-session-messages>\nx\n"],
+    [[{ type: "text", text: from("\nhi\n") }, { type: "image" }]],
+    ["<b>bold</b> start", human],
+    ["<b>bold</b> start", { ...human, origin: { kind: "peer" } }],
+    ["<b>bold</b> start", { ...human, entrypoint: "cli" }],
+    [[{ type: "text", text: "<a> x" }, { type: "text", text: `<b> ${"y".repeat(300)}` }], human],
+  ];
+  const titles = [
+    "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67",
+    "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+    "a\u200db",
+    "a\u200d\u00e9",
+    "\u00e9\u200b\u200d\u200c\u00e9",
+    "\u00e9\u200b\u00e9",
+    "\u00e9\u0007\u200d\u00e9",
+    "\u00a0x\u3000\u200dy",
+    `${"x".repeat(198)}\u200b\u200byz`,
+  ];
+  add(
+    "titles_and_fallbacks",
+    [
+      ...prompts.map(([content, extra], i) => {
+        const line = { ...userLine(sid(i + 1), 1, cwd, "x"), ...extra, message: { role: "user", content } };
+        return session("w/ti", sid(i + 1), [line], ns(T + i));
+      }),
+      ...titles.flatMap((customTitle, i) => {
+        const s = sid(i + 21);
+        return [
+          session("w/ti", s, [userLine(s, 1, cwd, "prompt")], ns(T + 20 + i)),
+          write(proj("w/ti", `${s}/custom-title.json`), JSON.stringify({ customTitle }), ns(T)),
+        ];
+      }),
+    ],
+    [sdk({ dir: cwd }), ...prompts.map((_, i) => ({ fn: "info", sessionId: sid(i + 1), opts: { dir: cwd } }))],
+  );
+}
+
 // ---- record -------------------------------------------------------------------
 
 const results = [];

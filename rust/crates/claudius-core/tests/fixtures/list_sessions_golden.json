@@ -6597,6 +6597,464 @@
      "result": "undefined"
     }
    ]
+  },
+  {
+   "name": "titles_and_fallbacks",
+   "ops": [
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000001.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<cross-session-message from=\\\"x\\\">\\n\\nsay \\\"hi\\\"\\tnow\\n</cross-session-message>\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000002.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<cross-session-message from=\\\"x\\\">one line</cross-session-message>\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225601000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000003.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<cross-session-message from=\\\"x\\\">\\n</cross-session-message>\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225602000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000004.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<cross-session-message>\\n</cross-session-message><cross-session-message>\\nsecond\\n\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225603000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000005.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000005\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<cross-session-messages>\\nx\\n\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225604000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000006.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000006\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<cross-session-message from=\\\"x\\\">\\nhi\\n</cross-session-message>\"},{\"type\":\"image\"}]},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225605000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000007.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000007\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<b>bold</b> start\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"entrypoint\":\"claude-vscode\",\"origin\":{\"kind\":\"human\"}}\n"
+      }
+     ],
+     "mtime": "1767225606000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000008.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000008\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<b>bold</b> start\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"entrypoint\":\"claude-vscode\",\"origin\":{\"kind\":\"peer\"}}\n"
+      }
+     ],
+     "mtime": "1767225607000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000009.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000009\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<b>bold</b> start\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"entrypoint\":\"cli\",\"origin\":{\"kind\":\"human\"}}\n"
+      }
+     ],
+     "mtime": "1767225608000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000000a.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-00000000000a\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<a> x\"},{\"type\":\"text\",\"text\":\"<b> yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}]},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"entrypoint\":\"claude-vscode\",\"origin\":{\"kind\":\"human\"}}\n"
+      }
+     ],
+     "mtime": "1767225609000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000015.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000015\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225620000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000015/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000016.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000016\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225621000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000016/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000017.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000017\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225622000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000017/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"a\u200db\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000018.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000018\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225623000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000018/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"a\u200d\u00e9\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000019.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-000000000019\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225624000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-000000000019/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"\u00e9\u200b\u200d\u200c\u00e9\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001a.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-00000000001a\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225625000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001a/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"\u00e9\u200b\u00e9\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001b.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-00000000001b\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225626000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001b/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"\u00e9\\u0007\u200d\u00e9\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001c.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-00000000001c\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225627000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001c/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"\u00a0x\u3000\u200dy\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001d.jsonl"
+     },
+     "parts": [
+      {
+       "text": "{\"parentUuid\":null,\"isSidechain\":false,\"userType\":\"external\",\"cwd\":\"$ROOT/w/ti\",\"sessionId\":\"00000000-0000-4000-8000-00000000001d\",\"version\":\"2.1.299\",\"gitBranch\":\"main\",\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"prompt\"},\"uuid\":\"00000000-0000-4000-8000-a00000000001\",\"timestamp\":\"2026-01-01T00:00:01.000Z\"}\n"
+      }
+     ],
+     "mtime": "1767225628000000000"
+    },
+    {
+     "op": "write",
+     "path": {
+      "proj": "w/ti",
+      "sub": "00000000-0000-4000-8000-00000000001d/custom-title.json"
+     },
+     "parts": [
+      {
+       "text": "{\"customTitle\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u200b\u200byz\"}"
+      }
+     ],
+     "mtime": "1767225600000000000"
+    }
+   ],
+   "calls": [
+    {
+     "fn": "sdk",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "[{\"sessionId\":\"00000000-0000-4000-8000-00000000001d\",\"summary\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"lastModified\":1767225628000,\"fileSize\":410,\"customTitle\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-00000000001c\",\"summary\":\"x\u3000 y\",\"lastModified\":1767225627000,\"fileSize\":410,\"customTitle\":\"x\u3000 y\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-00000000001b\",\"summary\":\"\u00e9 \u00e9\",\"lastModified\":1767225626000,\"fileSize\":410,\"customTitle\":\"\u00e9 \u00e9\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-00000000001a\",\"summary\":\"\u00e9 \u00e9\",\"lastModified\":1767225625000,\"fileSize\":410,\"customTitle\":\"\u00e9 \u00e9\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000019\",\"summary\":\"\u00e9\u200d\u00e9\",\"lastModified\":1767225624000,\"fileSize\":410,\"customTitle\":\"\u00e9\u200d\u00e9\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000018\",\"summary\":\"a\u200d\u00e9\",\"lastModified\":1767225623000,\"fileSize\":410,\"customTitle\":\"a\u200d\u00e9\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000017\",\"summary\":\"a b\",\"lastModified\":1767225622000,\"fileSize\":410,\"customTitle\":\"a b\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000016\",\"summary\":\"\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645\",\"lastModified\":1767225621000,\"fileSize\":410,\"customTitle\":\"\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000015\",\"summary\":\"\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\",\"lastModified\":1767225620000,\"fileSize\":410,\"customTitle\":\"\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\",\"firstPrompt\":\"prompt\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-00000000000a\",\"summary\":\"<b> yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026\",\"lastModified\":1767225609000,\"fileSize\":819,\"firstPrompt\":\"<b> yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000007\",\"summary\":\"<b>bold</b> start\",\"lastModified\":1767225606000,\"fileSize\":476,\"firstPrompt\":\"<b>bold</b> start\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000006\",\"summary\":\"Image\",\"lastModified\":1767225605000,\"fileSize\":510,\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"summary\":\"second\",\"lastModified\":1767225603000,\"fileSize\":486,\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000},{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"say \\\"hi\\\" now\",\"lastModified\":1767225600000,\"fileSize\":483,\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000}]"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000001",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"summary\":\"say \\\"hi\\\" now\",\"lastModified\":1767225600000,\"fileSize\":483,\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000}"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000002",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "undefined"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000003",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "undefined"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000004",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"summary\":\"second\",\"lastModified\":1767225603000,\"fileSize\":486,\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000}"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000005",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "undefined"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000006",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "{\"sessionId\":\"00000000-0000-4000-8000-000000000006\",\"summary\":\"Image\",\"lastModified\":1767225605000,\"fileSize\":510,\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000}"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000007",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "{\"sessionId\":\"00000000-0000-4000-8000-000000000007\",\"summary\":\"<b>bold</b> start\",\"lastModified\":1767225606000,\"fileSize\":476,\"firstPrompt\":\"<b>bold</b> start\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000}"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000008",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "undefined"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-000000000009",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "undefined"
+    },
+    {
+     "fn": "info",
+     "sessionId": "00000000-0000-4000-8000-00000000000a",
+     "opts": {
+      "dir": "$ROOT/w/ti"
+     },
+     "result": "{\"sessionId\":\"00000000-0000-4000-8000-00000000000a\",\"summary\":\"<b> yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026\",\"lastModified\":1767225609000,\"fileSize\":819,\"firstPrompt\":\"<b> yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026\",\"gitBranch\":\"main\",\"cwd\":\"$ROOT/w/ti\",\"createdAt\":1767225601000}"
+    }
+   ]
   }
  ],
  "predicates": [

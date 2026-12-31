@@ -89,6 +89,25 @@ const overtaken = (late = {}, meta = {}) => [
 ];
 /** A tool call on one branch, a second branch, then the call's result. */
 const rewound = () => [user(1, null, "q"), asst(2, U(1), "r"), user(3, U(2), "a"), toolUse(4, U(3), "t1"), user(5, U(2), "c"), asst(6, U(5), "d"), result(7, U(4), "t1")];
+/** One of the CLI's own lines beside the messages. */
+const mark = (type, fields = {}, sessionId = SID) => ({ type, ...fields, sessionId });
+const sprout = (began, account = "acc", organization = "org") => mark("curious-sprout", { began, account, organization });
+const owner = (accountUuid, extra = {}) => mark("session-owner", { accountUuid, restricted: ["ldr"], ...extra });
+const slash = (name, args = "") => `<command-name>${name}</command-name>\n            <command-message>${name.slice(1)}</command-message>\n            <command-args>${args}</command-args>`;
+const kept = (n, parent, extra = {}) => system(n, parent, "plugin", { content: "", pluginRow: { name: "state:kept" }, ...extra });
+/** `/compact` and its output (the cut), then what it carries over. */
+const compactedBy = (command, next) => [
+  user(1, null, command),
+  user(2, U(1), "<local-command-stdout>Compacted</local-command-stdout>"),
+  attachment(3, U(2), { type: "invoked_skills", n: 1 }),
+  attachment(4, U(3), { type: "something" }),
+  kept(5, U(4)),
+  attachment(6, U(5), { type: "command_permissions" }),
+  attachment(7, U(6), { type: "goal_status" }),
+  user(8, U(7), next),
+  attachment(9, U(8), { type: "goal_status" }),
+];
+const ORG = "abcdef00-1111-4111-8111-00000000000a";
 const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 
 // [name, transcript lines (objects or raw strings), options, sidecar title?]
@@ -1222,6 +1241,251 @@ const cases = [
   // The chain end a cut keeps (GF151): a late result doesn't, unless cut there.
   ["late_result_up_to_the_new_branch", rewound(), { upToMessageId: U(6) }],
   ["late_result_up_to_the_result", rewound(), { upToMessageId: U(7) }],
+  // The marks a chat carries beside its messages (GF20, 0.3.358), in the
+  // order the SDK writes them. Left out because a Rust fork keeps the line
+  // where the SDK drops it: another `side`, an owner without an account or
+  // with another restriction, an organization that isn't a uuid, a latch
+  // behind a byte-order mark (`fork/marks.rs`).
+  [
+    "marks_all",
+    [
+      mark("memory-mode", { mode: "on", afterUuid: U(2) }),
+      { type: "relocated", sessionId: SID, relocatedCwd: "/moved" },
+      dfr(SID, [call("t1")]),
+      mark("ended-by-model", {}, SID),
+      mark("isolation-latch", { side: "connectors" }, OTHER),
+      sprout("2026-01-02T00:00:00Z"),
+      ...linear(),
+      owner("acc-1", { organizationUuid: "org-1", via: "login", workspaceId: "wrkspc_1", profileAccountUuid: "p", other: 1 }),
+      { type: "tools-used", sessionId: SID, tools: ["Bash"], stated: ["Read"] },
+      { type: "atis-latch", sessionId: SID, atis: "A" },
+      mark("hybrid-organization", { organizationUuid: ORG }, OTHER),
+      { type: "content-replacement", sessionId: SID, replacements: [{ a: 1 }] },
+      { type: "history-suppression", sessionId: SID, cause: "x" },
+      { type: "api-request-route", provider: "bedrock", credential: "cloud", sessionId: SID },
+    ],
+    { title: "T" },
+  ],
+  ["latch_odd_side", [...linear(), mark("isolation-latch", { side: 5 })], {}],
+  ["latch_after_the_cut", [...linear(), mark("isolation-latch", { side: "connectors" })], { upToMessageId: U(2) }],
+  [
+    "owner_first_restricted_wins",
+    [
+      ...linear(),
+      owner("free", { restricted: undefined }),
+      owner("empty", { restricted: [] }),
+      owner("first", { via: "sso", workspaceId: "ws_1", profileAccountUuid: "", organizationUuid: 5 }),
+      owner("second", { via: "console" }),
+    ],
+    {},
+  ],
+  ["owner_behind_bom", ["\uFEFF" + JSON.stringify(owner("acc-1")), ...linear()], {}],
+  ["sprout_earliest", [...linear(), sprout("2026-01-02T00:00:00Z"), sprout("2026-01-01T00:00:00.5Z"), sprout("2026-01-03T00:00:00Z")], {}],
+  ["sprout_same_instant", [...linear(), sprout("2026-01-02T01:00:00+01:00"), sprout("2026-01-02T00:00:00Z"), sprout("2026-01-02T00:00:00.0Z")], {}],
+  ["sprout_other_account", [...linear(), sprout("2026-01-02T00:00:00Z"), sprout("2026-01-02T00:00:00Z", "b")], {}],
+  ["sprout_mixed_stays", [...linear(), mark("curious-sprout", { isMixed: null }), sprout("2026-01-02T00:00:00Z")], {}],
+  ["sprout_bad_date", [...linear(), sprout("2026-13-02T00:00:00Z")], {}],
+  ["sprout_no_zone", [...linear(), sprout("2026-01-02T00:00:00")], {}],
+  ["sprout_no_account", [...linear(), sprout("2026-01-02T00:00:00Z", null)], {}],
+  ["sprout_without_fields", [...linear(), mark("curious-sprout")], {}],
+  [
+    "hybrid_organizations",
+    [
+      ...linear(),
+      mark("hybrid-organization", { organizationUuid: ORG.toUpperCase() }),
+      mark("hybrid-organization", { organizationUuid: ORG }),
+      mark("hybrid-organization", { organizationUuid: U(200) }, OTHER),
+    ],
+    {},
+  ],
+  ["ended_in_the_last_part", [...linear(), mark("ended-by-model")], {}],
+  ["ended_other_session", [...linear(), mark("ended-by-model", {}, OTHER)], {}],
+  [
+    "ended_before_the_last_start",
+    [user(1, null, "a", { sessionId: OTHER }), asst(2, U(1), "b", { sessionId: OTHER }), user(3, null, "c"), asst(4, U(3), "d"), mark("ended-by-model", {}, OTHER)],
+    {},
+  ],
+  ["ended_after_the_cut", [...linear(), user(5, U(4), "more", { sessionId: OTHER }), mark("ended-by-model", {}, OTHER)], { upToMessageId: U(4) }],
+  ["ended_only_progress", [...linear(), { ...progress(5, U(4)), sessionId: OTHER }, mark("ended-by-model", {}, OTHER)], {}],
+  ["ended_without_session_ids", [without(user(1, null, "a"), "sessionId"), without(asst(2, U(1), "b"), "sessionId"), { type: "ended-by-model" }], {}],
+  [
+    "memory_modes",
+    [
+      ...linear(),
+      progress(5, U(4)),
+      ...[U(2), U(99), U(4), U(5), null, 5].map((afterUuid, n) => ({ afterUuid, n, type: "memory-mode", sessionId: SID, mode: "on" })),
+      mark("memory-mode", { mode: "off" }),
+      mark("memory-mode", { mode: "theirs" }, OTHER),
+    ],
+    { upToMessageId: U(2) },
+  ],
+  ["memory_mode_after_a_progress_row", [...linear(), progress(5, U(4)), user(6, U(5), "x"), mark("memory-mode", { afterUuid: U(5) })], {}],
+  [
+    "tools_used_stated",
+    [
+      ...linear(),
+      { type: "tools-used", sessionId: SID, tools: ["a"], stated: ["a", "", 5] },
+      { type: "tools-used", sessionId: SID, tools: ["b"], stated: ["b", "a"] },
+      { type: "tools-used", sessionId: SID, tools: ["c"] },
+      { type: "tools-used", sessionId: SID, stated: ["d"] },
+    ],
+    {},
+  ],
+  ["tools_used_stated_empty", [...linear(), { type: "tools-used", sessionId: SID, tools: [], stated: [] }], {}],
+  // The rows other rows name (GF155, 0.3.358's `zG` and `jG`).
+  [
+    "row_ids",
+    [
+      ...linear(),
+      ...[
+        { type: "hook_additional_context", answersRow: U(1), last: 1 },
+        { type: "attachment_answer", rowUuid: U(1) },
+        { type: "blocked_prompts_withdrawn", prompts: [U(1), U(99), 5], rest: [U(2)] },
+        { type: "opened_file_in_ide", promptUuid: U(3) },
+        { type: "message_sent_at", promptUuid: U(99) },
+        { type: "prompt_as_file", promptUuid: 5 },
+        { type: "deferred_tools_record", nameOnlyAnnouncements: U(1) },
+        { type: "deferred_tools_record", nameOnlyAnnouncements: [U(1), U(99), 5] },
+        { type: "something_else", promptUuid: U(1) },
+      ].map((att, n) => attachment(5 + n, U(4 + n), att)),
+    ],
+    {},
+  ],
+  [
+    "voice_ids",
+    [
+      user(1, null, "a", { origin: { kind: "voice-call", requestUuid: U(1), inReplyToUuid: U(99), n: 1 }, spokenOnCall: { lineUuids: [U(1)] } }),
+      asst(2, U(1), "b", { spokenOnCall: { lineUuids: [U(1), "", U(99), 5], n: 1 } }),
+      user(3, U(2), "c", { spokenOnCall: { lineUuids: ["", 5] } }),
+      user(4, U(3), "d", { origin: { kind: "human", requestUuid: U(1) }, spokenOnCall: { n: 1, lineUuids: [U(2)] } }),
+      user(5, U(4), "e", { origin: { kind: "voice-call", requestUuid: 5 }, spokenOnCall: 5 }),
+    ],
+    {},
+  ],
+  // Data-flow records as 0.3.358 reads and merges them (GF160).
+  ["df_delta_gap", [...linearOn(), dfr(SID, [call("t1")]), dfr(SID, [call("t2")], { delta: { total: 3, after: call("t2") } })], {}],
+  ["df_delta_ok", [...linearOn(), dfr(SID, [call("t1"), resp("a")]), dfr(SID, [call("t2")], { delta: { total: 2, after: call("t1") } })], {}],
+  [
+    "df_delta_counts_all_sessions",
+    [...linearOn(), dfr(OTHER, [call("o1")]), dfr(SID, [call("t1")]), dfr(SID, [call("t2")], { delta: { total: 3, after: call("o1") } })],
+    {},
+  ],
+  [
+    "df_delta_restores_after_boundary",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t1"), resp("a")]),
+      system(5, U(4), "compact_boundary", on),
+      dfr(SID, [], { delta: { total: 1, after: call("t1") } }),
+    ],
+    {},
+  ],
+  ["df_delta_total_text", [...linearOn(), dfr(SID, [call("t1")], { delta: { total: "1", after: call("t1") } })], {}],
+  ["df_delta_without_after", [...linearOn(), dfr(SID, [call("t1")], { delta: { total: 1 } })], {}],
+  ["df_delta_not_an_object", [...linearOn(), dfr(SID, [call("t1"), resp("a")], { delta: null }), dfr(SID, [call("t2")], { delta: [1] })], {}],
+  ["df_delta_snapshot", [...linearOn(), dfr(SID, [call("t1")]), snap(SID, [call("t2")], { delta: { total: 9 } })], {}],
+  [
+    "df_record_fields",
+    [
+      ...linearOn(),
+      dfr(SID, [
+        {
+          web: [[0], [1, 0, 2]],
+          touched: { resource_kind: "memory_index", previous_version: "memver_1", version: "memver_2", action: "write", id: "m", kind: "memory", to: "x" },
+          file: "transcript",
+          source: { id: null, type: "claude_code_session" },
+          plugin_id: "a@b",
+          mcp_tool_name: "m",
+          no_content: true,
+          no_edge: true,
+          ...call("t1"),
+        },
+        call("t2", { plugin_id: 5, file: "other", source: { type: "x", id: "y" }, no_edge: 1 }),
+        call("t3", { plugin_id: null, file: "else", source: { type: "claude_code_session", id: "y" } }),
+        call("t4", { touched: { kind: "memory", id: "m", action: "write", version: "memver_1", created: true } }),
+      ]),
+    ],
+    {},
+  ],
+  ...[
+    { kind: "memory", id: "m", action: "read", version: "memver_" },
+    { kind: "memory", id: "m", action: "copy", version: "memver_1" },
+    { kind: "memory", id: null, action: "read", version: "memver_1" },
+    { kind: "session", id: "m", action: "read", version: "memver_1" },
+    { kind: "memory", id: "m", action: "write", previous_version: "memver_1" },
+    { kind: "memory", id: "m", action: "write", version: "memver_1", previous_version: "memver_1" },
+    { kind: "memory", id: "m", action: "read", version: "memver_2", previous_version: "memver_1" },
+    { kind: "memory", id: "m", action: "write", version: "memver_2", previous_version: "memver_1", created: true },
+    { kind: "memory", id: "m", action: "write", version: "memver_1", created: false },
+    { kind: "memory", id: "m", action: "read", resource_kind: "other" },
+    { kind: "artifact", id: "m", action: "read", resource_kind: "memory" },
+  ].map((touched, n) => [`df_record_bad_touched_${n + 1}`, [...linearOn(), dfr(SID, [call("t1", { touched }), call("t2")])], {}]),
+  [
+    "df_web",
+    [
+      ...linearOn(),
+      dfr(SID, [[], [[5]], [[2, 0, 1]], [[0, 1, 1]], [[0, 0]], Array(9).fill([0]), Array(8).fill([4]), [["0"]], 0, null].map((web, n) => call(`t${n}`, { web }))),
+    ],
+    {},
+  ],
+  [
+    "df_memory_versions",
+    [
+      ...linearOn(),
+      dfr(
+        SID,
+        [
+          { action: "read", version: "memver_1" },
+          { action: "read", version: "memver_2" },
+          { action: "write", version: "memver_2" },
+          { action: "write", version: "memver_2", previous_version: "memver_1" },
+          { action: "write", version: "memver_2", created: true },
+          { action: "write", version: "memver_2", resource_kind: "memory" },
+          { action: "write", version: "memver_2" },
+        ].map((t) => call("t1", { touched: { kind: "memory", id: "m", ...t } })),
+      ),
+    ],
+    {},
+  ],
+  ...[
+    ["refused_then_called", { tool_name: "refused.call" }, { carried: true }],
+    ["called_then_refused", { carried: true }, { tool_name: "refused.call" }],
+    ["web_added", { carried: true }, { carried: true, web: [[1]], no_message: true }],
+    ["web_replaced", { web: [[0]], no_message: true }, { web: [[1]] }],
+  ].map(([name, a, b]) => [`df_${name}`, [...linearOn(), dfr(SID, [call("t1", a)]), dfr(SID, [call("t1", b)])], {}]),
+  // Rows copied from after the cut (GF23, 0.3.358's `W4` and `M4`).
+  [
+    "kept_state_after_the_cut",
+    [...linear(), kept(5, U(4)), progress(6, U(5)), kept(7, U(6)), kept(8, U(7), { content: "x" }), kept(9, U(8), { pluginRow: { name: "x" } }), kept(10, U(9)), user(11, U(10), "no"), kept(12, U(11)), kept(13, U(3))],
+    { upToMessageId: U(4) },
+  ],
+  ["kept_state_cut_earlier", [...linear(), kept(5, U(2)), kept(6, U(4))], { upToMessageId: U(2) }],
+  ["kept_state_without_a_cut", [...linear(), kept(5, U(4))], {}],
+  ["compact_carries_attachments", compactedBy(slash("/compact"), "go on"), { upToMessageId: U(2) }],
+  ["compact_then_goal", compactedBy(slash("/compact"), slash("/goal", "win")), { upToMessageId: U(2) }],
+  ["compact_then_goal_without_args", compactedBy(slash("/compact"), slash("/goal")), { upToMessageId: U(2) }],
+  ["compact_in_blocks", compactedBy([{ type: "text", text: slash("/compact", "short") }, { type: "text", text: "x" }], "go on"), { upToMessageId: U(2) }],
+  ["compact_other_command", compactedBy(slash("/clear"), "go on"), { upToMessageId: U(2) }],
+  ["compact_among_words", compactedBy(`please ${slash("/compact")}`, "go on"), { upToMessageId: U(2) }],
+  ...[
+    ["shown", "SECRET hello", [{ text: "SECRET", shown: "Secret:" }]],
+    ["removed", "SECRET hello SECRET", [{ text: "SECRET" }, { text: "" }, { text: 5 }, null]],
+    ["tag_first", "SECRET<b>x</b> hello", [{ text: "SECRET" }]],
+    ["tag_second", "SECRET one\n<b>x</b>", [{ text: "SECRET" }]],
+    ["pasted_first", 'SECRET<pasted_content id="abcd">hello</pasted_content>', [{ text: "SECRET" }]],
+    ["not_a_list", "SECRET hello", "SECRET"],
+    ["dollar", "SECRET hello", [{ text: "SECRET", shown: "$& $1" }]],
+  ].map(([name, text, hostText]) => [`title_host_text_${name}`, [user(1, null, text, { hostText }), asst(2, U(1), "hi")], {}]),
+  // GF21: a prompt that starts with a tag, typed into the VS Code extension.
+  ...[
+    ["human", {}],
+    ["other_origin", { origin: { kind: "peer" } }],
+    ["other_entrypoint", { entrypoint: "cli" }],
+    ["long", { message: { role: "user", content: `<b>${"x".repeat(300)}` } }],
+    ["last_text_only", { message: { role: "user", content: [{ type: "text", text: "<b>one</b>" }, { type: "text", text: "<i>two</i>" }] } }],
+  ].map(([name, extra]) => [`title_vscode_${name}`, [user(1, null, "<b>bold</b> start", { entrypoint: "claude-vscode", origin: { kind: "human" }, ...extra }), asst(2, U(1), "hi")], {}]),
+  ["title_vscode_then_prompt", [user(1, null, "<b>x</b>", { entrypoint: "claude-vscode", origin: { kind: "human" } }), asst(2, U(1), "hi"), user(3, U(2), "plain")], {}],
+  ["title_cross_session", [user(1, null, '<cross-session-message from="x">\nhello\n</cross-session-message>'), asst(2, U(1), "hi")], {}],
 ];
 
 const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
