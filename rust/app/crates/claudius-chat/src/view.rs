@@ -1579,10 +1579,61 @@ impl TranscriptView {
     /// reset (React unmounts its body).
     pub fn toggle(&mut self, key: String, cx: &mut Context<Self>) {
         self.opts.toggled.retain(|k| !Toggle::is_part_of(k, &key));
+        // A card the find bar's query matches is open for it (ToolCall.tsx's
+        // `openedBySearch`): a click still closes it, and opens it again.
+        if let Some(own_open) = self
+            .call_card(&key)
+            .filter(|c| c.search_hit)
+            .map(|c| c.own_open)
+        {
+            let flip = match self.opts.search_closed.remove(&key) {
+                Some(was_open) => was_open,
+                None => {
+                    self.opts.search_closed.insert(key.clone(), own_open);
+                    own_open
+                }
+            };
+            if flip && !self.opts.toggled.remove(&key) {
+                self.opts.toggled.insert(key);
+            }
+            self.refresh(cx);
+            return;
+        }
         if !self.opts.toggled.remove(&key) {
             self.opts.toggled.insert(key);
         }
         self.refresh(cx);
+    }
+
+    /// The tool card of that toggle key, a subagent's too.
+    fn call_card(&self, key: &str) -> Option<&CallCard> {
+        let blocks = self.transcript.rows.iter().flat_map(|r| match r {
+            Row::Assistant(a) => a.blocks.as_slice(),
+            _ => &[],
+        });
+        for b in blocks {
+            let AssistantBlock::Tool(t) = b else { continue };
+            match &t.card {
+                Card::Call(c) if c.key == key => return Some(c),
+                Card::Task(task) => {
+                    let inner = task.body.iter().flat_map(|b| &b.inner);
+                    for m in inner {
+                        let SubMessage::Assistant { blocks, .. } = m else {
+                            continue;
+                        };
+                        for b in blocks {
+                            if let SubBlock::Tool(c) = b
+                                && c.key == key
+                            {
+                                return Some(c);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// Scrolls to the bottom and follows the tail again.
@@ -1655,6 +1706,10 @@ impl TranscriptView {
         if query_changed {
             self.opts.find_query = next_query;
             self.refresh(cx);
+            // A card the new query doesn't match opens for the next match.
+            let mut closed = std::mem::take(&mut self.opts.search_closed);
+            closed.retain(|k, _| self.call_card(k).is_some_and(|c| c.search_hit));
+            self.opts.search_closed = closed;
         }
         self.scroll_nested_find_hit();
         if !query_changed {
@@ -1755,7 +1810,11 @@ impl TranscriptView {
             Fold::Folded { shown, .. } => (format!("fold:{}", md.key), shown.as_ref()),
             _ => (md.key.clone(), md.text.as_ref()),
         };
-        let rendered = self.rendered_markdown_text(&key, shown, cx);
+        let rendered = if md.plain {
+            shown.to_owned()
+        } else {
+            self.rendered_markdown_text(&key, shown, cx)
+        };
         if !rendered.is_empty() {
             out.push(rendered);
         }
@@ -3422,6 +3481,37 @@ impl TranscriptView {
     }
 
     /// A markdown block, folded behind "Show more" past the fold size.
+    /// `PlainMarkdownFallback`: `shown`, the part of the raw text `full`
+    /// that shows, plain with the depth or cost note.
+    #[allow(clippy::too_many_arguments)]
+    fn plain_markdown(
+        &mut self,
+        key: &str,
+        (full, shown): (&str, &Arc<str>),
+        text: f32,
+        uuid: &str,
+        row_occ: &mut usize,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let highlights = self.find_pre_wrap_highlights(uuid, shown, row_occ);
+        // `whitespace-pre-wrap break-words` (Markdown.tsx:391): a run
+        // too long for the bubble breaks at its edge (U36c2n).
+        let styled = tab_text(shown.to_string())
+            .with_highlights(highlights)
+            .break_words();
+        self.plain_fallbacks
+            .insert(format!("plain:{key}"), styled.layout().clone());
+        let (note, shown_kind) = if crate::prepass::is_markdown_too_deep(full) {
+            (TOO_DEEP_NOTE, Shown::TooDeep)
+        } else {
+            (TOO_COSTLY_NOTE, Shown::TooCostly)
+        };
+        let cap = self.md.prose_max_px(text, cx);
+        let el = plain_fallback(styled, note, text, cap, c);
+        self.with_a11y(&format!("plain:{key}"), shown, shown_kind, el)
+    }
+
     /// `(too_deep, math)`: plain text with the note, or `<Markdown math>`.
     #[allow(clippy::too_many_arguments)]
     fn folded_text(
@@ -3444,22 +3534,7 @@ impl TranscriptView {
             Fold::Folded { hidden_bytes, .. } => Some(format!("Show more ({})", kb(*hidden_bytes))),
         };
         let md = if too_deep {
-            let highlights = self.find_pre_wrap_highlights(uuid, &shown, row_occ);
-            // `whitespace-pre-wrap break-words` (Markdown.tsx:391): a run
-            // too long for the bubble breaks at its edge (U36c2n).
-            let styled = tab_text(shown.to_string())
-                .with_highlights(highlights)
-                .break_words();
-            self.plain_fallbacks
-                .insert(format!("plain:{key}"), styled.layout().clone());
-            let (note, shown_kind) = if crate::prepass::is_markdown_too_deep(full) {
-                (TOO_DEEP_NOTE, Shown::TooDeep)
-            } else {
-                (TOO_COSTLY_NOTE, Shown::TooCostly)
-            };
-            let cap = self.md.prose_max_px(text, cx);
-            let el = plain_fallback(styled, note, text, cap, c);
-            self.with_a11y(&format!("plain:{key}"), &shown, shown_kind, el)
+            self.plain_markdown(&key, (full, &shown), text, uuid, row_occ, c, cx)
         } else {
             // `allowExecute` (UserMessage.tsx:317): only a reply's.
             self.markdown(key, &shown, text, (math, kind == "t"), uuid, row_occ, cx)

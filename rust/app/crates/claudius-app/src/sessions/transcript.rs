@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use claudius_chat::tool_text::safe_pretty_json;
-use claudius_chat::{math, prepass, rows::FOLD_BYTES, text as chat_text};
+use claudius_chat::{prepass, rows::FOLD_BYTES, text as chat_text};
 use claudius_client::shared::coerce_tool_input;
 use claudius_core::js_string;
+use claudius_core::user_prompt::strip_pasted_content_tags;
 use serde_json::Value;
 
 use super::search::{js_trim, js_trim_start, locale_number};
@@ -259,7 +260,7 @@ fn message_row(m: &Value) -> Option<Row> {
             }
             Some(Row::User {
                 uuid: uuid(m),
-                text,
+                text: strip_pasted_content_tags(&text),
             })
         }
         _ => Some(Row::Assistant {
@@ -290,8 +291,8 @@ pub fn raw(messages: &[Value]) -> String {
 pub struct Prose {
     /// The pre-passes' output; past the depth cap, the raw text.
     pub text: Arc<str>,
-    /// `isMarkdownTooDeep` (`Markdown.tsx:512-519`): the raw text shows
-    /// plain, with the note (`PlainMarkdownFallback`).
+    /// `isMarkdownTooDeep` or `isMarkdownTooCostly` (`Markdown.tsx:512-545`):
+    /// the raw text shows plain, with the note (`PlainMarkdownFallback`).
     pub too_deep: bool,
 }
 
@@ -302,16 +303,14 @@ pub struct Prose {
 /// math off (`$` escaped, soft breaks hard: claudius-chat's
 /// `user_markdown`), as claudius-chat's `user_row` prepares a prompt.
 pub fn prompt_prose(text: &str) -> Prose {
-    if prepass::is_markdown_too_deep(text) {
-        return Prose {
-            text: text.into(),
-            too_deep: true,
-        };
-    }
-    let kept = prepass::preserve_lone_backslashes(&prepass::keep_literal_asterisks(text));
+    let p = prepass::prepare(text, true, false);
     Prose {
-        text: chat_text::user_markdown(&kept).into(),
-        too_deep: false,
+        text: if p.plain {
+            p.text.into()
+        } else {
+            chat_text::user_markdown(&p.text).into()
+        },
+        too_deep: p.plain,
     }
 }
 
@@ -319,16 +318,10 @@ pub fn prompt_prose(text: &str) -> Prose {
 /// `AssistantMessage.tsx:146`): `preserveLoneBackslashes`, then the math
 /// pass (`Markdown.tsx:515-523`), as claudius-chat's `assistant_row`.
 pub fn reply_prose(text: &str) -> Prose {
-    if prepass::is_markdown_too_deep(text) {
-        return Prose {
-            text: text.into(),
-            too_deep: true,
-        };
-    }
-    let (shown, _math) = math::prepare(&prepass::preserve_lone_backslashes(text));
+    let p = prepass::prepare(text, false, true);
     Prose {
-        text: shown.into(),
-        too_deep: false,
+        text: p.text.into(),
+        too_deep: p.plain,
     }
 }
 

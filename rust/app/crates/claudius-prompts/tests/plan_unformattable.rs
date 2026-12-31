@@ -168,3 +168,22 @@ fn a_large_plan_the_parser_panics_on_gets_the_note_from_the_background_parse() {
     assert_eq!(shown, md);
     assert!(cx.debug_bounds("markdown-plain-fallback").is_some());
 }
+
+/// Text too deep or too costly to parse shows as it is, with its own note
+/// (`isMarkdownTooDeep`, `isMarkdownTooCostly`); the shared passes run on
+/// the rest.
+#[test]
+fn a_plan_too_deep_or_costly_to_parse_shows_plain() {
+    for md in ["> ".repeat(20_000), "*a_".repeat(2000)] {
+        let mut app = app();
+        let (_, cx) = open(&mut app, &md);
+        assert!(cx.debug_bounds("markdown-plain-fallback").is_some());
+    }
+    let mut app = app();
+    let (host, cx) = open(&mut app, "3~5 days, 7~10 days in __init__.py");
+    let (_, shown) = preview(&host, cx);
+    assert!(
+        shown.contains("3~5 days, 7~10 days in __init__.py"),
+        "{shown:?}"
+    );
+}

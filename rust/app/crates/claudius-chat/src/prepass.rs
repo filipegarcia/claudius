@@ -773,6 +773,45 @@ fn emphasis_delimiters(line: &str, from: usize) -> usize {
     count
 }
 
+/// A `<Markdown>` text ready for the parser.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prepared {
+    pub text: String,
+    /// Too deep or too costly to parse: `text` is the raw text, shown plain.
+    pub plain: bool,
+    /// Its formulas are typeset.
+    pub math: bool,
+}
+
+/// `<Markdown>`'s checks and pre-passes (`Markdown.tsx:512-545`), for every
+/// surface: the depth and cost checks on the raw text, then `literalAsterisks`
+/// (the user's own prompt), the lone backslashes, the math pass (`math`),
+/// the file names' underscores and the single tildes.
+pub fn prepare(raw: &str, literal_asterisks: bool, math: bool) -> Prepared {
+    if is_markdown_too_deep(raw) || is_markdown_too_costly(raw) {
+        return Prepared {
+            text: raw.to_owned(),
+            plain: true,
+            math: false,
+        };
+    }
+    let text = if literal_asterisks {
+        preserve_lone_backslashes(&keep_literal_asterisks(raw))
+    } else {
+        preserve_lone_backslashes(raw)
+    };
+    let (text, math) = if math {
+        crate::math::prepare(&text)
+    } else {
+        (text, false)
+    };
+    Prepared {
+        text: escape_single_tildes(&keep_literal_underscores(&text, math), math),
+        plain: false,
+        math,
+    }
+}
+
 /// `isMarkdownTooCostly` (`markdown-nesting.ts` 249-299, CC 2.1.328): true
 /// when `text` has a paragraph with more than [`MAX_PARAGRAPH_DELIMITERS`]
 /// emphasis delimiters, a table delimiter row wider than

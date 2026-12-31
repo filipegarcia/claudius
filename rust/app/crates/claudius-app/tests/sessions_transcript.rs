@@ -1213,3 +1213,38 @@ mod screen {
         });
     }
 }
+
+/// The shared passes (Markdown.tsx): file names keep their underscores, one
+/// tilde strikes nothing, and text too costly to parse shows plain.
+#[test]
+fn a_saved_text_gets_every_shared_markdown_pass() {
+    for prose in [prompt_prose, reply_prose] {
+        let p = prose("3~5 days, 7~10 days in __init__.py, ~~gone~~");
+        assert!(
+            p.text.starts_with("3\\~5 days, 7\\~10 days"),
+            "{:?}",
+            p.text
+        );
+        assert!(!p.text.contains(" __init__"), "{:?}", p.text);
+        assert!(p.text.ends_with("~~gone~~"), "{:?}", p.text);
+        let costly = "*a_".repeat(2000);
+        let p = prose(&costly);
+        assert!(p.too_deep);
+        assert_eq!(&*p.text, costly);
+    }
+}
+
+/// `stripPastedContentTags` (TranscriptViewer.tsx:161).
+#[test]
+fn a_prompts_pasted_text_shows_without_its_tags() {
+    let m = serde_json::json!({"type": "user", "uuid": "u1", "message": {"content":
+        "look: <pasted_content id=\"ab12\">\nthe log\n</pasted_content id=\"ab12\">"}});
+    let rows = claudius_app::sessions::transcript::rows(&[m]);
+    let [claudius_app::sessions::transcript::Row::User { text, .. }] = rows.as_slice() else {
+        panic!("{rows:?}")
+    };
+    assert!(
+        text.contains("the log") && !text.contains("pasted_content"),
+        "{text:?}"
+    );
+}

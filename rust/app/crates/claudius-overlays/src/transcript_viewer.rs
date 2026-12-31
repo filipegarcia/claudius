@@ -359,7 +359,10 @@ pub fn rows_from_json(messages: &[Value]) -> Vec<TranscriptRow> {
                     .iter()
                     .all(|b| matches!(b, TranscriptBlock::ToolResult { .. }));
             if !tool_results_only && !is_task_notification(&text) {
-                out.push(TranscriptRow::User { uuid, text });
+                out.push(TranscriptRow::User {
+                    uuid,
+                    text: claudius_core::user_prompt::strip_pasted_content_tags(&text),
+                });
             }
             pending = None;
         } else if kind == "assistant" {

@@ -1595,3 +1595,53 @@ fn a_subagent_message_rebuilds_its_task_row() {
         &assistant_arc(&next, "msg_C4")
     ));
 }
+
+// ------------------------------------------------ the shared text passes
+
+/// A plan and a subagent's text get every `<Markdown>` pass, and text too
+/// deep or too costly to parse stays raw and plain.
+#[test]
+fn a_plan_and_a_subagents_text_are_prepared_as_a_reply_is() {
+    let md = |text: &str| {
+        let s = one(tool_use("x", "ExitPlanMode", json!({ "plan": text }), None));
+        let k = only_call(&s, &ViewOptions::default()).key;
+        let main = only_call(&s, &opened(&[&k])).body.expect("open").main;
+        let CallMain::Plan(md) = main else {
+            panic!("{main:?}")
+        };
+        md
+    };
+    let m = md("3~5 days, 7~10 days, src/__init__.py");
+    assert!(
+        !m.plain && m.text.starts_with("3\\~5 days, 7\\~10"),
+        "{m:?}"
+    );
+    assert!(!m.text.contains("/__init__"), "{m:?}");
+    for raw in ["> ".repeat(5000), "*a_".repeat(2000)] {
+        let m = md(&raw);
+        assert!(m.plain);
+        assert!(raw.starts_with(match &m.fold {
+            crate::rows::Fold::Folded { shown, .. } => &**shown,
+            _ => &*m.text,
+        }));
+    }
+}
+
+/// `stripAnsi(result.content)` (ToolCall.tsx:670): shown only.
+#[test]
+fn a_result_shows_without_its_terminal_colours() {
+    let raw = "\u{1b}[1;31mred\u{1b}[0m plain";
+    let s = one(tool_use(
+        "x",
+        "Bash",
+        json!({ "command": "x" }),
+        Some(result(raw, false)),
+    ));
+    let k = only_call(&s, &ViewOptions::default()).key;
+    let body = only_call(&s, &opened(&[&k])).body.expect("open");
+    assert_eq!(&*body.result.expect("the result").text.text, "red plain");
+    let B::ToolUse { result, .. } = &s.messages[1].blocks[0] else {
+        panic!()
+    };
+    assert_eq!(result.as_ref().unwrap().content, raw);
+}

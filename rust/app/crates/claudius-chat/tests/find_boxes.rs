@@ -1069,3 +1069,70 @@ fn assistant_tool_and_thinking_advance_current_into_reply_without_drift() {
     assert_eq!(md_hl.len(), 1);
     assert!(md_hl[0].1, "reply Bash is occ 3 after opening tool");
 }
+
+/// GF73: a click closes a card the find bar opened, and it stays closed; the
+/// next match opens it, and the end of the search closes it.
+#[test]
+fn a_click_closes_a_card_the_find_bar_opened() {
+    let mut app = app();
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user("edit it");
+    s.tool(
+        "msg_a",
+        "toolu_e",
+        "Edit",
+        json!({"file_path": "/a.rs", "old_string": "let x = 1;", "new_string": "let needle = 2;"}),
+    );
+    s.replay_done();
+    let (view, cx) = open(&mut app, &s.lines());
+    let card = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            view.read(cx)
+                .transcript()
+                .rows
+                .iter()
+                .find_map(|r| match r {
+                    Row::Assistant(a) => a.blocks.iter().find_map(|b| match b {
+                        AssistantBlock::Tool(t) => match &t.card {
+                            Card::Call(c) => Some((c.key.clone(), c.open)),
+                            _ => None,
+                        },
+                        _ => None,
+                    }),
+                    _ => None,
+                })
+                .expect("the card")
+        })
+    };
+    let find = |q: Option<&str>, cx: &mut VisualTestContext| {
+        let f = q.map(|q| FindHighlight::literal(q, false, None, 0));
+        view.update(cx, |v, cx| v.set_find_highlight(f, cx));
+        settle(cx);
+    };
+    let (key, open) = card(cx);
+    assert!(!open);
+    let toggle = |cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| v.toggle(key.clone(), cx));
+        settle(cx);
+    };
+    find(Some("needle"), cx);
+    assert!(card(cx).1);
+    toggle(cx);
+    assert!(!card(cx).1, "closed by the click");
+    find(Some("needl"), cx);
+    assert!(!card(cx).1, "still the same match");
+    find(Some("nothing here"), cx);
+    find(Some("needle"), cx);
+    assert!(card(cx).1, "a new match");
+    find(None, cx);
+    assert!(!card(cx).1);
+    // One open before the search closes and opens on its own.
+    toggle(cx);
+    find(Some("needle"), cx);
+    toggle(cx);
+    assert!(!card(cx).1);
+    toggle(cx);
+    find(None, cx);
+    assert!(card(cx).1, "as it was");
+}

@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use claudius_client::state::ChatState;
 use claudius_client::types::{BackgroundBash, DisplayBlock, DisplayMessage, Role};
+use claudius_core::hook_ask::strip_ansi;
 use claudius_core::js_string::{from_units, units};
 use serde_json::Value;
 
@@ -56,7 +57,7 @@ pub fn live_bash(open: &BackgroundBash, state: &ChatState) -> BackgroundBash {
 /// assistant messages only, joined by newlines. A call without a result
 /// adds nothing.
 pub fn collect_bash_output(bash: &BackgroundBash, messages: &[Arc<DisplayMessage>]) -> String {
-    let mut lines: Vec<&str> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
     // `bash.bashId && …`: an empty id matches nothing.
     let bash_id = bash.bash_id.as_deref().filter(|s| !s.is_empty());
     for m in messages {
@@ -75,14 +76,14 @@ pub fn collect_bash_output(bash: &BackgroundBash, messages: &[Arc<DisplayMessage
                 continue;
             };
             if *id == bash.tool_use_id {
-                lines.push(&result.content);
+                lines.push(strip_ansi(&result.content));
                 continue;
             }
             if name == "BashOutput" {
                 // `inputBashId === bash.bashId`: a string, strictly equal.
                 let input_id = input.get("bash_id").and_then(Value::as_str);
                 if bash_id.is_some() && input_id == bash_id {
-                    lines.push(&result.content);
+                    lines.push(strip_ansi(&result.content));
                 }
             }
         }

@@ -77,7 +77,7 @@ fn output_is_the_launch_result_then_each_matching_bash_output_poll_in_order() {
                 "toolu_o4",
                 "BashOutput",
                 json!({"bash_id": "bash_7"}),
-                Some("GET / 200")
+                Some("\u{1b}[32mGET\u{1b}[0m / 200")
             )]),
         ),
     ];

@@ -41,7 +41,6 @@ use serde_json::Value;
 use crate::cards::{self, Card, CardKind, FileLink, Reads};
 use crate::clock::ClockOptions;
 use crate::link_cwd::link_cwd_by_message;
-use crate::math;
 use crate::prepass;
 use crate::rate_limit::{self, Levers};
 use crate::source::{Changed, Parts};
@@ -104,6 +103,9 @@ pub struct ViewOptions {
     /// collapsed Edit/MultiEdit/Write/NotebookEdit cards open while this
     /// query matches their file text and close again when it clears.
     pub find_query: Option<(String, bool)>,
+    /// The cards a click closed while the query matches them, and whether
+    /// each was open without the search (a click opens it so again).
+    pub search_closed: std::collections::HashMap<String, bool>,
 }
 
 impl Default for ViewOptions {
@@ -124,6 +126,7 @@ impl Default for ViewOptions {
             auto_continue: false,
             clock: ClockOptions::default(),
             find_query: None,
+            search_closed: std::collections::HashMap::new(),
         }
     }
 }
@@ -512,7 +515,7 @@ pub struct AssistantRow {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AssistantBlock {
     /// `<Markdown math>`, after [`prepass::preserve_lone_backslashes`]
-    /// and [`math::prepare`]; `math` is false past the pathological dollar
+    /// and [`crate::math::prepare`]; `math` is false past the pathological dollar
     /// runs. `too_deep`: `isMarkdownTooDeep`, so `text` is the raw text,
     /// shown plain with the note.
     Text {
@@ -939,6 +942,7 @@ fn moved_options(a: &ViewOptions, b: &ViewOptions) -> Option<(Reads, bool)> {
         auto_continue: _,
         clock: _,
         find_query,
+        search_closed: _,
     } = a;
     if *verbose != b.verbose || *fold_bytes != b.fold_bytes || *find_query != b.find_query {
         return None;
@@ -989,7 +993,10 @@ impl<'a> Stale<'a> {
         let Some((mut reads, _)) = moved_options(&old.opts, &new.opts) else {
             return Stale::All;
         };
-        if old.opts.toggled != new.opts.toggled || old.opts.opened_live != new.opts.opened_live {
+        if old.opts.toggled != new.opts.toggled
+            || old.opts.opened_live != new.opts.opened_live
+            || old.opts.search_closed != new.opts.search_closed
+        {
             return Stale::All;
         }
         reads.disconnected = old.disconnected != new.disconnected;
@@ -1191,6 +1198,17 @@ impl RowBuilder {
             keys.extend(old.iter().filter(|k| !new.contains(*k)).map(String::as_str));
             keys.extend(new.iter().filter(|k| !old.contains(*k)).map(String::as_str));
         }
+        let (old, new) = (&inputs.opts.search_closed, &opts.search_closed);
+        keys.extend(
+            old.keys()
+                .filter(|k| !new.contains_key(*k))
+                .map(String::as_str),
+        );
+        keys.extend(
+            new.keys()
+                .filter(|k| !old.contains_key(*k))
+                .map(String::as_str),
+        );
         let (old_len, new_len) = (last.pos_of.len(), state.messages.len());
         if t.placeholder != Placeholder::List {
             // A placeholder (`build`'s early return) leaves `inputs` as the
@@ -2119,7 +2137,8 @@ fn user_row(
         }
         // `Markdown.tsx:512-545`: the depth and cost checks read the raw text;
         // the pre-passes run before remark (here, before `user_markdown`).
-        if prepass::is_markdown_too_deep(seg) || prepass::is_markdown_too_costly(seg) {
+        let prepared = prepass::prepare(seg, true, false);
+        if prepared.plain {
             let fold = fold(opts, &m.uuid, n, seg, (false, true), b);
             return UserSegment::Markdown {
                 text: b.text(format!("u:{}:{n}", m.uuid), seg),
@@ -2127,10 +2146,7 @@ fn user_row(
                 too_deep: true,
             };
         }
-        let kept = prepass::preserve_lone_backslashes(&prepass::keep_literal_asterisks(seg));
-        let kept =
-            prepass::escape_single_tildes(&prepass::keep_literal_underscores(&kept, false), false);
-        let md = text::user_markdown(&kept);
+        let md = text::user_markdown(&prepared.text);
         let fold = fold(opts, &m.uuid, n, &md, (false, false), b);
         UserSegment::Markdown {
             text: b.text(format!("u:{}:{n}", m.uuid), &md),
@@ -2241,15 +2257,11 @@ fn assistant_row(
                 // text shows plain; else the lone-backslash, math,
                 // literal-underscore (CC 2.1.346), and single-tilde (CC 2.1.329)
                 // passes run in order.
-                let plain_fallback =
-                    prepass::is_markdown_too_deep(text) || prepass::is_markdown_too_costly(text);
-                let (shown, math) = if plain_fallback {
-                    (text.clone(), false)
-                } else {
-                    let (prepped, math) = math::prepare(&prepass::preserve_lone_backslashes(text));
-                    let underscored = prepass::keep_literal_underscores(&prepped, math);
-                    (prepass::escape_single_tildes(&underscored, math), math)
-                };
+                let prepass::Prepared {
+                    text: shown,
+                    plain: plain_fallback,
+                    math,
+                } = prepass::prepare(text, false, true);
                 blocks.push(AssistantBlock::Text {
                     index,
                     fold: fold(opts, &m.uuid, index, &shown, (streaming, plain_fallback), b),

@@ -549,15 +549,27 @@ impl TranscriptView {
             Fold::Folded { shown, .. } => (format!("fold:{}", m.key), shown.clone()),
             _ => (m.key.clone(), m.text.clone()),
         };
-        let md = self.markdown(
-            cache_key,
-            &shown,
-            text_size,
-            (m.math, m.execute),
-            row_uuid,
-            row_occ,
-            cx,
-        );
+        let md = if m.plain {
+            self.plain_markdown(
+                &cache_key,
+                (&m.text, &shown),
+                text_size,
+                row_uuid,
+                row_occ,
+                c,
+                cx,
+            )
+        } else {
+            self.markdown(
+                cache_key,
+                &shown,
+                text_size,
+                (m.math, m.execute),
+                row_uuid,
+                row_occ,
+                cx,
+            )
+        };
         let fold = match m.fold {
             Fold::Whole => PreFold::Whole,
             Fold::Folded { hidden_bytes, .. } => PreFold::Folded { hidden_bytes },

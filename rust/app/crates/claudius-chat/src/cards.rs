@@ -166,6 +166,8 @@ pub struct MdText {
     /// `<Markdown math>` (a plan, a subagent's text): `text` went through
     /// [`crate::math::prepare`] and its formulas are typeset.
     pub math: bool,
+    /// Too deep or too costly to format: `text` is raw and shows plain.
+    pub plain: bool,
     /// `allowExecute`: a `!` shell block may be run (not the user's drafted
     /// feedback).
     pub execute: bool,
@@ -285,6 +287,10 @@ pub struct Chip {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CallCard {
     pub key: String,
+    /// The find bar's query matches its input (`searchHit`).
+    pub search_hit: bool,
+    /// Open without the search.
+    pub own_open: bool,
     pub name: String,
     pub open: bool,
     /// `Wrench`, or `MessageSquareHeart` for a feedback draft.
@@ -1061,20 +1067,18 @@ pub(crate) fn pre_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full
 fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str, math: bool) -> MdText {
     // The one text without formulas is the user's own draft.
     let execute = math;
-    let prepared;
-    let (full, math) = if math {
-        let (text, on) = crate::math::prepare(full);
-        prepared = text;
-        (prepared.as_str(), on)
-    } else {
-        (full, false)
-    };
+    let prepared = crate::prepass::prepare(full, false, math);
+    let (full, plain, math) = (prepared.text.as_str(), prepared.plain, prepared.math);
     let fold_key = format!("fold:{key}");
     let fold = match text::fold_cut(full, opts.fold_bytes) {
         None => Fold::Whole,
         Some(_) if toggled(opts, &fold_key) => Fold::Expanded,
         Some(cut) => Fold::Folded {
-            shown: b.text(format!("{key}/shown"), &text::folded_markdown(full, cut)),
+            shown: if plain {
+                b.text(format!("{key}/shown"), &full[..cut])
+            } else {
+                b.text(format!("{key}/shown"), &text::folded_markdown(full, cut))
+            },
             hidden_bytes: full.len() - cut,
         },
     };
@@ -1083,6 +1087,7 @@ fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str, math
         key,
         fold,
         math,
+        plain,
         execute,
     }
 }
@@ -1181,11 +1186,10 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
         .find_query
         .as_ref()
         .is_some_and(|(q, mc)| tool_text::tool_input_matches(c.name, c.input, q, *mc));
-    let open = if toggled(opts, &key) {
-        !c.default_open
-    } else {
-        c.default_open || search_hit
-    };
+    // A match opens a closed card while the search lasts (`openedBySearch`),
+    // unless a click closed it meanwhile.
+    let own_open = c.default_open != toggled(opts, &key);
+    let open = own_open || (search_hit && !opts.search_closed.contains_key(&key));
     let is_error = c.result.is_some_and(|r| r.is_error == Some(true));
     // CC 2.1.323: `result?.rejected` ("Not run · rejected"); it only shows on
     // a not-run call, as `notrun` needs `isError` and `notRun` first.
@@ -1321,6 +1325,8 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
     };
     let body = open.then(|| call_body(ctx, b, &key, c, plan, feedback_text, &target, status));
     CallCard {
+        search_hit,
+        own_open,
         name: c.name.to_owned(),
         open,
         icon: if feedback {
@@ -1493,7 +1499,13 @@ fn call_body(
             } else {
                 ResultTone::Plain
             },
-            text: pre_text(opts, b, format!("{key}/result"), &r.content),
+            // `stripAnsi(result.content)`: shown only, the result keeps it.
+            text: pre_text(
+                opts,
+                b,
+                format!("{key}/result"),
+                &claudius_core::hook_ask::strip_ansi(&r.content),
+            ),
         }
     });
     let links = c

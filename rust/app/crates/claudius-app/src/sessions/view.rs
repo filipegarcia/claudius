@@ -2184,7 +2184,7 @@ impl SessionsScreen {
             _ => (key, prose.text.clone()),
         };
         let md = if prose.too_deep {
-            plain_fallback(&md_text, c)
+            plain_fallback(&md_text, &prose.text, c)
         } else {
             let el = self
                 .md
@@ -2639,7 +2639,7 @@ fn compact_tools(tools: &[String], c: &Colors) -> Div {
 
 /// `PlainMarkdownFallback` with the depth note (`Markdown.tsx:389-398`,
 /// `:514-519`), as the chat's.
-fn plain_fallback(text: &str, c: &Colors) -> AnyElement {
+fn plain_fallback(text: &str, full: &str, c: &Colors) -> AnyElement {
     div()
         .debug_selector(|| "markdown-plain-fallback".into())
         .flex()
@@ -2651,7 +2651,11 @@ fn plain_fallback(text: &str, c: &Colors) -> AnyElement {
                 .text_size(px(TEXT_PX * 0.79))
                 .italic()
                 .text_color(c.muted)
-                .child(claudius_chat::view::TOO_DEEP_NOTE),
+                .child(if claudius_chat::prepass::is_markdown_too_deep(full) {
+                    claudius_chat::view::TOO_DEEP_NOTE
+                } else {
+                    claudius_chat::view::TOO_COSTLY_NOTE
+                }),
         )
         .into_any_element()
 }

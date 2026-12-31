@@ -2,6 +2,8 @@
 //! its minimized pill) and `PlanModeBanner.tsx`.
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, scroll, tab_leaves};
+use claudius_chat::prepass::{Prepared, is_markdown_too_deep, prepare};
+use claudius_chat::view::{TOO_COSTLY_NOTE, TOO_DEEP_NOTE};
 use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -58,6 +60,9 @@ pub struct PlanView {
     /// keyed in the window as `TextView::markdown` keeps it, so the view
     /// reads whether markdown-rs failed on the draft (I45b).
     preview_text: Option<Entity<TextViewState>>,
+    /// The draft last prepared for the preview, and `<Markdown>`'s checks
+    /// and pre-passes over it.
+    prepared: Option<(String, Prepared)>,
     /// The editor's `resize-y` height: the inline `height` the browser's
     /// resizer last set (none until a drag: the textarea's own).
     editor_height: Option<f32>,
@@ -142,6 +147,7 @@ impl PlanView {
             feedback: None,
             preview_focus: None,
             preview_text: None,
+            prepared: None,
             editor_height: None,
             editor_press: None,
             body_scroll: ScrollHandle::new(),
@@ -189,12 +195,25 @@ impl PlanView {
         self.preview_text.clone()
     }
 
+    /// The draft as the parser may read it (`Markdown.tsx:512-545`), once
+    /// per draft. The preview typesets no formulas, so no math pass.
+    fn prepare_draft(&mut self) -> Prepared {
+        let draft = &self.form.draft;
+        match &self.prepared {
+            Some((of, p)) if of == draft => p.clone(),
+            _ => {
+                let p = prepare(draft, false, false);
+                self.prepared = Some((draft.clone(), p.clone()));
+                p
+            }
+        }
+    }
+
     /// The preview's state, holding the draft: gpui-base parses a small
     /// text as it's set and a large one on its background parser, which
     /// notifies the state, so a frame reading it after either sees the
     /// flag.
-    fn preview_state(&mut self, cx: &mut Context<Self>) -> Entity<TextViewState> {
-        let draft = self.form.draft.as_str();
+    fn preview_state(&mut self, draft: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
         if let Some(state) = &self.preview_text {
             // Nothing when the text is the same.
             state.update(cx, |s, cx| s.set_text(draft, cx));
@@ -636,8 +655,34 @@ impl Render for PlanView {
                     .preview_focus
                     .get_or_insert_with(|| cx.focus_handle())
                     .clone();
-                let preview_text = self.preview_state(cx);
-                let unformattable = preview_text.read(cx).parse_failed();
+                let prepared = self.prepare_draft();
+                let body = if prepared.plain {
+                    let note = if is_markdown_too_deep(&prepared.text) {
+                        TOO_DEEP_NOTE
+                    } else {
+                        TOO_COSTLY_NOTE
+                    };
+                    let text = div().w_full().child(prepared.text);
+                    with_note(text, Some(note), chat_text, &c)
+                } else {
+                    let state = self.preview_state(&prepared.text, cx);
+                    let failed = state.read(cx).parse_failed();
+                    let text = TextView::new(&state)
+                        .selectable(true)
+                        .style(TextViewStyle {
+                            is_dark: c.dark,
+                            ..Default::default()
+                        })
+                        // A right click on a link opens its menu (U18c).
+                        .on_link_click(claudius_context_menu::on_link_click)
+                        .w_full();
+                    with_note(
+                        text,
+                        failed.then_some(PlanView::UNFORMATTABLE_NOTE),
+                        chat_text,
+                        &c,
+                    )
+                };
                 thin_scroll_y(
                     "plan-overlay-preview",
                     div()
@@ -662,20 +707,7 @@ impl Render for PlanView {
                                     claudius_context_menu::show_selection_menu(at, window, cx);
                                 })
                                 .w_full()
-                                .child(with_unformattable_note(
-                                    TextView::new(&preview_text)
-                                        .selectable(true)
-                                        .style(TextViewStyle {
-                                            is_dark: c.dark,
-                                            ..Default::default()
-                                        })
-                                        // A right click on a link opens its menu (U18c).
-                                        .on_link_click(claudius_context_menu::on_link_click)
-                                        .w_full(),
-                                    unformattable,
-                                    chat_text,
-                                    &c,
-                                )),
+                                .child(body),
                         ),
                 )
                 .bar_selector("plan-overlay-preview-scrollbar")
@@ -946,15 +978,15 @@ const NOTE_EDITING: &str =
 /// `PlainMarkdownFallback` note under it (Markdown.tsx:396-405): `mt-1
 /// text-[0.79em] italic text-[var(--muted)]`, 0.79 of the preview's
 /// `--chat-text`, on its `leading-7` lines; the transcript's note (I45b).
-fn with_unformattable_note(
-    preview: TextView,
-    unformattable: bool,
+fn with_note(
+    preview: impl IntoElement,
+    note: Option<&'static str>,
     text: gpui_kit::Pixels,
     c: &Colors,
 ) -> gpui_kit::AnyElement {
-    if !unformattable {
+    let Some(note) = note else {
         return preview.into_any_element();
-    }
+    };
     div()
         .debug_selector(|| "markdown-plain-fallback".into())
         .flex()
@@ -968,7 +1000,7 @@ fn with_unformattable_note(
                 .text_size(text * 0.79)
                 .italic()
                 .text_color(h(c.muted))
-                .child(PlanView::UNFORMATTABLE_NOTE),
+                .child(note),
         )
         .into_any_element()
 }
