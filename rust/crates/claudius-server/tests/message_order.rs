@@ -235,10 +235,11 @@ impl Chat {
 }
 
 /// Holds the workspace's database until dropped: a query from the session
-/// waits. Some of them wait on an async worker, and one that was waiting for
-/// the runtime's timers and I/O just before takes those with it until another
-/// is woken: with every worker idle, no timeout of a test would ever fire.
-/// So the holder keeps waking one, as other requests do in the app.
+/// waits. Some of them wait on an async worker, and the one that was polling
+/// the runtime's timers and I/O can be among them: until another worker is
+/// woken, no timer fires, and the test's own timeouts never would. So the
+/// holder keeps waking one. The app has no such help: there, timers and I/O
+/// can stall for as long as the database is held.
 struct HeldDb {
     release: Option<std::sync::mpsc::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
