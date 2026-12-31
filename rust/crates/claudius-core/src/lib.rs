@@ -42,6 +42,7 @@ pub mod customization_auto_fix;
 pub mod customization_bootstrap;
 pub mod customization_build;
 pub mod customization_description;
+pub mod customization_files;
 pub mod customization_manifest;
 pub mod customization_publish;
 pub mod customization_revert;

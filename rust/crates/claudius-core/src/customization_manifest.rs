@@ -7,10 +7,15 @@
 //! writer left (foreign keys, an array of `files`, hashes that aren't
 //! strings) reads back as `JSON.parse` reads it, and only `version === 1`
 //! with an object (or array) `files` counts as a manifest.
+//!
+//! The TS makes a missing manifest out of the mirror as it is
+//! (`ensureManifest`), so every edit in it reads as the original, and the
+//! next sync takes it away (GF967). Here it stays missing.
 
 use anyhow::{anyhow, bail};
 use serde_json::{Map, Value, json};
 
+use crate::customization_files::list_files;
 use crate::customizations::{self, Store};
 use crate::node_fs::{self, FsError};
 use crate::{js_string, node_path};
@@ -60,29 +65,18 @@ pub fn write_manifest(store: &Store, id: &str, manifest: &Value) -> Result<(), F
 }
 
 /// `buildManifestFromTree(root)`: every file of the walk
-/// ([`customizations::list_source_files`]) and its SHA-1, stamped `now`. A
+/// ([`list_files`]) and its SHA-1, stamped `now`. A
 /// root file named `__proto__` sets the object's prototype in TS (to a
 /// string, which is ignored), so it never becomes a key.
 pub fn build_manifest_from_tree(root: &str, now: i64) -> Result<Value, FsError> {
     let mut files = Map::new();
-    for rel in customizations::list_source_files(root)? {
+    for rel in list_files(root)? {
         let hash = customizations::hash_file(&node_path::join(&[root, &rel]))?;
         if rel != "__proto__" {
             files.insert(rel, json!(hash));
         }
     }
     Ok(json!({"version": 1, "createdAt": now, "files": files}))
-}
-
-/// `ensureManifest(id, srcRoot)`: the stored manifest, or one built from the
-/// mirror as it is now and written.
-pub fn ensure_manifest(store: &Store, id: &str, src_root: &str) -> anyhow::Result<Value> {
-    if let Some(existing) = read_manifest(store, id)? {
-        return Ok(existing);
-    }
-    let manifest = build_manifest_from_tree(src_root, store.now()).map_err(fs_error)?;
-    write_manifest(store, id, &manifest).map_err(fs_error)?;
-    Ok(manifest)
 }
 
 /// `Object.keys(manifest.files)`: an object's keys in JS order (array

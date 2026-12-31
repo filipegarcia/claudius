@@ -3,19 +3,29 @@
 //! the upgrade check first, then the workspace reconcile. Wiring it into the
 //! server's startup is G12, so nothing calls it here yet.
 //!
-//! The upgrade check auto-reverts every active publish whose `baseHash` no
-//! longer matches the live tree (an npm update, a git pull, a manual edit
-//! after the publish): restoring its snapshot over a newer base would undo
-//! the upgrade. A preview server running from inside a mirror
+//! The TS upgrade check auto-reverts every active publish whose `baseHash` no
+//! longer matches the whole live tree. A line in a log is enough for that,
+//! and the revert writes over whatever its files hold by then (GF249). Here
+//! only the files of the publish count, and none is written: a publish that
+//! isn't in the source any more is marked `stale_at_upgrade`, and any other
+//! one stays active (a revert looks at each file, see
+//! [`crate::customization_revert::prepare_revert`]). A record without files
+//! has nothing to look at and goes the TS way.
+//!
+//! A preview server running from inside a mirror
 //! ([`is_running_inside_customization_mirror_for`], D16's port of the
 //! module's third export) skips both: its tree is divergent by design.
 //!
 //! Best-effort throughout: the TS logs and moves on, so only
 //! `activePublishesOrdered`'s own failure (an unreadable index) propagates.
 
-use crate::customizations::{Store, hash_tree};
+use serde_json::Value;
+
+use crate::customization_files::record_files;
+use crate::customizations::{Store, hash_file_or_null, hash_tree};
 use crate::customize_runtime::is_running_inside_customization_mirror_for;
-use crate::{log, workspaces};
+use crate::node_fs::FsError;
+use crate::{log, node_path, workspaces};
 
 /// `reconcileCustomizationWorkspaces()`: drop the legacy `workspaceId` of
 /// every customization record and delete every workspace tagged
@@ -50,9 +60,41 @@ fn reconcile(store: &Store) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `runCustomizationsUpgradeCheck()`: revert every active publish whose
-/// `baseHash !== hashTree(live)`, then mark it `stale_at_upgrade`. `node`
-/// runs the revert script ([`crate::customization_revert`]).
+/// How much of the active publish `active[at]` the live source still has.
+fn state_of(live: &str, active: &[Value], at: usize) -> Result<State, FsError> {
+    let (mut gone, mut edited) = (true, 0);
+    for (path, _, custom) in record_files(&active[at]) {
+        let now = hash_file_or_null(&node_path::join(&[live, path]))?;
+        if now.as_deref() == custom {
+            gone = false;
+            continue;
+        }
+        // Back to what was there before it, or before an older publish.
+        let before = active[..=at]
+            .iter()
+            .flat_map(record_files)
+            .any(|(other, base, _)| other == path && base == now.as_deref());
+        if !before {
+            gone = false;
+            edited += 1;
+        }
+    }
+    Ok(if gone {
+        State::Gone
+    } else {
+        State::There { edited }
+    })
+}
+
+enum State {
+    Gone,
+    There { edited: usize },
+}
+
+/// `runCustomizationsUpgradeCheck()`, by the files of each publish (see the
+/// module doc). `node` runs the revert script
+/// ([`crate::customization_revert`]) for a record without files whose
+/// `baseHash !== hashTree(live)`.
 pub async fn run_customizations_upgrade_check(
     store: &Store,
     live: &str,
@@ -62,24 +104,40 @@ pub async fn run_customizations_upgrade_check(
         return Ok(());
     }
     let active = store.active_publishes_ordered()?;
-    if active.is_empty() {
-        return Ok(());
-    }
-    let current = match hash_tree(live) {
-        Ok(h) => h,
-        Err(e) => {
-            tracing::warn!(target: log::API, "[customizations] could not hash live source: {}", e.message);
-            return Ok(());
-        }
-    };
-    for p in &active {
-        if p.get("baseHash").map(|h| h == current.as_str()) == Some(true) {
-            continue;
-        }
+    let mut current: Option<String> = None;
+    for (at, p) in active.iter().enumerate() {
         let id = p.get("id").map_or_else(
             || "undefined".to_owned(),
             |v| claudius_agent::js::to_string(Some(v)),
         );
+        if record_files(p).next().is_some() {
+            match state_of(live, &active, at) {
+                Ok(State::Gone) => {
+                    tracing::warn!(target: log::API, "[customizations] publish {id} is not in the live source any more");
+                    store.mark_publish_reverted(&id, Some("stale_at_upgrade"))?;
+                }
+                Ok(State::There { edited: 0 }) => {}
+                Ok(State::There { edited }) => {
+                    tracing::info!(target: log::API, "[customizations] publish {id}: {edited} file(s) changed since; left as they are");
+                }
+                Err(e) => {
+                    tracing::warn!(target: log::API, "[customizations] could not check publish {id}: {}", e.message);
+                }
+            }
+            continue;
+        }
+        if current.is_none() {
+            match hash_tree(live) {
+                Ok(h) => current = Some(h),
+                Err(e) => {
+                    tracing::warn!(target: log::API, "[customizations] could not hash live source: {}", e.message);
+                    continue;
+                }
+            }
+        }
+        if p.get("baseHash").and_then(Value::as_str) == current.as_deref() {
+            continue;
+        }
         tracing::warn!(target: log::API,
             "[customizations] active publish {id} is stale (base tree changed); auto-reverting");
         if let Err(e) = revert_one(store, live, node, &id).await {

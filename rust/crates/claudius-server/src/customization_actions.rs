@@ -12,7 +12,8 @@
 //! The long jobs (tree walks, hashing, copies) run on
 //! [`tokio::task::spawn_blocking`], so one publish or sync doesn't stall the
 //! server; the SDK query of `description` and the revert script are async
-//! already.
+//! already. A publish, revert, sync or delete runs alone
+//! ([`claudius_core::customization_files::change`]).
 //!
 //! Path safety: an id whose `src` mirror is not strictly inside the
 //! customizations root answers 403 `{"error":"path outside allowed root"}`,
@@ -31,11 +32,13 @@ use claudius_core::customization_build::{build_availability, get_build_state, st
 use claudius_core::customization_description::{
     DescribeEnv, Described, describe_customization, diff_hash_for,
 };
+use claudius_core::customization_files::{Change, Refused, change, reviewed};
 use claudius_core::customization_sync::{Verdict, apply_safe_sync, compute_sync_status};
 use claudius_core::customizations::Store;
+use claudius_core::exec_file::ExecFileOutput;
 use claudius_core::{
     customization_auto_fix, customization_bootstrap, customization_publish, customization_revert,
-    customize_settings, js_string, log, node_path, runtime_dir,
+    customize_runtime, customize_settings, js_string, log, node_path, runtime_dir,
 };
 use serde_json::{Map, Value, json};
 
@@ -94,6 +97,35 @@ fn inside_root(store: &Store, id: &str) -> Result<(), Box<Response>> {
         StatusCode::FORBIDDEN,
         "path outside allowed root",
     )))
+}
+
+/// 409 inside a customization's preview, whose live source is that
+/// customization's own: a publish or revert there would write over it
+/// (GF439). A preview is the TS server, which `preview_server` holds back;
+/// this is for this server started in a mirror.
+pub(crate) fn in_main_only() -> Result<(), Box<Response>> {
+    if !customize_runtime::is_running_inside_customization_mirror() {
+        return Ok(());
+    }
+    Err(Box::new(error(
+        StatusCode::CONFLICT,
+        "This is a customization's preview. Do this in your main Claudius.",
+    )))
+}
+
+/// [`in_main_only`], and no other publish, revert, sync or delete running.
+pub(crate) fn start_change(what: &'static str) -> Result<Change, Box<Response>> {
+    in_main_only()?;
+    change(what).map_err(|e| Box::new(error(StatusCode::CONFLICT, &e.0)))
+}
+
+/// 409 for what the user has to sort out first, else 500.
+fn not_done(e: &anyhow::Error) -> Response {
+    let status = match e.downcast_ref::<Refused>() {
+        Some(_) => StatusCode::CONFLICT,
+        None => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    error(status, &message(e))
 }
 
 /// A job that walks or writes the mirror, off the request thread.
@@ -184,7 +216,15 @@ async fn sync_apply(Path(id): Path<String>) -> Response {
     }
     let live = runtime_dir::live_source_dir();
     let _job = crate::finish::job();
-    let result = blocking("/[id]/sync", move || apply_safe_sync(&store, &live, &id)).await;
+    let change = match start_change("sync") {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
+    let result = blocking("/[id]/sync", move || {
+        let _change = change;
+        apply_safe_sync(&store, &live, &id)
+    })
+    .await;
     match result {
         Ok(Ok(r)) => json_text(StatusCode::OK, &r.to_json()),
         Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &message(&e)),
@@ -364,13 +404,18 @@ async fn publish(Path(id): Path<String>) -> Response {
     }
     let live = runtime_dir::live_source_dir();
     let _job = crate::finish::job();
+    let change = match start_change("publish") {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
     let done = blocking("/[id]/publish", move || {
+        let _change = change;
         customization_publish::publish_customization(&store, &live, &id)
     })
     .await;
     match done {
         Ok(Ok(rec)) => json_text(StatusCode::CREATED, &rec),
-        Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &message(&e)),
+        Ok(Err(e)) => not_done(&e),
         Err(r) => *r,
     }
 }
@@ -386,6 +431,7 @@ async fn auto_fix(Path(id): Path<String>) -> Response {
         return *r;
     }
     let live = runtime_dir::live_source_dir();
+    let (root, cust) = (store.root().to_owned(), id.clone());
     let status = blocking("/[id]/auto-fix", move || {
         compute_sync_status(&store, &live, &id)
     })
@@ -414,6 +460,14 @@ async fn auto_fix(Path(id): Path<String>) -> Response {
         .as_str()
         .unwrap_or_default();
     let composed = customization_auto_fix::compose_prompt(template, &paths);
+    // From here on a publish may write them, as long as the live file stays.
+    for e in status
+        .entries
+        .iter()
+        .filter(|e| e.verdict == Verdict::Conflict)
+    {
+        reviewed(&root, &cust, &e.path, e.live_hash.as_deref());
+    }
     json_text(
         StatusCode::OK,
         &json!({"prompt": composed, "conflictCount": paths.len()}),
@@ -431,6 +485,31 @@ fn arg_text(v: Option<&Value>) -> Result<String, String> {
         Some(v) => js_string::to_js_string(v)
             .map_err(|_| "Cannot convert object to primitive value".to_owned()),
     }
+}
+
+/// Look at what the revert of `p` would write over, then run the script
+/// ([`customization_revert`]): its output, with a line on what was kept.
+async fn revert_one(
+    store: &Store,
+    live: &str,
+    p: &Value,
+    id: &str,
+) -> anyhow::Result<ExecFileOutput> {
+    let kept = {
+        let (store, live, p) = (store.clone(), live.to_owned(), p.clone());
+        tokio::task::spawn_blocking(move || customization_revert::prepare_revert(&store, &live, &p))
+            .await??
+    };
+    let node = customization_revert::node_program();
+    let mut out = customization_revert::revert_publish(&node, live, id)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.message))?;
+    if let Some(dir) = kept {
+        out.stderr.push_str(&format!(
+            "Files edited after the publish were copied to {dir}\n"
+        ));
+    }
+    Ok(out)
 }
 
 async fn deactivate(Path(id): Path<String>) -> Response {
@@ -469,17 +548,21 @@ async fn deactivate(Path(id): Path<String>) -> Response {
             &json!({"ok": true, "reverted": 0, "alreadyInactive": true}),
         );
     }
+    let _change = match start_change("revert") {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
+    let _job = crate::finish::job();
     let live = runtime_dir::live_source_dir();
-    let node = customization_revert::node_program();
     let mut reverted = 0u64;
     let mut errors: Vec<Value> = Vec::new();
     for (_, p) in keyed {
         let raw = p.get("id");
         let failure = match arg_text(raw) {
-            Ok(pub_id) => customization_revert::revert_publish(&node, &live, &pub_id)
+            Ok(pub_id) => revert_one(&store, &live, p, &pub_id)
                 .await
                 .err()
-                .map(|e| e.message),
+                .map(|e| message(&e)),
             Err(e) => Some(e),
         };
         match failure {
@@ -523,13 +606,17 @@ async fn revert(Path((id, pub_id)): Path<(String, String)>) -> Response {
             &json!({"ok": true, "alreadyReverted": true}),
         );
     }
+    let _change = match start_change("revert") {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
+    let _job = crate::finish::job();
     let live = runtime_dir::live_source_dir();
-    let node = customization_revert::node_program();
-    match customization_revert::revert_publish(&node, &live, &pub_id).await {
+    match revert_one(&store, &live, p, &pub_id).await {
         Ok(out) => json_text(
             StatusCode::OK,
             &json!({"ok": true, "stdout": out.stdout, "stderr": out.stderr}),
         ),
-        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.message),
+        Err(e) => not_done(&e),
     }
 }

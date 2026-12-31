@@ -299,6 +299,22 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
             }
         }
     });
+    // Copies made before the copy left these out (GF444, GF496).
+    tokio::task::spawn_blocking(|| {
+        if claudius_core::customize_runtime::is_running_inside_customization_mirror() {
+            return;
+        }
+        let store = claudius_core::customizations::Store::from_env();
+        let live = claudius_core::runtime_dir::live_source_dir();
+        for c in store.list_customizations().unwrap_or_default() {
+            if let Some(id) = c.get("id").and_then(|i| i.as_str()) {
+                let src = store.customization_src_dir(id);
+                if src.starts_with(&format!("{}/", store.root())) {
+                    claudius_core::customization_files::drop_live_handles(&live, &src);
+                }
+            }
+        }
+    });
     // `instrumentation.ts`'s boot tasks after the scheduler (G12): the
     // customization upgrade check (auto-revert stale publishes), the
     // workspace reconcile, then `updaterScheduler.boot()`. Next runs them

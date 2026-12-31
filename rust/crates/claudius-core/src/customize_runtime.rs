@@ -33,7 +33,25 @@ pub fn is_running_inside_customization_mirror() -> bool {
 
 /// [`is_running_inside_customization_mirror`] for a live dir and a root:
 /// `live === root || live.startsWith(root.endsWith("/") ? root : root + "/")`.
+/// Also by the real folders, for a `~/.claude` that is a link: the cwd names
+/// what it points at (GF804).
 pub fn is_running_inside_customization_mirror_for(live: &str, root: &str) -> bool {
+    under_root(live, root) || real_folders(live, root).is_some_and(|(l, r)| under_root(&l, &r))
+}
+
+fn real_folders(live: &str, root: &str) -> Option<(String, String)> {
+    let real = |p: &str| {
+        Some(
+            std::fs::canonicalize(p)
+                .ok()?
+                .to_string_lossy()
+                .into_owned(),
+        )
+    };
+    Some((real(live)?, real(root)?))
+}
+
+fn under_root(live: &str, root: &str) -> bool {
     let under: Cow<str> = if root.ends_with('/') {
         Cow::Borrowed(root)
     } else {
@@ -66,7 +84,8 @@ pub fn runtime_info_for(
     let id_dir = node_path::dirname(live);
     let customization_id = node_path::basename(&id_dir);
     let mut name = Value::Null;
-    if id_dir.starts_with(root) {
+    let by_link = || real_folders(&id_dir, root).is_some_and(|(d, r)| d.starts_with(&r));
+    if id_dir.starts_with(root) || by_link() {
         // `c?.name ?? null`.
         if let Ok(Some(c)) = get_customization(&customization_id) {
             name = c

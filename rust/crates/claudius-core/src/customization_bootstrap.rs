@@ -13,6 +13,7 @@
 use anyhow::{anyhow, bail};
 use serde_json::Value;
 
+use crate::customization_files::list_files;
 use crate::customization_manifest::{build_manifest_from_tree, write_manifest};
 use crate::customizations::Store;
 use crate::node_fs::{self, FsError};
@@ -36,7 +37,7 @@ pub const SKIP_DIRS: [&str; 13] = [
 ];
 
 /// `SKIP_FILES`.
-const SKIP_FILES: [&str; 2] = [".DS_Store", "scheduled_tasks.lock"];
+pub const SKIP_FILES: [&str; 2] = [".DS_Store", "scheduled_tasks.lock"];
 
 fn fs_error(e: FsError) -> anyhow::Error {
     anyhow!(e.message)
@@ -97,32 +98,22 @@ fn mirror(store: &Store, live: &str, id: &str, dst: &str) -> anyhow::Result<usiz
     Ok(copied)
 }
 
-/// `copyTree(srcRoot, dstRoot)`: a stack walk (last pushed first) that makes
-/// each dir under `dst_root` and copies the regular files (a clone where
-/// the file system can), skipping [`SKIP_DIRS`], `SKIP_FILES` and symlinks.
-/// The number of files copied.
+/// `copyTree(srcRoot, dstRoot)`: copy the files a customization is made of
+/// ([`list_files`]; a clone where the file system can), and count them. The
+/// TS copies Git's worktree files, other worktrees and Claudius's state too,
+/// which still act on the real checkout (GF444, GF496), and makes the folders
+/// that have no files.
 fn copy_tree(src_root: &str, dst_root: &str) -> Result<usize, FsError> {
-    let mut count = 0;
-    let mut stack = vec![String::new()];
-    while let Some(rel) = stack.pop() {
-        let src_dir = node_path::join(&[src_root, &rel]);
-        let dst_dir = node_path::join(&[dst_root, &rel]);
-        node_fs::mkdir_recursive(&dst_dir, 0o777)?;
-        for (name, kind) in readdir(&src_dir)? {
-            if kind.is_dir() {
-                if !SKIP_DIRS.contains(&name.as_str()) {
-                    stack.push(node_path::join(&[&rel, &name]));
-                }
-            } else if kind.is_file() && !SKIP_FILES.contains(&name.as_str()) {
-                node_fs::copy_file(
-                    &node_path::join(&[&src_dir, &name]),
-                    &node_path::join(&[&dst_dir, &name]),
-                )?;
-                count += 1;
-            }
-        }
+    // The walk passes over a root that isn't there.
+    readdir(src_root)?;
+    let files = list_files(src_root)?;
+    node_fs::mkdir_recursive(dst_root, 0o777)?;
+    for rel in &files {
+        let dst = node_path::join(&[dst_root, rel]);
+        node_fs::mkdir_recursive(&node_path::dirname(&dst), 0o777)?;
+        node_fs::copy_file(&node_path::join(&[src_root, rel]), &dst)?;
     }
-    Ok(count)
+    Ok(files.len())
 }
 
 /// `ensureNodeModulesMirror(srcDir)`: `<src_dir>/node_modules` as an

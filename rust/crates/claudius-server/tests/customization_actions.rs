@@ -27,6 +27,10 @@
 //! * `$ROOT` (the temp root), `$NODE` (the fake node), `$CLI` (the fake
 //!   CLI), `$MAC` (electron-builder's per-arch dir) and the workspace
 //!   store's `.bak.<time>` name.
+//!
+//! And what differs on purpose: a missing base manifest is not made out of
+//! the mirror (GF967, [`without_a_made_up_manifest`]), and a publish needs one
+//! (GF248), so the replay writes the ones the TS had where a step needs it.
 #![cfg(unix)]
 
 mod common;
@@ -484,10 +488,50 @@ fn mask_bak(v: &Value) -> Value {
     }
 }
 
+/// The TS writes `cust_s100000002` a manifest made of the mirror's own files
+/// as soon as somebody looks at its sync status, and `cust_p100000004` has one
+/// here only: both are left out of the trees.
+fn without_a_made_up_manifest(v: &Value) -> Value {
+    let mut v = v.clone();
+    for id in ["cust_s100000002", "cust_p100000004"] {
+        if let Some(c) = v
+            .pointer_mut(&format!("/customizations/{id}"))
+            .and_then(Value::as_object_mut)
+        {
+            c.shift_remove("base-manifest.json");
+        }
+    }
+    v
+}
+
+/// The file only the mirror has: the user's, where the TS takes it for one
+/// that upstream deleted.
+fn the_users_own_file(body: &str) -> String {
+    let Ok(mut v) = js_string::parse(body) else {
+        return body.to_owned();
+    };
+    for e in v
+        .get_mut("entries")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if e["path"] == "only.txt" && e["verdict"] == "deleted-upstream" {
+            e["verdict"] = json!("new-user");
+            e["manifestHash"] = Value::Null;
+            v["totals"]["new-user"] = json!(1);
+            v["totals"]["deleted-upstream"] = json!(0);
+            break;
+        }
+    }
+    js_string::stringify(&v)
+}
+
 /// The text to compare for a tree: one JSON string, so a time inside a
 /// recorded file can be aligned like any other.
 fn tree_text(w: &World, v: &Value) -> String {
-    mask_ids(&w.fake(&js_string::stringify(&mask_bak(v))))
+    let v = without_a_made_up_manifest(&mask_bak(v));
+    mask_ids(&w.fake(&js_string::stringify(&v)))
 }
 
 // ---- HTTP ---------------------------------------------------------------------
@@ -652,6 +696,30 @@ fn routes_match_the_ts_routes() {
         let (method, path) = (str_of(&step["method"]), str_of(&step["path"]));
         let path = path.replace("$PUB", &last_pub);
         let ctx = format!("step {i} {method} {path}");
+        // The manifest the TS works with there (see the module doc).
+        let base = match (method, path.as_str()) {
+            ("POST", "/api/customizations/cust_p100000004/publish") => {
+                Some(("a.txt", w.path("live/a.txt")))
+            }
+            ("POST", "/api/customizations/cust_s100000002/description") => {
+                let own = "customizations/cust_s100000002/src/only.txt";
+                Some(("only.txt", w.claudius().join(own)))
+            }
+            _ => None,
+        };
+        let base = base.and_then(|(name, file)| {
+            let bytes = std::fs::read(file).ok()?;
+            Some(json!({name: claudius_core::customizations::sha1_hex(&bytes)}))
+        });
+        if let Some(files) = base {
+            let id = path.split('/').nth(3).unwrap();
+            let dir = w.claudius().join("customizations").join(id);
+            if dir.is_dir() {
+                let manifest = json!({"version": 1, "createdAt": 5, "files": files});
+                let text = js_string::stringify(&manifest);
+                std::fs::write(dir.join("base-manifest.json"), text).unwrap();
+            }
+        }
         let body = step["body"]
             .as_str()
             .map(|b| js_string::lossy(&w.real(b)).into_owned().into_bytes())
@@ -682,7 +750,11 @@ fn routes_match_the_ts_routes() {
                 "{ctx}: content type"
             );
             let have = mask_times(&mask_ids(&w.fake(&got.body)), BODY_TIMES, Some(run));
-            let want = mask_times(&mask_ids(&w.fake(str_of(&rec["body"]))), BODY_TIMES, None);
+            let mut want = str_of(&rec["body"]).to_owned();
+            if path == "/api/customizations/cust_s100000002/sync" {
+                want = the_users_own_file(&want);
+            }
+            let want = mask_times(&mask_ids(&w.fake(&want)), BODY_TIMES, None);
             let want = clocks.align(&want, &have, clock, window);
             assert_eq!(have, want, "{ctx}: body");
             // The publish id a later `$PUB` path means.
@@ -800,4 +872,41 @@ fn an_id_outside_the_root_is_refused() {
         w.snapshot() == before,
         "nothing outside the root was touched"
     );
+}
+
+/// Inside a mirror, the live source is the customization itself: nothing
+/// there may be written, reverted or deleted (GF439). Its `~/.claude` is a
+/// link here, so only the real folders tell (GF804).
+#[test]
+fn a_mirror_changes_no_customization() {
+    let w = World::new(&fixture());
+    let index = json!({
+        "version": 1,
+        "customizations": [{"id": "cust_1", "name": "n"}],
+        "publishes": [{"id": "pub_1", "customizationId": "cust_1", "publishedAt": 1,
+                       "revertedAt": null, "baseHash": "x", "files": []}],
+    });
+    std::fs::create_dir_all(w.claudius().join("customizations/cust_1/src")).unwrap();
+    std::fs::write(w.index(), js_string::stringify(&index)).unwrap();
+    std::fs::write(w.claudius().join("customizations/cust_1/src/a.txt"), "mine").unwrap();
+    std::fs::rename(w.path("home/.claude"), w.path("elsewhere")).unwrap();
+    std::os::unix::fs::symlink(w.path("elsewhere"), w.path("home/.claude")).unwrap();
+    std::fs::rename(w.path("live"), w.path("unused")).unwrap();
+    let src = w.path("elsewhere/.claudius/customizations/cust_1/src");
+    std::os::unix::fs::symlink(&src, w.path("live")).unwrap();
+    let server = w.spawn();
+    let before = std::fs::read(w.index()).unwrap();
+    for (method, rest) in [
+        ("POST", "/publish"),
+        ("POST", "/sync"),
+        ("POST", "/deactivate"),
+        ("POST", "/publishes/pub_1/revert"),
+    ] {
+        let path = format!("/api/customizations/cust_1{rest}");
+        let got = request(server.port, method, &path, b"");
+        assert_eq!(got.status, 409, "{method} {path}: {}", got.body);
+        assert!(got.body.contains("main Claudius"), "{}", got.body);
+    }
+    assert_eq!(std::fs::read(w.index()).unwrap(), before);
+    assert_eq!(std::fs::read(src.join("a.txt")).unwrap(), b"mine");
 }

@@ -582,6 +582,16 @@ impl Store {
         self.write_shape(&shape)
     }
 
+    /// A publish that reached its end: `baseHash`, and no longer in progress.
+    pub fn finish_publish(&self, id: &str, base_hash: &str) -> anyhow::Result<Option<Value>> {
+        self.rewrite("publishes", id, |p, _| {
+            let mut next = spread(p);
+            next.shift_remove("inProgress");
+            next.insert("baseHash".into(), json!(base_hash));
+            Some(next)
+        })
+    }
+
     /// `markPublishReverted(publishId, reason = "user")`: stamps
     /// `revertedAt` and `revertReason`, unless it already has a
     /// `revertedAt` (then the record comes back unchanged, unwritten).
@@ -717,14 +727,29 @@ pub fn hash_tree(root: &str) -> Result<String, FsError> {
 /// [`TREE_SKIP_DIRS`] and `.DS_Store` files are skipped; a dir that is
 /// gone is passed over; any other `readdir` error throws.
 pub fn list_source_files(root: &str) -> Result<Vec<String>, FsError> {
+    let name = |rel: &str| rel.rsplit('/').next().unwrap_or(rel).to_owned();
+    walk(
+        root,
+        |dir| !TREE_SKIP_DIRS.contains(&name(dir).as_str()),
+        |file| !TREE_SKIP_FILES.contains(&name(file).as_str()),
+    )
+}
+
+/// The walk itself, over the folders and files that `dir` and `file` take
+/// (each given the path below `root`).
+pub(crate) fn walk(
+    root: &str,
+    dir: impl Fn(&str) -> bool,
+    file: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, FsError> {
     let mut out = Vec::new();
     let mut stack = vec![String::new()];
     while let Some(rel) = stack.pop() {
-        let dir = node_path::join(&[root, &rel]);
-        let entries = match node_fs::readdir_dirents(&dir) {
+        let at = node_path::join(&[root, &rel]);
+        let entries = match node_fs::readdir_dirents(&at) {
             Ok(e) => e,
             Err(e) => {
-                let e = FsError::new(&e, "scandir", Some(&dir), None);
+                let e = FsError::new(&e, "scandir", Some(&at), None);
                 if e.is_not_found() {
                     continue;
                 }
@@ -732,12 +757,13 @@ pub fn list_source_files(root: &str) -> Result<Vec<String>, FsError> {
             }
         };
         for (name, kind) in entries {
+            let path = node_path::join(&[&rel, &name]);
             if kind.is_dir() {
-                if !TREE_SKIP_DIRS.contains(&name.as_str()) {
-                    stack.push(node_path::join(&[&rel, &name]));
+                if dir(&path) {
+                    stack.push(path);
                 }
-            } else if kind.is_file() && !TREE_SKIP_FILES.contains(&name.as_str()) {
-                out.push(node_path::join(&[&rel, &name]));
+            } else if kind.is_file() && file(&path) {
+                out.push(path);
             }
         }
     }

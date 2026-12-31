@@ -32,8 +32,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use claudius_agent::js;
-use claudius_core::customizations::{DiffError, Store};
-use claudius_core::{js_string, log, now_ms, preview_server, runtime_dir};
+use claudius_core::customizations::Store;
+use claudius_core::{
+    customization_files, js_string, log, node_path, now_ms, preview_server, runtime_dir,
+};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -235,11 +237,16 @@ async fn diff(Path(id): Path<String>) -> Response {
         return *r;
     }
     let live = runtime_dir::live_source_dir();
-    let res = tokio::task::spawn_blocking(move || store.compute_diff(&id, &live)).await;
-    match res {
-        Ok(Ok(summary)) => json_text(StatusCode::OK, &summary),
-        Ok(Err(DiffError::Fs(e))) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.message),
-        Ok(Err(DiffError::Outside)) => error(StatusCode::FORBIDDEN, "path outside allowed root"),
+    // `computeDiff`, without the files that only the live source changed: the
+    // page shows this as what a publish will do (GF248).
+    let src = node_path::resolve(&[&store.customization_src_dir(&id)]);
+    if !src.starts_with(&format!("{}/", store.root())) {
+        return error(StatusCode::FORBIDDEN, "path outside allowed root");
+    }
+    let res = tokio::task::spawn_blocking(move || customization_files::plan(&store, &live, &id));
+    match res.await {
+        Ok(Ok(plan)) => json_text(StatusCode::OK, &plan.to_diff()),
+        Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e}")),
         Err(e) => failed("/[id]/diff", e),
     }
 }
