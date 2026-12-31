@@ -370,7 +370,7 @@ U22k2d1m5 (2026-12-20) adds two field-wrapper regressions and flags the Files an
 | `cc-parity-2.1.330-fork-inherited-loops` | `claudius-panels/tests/rules.rs::recurring_loop_ends_and_inherited_fork_loop_rows` | `covered` | L | a fork shows its source's `/loop` crons muted as “original session” with no cancel (U45); marking the copied lines `forkedFrom` is the server's (R14) |
 | `cc-parity-2.1.345-message-running-agent` | `claudius-panels/tests/rules.rs::message_task_mode_and_titles_distinguish_background_foreground_and_finished` | `covered` | L | a running subagent row's Message action drafts a SendMessage (U45) |
 | `sdk-update-0.3.332-loop-max-age` | `claudius-panels/tests/rules.rs::recurring_loop_ends_and_inherited_fork_loop_rows` | `covered` | L | the loop chip says when a recurring loop ends, and a loop past its end is muted (U45) |
-| `sdk-update-0.3.337-task-unfinished-at-resume` | `claudius-panels/src/tasks.rs::task_status_label_marks_a_task_closed_on_resume`; `claudius-core/tests/session_fake.rs::a_task_closed_on_resume_keeps_its_type_and_reason` | `covered` | L | a task closed on resume reads “failed (unfinished)” with a tooltip. Not in U45's list; the reducer half is R14z1's |
+| `sdk-update-0.3.337-task-unfinished-at-resume` | `claudius-panels/src/tasks.rs::task_status_label_marks_a_task_closed_on_resume`; `rust/crates/claudius-core/tests/session_fake.rs::a_task_closed_on_resume_keeps_its_type_and_reason` | `covered` | L | a task closed on resume reads “failed (unfinished)” with a tooltip. Not in U45's list; the reducer half is R14z1's |
 
 ## Notifications
 
