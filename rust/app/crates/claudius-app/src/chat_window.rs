@@ -37,9 +37,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions, WeakEntity,
-    Window, WindowBounds, WindowControlArea, WindowId, WindowOptions, div, point, px, size,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TitlebarOptions, WeakEntity, Window, WindowBounds, WindowControlArea, WindowId, WindowOptions,
+    div, point, px, size,
 };
 
 use crate::chat::{ChatPage, ChatSync, LiveChat};
@@ -568,6 +569,17 @@ impl DetachedChatWindow {
         {
             let prompts = ChatPrompts::new(target, theme, cx);
             prompts.set_chat_size(self.chat_size, cx);
+            let probe = self
+                .composer
+                .as_ref()
+                .map(crate::composer_host::composer_probe);
+            prompts.overlays.update(cx, |v, _| {
+                // `ask_overlay` draws the reopened question.
+                v.set_split_ask(true);
+                if let Some(probe) = probe {
+                    v.set_field_probe(probe);
+                }
+            });
             self.prompts = Some(prompts);
         }
         // The live ask after the transcript's rows (T07b2b).
@@ -788,6 +800,18 @@ impl Render for DetachedChatWindow {
             .on_show_menu(|at, window, cx| {
                 claudius_context_menu::show_input_menu(at, window, cx);
             })
+            // The cards' `window` key listeners, as the main window's.
+            .on_key_down(
+                cx.listener(|this: &mut Self, e: &KeyDownEvent, window, cx| {
+                    if this
+                        .prompts
+                        .clone()
+                        .is_some_and(|p| p.key_down(e, window, cx))
+                    {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .on_action(cx.listener(|_: &mut Self, _: &CloseTab, window, _| {
                 window.remove_window();
             }))

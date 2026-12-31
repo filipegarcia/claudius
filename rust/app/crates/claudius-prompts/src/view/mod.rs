@@ -101,6 +101,21 @@ impl ChatPrompts {
             .update(cx, |v, cx| v.key_down(event, window, cx))
     }
 
+    /// The rail's `PermissionPending`: the focus goes to the permission
+    /// prompt, or to the docked card itself (`docked`), never to an answer,
+    /// so an Enter can't approve anything.
+    pub fn focus_permission(&self, docked: bool, window: &mut Window, cx: &mut App) {
+        let handle = if docked {
+            let v = self.docked_permission.read(cx).view().cloned();
+            v.map(|v| v.read(cx).docked_handle().clone())
+        } else {
+            self.overlays.read(cx).permission_handle()
+        };
+        if let Some(handle) = handle {
+            window.focus(&handle, cx);
+        }
+    }
+
     /// A transcript ask row's "Reopen" (U06's row calls it); `true` when it
     /// is the live ask, which the caller scrolls into view.
     pub fn reopen_ask(&self, tool_use_id: &str, input: &Value, cx: &mut App) -> bool {

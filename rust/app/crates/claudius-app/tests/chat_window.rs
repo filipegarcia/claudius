@@ -37,6 +37,8 @@ use claudius_chat::fixture::FixtureTranscripts;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_context_menu::native::AppendToComposer;
 use claudius_gpui_theme::ThemeName;
+use claudius_prompts::target::samples;
+use claudius_prompts::{FixturePromptSource, PromptSource};
 use claudius_ui_driver::Drive as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
@@ -452,4 +454,33 @@ fn chat_window_helpers_and_frameless_options_match_spec() {
     let tb = opts.titlebar.expect("frameless titlebar options");
     assert!(tb.appears_transparent);
     assert_eq!(tb.title.as_deref(), Some("Detached"));
+}
+
+/// The cards' `window` listeners are the pop-out's too: Escape denies.
+#[test]
+fn escape_in_a_popped_out_chat_denies_its_permission() {
+    let mut app = app();
+    let (shell, _main_handle, mut main_cx) = open(&mut app);
+    let source = FixturePromptSource::new();
+    let id = tabs(&shell, &mut main_cx)[1].clone();
+    let prompts = source.session(&id);
+    let source: Arc<dyn PromptSource> = source;
+    shell.update(&mut main_cx, |s, cx| s.set_prompt_source(source, cx));
+    main_cx.update(|window, cx| shell.update(cx, |s, cx| s.pop_out_session(&id, window, cx)));
+    main_cx.settle();
+    let entry = main_cx
+        .read(|cx| shell.read(cx).detached_window(&id).cloned())
+        .expect("the pop-out");
+    let mut child = VisualTestContext::from_window(entry.window, &app);
+    child.simulate_resize(size(px(820.), px(900.)));
+    prompts.event(samples::permission_bash("p1"));
+    child.settle();
+    assert!(child.drawn("permission-modal"));
+    child
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    child.simulate_keystrokes("escape");
+    child.settle();
+    assert_eq!(prompts.posts().len(), 1, "{:?}", prompts.posts());
+    assert!(!child.drawn("permission-modal"));
 }

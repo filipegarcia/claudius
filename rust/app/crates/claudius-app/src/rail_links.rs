@@ -13,6 +13,8 @@
 //!   them), modal, focused while open; closing it gives the focus back.
 //!   It belongs to the tab it was opened on and shows only while that tab
 //!   is the chat route's.
+//! - [`RailEvent::OpenPermission`]: the waiting permission's prompt, or the
+//!   docked card, takes the focus.
 //! - [`RailEvent::OpenContext`]: the context bar (`onOpenContext`,
 //!   `setOverlay("context")`): the `/context` overlay (U10b1).
 //! - [`RailEvent::OpenCost`]: the plan usage card's "Details" button and
@@ -54,6 +56,11 @@ pub(crate) fn on_link(
         }
         RailEvent::OpenCost => {
             shell.open_named_overlay("cost", window, cx);
+        }
+        RailEvent::OpenPermission(docked) => {
+            if let Some(p) = shell.chat_tab().and_then(|t| shell.chat_prompts(&t)) {
+                p.focus_permission(*docked, window, cx);
+            }
         }
         RailEvent::Pref { .. } | RailEvent::Draft(_) | RailEvent::Toast(_) => {}
     }

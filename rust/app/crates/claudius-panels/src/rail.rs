@@ -166,7 +166,7 @@ pub struct RailModel {
     pub context: ContextBar,
     pub tokens: [(&'static str, String); 4],
     /// PermissionPending's tool name.
-    pub permission: Option<String>,
+    pub permission: Option<card::PendingPermission>,
     pub todos: Section<TodosBody>,
     pub tasks: Option<Section<Vec<TaskRow>>>,
     pub system: Option<Section<Vec<SystemRow>>>,
@@ -455,7 +455,7 @@ where
         card: card::card(&ci, v.bound_at, v.now),
         context: card::context_bar(v.context),
         tokens: card::token_tiles(&s.usage),
-        permission: card::permission_pending(s.pending_permissions.first().map(|p| &p.0)),
+        permission: card::permission_pending(s),
         todos,
         tasks,
         system,

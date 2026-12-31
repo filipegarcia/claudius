@@ -43,6 +43,8 @@ use claudius_client::effect::{Action, Effect};
 use claudius_client::event::JsObject;
 use claudius_client::queue::FeedbackInput;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
+use claudius_composer::dispatch::WARNING_TOAST_MS;
+use claudius_composer::dispatch::helpers::rename_toast_text;
 use claudius_gpui_theme::{ThemeName, density, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Easing, ReducedMotion, TestTextExt as _, Transition, TransitionState};
@@ -462,6 +464,11 @@ pub struct SurfaceBanners {
     now_ms: Option<f64>,
     // RecapBanner inline rename state
     recap_editing: bool,
+    /// The tab whose title the open editor holds.
+    recap_tab: Option<String>,
+    /// A rename waiting for its reply (`await onRename(value)`): the editor
+    /// stays open, and whether Enter sent it (the composer takes the focus).
+    recap_saving: Option<bool>,
     recap_input: Option<Entity<InputState>>,
     _recap_sub: Option<Subscription>,
     recap_save_err: Option<String>,
@@ -654,6 +661,10 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
     }
 
     let tab = this.chat_tab();
+    // `RecapBanner` is its chat's: another tab or page closes the editor.
+    if this.surface_banners.recap_editing && this.surface_banners.recap_tab != tab {
+        this.cancel_recap_edit(cx);
+    }
     let (cleared, survey, has_token_expiring) = tab
         .as_deref()
         .and_then(|t| {
@@ -793,22 +804,7 @@ pub(crate) fn on_action_resolved(this: &mut Shell, effect: &Effect, cx: &mut Con
         return;
     };
     match action {
-        Action::RenameTitle => {
-            let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(false);
-            if ok {
-                this.surface_banners.recap_editing = false;
-                this.surface_banners.recap_save_err = None;
-            } else {
-                let err = value
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Failed to rename")
-                    .to_owned();
-                this.surface_banners.recap_save_err = Some(err);
-                this.surface_banners.recap_pending_focus_composer = false;
-            }
-            cx.notify();
-        }
+        Action::RenameTitle => this.resolve_recap_rename(value, cx),
         Action::SubmitFeedback => {
             let res = FeedbackResult {
                 ok: value.get("ok").and_then(Value::as_bool).unwrap_or(false),
@@ -863,18 +859,53 @@ impl Shell {
         cx.notify();
     }
 
-    /// Runs a surface banner action on the sink (tests) or bound live chat.
-    pub fn surface_banner_act(&mut self, act: SurfaceBannerAct, cx: &mut Context<Self>) {
+    /// `renameTitle`'s reply (`onRecapRename`, then `commitEdit`): a rename
+    /// that worked closes the editor and shows its warning; one that failed
+    /// keeps the editor open with the typed name and the error.
+    pub fn resolve_recap_rename(&mut self, value: &Value, cx: &mut Context<Self>) {
+        let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(false);
+        let saving = self.surface_banners.recap_saving.take();
+        if ok {
+            if let Some(w) = value.get("warning").filter(|w| truthy(w)) {
+                self.chat_toast_for(rename_toast_text(Some(w)), Some(WARNING_TOAST_MS), cx);
+            }
+            if let Some(focus_composer) = saving {
+                self.close_recap_edit(focus_composer);
+            }
+        } else if saving.is_some() {
+            let err = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to rename")
+                .to_owned();
+            self.surface_banners.recap_save_err = Some(err);
+        }
+        cx.notify();
+    }
+
+    fn close_recap_edit(&mut self, focus_composer: bool) {
+        self.surface_banners.recap_editing = false;
+        self.surface_banners.recap_saving = None;
+        self.surface_banners.recap_save_err = None;
+        self.surface_banners.recap_pending_focus_composer = focus_composer;
+    }
+
+    /// Runs a surface banner action on the sink (tests) or bound live chat;
+    /// whether there was one to take it.
+    pub fn surface_banner_act(&mut self, act: SurfaceBannerAct, cx: &mut Context<Self>) -> bool {
         if let Some(sink) = &self.surface_banners.sink {
-            if let Some(tab) = self.chat_tab() {
-                sink(&tab, &act);
+            let tab = self.chat_tab();
+            if let Some(tab) = &tab {
+                sink(tab, &act);
             }
             cx.notify();
-            return;
+            return tab.is_some();
         }
+        let mut taken = false;
         if let Some(tab) = self.chat_tab()
             && let Some(chat) = self.chat_for_session(&tab)
         {
+            taken = true;
             match &act {
                 SurfaceBannerAct::CreateNewSession => {
                     chat.start_fresh();
@@ -886,6 +917,7 @@ impl Shell {
             }
         }
         cx.notify();
+        taken
     }
 
     /// Opens the inline session title editor in `RecapBanner`.
@@ -926,6 +958,8 @@ impl Shell {
             }
         };
         self.surface_banners.recap_editing = true;
+        self.surface_banners.recap_tab = self.chat_tab();
+        self.surface_banners.recap_saving = None;
         self.surface_banners.recap_save_err = None;
         self.surface_banners.recap_reveal.pencil_hovered = false;
         self.surface_banners.recap_reveal.goal_hovered = false;
@@ -935,14 +969,21 @@ impl Shell {
 
     /// Cancels the inline title editor (`Escape`).
     pub fn cancel_recap_edit(&mut self, cx: &mut Context<Self>) {
-        self.surface_banners.recap_editing = false;
-        self.surface_banners.recap_save_err = None;
-        self.surface_banners.recap_pending_focus_composer = false;
+        self.close_recap_edit(false);
         cx.notify();
     }
 
     /// Commits the inline title editor (`Enter` or blur).
     pub fn commit_recap_edit(&mut self, focus_composer: bool, cx: &mut Context<Self>) {
+        // The title already shows the name being saved: a blur meanwhile
+        // must not read as "unchanged".
+        if self.surface_banners.recap_saving.is_some() {
+            return;
+        }
+        if self.surface_banners.recap_tab != self.chat_tab() {
+            self.cancel_recap_edit(cx);
+            return;
+        }
         let draft = self
             .surface_banners
             .recap_input
@@ -956,20 +997,15 @@ impl Shell {
             .flatten()
             .unwrap_or_default();
         if trimmed.is_empty() || trimmed == current {
-            self.surface_banners.recap_editing = false;
-            self.surface_banners.recap_save_err = None;
-            if focus_composer {
-                self.surface_banners.recap_pending_focus_composer = true;
-            }
+            self.close_recap_edit(focus_composer);
             cx.notify();
             return;
         }
-        self.surface_banners.recap_editing = false;
         self.surface_banners.recap_save_err = None;
-        if focus_composer {
-            self.surface_banners.recap_pending_focus_composer = true;
+        self.surface_banners.recap_saving = Some(focus_composer);
+        if !self.surface_banner_act(SurfaceBannerAct::RenameTitle(trimmed), cx) {
+            self.close_recap_edit(false);
         }
-        self.surface_banner_act(SurfaceBannerAct::RenameTitle(trimmed), cx);
     }
 
     /// Whether `RecapBanner` is currently in inline edit mode.

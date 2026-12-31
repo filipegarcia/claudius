@@ -751,3 +751,50 @@ impl Page<'_> {
             .read(|cx| cards.overlays.read(cx).permission().is_some())
     }
 }
+
+/// The composer's own keys (its Enter) are typing too, and a click on the
+/// card ends it (prompt-arm.ts, CC 2.1.327).
+#[test]
+fn an_escape_right_after_the_composer_s_enter_does_not_deny() {
+    let mut a = app();
+    let mut p = open(&mut a, "");
+    let ms = std::time::Duration::from_millis;
+    p.focus_box();
+    p.typed("go");
+    p.cx.executor().advance_clock(ms(1500));
+    p.keys("enter");
+    p.prompts.event(samples::permission_bash("p1"));
+    settle(p.cx);
+    p.focus_box();
+    p.cx.executor().advance_clock(ms(100));
+    p.keys("escape");
+    assert_eq!(p.prompts.posts(), [], "meant for the box");
+    let at = p.center("permission-modal");
+    p.cx.simulate_click(at, Modifiers::default());
+    settle(p.cx);
+    p.keys("escape");
+    assert_eq!(p.prompts.posts().len(), 1, "denied");
+}
+
+/// The rail's "review" (PermissionPending.tsx) focuses the docked card,
+/// where an Enter answers nothing.
+#[test]
+fn the_rail_s_review_focuses_the_docked_card_itself() {
+    let mut a = app();
+    let mut p = open(&mut a, "");
+    let mut req = samples::permission_bash("p1");
+    req["nonBlocking"] = json!(true);
+    p.prompts.event(req);
+    settle(p.cx);
+    let cards = p.cards();
+    let card =
+        p.cx.read(|cx| cards.docked_permission.read(cx).view().cloned())
+            .expect("the docked card");
+    p.cx.update(|window, cx| cards.focus_permission(true, window, cx));
+    settle(p.cx);
+    let on =
+        p.cx.update(|window, cx| card.read(cx).docked_handle().is_focused(window));
+    assert!(on);
+    p.press("enter");
+    assert_eq!(p.prompts.posts(), []);
+}

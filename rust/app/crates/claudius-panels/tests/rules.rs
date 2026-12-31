@@ -567,16 +567,6 @@ fn the_token_tiles_read_the_usage() {
     );
 }
 
-/// PermissionPending.tsx:29: the waiting tool's `toolName`.
-#[test]
-fn the_permission_line_names_the_waiting_tool() {
-    assert_eq!(
-        card::permission_pending(Some(&json!({ "toolName": "Bash", "tool_name": "x" }))).as_deref(),
-        Some("Bash")
-    );
-    assert_eq!(card::permission_pending(None), None);
-}
-
 /// The bar's fill is `Math.min(100, Math.max(2, w.pct))` wide
 /// (PlanUsageCard.tsx:146), off the raw figure.
 #[test]
@@ -901,7 +891,20 @@ fn the_card_reads_the_seeded_effort_the_assistant_turns_and_the_first_permission
         Prompt(json!({ "requestId": "r1", "toolName": "Bash" })),
         Prompt(json!({ "requestId": "r2", "toolName": "Write" })),
     ];
-    assert_eq!(rail_of(&s).permission.as_deref(), Some("Bash"));
+    assert_eq!(rail_of(&s).permission.map(|p| p.tool), Some("Bash".into()));
+
+    // An action auto mode blocked isn't waited on (CC 2.1.347); a prompt
+    // that is comes first.
+    s.pending_permissions = vec![Prompt(
+        json!({ "requestId": "r1", "toolName": "Bash", "nonBlocking": true }),
+    )];
+    let p = rail_of(&s).permission.expect("the blocked action");
+    assert_eq!(p.label(), "Auto mode blocked an action \u{2014} review");
+    s.pending_permissions
+        .push(Prompt(json!({ "requestId": "r2", "toolName": "Write" })));
+    let p = rail_of(&s).permission.expect("the prompt");
+    assert_eq!(p.tool, "Write");
+    assert_eq!(p.label(), "Waiting on your approval \u{2014} open prompt");
 }
 
 /// CC 2.1.345 / CC 2.1.34x: running subagent Message action + honest foreground tooltip.

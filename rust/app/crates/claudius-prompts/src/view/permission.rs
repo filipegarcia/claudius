@@ -83,6 +83,8 @@ pub struct PermissionView {
     feedback: Option<Entity<TextareaState>>,
     /// "Deny without feedback", the decline `defaultToNo` focuses.
     pub(crate) decline: FocusHandle,
+    /// The docked card itself (`tabIndex={-1}`).
+    docked: FocusHandle,
     /// The scroll of everything above the answer buttons.
     scroll: ScrollHandle,
     /// The "Always" line as last drawn (the tests read its lines).
@@ -101,6 +103,7 @@ impl PermissionView {
             colors,
             feedback: None,
             decline: cx.focus_handle().tab_stop(true),
+            docked: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             always_layout: None,
             _subs: Vec::new(),
@@ -118,6 +121,11 @@ impl PermissionView {
     /// "Deny without feedback" (the decline `defaultToNo` focuses).
     pub fn decline_handle(&self) -> &FocusHandle {
         &self.decline
+    }
+
+    /// The docked card's own focus, off the Tab order.
+    pub fn docked_handle(&self) -> &FocusHandle {
+        &self.docked
     }
 
     /// The scroll of everything above the answer buttons.
@@ -478,6 +486,7 @@ impl PermissionView {
 
         div()
             .id("permission-nonblocking")
+            .track_focus(&self.docked)
             .debug_selector(|| "permission-nonblocking".into())
             .role(Role::Region)
             .aria_label("Action auto mode blocked")

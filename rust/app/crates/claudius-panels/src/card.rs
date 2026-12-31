@@ -5,6 +5,7 @@
 
 use claudius_agent::js;
 use claudius_client::shared::pretty_model_name;
+use claudius_client::state::ChatState;
 use serde_json::Value;
 
 use crate::format::{fmt_elapsed_sec, fmt_path, fmt_tokens, fmt_usd, locale_number, to_fixed};
@@ -263,11 +264,35 @@ pub fn token_tiles(usage: &Value) -> [(&'static str, String); 4] {
     ]
 }
 
-/// `PermissionPending.tsx`: the waiting tool's name, when a permission
-/// prompt is up.
-pub fn permission_pending(request: Option<&Value>) -> Option<String> {
-    let r = request?;
-    Some(js::to_string(js::prop(Some(r), "toolName")))
+/// `PermissionPending.tsx`'s request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingPermission {
+    pub tool: String,
+    /// `nonBlocking` (CC 2.1.347): an action auto mode blocked, docked over
+    /// the composer; Claude isn't waiting on it.
+    pub non_blocking: bool,
+}
+
+impl PendingPermission {
+    pub fn label(&self) -> &'static str {
+        if self.non_blocking {
+            "Auto mode blocked an action \u{2014} review"
+        } else {
+            "Waiting on your approval \u{2014} open prompt"
+        }
+    }
+}
+
+/// `pendingBlockingPermission ?? pendingNonBlockingPermission`
+/// (ChatSurface.tsx:4010).
+pub fn permission_pending(s: &ChatState) -> Option<PendingPermission> {
+    let r = s
+        .pending_blocking_permission()
+        .or_else(|| s.pending_non_blocking_permission())?;
+    Some(PendingPermission {
+        tool: js::to_string(js::prop(Some(&r.0), "toolName")),
+        non_blocking: r.non_blocking(),
+    })
 }
 
 #[cfg(test)]

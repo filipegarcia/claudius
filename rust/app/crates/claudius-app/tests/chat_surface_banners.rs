@@ -334,6 +334,11 @@ fn recap_banner_inline_rename_shortcut_and_show_goal() {
         s.commit_recap_edit(true, cx);
     });
     settle(cx);
+    // The editor waits for the reply; a blur meanwhile changes nothing.
+    shell.update(cx, |s, cx| s.commit_recap_edit(false, cx));
+    assert!(shell.read_with(cx, |s, _| s.recap_editing()));
+    shell.update(cx, |s, cx| s.resolve_recap_rename(&json!({"ok": true}), cx));
+    settle(cx);
     assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
     assert_eq!(
         tr.acts(),
@@ -1782,6 +1787,7 @@ fn session_rename_shortcut_the_chord_opens_the_editor_and_escape_closes_it() {
     cx.simulate_input("Typed title");
     settle(cx);
     cx.press("enter");
+    shell.update(cx, |s, cx| s.resolve_recap_rename(&json!({"ok": true}), cx));
     assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
     assert_eq!(
         tr.acts(),
@@ -1997,4 +2003,48 @@ fn long_context_restart_dismisses_nudge_and_remounts_composer() {
         None,
         "Restart remounts the composer even on the same route"
     );
+}
+
+#[test]
+fn a_failed_header_rename_keeps_the_typed_name_and_its_error() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    click(cx, "recap-banner-button");
+    let commit = |cx: &mut VisualTestContext| {
+        shell.update_in(cx, |s, window, cx| {
+            s.set_recap_draft("Refactor auth flow", window, cx);
+            s.commit_recap_edit(true, cx);
+        });
+    };
+    commit(cx);
+    shell.update(cx, |s, cx| {
+        s.resolve_recap_rename(&json!({"ok": false, "error": "disk full"}), cx)
+    });
+    // The client puts the old title back.
+    tr.edit(|s| s.session_title = Value::Null);
+    settle(cx);
+    assert!(shell.read_with(cx, |s, _| s.recap_editing()));
+    assert!(bounds(cx, "recap-title-error").is_some());
+    // The same name can be sent again.
+    commit(cx);
+    assert_eq!(tr.acts().len(), 2);
+    // Another tab isn't left with this one's editor.
+    let other = shell.read_with(cx, |s, _| {
+        let ws = s.state().active_workspace().unwrap().id.clone();
+        let tabs = s.state().strip(&ws).unwrap().tabs().to_vec();
+        tabs.into_iter().find(|t| t != SSE).unwrap()
+    });
+    shell.update(cx, |s, cx| {
+        s.navigate(
+            Route::Workspace {
+                id: W1.into(),
+                page: WorkspacePage::Chat {
+                    session: Some(other),
+                },
+            },
+            cx,
+        );
+    });
+    settle(cx);
+    assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
 }

@@ -85,6 +85,9 @@ pub enum RailEvent {
     /// The cost triggers (`onOpenDetails` on the plan usage card,
     /// `onOpenCost` on the session card's metrics row).
     OpenCost,
+    /// The waiting permission's button (`PermissionPending`): its prompt,
+    /// or (`true`) the docked card of an action auto mode blocked.
+    OpenPermission(bool),
     /// ChatSurface's `showToast(text)`: the goal banner's "No active
     /// session" and "Goal failed: …" (`startGoal`, CC 2.1.354).
     Toast(String),
@@ -859,7 +862,7 @@ impl Render for RailPanel {
             .child(context_bar(&m.context, &c, cx).pane("context"))
             .child(token_meter(&m.tokens, &c).pane("token-meter"))
             .child(divider(&c))
-            .children(m.permission.as_ref().map(|t| permission_pending(t, &c)))
+            .children(m.permission.as_ref().map(|p| permission_pending(p, &c, cx)))
             .child(todos_section(self, &m, &c, window, cx).pane("todos"))
             .children(
                 m.tasks
@@ -1926,9 +1929,19 @@ fn token_meter(tiles: &[(&'static str, String); 4], c: &Colors) -> AnyElement {
         .into_any_element()
 }
 
-fn permission_pending(tool: &str, _c: &Colors) -> AnyElement {
+fn permission_pending(
+    p: &crate::card::PendingPermission,
+    c: &Colors,
+    cx: &mut Context<RailPanel>,
+) -> AnyElement {
+    let non_blocking = p.non_blocking;
+    let (selector, icon_name) = if non_blocking {
+        ("permission-pending-nonblocking", "ShieldAlert")
+    } else {
+        ("permission-pending", "Hourglass")
+    };
     div()
-        .debug_selector(|| "permission-pending".into())
+        .debug_selector(move || selector.into())
         .mb(px(12.))
         .rounded(px(6.))
         .border_1()
@@ -1939,23 +1952,26 @@ fn permission_pending(tool: &str, _c: &Colors) -> AnyElement {
         .text_color(step("amber-200"))
         .child(
             text(11.)
+                .id("permission-pending-open")
+                .debug_selector(|| "permission-pending-open".into())
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .children(icon("Hourglass", 12., step("amber-200")))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child("Waiting on your approval \u{2014} open prompt"),
-                ),
+                .cursor_pointer()
+                .children(icon(icon_name, 12., step("amber-200")))
+                .child(div().min_w_0().truncate().child(p.label()))
+                .pressable(Role::Button, p.label(), c.accent)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(RailEvent::OpenPermission(non_blocking));
+                }))
+                .a11y(),
         )
         .child(
             mono(10.)
                 .mt(px(2.))
                 .truncate()
                 .opacity(0.8)
-                .child(tool.to_owned()),
+                .child(p.tool.clone()),
         )
         .into_any_element()
 }
@@ -2463,7 +2479,7 @@ fn task_row(t: &TaskRow, wired: bool, c: &Colors, cx: &mut Context<RailPanel>) -
                         c,
                         c.fg(),
                     )
-                    .pressable(Role::Button, "Message this agent", c.accent)
+                    .pressable(Role::Button, "Message this subagent", c.accent)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(RailEvent::Draft(rail::message_subagent_draft(&tid)))
                     }))

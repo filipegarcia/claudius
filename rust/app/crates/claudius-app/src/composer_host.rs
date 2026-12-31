@@ -371,7 +371,15 @@ pub(crate) fn land_after_cards(
 /// never the shell: the cards ask while the shell is leased (its key
 /// listener runs the cards' keys).
 pub(crate) fn field_probe(host: &SlashHost) -> FieldProbe {
-    let slot = host.composer.clone();
+    probe_of(host.composer.clone())
+}
+
+/// [`field_probe`] over a window's one composer (a pop-out's).
+pub(crate) fn composer_probe(composer: &Entity<ComposerView>) -> FieldProbe {
+    probe_of(Rc::new(RefCell::new(Some(composer.downgrade()))))
+}
+
+fn probe_of(slot: Rc<RefCell<Option<WeakEntity<ComposerView>>>>) -> FieldProbe {
     Rc::new(move |window, cx| {
         let composer = slot.borrow().as_ref().and_then(|w| w.upgrade());
         let editor = composer.as_ref().map(|c| c.focus_handle(cx));

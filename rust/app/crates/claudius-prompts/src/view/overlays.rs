@@ -18,9 +18,10 @@ use claudius_gpui_theme::{ThemeName, density};
 use futures::StreamExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    KeyDownEvent, KeyUpEvent, ParentElement as _, Render, Styled as _, Subscription, Task,
-    WeakEntity, Window, div, px,
+    App, AppContext as _, Context, DispatchPhase, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseDownEvent,
+    ParentElement as _, Render, Styled as _, Subscription, Task, WeakEntity, Window, WindowId,
+    canvas, div, px,
 };
 use serde_json::{Value, json};
 
@@ -130,6 +131,9 @@ pub struct PromptOverlays {
     /// resurrected ask and draws only the `z-50` prompt cards (U21c2x).
     split_ask: bool,
     subs: Vec<(String, Subscription)>,
+    /// The window these draw in: only its typing counts.
+    window: Option<WindowId>,
+    _typing: Subscription,
     _listen: Task<()>,
 }
 
@@ -137,6 +141,16 @@ impl PromptOverlays {
     pub fn new(target: Arc<dyn PromptTarget>, theme: ThemeName, cx: &mut Context<Self>) -> Self {
         let listen = listen(&target, cx, Self::sync);
         let announcer = cx.new(|_| Announcer::new("prompt-waiting-announcer", Politeness::Polite));
+        // A key the composer handles goes no further than its interceptor;
+        // GPUI still runs the others.
+        let weak = cx.entity().downgrade();
+        let typing = cx.intercept_keystrokes(move |ev, window, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                if this.window == Some(window.window_handle().window_id()) {
+                    this.note_field_key(&ev.keystroke.key, window, cx);
+                }
+            });
+        });
         let mut this = PromptOverlays {
             target,
             colors: Colors::of(theme),
@@ -163,10 +177,27 @@ impl PromptOverlays {
             enter_taken: false,
             split_ask: false,
             subs: Vec::new(),
+            window: None,
+            _typing: typing,
             _listen: listen,
         };
         this.sync(cx);
         this
+    }
+
+    /// The rendered permission prompt's own focus.
+    pub(super) fn permission_handle(&self) -> Option<FocusHandle> {
+        self.permission.as_ref().map(|_| self.focus.clone())
+    }
+
+    /// A key as the window's capture listener sees it (`noteFieldKeydown`),
+    /// before the field it goes to takes it.
+    fn note_field_key(&mut self, key: &str, window: &Window, cx: &App) {
+        let in_field = self.focused_field(window, cx).is_some();
+        let open = usize::from(self.permission.is_some()) + usize::from(self.elicitation.is_some());
+        let now = self.now_ms(cx);
+        self.arm_tracker
+            .note_field_keydown(key, in_field, open, now);
     }
 
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
@@ -598,12 +629,9 @@ impl PromptOverlays {
         let plain = !(m.control || m.alt || m.platform || m.function);
         let now = self.now_ms(cx);
         let in_field = self.focused_field(window, cx).is_some();
-        let open_prompts =
-            usize::from(self.permission.is_some()) + usize::from(self.elicitation.is_some());
         // CC 2.1.327 — record typing in a text field (ignoring modifiers and
         // Escape while a prompt is open) so only a post-typing Esc is held back.
-        self.arm_tracker
-            .note_field_keydown(&ks.key, in_field, open_prompts, now);
+        self.note_field_key(&ks.key, window, cx);
         let mut handled = false;
         if ks.key == "escape" {
             if let Some(v) = self.plan.clone() {
@@ -667,6 +695,7 @@ impl PromptOverlays {
 
 impl Render for PromptOverlays {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window = Some(window.window_handle().window_id());
         // `defaultToNo`: the decline takes focus once, unless the user is
         // typing in a field.
         if self.focus_decline {
@@ -699,9 +728,22 @@ impl Render for PromptOverlays {
             window.focus(&self.focus, cx);
         }
         let c = self.colors;
-        let mut root = div()
-            .debug_selector(|| "prompt-overlays".into())
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.note_pointer_down()));
+        // The window's own capture listener: a press on a card, whose
+        // backdrop keeps the pointer from what's under it, counts too.
+        let this = cx.entity().downgrade();
+        let presses = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = this.update(cx, |this, _| this.note_pointer_down());
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0();
+        let mut root = div().debug_selector(|| "prompt-overlays".into());
         if !self.split_ask {
             // Before the focused option's own release listener: see
             // `enter_taken`.
@@ -718,6 +760,7 @@ impl Render for PromptOverlays {
             .top_0()
             .left_0()
             .size_full()
+            .child(presses)
             .child(self.announcer.clone())
             .children(self.plan.clone())
             .children(self.permission.clone())
