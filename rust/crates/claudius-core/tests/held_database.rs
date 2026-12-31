@@ -48,6 +48,8 @@ fn timers_and_other_work_go_on() {
         });
         is_held.recv().unwrap();
         let slowest = rt.block_on(async {
+            // From here: with every worker waiting, the ticks don't even begin.
+            let begun = Instant::now();
             let writes: Vec<_> = (0..4)
                 .map(|_| {
                     let rows = rows.clone();
@@ -59,13 +61,14 @@ fn timers_and_other_work_go_on() {
                     })
                 })
                 .collect();
-            let ticks = tokio::spawn(async {
+            let ticks = tokio::spawn(async move {
                 let mut slowest = Duration::ZERO;
+                let mut t = begun;
                 for _ in 0..20 {
-                    let t = Instant::now();
                     tokio::time::sleep(Duration::from_millis(5)).await;
                     tokio::spawn(async {}).await.unwrap();
                     slowest = slowest.max(t.elapsed());
+                    t = Instant::now();
                 }
                 slowest
             });
