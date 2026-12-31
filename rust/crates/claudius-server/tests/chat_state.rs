@@ -1,0 +1,199 @@
+//! What a chat says about itself: whether Claude is at work (GF676, GF588),
+//! where the chat lives (GF786) and which to-do is which (GF483). The TS has
+//! each of these wrong.
+#![cfg(unix)]
+
+#[path = "support/chat.rs"]
+mod chat;
+
+use std::time::Duration;
+
+use chat::Chat;
+use claudius_core::session::{Subscription, TurnStatus};
+use serde_json::{Value, json};
+
+fn tool(id: &str, name: &str, input: Value) -> Value {
+    json!({"type": "assistant", "parent_tool_use_id": null, "message": {"role": "assistant",
+        "content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}})
+}
+
+fn answer(id: &str, text: &str) -> Value {
+    json!({"type": "user", "parent_tool_use_id": null, "message": {"role": "user",
+        "content": [{"type": "tool_result", "tool_use_id": id, "content": text}]}})
+}
+
+fn ok_result(queued: u32) -> Value {
+    json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok",
+        "queued_turn_count": queued})
+}
+
+fn drain(sub: &mut Subscription) -> Vec<Value> {
+    std::iter::from_fn(|| sub.rx.try_recv().ok()).collect()
+}
+
+fn of_type<'a>(events: &'a [Value], kind: &str) -> Vec<&'a Value> {
+    events.iter().filter(|e| e["type"] == kind).collect()
+}
+
+/// What the CLI really answers is a sentence, which no client reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn todos_get_their_real_ids_at_once() {
+    let c = Chat::new();
+    let mut steps = vec![];
+    for n in 1..=3 {
+        let (id, text) = (
+            format!("toolu_{n}"),
+            format!("Task #{n} created successfully: t{n}"),
+        );
+        steps.push(tool(&id, "TaskCreate", json!({"subject": format!("t{n}")})));
+        steps.push(answer(&id, &text));
+    }
+    for n in 1..=3 {
+        let input = json!({"taskId": n.to_string(), "status": "completed"});
+        steps.push(tool(&format!("done_{n}"), "TaskUpdate", input));
+    }
+    c.cli(&json!({"turns": [{"steps": steps}]}));
+    c.open().await;
+    let mut sub = c.mgr.get(&c.id).unwrap().subscribe(None, None);
+    c.send("go").await;
+    c.until("the turn", |c| c.read().len() == 1 && c.is_idle())
+        .await;
+    let events = drain(&mut sub);
+    let is_update = |e: &Value| e["message"]["message"]["content"][0]["name"] == "TaskUpdate";
+    let first = events.iter().position(is_update).unwrap();
+    let snapshots = of_type(&events[..first], "session_snapshot");
+    let todos = &snapshots.last().expect("a list before the updates")["todos"];
+    let want = [1, 2, 3]
+        .map(|n| json!({"id": n.to_string(), "content": format!("t{n}"), "status": "pending"}));
+    assert_eq!(todos, &json!(want));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cd_leaves_the_chat_where_it_is() {
+    let c = Chat::new();
+    let (root, sub_folder) = (c.cwd(), format!("{}/src", c.cwd()));
+    let init = json!({"type": "system", "subtype": "init", "cwd": sub_folder, "model": "fake-model",
+        "slash_commands": [], "agents": [], "skills": []});
+    c.cli(&json!({"turns": [{"steps": [init, {"$text": "hi"}]}]}));
+    c.open().await;
+    let session = c.mgr.get(&c.id).unwrap();
+    let mut sub = session.subscribe(None, None);
+    c.send("go").await;
+    c.until("the turn", |c| c.read().len() == 1 && c.is_idle())
+        .await;
+    let events = drain(&mut sub);
+    let inits: Vec<_> = events
+        .iter()
+        .filter(|e| e["message"]["subtype"] == "init")
+        .map(|e| e["message"]["cwd"].clone())
+        .collect();
+    assert_eq!(inits, [json!(root), json!(root)]);
+    let moved = of_type(&events, "cwd_changed");
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0]["cwd"], json!(sub_folder), "the badge still knows");
+    // After a reload.
+    let events = drain(&mut session.subscribe(Some(1), None));
+    let snapshot = of_type(&events, "session_snapshot")[0];
+    assert_eq!(snapshot["init"]["cwd"], json!(root));
+    let moved = of_type(&events, "cwd_changed");
+    assert_eq!(moved.last().unwrap()["cwd"], json!(sub_folder));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn records_from_disk_leave_the_chat_idle() {
+    let c = Chat::new();
+    c.open().await;
+    let session = c.mgr.get(&c.id).unwrap();
+    let mut open_tab = session.subscribe(None, None);
+    drain(&mut open_tab);
+    let (file, _) = claudius_core::sessions_store::find_file(&c.id, None).unwrap();
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text += &format!(
+        "{}\n",
+        json!({"type": "assistant", "uuid": "a0", "parentUuid": "u0",
+        "sessionId": c.id, "cwd": c.cwd(), "timestamp": "2026-12-30T10:00:05.000Z",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "old"}]}})
+    );
+    std::fs::write(&file, text).unwrap();
+    session.resync();
+    // The folder's watcher may have been first.
+    let mut events = vec![];
+    c.until_mut("the record and a status", || {
+        events.extend(drain(&mut open_tab));
+        let record = events.iter().position(|e| e["message"]["uuid"] == "a0");
+        record.is_some_and(|at| !of_type(&events[at..], "turn_status").is_empty())
+    })
+    .await;
+    assert_eq!(
+        of_type(&events, "turn_status").last().unwrap()["status"],
+        "idle"
+    );
+}
+
+/// A loop's turn, say: nobody sent anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_the_cli_starts_counts_and_leaves_held_messages() {
+    let c = Chat::new();
+    let stopped = json!({"type": "result", "subtype": "error_during_execution", "is_error": true});
+    c.cli(&json!({"turns": [{"match": "go", "steps": [
+        {"$text": "working"}, {"$serve": "interrupt"}, stopped,
+        {"$wait_file": "loop"}, {"$text": "the loop"}, {"$wait_file": "end"}, ok_result(0),
+        {"$wait_file": "again"}, {"$text": "the loop again"}, {"$wait_file": "end2"}]}]}));
+    c.open().await;
+    c.send("go").await;
+    assert_eq!(c.send("held").await.1["queued"], true);
+    assert_eq!(c.post(&c.path("interrupt"), json!({})).await.0, 200);
+    c.until("the Stop", Chat::is_idle).await;
+
+    c.touch("loop");
+    let session = c.mgr.get(&c.id).unwrap();
+    c.until("the loop's turn", |_| {
+        session.status() == TurnStatus::Running
+    })
+    .await;
+    assert_eq!(c.delete().await, 409);
+    c.touch("end");
+    c.until("its end", Chat::is_idle).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(c.queued(), ["held"]);
+
+    c.touch("again");
+    c.until("the next turn", |_| session.status() == TurnStatus::Running)
+        .await;
+    assert_eq!(c.send("mine").await.1["queued"], true);
+    c.touch("end2");
+    // Sent after the Stop: it goes next, and its turn ends the hold.
+    c.until("both", |c| c.read().len() == 3 && c.is_idle())
+        .await;
+    assert_eq!(c.read(), ["go", "mine", "held"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_queue_waits_for_a_message_sent_ahead_of_it() {
+    let c = Chat::new();
+    c.cli(&json!({"turns": [
+        {"match": "go", "steps": [{"$text": "one"}, {"$wait_file": "end"}], "result": ok_result(1)},
+        {"match": "B", "steps": [{"$text": "two"}, {"$wait_file": "end2"}], "result": ok_result(0)},
+    ]}));
+    c.open().await;
+    c.send("go").await;
+    c.send("A").await;
+    let (_, b) = c.send("B").await;
+    let now = format!("queue/{}/send-now", b["uuid"].as_str().unwrap());
+    assert_eq!(c.post(&c.path(&now), json!({})).await.0, 200);
+    c.touch("end");
+    let session = c.mgr.get(&c.id).unwrap();
+    c.until("B's turn", |c| {
+        c.read().len() == 2 && session.status() == TurnStatus::Running
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(c.queued(), ["A"]);
+    c.touch("end2");
+    c.until("A's turn", |c| c.read().len() == 3 && c.is_idle())
+        .await;
+    // B carries the reminder that it came in mid-turn.
+    let read = c.read();
+    assert!(read[1].ends_with("B"), "{read:?}");
+    assert_eq!(read[2], "A");
+}

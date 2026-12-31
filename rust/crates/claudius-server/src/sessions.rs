@@ -545,7 +545,7 @@ async fn open_stream(
 ) -> Subscription {
     // Off the async workers, which the other requests need.
     let read = s.clone();
-    claudius_core::off_workers(move || read.resync_from_disk()).await;
+    claudius_core::off_workers(move || read.resync()).await;
     // The trailing `ready` lands AFTER the replay, so it carries the resumed
     // transcript path too (CC 2.1.301). The client treats an absent field as
     // "no news", so a `ready` without one must not wipe it.

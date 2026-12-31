@@ -252,6 +252,10 @@ struct PendingElicitation {
     meta: Value,
 }
 
+/// How long the queue waits for the turn of a message the CLI still holds
+/// (GF676). A cancelled one gets none.
+const NEXT_TURN: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// `MAX_INNER_MESSAGES`: a subagent's conversation is capped per task (the
 /// oldest dropped) so a marathon run can't bloat its row.
 const MAX_INNER_MESSAGES: usize = 500;
@@ -294,6 +298,12 @@ struct State {
     /// above the replayed history when the resumed JSONL is cut.
     resume_gap: Option<ResumeGap>,
     turn_in_flight: bool,
+    /// The user's message started this turn (or will start the next one);
+    /// otherwise the CLI did: a loop, a scheduled prompt, a finished
+    /// background task.
+    turn_is_theirs: bool,
+    /// The user sent a message while a turn ran.
+    sent_mid_turn: bool,
     last_status: Option<(TurnStatus, usize)>,
 
     title: Option<String>,
@@ -340,6 +350,8 @@ struct State {
     /// `set_advisor_model`.
     advisor_model: Option<String>,
     last_cwd_broadcast: Option<String>,
+    /// The folder of the CLI's first `system/init`.
+    root: Option<String>,
     tips: Value,
     /// CC 2.1.332 — normalized `spinnerVerbs` from user/project/local/managed
     /// settings, cached at `start()` and sent on each subscriber's `tips` frame.
@@ -366,6 +378,8 @@ struct State {
     /// `pluginLoadErrors`: the newest `system/init`'s `plugin_errors`.
     plugin_load_errors: Vec<Value>,
     latest_todos: Option<Vec<Value>>,
+    /// The event being broadcast gave a to-do its real id.
+    todo_ids_moved: bool,
     /// `latestTodosSnapshotAt`: the newest list write's time. Older
     /// writes (a pre-clear replay) bounce off it.
     latest_todos_at: f64,
@@ -565,6 +579,34 @@ impl State {
             && !self.has_active_foreground_subagents()
     }
 
+    /// Claude at work with no turn under way: a turn the CLI started itself
+    /// (GF676), or one for a message it had waiting. `session_state_changed`,
+    /// from a CLI that sends it, ends one whose `result` never comes.
+    fn note_own_turn(&mut self, m: &Value) {
+        let field = |k: &str| m.get(k).and_then(Value::as_str);
+        let works = match field("type") {
+            // The CLI's own words (`<synthetic>`) can come between turns.
+            Some("assistant") => m["message"]["model"] != "<synthetic>",
+            Some("stream_event") => m["event"]["type"] == "message_start",
+            Some("system") => {
+                if field("subtype") == Some("session_state_changed")
+                    && field("state") == Some("idle")
+                    && !self.turn_is_theirs
+                {
+                    self.turn_in_flight = false;
+                    self.broadcast_turn_status_if_changed();
+                }
+                false
+            }
+            _ => false,
+        };
+        let subagent = m.get("parent_tool_use_id").is_some_and(js::truthy);
+        if works && !subagent && !self.turn_in_flight {
+            self.turn_in_flight = true;
+            self.broadcast_turn_status_if_changed();
+        }
+    }
+
     fn status(&self) -> TurnStatus {
         if self.has_blocking_user_prompts() {
             return TurnStatus::NeedsInput;
@@ -602,9 +644,13 @@ impl State {
             return;
         }
         self.last_status = Some(next);
-        self.broadcast(
-            json!({"type": "turn_status", "status": next.0.as_str(), "backgroundTasks": next.1}),
-        );
+        let ev = self.turn_status();
+        self.broadcast(ev);
+    }
+
+    fn turn_status(&self) -> Value {
+        json!({"type": "turn_status", "status": self.status().as_str(),
+            "backgroundTasks": self.background_tasks()})
     }
 
     fn prompt_settled(&mut self, kind: &str, request_id: &str) {
@@ -700,6 +746,9 @@ impl State {
             }
         }
         self.fan_out(&ev);
+        if std::mem::take(&mut self.todo_ids_moved) {
+            self.broadcast_todos();
+        }
         // `notificationBus.recordSessionEvent`, once the subscribers have it.
         let bg = || self.has_active_background_work();
         self.bus
@@ -816,6 +865,10 @@ impl State {
             todos::task_create_real_id(&tool_result_text(raw)),
             self.latest_todos.as_mut(),
         ) {
+            // The clients read the id from a JSON result only, and the CLI
+            // answers with a sentence: they keep the temp id, which no later
+            // update names (GF483).
+            self.todo_ids_moved = !self.is_replaying;
             for t in list.iter_mut().filter(|t| todo_has_id(t, tool_use_id)) {
                 t["id"] = json!(real_id);
             }
@@ -965,8 +1018,14 @@ impl State {
             return;
         }
         self.todos_stale = stale;
+        self.broadcast_todos();
+    }
+
+    fn broadcast_todos(&mut self) {
         let todos = self.latest_todos.clone().unwrap_or_default();
-        self.broadcast(json!({"type": "session_snapshot", "todos": todos, "todosStale": stale}));
+        self.broadcast(
+            json!({"type": "session_snapshot", "todos": todos, "todosStale": self.todos_stale}),
+        );
     }
 
     /// No list, an all-done one, or a clear: progress tracking restarts.
@@ -1074,6 +1133,25 @@ impl State {
         let mut patch = Map::new();
         patch.insert("manualTodoOverrides".into(), Value::Object(ordered));
         let _ = sessions_db::merge_session_state(cwd, id, patch);
+    }
+
+    /// Each turn's `system/init` names the folder the CLI is in by then, and
+    /// the clients take it for the chat's own: after a `cd` the next message
+    /// moved the chat to a folder the routes refuse (GF786). So every init
+    /// says where the first one was. Returns the folder it named, when no
+    /// `cwd_changed` has told the clients that Claude moved.
+    fn keep_root(&mut self, msg: &mut Value) -> Option<String> {
+        if msg.get("type")? != "system" || msg.get("subtype")? != "init" {
+            return None;
+        }
+        let cwd = msg.get("cwd")?.as_str().filter(|c| !c.is_empty())?;
+        let root = self.root.get_or_insert_with(|| cwd.to_owned());
+        if root == cwd {
+            return None;
+        }
+        let moved_to = cwd.to_owned();
+        msg["cwd"] = json!(root);
+        self.last_cwd_broadcast.is_none().then_some(moved_to)
     }
 
     /// `broadcastCwd`: a `cwd_changed` when the effective cwd moved, or on
@@ -2750,7 +2828,7 @@ impl Session {
         }
         // `void this.resyncFromDisk()`: it reads the file, so off the timer
         // task, which keeps coalescing events meanwhile.
-        tokio::task::spawn_blocking(move || s.resync_from_disk());
+        tokio::task::spawn_blocking(move || s.resync());
         Fired::Started
     }
 
@@ -3710,7 +3788,7 @@ impl Session {
         // `user-rejected` (the engine stamps a host deny `permission-rule`).
         // Everything below, the broadcast and its buffered copy included,
         // sees the stamped message.
-        let msg = self
+        let mut msg = self
             .with(|st| stamp_user_rejected_tool_results(msg, &mut st.user_rejected_tool_use_ids));
         let mtype = msg
             .get("type")
@@ -3737,11 +3815,16 @@ impl Session {
         let rate_limit_hit = crate::account_pinning::is_rate_limit_hit_sdk_message(&msg);
         self.with(|st| {
             st.note_taken(&msg);
+            st.note_own_turn(&msg);
             st.track_scheduled_loops(&msg, None);
             st.recent_read_paths.extend(read_paths);
         });
+        let moved_to = self.with(|st| st.keep_root(&mut msg));
         // A live `system/init` runs its hooks inside the broadcast (S28a).
         self.broadcast(json!({"type": "sdk", "message": msg}));
+        if let Some(cwd) = moved_to {
+            self.broadcast_cwd(&cwd, "resync");
+        }
         // The thinking-block replay 400 arrives as a synthetic assistant
         // "API Error: …" message, then the turn ends with the poisoned turn
         // still at the tail: rewind past it (at most once per query).
@@ -3803,11 +3886,16 @@ impl Session {
             // The turn boundary is the mid-session MCP poll point
             // (`recheckMcpStatusMidSession`, throttled).
             crate::mcp_notices::recheck_mid_session(self.arc());
-            let (totals, todo_clear) = self.with(|st| {
+            let (totals, todo_clear, theirs, more) = self.with(|st| {
                 st.turn_in_flight = false;
                 st.broadcast_turn_status_if_changed();
                 let totals = self.fold_usage(st, &result);
                 let next = crate::session_consume::queued_turns(result.get("queued_turn_count"));
+                // The turn after this one is the user's when a message of
+                // theirs came in meanwhile and still waits in the CLI.
+                let more = next > 0.0;
+                let next_is_theirs = std::mem::take(&mut st.sent_mid_turn) && more;
+                let theirs = std::mem::replace(&mut st.turn_is_theirs, next_is_theirs);
                 if next != st.sdk_queued_turns {
                     st.sdk_queued_turns = next;
                     let ev = st.queue_event(&self.id);
@@ -3823,7 +3911,7 @@ impl Session {
                 let todo_clear = (subtype == "success")
                     .then(|| st.todos_turn_end())
                     .flatten();
-                (totals, todo_clear)
+                (totals, todo_clear, theirs, more)
             });
             if let Some(t) = totals {
                 let _ = sessions_db::save_session_usage(&self.cwd, &self.id, &t);
@@ -3850,7 +3938,7 @@ impl Session {
                 if let Some(reason) = todo_clear {
                     self.clear_todos(reason);
                 }
-                self.spawn_drain_queue_after_success();
+                self.spawn_drain_queue_after_success(theirs, more);
             }
         }
     }
@@ -3939,11 +4027,17 @@ impl Session {
             // `[]`, overriding the list a client rebuilt from replayed
             // tool uses the cutoff bounced server-side.
             let no_todos = Vec::new();
-            let todos = st
-                .latest_todos_at
-                .is_finite()
-                .then(|| (st.latest_todos.as_ref().unwrap_or(&no_todos), st.todos_stale));
-            if let Some(snap) = build_session_snapshot(todos, st.latest_user_prompt.as_ref(), st.latest_init.as_ref()) {
+            let todos = st.latest_todos_at.is_finite().then(|| {
+                (
+                    st.latest_todos.as_ref().unwrap_or(&no_todos),
+                    st.todos_stale,
+                )
+            });
+            if let Some(snap) = build_session_snapshot(
+                todos,
+                st.latest_user_prompt.as_ref(),
+                st.latest_init.as_ref(),
+            ) {
                 let _ = tx.send(snap);
             }
             if st.has_query {
@@ -3966,8 +4060,9 @@ impl Session {
             if let Some(e) = &st.applied_effort {
                 let _ = tx.send(json!({"type": "effort_applied", "effort": e}));
             }
-            let _ = tx.send(json!({"type": "turn_status", "status": st.status().as_str(), "backgroundTasks": st.background_tasks()}));
-            let _ = tx.send(json!({"type": "usage_snapshot", "usage": st.usage_totals().to_json()}));
+            let _ = tx.send(st.turn_status());
+            let _ =
+                tx.send(json!({"type": "usage_snapshot", "usage": st.usage_totals().to_json()}));
             let mut tips_ev = json!({"type": "tips", "tips": st.tips});
             if let Some(sv) = &st.spinner_verbs {
                 tips_ev["spinnerVerbs"] = sv.clone();
@@ -4220,6 +4315,11 @@ impl Session {
                 held_by_stop: false,
             };
             let was_mid_turn = st.turn_in_flight;
+            if was_mid_turn {
+                st.sent_mid_turn = true;
+            } else {
+                st.turn_is_theirs = true;
+            }
             st.bus.mark_user_input();
             st.saw_user_input = true;
             // A slash command marks the turn running only after its
@@ -4595,12 +4695,25 @@ impl Session {
     /// `drainQueueAfterSuccess`: a successful turn ends any Stop hold
     /// ([`Self::release_queue_holds`]), then drains as a Session that was
     /// never replaced does.
-    fn spawn_drain_queue_after_success(&self) {
+    ///
+    /// Rust only (GF676): a turn that wasn't `theirs`, the user's, leaves the
+    /// holds alone, and with `more` of their messages in the CLI the queue
+    /// waits for the turn those get. Should none come, it goes on after
+    /// [`NEXT_TURN`].
+    fn spawn_drain_queue_after_success(&self, theirs: bool, more: bool) {
         let me = self.arc();
         tokio::spawn(async move {
-            let order = me.ordered();
-            me.release_queue_holds(&order);
-            me.flush_queue(&order, false);
+            {
+                let order = me.ordered();
+                if theirs {
+                    me.release_queue_holds(&order);
+                }
+                if !more {
+                    return me.flush_queue(&order, !theirs);
+                }
+            }
+            tokio::time::sleep(NEXT_TURN).await;
+            me.flush_queue_if_idle(true);
         });
     }
 
@@ -4689,7 +4802,7 @@ impl Session {
     }
 
     /// `flushQueueIfIdle(opts)`. `unless_held` is `opts.unlessHeld`, the
-    /// `start()` drain's (CC 2.1.316): a head held by a Stop stays queued.
+    /// `start()` drain's (CC 2.1.316): what a Stop holds stays queued.
     pub fn flush_queue_if_idle(&self, unless_held: bool) {
         self.flush_queue(&self.ordered(), unless_held);
     }
@@ -4709,7 +4822,22 @@ impl Session {
         if self.with(|st| st.queue.is_empty() || !st.is_idle_for_dispatch()) {
             return;
         }
-        let Ok(Some(head)) = queue_db::pop_head(&self.cwd, &self.id, unless_held) else {
+        // The TS stops at a held head. What was queued after the Stop goes
+        // past it here: nothing else would send it, and with it waiting every
+        // new message would queue too (GF676).
+        let free = |st: &mut State| {
+            let row = st.queue.iter().find(|r| !r.held_by_stop);
+            row.map(|r| r.uuid.clone())
+        };
+        let next = if unless_held {
+            let Some(uuid) = self.with(free) else {
+                return;
+            };
+            queue_db::pop_by_uuid(&self.cwd, &self.id, &uuid)
+        } else {
+            queue_db::pop_head(&self.cwd, &self.id, false)
+        };
+        let Ok(Some(head)) = next else {
             return;
         };
         if let Err(e) = self.send_popped(order, &head, false) {
@@ -6148,6 +6276,17 @@ impl Session {
                 st.queue_reminder(&body);
             }
         });
+    }
+
+    /// [`Self::resync_from_disk`], then the chat's status again: the tabs take
+    /// an old reply for Claude at work (GF588).
+    pub fn resync(&self) {
+        if self.resync_from_disk() > 0 {
+            self.with(|st| {
+                let ev = st.turn_status();
+                st.fan_out(&ev);
+            });
+        }
     }
 
     /// `resyncFromDisk()` — append transcript entries this chat hasn't sent
