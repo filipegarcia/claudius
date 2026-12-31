@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -99,11 +99,14 @@ impl Timers for TokioTimers {
         let pending = self.pending.clone();
         let elapsed = wall_sleep(self.clock.clone(), wait);
         // Held across the spawn, so the task can't forget itself first.
-        let mut map = self.pending.lock().expect("timers");
+        let mut map = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let task = tokio::spawn(async move {
             elapsed.await;
             // Fired: a later `clear` of this id does nothing.
-            pending.lock().expect("timers").remove(&id);
+            pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&id);
             fire.await;
         });
         map.insert(id, task.abort_handle());
@@ -111,7 +114,12 @@ impl Timers for TokioTimers {
     }
 
     fn clear(&self, id: u64) {
-        if let Some(task) = self.pending.lock().expect("timers").remove(&id) {
+        if let Some(task) = self
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id)
+        {
             task.abort();
         }
     }
@@ -149,7 +157,10 @@ impl UpdaterScheduler {
     /// The options an automatic apply runs with (its `claude`). It never
     /// sets `allowCcMerge`.
     pub fn set_apply_options(&self, opts: ApplyOptions) {
-        *self.apply_options.lock().expect("apply options") = ApplyOptions {
+        *self
+            .apply_options
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = ApplyOptions {
             allow_cc_merge: false,
             ..opts
         };
@@ -227,7 +238,11 @@ impl UpdaterScheduler {
 
     /// `void applyUpdate().catch(…)`.
     fn launch_apply(&self) {
-        let opts = self.apply_options.lock().expect("apply options").clone();
+        let opts = self
+            .apply_options
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         let run = (self.launch)(opts);
         tokio::spawn(async move {
             if let Err(e) = run.await {
@@ -238,7 +253,10 @@ impl UpdaterScheduler {
 
     /// `scheduleNext(intervalHours)`: the daily timer, re-armed.
     fn schedule_next(self: &Arc<Self>, interval_hours: f64) {
-        let mut daily = self.daily_timer.lock().expect("daily timer");
+        let mut daily = self
+            .daily_timer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(id) = daily.take() {
             self.timers.clear(id);
         }

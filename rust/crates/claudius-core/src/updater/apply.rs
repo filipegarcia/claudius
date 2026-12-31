@@ -39,8 +39,9 @@
 //! where the TS does.
 
 use std::collections::VecDeque;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::{Options, Query, js};
 use futures::future::{BoxFuture, FutureExt, Shared};
@@ -198,35 +199,52 @@ static APPLYING: Mutex<Option<SharedApply>> = Mutex::new(None);
 /// with), or a new one on its own task (a caller that goes away doesn't
 /// stop it).
 pub fn apply_update(opts: ApplyOptions) -> SharedApply {
-    let mut slot = APPLYING.lock().expect("apply lock");
+    let mut slot = applying();
     if let Some(shared) = slot.as_ref() {
         return shared.clone();
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
-        let result = match lock::enter(&root::install_root(), Kind::Apply).await {
-            Turn::Joined(theirs) => theirs.map(ApplyOutcome::Joined),
-            Turn::Ours(lease) => {
-                let result = run_apply(opts).await;
-                lease.publish(result.as_ref().map(ApplyOutcome::to_json));
-                result
-            }
-        };
-        APPLYING.lock().expect("apply lock").take();
+        let run = AssertUnwindSafe(run_locked(opts)).catch_unwind().await;
+        let result = run.unwrap_or_else(|_| {
+            // Before the slot is free, or it could overwrite the next run's
+            // "applying". Best effort.
+            let _ = settings::patch_updater_state(&idle_with_error(GONE.to_owned()));
+            Err(GONE.to_owned())
+        });
+        applying().take();
         let _ = tx.send(result);
     });
-    let fut: BoxFuture<'static, ApplyResult> = Box::pin(async move {
-        rx.await
-            .unwrap_or_else(|_| Err("the apply task went away".to_owned()))
-    });
+    let fut: BoxFuture<'static, ApplyResult> =
+        Box::pin(async move { rx.await.unwrap_or_else(|_| Err(GONE.to_owned())) });
     let shared = fut.shared();
     *slot = Some(shared.clone());
     shared
 }
 
+/// What a run that panicked answers (GF871).
+const GONE: &str = "the apply task went away";
+
+fn applying() -> MutexGuard<'static, Option<SharedApply>> {
+    APPLYING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One run, in turn with the other processes'.
+async fn run_locked(opts: ApplyOptions) -> ApplyResult {
+    match lock::enter(&root::install_root(), Kind::Apply).await {
+        Turn::Joined(theirs) => theirs.map(ApplyOutcome::Joined),
+        Turn::Ours(lease) => {
+            detect::test_panic("apply");
+            let result = run_apply(opts).await;
+            lease.publish(result.as_ref().map(ApplyOutcome::to_json));
+            result
+        }
+    }
+}
+
 /// The run in flight, if any.
 pub fn in_flight() -> Option<SharedApply> {
-    APPLYING.lock().expect("apply lock").clone()
+    applying().clone()
 }
 
 /// A throw inside the run's `try`: its message, and the `phase` a

@@ -13,7 +13,7 @@
 //! have come back as `cc-merge` and auto-applied). The scheduler contains
 //! it and retries; the routes answer it as Next's empty 500.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use claudius_agent::js;
 use serde_json::{Map, Value};
@@ -263,7 +263,7 @@ static FILE_LOCK: Mutex<()> = Mutex::new(());
 /// `readUpdaterFile()`: a missing file (`ENOENT`) or one that doesn't
 /// parse (logged) reads as the defaults; any other read error is `Err`.
 pub fn read_updater_file() -> Result<UpdaterFile, node_fs::FsError> {
-    let _guard = FILE_LOCK.lock().expect("updater file lock");
+    let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     read_locked()
 }
 
@@ -339,7 +339,7 @@ impl SettingsPatch {
 /// `patchUpdaterSettings(patch)`: the members that pass the same checks
 /// `normalize` makes are written; the answer is the four settings after it.
 pub fn patch_updater_settings(patch: &SettingsPatch) -> Result<UpdaterSettings, node_fs::FsError> {
-    let _guard = FILE_LOCK.lock().expect("updater file lock");
+    let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let mut file = read_locked()?;
     if let Some(mode) = patch.mode.as_ref().filter(|m| is_mode(m)) {
         file.settings.mode = mode.clone();
@@ -373,7 +373,7 @@ pub struct StatePatch {
 
 /// `patchUpdaterState(patch)`.
 pub fn patch_updater_state(patch: &StatePatch) -> Result<UpdaterState, node_fs::FsError> {
-    let _guard = FILE_LOCK.lock().expect("updater file lock");
+    let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let mut file = read_locked()?;
     if let Some(v) = &patch.last_check_at {
         file.state.last_check_at = *v;

@@ -6,7 +6,8 @@
 //! state writes. Another process's check on this checkout, or its apply's,
 //! is joined the same way ([`super::lock`]).
 
-use std::sync::Mutex;
+use std::panic::AssertUnwindSafe;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::js;
 use futures::future::{BoxFuture, FutureExt, Shared};
@@ -108,10 +109,40 @@ type SharedCheck = Shared<BoxFuture<'static, Result<CheckResult, String>>>;
 /// The run in flight, if any (`inflight` in the TS).
 static INFLIGHT: Mutex<Option<SharedCheck>> = Mutex::new(None);
 
+/// What a run that panicked answers (GF871).
+const GONE: &str = "the check task went away";
+
+fn inflight() -> MutexGuard<'static, Option<SharedCheck>> {
+    INFLIGHT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Make the next run of `what` (`apply` or `check`) panic. Tests only, in
+/// debug builds: a release build has no such switch.
+#[doc(hidden)]
+#[cfg(debug_assertions)]
+pub fn panic_next(what: &'static str) {
+    *PANIC_NEXT.lock().unwrap_or_else(PoisonError::into_inner) = Some(what);
+}
+
+#[cfg(debug_assertions)]
+static PANIC_NEXT: Mutex<Option<&str>> = Mutex::new(None);
+
+pub(super) fn test_panic(what: &str) {
+    #[cfg(debug_assertions)]
+    {
+        let mut next = PANIC_NEXT.lock().unwrap_or_else(PoisonError::into_inner);
+        if next.take_if(|n| *n == what).is_some() {
+            drop(next);
+            panic!("asked for by a test");
+        }
+    }
+    let _ = what;
+}
+
 /// `checkForUpdates()`: the run in flight, or a new one. `Err` is a throw
 /// that escapes it (the route answers Next's empty 500).
 pub fn check_for_updates() -> SharedCheck {
-    let mut slot = INFLIGHT.lock().expect("inflight lock");
+    let mut slot = inflight();
     if let Some(shared) = slot.as_ref() {
         return shared.clone();
     }
@@ -119,14 +150,22 @@ pub fn check_for_updates() -> SharedCheck {
     // Own task, so a client that hangs up doesn't stop the check (the TS
     // promise runs on regardless of who awaits it).
     tokio::spawn(async move {
-        let result = run_check().await;
-        INFLIGHT.lock().expect("inflight lock").take();
+        let run = AssertUnwindSafe(run_check()).catch_unwind().await;
+        let result = run.unwrap_or_else(|_| {
+            // Before the slot is free, or it could overwrite the next run's
+            // "checking". Best effort.
+            let _ = settings::patch_updater_state(&StatePatch {
+                last_error: Some(Some(GONE.to_owned())),
+                status: Some(settings::idle()),
+                ..Default::default()
+            });
+            Err(GONE.to_owned())
+        });
+        inflight().take();
         let _ = tx.send(result);
     });
-    let fut: BoxFuture<'static, Result<CheckResult, String>> = Box::pin(async move {
-        rx.await
-            .unwrap_or_else(|_| Err("the check task went away".to_owned()))
-    });
+    let fut: BoxFuture<'static, Result<CheckResult, String>> =
+        Box::pin(async move { rx.await.unwrap_or_else(|_| Err(GONE.to_owned())) });
     let shared = fut.shared();
     *slot = Some(shared.clone());
     shared
@@ -134,7 +173,7 @@ pub fn check_for_updates() -> SharedCheck {
 
 /// Only for tests: forget the run in flight.
 pub fn reset_inflight() {
-    INFLIGHT.lock().expect("inflight lock").take();
+    inflight().take();
 }
 
 async fn run_check() -> Result<CheckResult, String> {
@@ -167,6 +206,7 @@ async fn check_checkout(root: &str) -> Result<CheckResult, String> {
     }
     // Outside the `try`: a write that fails here escapes the handler.
     settings::set_updater_status(settings::checking(now_ms())).map_err(|e| e.message)?;
+    test_panic("check");
     match check_body(root, &settings).await {
         Ok(result) => Ok(result),
         Err(message) => {

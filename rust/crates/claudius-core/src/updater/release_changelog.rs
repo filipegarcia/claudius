@@ -12,7 +12,7 @@
 //! failure. A success is cached for the life of the process.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use claudius_agent::js;
@@ -443,7 +443,7 @@ impl ChangelogCache {
         }
         let key = format!("{from}...{to}");
         {
-            let entries = self.entries.lock().expect("changelog cache");
+            let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
             match entries.get(&key) {
                 Some(CacheEntry::Ok(v)) => return Ok(v.clone()),
                 Some(CacheEntry::Failed { at, error }) if now() - at < FAILURE_TTL_MS => {
@@ -453,7 +453,7 @@ impl ChangelogCache {
             }
         }
         let result = fetch_changelog(fetch, from, to, &key).await;
-        let mut entries = self.entries.lock().expect("changelog cache");
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         match &result {
             Ok(v) => entries.insert(key, CacheEntry::Ok(v.clone())),
             Err(error) => entries.insert(
