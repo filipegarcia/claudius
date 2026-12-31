@@ -585,6 +585,9 @@ impl ComposerView {
                 KeyPath::Box => view.update(cx, |v, cx| {
                     v.on_keystroke(&ev.keystroke, ev.is_held, window, cx)
                 }),
+                // What is open over the page has the keys: a menu under it
+                // takes none (GF637).
+                KeyPath::Picker if view.read(cx).under_overlay(window, cx) => false,
                 KeyPath::Picker => view.update(cx, |v, cx| {
                     v.on_picker_keystroke(&ev.keystroke, ev.is_held, window, cx)
                 }),
@@ -1647,6 +1650,13 @@ impl ComposerView {
         if self.pending_focus.any() {
             cx.notify();
         }
+    }
+
+    /// Whether the host has something modal open over the composer.
+    fn under_overlay(&self, window: &Window, cx: &App) -> bool {
+        self.focus_probe
+            .as_ref()
+            .is_some_and(|p| p(window, cx).overlay_open)
     }
 
     /// The queued focus frames, at the frame (the view's render): the box
