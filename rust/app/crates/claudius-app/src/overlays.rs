@@ -50,8 +50,7 @@ use claudius_overlays::{
 };
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClipboardItem, Context, Entity,
-    EntityId,
-    FocusHandle, IntoElement, Subscription, Task, Window,
+    EntityId, FocusHandle, IntoElement, Subscription, Task, Window,
 };
 
 use crate::chrome::FindKey;
