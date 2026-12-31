@@ -1,7 +1,7 @@
 //! The plan approval on screen: `PlanOverlay.tsx` (the review panel and
 //! its minimized pill) and `PlanModeBanner.tsx`.
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, tab_leaves};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, scroll, tab_leaves};
 use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -608,7 +608,7 @@ impl Render for PlanView {
                 // (20) unless the style keeps it fractional (U21p11i), and
                 // the input lays out, paints and hit-tests its rows by it.
                 textarea.text_style().fractional_line_height = Some(true);
-                tab_leaves(div())
+                let editor_box = tab_leaves(div())
                     .debug_selector(|| "plan-overlay-editor".into())
                     .relative()
                     .h(px(Self::editor_height(self.editor_height, f32::from(vh))))
@@ -627,8 +627,8 @@ impl Render for PlanView {
                             let vh = f32::from(window.viewport_size().height);
                             this.press_editor_resizer(f32::from(e.position.y), vh);
                         }),
-                    ))
-                    .into_any_element()
+                    ));
+                scroll::field(editor_box).into_any_element()
             }
             // `max-h-[70vh] overflow-y-auto scroll-thin` (PlanOverlay.tsx:98).
             _ => {
@@ -720,7 +720,13 @@ impl Render for PlanView {
                     "plan-feedback-label",
                     &c,
                 ))
-                .child(feedback::textarea(&input, "plan-feedback", &c, window, cx))
+                .child(scroll::field(feedback::textarea(
+                    &input,
+                    "plan-feedback",
+                    &c,
+                    window,
+                    cx,
+                )))
                 // `pb-1 text-[10px]` (PlanOverlay.tsx:182): 15 px lines,
                 // 4 px under them.
                 .when(has_feedback, |d| {
@@ -901,6 +907,10 @@ impl Render for PlanView {
                         .frame(|f| f.flex().flex_col().flex_1().min_h_0())
                         .handle(self.body_scroll.clone())
                         .bar_selector("plan-overlay-body-scrollbar")
+                        // Tab brings a control into view, as a browser does.
+                        .wrap_scroller(|body, handle| {
+                            body.scroll_focus_into_view(handle).into_any_element()
+                        })
                         // Its thumb, at the end of its track, is cut on the
                         // `rounded-xl border` panel's curve, as the panel
                         // clips it (U21c2z).
