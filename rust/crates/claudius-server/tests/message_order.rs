@@ -667,6 +667,38 @@ async fn a_cli_that_stops_reading_holds_nobody_up() {
     assert_eq!(c.read(), ["first", "big", "q1", "q3", "q2"]);
 }
 
+/// The CLI dies while a send is on its way: the message goes to the next one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn a_message_sent_as_the_cli_dies_reaches_the_next_one() {
+    let c = Chat::new(json!({})).await;
+    c.input("first", json!({})).await;
+    c.settled(1).await;
+    // The turn's own bookkeeping is over.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let old = c.live();
+    let pid = std::fs::read_to_string(c.dir.path().join("pid")).unwrap();
+
+    let db = HeldDb::new(&c.cwd());
+    let sender = {
+        let c = c.clone();
+        // Noting where the text came from waits for the database, between
+        // the session's lookup and the send.
+        tokio::spawn(async move { c.input("second", json!({"fromSuggestion": true})).await })
+    };
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let killed = std::process::Command::new("kill")
+        .args(["-KILL", pid.trim()])
+        .status();
+    assert!(killed.unwrap().success());
+    c.until("the CLI's end", || old.is_dead()).await;
+    assert!(!sender.is_finished(), "the send waits for the database");
+    drop(db);
+    assert!(!sender.await.unwrap(), "it was sent");
+    c.until("the message", || c.read() == ["first", "second"])
+        .await;
+    assert!(!Arc::ptr_eq(&old, &c.live()));
+}
+
 /// The automatic recovery re-sends the failed prompt into the rebuilt
 /// session; a message queued behind it waits for that turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

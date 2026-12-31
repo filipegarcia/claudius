@@ -627,7 +627,7 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
         if let Some(answer) = input_once(&app, &id, &b, &uuid, has_images).await {
             return answer;
         }
-        // The session closed between the lookup and the send, and took
+        // The session ended between the lookup and the send, and took
         // nothing: follow the id to its next one.
         tries += 1;
         if tries == MAX_FOLLOWS {
@@ -636,8 +636,8 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
     }
 }
 
-/// [`input`] on the session bound right now. `None`: it was closed before it
-/// took the message.
+/// [`input`] on the session bound right now. `None`: it was closed, or its
+/// CLI died, before it took the message.
 async fn input_once(
     app: &AppState,
     id: &str,
@@ -655,6 +655,7 @@ async fn input_once(
         Ok(live) => live.session,
         Err(reason) => return Some(dead_session(&reason)),
     };
+    let came_up = !s.is_dead();
     // U23a: another Claudius process took this session over: the message
     // would go nowhere (the session is closing), so say who owns it instead.
     let owned = |owner: claudius_core::session_locks::SessionOwner| {
@@ -720,6 +721,9 @@ async fn input_once(
             return Some(crate::body::thrown());
         }
         Ok(Submitted::NotTaken) if !app.mgr.is_bound(&s) => return s.lost_claim().map(owned),
+        // Its CLI died since the lookup above, which no TS request can see:
+        // go through the restart, as a message sent a moment later does.
+        Ok(Submitted::NotTaken) if came_up && s.is_dead() => return None,
         Ok(done) => done == Submitted::Queued,
     };
     Some(js_ok(&json!({"ok": true, "queued": queued, "uuid": uuid})))
