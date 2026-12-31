@@ -458,6 +458,15 @@ fn prompt_of_entry_as(e: &Value, command_fallback: &mut String, shown: bool) -> 
         }
         _ => {}
     }
+    // `BW`
+    let short = |i: &str| {
+        if i.encode_utf16().count() > 200 {
+            format!("{}…", claudius_agent::js::trim(truncate_utf16(i, 200)))
+        } else {
+            i.to_owned()
+        }
+    };
+    let last = texts.last().copied();
     for t in texts {
         let i = if shown {
             strip_pasted(&without_host_text(t, e.get("hostText")))
@@ -479,15 +488,18 @@ fn prompt_of_entry_as(e: &Value, command_fallback: &mut String, shown: bool) -> 
             return Some(format!("! {}", claudius_agent::js::trim(&c[1])));
         }
         if SKIP_PROMPT_RE.is_match(i) {
+            // Typed into the VS Code extension, it may start with a tag.
+            let field = |v: &Value, k: &str, want: &str| v.get(k).is_some_and(|v| v == want);
+            if field(e, "entrypoint", "claude-vscode")
+                && e.get("origin").is_some_and(|o| field(o, "kind", "human"))
+                && Some(t) == last
+                && command_fallback.is_empty()
+            {
+                *command_fallback = short(i);
+            }
             continue;
         }
-        if i.encode_utf16().count() > 200 {
-            return Some(format!(
-                "{}…",
-                claudius_agent::js::trim(truncate_utf16(i, 200))
-            ));
-        }
-        return Some(i.to_owned());
+        return Some(short(i));
     }
     None
 }
@@ -533,6 +545,41 @@ fn media_fallback(head: &str) -> String {
     String::new()
 }
 
+/// `EG` (SDK 0.3.358): the text of the first message another session sent, for
+/// a chat with nothing else to name it by. Read from the line as it's written:
+/// `/<cross-session-message\b[^>]*>(?:\\n)+(?!<\/)((?:[^"\\]|\\[^n])+)/`.
+fn cross_session_fallback(head: &str) -> Option<String> {
+    fn message(line: &str) -> Option<&str> {
+        const TAG: &str = "<cross-session-message";
+        line.match_indices(TAG).find_map(|(at, _)| {
+            let after = &line[at + TAG.len()..];
+            if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+                return None;
+            }
+            let (_, rest) = after.split_once('>')?;
+            let body = rest.trim_start_matches("\\n");
+            if body.len() == rest.len() || body.starts_with("</") {
+                return None;
+            }
+            let mut chars = body.char_indices();
+            let mut end = 0;
+            while let Some((i, c)) = chars.next() {
+                end = i;
+                match c {
+                    '"' => break,
+                    '\\' if matches!(chars.next(), None | Some((_, 'n'))) => break,
+                    _ => end = chars.offset(),
+                }
+            }
+            Some(&body[..end]).filter(|b| !b.is_empty())
+        })
+    }
+    head.split('\n')
+        .filter(|l| is_user_line(l) && !l.contains("\"tool_result\""))
+        .find_map(message)
+        .map(|m| sanitize_title(&unescape(m)))
+}
+
 /// `uu`'s last summary (SDK 0.3.358): "Voice call" for a session whose head
 /// or tail holds a voice-call talk line (`/"subtype": ?"voice_call_talk"/`).
 fn voice_call_fallback(head: &str, tail: &str) -> Option<String> {
@@ -545,13 +592,29 @@ fn voice_call_fallback(head: &str, tail: &str) -> Option<String> {
         .then(|| "Voice call".to_owned())
 }
 
-/// `hU` — sanitize a sidecar custom title: JS-trimmed, each run of control
-/// / format characters (`\p{Cc}`, `\p{Cf}`, U+2028, U+2029) one space,
-/// the first 200 code points, trimmed again.
+/// `VS` (SDK 0.3.358) — sanitize a title: JS-trimmed, the first 200 code
+/// points, each run of control / format characters (`\p{Cc}`, `\p{Cf}`,
+/// U+2028, U+2029) one space, trimmed again. A run of format characters
+/// beside a letter or sign that isn't ASCII keeps its joiner instead: it
+/// belongs to an emoji or a Persian or Indic word.
 fn sanitize_title(s: &str) -> String {
-    use claudius_agent::js::trim;
-    let replaced = TITLE_JUNK_RE.replace_all(trim(s), " ");
-    trim(&truncate_chars(&replaced, 200)).to_owned()
+    use claudius_agent::js::{is_whitespace, trim};
+    let cut = truncate_chars(trim(s), 200);
+    let joins = |c: Option<char>| c.is_some_and(|c| !c.is_ascii() && !is_whitespace(c));
+    let clean = TITLE_JUNK_RE.replace_all(&cut, |run: &regex::Captures| {
+        let run = run.get(0).expect("the match");
+        let of_format = !run
+            .as_str()
+            .contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'));
+        let joiner = run.as_str().find(['\u{200c}', '\u{200d}']);
+        let beside =
+            joins(cut[..run.start()].chars().next_back()) || joins(cut[run.end()..].chars().next());
+        match joiner.filter(|_| of_format && beside) {
+            Some(at) => run.as_str()[at..].chars().take(1).collect(),
+            None => " ".to_owned(),
+        }
+    });
+    trim(&clean).to_owned()
 }
 
 /// `ol` — `<dir>/<sessionId>/custom-title.json` sidecar (read as lossy
@@ -570,7 +633,7 @@ pub(crate) fn sidecar_title(file: &Path, session_id: &str) -> Option<String> {
 /// [`last_typed_field`]; `lastPrompt` and `summary` are the last line's
 /// top-level field ([`last_json_field`]); the tag is the last `tag` entry.
 /// The summary falls back to the first prompt, a media-only prompt, and
-/// (0.3.358) "Voice call".
+/// (0.3.358) another session's message and "Voice call".
 /// 0.3.312 took the last `"<key>":"…"` text of any line for all five.
 /// `archived` is left unset ([`listed_info`] reads it).
 pub fn info_from_head_tail(
@@ -601,6 +664,7 @@ pub fn info_from_head_tail(
         .or_else(|| some(last_json_field(t, "summary", None)))
         .or_else(|| first_prompt.clone())
         .or_else(|| some(Some(media_fallback(h))))
+        .or_else(|| some(cross_session_fallback(h)))
         .or_else(|| voice_call_fallback(h, t))?;
     let git_branch = some(last_string_field(t, "gitBranch"))
         .or_else(|| some(first_string_field(h, "gitBranch")));
@@ -1130,6 +1194,95 @@ mod tests {
             last_string_field(t, "customTitle").as_deref(),
             Some("two \"q\"")
         );
+    }
+
+    /// GF157: as the SDK's `VS`.
+    #[test]
+    fn a_title_keeps_the_joiners_its_letters_need() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let persian = "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}";
+        for (title, want) in [
+            (family, family),
+            (persian, persian),
+            ("a\u{200d}b", "a b"),
+            ("a\u{200d}\u{e9}", "a\u{200d}\u{e9}"),
+            (
+                "\u{e9}\u{200b}\u{200d}\u{200c}\u{e9}",
+                "\u{e9}\u{200d}\u{e9}",
+            ),
+            ("\u{e9}\u{200b}\u{e9}", "\u{e9} \u{e9}"),
+            ("\u{e9}\u{7}\u{200d}\u{e9}", "\u{e9} \u{e9}"),
+            ("\u{a0}x\u{3000}\u{200d}y", "x\u{3000} y"),
+        ] {
+            assert_eq!(sanitize_title(title), want, "{title:?}");
+        }
+        // Cut first: the joiners count.
+        let long = format!("{}\u{200b}\u{200b}yz", "x".repeat(198));
+        assert_eq!(sanitize_title(&long), "x".repeat(198));
+    }
+
+    /// GF21: another session's message names a chat that has nothing else.
+    #[test]
+    fn a_chat_with_only_another_sessions_message_is_named_by_it() {
+        let summary = |content: Value| {
+            let line =
+                serde_json::json!({"type": "user", "message": {"content": content}}).to_string();
+            let ht = HeadTail {
+                head: line.clone(),
+                tail: line,
+                mtime_ms: 0,
+                size: 1,
+            };
+            info_from_head_tail("s", &ht, None, None).map(|i| i.summary)
+        };
+        let from = |body: &str| {
+            Value::from(format!(
+                "<cross-session-message from=\"x\">{body}</cross-session-message>"
+            ))
+        };
+        for (content, want) in [
+            (from("\n\nsay \"hi\"\tnow\n"), Some("say \"hi\" now")),
+            (from("one line"), None),
+            (from("\n"), None),
+            (
+                Value::from(
+                    "<cross-session-message>\n</cross-session-message><cross-session-message>\nsecond\n",
+                ),
+                Some("second"),
+            ),
+            (Value::from("<cross-session-messages>\nx\n"), None),
+            (
+                serde_json::json!([{"type": "text", "text": from("\nhi\n")}, {"type": "image"}]),
+                Some("Image"),
+            ),
+        ] {
+            assert_eq!(summary(content.clone()).as_deref(), want, "{content}");
+        }
+    }
+
+    /// GF21: a prompt typed into the VS Code extension that starts with a tag.
+    #[test]
+    fn a_vs_code_prompt_may_start_with_a_tag() {
+        let entry = |more: Value| {
+            let mut e = serde_json::json!({"type": "user", "entrypoint": "claude-vscode", "origin": {"kind": "human"},
+                "message": {"content": [{"type": "text", "text": "<a> x"}, {"type": "text", "text": "<b> y"}]}});
+            e.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            e.to_string()
+        };
+        let own = entry(serde_json::json!({}));
+        assert_eq!(first_prompt(&own), "<b> y");
+        assert_eq!(
+            first_prompt(&entry(serde_json::json!({"origin": {"kind": "peer"}}))),
+            ""
+        );
+        assert_eq!(
+            first_prompt(&entry(serde_json::json!({"entrypoint": "cli"}))),
+            ""
+        );
+        let plain = serde_json::json!({"type": "user", "message": {"content": "plain"}});
+        assert_eq!(first_prompt(&format!("{own}\n{plain}")), "plain");
     }
 
     /// GF23: as SDK 0.3.358 titles a fork.
