@@ -43,13 +43,12 @@
 
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Live, PaneExt as _, Role};
+use claudius_a11y::{Live, Message, Messages as _, PaneExt as _};
 use gpui_kit::component::input;
 use gpui_kit::{
     Action, AnyElement, App, Context, Div, FontWeight, Global, InteractiveElement as _,
     IntoElement as _, KeyBinding, KeyBindingContextPredicate, Menu as GpuiMenu, MenuItem, OsAction,
-    ParentElement as _, PromptLevel, StatefulInteractiveElement as _, Styled as _, SystemMenuType,
-    deferred, div, px,
+    ParentElement as _, PromptLevel, Styled as _, SystemMenuType, deferred, div, px,
 };
 
 use crate::shell::Shell;
@@ -1044,8 +1043,11 @@ pub(crate) fn quit_hud(theme: claudius_gpui_theme::ThemeName, cx: &App) -> Optio
                 .child(
                     div()
                         .id("quit-warning-toast")
-                        .role(Role::Status)
-                        .aria_value("\u{2318}Q Press again to quit Claudius")
+                        .a11y_message(
+                            Message::Status,
+                            Live::Polite,
+                            "\u{2318}Q Press again to quit Claudius",
+                        )
                         .debug_selector(|| "quit-warning-toast".into())
                         .flex()
                         .items_center()
@@ -1074,7 +1076,6 @@ pub(crate) fn quit_hud(theme: claudius_gpui_theme::ThemeName, cx: &App) -> Optio
                                 .font_weight(FontWeight::MEDIUM)
                                 .child("Press again to quit Claudius"),
                         )
-                        .a11y_live(Live::Polite)
                         // Drawn after the pane-name overlay, it is boxed a
                         // frame late (U32a).
                         .pane("quit-warning-toast"),

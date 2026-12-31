@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
@@ -1198,15 +1198,13 @@ impl SessionsScreen {
                 d.child(
                     div()
                         .id("sessions-action-error")
-                        .role(Role::Alert)
-                        .aria_value(e.to_owned())
+                        .a11y_message(Message::Alert, Live::Assertive, e.to_owned())
                         .debug_selector(|| "sessions-action-error".into())
                         .min_w_0()
                         .truncate()
                         .text_color(red)
                         .child(e.to_owned())
-                        .tooltip(tooltip(e.to_owned()))
-                        .a11y_live(Live::Assertive),
+                        .tooltip(tooltip(e.to_owned())),
                 )
             })
             .when_some(l.notice(), |d, n| {
@@ -1821,6 +1819,12 @@ impl SessionsScreen {
         let copying = copy_state == CopyState::Copying;
         let copy_failed = copy_state == CopyState::Failed;
         let copy_tooltip = d.copy_tooltip().into_owned();
+        // The button's new name, or why it failed.
+        let said = match copy_state {
+            CopyState::Copied => copy_label.to_owned(),
+            CopyState::Failed => copy_tooltip.clone(),
+            CopyState::Idle | CopyState::Copying => String::new(),
+        };
         let copy_icon = match copy_state {
             CopyState::Copied => icon(IconName::Check, 12., tw("emerald-400", 100.)),
             CopyState::Failed => icon(IconName::Copy, 12., tw("red-300", 100.)),
@@ -1858,7 +1862,6 @@ impl SessionsScreen {
                 .when(copy_failed, |b| {
                     b.border_color(tw("red-500", 30.))
                         .text_color(tw("red-300", 100.))
-                        .aria_value(copy_tooltip.clone())
                 })
                 .when(copying, |b| b.opacity(0.6))
                 .child(copy_icon)
@@ -1872,7 +1875,7 @@ impl SessionsScreen {
                     c.accent,
                     cx.listener(|this, _, _, cx| this.copy_conversation(cx)),
                 )
-                .a11y_live(Live::Polite),
+                .a11y_live(Live::Polite, said),
             )
             .child(
                 header_button("session-export", IconName::Download, "Export", c)
@@ -1954,14 +1957,12 @@ impl SessionsScreen {
                 h.child(
                     div()
                         .id("session-detail-error")
-                        .role(Role::Alert)
-                        .aria_value(e.to_owned())
+                        .a11y_message(Message::Alert, Live::Assertive, e.to_owned())
                         .debug_selector(|| "session-detail-error".into())
                         .min_w_0()
                         .truncate()
                         .text_color(red)
-                        .child(e.to_owned())
-                        .a11y_live(Live::Assertive),
+                        .child(e.to_owned()),
                 )
             })
             .when_some(d.notice(), |h, n| {
@@ -2009,8 +2010,7 @@ impl SessionsScreen {
             const MSG: &str = "Showing only the messages since the last compaction. The earlier ones couldn't be read.";
             div()
                 .id("session-history-partial")
-                .role(Role::Status)
-                .aria_value(MSG)
+                .a11y_message(Message::Status, Live::Polite, MSG)
                 .debug_selector(|| "session-history-partial".into())
                 .flex_none()
                 .px(px(16.))
@@ -2022,7 +2022,6 @@ impl SessionsScreen {
                 .text_color(tw("amber-300", 100.))
                 .child(MSG)
                 .tooltip(tooltip(e.to_owned()))
-                .a11y_live(Live::Polite)
         });
         let body = if d.show_raw() {
             div()

@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Local};
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as A11yRole};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role as A11yRole};
 use claudius_agent::js::truthy;
 use claudius_client::AgentTodo;
 use claudius_client::ClientEnv;
@@ -1594,8 +1594,7 @@ pub(crate) fn todos_auto_cleared_el(
         div()
             .id("todos-auto-cleared-toast")
             .debug_selector(|| "todos-auto-cleared-toast".into())
-            .role(A11yRole::Status)
-            .aria_value(headline.clone())
+            .a11y_message(Message::Status, Live::Polite, headline.clone())
             .flex_none()
             .border_b_1()
             .border_color(c.border)
@@ -1640,7 +1639,6 @@ pub(crate) fn todos_auto_cleared_el(
                             .a11y(),
                     ),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }
@@ -1936,8 +1934,7 @@ pub(crate) fn feedback_banner_el(
             div()
                 .id("feedback-banner")
                 .debug_selector(|| "feedback-banner".into())
-                .role(A11yRole::Status)
-                .aria_value("Thanks for the feedback!")
+                .a11y_message(Message::Status, Live::Polite, "Thanks for the feedback!")
                 .flex_none()
                 .flex()
                 .items_center()
@@ -1979,7 +1976,6 @@ pub(crate) fn feedback_banner_el(
                         .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
                 )
-                .a11y_live(Live::Polite)
                 .into_any_element(),
         ),
         FeedbackPhase::Fail => {
@@ -2001,8 +1997,7 @@ pub(crate) fn feedback_banner_el(
             let mut row = div()
                 .id("feedback-banner-fail")
                 .debug_selector(|| "feedback-banner-fail".into())
-                .role(A11yRole::Status)
-                .aria_value(announcement)
+                .a11y_message(Message::Status, Live::Polite, announcement)
                 .flex_none()
                 .flex()
                 .items_center()
@@ -2107,7 +2102,6 @@ pub(crate) fn feedback_banner_el(
                         .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
                 )
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             )
         }
@@ -2125,8 +2119,7 @@ pub(crate) fn feedback_banner_el(
             let mut row = div()
                 .id("feedback-banner")
                 .debug_selector(|| "feedback-banner".into())
-                .role(A11yRole::Status)
-                .aria_value("How's Claude doing?")
+                .a11y_message(Message::Status, Live::Polite, "How's Claude doing?")
                 .flex_none()
                 .flex()
                 .items_center()
@@ -2368,7 +2361,6 @@ pub(crate) fn feedback_banner_el(
                             cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)),
                         ),
                 )
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             )
         }
@@ -2392,8 +2384,7 @@ pub(crate) fn opus_overload_el(
         div()
             .id("opus-overload-nudge")
             .debug_selector(|| "opus-overload-nudge".into())
-            .role(A11yRole::Status)
-            .aria_value(msg)
+            .a11y_message(Message::Status, Live::Polite, msg)
             .flex_none()
             .border_t_1()
             .border_b_1()
@@ -2478,7 +2469,6 @@ pub(crate) fn opus_overload_el(
                             .a11y(),
                     ),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }
@@ -2500,8 +2490,7 @@ pub(crate) fn long_context_credits_el(
         div()
             .id("long-context-credits")
             .debug_selector(|| "long-context-credits".into())
-            .role(A11yRole::Status)
-            .aria_value(announcement)
+            .a11y_message(Message::Status, Live::Polite, announcement)
             .flex_none()
             .border_t_1()
             .border_b_1()
@@ -2619,7 +2608,6 @@ pub(crate) fn long_context_credits_el(
                             .a11y(),
                     ),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }
@@ -2659,8 +2647,7 @@ pub(crate) fn auth_failed_el(
         div()
             .id("auth-failed")
             .debug_selector(|| "auth-failed".into())
-            .role(A11yRole::Alert)
-            .aria_value(view.message)
+            .a11y_message(Message::Alert, Live::Polite, view.message)
             .flex_none()
             .border_t_1()
             .border_b_1()
@@ -2724,7 +2711,6 @@ pub(crate) fn auth_failed_el(
                             .a11y(),
                     ),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }
@@ -2748,8 +2734,7 @@ pub(crate) fn token_expiring_el(
         div()
             .id("token-expiring-panel")
             .debug_selector(|| "token-expiring-panel".into())
-            .role(A11yRole::Status)
-            .aria_value(view.message.clone())
+            .a11y_message(Message::Status, Live::Polite, view.message.clone())
             .flex_none()
             .border_t_1()
             .border_b_1()
@@ -2812,7 +2797,6 @@ pub(crate) fn token_expiring_el(
                             .a11y(),
                     ),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }
@@ -2847,8 +2831,7 @@ pub(crate) fn error_list_el(this: &Shell, tab: &str) -> Option<AnyElement> {
             div()
                 .id(id)
                 .debug_selector(|| "session-error".into())
-                .role(A11yRole::Alert)
-                .aria_value(err.clone())
+                .a11y_message(Message::Alert, Live::Polite, err.clone())
                 .rounded(px(6.))
                 .border_1()
                 .border_color(step_alpha("red-500", 0.3))
@@ -2857,8 +2840,7 @@ pub(crate) fn error_list_el(this: &Shell, tab: &str) -> Option<AnyElement> {
                 .py(px(8.))
                 .text_size(px(12.))
                 .text_color(Colors::step("red-300"))
-                .child(err)
-                .a11y_live(Live::Polite),
+                .child(err),
         );
     }
 
@@ -2867,14 +2849,12 @@ pub(crate) fn error_list_el(this: &Shell, tab: &str) -> Option<AnyElement> {
             div()
                 .id("session-ended-hint")
                 .debug_selector(|| "session-ended-hint".into())
-                .role(A11yRole::Status)
-                .aria_value(SESSION_ENDED_HINT)
+                .a11y_message(Message::Status, Live::Polite, SESSION_ENDED_HINT)
                 .mt(px(4.))
                 .px(px(12.))
                 .text_size(px(12.))
                 .text_color(c.muted)
-                .child(SESSION_ENDED_HINT)
-                .a11y_live(Live::Polite),
+                .child(SESSION_ENDED_HINT),
         );
     }
 
@@ -2995,8 +2975,7 @@ pub(crate) fn tab_claim_banner(
     div()
         .id("tab-claim-banner")
         .debug_selector(|| "tab-claim-banner".into())
-        .role(A11yRole::Status)
-        .aria_value(msg)
+        .a11y_message(Message::Status, Live::Polite, msg)
         .flex_none()
         .border_t_1()
         .border_b_1()
@@ -3074,7 +3053,6 @@ pub(crate) fn tab_claim_banner(
                         .a11y(),
                 ),
         )
-        .a11y_live(Live::Polite)
         .into_any_element()
 }
 
@@ -3145,8 +3123,7 @@ pub(crate) fn session_recap_el(
         div()
             .id("session-recap-banner")
             .debug_selector(|| "session-recap-banner".into())
-            .role(A11yRole::Status)
-            .aria_value(announcement)
+            .a11y_message(Message::Status, Live::Polite, announcement)
             .flex_none()
             .border_t_1()
             .border_b_1()
@@ -3185,7 +3162,6 @@ pub(crate) fn session_recap_el(
                             .a11y(),
                     ),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }

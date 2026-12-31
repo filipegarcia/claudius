@@ -15,7 +15,7 @@
 //! frame is the native `card_plain`'s (640 px, `--panel`), and the `title`
 //! the TS puts on one span of the text is a tooltip over the whole text.
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Messages as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_self_update::UpdaterStatus;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -24,7 +24,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextRun, Window, div,
     px,
 };
@@ -310,7 +310,6 @@ impl Render for UpdaterCard {
             .id("updater-status-text")
             .debug_selector(|| "updater-status-text".into())
             .role(Role::Label)
-            .aria_label(SharedString::from(plain))
             .min_w_0()
             .flex_1()
             .text_size(px(12.))
@@ -319,7 +318,7 @@ impl Render for UpdaterCard {
             .when_some(model.text.title.clone(), |d, title| {
                 d.tooltip(tooltip(title))
             })
-            .a11y_live(Live::Polite);
+            .a11y_live(Live::Polite, plain);
         let mut row = div()
             .id("updater-status")
             .debug_selector(|| "updater-status".into())

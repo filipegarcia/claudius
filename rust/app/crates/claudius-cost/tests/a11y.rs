@@ -1125,3 +1125,16 @@ fn a_disabled_pager_button_leaves_the_tab_order_and_keeps_its_place() {
         "Shift-Tab from Next skips Prev"
     );
 }
+
+/// GF927: the error is spoken, as macOS reads an alert's value.
+#[test]
+fn a_failed_load_is_spoken() {
+    let data = FixtureCostData::empty();
+    data.set_limits(Answer::Ready(Err("HTTP 500".into())));
+    let app = &mut app();
+    let mut ui = open(app, data);
+    ui.click("cost-view-limits");
+    let error = ui.find("limits-error");
+    assert_eq!(error.role(), Some(Role::Alert));
+    assert_eq!(error.value(), Some("HTTP 500"));
+}

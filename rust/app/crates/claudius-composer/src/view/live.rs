@@ -8,11 +8,9 @@
 //!   a 1 px clipped `Status` node whose value is the text, and no value
 //!   while the text is empty (clearing it announces nothing).
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Live, Role};
-use gpui_kit::prelude::FluentBuilder as _;
+use claudius_a11y::{A11yExtra, Live, Message, Messages as _};
 use gpui_kit::{
-    Div, InteractiveElement, MouseButton, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    Div, InteractiveElement, MouseButton, SharedString, Stateful, Styled as _, div, px,
 };
 
 /// The element id of the "Message queued." live region: the TS's
@@ -37,11 +35,9 @@ pub(super) fn sr_status(id: &'static str, text: &str) -> A11yExtra<Stateful<Div>
     let value: SharedString = text.to_owned().into();
     div()
         .id(id)
-        .role(Role::Status)
-        .when(!value.is_empty(), |d| d.aria_value(value))
+        .a11y_message(Message::Status, Live::Polite, value)
         .absolute()
         .w(px(1.))
         .h(px(1.))
         .overflow_hidden()
-        .a11y_live(Live::Polite)
 }

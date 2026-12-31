@@ -29,7 +29,7 @@
 //! (`leading-7 2xl:leading-8`, `TranscriptView::reply_leading`) below a
 //! header, as `rust/scripts/tool-cards-layout.test.mjs` measures (U21p11g).
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
+use claudius_a11y::{A11yExt as _, Live, Messages as _, Pressable as _, Ring, Role as AxRole};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{fonts, inner_radius, motion};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -913,6 +913,9 @@ impl TranscriptView {
                         SkillBgPhase::Moved => {
                             d = d.child(
                                 header_text(10.)
+                                    .id(sid(format!("bg-moved-{tool_use_id}")))
+                                    .role(AxRole::Label)
+                                    .a11y_live(Live::Polite, "Moving to background…")
                                     .debug_selector(|| "tool-call-run-in-background-moved".into())
                                     .text_color(h(step("sky-300")))
                                     .child("Moving to background…"),
@@ -933,6 +936,9 @@ impl TranscriptView {
                             d = d.child(
                                 header_text(10.)
                                     .id(sid(format!("bg-refused-{tool_use_id}")))
+                                    .role(AxRole::Label)
+                                    .a11y_live(Live::Polite, label)
+                                    .aria_description(title)
                                     .debug_selector(|| "tool-call-run-in-background-refused".into())
                                     .text_color(h(step("amber-400")))
                                     .child(label)

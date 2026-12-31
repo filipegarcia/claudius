@@ -42,7 +42,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::table::{SortDirection, TableExt as _};
-use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{
+    A11yExt as _, A11yExtra, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Role,
+    scroll,
+};
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
@@ -1263,13 +1266,11 @@ impl CostScreen {
                                 div()
                                     .id("limits-error")
                                     .debug_selector(|| "limits-error".into())
-                                    .role(Role::Alert)
-                                    .aria_label(e.clone())
+                                    .a11y_message(Message::Alert, Live::Assertive, e.clone())
                                     .ml_auto()
                                     .map(text_px(12., 16.))
                                     .text_color(h(step("red-400")))
-                                    .child(e)
-                                    .a11y(),
+                                    .child(e),
                             )
                         }),
                 )

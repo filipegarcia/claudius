@@ -438,3 +438,22 @@ fn no_animation_without_end_draws_the_window() {
         found.join("\n")
     );
 }
+
+/// GF927: macOS speaks the value of an alert or a status, never its name, so
+/// both are made with the text they say.
+#[test]
+fn every_message_is_made_with_its_text() {
+    let found = lines_where(|line| {
+        let line = line.replace("Role::AlertDialog", "");
+        line.contains("Role::Alert") || line.contains("Role::Status")
+    });
+    let found: Vec<_> = found
+        .into_iter()
+        .filter(|at| !at.starts_with("claudius-a11y/"))
+        .collect();
+    assert!(
+        found.is_empty(),
+        "use `claudius_a11y::Messages::a11y_message`:\n{}",
+        found.join("\n")
+    );
+}

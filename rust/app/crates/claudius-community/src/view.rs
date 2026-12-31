@@ -46,7 +46,8 @@ use std::time::Duration;
 
 use chrono::FixedOffset;
 use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Ring, Role, scroll,
+    A11yExt as _, A11yExtra, FocusScroll as _, Live, Messages as _, Pressable as _, Ring, Role,
+    scroll,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::tab_text::{TabTextLayout, tab_text};
@@ -1792,7 +1793,11 @@ impl CommunityScreen {
             }
             // `role="alert"` (CommunityChat.tsx:421-425).
             hit("community-offline-banner")
-                .role(Role::Alert)
+                .a11y_message(
+                    claudius_a11y::Message::Alert,
+                    Live::Assertive,
+                    format!("Community is currently offline. {text}"),
+                )
                 .map(|d| {
                     d.flex()
                         .items_start()
@@ -1818,7 +1823,6 @@ impl CommunityScreen {
                                 .child(div().text_color(a(c.accent, 80.)).child(text)),
                         )
                 })
-                .a11y_live(Live::Assertive)
         });
         let pinned = chat
             .pinned_message()

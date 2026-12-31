@@ -48,8 +48,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, held_row, scroll,
-    tab_leaves,
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Ring, Role,
+    Toggled, held_row, scroll, tab_leaves,
 };
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::text_box::TextBox;
@@ -5076,9 +5076,7 @@ impl GitScreen {
                         "✓ written".into(),
                     )
                     .id("git-file-editor-written")
-                    .role(Role::Status)
-                    .aria_value("✓ written")
-                    .a11y_live(Live::Polite),
+                    .a11y_message(Message::Status, Live::Polite, "✓ written"),
                 )
             })
             .when(added > 0, |d| {
@@ -5223,8 +5221,7 @@ impl GitScreen {
             .map(|r| {
                 div()
                     .id("git-file-editor-encoding-readonly")
-                    .role(Role::Status)
-                    .aria_value(r.clone())
+                    .a11y_message(Message::Status, Live::Polite, r.clone())
                     .debug_selector(|| "git-file-editor-encoding-readonly".into())
                     .flex()
                     .flex_none()
@@ -5239,7 +5236,6 @@ impl GitScreen {
                     .text_color(amber)
                     .child(icon("AlertTriangle", 12., amber))
                     .child(r)
-                    .a11y_live(Live::Polite)
             });
         let body = if e.loading {
             centered("git-file-editor-loading", "Loading file…", c)
@@ -5250,8 +5246,7 @@ impl GitScreen {
             );
             div()
                 .id("git-file-editor-binary-placeholder")
-                .role(Role::Status)
-                .aria_value(summary)
+                .a11y_message(Message::Status, Live::Polite, summary)
                 .debug_selector(|| "git-file-editor-binary-placeholder".into())
                 .flex()
                 .flex_1()
@@ -5277,7 +5272,6 @@ impl GitScreen {
                 .child(div().max_w(px(384.)).map(text_px(11., 14.)).child(
                     "This file isn't text (a spreadsheet, archive, database, media file or similar), so it can't be opened in the editor.",
                 ))
-                .a11y_live(Live::Polite)
                 .into_any_element()
         } else if split {
             let pane_head = |id: &'static str, text: String, loading: bool| {

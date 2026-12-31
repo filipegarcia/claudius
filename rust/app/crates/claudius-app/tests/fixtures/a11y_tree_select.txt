@@ -81,7 +81,7 @@ Window
     Label value="Self-update" live=Off
     Label value="Desktop app — you choose when to download a new version and when to restart into..." live=Off
     Link "Open updater"
-    Label "Not checked yet." live=Polite
+    Label value="Not checked yet." live=Polite
     Button "Check now"
     Label value="App shortcuts" live=Off
     Link "/keybindings"

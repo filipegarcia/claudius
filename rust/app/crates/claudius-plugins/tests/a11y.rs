@@ -465,7 +465,7 @@ fn the_three_error_boxes_are_alerts_named_by_their_text() {
     let alert = ui.node("plugin-toggle-error");
     assert_eq!(alert.role(), Some(Role::Alert));
     assert_eq!(alert.live(), Some(Live::Assertive));
-    assert_eq!(alert.name(), Some(BLOCKED));
+    assert_eq!(alert.value(), Some(BLOCKED));
     assert!(!alert.focusable(), "an alert is no tab stop");
 
     // The options form's (U13p1b): the demo linter's checkbox, refused.
@@ -474,7 +474,7 @@ fn the_three_error_boxes_are_alerts_named_by_their_text() {
     let alert = ui.node(&format!("plugin-option-error-{LINTER}"));
     assert_eq!(alert.role(), Some(Role::Alert));
     assert_eq!(alert.live(), Some(Live::Assertive));
-    assert_eq!(alert.name(), Some(BLOCKED));
+    assert_eq!(alert.value(), Some(BLOCKED));
 
     // The banner of a settings file that doesn't load.
     let data = FixturePluginsData::demo();
@@ -487,7 +487,7 @@ fn the_three_error_boxes_are_alerts_named_by_their_text() {
     let alert = ui.node("plugin-settings-invalid");
     assert_eq!(alert.role(), Some(Role::Alert));
     assert_eq!(alert.live(), Some(Live::Assertive));
-    let name = alert.name().expect("a name");
+    let name = alert.value().expect("what macOS speaks");
     assert!(
         name.starts_with(&format!(
             "User settings file doesn't load {DEMO_HOME}/.claude/settings.json Unexpected end of JSON input. "
@@ -1068,12 +1068,12 @@ fn org_decided_toggle_is_disabled_checkbox_described_by_badge_and_discover_error
     assert_eq!(toggle.toggled(), Some(Toggled::True));
     assert!(toggle.disabled());
 
-    // Discover load error: Role::Alert with Live::Assertive named by the error text.
+    // Discover load error: Role::Alert with Live::Assertive, its value the error text.
     let err = ui.node("plugins-available-error");
     assert_eq!(err.role(), Some(Role::Alert));
     assert_eq!(err.live(), Some(Live::Assertive));
     assert_eq!(
-        err.name(),
+        err.value(),
         Some(
             "Couldn't load the available plugins: EACCES: permission denied. Refresh to try again."
         )

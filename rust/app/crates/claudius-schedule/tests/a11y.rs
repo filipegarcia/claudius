@@ -329,7 +329,8 @@ fn the_skip_banner_is_a_polite_status() {
     let banner = ui.find("schedule-skip-banner");
     assert_eq!(banner.role(), Some(Role::Status));
     assert_eq!(banner.live(), Some(Live::Polite));
-    let name = banner.name().unwrap().to_owned();
+    // Its value: what macOS speaks (GF927).
+    let name = banner.value().unwrap().to_owned();
     assert!(name.starts_with("Last run didn't start "), "{name}");
     assert!(name.contains(" \u{b7} "), "{name}");
     assert!(!banner.focusable() && !banner.clickable());

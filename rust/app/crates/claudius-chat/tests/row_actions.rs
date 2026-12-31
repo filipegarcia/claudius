@@ -788,6 +788,56 @@ fn restore_files_spinner_animates_while_loading_and_respects_reduced_motion() {
     assert_eq!(moves(&view, cx, 200), 0, "spinner stops after loading");
 }
 
+/// A skill's move to the background is spoken: macOS reads a live node's
+/// value (GF927).
+#[test]
+fn a_skills_move_to_the_background_is_spoken() {
+    for (status, body, selector, said) in [
+        (
+            200,
+            r#"{"backgrounded":true}"#,
+            "bg-moved-skill-1",
+            "Moving to background…",
+        ),
+        (
+            200,
+            r#"{"backgrounded":false}"#,
+            "bg-refused-skill-1",
+            "Can't run this skill in the background",
+        ),
+        (
+            500,
+            "err",
+            "bg-refused-skill-1",
+            "Couldn't move to background",
+        ),
+    ] {
+        claudius_a11y::probe::enable();
+        let mut app = app();
+        let src = Arc::new(Source::default());
+        let (_view, cx) = open(&mut app, &src, vec![]);
+        let skill = DisplayBlock::ToolUse {
+            id: "skill-1".into(),
+            name: "Skill".into(),
+            input: json!({"skill": "deploy"}),
+            result: None,
+            started_at: None,
+        };
+        src.set(|s| {
+            s.messages[1] = Arc::new(DisplayMessage::new("a1", Role::Assistant, vec![skill]));
+            s.pending = true;
+        });
+        settle(cx);
+        src.reply(status, body);
+        click(cx, "tool-call-run-in-background");
+        let node = cx
+            .update(|window, _| claudius_a11y::probe::find(window, selector))
+            .expect(selector);
+        assert_eq!(node.value(), Some(said));
+        assert_eq!(node.live(), Some(claudius_a11y::Live::Polite));
+    }
+}
+
 /// `reply`, streaming.
 fn streaming(uuid: &str, text: &str) -> Arc<DisplayMessage> {
     let mut m = DisplayMessage::new(uuid, Role::Assistant, vec![DisplayBlock::text(text)]);

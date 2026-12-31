@@ -54,7 +54,8 @@ use gpui_kit::{
 };
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Invalid, Live, Pressable as _, Ring, Role, scroll, tab_leaves,
+    A11yExt as _, FocusScroll as _, Invalid, Live, Message, Messages as _, Pressable as _, Ring,
+    Role, scroll, tab_leaves,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
 
@@ -720,8 +721,7 @@ fn save_banner(test_id: &'static str, e: String) -> impl IntoElement {
     tag(div(), test_id)
         .id(test_id)
         // page.tsx:375: `role="alert"`.
-        .role(Role::Alert)
-        .aria_value(e.clone())
+        .a11y_message(Message::Alert, Live::Assertive, e.clone())
         .flex()
         .flex_none()
         .items_start()
@@ -741,7 +741,6 @@ fn save_banner(test_id: &'static str, e: String) -> impl IntoElement {
                 .child(icon("AlertTriangle", 14., red)),
         )
         .child(div().min_w_0().flex_1().child(e))
-        .a11y_live(Live::Assertive)
 }
 
 /// The rule syntax card (page.tsx:287-300).
@@ -1300,8 +1299,7 @@ impl PermissionsScreen {
             body = body.child(
                 tag(div(), sel.clone())
                     .id(ElementId::Name(sel.into()))
-                    .role(Role::Alert)
-                    .aria_value(text.clone())
+                    .a11y_message(Message::Alert, Live::Assertive, text.clone())
                     .flex()
                     .items_start()
                     .gap(px(4.))
@@ -1314,8 +1312,7 @@ impl PermissionsScreen {
                             .flex_none()
                             .child(icon("XCircle", 12., red_300)),
                     )
-                    .child(div().flex_1().min_w_0().child(text))
-                    .a11y_live(Live::Assertive),
+                    .child(div().flex_1().min_w_0().child(text)),
             );
         }
         let draft = p.draft(kind);

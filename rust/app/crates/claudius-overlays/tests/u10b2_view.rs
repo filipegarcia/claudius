@@ -57,6 +57,7 @@ fn click(cx: &mut VisualTestContext, s: &str) {
 
 #[test]
 fn transcript_search_view_plain_regex_case_wrap_jump_and_escape() {
+    claudius_a11y::probe::enable();
     let mut app = app();
     app.update(|cx| {
         gpui_kit::init(cx);
@@ -102,6 +103,12 @@ fn transcript_search_view_plain_regex_case_wrap_jump_and_escape() {
         assert_eq!(m.current_message_uuid(), Some("m1"));
     });
     assert_eq!(jumped.borrow().last().map(String::as_str), Some("m1"));
+    // The count is spoken (`aria-live="polite"`): its value (GF927).
+    let count = cx
+        .update(|window, _| claudius_a11y::probe::find(window, "transcript-find-count"))
+        .expect("the count");
+    assert_eq!(count.value(), Some("1 of 3 matches"));
+    assert_eq!(count.live(), Some(claudius_a11y::Live::Polite));
 
     // Prev wraps around to last match (m2).
     click(cx, "transcript-find-prev");

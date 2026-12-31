@@ -16,7 +16,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_client::env::{ClientEnv as _, SystemEnv};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
@@ -462,8 +462,7 @@ impl ComposerView {
         // `role="status"` (PromptInput.tsx:2396).
         div()
             .id("composer-voice-stop-notice")
-            .role(Role::Status)
-            .aria_value(label.clone())
+            .a11y_message(Message::Status, Live::Polite, label.clone())
             .debug_selector(|| "composer-voice-stop-notice".into())
             .flex()
             .min_w_0()
@@ -496,7 +495,6 @@ impl ComposerView {
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_voice_notice(cx)))
                     .a11y(),
             )
-            .a11y_live(Live::Polite)
             .into_any_element()
     }
 
@@ -509,8 +507,11 @@ impl ComposerView {
         let fg = h(c.foreground);
         div()
             .id("composer-voice-send-held")
-            .role(Role::Status)
-            .aria_value("Finishing dictation\u{2026}".to_owned())
+            .a11y_message(
+                Message::Status,
+                Live::Polite,
+                "Finishing dictation\u{2026}".to_owned(),
+            )
             .debug_selector(|| "composer-voice-send-held".into())
             .flex()
             .min_w_0()
@@ -538,7 +539,6 @@ impl ComposerView {
                     }))
                     .a11y(),
             )
-            .a11y_live(Live::Polite)
             .into_any_element()
     }
 }

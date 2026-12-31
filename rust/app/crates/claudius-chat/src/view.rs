@@ -68,7 +68,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_a11y::tab_order::{TabSlot, at_tab_anchor, tab_anchor};
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role as AxRole};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Ring,
+    Role as AxRole,
+};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
@@ -4462,8 +4465,11 @@ impl TranscriptView {
             // region whose value is its line.
             Placeholder::CatchingUp { disconnected: true } => div()
                 .id("transcript-catching-up-disconnected")
-                .role(AxRole::Status)
-                .aria_value("Disconnected — reconnecting…")
+                .a11y_message(
+                    Message::Status,
+                    Live::Polite,
+                    "Disconnected — reconnecting…",
+                )
                 .debug_selector(|| "catching-up-disconnected".into())
                 .flex()
                 .items_center()
@@ -4472,19 +4478,16 @@ impl TranscriptView {
                 .text_color(h(c.muted))
                 .children(icon("WifiOff", 14., h(step("amber-300"))))
                 .child("Disconnected — reconnecting…")
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             Placeholder::CatchingUp {
                 disconnected: false,
             } => div()
                 .id("transcript-catching-up")
-                .role(AxRole::Status)
-                .aria_value("Catching up…")
+                .a11y_message(Message::Status, Live::Polite, "Catching up…")
                 .debug_selector(|| "catching-up".into())
                 .text_size(px(14.))
                 .text_color(h(c.muted))
                 .child("Catching up…")
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             _ => self.splash_head(c, window, cx),
         };

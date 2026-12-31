@@ -1368,6 +1368,7 @@ fn copy_conversation_writes_clipboard_shows_confirmation_and_resets() {
         .update(|window, _| probe::find(window, "session-copy-conversation"))
         .expect("copying button a11y node");
     assert_eq!(copying_node.name(), Some("Copying…"));
+    assert_eq!(copying_node.value(), None);
     assert!(copying_node.disabled());
 
     // A second click while in flight does not send a duplicate export request.
@@ -1405,6 +1406,7 @@ fn copy_conversation_writes_clipboard_shows_confirmation_and_resets() {
         .update(|window, _| probe::find(window, "session-copy-conversation"))
         .expect("copied button a11y node");
     assert_eq!(copied_node.name(), Some("Copied"));
+    assert_eq!(copied_node.value(), Some("Copied"), "what macOS speaks");
     assert!(!copied_node.disabled());
 
     // Still "Copied" before the 1500 ms house-style timer elapses.

@@ -77,7 +77,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Ring, Role};
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
@@ -2332,12 +2332,10 @@ impl ComposerView {
             // `role="status"` (PromptInput.tsx:2375).
             div()
                 .id("composer-send-failed-notice")
-                .role(Role::Status)
-                .aria_value(n.to_owned())
+                .a11y_message(Message::Status, Live::Polite, n.to_owned())
                 .debug_selector(|| "composer-send-failed-notice".into())
                 .text_color(amber)
                 .child(n.to_owned())
-                .a11y_live(Live::Polite)
                 .into_any_element()
         } else if let Some(n) = self.model.invisible_notice() {
             div()
@@ -3156,15 +3154,13 @@ impl ComposerView {
             // `role="alert"` (AtMentionPicker.tsx:204).
             div()
                 .id("composer-at-search-error")
-                .role(Role::Alert)
-                .aria_value(e.clone())
+                .a11y_message(Message::Alert, Live::Assertive, e.clone())
                 .debug_selector(|| "composer-at-search-error".into())
                 .px(px(8.))
                 .py(px(4.))
                 .text_size(px(12.))
                 .text_color(h(step("red-300")))
                 .child(e)
-                .a11y_live(Live::Assertive)
                 .into_any_element()
         });
         let count = m.rows.len();
@@ -3387,15 +3383,13 @@ impl Render for ComposerView {
         let toast = self.toast.clone().map(|t| {
             div()
                 .id("composer-toast")
-                .role(Role::Status)
-                .aria_value(t.clone())
+                .a11y_message(Message::Status, Live::Polite, t.clone())
                 .debug_selector(|| "composer-toast".into())
                 .mb(px(6.))
                 .px(px(4.))
                 .text_size(px(12.))
                 .text_color(h(c.muted))
                 .child(t)
-                .a11y_live(Live::Polite)
         });
         let sudo = self.sudo_modal(&c, window, cx);
         let menu = self.menu(&c, cx);

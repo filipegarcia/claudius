@@ -492,6 +492,12 @@ fn the_offline_banner_is_an_alert() {
     let banner = ui.find("community-offline-banner");
     assert_eq!(banner.role(), Some(Role::Alert));
     assert_eq!(banner.live(), Some(Live::Assertive));
+    // Spoken: macOS reads an alert's value (GF927).
+    let said = banner.value().unwrap();
+    assert!(
+        said.starts_with("Community is currently offline. "),
+        "{said}"
+    );
 }
 
 #[test]
