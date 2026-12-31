@@ -12,6 +12,7 @@
 #![cfg(target_os = "macos")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
@@ -43,6 +44,13 @@ fn settle(cx: &mut VisualTestContext) {
         });
     }
     cx.run_until_parked();
+}
+
+/// [`settle`] past the pause between two reads of a changed chat.
+fn settle_find(cx: &mut VisualTestContext) {
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(500));
+    settle(cx);
 }
 
 fn open(app: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
@@ -505,7 +513,7 @@ mod older_paging {
     use gpui::{Entity, VisualTestContext, px, size};
     use serde_json::json;
 
-    use super::{app, settle};
+    use super::{app, settle, settle_find};
 
     fn user_msg(uuid: &str, text: &str, created_at: f64) -> Arc<DisplayMessage> {
         let mut m = DisplayMessage::new(uuid, Role::User, vec![DisplayBlock::text(text)]);
@@ -922,7 +930,7 @@ mod older_paging {
         settle(cx);
         assert_eq!(paged.load_calls(), 2);
         paged.resolve_next_page();
-        settle(cx);
+        settle_find(cx);
         cx.read(|cx| assert_eq!(search.read(cx).model().count(), 1));
     }
 
@@ -1714,7 +1722,7 @@ mod u36c2t_find_lockstep {
     use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
     use serde_json::json;
 
-    use super::{app, click, settle};
+    use super::{app, click, settle, settle_find};
 
     fn open_script<'a>(
         app: &'a mut TestAppContext,
@@ -1843,7 +1851,7 @@ mod u36c2t_find_lockstep {
             let tv = shell.read(cx).chat_view(&tab).unwrap();
             tv.update(cx, |v, cx| v.toggle(format!("pill:{rem_uuid}"), cx));
         });
-        settle(cx);
+        settle_find(cx);
         cx.read(|cx| {
             assert_eq!(search.read(cx).model().count(), 2);
             let tv = shell.read(cx).chat_view(&tab).unwrap();
@@ -1857,7 +1865,7 @@ mod u36c2t_find_lockstep {
                 v.toggle(Toggle::Thinking("asst-1".into(), 0).key(), cx)
             });
         });
-        settle(cx);
+        settle_find(cx);
         cx.read(|cx| {
             assert_eq!(search.read(cx).model().count(), 3);
             let tv = shell.read(cx).chat_view(&tab).unwrap();
@@ -1871,7 +1879,7 @@ mod u36c2t_find_lockstep {
                 v.toggle(Toggle::Tool("asst-1".into(), 1).key(), cx)
             });
         });
-        settle(cx);
+        settle_find(cx);
         cx.read(|cx| {
             assert_eq!(search.read(cx).model().count(), 5);
             let tv = shell.read(cx).chat_view(&tab).unwrap();
@@ -1883,7 +1891,7 @@ mod u36c2t_find_lockstep {
             let tv = shell.read(cx).chat_view(&tab).unwrap();
             tv.update(cx, |v, cx| v.toggle(format!("pill:{comp_uuid}"), cx));
         });
-        settle(cx);
+        settle_find(cx);
         cx.read(|cx| {
             assert_eq!(search.read(cx).model().count(), 6);
             let tv = shell.read(cx).chat_view(&tab).unwrap();
@@ -1912,4 +1920,49 @@ mod u36c2t_find_lockstep {
             settle(cx);
         }
     }
+}
+
+/// GF646: the open find bar reads the chat for a query and when the rows
+/// change, not at every redraw, and with an empty query not at all.
+#[test]
+fn an_idle_find_bar_reads_nothing() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app);
+    let chat = cx.read(|cx| {
+        let s = shell.read(cx);
+        s.chat_view(&s.chat_tab().unwrap()).unwrap()
+    });
+    let reads = |cx: &mut VisualTestContext| cx.read(|cx| chat.read(cx).searched());
+    // Half a minute of redraws, two a second.
+    let idle = |cx: &mut VisualTestContext| {
+        for _ in 0..60 {
+            chat.update(cx, |_, cx| cx.notify());
+            cx.executor().advance_clock(Duration::from_millis(500));
+            settle(cx);
+        }
+    };
+    cx.simulate_keystrokes("cmd-f");
+    idle(cx);
+    assert_eq!(reads(cx), 0, "an empty query");
+
+    let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+    cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("the", window, cx)));
+    settle(cx);
+    let count = |cx: &mut VisualTestContext| cx.read(|cx| search.read(cx).model().count());
+    let found = count(cx);
+    assert!(found > 0);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    settle(cx);
+    let read = reads(cx);
+    idle(cx);
+    assert_eq!((reads(cx), count(cx)), (read, found), "idle");
+
+    // Rows that keep changing: about two reads a second.
+    for _ in 0..40 {
+        chat.update(cx, |v, cx| v.refresh(cx));
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    let streamed = reads(cx) - read;
+    assert!((1..=6).contains(&streamed), "{streamed} reads in 2 s");
 }

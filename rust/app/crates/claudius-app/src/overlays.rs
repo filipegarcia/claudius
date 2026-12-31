@@ -48,8 +48,8 @@ use claudius_overlays::{
     TranscriptViewerOverlayView, WorktreesEvent, WorktreesOverlayView,
 };
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
-    IntoElement, Subscription, Task, Window,
+    AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Entity, EntityId,
+    FocusHandle, IntoElement, Subscription, Task, Window,
 };
 
 use crate::pane::{Pane, PaneId};
@@ -181,6 +181,24 @@ fn parse_oldest_hit_uuid(outcome: &FetchOutcome) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// How long the find bar waits between two reads of a chat that changes.
+const SEARCH_READ_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// What the find bar last read of the chat ([`Shell::search_reads_chat`]).
+#[derive(Default)]
+struct SearchRead {
+    /// The query it was for, the chat, and how often its rows were built.
+    query: String,
+    of: Option<(EntityId, usize)>,
+    pause: Option<Task<()>>,
+    /// The pause follows a read for new rows, and holds back the next one.
+    held: bool,
+    /// Read again at once.
+    now: bool,
+    /// The read at the end of a pause.
+    last: bool,
+}
+
 /// The shell's open overlay, and the focus to give back when it closes.
 #[derive(Default)]
 pub(crate) struct OverlaySlot {
@@ -205,6 +223,7 @@ pub(crate) struct OverlaySlot {
     search_tab: Option<String>,
     search_pane: crate::split_view::SplitPaneId,
     search_paging: SearchPaging,
+    search_read: SearchRead,
     /// Last query and `match_case` remembered across close and reopen
     /// (`TranscriptSearch.tsx:35-37`, U21p8).
     search_last_query: String,
@@ -386,8 +405,10 @@ impl Shell {
             existing.update(cx, |v, cx| v.focus_and_select(window, cx));
             return true;
         }
+        // With nothing to look for the chat isn't read (GF646).
         let entries = self
             .pane_chat_view(pane, &tab)
+            .filter(|_| !self.overlay.search_last_query.trim().is_empty())
             .map(|v| extract_search_entries(v.read(cx), cx))
             .unwrap_or_default();
         self.overlay.search_restore = window.focused(cx);
@@ -450,6 +471,7 @@ impl Shell {
         self.overlay.search_tab = Some(tab.clone());
         self.overlay.search_pane = pane;
         self.overlay.search_paging.reset();
+        self.overlay.search_read = SearchRead::default();
         if let Some(uuid) = initial_uuid
             && let Some(chat) = self.pane_chat_view(pane, &tab)
         {
@@ -477,6 +499,7 @@ impl Shell {
         self.overlay.search_obs = None;
         self.overlay.search_chat_obs = None;
         self.overlay.search_paging.reset();
+        self.overlay.search_read = SearchRead::default();
         let pane = self.overlay.search_pane;
         if let Some(tab) = self.overlay.search_tab.take()
             && let Some(chat) = self.pane_chat_view(pane, &tab)
@@ -518,21 +541,21 @@ impl Shell {
             }));
         }
 
-        let (entries, has_more_above) = {
-            let tv = chat.read(cx);
-            let has_more = tv
-                .transcript()
-                .rows
-                .iter()
-                .any(|r| matches!(r, Row::Older { .. }));
-            (extract_search_entries(tv, cx), has_more)
-        };
+        let has_more_above = chat
+            .read(cx)
+            .transcript()
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Older { .. }));
         let prev_match = search
             .read(cx)
             .model()
             .current_message_uuid()
             .map(str::to_owned);
-        search.update(cx, |v, cx| v.set_entries(entries, cx));
+        if self.search_reads_chat(&search, &chat, cx) {
+            let entries = extract_search_entries(chat.read(cx), cx);
+            search.update(cx, |v, cx| v.set_entries(entries, cx));
+        }
         let (needle, count, has_regex_error, current_uuid, find_highlight) = {
             let m = search.read(cx).model();
             (
@@ -544,7 +567,12 @@ impl Shell {
             )
         };
 
+        let rebuilds = chat.read(cx).rebuilds();
         chat.update(cx, |v, cx| v.set_find_highlight(find_highlight, cx));
+        if chat.read(cx).rebuilds() != rebuilds {
+            // The query opened cards, whose text counts too.
+            self.overlay.search_read.now = true;
+        }
 
         if prev_match.is_none()
             && let Some(uuid) = current_uuid.as_deref()
@@ -591,6 +619,48 @@ impl Shell {
         }
 
         self.start_server_search(&tab, &search, key, cx);
+    }
+
+    /// Whether the find bar reads the chat's text now (GF646). It is read for
+    /// a new query, and when the rows changed since, at most once in
+    /// [`SEARCH_READ_PAUSE`]; once more after that pause, for the markdown
+    /// the frames in between parsed. A redraw alone reads nothing.
+    fn search_reads_chat(
+        &mut self,
+        search: &Entity<TranscriptSearchView>,
+        chat: &Entity<TranscriptView>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let read = &mut self.overlay.search_read;
+        let query = search.read(cx).model().query().trim();
+        if query.is_empty() {
+            *read = SearchRead::default();
+            return false;
+        }
+        let of = (chat.entity_id(), chat.read(cx).rebuilds());
+        let new_query = read.query != query || read.of.map(|(id, _)| id) != Some(of.0);
+        let changed = read.of != Some(of);
+        if !new_query && !read.now && !read.last && (!changed || read.held) {
+            return false;
+        }
+        query.clone_into(&mut read.query);
+        read.of = Some(of);
+        // A new query's read doesn't hold back the first new rows.
+        read.held = !std::mem::take(&mut read.now) && changed && !new_query;
+        // The pause's own read starts another pause only for new rows.
+        if !std::mem::take(&mut read.last) || changed {
+            read.pause = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SEARCH_READ_PAUSE).await;
+                let _ = this.update(cx, |shell, cx| {
+                    let read = &mut shell.overlay.search_read;
+                    read.pause = None;
+                    read.held = false;
+                    read.last = true;
+                    shell.sync_transcript_search(cx);
+                });
+            }));
+        }
+        true
     }
 
     /// True if `target_uuid` is already loaded in `tab`'s transcript (either

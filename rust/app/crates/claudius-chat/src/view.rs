@@ -62,6 +62,7 @@ use pre_wrap::{PreWrapHandle, PreWrapText};
 pub use preview_view::{Fetched, ImageLoader};
 pub use prompt_actions::Rewind;
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
@@ -584,6 +585,8 @@ pub struct TranscriptView {
     /// then (its fake clock in tests).
     executor_clock: Option<(f64, Instant, BackgroundExecutor)>,
     rebuilds: usize,
+    /// How many times [`Self::searchable_rows`] read the rows.
+    searched: Cell<usize>,
     on_action: Option<ActionHandler>,
     /// Every card action so far (the tests read them).
     actions: Vec<CardAction>,
@@ -772,6 +775,7 @@ impl TranscriptView {
             now_ms: None,
             executor_clock: None,
             rebuilds: 0,
+            searched: Cell::new(0),
             on_action: None,
             actions: Vec::new(),
             on_inject_draft: None,
@@ -1075,6 +1079,11 @@ impl TranscriptView {
     /// How many times the rows were rebuilt.
     pub fn rebuilds(&self) -> usize {
         self.rebuilds
+    }
+
+    /// How many times the find bar read the rows' text.
+    pub fn searched(&self) -> usize {
+        self.searched.get()
     }
 
     pub fn verbose(&self) -> Verbose {
@@ -1900,6 +1909,7 @@ impl TranscriptView {
     /// omitted until expanded; markdown blocks use their rendered text rather
     /// than raw markdown syntax.
     pub fn searchable_rows(&self, cx: &App) -> Vec<SearchableRow> {
+        self.searched.set(self.searched.get() + 1);
         let mut out = Vec::new();
         for row in &self.transcript.rows {
             match row {
