@@ -54,6 +54,9 @@ Window
     Button "Untitled session"
     Button "Name this session"
     Region "Transcript"
+      Button "Hook PostToolUse:Edit → error — exit 2" description="Show all of the hook output" expanded=false
+      GenericContainer
+        Label value="prettier: no parser for .rs files\nexit status 2"
       Article "Claude" description="Sent <date>, <time>"
         GenericContainer
           GenericContainer "WorkspaceSwitcher.tsx"
