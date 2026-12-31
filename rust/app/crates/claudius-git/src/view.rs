@@ -2468,11 +2468,6 @@ impl GitScreen {
         let op = p.open_operation()?;
         let ok = p.busy.is_none();
         let amber = step("amber-500");
-        let button = |id: &str, name: &'static str| {
-            header_button(id, ok, c)
-                .pressable_or_disabled(!ok, Role::Button, name, c.accent)
-                .child(name)
-        };
         Some(
             div()
                 .debug_selector(|| "git-operation".into())
@@ -2492,7 +2487,9 @@ impl GitScreen {
                     "A {op} is in progress. Resolve and commit its files, then continue."
                 )))
                 .child(
-                    button("git-operation-continue", "Continue")
+                    header_button("git-operation-continue", ok, c)
+                        .pressable_or_disabled(!ok, Role::Button, "Continue", c.accent)
+                        .child("Continue")
                         .when(ok, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| {
                                 this.act(GitPage::continue_operation, cx);
@@ -2501,7 +2498,9 @@ impl GitScreen {
                         .a11y_disabled(!ok),
                 )
                 .child(
-                    button("git-operation-abort", "Abort")
+                    header_button("git-operation-abort", ok, c)
+                        .pressable_or_disabled(!ok, Role::Button, "Abort", c.accent)
+                        .child("Abort")
                         .when(ok, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| {
                                 this.act(GitPage::abort_operation, cx);

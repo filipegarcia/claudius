@@ -375,6 +375,11 @@ async fn a_send_during_a_recovery_follows_the_re_sent_prompt() {
     assert!(!Arc::ptr_eq(&live.session, &old));
     answered(&live.session, "two").await;
     recovery.await.unwrap().unwrap();
+    // The answer above may be the one to "again".
+    eventually("the second prompt", || {
+        w.prompts().iter().any(|p| p.contains("two"))
+    })
+    .await;
     let prompts = w.prompts();
     let at = |t: &str| prompts.iter().position(|p| p.contains(t));
     assert!(
