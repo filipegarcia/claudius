@@ -9,6 +9,7 @@ mod resting_shell;
 
 use claudius_app::chat_surface_banners::SurfaceBannerAct;
 use claudius_app::data::ShellData as _;
+use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use gpui::{Entity, VisualTestContext};
@@ -39,9 +40,11 @@ fn live_on(shell: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) -> bool 
 
 /// The server holds A live.
 fn holds_a(server: &Gated) {
-    server.answer(|r| {
+    let list = FixtureShellData::builtin().snapshot().workspaces.workspaces;
+    let root = list.into_iter().find(|w| w.id == HERE).unwrap().root_path;
+    server.answer(move |r| {
         let list = r.method == "GET" && r.url.split('?').next() == Some("/api/sessions");
-        list.then(|| (200, json!([{"id": A, "status": "idle"}])))
+        list.then(|| (200, json!([{"id": A, "status": "idle", "cwd": root}])))
     });
 }
 

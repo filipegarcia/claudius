@@ -2420,9 +2420,17 @@ impl Shell {
         let route = self.state.route();
         // The Git page's new chat boots its own session over any tab.
         let new_chat = self.new_chat.take().filter(|(at, _)| at == ws);
-        let href = match &new_chat {
-            Some((_, query)) => format!("{PAGE_ORIGIN}{}?{query}", route.pathname()),
-            None => format!("{PAGE_ORIGIN}{}", route.path()),
+        // A session a pop-out just handed back is named: the boot would read
+        // the saved tabs, and the save with it may still be on its way.
+        let handed_over = self
+            .state
+            .strip(ws)
+            .and_then(|s| s.active())
+            .filter(|id| self.is_handed_over(id, cx));
+        let href = match (&new_chat, handed_over) {
+            (Some((_, query)), _) => format!("{PAGE_ORIGIN}{}?{query}", route.pathname()),
+            (None, Some(id)) => format!("{PAGE_ORIGIN}{}?session={id}", route.pathname()),
+            (None, None) => format!("{PAGE_ORIGIN}{}", route.path()),
         };
         let page = self.tab.page(claudius_core::now_ms() as f64);
         // A restored tab the server doesn't hold rests (U23).
