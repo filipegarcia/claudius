@@ -560,8 +560,111 @@ fn one_chat(w: &World, root: &str, cwd: &str, id: &str) -> std::path::PathBuf {
     file
 }
 
+/// Another program, for whose life a session lock holds.
+struct Other(std::process::Child);
+
+impl Other {
+    fn holding(w: &World, id: &str) -> Other {
+        let child = Command::new("sleep").arg("600").spawn().unwrap();
+        let pid = i64::from(child.id());
+        let lock = json!({
+            "pid": pid,
+            "pidStartedAt": claudius_core::session_locks::pid_start_time(pid),
+            "host": claudius_core::settings_export::hostname(),
+            "takenAt": now_ms(),
+        });
+        let dir = w.path("home/.claude/.claudius/session-locks");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{id}.json")), lock.to_string()).unwrap();
+        Other(child)
+    }
+}
+
+impl Drop for Other {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 const CHAT: &str = "77777777-7777-4777-8777-777777777777";
 const MOVE: &str = "/api/workspaces/wks_one/move-sessions";
+
+/// GF422, GF423, GF440: nothing is taken from under another Claudius's chat;
+/// the lock it leaves when it is gone stops nobody.
+#[test]
+fn what_another_claudius_uses_stays() {
+    let w = World::new();
+    w.build(&["project", "r/one", "r/two"]);
+    let (one, two) = (w.abs("$ROOT/r/one"), w.abs("$ROOT/r/two"));
+    let file = one_chat(&w, &one, &one, CHAT);
+    let before = std::fs::read(&file).unwrap();
+    let server = spawn(&w);
+    let port = server.port;
+    let (st, accounts) = json_request(
+        port,
+        "POST",
+        "/api/accounts",
+        &json!({"label": "A", "kind": "api-key", "secret": "FAKE-key"}),
+    );
+    assert_eq!(st, 200, "{accounts}");
+    let account = str_of(&accounts["profileId"]).to_owned();
+    let db = w.db_file(&one);
+    // The account the chat runs on, as its app records it.
+    let c = {
+        let (st, _) = json_request(
+            port,
+            "PUT",
+            &format!("/api/sessions/{CHAT}/prompt-draft"),
+            &json!({"text": "draft", "images": []}),
+        );
+        assert_eq!(st, 200);
+        rusqlite::Connection::open(&db).unwrap()
+    };
+    c.execute(
+        "INSERT INTO sessions(id, cwd, state, created_at, updated_at, last_seen_at)
+         VALUES (?1, ?2, ?3, 1, 1, 1) ON CONFLICT(id) DO UPDATE SET state = ?3",
+        [
+            CHAT,
+            &one,
+            &json!({"accountProfileId": account}).to_string(),
+        ],
+    )
+    .unwrap();
+    drop(c);
+
+    let other = Other::holding(&w, CHAT);
+    let delete = format!("/api/sessions/file/{CHAT}");
+    let account = format!("/api/accounts?id={account}");
+    let asks = [
+        ("POST", MOVE, json!({"to": two})),
+        ("DELETE", delete.as_str(), Value::Null),
+        ("DELETE", account.as_str(), Value::Null),
+    ];
+    for (method, url, body) in &asks {
+        let (st, res) = json_request(port, method, url, body);
+        assert_eq!(st, 409, "{method} {url}: {res}");
+        assert!(str_of(&res["error"]).contains("another Claudius"), "{res}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+    let (_, res) = json_request(port, "GET", "/api/accounts", &Value::Null);
+    assert_eq!(res["profiles"].as_array().unwrap().len(), 1);
+
+    drop(other);
+    for (method, url, body) in asks.iter().rev() {
+        // The chat is moved after all, then deleted where it went.
+        if *method == "POST" {
+            break;
+        }
+        let (st, res) = json_request(port, method, url, body);
+        assert_eq!(st, 200, "{method} {url}: {res}");
+    }
+    assert!(!file.exists());
+    let file = one_chat(&w, &one, &one, CHAT);
+    let (st, res) = json_request(port, "POST", MOVE, &json!({"to": two}));
+    assert_eq!((st, &res["moved"]), (200, &json!(1)), "{res}");
+    assert!(!file.exists());
+}
 
 /// GF1023: chats that can't be counted aren't none.
 #[test]

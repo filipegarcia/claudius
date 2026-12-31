@@ -34,8 +34,8 @@ use claudius_core::account_profile::ProfileInfoResolver;
 use claudius_core::accounts::{AccountsError, AccountsStore, NewAccount};
 use claudius_core::claude_global_config;
 use claudius_core::fetch::HttpsClient;
-use claudius_core::log;
 use claudius_core::session_manager::SessionManager;
+use claudius_core::{in_use, log};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -232,8 +232,42 @@ pub fn delete_accounts(
     get_accounts(store)
 }
 
+/// Why the account can't go now: its folder holds what the chats on it save
+/// (GF440). `None`: nothing runs on it, the idle chats of this process ended.
+async fn account_in_use(app: &AppState, id: &str) -> Option<String> {
+    let on_it = |s: &std::sync::Arc<claudius_core::session::Session>| {
+        s.account_pin().id.as_deref() == Some(id)
+    };
+    let live: Vec<_> = app.mgr.list().into_iter().filter(on_it).collect();
+    let working = || {
+        Some("A chat on this account is still working. Wait for it to finish (or stop it), then remove the account again.".to_owned())
+    };
+    if live.iter().any(in_use::is_working) {
+        return working();
+    }
+    let (account, me) = (id.to_owned(), app.mgr.lock_identity());
+    let other = tokio::task::spawn_blocking(move || in_use::account(&account, &me)).await;
+    match other {
+        Ok(None) => {}
+        Ok(Some(other)) => return Some(other.refusal("this account can't be removed")),
+        Err(e) => return Some(e.to_string()),
+    }
+    for s in live {
+        if !app.mgr.close_if_idle(&s) {
+            return working();
+        }
+        app.mgr.wait_closed(&s.id).await;
+    }
+    None
+}
+
 async fn remove(State(app): State<AppState>, RawQuery(query): RawQuery) -> Response {
     let store = AccountsStore::from_env();
+    if let Some(id) = search_param(query.as_deref(), "id").filter(|id| !id.is_empty())
+        && let Some(why) = account_in_use(&app, &id).await
+    {
+        return respond("accounts", error(409, why));
+    }
     respond(
         "accounts",
         delete_accounts(&store, &app.profile_info, query.as_deref()),

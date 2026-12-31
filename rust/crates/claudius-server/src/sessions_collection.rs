@@ -41,7 +41,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use claudius_agent::js;
 use claudius_core::same_folder::Spellings;
-use claudius_core::{compacted_history, log, sessions_all, sessions_db, sessions_store};
+use claudius_core::{compacted_history, in_use, log, sessions_all, sessions_db, sessions_store};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -217,6 +217,16 @@ async fn remove(
     RawQuery(query): RawQuery,
 ) -> Response {
     let dir = dir_param(query.as_deref());
+    // Another Claudius's `claude` would go on writing to it (GF423).
+    let (chat, me) = (id.clone(), app.mgr.lock_identity());
+    match blocking(move || in_use::chat(&chat, &me)).await {
+        Some(None) => {}
+        Some(Some(other)) => {
+            let error = other.refusal("this one can't be deleted");
+            return json_text(StatusCode::CONFLICT, &json!({ "error": error }));
+        }
+        None => return thrown(),
+    }
     // A chat that's mid-turn or waiting on a prompt isn't killed by a delete
     // (same rule as moving a workspace's sessions).
     // CC 2.1.314: end an idle live copy first, so its CLI can't write the

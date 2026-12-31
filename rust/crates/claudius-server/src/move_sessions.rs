@@ -32,10 +32,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use claudius_agent::folder;
 use claudius_core::safe_path::assert_absolute_user_path;
-use claudius_core::session::TurnStatus;
 use claudius_core::workspace_relocate as reloc;
 use claudius_core::workspaces as store;
-use claudius_core::{db, js_string, log, workspace_carry};
+use claudius_core::{db, in_use, js_string, log, workspace_carry};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -149,7 +148,7 @@ async fn preview(State(app): State<AppState>, Path(id): Path<String>) -> Respons
     };
     let busy = live_in(&app, root)
         .iter()
-        .filter(|s| s.status() != TurnStatus::Idle)
+        .filter(|s| in_use::is_working(s))
         .count();
     let all = match store::list_raw() {
         Ok(all) => all,
@@ -235,9 +234,23 @@ async fn move_sessions(
             ),
         )
     };
-    let n = live.iter().filter(|s| s.status() != TurnStatus::Idle).count();
+    let n = live.iter().filter(|s| in_use::is_working(s)).count();
     if n > 0 {
         return working(n);
+    }
+    // Another Claudius's chats are its own to end (GF422).
+    if let Some(Value::String(r)) = root {
+        let (r, me) = (r.clone(), app.mgr.lock_identity());
+        match tokio::task::spawn_blocking(move || in_use::folder(&r, &me)).await {
+            Ok(None) => {}
+            Ok(Some(other)) => {
+                return error(
+                    StatusCode::CONFLICT,
+                    &other.refusal("this workspace can't move"),
+                );
+            }
+            Err(e) => return failed(e),
+        }
     }
     // Ended together, then held until the workspace points at the new
     // folder: a tab that reconnects meanwhile resumes its chat there.

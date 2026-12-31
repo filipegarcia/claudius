@@ -84,6 +84,7 @@ pub mod hooks;
 pub mod host_env;
 pub mod iana_tz;
 pub mod image_size;
+pub mod in_use;
 mod js_case_table;
 pub mod js_date;
 pub mod js_string;
