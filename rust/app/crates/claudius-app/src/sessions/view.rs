@@ -9,8 +9,10 @@
 //! `list` (virtualized, as the chat's): its rows are the viewer's, its
 //! texts claudius-chat's markdown ([`MarkdownBlocks`]).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -124,6 +126,9 @@ pub struct SessionsScreen {
     /// The transcript's texts as `<Markdown>` gets them, by block.
     prose: HashMap<String, Arc<Prose>>,
     md: MarkdownBlocks,
+    /// The transcript rows whose last draw held a text still being parsed:
+    /// their heights don't count yet (GF622, as the chat's).
+    unparsed: Rc<RefCell<HashSet<usize>>>,
     /// The notifications center whose map badges the list's rows (U15a1),
     /// once the shell made it.
     notifications: CenterLink,
@@ -198,6 +203,12 @@ impl SessionsScreen {
                 }
             }
         });
+        let unparsed: Rc<RefCell<HashSet<usize>>> = Rc::default();
+        let transcript = ListState::new(0, ListAlignment::Top, px(TRANSCRIPT_OVERDRAW));
+        transcript.set_item_measurement_readiness({
+            let unparsed = unparsed.clone();
+            move |ix, _| !unparsed.borrow().contains(&ix)
+        });
         SessionsScreen {
             data,
             shell,
@@ -218,10 +229,11 @@ impl SessionsScreen {
             export_dir: None,
             open: HashSet::new(),
             theme: ThemeName::Dark,
-            transcript: ListState::new(0, ListAlignment::Top, px(TRANSCRIPT_OVERDRAW)),
+            transcript,
             transcript_for: None,
             prose: HashMap::new(),
             md: MarkdownBlocks::default(),
+            unparsed,
             notifications: CenterLink::default(),
             _tasks: vec![listen],
             _subscriptions: subscriptions,
@@ -983,8 +995,9 @@ impl Render for SessionsScreen {
             .map_or(ThemeName::Dark, |s| s.read(cx).theme());
         self.theme = theme;
         self.sync_transcript();
+        self.unparsed.borrow_mut().clear();
         // Last frame's rows drew their texts: the rest can go.
-        self.md.evict();
+        self.md.evict(cx);
         let confirm = match &self.page {
             Page::List(l) => l.delete_question(),
             Page::Detail(d) if d.confirming_delete() => {
@@ -2151,6 +2164,7 @@ impl SessionsScreen {
             return div().into_any_element();
         };
         let c = Colors::of(self.theme);
+        self.unparsed.borrow_mut().remove(&ix);
         let el = self.transcript_row(ix, row, rewinding.as_deref(), &c, cx);
         div()
             .w_full()
@@ -2189,7 +2203,7 @@ impl SessionsScreen {
         let shown = fold(&prose, self.open.contains(&fold_key));
         let (md_key, md_text) = match &shown {
             Shown::Folded { text, .. } => (format!("fold:{key}"), text.clone()),
-            _ => (key, prose.text.clone()),
+            _ => (key.clone(), prose.text.clone()),
         };
         let md = if prose.too_deep {
             plain_fallback(&md_text, &prose.text, c)
@@ -2197,6 +2211,9 @@ impl SessionsScreen {
             let el = self
                 .md
                 .element(&md_key, &md_text, reply, self.theme, TEXT_PX, cx);
+            if self.md.unparsed(&md_key, cx) {
+                self.unparsed.borrow_mut().insert(ix);
+            }
             // I45: text markdown-rs panicked on shows as it is, with the note.
             if self.md.parse_failed(&md_key, cx) {
                 unformattable(el, c)
@@ -2243,6 +2260,9 @@ impl SessionsScreen {
                         .hover(move |s| s.text_color(foreground))
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
+                            if !less {
+                                this.md.takes_place_of(&key, &format!("fold:{key}"), cx);
+                            }
                             this.toggle_open(fold_key.clone(), ix, cx)
                         }))
                         .a11y(),

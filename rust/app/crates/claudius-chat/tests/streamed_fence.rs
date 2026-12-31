@@ -99,7 +99,7 @@ fn feed_brings_only_live_states_up_to_date_and_leaves_their_age() {
         // Fed but not rendered since, "a" is still the oldest render: a
         // third block evicts it.
         md.get("c", &one, cx);
-        md.evict();
+        md.evict(cx);
         assert!(!md.contains("a"));
         assert!(md.contains("b") && md.contains("c"));
         assert!(!md.feed("a", &two, cx));

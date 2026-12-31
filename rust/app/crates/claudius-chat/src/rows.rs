@@ -2058,17 +2058,12 @@ fn fold(
     if streaming {
         return Fold::Whole;
     }
-    let Some(cut) = text::fold_cut(text, opts.fold_bytes) else {
+    let Some((shown, cut)) = text::fold_head(text, opts.fold_bytes, plain) else {
         return Fold::Whole;
     };
     if toggled(opts, Toggle::Fold(uuid.to_owned(), index)) {
         return Fold::Expanded;
     }
-    let shown = if plain {
-        text[..cut].to_owned()
-    } else {
-        text::folded_markdown(text, cut)
-    };
     Fold::Folded {
         shown: b.text(format!("fold:{uuid}:{index}"), &shown),
         hidden_bytes: text.len() - cut,

@@ -23,7 +23,8 @@ use gpui_kit::component::text::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, HighlightStyle,
-    IntoElement as _, Pixels, SharedString, Styled as _, Window, px, relative,
+    IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, Window, div, px,
+    relative,
 };
 use serde_json::Value;
 
@@ -64,6 +65,25 @@ struct Entry {
     text: Arc<str>,
     used: u64,
     highlights: Option<AppliedHighlights>,
+    /// What it rendered before a full text was given to the background
+    /// parser: until that lands, its height is not the text's.
+    unparsed: Option<RenderedText>,
+}
+
+/// The longest text gpui-base parses at once (`MAX_SYNC_FULL_REPLACE_BYTES`).
+const SYNC_PARSE_BYTES: usize = 4096;
+
+impl Entry {
+    fn wait_for_parse(&mut self, cx: &App) {
+        self.unparsed =
+            (self.text.len() > SYNC_PARSE_BYTES).then(|| self.state.read(cx).rendered_text());
+    }
+
+    fn is_unparsed(&self, cx: &App) -> bool {
+        self.unparsed
+            .as_ref()
+            .is_some_and(|was| *was == self.state.read(cx).rendered_text())
+    }
 }
 
 /// What the cache did, for the tests and the bench.
@@ -83,6 +103,9 @@ pub struct MarkdownStats {
 
 pub struct MarkdownCache {
     entries: HashMap<String, Entry>,
+    /// How tall the dropped blocks were drawn, for the frame a block that
+    /// comes back waits for its parse.
+    heights: HashMap<String, Pixels>,
     tick: u64,
     capacity: usize,
     stats: MarkdownStats,
@@ -117,6 +140,7 @@ impl MarkdownCache {
     pub fn with_capacity(capacity: usize) -> Self {
         MarkdownCache {
             entries: HashMap::new(),
+            heights: HashMap::new(),
             tick: 0,
             capacity,
             stats: MarkdownStats::default(),
@@ -153,11 +177,35 @@ impl MarkdownCache {
                 stats.appended += 1;
             }
             Update::Replace => {
+                e.text = text.clone();
+                e.wait_for_parse(cx);
                 e.state.update(cx, |s, cx| s.set_text(text, cx));
                 stats.replaced += 1;
             }
         }
         e.text = text.clone();
+    }
+
+    /// Whether block `key`'s text is still with the background parser.
+    pub fn unparsed(&self, key: &str, cx: &App) -> bool {
+        self.entries.get(key).is_some_and(|e| e.is_unparsed(cx))
+    }
+
+    /// How tall block `key` was when it was last drawn.
+    fn drawn_height(&self, key: &str, cx: &App) -> Option<Pixels> {
+        let drawn = self
+            .entries
+            .get(key)
+            .map(|e| e.state.read(cx).bounds().size.height)
+            .filter(|h| *h > px(0.));
+        drawn.or_else(|| self.heights.get(key).copied())
+    }
+
+    /// Block `key` is drawn in `from`'s place: as tall, until it is parsed.
+    fn takes_place_of(&mut self, key: &str, from: &str, cx: &App) {
+        if let Some(h) = self.drawn_height(from, cx) {
+            self.heights.insert(key.to_owned(), h);
+        }
     }
 
     /// Brings block `key`'s live state up to date with `text` ahead of its
@@ -201,15 +249,15 @@ impl MarkdownCache {
         }
         let state = cx.new(|cx| TextViewState::markdown(text, cx));
         self.stats.created += 1;
-        self.entries.insert(
-            key.to_owned(),
-            Entry {
-                state: state.clone(),
-                text: text.clone(),
-                used: tick,
-                highlights: None,
-            },
-        );
+        let mut entry = Entry {
+            state: state.clone(),
+            text: text.clone(),
+            used: tick,
+            highlights: None,
+            unparsed: None,
+        };
+        entry.wait_for_parse(cx);
+        self.entries.insert(key.to_owned(), entry);
         state
     }
 
@@ -279,7 +327,7 @@ impl MarkdownCache {
 
     /// Drops the least recently used states past capacity. Called once a
     /// frame, after the rows rendered, so this frame's never go.
-    pub fn evict(&mut self) {
+    pub fn evict(&mut self, cx: &App) {
         let over = self.entries.len().saturating_sub(self.capacity);
         if over == 0 {
             return;
@@ -291,13 +339,21 @@ impl MarkdownCache {
             .collect();
         by_age.sort_unstable();
         for (_, key) in by_age.into_iter().take(over) {
-            self.entries.remove(&key);
+            if let Some(e) = self.entries.remove(&key)
+                && e.text.len() > SYNC_PARSE_BYTES
+            {
+                let h = e.state.read(cx).bounds().size.height;
+                if h > px(0.) {
+                    self.heights.insert(key, h);
+                }
+            }
         }
         self.stats.evicted += over;
     }
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.heights.clear();
     }
 }
 
@@ -643,7 +699,14 @@ impl MarkdownBlocks {
         let ext = plugins(ext);
         let state = self.cache.get(key, text, cx);
         self.cache.sync_highlights(key, theme, find, cx);
-        TextView::new(&state)
+        // Not parsed yet, it is empty: it keeps the place it had, so what is
+        // under it doesn't jump up for a frame.
+        let hold = self
+            .cache
+            .unparsed(key, cx)
+            .then(|| self.cache.heights.get(key).copied())
+            .flatten();
+        let view = TextView::new(&state)
             .selectable(true)
             .on_link_click(on_link_click)
             .style(self.style(theme, text_px))
@@ -652,8 +715,23 @@ impl MarkdownBlocks {
             .map(|view| match frame {
                 Some(frame) => view.code_block_frame(frame),
                 None => view,
-            })
-            .into_any_element()
+            });
+        match hold {
+            Some(h) => div().w_full().min_h(h).child(view).into_any_element(),
+            None => view.into_any_element(),
+        }
+    }
+
+    /// Whether block `key`'s text is still with the background parser (over
+    /// 4 KB, just created or replaced): the row that shows it has no height
+    /// of its own yet, and is measured again (GF622).
+    pub fn unparsed(&self, key: &str, cx: &App) -> bool {
+        self.cache.unparsed(key, cx)
+    }
+
+    /// "Show more" / "Show less": block `key` is drawn next where `from` is.
+    pub fn takes_place_of(&mut self, key: &str, from: &str, cx: &App) {
+        self.cache.takes_place_of(key, from, cx);
     }
 
     /// Clears inline find highlights from all cached markdown blocks (U21p9).
@@ -674,8 +752,8 @@ impl MarkdownBlocks {
 
     /// Drops the states past the cache's size, least recently drawn first
     /// (once a frame, after the rows drew).
-    pub fn evict(&mut self) {
-        self.cache.evict();
+    pub fn evict(&mut self, cx: &App) {
+        self.cache.evict(cx);
     }
 
     /// Clears all live parsed states.

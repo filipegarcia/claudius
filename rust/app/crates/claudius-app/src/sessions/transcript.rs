@@ -342,17 +342,12 @@ pub enum Shown {
 /// [`Shown`] for `prose`, `expanded` once its "Show more" was clicked
 /// (claudius-chat `rows.rs` `fold`).
 pub fn fold(prose: &Prose, expanded: bool) -> Shown {
-    let Some(cut) = chat_text::fold_cut(&prose.text, FOLD_BYTES) else {
+    let Some((head, cut)) = chat_text::fold_head(&prose.text, FOLD_BYTES, prose.too_deep) else {
         return Shown::Whole;
     };
     if expanded {
         return Shown::Expanded;
     }
-    let head = if prose.too_deep {
-        prose.text[..cut].to_owned()
-    } else {
-        chat_text::folded_markdown(&prose.text, cut)
-    };
     Shown::Folded {
         text: head.into(),
         hidden_bytes: prose.text.len() - cut,

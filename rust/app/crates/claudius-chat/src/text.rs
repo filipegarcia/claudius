@@ -543,6 +543,31 @@ pub fn folded_markdown(text: &str, cut: usize) -> String {
     }
 }
 
+/// A long text's head and where it was cut: at most `cap` bytes with the
+/// fence it closes (GF622: gpui-base parses a longer one in the background).
+/// `None` when the text fits; a `plain` one has no fence to close.
+pub fn fold_head(text: &str, cap: usize, plain: bool) -> Option<(String, usize)> {
+    let mut cut = fold_cut(text, cap)?;
+    if plain {
+        return Some((text[..cut].to_owned(), cut));
+    }
+    let mut room = cap;
+    loop {
+        let head = folded_markdown(text, cut);
+        let over = head.len().saturating_sub(cap);
+        if over == 0 {
+            return Some((head, cut));
+        }
+        if over >= room {
+            // A fence that takes the whole room: its text stays plain.
+            cut = fold_cut(text, cap)?;
+            return Some((text[..cut].to_owned(), cut));
+        }
+        room -= over;
+        cut = fold_cut(text, room)?;
+    }
+}
+
 /// The `[Image #N]` ordinals in `text` (`TOKEN_RE`).
 pub fn image_tokens(text: &str) -> Vec<u64> {
     let mut out = Vec::new();
@@ -815,6 +840,25 @@ mod tests {
         let cut = text.find("fn b").unwrap() - 1;
         assert_eq!(folded_markdown(text, cut), "intro\n```rust\nfn a() {}\n```");
         assert_eq!(folded_markdown("a\nb", 1), "a");
+    }
+
+    #[test]
+    fn a_fold_and_the_fence_it_closes_stay_within_the_size() {
+        for fence in ["```", "~~~~~~~~~~~~"] {
+            for pad in 0..12 {
+                let text = format!(
+                    "{}\n{fence}rust\n{}",
+                    "a".repeat(pad),
+                    "x = 1;\n".repeat(40)
+                );
+                let (head, cut) = fold_head(&text, 100, false).unwrap();
+                assert!(head.len() <= 100, "{} bytes", head.len());
+                assert_eq!(head, format!("{}\n{fence}", &text[..cut]));
+            }
+        }
+        let all_fence = format!("{}\nx", "`".repeat(300));
+        assert!(fold_head(&all_fence, 100, false).unwrap().0.len() <= 100);
+        assert_eq!(fold_head("short", 100, false), None);
     }
 
     #[test]

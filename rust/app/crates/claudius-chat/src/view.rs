@@ -62,9 +62,10 @@ use pre_wrap::{PreWrapHandle, PreWrapText};
 pub use preview_view::{Fetched, ImageLoader};
 pub use prompt_actions::Rewind;
 
-use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -578,6 +579,11 @@ pub struct TranscriptView {
     a11y_always: bool,
     /// The last frame's pushes, while [`Self::set_a11y_always`] is on.
     a11y_log: block_a11y::PushLog,
+    /// The rows whose last draw held a text still being parsed, for the
+    /// list: their heights don't count yet (GF622).
+    unparsed: Rc<RefCell<HashSet<usize>>>,
+    /// The list's row being drawn.
+    drawing: Option<usize>,
     /// `lastUserUuid` at the last jump to the bottom.
     anchored_user: Option<String>,
     /// The stamps' "today" (the wall clock when `None`).
@@ -740,6 +746,11 @@ impl TranscriptView {
         });
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         list.set_follow_mode(FollowMode::Tail);
+        let unparsed: Rc<RefCell<HashSet<usize>>> = Rc::default();
+        list.set_item_measurement_readiness({
+            let unparsed = unparsed.clone();
+            move |ix, _| !unparsed.borrow().contains(&ix)
+        });
         let this = cx.entity().downgrade();
         list.set_scroll_handler(move |_, _, cx| {
             // Repaint the "Jump to latest" button's state. (The list is
@@ -774,6 +785,8 @@ impl TranscriptView {
             a11y_on: false,
             a11y_always: false,
             a11y_log: Default::default(),
+            unparsed,
+            drawing: None,
             anchored_user: None,
             now_ms: None,
             executor_clock: None,
@@ -1612,6 +1625,14 @@ impl TranscriptView {
     /// reset (React unmounts its body).
     pub fn toggle(&mut self, key: String, cx: &mut Context<Self>) {
         self.opts.toggled.retain(|k| !Toggle::is_part_of(k, &key));
+        // A card's markdown, whose key is its fold's.
+        if let Some(whole) = key.strip_prefix("fold:")
+            && !self.opts.toggled.contains(&key)
+            && self.md.state(&key).is_some()
+        {
+            self.list.pause_following_tail();
+            self.md.takes_place_of(whole, &key, cx);
+        }
         // A card the find bar's query matches is open for it (ToolCall.tsx's
         // `openedBySearch`): a click still closes it, and opens it again.
         if let Some(own_open) = self
@@ -2686,6 +2707,11 @@ impl TranscriptView {
             Some(frame),
             cx,
         );
+        if let Some(ix) = self.drawing
+            && self.md.unparsed(&key, cx)
+        {
+            self.unparsed.borrow_mut().insert(ix);
+        }
         let el = match self
             .md
             .highlights(&key)
@@ -2779,6 +2805,8 @@ impl TranscriptView {
         let article = self.article(&row).filter(|_| !covered);
         self.covered = covered;
         self.in_pin = pinned.is_some() && !covered;
+        self.drawing = Some(ix);
+        self.unparsed.borrow_mut().remove(&ix);
         let body = match row {
             // The `<div>`s' texts (U22f4a, MessageList.tsx:636-645).
             Row::Older { loading } => {
@@ -2820,6 +2848,7 @@ impl TranscriptView {
         };
         self.in_pin = false;
         self.covered = false;
+        self.drawing = None;
         // The pinned prompt's wrapper keeps its look in the flow too
         // (`bg-background/90 border-b`, 16 px out to the list's edges).
         let body = match pinned {
@@ -3544,6 +3573,7 @@ impl TranscriptView {
             return md;
         };
         let toggle = Toggle::Fold(uuid.to_owned(), index).key();
+        let whole = format!("{kind}:{uuid}:{index}");
         let expanded = matches!(fold, Fold::Expanded);
         let focus = self.pin_focus_handle(format!("fold:{uuid}:{index}"), cx);
         div()
@@ -3585,6 +3615,12 @@ impl TranscriptView {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             // A prompt's fold isn't its bubble's jump.
                             cx.stop_propagation();
+                            if !expanded {
+                                // The rest opens under the reader's line, at
+                                // the end of the chat too.
+                                this.list.pause_following_tail();
+                                this.md.takes_place_of(&whole, &format!("fold:{whole}"), cx);
+                            }
                             this.toggle(toggle.clone(), cx)
                         }))
                         .a11y(),
@@ -4743,11 +4779,12 @@ impl Render for TranscriptView {
             .bg(h(c.background))
             .text_color(h(c.foreground));
         if self.transcript.placeholder != Placeholder::List {
-            self.md.evict();
+            self.md.evict(cx);
             return root.child(self.placeholder(&c, window, cx)).a11y();
         }
         self.splash_gone();
         self.keep_reading_place();
+        self.unparsed.borrow_mut().clear();
         let show_jump =
             !self.list.is_following_tail() && self.list.is_scrolled_to_end() != Some(true);
         let list_el = list(self.list.clone(), cx.processor(Self::render_row))
@@ -4758,7 +4795,7 @@ impl Render for TranscriptView {
         self.pin_stuck = false;
         self.tab_slot.clear();
         let sticky = self.sticky_prompt(window, cx);
-        self.md.evict();
+        self.md.evict(cx);
         self.a11y.evict();
         let lightbox = self.lightbox_view(window, cx);
         let restore = self.restore_view(window, cx);
