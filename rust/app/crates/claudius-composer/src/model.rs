@@ -501,6 +501,8 @@ pub struct Composer {
     held_voice_view: Option<SessionView>,
     voice_send_timer: Option<TimerId>,
     voice_hidden_timer: Option<TimerId>,
+    /// The window is hidden (`document.visibilityState`).
+    window_hidden: bool,
     // ---- bookkeeping ----
     /// The effect deps changed since the last commit.
     dirty: bool,
@@ -697,6 +699,7 @@ impl Composer {
             held_voice_view: None,
             voice_send_timer: None,
             voice_hidden_timer: None,
+            window_hidden: false,
             dirty: false,
             next_id: 0,
             fetches: HashMap::new(),

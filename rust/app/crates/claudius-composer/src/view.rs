@@ -99,7 +99,8 @@ use gpui_kit::{
     ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions,
     Pixels, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    StyledText, Subscription, Task, Window, anchored, canvas, deferred, div, img, point, px,
+    StyledText, Subscription, Task, Window, WindowVisibility, anchored, canvas, deferred, div, img,
+    point, px,
 };
 use serde_json::json;
 
@@ -585,6 +586,11 @@ impl ComposerView {
                 cx.notify();
             }
         });
+        // `useVoice`'s `visibilitychange` listener (CC 2.1.332), in whichever
+        // window the box is: the main one, a split pane or a pop-out.
+        let on_visibility = cx.observe_window_visibility(window, |this, v, window, cx| {
+            this.on_window_visibility(v, window, cx);
+        });
         // The draft still waiting on the debounce goes out when the view
         // does (the TS's unmount flush) or the app quits (its `pagehide`).
         let on_release = cx.on_release(|this: &mut Self, _| this.flush_on_exit());
@@ -613,9 +619,13 @@ impl ComposerView {
                 }
             }
         });
+        let mut model = Composer::new();
+        let hidden = window.visibility() == WindowVisibility::Hidden;
+        // Nothing is dictated yet: no outs.
+        model.voice_visibility_changed(hidden);
         ComposerView {
             target,
-            model: Composer::new(),
+            model,
             view: SessionView::default(),
             editor,
             sudo,
@@ -663,6 +673,7 @@ impl ComposerView {
                 on_sudo,
                 intercept,
                 on_activation,
+                on_visibility,
                 on_release,
                 on_quit,
             ],

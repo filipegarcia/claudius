@@ -20,12 +20,17 @@ use std::time::Duration;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::view::{AudioSource, FakeAudio, MicLook, VoiceLink, VoiceStream, mic_look};
-use claudius_composer::voice::{CaptureError, MicTone, StreamEvent};
+use claudius_composer::voice::{
+    CaptureError, MicTone, SelfStop, StreamEvent, VOICE_HIDDEN_STOP_MS, describe_self_stop,
+};
 use claudius_composer::{ComposerTarget, ComposerView, SessionCall};
 use claudius_gpui_theme::ThemeName;
 use claudius_theme::{Rgba, Theme, color, tailwind};
 use futures::channel::{mpsc, oneshot};
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, WindowVisibility, px,
+    size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
 
@@ -714,4 +719,60 @@ fn the_close_waits_for_the_audio_still_uploading() {
             }
         }
     }
+}
+
+/// Hides or shows the window; nothing is drawn while it is hidden.
+fn show_window(cx: &mut VisualTestContext, visible: bool) {
+    cx.simulate_visibility_change(match visible {
+        true => WindowVisibility::Visible,
+        false => WindowVisibility::Hidden,
+    });
+    cx.run_until_parked();
+}
+
+/// Lets `share` of the time a hidden window may dictate pass.
+fn hidden_time(cx: &mut VisualTestContext, share: f64) {
+    let ms = VOICE_HIDDEN_STOP_MS * share;
+    cx.executor()
+        .advance_clock(Duration::from_millis(ms as u64));
+    cx.run_until_parked();
+}
+
+#[test]
+fn dictation_ends_after_thirty_seconds_in_a_hidden_window() {
+    let mut app = app();
+    let (view, cx, rig) = open(&mut app, FakeAudio::new(), true);
+    let held = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.capture_held());
+    dictating(cx, &rig);
+
+    // Shown again in time: it goes on.
+    show_window(cx, false);
+    hidden_time(cx, 0.9);
+    show_window(cx, true);
+    hidden_time(cx, 2.);
+    assert!(held(cx));
+
+    // Hidden for all of it: the microphone is released, and the notice says why.
+    show_window(cx, false);
+    hidden_time(cx, 0.9);
+    assert!(held(cx));
+    hidden_time(cx, 0.2);
+    assert!(!held(cx));
+    assert!(rig.link.closed());
+    let notice = view.read_with(cx, |v, _| {
+        v.model().voice().footer_notice().map(str::to_owned)
+    });
+    assert_eq!(
+        notice.as_deref(),
+        Some(describe_self_stop(&SelfStop::Hidden).as_str())
+    );
+
+    // Started while hidden, it has its own thirty seconds.
+    view.update_in(cx, |v, window, cx| v.toggle_voice(window, cx));
+    cx.run_until_parked();
+    assert!(held(cx));
+    hidden_time(cx, 0.9);
+    assert!(held(cx));
+    hidden_time(cx, 0.2);
+    assert!(!held(cx));
 }

@@ -41,6 +41,7 @@ impl Composer {
         };
         let mut ran = self.run_voice(outs);
         out.append(&mut ran);
+        self.time_hidden_dictation(&mut out);
         out
     }
 
@@ -98,13 +99,23 @@ impl Composer {
     /// [`VOICE_HIDDEN_STOP_MS`] while dictating stops dictation with a notice.
     pub fn voice_visibility_changed(&mut self, hidden: bool) -> Vec<Out> {
         let mut out = Vec::new();
-        let old = self.voice_hidden_timer.take();
-        self.clear_timer(&mut out, old);
-        if hidden && self.voice.listening() {
-            self.voice_hidden_timer =
-                Some(self.set_timer(&mut out, Timer::VoiceHidden, VOICE_HIDDEN_STOP_MS));
+        if self.window_hidden != hidden {
+            self.window_hidden = hidden;
+            self.time_hidden_dictation(&mut out);
         }
         out
+    }
+
+    /// `useVoice`'s effect on `listening`: dictation in a hidden window gets
+    /// its [`VOICE_HIDDEN_STOP_MS`], from when it is hidden or from when it
+    /// starts there.
+    fn time_hidden_dictation(&mut self, out: &mut Vec<Out>) {
+        let old = self.voice_hidden_timer.take();
+        self.clear_timer(out, old);
+        if self.window_hidden && self.voice.listening() {
+            self.voice_hidden_timer =
+                Some(self.set_timer(out, Timer::VoiceHidden, VOICE_HIDDEN_STOP_MS));
+        }
     }
 
     /// CC 2.1.335: cancel a held Send (Escape, mic click, or editing).

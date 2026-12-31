@@ -24,7 +24,7 @@ use futures::channel::{mpsc, oneshot};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, WindowVisibility, div, px,
 };
 
 use super::live::KeepsFocus as _;
@@ -213,6 +213,20 @@ impl ComposerView {
         let lang = self.voice_lang.clone();
         let outs = self.model.toggle_voice(sid, &lang);
         self.run(outs, window, cx);
+    }
+
+    /// The window was hidden or shown (`visibilitychange`).
+    pub(super) fn on_window_visibility(
+        &mut self,
+        visibility: WindowVisibility,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let hidden = visibility == WindowVisibility::Hidden;
+        let outs = self.model.voice_visibility_changed(hidden);
+        if !outs.is_empty() {
+            self.run(outs, window, cx);
+        }
     }
 
     /// The footer notice's "· dismiss".
