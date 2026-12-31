@@ -1312,6 +1312,8 @@ async fn host(
     publish(&m, applied, &resting, &waking_picture, &waking);
     let mut due: Option<tokio::time::Instant> = None;
     let mut poll = tokio::time::Instant::now() + REST_POLL;
+    let mut quitting = std::pin::pin!(io.lanes.quitting());
+    let mut quit = false;
     loop {
         let busy = m.driver.busy();
         tokio::select! {
@@ -1522,6 +1524,12 @@ async fn host(
                 None => break,
             },
             _ = m.driver.step(), if busy => {}
+            // The app quits before the tab woke: what waits for it isn't
+            // sent, and goes to the draft (GF724, GF727).
+            () = &mut quitting, if waking.is_some() && !quit => {
+                quit = true;
+                give_up(waking.take(), &io);
+            }
             // The other tabs' dots follow their sessions at rest too.
             _ = tokio::time::sleep_until(poll) => {
                 poll = tokio::time::Instant::now() + REST_POLL;

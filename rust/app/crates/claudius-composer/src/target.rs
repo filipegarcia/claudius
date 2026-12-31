@@ -20,7 +20,17 @@ use claudius_client::state::ChatState;
 use claudius_client::{AttachedImage, ClientEnv};
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::oneshot;
+use futures::future::Shared;
 use serde_json::{Value, json};
+
+/// A message on its way ([`ComposerTarget::keep_unsent`]).
+pub struct Unsent {
+    pub session: String,
+    pub text: String,
+    pub images: Vec<AttachedImage>,
+    /// Its `SendResult`.
+    pub answer: Shared<oneshot::Receiver<Value>>,
+}
 
 /// A `useSession()` action the composer calls.
 #[derive(Clone, Debug, PartialEq)]
@@ -187,6 +197,13 @@ pub trait ComposerTarget: Send + Sync + 'static {
     /// need the composer. `false`: the target can't, and the composer makes
     /// the two requests itself.
     fn save_to_draft(&self, _session_id: &str, _text: &str, _images: &[AttachedImage]) -> bool {
+        false
+    }
+
+    /// The composer goes while these are on their way: each one that turns
+    /// out not to be sent goes to its session's draft, in this order.
+    /// `false`: the target can't, and the composer saves what it still sees.
+    fn keep_unsent(&self, _sent: Vec<Unsent>) -> bool {
         false
     }
 

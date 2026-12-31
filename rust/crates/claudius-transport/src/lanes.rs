@@ -15,15 +15,19 @@
 //! A write gives up its place after a while without an answer (the hold),
 //! so a request that hangs can't keep the session's later messages back
 //! for good.
+//!
+//! On quit ([`Lanes::begin_quit`]) a message still waiting its turn doesn't
+//! go out any more: its caller keeps the text. [`Lanes::wait_saved`] waits
+//! for the drafts (GF724).
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use serde_json::Value;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use crate::Transport;
 
@@ -47,7 +51,26 @@ struct Inner {
 /// the driver: a page's last writes still go out in order, before the next
 /// page's.
 #[derive(Clone, Default)]
-pub struct Lanes(Arc<Mutex<Inner>>);
+pub struct Lanes(Arc<Mutex<Inner>>, Arc<Quit>);
+
+/// What a quit asks of the lanes, and what it waits for.
+#[derive(Default)]
+struct Quit {
+    begun: watch::Sender<bool>,
+    saving: Mutex<usize>,
+    saved: Condvar,
+}
+
+/// A draft on its way to the server: [`Lanes::wait_saved`] waits until it is
+/// dropped.
+pub struct Saving(Arc<Quit>);
+
+impl Drop for Saving {
+    fn drop(&mut self) {
+        *self.0.saving.lock().unwrap() -= 1;
+        self.0.saved.notify_all();
+    }
+}
 
 impl std::fmt::Debug for Lanes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -94,12 +117,68 @@ impl Lanes {
     ) -> impl Future<Output = FetchOutcome> + Send + 'static {
         let turn = lane_of(req.method, &req.url, req.body.as_deref())
             .map(|(key, hold)| (self.turn(&key), hold));
+        let route = req.url.rsplit('/').next().unwrap_or_default();
+        let message = req.method == "POST" && matches!(route, "input" | "bash");
+        let saving = (req.method != "GET" && route == "prompt-draft").then(|| self.saving());
+        let quitting = self.quitting();
         async move {
+            let _saving = saving;
             match turn {
-                Some((turn, hold)) => turn.run(hold, transport.fetch_outcome(&req)).await,
+                Some((mut turn, hold)) => {
+                    if message {
+                        let before = turn.after.take();
+                        let mine = async {
+                            if let Some(before) = before {
+                                let _ = before.await;
+                            }
+                        };
+                        tokio::select! {
+                            biased;
+                            () = quitting => return FetchOutcome::Failed("quitting".into()),
+                            () = mine => {}
+                        }
+                    }
+                    turn.run(hold, transport.fetch_outcome(&req)).await
+                }
                 None => transport.fetch_outcome(&req).await,
             }
         }
+    }
+
+    /// The app quits: a message that hasn't left yet stays here.
+    pub fn begin_quit(&self) {
+        self.1.begun.send_replace(true);
+    }
+
+    /// Resolves once the quit has begun.
+    pub fn quitting(&self) -> impl Future<Output = ()> + Send + 'static {
+        let mut begun = self.1.begun.subscribe();
+        async move {
+            if begun.wait_for(|b| *b).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    /// Counts a draft as on its way until the guard is dropped.
+    pub fn saving(&self) -> Saving {
+        *self.1.saving.lock().unwrap() += 1;
+        Saving(self.1.clone())
+    }
+
+    /// Blocks until no draft is on its way, at most `limit`. `false`: one
+    /// still is.
+    pub fn wait_saved(&self, limit: Duration) -> bool {
+        let end = Instant::now() + limit;
+        let mut n = self.1.saving.lock().unwrap();
+        while *n > 0 {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            n = self.1.saved.wait_timeout(n, left).unwrap().0;
+        }
+        true
     }
 }
 
@@ -185,7 +264,10 @@ pub fn lane_of(method: &str, url: &str, body: Option<&str>) -> Option<(String, D
 
 #[cfg(test)]
 mod tests {
+    use claudius_client::effect::FetchId;
+
     use super::*;
+    use crate::{Request, StreamResponse, TransportError};
 
     #[test]
     fn only_a_sessions_own_writes_wait_their_turn() {
@@ -256,5 +338,54 @@ mod tests {
         let (a, b) = (lanes.turn("s"), lanes.turn("s"));
         drop(a);
         assert_eq!(b.run(MESSAGE_HOLD, async { 1 }).await, 1);
+    }
+
+    #[derive(Clone, Default)]
+    struct Slow(Arc<Mutex<Vec<String>>>);
+
+    #[async_trait::async_trait]
+    impl Transport for Slow {
+        async fn send(&self, req: Request) -> Result<StreamResponse, TransportError> {
+            self.0.lock().unwrap().push(req.url.clone());
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            Err(TransportError::Network("slow".into()))
+        }
+
+        fn shared(&self) -> Arc<dyn Transport> {
+            Arc::new(self.clone())
+        }
+    }
+
+    /// GF724: only messages stay behind, and only those that haven't left.
+    #[tokio::test(start_paused = true)]
+    async fn a_quit_keeps_back_the_messages_that_wait() {
+        let lanes = Lanes::new();
+        let net = Arc::new(Slow::default());
+        let fetch = |method: &'static str, route: &str| {
+            let req = FetchRequest {
+                id: FetchId(1),
+                method,
+                url: format!("/api/sessions/a/{route}"),
+                headers: Vec::new(),
+                body: None,
+            };
+            tokio::spawn(lanes.fetch(net.clone(), req))
+        };
+        let first = fetch("POST", "input");
+        let (text, bash) = (fetch("POST", "input"), fetch("POST", "bash"));
+        let (mode, draft) = (fetch("POST", "mode"), fetch("PUT", "prompt-draft"));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        lanes.begin_quit();
+        let refused = FetchOutcome::Failed("quitting".into());
+        assert_eq!(text.await.unwrap(), refused);
+        assert_eq!(bash.await.unwrap(), refused);
+        assert!(!lanes.wait_saved(Duration::ZERO), "the draft is out");
+        assert_ne!(first.await.unwrap(), refused);
+        mode.await.unwrap();
+        draft.await.unwrap();
+        assert!(lanes.wait_saved(Duration::ZERO));
+        let went = net.0.lock().unwrap().clone();
+        let ends = |s: &str| went.iter().filter(|u| u.ends_with(s)).count();
+        assert_eq!((ends("/input"), ends("/bash"), ends("/mode")), (1, 0, 1));
     }
 }

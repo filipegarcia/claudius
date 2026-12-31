@@ -662,7 +662,11 @@ impl Shell {
             main_window: window.window_handle(),
             detached_chats: Default::default(),
             claim: None,
-            tab: WindowTab::new(),
+            tab: {
+                let tab = WindowTab::new();
+                crate::quit::watch(tab.lanes(), cx);
+                tab
+            },
             icons: HashMap::new(),
             store,
             window_hidden: false,
