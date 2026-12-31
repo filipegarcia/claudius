@@ -52,6 +52,9 @@ pub struct GoalBannerView {
     chat_size: ChatSize,
     hidden: bool,
     editing: bool,
+    /// The session the open editor writes to: the bound one when it opened
+    /// (GF193).
+    editing_for: Option<String>,
     editor: Option<Entity<InputState>>,
     _editor_sub: Option<Subscription>,
     /// The banner as it draws (`None`: no bound session).
@@ -85,6 +88,7 @@ impl GoalBannerView {
             chat_size: ChatSize::default(),
             hidden: goal::goal_hidden(hidden_pref),
             editing: false,
+            editing_for: None,
             editor: None,
             _editor_sub: None,
             banner: None,
@@ -192,6 +196,7 @@ impl GoalBannerView {
             }
         };
         self.editing = true;
+        self.editing_for = bound_session(self.target.as_ref());
         editor.update(cx, |e, cx| e.focus(window, cx));
         self.refresh(cx);
     }
@@ -212,12 +217,33 @@ impl GoalBannerView {
         }
     }
 
+    /// The session header unmounted (another page, workspace or session):
+    /// the editor goes, and what was typed with it (GF193).
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.drop_editor();
+        self.refresh(cx);
+        cx.notify();
+    }
+
+    fn drop_editor(&mut self) {
+        self.editing = false;
+        self.editing_for = None;
+        self.editor = None;
+        self._editor_sub = None;
+    }
+
     /// Enter in the editor: a blank goal sends nothing (the composer
     /// doesn't send an empty prompt; `planGoalSubmit`'s `"none"`, this
     /// editor attaching no images); else the editor closes and
     /// `handleGoalSubmit` runs `startGoal(text, text, undefined, {
     /// sendIfGoalFails: true })`.
     pub fn submit(&mut self, cx: &mut Context<Self>) {
+        // The chat moved on before its change arrived here: the goal isn't
+        // for this session.
+        if self.editing && bound_session(self.target.as_ref()) != self.editing_for {
+            self.leave(cx);
+            return;
+        }
         let Some(text) = self.draft(cx) else { return };
         let Some(text) = goal::goal_submit_text(&text) else {
             return;
@@ -270,6 +296,9 @@ impl GoalBannerView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.editing && bound_session(self.target.as_ref()) != self.editing_for {
+            self.drop_editor();
+        }
         let (editing, hidden) = (self.editing, self.hidden);
         let mut next = None;
         self.target.read(&mut |s: &ChatState| {

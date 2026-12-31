@@ -2385,17 +2385,6 @@ mod shell {
         }
     }
 
-    /// How the store's workspace leaves the chat route's (U21p6i12).
-    #[derive(Clone, Copy, Debug)]
-    enum StoreLeaves {
-        /// Another client deletes the chat's workspace: the guard keeps it
-        /// (U21p6i6, U21p6i8).
-        Delete,
-        /// Another client selects another workspace: the list's next read
-        /// moves the selection under the chat (U21p6i10).
-        Select,
-    }
-
     /// The notification center's session on screen while the store's
     /// workspace (`activeId`) is another one than the chat route's
     /// (U21p6i12). The TS reads the URL's `?session=`, which the route's
@@ -2412,7 +2401,8 @@ mod shell {
     /// rows aren't (the TS's cheap exit). Going to claudius's chat closes
     /// no tab of rust-port's. `/diff` asks the route's workspace too
     /// (`workspaceId={activeWorkspaceId}`, ChatSurface.tsx:3039, U21p6i13).
-    fn the_center_reads_the_chat_on_screen(how: StoreLeaves) {
+    #[test]
+    fn the_center_reads_the_chat_another_client_s_delete_keeps() {
         use claudius_notifications::fixture::{Call, FixtureNotificationsData, row};
 
         /// claudius's tab on screen in its own chat.
@@ -2471,10 +2461,7 @@ mod shell {
         // ── the store leaves rust-port: its chat stays on screen, and
         // `markSessionRead`'s new `activeId` runs the chat's effect again
         // (its deps, :1136), on rust-port's session
-        match how {
-            StoreLeaves::Delete => assert!(now(fixture.workspaces_data().remove(W2))),
-            StoreLeaves::Select => now(fixture.select_workspace(W1)).unwrap(),
-        }
+        assert!(now(fixture.workspaces_data().remove(W2)));
         settle(cx);
         assert_eq!(route(cx, &shell), Route::chat(W2));
         let center = cx
@@ -2561,13 +2548,21 @@ mod shell {
         assert!(unread("x-own"));
     }
 
+    /// Another client selects another workspace under a listed one's chat:
+    /// the URL wins, so the rails stay on it too (GF195).
     #[test]
-    fn the_center_reads_the_chat_another_client_s_delete_keeps() {
-        the_center_reads_the_chat_on_screen(StoreLeaves::Delete);
-    }
-
-    #[test]
-    fn the_center_reads_the_chat_another_client_s_select_leaves() {
-        the_center_reads_the_chat_on_screen(StoreLeaves::Select);
+    fn another_client_s_select_leaves_the_rails_on_the_page_s_workspace() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        click(cx, "ws-1");
+        assert_eq!(route(cx, &shell), Route::chat(W2));
+        now(fixture.select_workspace(W1)).unwrap();
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::chat(W2));
+        let active = cx.read(|cx| {
+            let s = shell.read(cx).state();
+            s.active_workspace().map(|w| w.id.clone())
+        });
+        assert_eq!(active.as_deref(), Some(W2));
     }
 }

@@ -238,6 +238,36 @@ fn they_follow_the_shown_tab() {
     assert_eq!(banner(&shell, cx), Some(Banner::Empty));
 }
 
+/// GF193: a goal being typed doesn't follow the user to another tab, page
+/// or workspace.
+#[test]
+fn a_goal_being_typed_closes_with_its_session() {
+    let leaves: [fn(&mut ShellState) -> Vec<Effect>; 3] = [
+        |s| s.select_tab(ids::COMPACTION),
+        |s| s.nav("nav.git"),
+        |s| s.cycle_workspace(true),
+    ];
+    for leave in leaves {
+        let mut app = app();
+        let (shell, _, cx) = open(&mut app, true);
+        let goal = cx.read(|cx| shell.read(cx).goal_view()).expect("the row");
+        goal.update_in(cx, |g, window, cx| {
+            g.open_editor(window, cx);
+            g.set_draft("for the first session", window, cx);
+        });
+        settle(cx);
+        assert!(drawn(cx, "goal-banner-editor"));
+        act(&shell, cx, leave);
+        assert_eq!(
+            goal.read_with(cx, |g, cx| (g.editing(), g.draft(cx))),
+            (false, None)
+        );
+        assert!(!drawn(cx, "goal-banner-editor"));
+        act(&shell, cx, ShellState::back);
+        assert!(!goal.read_with(cx, |g, _| g.editing()));
+    }
+}
+
 #[test]
 fn focus_hides_the_rail_and_zen_the_goal_row() {
     let mut app = app();

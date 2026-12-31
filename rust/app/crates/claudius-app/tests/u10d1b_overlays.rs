@@ -15,6 +15,7 @@ use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::overlays::OverlayKind;
 use claudius_app::shell::{Appearance, Shell};
+use claudius_app::state::{Effect, ShellState};
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_chat::source::TranscriptChange;
@@ -303,6 +304,77 @@ fn output_style_command_opens_lists_picks_and_patches() {
     cx.simulate_keystrokes("escape");
     settle(cx);
     assert_eq!(kind(&h.shell, cx), None);
+}
+
+/// GF194: a tab switch under the open picker lists and PATCHes the new
+/// session.
+#[test]
+fn an_open_output_style_follows_the_shown_tab() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+    send(&h.shell, cx, "/output-style");
+    let first = cx.read(|cx| h.shell.read(cx).chat_tab()).unwrap();
+    h.shell
+        .update(cx, |s, cx| s.update_state(cx, |s| s.cycle_tab(true)));
+    settle(cx);
+    let second = cx.read(|cx| h.shell.read(cx).chat_tab()).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::OutputStyle));
+    let concise = cx
+        .debug_bounds("output-style-row-concise")
+        .expect("concise row rendered");
+    cx.simulate_click(concise.center(), Modifiers::none());
+    settle(cx);
+    let set: Vec<String> = h
+        .overlay_data
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            OverlayRequest::SetOutputStyle { session_id, .. } => Some(session_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(set, [second]);
+}
+
+/// GF194: the chat's overlays go with the chat, before the next frame; the
+/// palette stays.
+#[test]
+fn the_chat_s_overlays_close_with_the_chat() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+    let leaves: [fn(&mut ShellState) -> Vec<Effect>; 2] =
+        [|s| s.nav("nav.git"), |s| s.cycle_workspace(true)];
+    for name in [
+        "context",
+        "skills",
+        "diff",
+        "status",
+        "rename",
+        "worktrees",
+        "output-style",
+        "mobile",
+        "cost",
+    ] {
+        for leave in leaves {
+            h.shell.update_in(cx, |s, window, cx| {
+                assert!(s.open_named_overlay(name, window, cx));
+                assert!(s.overlay_kind().is_some(), "{name}");
+                s.update_state(cx, leave);
+                assert_eq!(s.overlay_kind(), None, "{name}");
+            });
+            settle(cx);
+            h.shell
+                .update(cx, |s, cx| s.update_state(cx, ShellState::back));
+            settle(cx);
+            assert_eq!(kind(&h.shell, cx), None, "{name}");
+        }
+    }
+    h.shell.update_in(cx, |s, window, cx| {
+        s.toggle_command_palette(window, cx);
+        s.update_state(cx, |s| s.nav("nav.git"));
+    });
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Palette));
 }
 
 /// `cc-parity-2.1.275-status-account`: `/status` opens the status card with

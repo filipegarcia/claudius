@@ -187,6 +187,9 @@ pub(crate) struct OverlaySlot {
     view: Option<(OverlayKind, OverlayView)>,
     restore: Option<FocusHandle>,
     _sub: Option<Subscription>,
+    /// What the open Context, Skills or Output style overlay reads: the
+    /// chat's session (and for Skills, its lists), as last drawn (GF194).
+    reads: Option<String>,
     /// The shell's focus-lost fallback, once [`sync`] registered it.
     focus_lost: Option<Subscription>,
     /// The context / skills / diff overlays' routes (U10b1).
@@ -1391,6 +1394,7 @@ impl Shell {
     ) {
         self.overlay.view = Some((kind, view));
         self.overlay._sub = Some(sub);
+        self.overlay.reads = self.overlay_reads(cx);
         self.overlay_focus(window, cx);
         cx.notify();
     }
@@ -1413,6 +1417,59 @@ impl Shell {
             None => return,
         };
         window.focus(&focus, cx);
+    }
+
+    /// Closes the open overlay when it is the chat's (`ChatSurface`
+    /// unmounted). The focus goes to the shell as its field leaves the tree
+    /// ([`sync`]'s fallback).
+    pub(crate) fn drop_chat_overlay(&mut self, cx: &mut Context<Self>) {
+        if self
+            .overlay_kind()
+            .is_some_and(OverlayKind::is_chat_surface)
+        {
+            self.overlay.view = None;
+            self.overlay._sub = None;
+            self.overlay.restore = None;
+            cx.notify();
+        }
+    }
+
+    /// What the open overlay's props say it reads, for the ones that load
+    /// it when they change (`sessionId`; Skills' lists too).
+    fn overlay_reads(&self, cx: &App) -> Option<String> {
+        match self.overlay_kind()? {
+            OverlayKind::Context => Some(self.overlay_session().unwrap_or_default()),
+            OverlayKind::Skills => {
+                let lists = self.live_chat().map(|c| {
+                    let s = c.state();
+                    (
+                        s.agents.len(),
+                        s.skills.len(),
+                        s.slash_commands.len(),
+                        s.cwd.clone(),
+                    )
+                });
+                Some(format!("{:?} {lists:?}", self.overlay_session()))
+            }
+            OverlayKind::OutputStyle => self.chat_session_id(cx),
+            _ => None,
+        }
+    }
+
+    /// The chat went to another session under an open Context, Skills or
+    /// Output style overlay: it opens again on that one, as the TS's loads
+    /// for its new `sessionId` (GF194).
+    fn follow_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = match self.overlay_kind() {
+            Some(OverlayKind::Context) => "context",
+            Some(OverlayKind::Skills) => "skills",
+            Some(OverlayKind::OutputStyle) => "output-style",
+            _ => return,
+        };
+        let reads = self.overlay_reads(cx);
+        if reads.is_some() && reads != self.overlay.reads {
+            self.open_named_overlay(name, window, cx);
+        }
     }
 
     /// Closes the open overlay and gives the focus back.
@@ -1447,6 +1504,7 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         });
         shell.overlay.focus_lost = Some(sub);
     }
+    shell.follow_session(window, cx);
     // The open `/diff` follows the session's edits (`refreshToken`).
     if let Some(v) = shell.diff_overlay() {
         let token = shell.diff_token();
@@ -1553,7 +1611,9 @@ fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
             Some(v.clone().into_any_element())
         }
+        // `overlay === "output-style" && session.sessionId`.
         Some((_, OverlayView::OutputStyle(v))) => {
+            shell.chat_session_id(cx)?;
             v.update(cx, |v, cx| v.set_theme(theme, cx));
             Some(v.clone().into_any_element())
         }

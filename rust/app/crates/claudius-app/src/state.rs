@@ -199,6 +199,9 @@ pub struct ShellState {
     /// the page (`WorkspaceRedirects.tsx:167, :183`) until a read succeeds.
     /// Holds the message.
     workspaces_error: Option<String>,
+    /// The last list read sent, and the latest-sent one applied (GF195).
+    reads_sent: u64,
+    read_applied: u64,
     /// The published customizations' names (`None`: not known yet).
     enabled_customizations: Option<Vec<String>>,
     /// A live chat boots each workspace's strip (U04b): the shell's own
@@ -237,6 +240,8 @@ impl Default for ShellState {
             listed: false,
             workspaces_loading: false,
             workspaces_error: None,
+            reads_sent: 0,
+            read_applied: 0,
             enabled_customizations: None,
             live_chat: false,
             guard: None,
@@ -577,7 +582,8 @@ impl ShellState {
     /// it so global pages like `/plugins` see the new workspace's root on
     /// their next sync, matching `useWorkspaces.ts`'s `resolveActiveId`; a
     /// re-read with the same hint, `None`, or an unknown id keeps this
-    /// window's local selection.
+    /// window's local selection, and so does any hint while a listed
+    /// workspace's page is on screen (GF195).
     ///
     /// A route whose workspace the guard is asking about, and which the
     /// list now holds, arrives at once: the guard renders a `known` id
@@ -592,6 +598,23 @@ impl ShellState {
         if let Some(g) = self.guard.as_mut() {
             g.asking = None;
         }
+    }
+
+    /// A read of the workspace list goes out: its number, for
+    /// [`Self::workspaces_read_lands`].
+    pub fn workspaces_read_sent(&mut self) -> u64 {
+        self.reads_sent += 1;
+        self.reads_sent
+    }
+
+    /// Whether read `n`'s answer still counts: not once one sent after it
+    /// was applied, which is newer (GF195).
+    pub fn workspaces_read_lands(&mut self, n: u64) -> bool {
+        if n < self.read_applied {
+            return false;
+        }
+        self.read_applied = n;
+        true
     }
 
     /// `GET /api/workspaces` failed (U21p6i9(d)): keeps the existing
@@ -632,7 +655,15 @@ impl ShellState {
         if first && (!failed_before || matches!(self.route(), Route::Welcome)) {
             return self.replace_url("/");
         }
-        if self.store_active != prev_active
+        // On a listed workspace's page the URL wins (`urlMatch`,
+        // useWorkspaces.ts), and its visit is what the cookie says after it:
+        // a late answer to an earlier select moves nothing (GF195).
+        let on_listed = self
+            .route()
+            .workspace()
+            .is_some_and(|id| route::Workspaces::exists(self, id));
+        if !on_listed
+            && self.store_active != prev_active
             && let Some(id) = self.store_active.as_deref()
             && route::Workspaces::exists(self, id)
         {
@@ -672,6 +703,8 @@ impl ShellState {
     /// `updateWorkspace`): neither makes a new `active`.
     pub fn workspaces_edited(&mut self, list: WorkspaceList) -> Vec<Effect> {
         let stamp = self.workspaces_stamp;
+        // A read already out would bring the old list back.
+        self.read_applied = self.workspaces_read_sent();
         let effects = self.workspaces_loaded(list);
         self.workspaces_stamp = stamp;
         effects
@@ -1435,6 +1468,39 @@ mod tests {
         let effects = s.select_workspace(W1);
         assert!(effects.contains(&Effect::SelectWorkspace(W1.into())));
         assert_eq!(s.active_workspace().unwrap().id, W1);
+    }
+
+    /// GF195: C is on screen when the answers to B's select arrive.
+    #[test]
+    fn a_late_answer_leaves_the_page_s_workspace_active() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        s.select_workspace(W2);
+        s.select_workspace(W3);
+        s.workspaces_loaded(list(Some(W2)));
+        assert_eq!(s.route(), &Route::chat(W3));
+        assert_eq!(s.active_workspace().unwrap().id, W3);
+        s.navigate(Route::Plugins);
+        assert_eq!(s.active_workspace().unwrap().id, W3);
+    }
+
+    #[test]
+    fn an_older_list_read_never_replaces_a_newer_one() {
+        let mut s = ShellState::new();
+        let (first, second, third) = (
+            s.workspaces_read_sent(),
+            s.workspaces_read_sent(),
+            s.workspaces_read_sent(),
+        );
+        assert!(s.workspaces_read_lands(second));
+        assert!(!s.workspaces_read_lands(first));
+        assert!(s.workspaces_read_lands(third));
+        // An optimistic edit is newer than a read already out.
+        let out = s.workspaces_read_sent();
+        s.workspaces_edited(list(Some(W1)));
+        assert!(!s.workspaces_read_lands(out));
+        let next = s.workspaces_read_sent();
+        assert!(s.workspaces_read_lands(next));
     }
 
     #[test]

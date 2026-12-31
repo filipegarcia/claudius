@@ -352,6 +352,8 @@ pub struct Shell {
     /// `CLAUDIUS_A11Y_DUMP=<path>` post-frame tree dumper (U22n).
     pub(crate) a11y_dump: crate::a11y_dump::A11yDumpSlot,
     pub(crate) chat: Option<ChatSlot>,
+    /// The workspace whose chat page is on screen, as `run` last saw it.
+    chat_shown: Option<String>,
     /// Split-view secondary pane state (U40).
     pub(crate) split: crate::split_view::SplitPaneState,
     /// Handle to the main window (for focusing on dock-back, U41).
@@ -642,6 +644,7 @@ impl Shell {
             pills: Default::default(),
             a11y_dump: crate::a11y_dump::A11yDumpSlot::from_env(),
             chat: None,
+            chat_shown: None,
             split,
             main_window: window.window_handle(),
             detached_chats: Default::default(),
@@ -1444,6 +1447,7 @@ impl Shell {
     /// document counter (used both by [`Self::document_load`] and when
     /// Back/Forward traverses across documents, U21p6i7).
     fn apply_document_load(&mut self, cx: &mut Context<Self>) {
+        self.chat_left(cx);
         self.chat = None;
         self.split.teardown_chat();
         self.page_gone();
@@ -1529,20 +1533,37 @@ impl Shell {
         self.update_state(cx, |s| s.back());
     }
 
+    /// The answer to list read `sent` ([`ShellState::workspaces_read_sent`]):
+    /// taken unless a newer one was, which it never replaces (GF195).
+    /// Whether the read worked.
+    pub(crate) fn workspaces_answered(
+        &mut self,
+        sent: u64,
+        res: anyhow::Result<crate::data::WorkspaceList>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let read = res.is_ok();
+        if self.state.workspaces_read_lands(sent) {
+            let effects = match res {
+                Ok(list) => {
+                    let effects = self.state.workspaces_loaded(list);
+                    self.load_icons(cx);
+                    effects
+                }
+                Err(e) => self.state.workspaces_load_failed(e.to_string()),
+            };
+            self.run(effects, cx);
+        }
+        read
+    }
+
     fn load_workspaces(&mut self, cx: &mut Context<Self>) {
+        let sent = self.state.workspaces_read_sent();
         let fut = self.data.workspaces();
         cx.spawn(async move |this, cx| {
             let res = fut.await;
             this.update(cx, |this, cx| {
-                let effects = match res {
-                    Ok(list) => {
-                        let effects = this.state.workspaces_loaded(list);
-                        this.load_icons(cx);
-                        effects
-                    }
-                    Err(e) => this.state.workspaces_load_failed(e.to_string()),
-                };
-                this.run(effects, cx);
+                this.workspaces_answered(sent, res, cx);
                 crate::deep_links::flush(this, cx);
             })
             .ok();
@@ -1652,6 +1673,15 @@ impl Shell {
         }
     }
 
+    /// `ChatSurface` unmounted (another page or workspace, a page load):
+    /// its overlay and the goal being typed go with it (GF193, GF194).
+    fn chat_left(&mut self, cx: &mut Context<Self>) {
+        self.drop_chat_overlay(cx);
+        if let Some(goal) = self.goal_view.clone() {
+            goal.update(cx, |g, cx| g.leave(cx));
+        }
+    }
+
     /// Runs what the state asked for.
     pub(crate) fn run(&mut self, effects: Vec<Effect>, cx: &mut Context<Self>) {
         for effect in effects {
@@ -1741,6 +1771,11 @@ impl Shell {
                 }
                 Effect::DocumentLoad => self.apply_document_load(cx),
             }
+        }
+        let chat = self.chat_page();
+        if chat != self.chat_shown {
+            self.chat_shown = chat;
+            self.chat_left(cx);
         }
         crate::sessions::view::sync(self, cx);
         self.sync_git(cx);
