@@ -182,7 +182,7 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>, pane: PaneId) -> RowAction
                 let _ = shell.update(cx, |s, cx| {
                     s.select_tab_routed(&session_id, cx);
                     if !pane.in_main_window() {
-                        let _ = s.main_window.update(cx, |_, w, _| w.activate_window());
+                        crate::main_window::show(s.main_window, cx);
                     }
                 });
             }),

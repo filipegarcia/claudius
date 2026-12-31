@@ -288,7 +288,7 @@ impl Shell {
     pub(crate) fn open_page(&mut self, pane: PaneId, url: &str, cx: &mut Context<Self>) {
         self.open_url(url, cx);
         if !pane.in_main_window() {
-            let _ = self.main_window.update(cx, |_, w, _| w.activate_window());
+            crate::main_window::show(self.main_window, cx);
         }
     }
 
