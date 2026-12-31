@@ -48,7 +48,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, scroll, tab_leaves,
+    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, held_row, scroll,
+    tab_leaves,
 };
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::text_box::TextBox;
@@ -2603,43 +2604,47 @@ impl GitScreen {
             let fg80 = a(c.foreground, 80.);
             // The group's `<button>`: named by its text (the title, then
             // the count), with no `aria-expanded` (ChangesList.tsx:674-685).
-            let mut group = div().border_b_1().border_color(a(c.border, 60.)).child(
-                hit(format!("changes-group-{}", key.as_str()))
-                    .pressable(Role::Button, format!("{title} {}", items.len()), c.accent)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(m) = this.mounted.as_mut() {
-                            m.page.toggle_group(key);
-                            cx.notify();
-                        }
-                    }))
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .gap(px(4.))
-                    .px(px(12.))
-                    .py(px(4.))
-                    .map(text_px(11., 14.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(fg80)
-                    .hover(move |d| d.bg(panel_2))
-                    .child(icon(
-                        if collapsed {
-                            "ChevronRight"
-                        } else {
-                            "ChevronDown"
-                        },
-                        12.,
-                        muted,
-                    ))
-                    .child(title)
-                    .child(
-                        div()
-                            .ml(px(4.))
-                            .text_color(muted)
-                            .child(items.len().to_string()),
-                    )
-                    .a11y(),
-            );
+            let mut group = div()
+                .border_b_1()
+                .border_color(a(c.border, 60.))
+                .child(held_row(
+                    format!("group-{}", key.as_str()),
+                    hit(format!("changes-group-{}", key.as_str()))
+                        .pressable(Role::Button, format!("{title} {}", items.len()), c.accent)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(m) = this.mounted.as_mut() {
+                                m.page.toggle_group(key);
+                                cx.notify();
+                            }
+                        }))
+                        .flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(4.))
+                        .px(px(12.))
+                        .py(px(4.))
+                        .map(text_px(11., 14.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fg80)
+                        .hover(move |d| d.bg(panel_2))
+                        .child(icon(
+                            if collapsed {
+                                "ChevronRight"
+                            } else {
+                                "ChevronDown"
+                            },
+                            12.,
+                            muted,
+                        ))
+                        .child(title)
+                        .child(
+                            div()
+                                .ml(px(4.))
+                                .text_color(muted)
+                                .child(items.len().to_string()),
+                        )
+                        .a11y(),
+                ));
             if !collapsed {
                 if p.group_by_directory {
                     let tree = changes::build_dir_tree(items);
@@ -2865,7 +2870,8 @@ impl GitScreen {
                     .child(node.file_paths.len().to_string()),
             )
             .a11y();
-        let mut out = vec![row.into_any_element()];
+        let held = held_row(format!("dir-{}-{}", mode.as_str(), node.path), row);
+        let mut out = vec![held.into_any_element()];
         if !collapsed {
             out.extend(self.dir_children(p, node, mode, depth + 1, c, cx));
         }
@@ -3120,7 +3126,7 @@ impl GitScreen {
                 }
             })
             .a11y();
-        row.into_any_element()
+        held_row(format!("file-{}-{}", mode.as_str(), f.path), row).into_any_element()
     }
 
     fn open_row_menu(
@@ -4127,12 +4133,17 @@ impl Render for GitScreen {
                             .border_r_1()
                             .border_color(h(c.border))
                             .child(
+                                // The status is read again every 4 s, and a
+                                // row's revert asks nothing: the rows stay
+                                // where they are, under the error line too
+                                // (GF633).
                                 div()
                                     .id("changes-scroll")
                                     .flex_1()
                                     .min_h_0()
                                     .overflow_y_scroll()
                                     .scroll_focus_into_view(&self.changes_scroll)
+                                    .hold_in_window()
                                     .child(changes),
                             )
                             .child(commit),
