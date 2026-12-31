@@ -2120,17 +2120,34 @@ pub async fn diff_branch_against_worktree(cwd: &str, branch: &str) -> Result<Str
 /// is missing, the probe fails, or the value is blank. The last of several
 /// values wins (git's `--get`).
 pub async fn get_origin_remote_url(cwd: &str) -> Option<String> {
-    if !is_git_installed().await {
-        return None;
+    origin_remote_url(cwd).await.unwrap_or_default()
+}
+
+/// [`get_origin_remote_url`]; `Err` when git was stopped (its time limit)
+/// before it could say.
+pub(crate) async fn origin_remote_url(cwd: &str) -> Result<Option<String>, ()> {
+    let ask = |args: &'static [&'static str], cwd, ms| async move {
+        let limit = Duration::from_millis(ms);
+        match run("git", args, cwd, None, limit, EXEC_FILE_MAX_BUFFER).await {
+            Ok(run) => match run.exit {
+                Exit::Code(0) if !run.overflow => Ok(Some(run.stdout)),
+                Exit::Code(_) => Ok(None),
+                _ => Err(()),
+            },
+            Err(_) => Ok(None),
+        }
+    };
+    // `isGitInstalled`, then the value.
+    if ask(&["--version"], None, INSTALLED_TIMEOUT_MS)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
     }
-    let out = exec_file_ok(
-        &["config", "--get", "remote.origin.url"],
-        Some(Path::new(cwd)),
-        TIMEOUT_MS,
-    )
-    .await?;
-    let url = js::trim(&out);
-    (!url.is_empty()).then(|| url.to_owned())
+    let args = &["config", "--get", "remote.origin.url"];
+    let out = ask(args, Some(Path::new(cwd)), TIMEOUT_MS).await?;
+    let url = js::trim(out.as_deref().unwrap_or_default());
+    Ok((!url.is_empty()).then(|| url.to_owned()))
 }
 
 /// `RemoteOp`.

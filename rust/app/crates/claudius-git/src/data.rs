@@ -44,8 +44,8 @@ use serde_json::{Map, Value, json};
 
 use crate::changes::DiffMode;
 use crate::types::{
-    BranchInfo, CommitOk, DiffPayload, FilePayload, GitStatusPayload, PrStatusPayload, ShellOut,
-    js_number,
+    BaseDivergence, BranchInfo, CommitOk, DiffPayload, FilePayload, GitStatusPayload,
+    PrStatusPayload, ShellOut, js_number,
 };
 
 /// An answer: the value, or the error text the page shows.
@@ -220,6 +220,14 @@ fn post_json(url: String, text: String) -> Request {
     Request::post(url)
         .header("Content-Type", "application/json")
         .body(text)
+}
+
+/// `lookup` and `defaultBase` of a `GET git/pr-status` answer (GF1050).
+pub fn failed_lookup(j: &Value) -> (bool, Option<BaseDivergence>) {
+    (
+        field(j, "lookup").and_then(Value::as_str) == Some("failed"),
+        field(j, "defaultBase").and_then(|v| serde_json::from_value(v.clone()).ok()),
+    )
 }
 
 /// Every request the trait's methods send, for the transport and the
@@ -695,12 +703,11 @@ impl GitData for TransportGitData {
             };
             let badge = field(&j, "badge").and_then(|v| serde_json::from_value(v.clone()).ok());
             let base = field(&j, "base").and_then(|v| serde_json::from_value(v.clone()).ok());
-            let default_base =
-                field(&j, "defaultBase").and_then(|v| serde_json::from_value(v.clone()).ok());
+            let (failed, default_base) = failed_lookup(&j);
             PrStatusPayload {
                 badge,
                 base,
-                failed: field(&j, "lookup").and_then(Value::as_str) == Some("failed"),
+                failed,
                 default_base,
             }
         }

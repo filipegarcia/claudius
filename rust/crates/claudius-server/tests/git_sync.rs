@@ -892,7 +892,9 @@ fn replays_the_ts_golden() {
     );
     assert_eq!(known_seen, KNOWN.len());
     assert_eq!(better_seen, BETTER.len());
-    assert_eq!(failed_lookups, 6);
+    // Five answers of `gh` that say nothing, and `gh`, the branch read and
+    // `git --version` stopped at their limits.
+    assert_eq!(failed_lookups, 8);
 
     for (call, caller) in all_calls.iter().zip(&callers) {
         assert_no_injected_options(call, *caller);

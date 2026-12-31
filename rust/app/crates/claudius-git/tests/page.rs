@@ -1731,3 +1731,22 @@ fn a_failed_lookup_doesnt_change_the_base() {
     ask(&mut p, failed);
     assert_eq!(p.base_chip().unwrap().text, "↓5 behind release");
 }
+
+/// GF998: the status is still read while the commit runs, or nobody would
+/// hear that it waits.
+#[test]
+fn the_status_is_read_during_a_commit() {
+    let (mut p, outs) = GitPage::new(scope());
+    let t = ticket(&outs, |r| *r == Req::Status);
+    let outs = p.reply(t, Reply::Status(Ok(status("main", files())), 1.));
+    let timer = outs
+        .iter()
+        .find_map(|o| match o {
+            Out::Arm { timer, .. } => Some(*timer),
+            _ => None,
+        })
+        .expect("the poll's timer");
+    p.busy = Some(Busy::Commit);
+    let outs = p.timer_fired(timer, true);
+    assert!(reqs(&outs).contains(&Req::Status));
+}

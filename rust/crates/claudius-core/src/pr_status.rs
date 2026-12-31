@@ -39,7 +39,7 @@ use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
 use crate::db_agents::{as_str, number, number_json, with_infinities};
-use crate::exec_file::{self, ErrorCode, ExecFileOptions};
+use crate::exec_file::{self, ErrorCode, ExecFileError, ExecFileOptions, ExecFileOutput};
 use crate::git;
 use crate::js_string::{self, NoPrimitive};
 
@@ -518,17 +518,25 @@ static CACHE: LazyLock<Mutex<HashMap<String, Hit>>> = LazyLock::new(Default::def
 
 /// `currentBranch`: `git rev-parse --abbrev-ref HEAD` in `cwd` (2 s), JS-
 /// trimmed; `None` when that fails, is blank, or reads `HEAD` (detached).
-async fn current_branch(cwd: &str) -> Option<String> {
+/// `Err` when git was stopped before it could say.
+async fn current_branch(cwd: &str) -> Result<Option<String>, ()> {
     let opts = ExecFileOptions {
         cwd: Some(Path::new(cwd)),
         timeout_ms: BRANCH_TIMEOUT_MS,
         ..ExecFileOptions::default()
     };
-    let out = exec_file::exec_file("git", &["rev-parse", "--abbrev-ref", "HEAD"], opts)
-        .await
-        .ok()?;
-    let branch = js::trim(&out.stdout);
-    (!branch.is_empty() && branch != "HEAD").then(|| branch.to_owned())
+    branch_of(exec_file::exec_file("git", &["rev-parse", "--abbrev-ref", "HEAD"], opts).await)
+}
+
+fn branch_of(run: Result<ExecFileOutput, ExecFileError>) -> Result<Option<String>, ()> {
+    match run {
+        Ok(out) => {
+            let branch = js::trim(&out.stdout);
+            Ok((!branch.is_empty() && branch != "HEAD").then(|| branch.to_owned()))
+        }
+        Err(e) if e.code == ErrorCode::Null => Err(()),
+        Err(_) => Ok(None),
+    }
 }
 
 /// What a failed lookup leaves: the last answer for the branch, if any.
@@ -547,13 +555,17 @@ pub async fn get_pr_status(cwd: &str) -> Option<Value> {
 
 /// [`get_pr_status`], and whether the lookup failed.
 pub async fn look_up(cwd: &str) -> Lookup {
-    let url = git::get_origin_remote_url(cwd).await;
+    let Ok(url) = git::origin_remote_url(cwd).await else {
+        return after_failure(None);
+    };
     let host = detect_git_remote_host(url.as_deref());
     if host == GitRemoteHost::Other {
         return Lookup::default();
     }
-    let Some(branch) = current_branch(cwd).await else {
-        return Lookup::default();
+    let branch = match current_branch(cwd).await {
+        Ok(Some(branch)) => branch,
+        Ok(None) => return Lookup::default(),
+        Err(()) => return after_failure(None),
     };
     if reads_as_number(&branch) {
         return Lookup::default();
@@ -718,6 +730,22 @@ mod tests {
             ])),
             "failing"
         );
+    }
+
+    /// GF1050: git that was stopped hasn't said there is no branch.
+    #[test]
+    fn a_stopped_git_is_a_failed_lookup() {
+        let failed = |code| {
+            branch_of(Err(ExecFileError {
+                message: String::new(),
+                code,
+                stdout: String::new(),
+                stderr: String::new(),
+            }))
+        };
+        assert_eq!(failed(ErrorCode::Null), Err(()));
+        assert_eq!(failed(ErrorCode::Exit(128)), Ok(None));
+        assert_eq!(failed(ErrorCode::Name("ENOENT".into())), Ok(None));
     }
 
     /// GF1049: the branch's own pull request, or none.

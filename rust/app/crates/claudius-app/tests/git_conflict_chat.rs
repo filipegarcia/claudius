@@ -23,7 +23,7 @@ use claudius_app::store::LocalStore;
 use claudius_app::tab_store::TabPage;
 use claudius_git::data::GitData;
 use claudius_git::fixture::FixtureGitData;
-use claudius_git::page::{conflict_prompt, pull_conflict_prompt};
+use claudius_git::page::{ConflictOf, Conflicts, conflict_prompt};
 use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::UnboundedReceiver;
 use gate::{Gated, LIMIT, Seen};
@@ -276,12 +276,13 @@ fn conflict(shell: &Entity<Shell>, cx: &mut VisualTestContext, op: Op) -> String
         });
         click(cx, "git-question-ok");
         if asked.starts_with("Open Claude Code to resolve 1 ") {
-            let files = [FILE.to_owned()];
-            return match op {
-                Op::Pull => pull_conflict_prompt(&files),
-                Op::Merge => conflict_prompt(false, "main", &files),
-                Op::Rebase => conflict_prompt(true, "current onto main", &files),
+            let from = match op {
+                Op::Pull => ConflictOf::Pull,
+                Op::Merge => ConflictOf::Merge("main".into()),
+                Op::Rebase => ConflictOf::Rebase("current onto main".into()),
             };
+            let paths = vec![FILE.to_owned()];
+            return conflict_prompt(&Conflicts { from, paths }, None);
         }
     }
     panic!("{op:?}: no offer to open Claude Code");

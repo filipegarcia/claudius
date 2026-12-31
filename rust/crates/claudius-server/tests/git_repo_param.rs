@@ -38,9 +38,18 @@ fn create_workspace(port: u16, body: &Value) -> String {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let st = Command::new("git")
+    let mut cmd = Command::new("git");
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    let st = cmd
         .args(args)
         .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .stdin(std::process::Stdio::null())
         .status()
         .expect("git");
     assert!(st.success(), "git {args:?} in {}", dir.display());
@@ -361,4 +370,59 @@ fn repo_on_a_customization_is_its_mirror_primary_only() {
         (404, r#"{"error":"customization not found"}"#.into())
     );
     assert_unknown(port, "cust_nope", &["primary"]);
+}
+
+/// What only the Rust server takes and says, in the words of the native page
+/// (`the_rust_servers_own_fields` in claudius-git).
+#[test]
+fn the_native_pages_own_requests() {
+    let world = World::new();
+    let srv = Server::spawn_with(&world, &fake_bin(), &[]);
+    let port = srv.port;
+    let root = world.root.path().canonicalize().unwrap();
+    let (top, bare) = (root.join("top"), root.join("bare.git"));
+    repo_with(&top.join("app"), "unused", "");
+    std::fs::remove_dir_all(top.join("app/.git")).unwrap();
+    git_init(&top);
+    let id = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    git(&top, &["checkout", "-q", "-b", "mine"]);
+    git(
+        &top,
+        &[&id[..], &["commit", "-q", "--allow-empty", "-m", "one"]].concat(),
+    );
+    git(&root, &["init", "-q", "--bare", s(&bare)]);
+    git(&top, &["remote", "add", "origin", s(&bare)]);
+    git(&top, &["remote", "add", "other", s(&root.join("none.git"))]);
+    let ws = create_workspace(
+        port,
+        &json!({"name": "App", "rootPath": s(&top.join("app"))}),
+    );
+
+    let (_, status) = get_json(port, &format!("/api/workspaces/{ws}/git/status"));
+    assert_eq!(status["prefix"], "app/", "{status}");
+    assert_eq!(status["pushRemote"], "origin", "{status}");
+
+    // The branch the question named isn't the current one any more (GF697).
+    let push = |branch: &str| {
+        let body = json!({"op": "push", "branch": branch}).to_string();
+        http(
+            port,
+            "POST",
+            &format!("/api/workspaces/{ws}/git/remote"),
+            &body,
+        )
+    };
+    let pushed = bare.join("refs/heads/mine");
+    let (st, body) = push("other");
+    assert_ne!(st, 200, "{body}");
+    assert!(body.contains("Nothing was pushed"), "{body}");
+    assert!(!pushed.exists());
+    let (st, body) = push("mine");
+    assert_eq!(st, 200, "{body}");
+    assert!(pushed.exists());
+
+    // Nothing waits for a signature (GF998).
+    let url = format!("/api/workspaces/{ws}/git/commit");
+    let (st, body) = http(port, "POST", &url, r#"{"cancel":true}"#);
+    assert_eq!(st, 400, "{body}");
 }

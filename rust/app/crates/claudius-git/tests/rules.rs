@@ -1098,3 +1098,34 @@ fn half_an_emoji_in_an_error_is_read() {
         "bad path \u{fffd}".to_owned()
     );
 }
+
+/// What only the Rust server answers and takes, as it writes and reads it
+/// (GF696, GF712, GF697, GF998, GF1050; `git_repo_param.rs` and
+/// `git_keeps_work.rs` there).
+#[test]
+fn the_rust_servers_own_fields() {
+    let status: claudius_git::types::GitStatusPayload = serde_json::from_str(
+        r#"{"isRepo":true,"repoRoot":"/r","branch":"main","prefix":"app/","submodules":["app/sub"],"pushRemote":"backup","signing":"gpg","files":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(status.more.prefix, "app/");
+    assert_eq!(status.more.submodules, ["app/sub"]);
+    assert_eq!(status.more.push_remote.as_deref(), Some("backup"));
+    assert_eq!(status.more.signing.as_deref(), Some("gpg"));
+
+    let answer: serde_json::Value = serde_json::from_str(
+        r#"{"badge":null,"base":null,"lookup":"failed","defaultBase":{"base":"main","baseRef":"origin/main","behind":3,"ahead":0,"prHasNewCommits":false}}"#,
+    )
+    .unwrap();
+    let (failed, base) = claudius_git::data::failed_lookup(&answer);
+    assert!(failed);
+    let base = base.unwrap();
+    assert_eq!((base.base_ref.as_str(), base.behind), ("origin/main", 3.));
+
+    let push = request::push_branch("wks_1", "feat/x");
+    assert_eq!(push.url, "/api/workspaces/wks_1/git/remote");
+    assert_eq!(body(&push), r#"{"op":"push","branch":"feat/x"}"#);
+    let cancel = request::cancel_signing("wks_1");
+    assert_eq!(cancel.url, "/api/workspaces/wks_1/git/commit");
+    assert_eq!(body(&cancel), r#"{"cancel":true}"#);
+}
