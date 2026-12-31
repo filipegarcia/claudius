@@ -70,22 +70,36 @@ impl PaneFactory for FakeFactory {
         // What `claudius_webview::native` builds the web view from: no
         // channel to the app (no IPC handler, no injected script), an
         // opaque origin, no windows.
-        let config = sandbox::pane_config(&spec.rel_path).expect("a pane URL");
+        let config = sandbox::pane_config(&spec.rel_path, spec.remote).expect("a pane URL");
         assert!(!config.ipc_handler && config.initialization_scripts.is_empty());
         assert!(config.incognito && !config.devtools && !config.downloads);
         assert_eq!(config.new_windows, NewWindow::Deny);
         assert!(config.csp.starts_with("sandbox allow-scripts;"));
         // Its scheme serves the preview route of the card's workspace only.
-        let route = sandbox::route_for(&config.url, &spec.workspace_id).expect("a route");
+        let route =
+            sandbox::route_for(&config.url, &spec.workspace_id, &spec.rel_path).expect("a route");
         assert_eq!(
-            sandbox::route_for("claudius-preview://localhost/../../api/sessions", "w").as_deref(),
+            sandbox::route_for(
+                "claudius-preview://localhost/../../api/sessions",
+                "w",
+                "a.html"
+            )
+            .as_deref(),
             Some("/api/workspaces/w/files/preview/api/sessions")
         );
         // Over the view's server, and a followed link goes where a click on
         // a link goes.
-        if let Some(server) = spec.server.as_ref() {
-            drop(server(&route));
-        }
+        let page = claudius_webview::serve(spec.clone(), config.url.clone(), cx.to_async());
+        let log = self.log.clone();
+        cx.foreground_executor()
+            .spawn(async move {
+                let page = page.await;
+                let policy = page.headers()["content-security-policy"].to_str().unwrap();
+                if policy.contains("https:") {
+                    log.borrow_mut().push("remote content on".into());
+                }
+            })
+            .detach();
         if let Some(on_link) = spec.on_link.as_ref() {
             on_link("https://example.com/from-the-page", cx);
         }
@@ -280,6 +294,47 @@ fn the_pane_uses_the_views_server_and_the_apps_link_routing() {
     assert_eq!(ui.cx.opened_url(), None);
 }
 
+/// A page that asks for something from the web loads without it, and says so
+/// under its frame; "Load remote content" makes that one page again with it.
+/// A page that asks for nothing shows no button.
+#[test]
+fn remote_content_waits_for_its_button() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let html = Arc::new(Mutex::new("<p>page</p><a href='https://x.test'>x</a>"));
+    let body = html.clone();
+    let server: PreviewServer = Arc::new(move |_: &str| {
+        let (tx, rx) = oneshot::channel();
+        let _ = tx.send(Some(Served {
+            status: 200,
+            content_type: Some("text/html; charset=utf-8".into()),
+            body: body.lock().unwrap().as_bytes().to_vec(),
+        }));
+        rx
+    });
+    ui.view
+        .update(ui.cx, |v, cx| v.set_preview_server(Some(server), cx));
+    ui.click("file-preview-toggle");
+    ui.take();
+    assert!(ui.cx.debug_bounds("html-preview-remote").is_none());
+
+    // The page changed: shown again, it asks for an image.
+    ui.click("file-preview-toggle");
+    *html.lock().unwrap() = "<img src=https://x.test/a.png>";
+    ui.click("file-preview-toggle");
+    assert!(!ui.take().iter().any(|l| l == "remote content on"));
+    let frame = ui.cx.debug_bounds("html-preview-frame").unwrap();
+    let line = ui.cx.debug_bounds("html-preview-remote").unwrap();
+    assert_eq!(f32::from(frame.size.height), 300.);
+    assert!(line.origin.y >= frame.bottom(), "clear of the page");
+
+    ui.click("html-preview-load-remote");
+    let log = ui.take();
+    assert!(log.iter().any(|l| l == "drop"), "{log:?}");
+    assert!(log.iter().any(|l| l == "remote content on"), "{log:?}");
+    assert!(ui.cx.debug_bounds("html-preview-remote").is_none());
+}
+
 /// A reply's `[page](site/page.html)` card: its pane shows that workspace
 /// page through the very route the card's model names, while the card is
 /// open; a closed card, a page outside the workspace and an image make none.
@@ -303,12 +358,12 @@ fn a_reply_pages_pane_is_its_workspace_file_while_open() {
     assert!(Arc::ptr_eq(spec.server.as_ref().unwrap(), &server));
     assert!(spec.on_link.is_some());
     // The pane asks for what the TS's `<iframe src>` loads.
-    let config = sandbox::pane_config(&spec.rel_path).unwrap();
+    let config = sandbox::pane_config(&spec.rel_path, spec.remote).unwrap();
     let PreviewSource::Html(Some(src)) = &card.source else {
         panic!("{:?}", card.source)
     };
     assert_eq!(
-        sandbox::route_for(&config.url, &spec.workspace_id).as_deref(),
+        sandbox::route_for(&config.url, &spec.workspace_id, &spec.rel_path).as_deref(),
         Some(src.as_str())
     );
     // Outside the workspace: the note, no pane.

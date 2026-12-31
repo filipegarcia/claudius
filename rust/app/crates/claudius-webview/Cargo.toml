@@ -21,10 +21,23 @@ gpui-kit.workspace = true
 # through this one's pane, element and browser window.
 gpui-webview = "=0.10.0"
 wry = { package = "lb-wry", version = "=0.53.3" }
+# Finds the remote addresses a page loads (the "Load remote content" button);
+# claudius-prompts' version.
+html5ever = "0.27"
 # WHATWG parsing for the navigation and window-open policies.
 url = "2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# What wry doesn't reach: the user's clicks in a page (an `NSEvent` monitor), WebKit's
+# content rules and its WebRTC switch. The versions wry already links.
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSGeometry", "NSString"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKPreferences", "WKUserContentController", "WKWebView", "WKWebViewConfiguration"] }
+
 [dev-dependencies]
+serde_json.workspace = true
 # `TestAppContext` and `VisualTestContext` (headless windows: no WebView
 # is ever made in a test, the pane factory is a fake).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }

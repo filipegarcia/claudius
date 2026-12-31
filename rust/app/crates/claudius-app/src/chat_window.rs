@@ -456,7 +456,8 @@ impl DetachedChatWindow {
             // The HTML previews fetch the preview route over the chat's
             // transport (U06c).
             if let Some((transport, rt)) = self.live_chat().map(|c| c.transport()) {
-                let server = crate::webview_host::preview_server_over(transport, rt);
+                let local = crate::webview_host::is_local(cx);
+                let server = crate::webview_host::preview_server_over(transport, rt, local);
                 view.update(cx, |v, cx| v.set_preview_server(Some(server), cx));
             }
             self.transcript = Some(view);

@@ -147,6 +147,32 @@ fn the_shown_chat_fetches_the_cards_images_from_the_server() {
         assert!(load(&loader, url, cx).is_none(), "{url}");
     }
 
+    // ── an HTML preview's files: the workspace's own, not what a link in it
+    // leads to outside (GF459)
+    std::fs::write(docs.join("page.css"), "body{}").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&tmp, docs.join("out.png")).unwrap();
+    let server = cx
+        .read(|cx| {
+            let s = shell.read(cx);
+            let view = s.chat_view(&s.chat_tab()?)?;
+            let spec = view
+                .read(cx)
+                .html_pane_spec(&ws.id, "docs/a.html", "a.html");
+            spec.server
+        })
+        .expect("the preview server");
+    for (file, status, body) in [
+        ("page.css", 200, &b"body{}"[..]),
+        ("out.png", 403, b"path escapes workspace root"),
+        ("none.css", 404, b"not found"),
+    ] {
+        let route = format!("/api/workspaces/{}/files/preview/docs/{file}", ws.id);
+        let mut rx = server(&route);
+        let got = wait(cx, file, |_| rx.try_recv().unwrap()).expect("an answer");
+        assert_eq!((got.status, got.body.as_slice()), (status, body), "{file}");
+    }
+
     // ── the next sync hands the same loader: nothing refetches
     settle(cx);
     let again = view_loader(&shell, cx).unwrap();

@@ -3,6 +3,8 @@
 //! which would show on screen): the tests run the same decisions from
 //! [`crate::sandbox`] and [`crate::browser`] as data, and a fake [`PaneFactory`].
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Instant;
 
 use anyhow::Context as _;
@@ -11,15 +13,19 @@ use futures::channel::mpsc;
 use gpui_kit::{App, Bounds, Pixels, Task, Window};
 
 use crate::pane::{NativePane, PaneFactory, PaneSpec};
-use crate::sandbox::{self, Nav, NewWindow, PaneConfig, Served};
+use crate::sandbox::{self, Gesture, Nav, NewWindow, PaneConfig};
 
 /// The wry-backed [`PaneFactory`] the app installs.
 pub struct WryPanes;
 
 /// A pane's web view and the tasks that serve it (dropped with it).
 struct WryPane {
-    webview: gpui_webview::WebView,
+    webview: Rc<gpui_webview::WebView>,
     _links: Task<()>,
+    #[cfg(target_os = "macos")]
+    _load: Task<()>,
+    #[cfg(target_os = "macos")]
+    _clicks: Option<crate::mac::Clicks>,
 }
 
 impl NativePane for WryPane {
@@ -37,18 +43,21 @@ impl NativePane for WryPane {
 
 /// The wry builder for a pane, from its [`PaneConfig`] field by field: the scheme's
 /// handler (`serve`: a request URI and the responder), the navigation policy (a denied
-/// link goes to `links`), downloads refused, `window.open` denied, no IPC handler and
-/// no initialization script.
-fn pane_builder<'a>(
+/// link the user clicked goes to `links`), downloads refused, `window.open` denied, no
+/// IPC handler and no initialization script. It loads nothing yet: the page's address
+/// ([`PaneConfig::url`]) goes in once the web view's rules are on. Public for
+/// `examples/preview_guard.rs`.
+#[doc(hidden)]
+pub fn pane_builder<'a>(
     config: &PaneConfig,
     serve: impl Fn(String, wry::RequestAsyncResponder) + 'static,
+    gesture: Rc<RefCell<Gesture>>,
     links: mpsc::UnboundedSender<String>,
 ) -> wry::WebViewBuilder<'a> {
     debug_assert!(!config.ipc_handler && config.initialization_scripts.is_empty());
     debug_assert_eq!(config.new_windows, NewWindow::Deny);
     let downloads = config.downloads;
     wry::WebViewBuilder::new()
-        .with_url(config.url.clone())
         .with_visible(config.visible)
         .with_incognito(config.incognito)
         .with_devtools(config.devtools)
@@ -59,13 +68,15 @@ fn pane_builder<'a>(
         .with_asynchronous_custom_protocol(config.scheme.into(), move |_, request, responder| {
             serve(request.uri().to_string(), responder)
         })
-        .with_navigation_handler(move |url| match sandbox::pane_navigation(&url) {
-            Nav::Allow => true,
-            Nav::Deny { open } => {
-                if let Some(url) = open {
-                    let _ = links.unbounded_send(url);
+        .with_navigation_handler(move |url| {
+            match sandbox::follow(&url, &mut gesture.borrow_mut(), Instant::now()) {
+                Nav::Allow => true,
+                Nav::Deny { open } => {
+                    if let Some(url) = open {
+                        let _ = links.unbounded_send(url);
+                    }
+                    false
                 }
-                false
             }
         })
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
@@ -79,55 +90,80 @@ impl PaneFactory for WryPanes {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Box<dyn NativePane>> {
-        let config = sandbox::pane_config(&spec.rel_path)
+        let config = sandbox::pane_config(&spec.rel_path, spec.remote)
             .with_context(|| format!("{} has no preview URL", spec.rel_path))?;
         // The scheme: every request to the route of the pane's workspace, answered on
         // the main thread once the transport has it.
-        let workspace = spec.workspace_id.clone();
-        let server = spec.server.clone();
+        let (page, app) = (spec.clone(), cx.to_async());
         let executor = cx.foreground_executor().clone();
         let serve = move |uri: String, responder: wry::RequestAsyncResponder| {
-            let Some(route) = sandbox::route_for(&uri, &workspace) else {
-                responder.respond(sandbox::response(Some(Served {
-                    status: 404,
-                    content_type: Some("text/plain; charset=utf-8".into()),
-                    body: b"not found".to_vec(),
-                })));
-                return;
-            };
-            let Some(server) = server.as_ref() else {
-                responder.respond(sandbox::response(None));
-                return;
-            };
-            let answer = server(&route);
+            let answer = crate::pane::serve(page.clone(), uri, app.clone());
             executor
-                .spawn(async move {
-                    responder.respond(sandbox::response(answer.await.ok().flatten()));
-                })
+                .spawn(async move { responder.respond(answer.await) })
                 .detach();
         };
-        // A denied link: to the app's routing, one a second.
-        let (links, mut denied) = mpsc::unbounded::<String>();
+        // A link the user clicked: to the app's routing.
+        let (links, mut clicked) = mpsc::unbounded::<String>();
         let on_link = spec.on_link.clone();
         let links_task = cx.spawn(async move |cx| {
-            let mut last = None;
-            while let Some(url) = denied.next().await {
-                let now = Instant::now();
-                if !sandbox::may_open(last, now) {
-                    continue;
-                }
-                last = Some(now);
+            while let Some(url) = clicked.next().await {
                 if let Some(on_link) = on_link.as_ref() {
                     cx.update(|cx| on_link(&url, cx));
                 }
             }
         });
-        let builder = pane_builder(&config, serve, links);
+        let gesture = Rc::new(RefCell::new(Gesture::default()));
+        let builder = pane_builder(&config, serve, gesture.clone(), links);
         let webview = gpui_webview::WebView::build(builder, window, cx)
             .with_context(|| format!("building the web view for {}", spec.title))?;
-        Ok(Box::new(WryPane {
-            webview,
-            _links: links_task,
-        }))
+        let webview = Rc::new(webview);
+        #[cfg(target_os = "macos")]
+        {
+            use crate::mac;
+            if !config.webrtc && !mac::webrtc_off(webview.raw()) {
+                eprintln!("[webview] this WebKit has no switch for WebRTC");
+            }
+            let clicks = mac::watch_clicks(webview.raw(), gesture);
+            // The page loads once its rules are on, and not at all without them.
+            let rules = config.rules.map(mac::compile_rules);
+            let (view, url) = (Rc::downgrade(&webview), config.url);
+            let load = cx.spawn(async move |_| {
+                let rules = match rules {
+                    Some(rules) => match rules.await.ok().flatten() {
+                        Some(rules) => Some(rules),
+                        None => {
+                            eprintln!("[webview] no content rules, so no preview of {url}");
+                            return;
+                        }
+                    },
+                    None => None,
+                };
+                let Some(view) = view.upgrade() else { return };
+                if let Some(rules) = rules {
+                    mac::add_rules(view.raw(), &rules);
+                }
+                if let Err(e) = view.raw().load_url(&url) {
+                    eprintln!("[webview] couldn't load {url}: {e:#}");
+                }
+            });
+            Ok(Box::new(WryPane {
+                webview,
+                _links: links_task,
+                _load: load,
+                _clicks: clicks,
+            }))
+        }
+        // Elsewhere nothing tells the user's click, so the page's links open nothing.
+        #[cfg(not(target_os = "macos"))]
+        {
+            webview
+                .raw()
+                .load_url(&config.url)
+                .with_context(|| format!("loading {}", config.url))?;
+            Ok(Box::new(WryPane {
+                webview,
+                _links: links_task,
+            }))
+        }
     }
 }

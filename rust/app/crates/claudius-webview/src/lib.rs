@@ -7,10 +7,13 @@
 //! - [`pane`]: [`HtmlPane`], the element that owns a pane's web view while it is in
 //!   view, and hides it while it is clipped or covered (the overlap rule).
 //! - [`browser`]: the in-app browser window (`electron/ipc/in-app-browser.ts`).
+//! - [`mac`]: what the pane needs from WebKit and AppKit past wry on macOS.
 //! - [`native`]: the wry implementations; [`install`] makes them the panes' factory.
 //!   Nothing in the tests reaches them: a web view needs a real window on screen.
 
 pub mod browser;
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod native;
 pub mod pane;
 pub mod sandbox;
@@ -20,7 +23,8 @@ use std::rc::Rc;
 use gpui_kit::App;
 
 pub use pane::{
-    HtmlPane, LinkHandler, NativePane, PaneFactory, PaneSpec, Presence, PreviewServer, set_factory,
+    HtmlPane, LinkHandler, NativePane, PaneFactory, PaneSpec, Presence, PreviewServer,
+    RemoteHandler, serve, set_factory,
 };
 pub use sandbox::Served;
 

@@ -32,12 +32,12 @@ use std::sync::Arc;
 
 use futures::channel::oneshot;
 use gpui_kit::{
-    App, Bounds, Element, ElementId, Global, GlobalElementId, Hitbox, HitboxBehavior,
+    App, AsyncApp, Bounds, Element, ElementId, Global, GlobalElementId, Hitbox, HitboxBehavior,
     InspectorElementId, IntoElement, LayoutId, MouseDownEvent, Pixels, Point, Refineable as _,
     SharedString, Style, StyleRefinement, Styled, Window, point, px,
 };
 
-use crate::sandbox::Served;
+use crate::sandbox::{self, Served};
 
 /// Fetches a preview route path (`/api/workspaces/{id}/files/preview/{path}`) over the
 /// chat's transport: what the route answered, or `None` when it couldn't be asked.
@@ -46,6 +46,9 @@ pub type PreviewServer = Arc<dyn Fn(&str) -> oneshot::Receiver<Option<Served>> +
 /// Where a link the page tried to follow goes: the app's link routing (in the app,
 /// `link_target::open`, which opens only what `safe_external_url` allows).
 pub type LinkHandler = Rc<dyn Fn(&str, &mut App)>;
+
+/// Told that the page asked for remote content the pane didn't load.
+pub type RemoteHandler = Rc<dyn Fn(&mut App)>;
 
 /// What a pane shows: a file of a workspace, through the preview route.
 #[derive(Clone)]
@@ -59,6 +62,10 @@ pub struct PaneSpec {
     pub server: Option<PreviewServer>,
     /// Where a denied `http(s)` / `mailto` navigation goes; none drops it.
     pub on_link: Option<LinkHandler>,
+    /// Whether the page's `https:` content loads: only once the user asked for it.
+    pub remote: bool,
+    /// Told when a page without its remote content asks for some.
+    pub on_remote: Option<RemoteHandler>,
 }
 
 impl PaneSpec {
@@ -73,6 +80,8 @@ impl PaneSpec {
             title: title.into(),
             server: None,
             on_link: None,
+            remote: false,
+            on_remote: None,
         }
     }
 
@@ -86,9 +95,15 @@ impl PaneSpec {
         self
     }
 
+    pub fn remote(mut self, remote: bool, on_remote: Option<RemoteHandler>) -> Self {
+        self.remote = remote;
+        self.on_remote = on_remote;
+        self
+    }
+
     /// What the pane shows and over what: two specs for the same file over the same
-    /// server keep one web view; another file, or another server (a new chat's
-    /// transport), makes a new one.
+    /// server keep one web view; another file, another server (a new chat's
+    /// transport), or the remote content now loaded, makes a new one.
     fn page(&self) -> Page {
         Page {
             workspace_id: self.workspace_id.clone(),
@@ -97,6 +112,7 @@ impl PaneSpec {
                 .server
                 .as_ref()
                 .map(|s| Arc::as_ptr(s) as *const () as usize),
+            remote: self.remote,
         }
     }
 }
@@ -107,6 +123,45 @@ struct Page {
     workspace_id: String,
     rel_path: String,
     server: Option<usize>,
+    remote: bool,
+}
+
+/// What the pane's scheme answers a request of its page with: the file through the
+/// preview route of the pane's workspace, a 404 for anything [`sandbox::route_for`]
+/// refuses. A file that asks for remote content the pane doesn't load tells the spec's
+/// `on_remote`.
+pub async fn serve(spec: PaneSpec, uri: String, cx: AsyncApp) -> wry::http::Response<Vec<u8>> {
+    let Some(route) = sandbox::route_for(&uri, &spec.workspace_id, &spec.rel_path) else {
+        let refused = Served {
+            status: 404,
+            content_type: Some("text/plain; charset=utf-8".into()),
+            body: b"not found".to_vec(),
+        };
+        return sandbox::response(Some(refused), spec.remote);
+    };
+    let answer = spec.server.as_ref().map(|server| server(&route));
+    let served = match answer {
+        Some(answer) => answer.await.ok().flatten(),
+        None => None,
+    };
+    let Some(served) = served else {
+        return sandbox::response(None, spec.remote);
+    };
+    if spec.remote || spec.on_remote.is_none() {
+        return sandbox::response(Some(served), spec.remote);
+    }
+    // A page can be large: read it off the main thread.
+    let (served, asks) = cx
+        .background_executor()
+        .spawn(async move {
+            let asks = sandbox::asks_for_remote(served.content_type.as_deref(), &served.body);
+            (served, asks)
+        })
+        .await;
+    if asks && let Some(on_remote) = spec.on_remote.as_ref() {
+        cx.update(|cx| on_remote(cx));
+    }
+    sandbox::response(Some(served), spec.remote)
 }
 
 /// A native web view the pane owns. Dropping it destroys the web view.

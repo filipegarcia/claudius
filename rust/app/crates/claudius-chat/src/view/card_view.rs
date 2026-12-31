@@ -1754,9 +1754,11 @@ impl TranscriptView {
                             .child(text.clone()),
                     );
                     let spec = self.html_pane_spec(&p.workspace_id, &p.rel_path, &p.file_name);
+                    let view = cx.entity().downgrade();
+                    let gate = html_frame::remote_gate(&self.previews, &view, &p.key);
                     div()
                         .p(px(8.))
-                        .child(html_frame::html_frame(&p.key, spec, label, h(c.border)))
+                        .child(html_frame::html_frame(&p.key, spec, gate, label, c))
                 }
             };
             inner.border_t_1().border_color(h(c.border))

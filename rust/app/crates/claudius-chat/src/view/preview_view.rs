@@ -120,6 +120,8 @@ pub(super) enum Loaded {
 pub(super) struct PreviewStore {
     toggled: HashSet<(String, usize)>,
     images: HashMap<String, Picture>,
+    /// The HTML previews' remote content, by frame key (GF459).
+    pub(super) remote: HashMap<String, super::html_frame::Remote>,
     /// The fetches sent so far.
     fetches: u64,
 }
@@ -631,13 +633,11 @@ fn body(
             }
             let label = note(format!("Preview of {name}"), "frame");
             match super::html_frame::reply_pane_spec(model, p.server.clone()) {
-                Some(spec) => super::html_frame::html_frame(
-                    &format!("{}:{}", p.block, src.at),
-                    spec,
-                    label,
-                    h(c.border),
-                )
-                .into_any_element(),
+                Some(spec) => {
+                    let key = format!("{}:{}", p.block, src.at);
+                    let gate = super::html_frame::remote_gate(&p.store, &p.view, &key);
+                    super::html_frame::html_frame(&key, spec, gate, label, &c).into_any_element()
+                }
                 None => label,
             }
         }

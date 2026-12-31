@@ -28,7 +28,7 @@
 //! the policies are pure functions, tested below.
 
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -38,7 +38,7 @@ use gpui_kit::{
     WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
 };
 
-use crate::sandbox::{self, Nav, NewWindow};
+use crate::sandbox::{Nav, NewWindow};
 
 /// The window's size and its minimum (`new BrowserWindow({ width: 1100, height: 800,
 /// minWidth: 400, minHeight: 300 })`).
@@ -153,6 +153,15 @@ pub type ChildRouter = Rc<dyn Fn(&str, &mut App)>;
 /// Decorates the viewer's root, e.g. with the app's Close Window action (⌘W).
 pub type Chrome = Rc<dyn Fn(Div) -> Div>;
 
+/// How often the viewer's page may hand a denied navigation to the link routing.
+const OPEN_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Whether a viewer that last handed a URL on at `last` may hand another at `now`: a
+/// page that navigates in a loop opens one page a second, not hundreds.
+fn may_open(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|t| now.saturating_duration_since(t) >= OPEN_INTERVAL)
+}
+
 /// What the page reports, from wry's handlers to the window.
 enum PageEvent {
     Title(String),
@@ -206,7 +215,7 @@ impl BrowserView {
             PageEvent::Child(url) => route(&url, cx),
             PageEvent::External(url) => {
                 let now = Instant::now();
-                if sandbox::may_open(*last_external, now) {
+                if may_open(*last_external, now) {
                     *last_external = Some(now);
                     route(&url, cx);
                 }
@@ -326,6 +335,17 @@ fn browser_builder<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_viewer_opens_at_most_one_link_a_second() {
+        let t0 = Instant::now();
+        assert!(may_open(None, t0));
+        assert!(!may_open(Some(t0), t0));
+        assert!(!may_open(Some(t0), t0 + Duration::from_millis(999)));
+        assert!(may_open(Some(t0), t0 + OPEN_INTERVAL));
+        // A clock that went backwards never opens early.
+        assert!(!may_open(Some(t0 + OPEN_INTERVAL), t0));
+    }
 
     #[test]
     fn the_viewer_is_apart_from_the_app() {

@@ -11,15 +11,24 @@
 //! it leaves (`LazyPreview`), or when the card collapses; see
 //! `claudius_webview::pane`. Its page is the workspace file through the
 //! preview route, sandboxed (`claudius_webview::sandbox`).
+//!
+//! What the page asks for over `https:` doesn't load at first (GF459). A page
+//! that asks for some gets a line under its frame saying so, with "Load remote
+//! content", which loads this one preview again with it ([`RemoteGate`]). The
+//! line sits outside the frame: the web view paints over anything on it.
 
 use std::rc::Rc;
 
 use crate::markdown_preview::{MarkdownPreview, PreviewSource};
-use claudius_webview::{HtmlPane, PaneSpec, PreviewServer};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
+use claudius_webview::{HtmlPane, PaneSpec, PreviewServer, RemoteHandler};
 use gpui_kit::{
     AnyElement, App, Div, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
-    Styled as _, div, px, rgb, white,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px, rgb, white,
 };
+
+use super::preview_view::{Store, lock};
+use super::{Colors, TranscriptView, h, text_px};
 
 /// The frame's height (`h-[300px]`).
 pub const FRAME_H: f32 = 300.;
@@ -71,17 +80,74 @@ pub fn reply_pane_spec(
     ))
 }
 
+/// The button under a preview whose page asks for remote content.
+pub const LOAD_REMOTE: &str = "Load remote content";
+/// The line beside it.
+const REMOTE_BLOCKED: &str = "This page asks for content from the web.";
+
+/// A preview's remote content: the page asked for some, or the user loaded it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Remote {
+    Asked,
+    Loaded,
+}
+
+/// One preview's part of the view's state ([`super::preview_view::PreviewStore`]),
+/// by its frame's key: another card, of the same file too, asks again.
+pub(super) struct RemoteGate {
+    state: Option<Remote>,
+    asked: RemoteHandler,
+    load: RemoteHandler,
+}
+
+pub(super) fn remote_gate(
+    store: &Store,
+    view: &WeakEntity<TranscriptView>,
+    key: &str,
+) -> RemoteGate {
+    let set = |to: Remote| -> RemoteHandler {
+        let (store, view, key) = (store.clone(), view.clone(), key.to_owned());
+        Rc::new(move |cx: &mut App| {
+            {
+                let mut s = lock(&store);
+                // A page may tell late, after the user already loaded it.
+                if matches!(s.remote.get(&key), Some(Remote::Loaded)) {
+                    return;
+                }
+                if s.remote.insert(key.clone(), to) == Some(to) {
+                    return;
+                }
+            }
+            let _ = view.update(cx, |_, cx| cx.notify());
+        })
+    };
+    RemoteGate {
+        state: lock(store).remote.get(key).copied(),
+        asked: set(Remote::Asked),
+        load: set(Remote::Loaded),
+    }
+}
+
 /// The frame keyed by `key` (unique in the row: the web view lives in the
-/// pane's element state), its `label` the placeholder drawn under the page.
-pub fn html_frame(key: &str, spec: PaneSpec, label: AnyElement, border: Hsla) -> Div {
-    div()
+/// pane's element state), its `label` the placeholder drawn under the page,
+/// and under it the "Load remote content" line while `gate` says the page
+/// asked for some.
+pub(super) fn html_frame(
+    key: &str,
+    spec: PaneSpec,
+    gate: RemoteGate,
+    label: AnyElement,
+    c: &Colors,
+) -> Div {
+    let spec = spec.remote(gate.state == Some(Remote::Loaded), Some(gate.asked));
+    let frame = div()
         .debug_selector(|| "html-preview-frame".into())
         .relative()
         .w_full()
         .h(px(FRAME_H))
         .rounded(px(4.))
         .border_1()
-        .border_color(border)
+        .border_color(h(c.border))
         .bg(white())
         .overflow_hidden()
         .flex()
@@ -92,5 +158,43 @@ pub fn html_frame(key: &str, spec: PaneSpec, label: AnyElement, border: Hsla) ->
             HtmlPane::new(SharedString::from(format!("html-pane:{key}")), spec)
                 .absolute()
                 .inset_0(),
-        )
+        );
+    let load = gate.load;
+    let blocked = (gate.state == Some(Remote::Asked)).then(|| {
+        text_px(div(), 11., 16.)
+            .debug_selector(|| "html-preview-remote".into())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .pt(px(4.))
+            .text_color(h(c.muted))
+            .child(div().min_w_0().child(REMOTE_BLOCKED))
+            .child(
+                div()
+                    .id(SharedString::from(format!("html-remote:{key}")))
+                    .debug_selector(|| "html-preview-load-remote".into())
+                    .pressable(AxRole::Button, LOAD_REMOTE, c.accent)
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        load(cx);
+                    })
+                    .flex_none()
+                    .rounded(px(4.))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .text_color(h(c.accent))
+                    .hover({
+                        let hover = h(c.panel_2);
+                        move |s| s.bg(hover)
+                    })
+                    .child(LOAD_REMOTE)
+                    .a11y(),
+            )
+    });
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .child(frame)
+        .children(blocked)
 }
