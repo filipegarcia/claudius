@@ -435,5 +435,23 @@ fn the_notifications_center_runs_over_the_in_process_engine() {
         assert_eq!(s.split_session_id().as_deref(), Some(second.as_str()));
         assert_eq!(bound(s).as_deref(), Some(first.as_str()));
     });
+    // In a window of its own, that window comes to the front.
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.pop_out_session(&second, window, cx)));
+    settle(cx);
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    let own = cx.read(|cx| {
+        let s = shell.read(cx);
+        s.detached_window(&second).unwrap().window.window_id()
+    });
+    let front =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| cx.active_window().map(|w| w.window_id()));
+    assert_ne!(front(cx), Some(own));
+    jump(cx, &to_second);
+    assert_eq!(front(cx), Some(own));
+    assert_eq!(
+        cx.read(|cx| bound(shell.read(cx))).as_deref(),
+        Some(first.as_str())
+    );
     w.shutdown();
 }
