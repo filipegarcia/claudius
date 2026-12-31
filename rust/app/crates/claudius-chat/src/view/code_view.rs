@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
+use claudius_a11y::{A11yExt as _, CodePart, Pressable as _, Role as AxRole, code_part};
 use claudius_agent::js;
 use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use claudius_gpui_theme::{code, fonts};
@@ -333,6 +333,13 @@ impl Drawn {
                     .children(execute)
                     .child(copy),
             );
+        let result = run
+            .and_then(|r| Some((r.last.clone()?, r.open)))
+            .map(|(last, open)| self.result(&key, &last, open));
+        let sudo = (self.sudo.as_ref())
+            .filter(|(b, ..)| *b == at)
+            .map(|(_, command, input)| self.sudo_form(command, input, sudo_focused));
+        let under: Vec<AnyElement> = result.into_iter().chain(sudo).collect();
         div()
             .debug_selector(|| "codeblock".into())
             .w_full()
@@ -344,17 +351,12 @@ impl Drawn {
             .bg(h(hex(code::CODE_BLOCK_BACKGROUND)))
             .flex()
             .flex_col()
-            .child(header)
+            .child(code_part(("codeblock-head", at), CodePart::Header, header))
             .child(body)
-            .children(
-                run.and_then(|r| Some((r.last.clone()?, r.open)))
-                    .map(|(last, open)| self.result(&key, &last, open)),
-            )
-            .children(
-                (self.sudo.as_ref())
-                    .filter(|(b, ..)| *b == at)
-                    .map(|(_, command, input)| self.sudo_form(command, input, sudo_focused)),
-            )
+            .children((!under.is_empty()).then(|| {
+                let under = div().w_full().flex().flex_col().children(under);
+                code_part(("codeblock-foot", at), CodePart::Footer, under)
+            }))
             .into_any_element()
     }
 

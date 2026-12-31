@@ -38,6 +38,8 @@
 //! `TextRun` children, one per laid-out row, so a screen reader moves through
 //! it by word and character (and the node's bounds are its text's).
 
+use std::cell::RefCell;
+use std::hash::{Hash as _, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -705,6 +707,79 @@ impl Plan {
     }
 }
 
+/// A code block's drawn parts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CodeParts {
+    header: NodeId,
+    footer: Option<NodeId>,
+}
+
+impl CodeParts {
+    fn has(&self, id: NodeId) -> bool {
+        self.header == id || self.footer == Some(id)
+    }
+}
+
+impl Plan {
+    /// Each code block's `parts` that are among the block's `drawn`
+    /// children, in document order; none unless every code block has its
+    /// header (they then stay ahead of the text, as any drawn node).
+    fn code_parts(&self, parts: &[(CodePart, NodeId)], drawn: &[NodeId]) -> Vec<CodeParts> {
+        let mut blocks: Vec<CodeParts> = Vec::new();
+        for &(part, id) in parts.iter().filter(|(_, id)| drawn.contains(id)) {
+            match (part, blocks.last_mut()) {
+                (CodePart::Header, _) => blocks.push(CodeParts {
+                    header: id,
+                    footer: None,
+                }),
+                (CodePart::Footer, Some(block)) => block.footer = Some(id),
+                (CodePart::Footer, None) => return Vec::new(),
+            }
+        }
+        let codes = self.nodes.iter().filter(|n| n.role() == Role::Code);
+        match blocks.len() == codes.count() {
+            true => blocks,
+            false => Vec::new(),
+        }
+    }
+
+    /// Puts each code block's parts around its node, in its parent's
+    /// children: one of the realized `nodes`, or the block's own, `top`.
+    fn place_code_parts(
+        &self,
+        parts: &[CodeParts],
+        ids: &[NodeId],
+        nodes: &mut [(NodeId, accesskit::Node)],
+        top: &mut Vec<NodeId>,
+    ) {
+        let codes = (0..self.nodes.len()).filter(|&i| self.nodes[i].role() == Role::Code);
+        for (code, part) in codes.zip(parts) {
+            let id = ids[code];
+            let around = |children: &mut Vec<NodeId>| {
+                let at = children.iter().position(|c| *c == id)?;
+                children.splice(
+                    at..=at,
+                    [Some(part.header), Some(id), part.footer]
+                        .into_iter()
+                        .flatten(),
+                );
+                Some(())
+            };
+            if around(top).is_some() {
+                continue;
+            }
+            // A parent comes before its children.
+            for (_, node) in nodes[..code].iter_mut().rev() {
+                let mut children = node.children().to_vec();
+                if around(&mut children).is_some() {
+                    node.set_children(children);
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// One container of a [`Plan::splice`]'s path: how many of its children
 /// stay, and the nodes that follow them (and the next container, but on
 /// the last level).
@@ -740,6 +815,129 @@ pub struct BlockA11y {
     /// The child `TextView`'s layout this frame (U22a / U22f3), from the
     /// prepaint to the push.
     layout: Option<TextGeometry>,
+    /// The parts drawn around its code blocks this frame ([`code_part`]).
+    parts: Vec<(CodePart, NodeId)>,
+}
+
+/// Where a part a view draws around a markdown code block is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodePart {
+    /// Before the code: its header. Every framed block has one.
+    Header,
+    /// After the code, and after its header in the tree.
+    Footer,
+}
+
+thread_local! {
+    /// The code parts drawn since the innermost [`BlockA11y`] began its
+    /// prepaint.
+    static PARTS: RefCell<Vec<(CodePart, NodeId)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `child`, a real element beside a markdown code block, read next to that
+/// block's code and not before the whole text ([`BlockA11y`]). `id` is the
+/// block's own among the text's.
+pub fn code_part(
+    id: impl Into<ElementId>,
+    part: CodePart,
+    child: impl IntoElement,
+) -> impl IntoElement {
+    CodePartA11y {
+        id: id.into(),
+        part,
+        child: child.into_any_element(),
+    }
+}
+
+struct CodePartA11y {
+    id: ElementId,
+    part: CodePart,
+    child: AnyElement,
+}
+
+/// The accessibility node id GPUI gives `id`'s element: the path's hash,
+/// the one value its `Hash` writes.
+fn node_id(id: &GlobalElementId) -> NodeId {
+    struct Take(u64);
+    impl Hasher for Take {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, _: &[u8]) {}
+        fn write_u64(&mut self, n: u64) {
+            self.0 = n;
+        }
+    }
+    let mut hasher = Take(0);
+    id.hash(&mut hasher);
+    NodeId(hasher.finish())
+}
+
+impl IntoElement for CodePartA11y {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for CodePartA11y {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(id) = id
+            && window.is_a11y_active()
+        {
+            PARTS.with_borrow_mut(|p| p.push((self.part, node_id(id))));
+        }
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        Some(Role::GenericContainer)
+    }
+
+    fn write_a11y_info(&self, _: &mut accesskit::Node) {}
 }
 
 /// `child` under the id `a11y-<key>`; `plan` is `None` while no assistive
@@ -759,6 +957,7 @@ impl BlockA11y {
             on_click: None,
             on_menu: None,
             layout: None,
+            parts: Vec::new(),
         }
     }
 
@@ -824,7 +1023,9 @@ impl Element for BlockA11y {
         // U22a / U22f3: GPUI asks for the synthetic children only in a frame
         // with an assistive technology connected; read the view's layout then.
         if self.plan.is_some() && window.is_a11y_active() {
+            let outer = PARTS.take();
             let (_, mut layouts) = collect_text_geometry(|| self.child.prepaint(window, cx));
+            self.parts = PARTS.replace(outer);
             self.layout = (layouts.len() == 1).then(|| layouts.remove(0));
         } else {
             self.child.prepaint(window, cx);
@@ -871,19 +1072,67 @@ impl Element for BlockA11y {
             .map(|i| builder.synthetic_node_id(i))
             .collect();
         let block = builder.parent_node();
-        let (bounds, drawn) = (block.bounds(), block.children().to_vec());
-        let nodes = match self.layout.take() {
+        let (bounds, mut drawn) = (block.bounds(), block.children().to_vec());
+        let parts = plan.code_parts(&self.parts, &drawn);
+        drawn.retain(|id| !parts.iter().any(|p| p.has(*id)));
+        let mut nodes = match self.layout.take() {
             Some(layout) => plan.realize_laid_out(&ids, &drawn, bounds, &layout, &mut |i, r| {
                 builder.synthetic_node_id(("text-run", i, r))
             }),
             None => plan.realize(&ids, &drawn, bounds),
         };
+        let mut top = plan.block_children(&drawn, &ids);
+        plan.place_code_parts(&parts, &ids, &mut nodes, &mut top);
         for (id, node) in nodes {
             builder.push_child(id, node);
         }
-        builder
-            .parent_node()
-            .set_children(plan.block_children(&drawn, &ids));
+        builder.parent_node().set_children(top);
         self.clicks = plan.clicks(&ids);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The parts a view draws around a code block are read around its code,
+    /// at the top and inside a list item, whatever else the text draws; a
+    /// block without its header leaves them all ahead of the text.
+    #[test]
+    fn code_parts_are_read_beside_their_code() {
+        let code = |t: &str| A11yNode::new(Kind::Code { lang: None }, t);
+        let item = A11yNode::new(Kind::ListItem, "").with(vec![code("b")]);
+        let plan = encode(&[
+            A11yNode::new(Kind::Heading { level: 2 }, "Title"),
+            code("a"),
+            A11yNode::new(
+                Kind::List {
+                    ordered: false,
+                    start: 1,
+                },
+                "",
+            )
+            .with(vec![item]),
+        ]);
+        // Heading 100, code 101, list 102, item 103, code 104.
+        let ids: Vec<NodeId> = (100..105).map(NodeId).collect();
+        let (link, head_a, foot_a, head_b) = (NodeId(1), NodeId(2), NodeId(3), NodeId(4));
+        let drawn = [link, head_a, foot_a, head_b];
+        let parts = plan.code_parts(
+            &[
+                (CodePart::Header, head_a),
+                (CodePart::Footer, foot_a),
+                (CodePart::Header, head_b),
+            ],
+            &drawn,
+        );
+        let mut nodes = plan.realize(&ids, &[link], None);
+        let mut top = plan.block_children(&[link], &ids);
+        plan.place_code_parts(&parts, &ids, &mut nodes, &mut top);
+        assert_eq!(top, [link, ids[0], head_a, ids[1], foot_a, ids[2]]);
+        assert_eq!(nodes[3].1.children(), [head_b, ids[4]]);
+
+        let one = plan.code_parts(&[(CodePart::Header, head_a)], &drawn);
+        assert_eq!(one, []);
     }
 }

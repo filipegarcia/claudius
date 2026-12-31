@@ -51,7 +51,6 @@ Window *
     Button "Auto" description="Restore the responsive default" disabled
     Slider "Column width 60rem"
     Slider "Body text 17px"
-    Group
     Button "Default browser Open links in your system browser (Safari, Chrome, Firefox, …)."
     Button "In-app viewer Open links in a sandboxed window inside Claudius — handy when you ..."
     Link "Open updater"

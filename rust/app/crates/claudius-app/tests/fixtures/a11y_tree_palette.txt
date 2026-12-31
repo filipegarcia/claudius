@@ -92,6 +92,8 @@ Window
               Cell "SessionTabs.tsx"
                 Link "SessionTabs.tsx" description="Open in Files" url="/wks_3f2a9c81d0e4/files?path=SessionTabs.tsx"
               Cell "yes"
+          GenericContainer
+            Button "Copy"
           Code "Code, rust" value="/// Recomputes the hidden tabs; whether they changed.\npub(crate) fn refit(&mut s..."
             Label value="/// Recomputes the hidden tabs; whether they changed.\npub(crate) fn refit(&mut s..."
           Paragraph value="Next up is the transcript: a virtualized list over ChatState, with long rows fol..."

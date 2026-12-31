@@ -83,7 +83,7 @@ pub mod table;
 pub mod tree;
 
 pub use announce::{Announcer, Politeness};
-pub use block::{A11yNode, BlockA11y, Kind, Plan, block_a11y};
+pub use block::{A11yNode, BlockA11y, CodePart, Kind, Plan, block_a11y, code_part};
 pub use extra::{A11yExt, A11yExtra};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
