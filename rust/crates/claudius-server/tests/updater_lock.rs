@@ -318,6 +318,17 @@ fn joins(w: &World, mut a: Updater, mut b: Updater) {
     assert_eq!(first.1["restart"]["kind"], "scheduled");
     assert_eq!(second, first);
     w.assert_edit_back();
+
+    // `a` is gone and its restart isn't through: a server from before it
+    // starts nothing, the restarted one can.
+    if matches!(b.to, To::Http(_)) {
+        w.push("3\n");
+        let again = b.ask("apply").recv_timeout(WAIT).unwrap();
+        assert_eq!(again, first, "an update started during the restart");
+        assert_eq!(w.counts(), [1; 5]);
+        let checked = w.rust().ask("check").recv_timeout(WAIT).unwrap();
+        assert_eq!(checked.1["kind"], "update-available", "{checked:?}");
+    }
 }
 
 /// `a` dies after its build, before the restart: `b` isn't blocked.
