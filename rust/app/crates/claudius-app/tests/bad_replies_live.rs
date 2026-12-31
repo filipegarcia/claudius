@@ -4,8 +4,10 @@
 //! and on the window's focus, and shows the workspaces once a read lands;
 //! with none known, Settings asks for the user's file alone; and a strip
 //! whose read failed is never saved over the stored one, which comes back,
-//! with the tab opened meanwhile, once a read lands. macOS (the CoreText
-//! text system).
+//! with the tab opened meanwhile, once a read lands. GF351: the bytes the
+//! app sends to save a workspace whose letter is half an emoji (the engine
+//! mends a stand-in on its way to disk, so `odd_replies_live` can't tell).
+//! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -17,18 +19,24 @@ use std::time::{Duration, Instant};
 use claudius_app::data::ShellData;
 use claudius_app::engine::Backend;
 use claudius_app::live::TransportShellData;
-use claudius_app::route::Route;
+use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::{Scope, TransportSettingsData};
 use claudius_transport::CookieJar;
-use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use claudius_workspace_page::TransportWorkspacePageData;
+use claudius_workspace_page::page::Field;
+use claudius_workspaces_ui::TransportWorkspacesData;
+use gpui::{
+    Entity, Modifiers, MouseButton, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
 
 const LIMIT: Duration = Duration::from_secs(30);
 const WS: &str = "wks_0123456789ab";
+const ONE: &str = "/api/workspaces/wks_0123456789ab";
 const TABS: &str = "/api/sessions/open-tabs";
 
 /// What the stub answers, and what it was asked.
@@ -54,6 +62,7 @@ impl Stub {
         match (method, path) {
             ("GET", "/api/workspaces") => self.workspaces.lock().unwrap().clone(),
             ("GET", TABS) => self.tabs.lock().unwrap().clone(),
+            ("GET" | "PATCH", ONE) => (200, odd_workspace()),
             ("PUT", TABS) => (200, r#"{"ok":true}"#.into()),
             ("POST", "/api/sessions") => (200, r#"{"id":"new-one"}"#.into()),
             ("GET", "/api/sessions") => (200, "[]".into()),
@@ -156,10 +165,26 @@ fn good_list() -> (u16, String) {
     (200, list.to_string())
 }
 
-/// The shell over `stub`, with the live Settings page as `main.rs` wires it.
+/// A workspace the web version made from the name "\u{1f680} Rocket".
+fn odd_workspace() -> String {
+    format!(
+        r##"{{"id":"{WS}","name":"\ud83d\ude80 Rocket","rootPath":"/tmp/rocket","icon":{{"kind":"letter","letter":"\ud83d","color":"#d97757"}},"createdAt":1,"updatedAt":1}}"##
+    )
+}
+
+/// The shell over `stub`, with the live Settings and workspace pages as
+/// `main.rs` wires them.
 fn shell(app: &mut TestAppContext, stub: &Arc<Stub>) -> (Entity<Shell>, VisualTestContext) {
     let backend = Arc::new(Backend::remote(&stub.serve()).unwrap());
     let settings = Arc::new(TransportSettingsData::new(
+        backend.transport(Arc::new(CookieJar::new())),
+        backend.handle(),
+    ));
+    let workspaces = Arc::new(TransportWorkspacesData::new(
+        backend.transport(Arc::new(CookieJar::new())),
+        backend.handle(),
+    ));
+    let page = Arc::new(TransportWorkspacePageData::new(
         backend.transport(Arc::new(CookieJar::new())),
         backend.handle(),
     ));
@@ -176,7 +201,9 @@ fn shell(app: &mut TestAppContext, stub: &Arc<Stub>) -> (Entity<Shell>, VisualTe
     });
     let mut cx = cx.clone();
     shell.update(&mut cx, |s, cx| {
-        s.set_settings_data(settings, String::new(), cx)
+        s.set_settings_data(settings, String::new(), cx);
+        s.set_workspaces_data(workspaces, cx);
+        s.set_workspace_page_data(page, cx);
     });
     cx.simulate_resize(size(px(1280.), px(900.)));
     (shell, cx)
@@ -310,4 +337,59 @@ fn a_strip_that_failed_to_load_is_never_saved_empty() {
         assert_eq!(put["tabs"], json!(["kept-2", "kept-1", "new-one"]));
         assert_eq!(put["pinned"], json!(["kept-2"]));
     }
+}
+
+fn press(cx: &mut VisualTestContext, selector: &'static str, button: MouseButton) {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+    cx.simulate_mouse_down(b.center(), button, Modifiers::none());
+    cx.simulate_mouse_up(b.center(), button, Modifiers::none());
+    settle(cx);
+}
+
+/// The body of the `n`th save, its letter spelled as a browser spells it.
+fn saved_letter(cx: &mut VisualTestContext, stub: &Stub, n: usize) -> String {
+    let body = wait(cx, "the save", |_| {
+        stub.asked("PATCH", ONE).get(n).map(|(_, b)| b.clone())
+    });
+    assert!(body.contains(r#""letter":"\ud83d""#), "{n}: {body}");
+    body
+}
+
+#[test]
+fn a_letter_that_is_half_an_emoji_is_sent_as_it_was() {
+    let stub = Arc::new(Stub::default());
+    let list = format!(
+        r#"{{"workspaces":[{}],"activeId":"{WS}"}}"#,
+        odd_workspace()
+    );
+    *stub.workspaces.lock().unwrap() = (200, list);
+    *stub.tabs.lock().unwrap() = (200, r#"{"tabs":[],"activeId":null}"#.into());
+    let mut app = app();
+    let (shell, mut cx) = shell(&mut app, &stub);
+    let cx = &mut cx;
+    wait(cx, "the workspace", |cx| cx.debug_bounds("ws-0"));
+
+    // A color from the rail's menu.
+    press(cx, "ws-0", MouseButton::Right);
+    press(cx, "ws-menu-color-2e9d8f", MouseButton::Left);
+    assert!(saved_letter(cx, &stub, 0).contains("#2e9d8f"));
+
+    // Another field, on the workspace's page.
+    shell.update(cx, |s, cx| {
+        s.navigate(Route::page(WS, WorkspacePage::Workspace), cx)
+    });
+    let form = wait(cx, "the workspace page", |cx| {
+        let f = cx.read(|cx| shell.read(cx).workspace_screen())?;
+        cx.debug_bounds("workspace-save").map(|_| f)
+    });
+    cx.update(|window, cx| {
+        form.update(cx, |s, cx| {
+            s.type_into(Field::Name, "Rocket two", window, cx)
+        })
+    });
+    settle(cx);
+    press(cx, "workspace-save", MouseButton::Left);
+    assert!(saved_letter(cx, &stub, 1).contains("Rocket two"));
 }
