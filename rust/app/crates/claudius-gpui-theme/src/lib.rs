@@ -20,6 +20,7 @@
 //!   [`tracking`] (`letter-spacing`, `tracking-wide`), [`resize`]
 //!   (`resize-y`'s corner), [`clamp`] (`line-clamp-N` with Chromium's
 //!   last line) and [`tab_text`] (`tab-size: 8` for `pre` / `pre-wrap`).
+//! - [`picture`]: a picture that is freed when nothing shows it any more.
 //! - [`text_box`]: a TS `<input>`'s box for gpui-component's single-line
 //!   `Input`, whose own `h` sizes multi-line inputs only.
 //! - [`PLACEHOLDER`]: Tailwind preflight's placeholder colour, which [`init`]
@@ -34,6 +35,7 @@ pub mod density;
 pub mod fonts;
 pub mod icons;
 pub mod motion;
+pub mod picture;
 pub mod resize;
 pub mod reveal;
 pub mod rounded;

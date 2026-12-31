@@ -44,6 +44,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::{fonts, icons};
 use futures::channel::oneshot;
 use gpui_kit::component::Icon;
@@ -54,9 +55,8 @@ use gpui_kit::component::text::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, Image, ImageFormat, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, img,
-    px,
+    IntoElement, ObjectFit, ParentElement as _, PictureFit, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, px,
 };
 
 use super::card_view::CardAction;
@@ -109,7 +109,7 @@ pub type ImageLoader = Arc<dyn Fn(&str) -> oneshot::Receiver<Option<Fetched>> + 
 pub(super) enum Loaded {
     Loading,
     /// Decoded, with its intrinsic size.
-    Ready(Arc<Image>, (f32, f32)),
+    Ready(Picture, (f32, f32)),
     Failed,
 }
 
@@ -119,7 +119,7 @@ pub(super) enum Loaded {
 #[derive(Default)]
 pub(super) struct PreviewStore {
     toggled: HashSet<(String, usize)>,
-    images: HashMap<String, Picture>,
+    images: HashMap<String, Entry>,
     /// The HTML previews' remote content, by frame key (GF459).
     pub(super) remote: HashMap<String, super::html_frame::Remote>,
     /// The fetches sent so far.
@@ -129,7 +129,7 @@ pub(super) struct PreviewStore {
 /// A preview URL's image and who asked for it. A file of the server's can
 /// change under its URL (an image edited twice, GF285), so each card asks for
 /// it once: the answers of a later card show on every one of them.
-struct Picture {
+struct Entry {
     loaded: Loaded,
     /// The cards that asked.
     cards: HashSet<String>,
@@ -145,7 +145,7 @@ pub(super) fn lock(store: &Store) -> MutexGuard<'_, PreviewStore> {
 
 impl PreviewStore {
     /// The decoded image of `url`, if it is ready.
-    pub(super) fn image(&self, url: &str) -> Option<Arc<Image>> {
+    pub(super) fn image(&self, url: &str) -> Option<Picture> {
         match self.images.get(url).map(|p| &p.loaded) {
             Some(Loaded::Ready(image, _)) => Some(image.clone()),
             _ => None,
@@ -321,7 +321,7 @@ pub fn image_format(content_type: Option<&str>, bytes: &[u8]) -> Option<ImageFor
 }
 
 /// Fetched bytes as an image with its intrinsic size, when they are one.
-fn decode(fetched: Fetched) -> Loaded {
+fn decode(fetched: Fetched, cx: &mut App) -> Loaded {
     let Some(format) = image_format(fetched.content_type.as_deref(), &fetched.body) else {
         return Loaded::Failed;
     };
@@ -333,7 +333,11 @@ fn decode(fetched: Fetched) -> Loaded {
         .or((format == ImageFormat::Svg).then_some((300., 150.)));
     match size {
         Some((w, h)) => Loaded::Ready(
-            Arc::new(Image::from_bytes(format, fetched.body)),
+            Picture::open(
+                Arc::new(Image::from_bytes(format, fetched.body)),
+                PictureFit::FULL,
+                cx,
+            ),
             (w as f32, h as f32),
         ),
         None => Loaded::Failed,
@@ -380,8 +384,8 @@ pub(super) fn want(
     }
     // The image a `data:` URL carries needs no fetch.
     if let Some(fetched) = data_url(url) {
-        let loaded = decode(fetched);
-        let picture = Picture {
+        let loaded = decode(fetched, cx);
+        let picture = Entry {
             loaded: loaded.clone(),
             cards: HashSet::new(),
             landed: 0,
@@ -398,7 +402,7 @@ pub(super) fn want(
     };
     s.fetches += 1;
     let fetch = s.fetches;
-    let picture = s.images.entry(url.to_owned()).or_insert_with(|| Picture {
+    let picture = s.images.entry(url.to_owned()).or_insert_with(|| Entry {
         loaded: Loaded::Loading,
         cards: HashSet::new(),
         landed: 0,
@@ -409,8 +413,9 @@ pub(super) fn want(
     let rx = loader(url);
     let (store, view, url) = (store.clone(), view.clone(), url.to_owned());
     cx.spawn(async move |cx| {
-        let loaded = rx.await.ok().flatten().map_or(Loaded::Failed, decode);
-        let old = {
+        let fetched = rx.await.ok().flatten();
+        let loaded = cx.update(|cx| fetched.map_or(Loaded::Failed, |f| decode(f, cx)));
+        {
             let mut s = lock(&store);
             // Forgotten meanwhile ([`PreviewStore::retry_failed`]), or a later
             // fetch answered first.
@@ -418,13 +423,7 @@ pub(super) fn want(
                 return;
             };
             p.landed = fetch;
-            std::mem::replace(&mut p.loaded, loaded.clone())
-        };
-        // GPUI keeps what it decoded until told: the last picture goes.
-        if let Loaded::Ready(old, _) = old
-            && !matches!(&loaded, Loaded::Ready(new, _) if new.id() == old.id())
-        {
-            cx.update(|cx| old.remove_asset(cx));
+            p.loaded = loaded;
         }
         let _ = view.update(cx, |_, cx| cx.notify());
     })
@@ -694,7 +693,8 @@ fn body(
                         .relative()
                         .max_w_full()
                         .child(
-                            img(image)
+                            image
+                                .img()
                                 .w(px(w))
                                 .h(px(hgt))
                                 .max_w_full()

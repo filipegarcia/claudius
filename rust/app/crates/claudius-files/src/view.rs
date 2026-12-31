@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, area_handle};
 use claudius_context_menu::MenuKeys as _;
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
@@ -42,9 +43,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ContentMask, Context, Div, ElementId, Entity,
     EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement,
-    IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled, StyledImage as _, Subscription, Window, anchored,
-    canvas, deferred, div, fill, img, point, px, size,
+    IntoElement, KeyBinding, MouseButton, ParentElement as _, PictureFit, Pixels, Render,
+    ScrollHandle, StatefulInteractiveElement as _, Styled, StyledImage as _, Subscription, Window,
+    anchored, canvas, deferred, div, fill, point, px, size,
 };
 
 use claudius_dialog::{Ids, Look, PageDialog, Spec};
@@ -324,7 +325,7 @@ pub struct FilesScreen {
     editor: Option<Entity<EditorState>>,
     editor_seq: u64,
     reveal_seq: u64,
-    image: Option<(u64, Arc<Image>)>,
+    image: Option<(u64, Picture)>,
     find_shown: bool,
     folder_shown: bool,
     editor_sub: Option<Subscription>,
@@ -674,7 +675,11 @@ impl FilesScreen {
                 self.image = image_format(ty, &path).map(|f| {
                     (
                         self.page.open_seq,
-                        Arc::new(Image::from_bytes(f, bytes.clone())),
+                        Picture::open(
+                            Arc::new(Image::from_bytes(f, bytes.clone())),
+                            PictureFit::FULL,
+                            cx,
+                        ),
                     )
                 });
             }
@@ -1864,12 +1869,7 @@ impl FilesScreen {
             .justify_center()
             .p(px(24.))
             .bg(c.background)
-            .child(
-                img(image.clone())
-                    .max_w_full()
-                    .max_h_full()
-                    .with_fallback(broken),
-            )
+            .child(image.img().max_w_full().max_h_full().with_fallback(broken))
             .into_any_element()
     }
 

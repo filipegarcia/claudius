@@ -16,9 +16,9 @@
 //! in the TS (so a focused composer box doesn't see the keys meanwhile).
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::{fonts, icons};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -26,7 +26,7 @@ use gpui_kit::{
     AnchoredPositionMode, AnyElement, App, Context, FocusHandle, Image, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored, deferred,
-    div, img, point, px, size,
+    div, point, px, size,
 };
 
 use super::TranscriptView;
@@ -161,7 +161,7 @@ pub fn closes_on<W: PartialEq>(key: &str, drawn_in: Option<W>, pressed_in: W) ->
 /// The X's ring is the lightbox's white, on its black in every theme.
 pub fn image_lightbox(
     id: &'static str,
-    image: Option<Arc<Image>>,
+    image: Option<Picture>,
     label: Option<SharedString>,
     focus: &FocusHandle,
     window: &Window,
@@ -244,8 +244,8 @@ pub fn image_lightbox(
                             .shadow_2xl()
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .children(image.map(|i| {
-                                let fit = intrinsic(&i).map(|n| picture_size(n, vp));
-                                img(i)
+                                let fit = intrinsic(i.image()).map(|n| picture_size(n, vp));
+                                i.img()
                                     .max_w(max.width)
                                     .max_h(max.height)
                                     .rounded(px(8.))
@@ -383,9 +383,12 @@ impl TranscriptView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let zoom = self.lightbox.clone()?;
+        let Some(zoom) = self.lightbox.clone() else {
+            self.lightbox_picture = None;
+            return None;
+        };
         let (image, lbl) = match zoom {
-            Zoom::Thumb { thumb, .. } => (self.thumb_image(&thumb), label(thumb.ordinal)),
+            Zoom::Thumb { thumb, .. } => (self.thumb_image(&thumb, cx), label(thumb.ordinal)),
             Zoom::FilePreview {
                 url,
                 file_name: label,
@@ -395,6 +398,8 @@ impl TranscriptView {
                 (super::preview_view::lock(&self.previews).image(&url), label)
             }
         };
+        self.lightbox_picture = image.map(|p| p.full(cx));
+        let image = self.lightbox_picture.clone();
         let this = cx.entity().downgrade();
         Some(image_lightbox(
             "transcript-lightbox",

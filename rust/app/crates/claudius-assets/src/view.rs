@@ -29,13 +29,14 @@
 //!   13.33 (U12d4, [`TOGGLE_LINE`]): GPUI snaps a line to the device
 //!   pixel, and 13 draws Chromium's edges at 2x and 1x.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use chrono::Local;
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, scroll};
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_gpui_theme::picture::{Picture, TILE};
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_overlays::Overlay;
@@ -49,8 +50,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    StyledImage as _, Subscription, Window, deferred, div, img, linear_color_stop, linear_gradient,
-    px,
+    StyledImage as _, Subscription, Window, deferred, div, linear_color_stop, linear_gradient, px,
 };
 
 use crate::data::AssetsData;
@@ -80,7 +80,7 @@ pub enum AssetsEvent {
 #[derive(Clone)]
 pub enum Thumb {
     Loading,
-    Ready(Arc<Image>),
+    Ready(Picture),
     /// The route refused it, or GPUI can't draw its type.
     Broken,
 }
@@ -112,7 +112,10 @@ pub struct AssetsScreen {
     mounted: Option<Mounted>,
     generation: u64,
     search: Option<(Entity<InputState>, Subscription)>,
+    /// The listed images near the visible rows, and the open detail's.
     thumbs: HashMap<(String, String), Thumb>,
+    /// The open detail's picture at full size.
+    detail_picture: Option<Picture>,
     /// The tile under the pointer (its key): the hash and size strip.
     hovered: Option<String>,
     focus: FocusHandle,
@@ -121,6 +124,9 @@ pub struct AssetsScreen {
     /// The delete `confirm()`, while open.
     dialog: Option<PageDialog>,
 }
+
+/// `gap-3`.
+const TILE_GAP: f32 = 12.;
 
 impl EventEmitter<AssetsEvent> for AssetsScreen {}
 
@@ -166,6 +172,7 @@ impl AssetsScreen {
             generation: 0,
             search: None,
             thumbs: HashMap::new(),
+            detail_picture: None,
             hovered: None,
             focus: cx.focus_handle(),
             focus_detail: false,
@@ -200,6 +207,8 @@ impl AssetsScreen {
                 if self.mounted.take().is_some() {
                     self.search = None;
                     self.hovered = None;
+                    self.thumbs.clear();
+                    self.detail_picture = None;
                     cx.notify();
                 }
             }
@@ -225,6 +234,8 @@ impl AssetsScreen {
                 });
                 self.search = None;
                 self.hovered = None;
+                self.thumbs.clear();
+                self.detail_picture = None;
                 self.run(outs, cx);
                 cx.notify();
             }
@@ -367,22 +378,44 @@ impl AssetsScreen {
         self.search = Some((input, sub));
     }
 
-    /// Starts the load of each listed image (and the open detail's) that
-    /// hasn't started.
-    fn ensure_thumbs(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = self.page() else {
+    /// Starts the load of the images near the visible rows (and the open
+    /// detail's), as `loading="lazy"` does, and forgets those far from them:
+    /// a hash names its content, so asking again gives the same picture.
+    fn ensure_thumbs(&mut self, cols: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let scrolled = -f32::from(
+            scroll::area_handle("assets-body-scroll", window, cx)
+                .offset()
+                .y,
+        );
+        // A view of the window's height, which is a little more than the list's.
+        let vp = window.viewport_size();
+        let (width, height) = (f32::from(vp.width), f32::from(vp.height));
+        let row = (width.min(1152.) - 32. + TILE_GAP) / cols as f32;
+        let near = |i: usize, views: f32| {
+            let top = 16. + (i / cols) as f32 * row;
+            top + row >= scrolled - views * height && top <= scrolled + (1. + views) * height
+        };
+        let Some(m) = &self.mounted else {
             return;
         };
+        let (p, generation) = (&m.page, m.generation);
         let cwd = p.cwd().to_owned();
-        let mut want: Vec<(String, String)> = p
-            .items
-            .iter()
-            .filter(|a| a.is_image())
-            .map(|a| (a.effective_cwd(&cwd), a.hash.clone()))
-            .collect();
-        if let Some(d) = p.detail.as_ref().filter(|d| d.asset.is_image()) {
-            want.push((d.cwd.clone(), d.asset.hash.clone()));
-        }
+        let images = |views: f32| {
+            let (near, cwd) = (&near, &cwd);
+            let of = move |(i, a): (usize, &AssetRow)| {
+                (a.is_image() && near(i, views)).then(|| (a.effective_cwd(cwd), a.hash.clone()))
+            };
+            p.items.iter().enumerate().filter_map(of)
+        };
+        let detail = p.detail.as_ref().filter(|d| d.asset.is_image());
+        let detail = detail.map(|d| (d.cwd.clone(), d.asset.hash.clone()));
+        let want: Vec<_> = images(1.).chain(detail.clone()).collect();
+        let keep: HashSet<_> = images(2.).chain(detail.clone()).collect();
+        self.thumbs.retain(|key, _| keep.contains(key));
+        self.detail_picture = match detail.and_then(|key| self.thumbs.get(&key)) {
+            Some(Thumb::Ready(picture)) => Some(picture.full(cx)),
+            _ => None,
+        };
         for key in want {
             if self.thumbs.contains_key(&key) {
                 continue;
@@ -392,9 +425,16 @@ impl AssetsScreen {
             cx.spawn(async move |this, cx| {
                 let got = fut.await;
                 this.update(cx, |this, cx| {
+                    // Left meanwhile, or scrolled far away.
+                    if this.mounted.as_ref().map(|m| m.generation) != Some(generation)
+                        || !this.thumbs.contains_key(&key)
+                    {
+                        return;
+                    }
                     let thumb = got
                         .and_then(|(bytes, ty)| {
-                            image_format(&ty).map(|f| Arc::new(Image::from_bytes(f, bytes)))
+                            let image = Arc::new(Image::from_bytes(image_format(&ty)?, bytes));
+                            Some(Picture::open(image, TILE, cx))
                         })
                         .map_or(Thumb::Broken, Thumb::Ready);
                     this.thumbs.insert(key, thumb);
@@ -517,7 +557,8 @@ pub fn tile_name(asset: &AssetRow) -> String {
 impl Render for AssetsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_search(window, cx);
-        self.ensure_thumbs(cx);
+        let cols = columns(f32::from(window.viewport_size().width));
+        self.ensure_thumbs(cols.into(), window, cx);
         if self.focus_detail {
             self.focus_detail = false;
             self.focus.focus(window, cx);
@@ -550,7 +591,6 @@ impl Render for AssetsScreen {
         let header = self.header(p, &c, cx);
         let filters = self.filters(p, &c, cx);
         let note = (p.ia_scope() == IaScope::Account).then(|| account_note(&c));
-        let cols = columns(f32::from(window.viewport_size().width));
         let mut inner = div()
             .mx_auto()
             .w_full()
@@ -847,7 +887,7 @@ impl AssetsScreen {
         let mut grid = tag(div(), "assets-grid")
             .grid()
             .grid_cols(cols)
-            .gap(px(12.));
+            .gap(px(TILE_GAP));
         for (i, asset) in p.items.iter().enumerate() {
             grid = grid.child(self.tile(p, i, asset, c, cx));
         }
@@ -869,7 +909,8 @@ impl AssetsScreen {
         let content = if asset.is_image() {
             let cwd = asset.effective_cwd(p.cwd());
             match self.thumb(&cwd, &asset.hash) {
-                Some(Thumb::Ready(image)) => img(image.clone())
+                Some(Thumb::Ready(image)) => image
+                    .img()
                     .size_full()
                     .rounded(tile_inner)
                     .object_fit(ObjectFit::Cover)
@@ -1007,7 +1048,11 @@ impl AssetsScreen {
         };
         let preview = if asset.is_image() {
             match self.thumb(&d.cwd, &asset.hash) {
-                Some(Thumb::Ready(image)) => img(image.clone())
+                Some(Thumb::Ready(image)) => self
+                    .detail_picture
+                    .as_ref()
+                    .unwrap_or(image)
+                    .img()
                     .w(px(left_w))
                     .max_h(px(vh * 0.6))
                     .rounded(inner_radius(px(6.), px(1.)))

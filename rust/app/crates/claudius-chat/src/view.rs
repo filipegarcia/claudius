@@ -73,6 +73,7 @@ use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, 
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
+use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons, inner_radius};
@@ -89,7 +90,7 @@ use gpui_kit::{
     ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
     MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
-    Transformation, Window, div, img, list, percentage, point, px, relative,
+    Transformation, Window, div, list, percentage, point, px, relative,
 };
 
 use crate::cards::{
@@ -612,7 +613,7 @@ pub struct TranscriptView {
     find_highlight: Option<CompiledFind>,
     /// Decoded thumbnails by their base64 text (kept alive here, so the
     /// pointer compare is sound).
-    thumbs: VecDeque<(Arc<str>, Arc<Image>)>,
+    thumbs: VecDeque<(Arc<str>, Picture)>,
     /// The pinned prompt's rows in [`Self::transcript`] (set with it).
     pin: Option<PinnedGroup>,
     /// Whether the pinned prompt is stuck, as of this frame's render.
@@ -639,6 +640,8 @@ pub struct TranscriptView {
     frames: frames::Frames,
     /// The thumbnail open in the lightbox (U05h).
     lightbox: Option<lightbox::Zoom>,
+    /// Its picture at full size, kept while it is open.
+    lightbox_picture: Option<Picture>,
     /// The transcript's own focus stop (not in Tab order; receives
     /// Shift-F10 / VO-Shift-M for the selection menu, U22h2).
     focus: FocusHandle,
@@ -799,6 +802,7 @@ impl TranscriptView {
             ticker: None,
             ticks: 0,
             lightbox: None,
+            lightbox_picture: None,
             focus: cx.focus_handle(),
             lightbox_focus: cx.focus_handle(),
             window: None,
@@ -1478,13 +1482,13 @@ impl TranscriptView {
     }
 
     /// The decoded image for a thumbnail (`None`: a type GPUI can't show).
-    fn thumb_image(&mut self, t: &Thumb) -> Option<Arc<Image>> {
+    fn thumb_image(&mut self, t: &Thumb, cx: &mut App) -> Option<Picture> {
         let format = ImageFormat::from_mime_type(&t.media_type)?;
         if let Some((_, i)) = self.thumbs.iter().find(|(d, _)| Arc::ptr_eq(d, &t.data)) {
             return Some(i.clone());
         }
         let bytes = claudius_core::asset_ingest::buffer_from_base64(&t.data);
-        let image = Arc::new(Image::from_bytes(format, bytes));
+        let image = Picture::open(Arc::new(Image::from_bytes(format, bytes)), CHIP, cx);
         if self.thumbs.len() == THUMB_CACHE {
             self.thumbs.pop_front();
         }
@@ -3373,7 +3377,7 @@ impl TranscriptView {
                     )
                 }
                 InlinePart::Image(thumb) => {
-                    let image = self.thumb_image(thumb);
+                    let image = self.thumb_image(thumb, cx);
                     let muted = h(c.muted);
                     let ord = claudius_core::js_num(thumb.ordinal).to_string();
                     let (zoom_uuid, zoom) = (uuid.to_owned(), thumb.clone());
@@ -3415,7 +3419,8 @@ impl TranscriptView {
                                 .tooltip(tip(format!("Click to zoom \u{b7} Image #{ord}")))
                                 .when_some(image, |d, image| {
                                     d.child(
-                                        img(image)
+                                        image
+                                            .img()
                                             .debug_selector(|| "user-thumb-image".into())
                                             .size_full()
                                             .rounded(inner_radius(px(6.), px(1.)))

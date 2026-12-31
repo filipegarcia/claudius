@@ -81,6 +81,7 @@ use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role};
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
+use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::prompt::{ComposerState, PromptColor, composer_frame};
@@ -99,7 +100,7 @@ use gpui_kit::{
     ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions,
     Pixels, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    StyledText, Subscription, Task, Window, WindowVisibility, anchored, canvas, deferred, div, img,
+    StyledText, Subscription, Task, Window, WindowVisibility, anchored, canvas, deferred, div,
     point, px,
 };
 use serde_json::json;
@@ -480,9 +481,11 @@ pub struct ComposerView {
     send_paused: bool,
     /// The chips' thumbnails, decoded once per image id (`None`: the
     /// payload doesn't decode, a placeholder shows).
-    thumbs: HashMap<String, Option<Arc<Image>>>,
+    thumbs: HashMap<String, Option<Picture>>,
     /// The chip open in the lightbox (its image id).
     lightbox: Option<String>,
+    /// Its picture at full size, kept while it is open.
+    lightbox_picture: Option<Picture>,
     /// The lightbox's focus (a chip's click moves the window's there, as
     /// the clicked `<button>` takes it in the TS), and the window it was
     /// last drawn in (its Escape is that window's).
@@ -662,6 +665,7 @@ impl ComposerView {
             send_paused: false,
             thumbs: HashMap::new(),
             lightbox: None,
+            lightbox_picture: None,
             lightbox_focus: cx.focus_handle(),
             lightbox_window: None,
             page: None,
@@ -3476,7 +3480,8 @@ impl ComposerView {
                 .or_insert_with(|| {
                     let format = ImageFormat::from_mime_type(&im.media_type)?;
                     let bytes = intake::base64_decode(&im.data)?;
-                    Some(Arc::new(Image::from_bytes(format, bytes)))
+                    let image = Arc::new(Image::from_bytes(format, bytes));
+                    Some(Picture::open(image, CHIP, cx))
                 })
                 .clone();
             let ordinal = rules::num_text(im.ordinal);
@@ -3495,7 +3500,8 @@ impl ComposerView {
                     .into_any_element()
             };
             let picture = match thumb {
-                Some(t) => img(t)
+                Some(t) => t
+                    .img()
                     .size(px(56.))
                     .rounded(inner_radius(px(6.), px(1.)))
                     .object_fit(ObjectFit::Cover)
@@ -3616,18 +3622,23 @@ impl ComposerView {
     /// [`image_lightbox`] (ImageLightbox.tsx:33), as the transcript's
     /// thumbnails open it (U05n).
     fn lightbox_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let id = self.lightbox.clone()?;
+        let Some(id) = self.lightbox.clone() else {
+            self.lightbox_picture = None;
+            return None;
+        };
         let Some(im) = self.model.images().iter().find(|im| im.id == id).cloned() else {
             // The image went (removed, sent): nothing to show.
             self.lightbox = None;
+            self.lightbox_picture = None;
             return None;
         };
         self.lightbox_window = Some(window.window_handle());
         let thumb = self.thumbs.get(&id).cloned().flatten();
+        self.lightbox_picture = thumb.map(|t| t.full(cx));
         let this = cx.entity().downgrade();
         Some(image_lightbox(
             "composer-lightbox",
-            thumb,
+            self.lightbox_picture.clone(),
             Some(lightbox::label(im.ordinal).into()),
             &self.lightbox_focus,
             window,

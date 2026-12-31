@@ -1,0 +1,189 @@
+//! A picture that is forgotten when nothing shows it any more (GF669).
+//!
+//! GPUI keeps what it decoded, and a texture in each window that drew it,
+//! until told otherwise. A view holds a [`Picture`]; when the last clone of
+//! it goes (its tab, page or chip closed), both are freed. Equal pictures
+//! share one.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use gpui_kit::{
+    App, Asset, AssetLogger, Global, Image, ImageCacheError, ImageSource, Img, PictureFit,
+    RenderImage, img,
+};
+
+/// For a small box a picture is cropped to: a chip, a prompt's thumbnail.
+pub const CHIP: PictureFit = PictureFit {
+    short: 128,
+    long: 512,
+    pixels: 1 << 24,
+};
+
+/// For a tile of a grid.
+pub const TILE: PictureFit = PictureFit {
+    short: 512,
+    long: 2048,
+    pixels: 1 << 24,
+};
+
+/// The encoded bytes' id, and the size it is decoded for.
+type Key = (u64, PictureFit);
+
+/// See the module docs.
+#[derive(Clone)]
+pub struct Picture(Arc<Shown>);
+
+struct Shown {
+    load: Load,
+    /// What a window drew.
+    drawn: Mutex<Option<Arc<RenderImage>>>,
+    gone: mpsc::UnboundedSender<Gone>,
+}
+
+struct Gone {
+    load: Load,
+    drawn: Option<Arc<RenderImage>>,
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        let drawn = self.drawn.get_mut().unwrap_or_else(PoisonError::into_inner);
+        // No receiver: the app is gone.
+        let _ = self.gone.unbounded_send(Gone {
+            load: self.load.clone(),
+            drawn: drawn.take(),
+        });
+    }
+}
+
+impl Picture {
+    /// `image`, decoded for `fit` when first drawn.
+    pub fn open(image: Arc<Image>, fit: PictureFit, cx: &mut App) -> Self {
+        if !cx.has_global::<Pictures>() {
+            Pictures::start(cx);
+        }
+        let key = (image.id(), fit);
+        let pictures = cx.global_mut::<Pictures>();
+        if let Some(shown) = pictures.by_key.get(&key).and_then(Weak::upgrade) {
+            return Self(shown);
+        }
+        let shown = Arc::new(Shown {
+            load: Load { key, image },
+            drawn: Mutex::default(),
+            gone: pictures.gone.clone(),
+        });
+        pictures.by_key.insert(key, Arc::downgrade(&shown));
+        Self(shown)
+    }
+
+    /// The same picture as large as anything is drawn.
+    pub fn full(&self, cx: &mut App) -> Self {
+        if self.0.load.key.1 == PictureFit::FULL {
+            return self.clone();
+        }
+        Self::open(self.0.load.image.clone(), PictureFit::FULL, cx)
+    }
+
+    /// The encoded picture.
+    pub fn image(&self) -> &Arc<Image> {
+        &self.0.load.image
+    }
+
+    /// What was drawn of it, if anything.
+    pub fn drawn(&self) -> Option<Arc<RenderImage>> {
+        self.0.lock().clone()
+    }
+
+    /// The element that draws it, keeping it meanwhile.
+    pub fn img(&self) -> Img {
+        let shown = self.0.clone();
+        img(ImageSource::Custom(Arc::new(move |window, cx| {
+            let got = window.use_asset::<AssetLogger<Decode>>(&shown.load, cx);
+            if let Some(Ok(drawn)) = &got {
+                *shown.lock() = Some(drawn.clone());
+            }
+            got
+        })))
+    }
+}
+
+impl Shown {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<RenderImage>>> {
+        self.drawn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The pictures some view holds.
+struct Pictures {
+    by_key: HashMap<Key, Weak<Shown>>,
+    gone: mpsc::UnboundedSender<Gone>,
+}
+
+impl Global for Pictures {}
+
+impl Pictures {
+    fn start(cx: &mut App) {
+        let (gone, mut dropped) = mpsc::unbounded();
+        cx.set_global(Self {
+            by_key: HashMap::new(),
+            gone,
+        });
+        // Freed outside any window's update, so that every window is reached.
+        cx.spawn(async move |cx| {
+            while let Some(gone) = dropped.next().await {
+                cx.update(|cx| Self::free(gone, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn free(gone: Gone, cx: &mut App) {
+        let by_key = &mut cx.global_mut::<Self>().by_key;
+        // Opened again meanwhile: the new one frees it.
+        if let Some(shown) = by_key.get(&gone.load.key).and_then(Weak::upgrade) {
+            let mut drawn = shown.lock();
+            if drawn.is_none() {
+                *drawn = gone.drawn;
+            }
+            return;
+        }
+        by_key.remove(&gone.load.key);
+        cx.remove_asset::<AssetLogger<Decode>>(&gone.load);
+        if let Some(drawn) = gone.drawn {
+            cx.drop_image(drawn, None);
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Load {
+    key: Key,
+    image: Arc<Image>,
+}
+
+impl Hash for Load {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key.hash(state);
+    }
+}
+
+enum Decode {}
+
+impl Asset for Decode {
+    type Source = Load;
+    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+
+    fn load(source: Load, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        let renderer = cx.svg_renderer();
+        async move {
+            source
+                .image
+                .to_image_data_within(renderer, source.key.1)
+                .map_err(Into::into)
+        }
+    }
+}

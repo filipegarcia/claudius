@@ -40,7 +40,7 @@ use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Element, ElementId, FontFeatures, FontWeight,
     GlobalElementId, HighlightStyle, Hsla, InspectorElementId, InteractiveElement as _,
     IntoElement, LayoutId, ObjectFit, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, img, px,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, px,
 };
 
 use super::block_flow::{self, Flow};
@@ -361,7 +361,8 @@ fn file_picture(loaded: Loaded, file_name: &str, c: &Colors) -> AnyElement {
     match loaded {
         Loaded::Ready(image, intrinsic) => {
             let (width, height) = picture_height(intrinsic, px(320.));
-            img(image)
+            image
+                .img()
                 .w(px(width))
                 .h(px(height))
                 .max_w_full()

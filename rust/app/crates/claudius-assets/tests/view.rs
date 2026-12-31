@@ -16,14 +16,15 @@ use claudius_assets::AssetsData;
 use claudius_assets::RouteInfo;
 use claudius_assets::fixture::{
     Call, DEMO_CWD, DEMO_WORKSPACE, FixtureAssetsData, Gate, demo_hash, demo_route, file_row,
+    image_row, png,
 };
 use claudius_assets::page::AssetsPage;
 use claudius_assets::types::{Scope, TypeFilter};
 use claudius_assets::view::{AssetsEvent, AssetsScreen, Thumb, columns};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -986,4 +987,54 @@ fn the_search_is_the_ts_s_box() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureAssetsData::demo());
     ui.assert_text_box("assets-search", 22., 27., 3., 16.);
+}
+
+/// GF669: only the images near the visible rows are loaded, and leaving the page
+/// forgets them.
+#[test]
+fn only_the_images_near_the_visible_rows_are_kept() {
+    let data = FixtureAssetsData::empty();
+    data.set_page_size(200);
+    for seed in 1..=200 {
+        let row = image_row(seed, 80., 80., 900., f64::from(seed) * 1000., 1.);
+        data.put_image(row, png(8, 8, |_, _| [seed as u8, 0, 0]));
+    }
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    assert_eq!(ui.page(|p| p.items.len()), 200);
+    let loads = |ui: &Ui| {
+        let calls = ui.data.calls();
+        let images = calls.iter().filter(|c| matches!(c, Call::Image { .. }));
+        images.count()
+    };
+    // Two windows' heights of six columns.
+    assert!((60..=120).contains(&loads(&ui)), "{}", loads(&ui));
+    let hashes: Vec<String> = ui.page(|p| p.items.iter().map(|a| a.hash.clone()).collect());
+    assert!(ui.thumb(DEMO_CWD, &hashes[199]).is_none());
+    let Some(Thumb::Ready(first)) = ui.thumb(DEMO_CWD, &hashes[0]) else {
+        panic!("the first image is shown");
+    };
+    let drawn = first.drawn().expect("it is drawn");
+    drop(first);
+
+    // At the end, the last one is there and the first is gone.
+    let at = ui.cx.debug_bounds("assets-body").unwrap().center();
+    ui.cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
+        ..Default::default()
+    });
+    ui.settle();
+    assert!(matches!(
+        ui.thumb(DEMO_CWD, &hashes[199]),
+        Some(Thumb::Ready(_))
+    ));
+    assert!(ui.thumb(DEMO_CWD, &hashes[0]).is_none());
+    let tile = ui
+        .cx
+        .update(|window, _| window.has_image_atlas_entry(&drawn));
+    assert!(!tile, "its texture is freed");
+
+    ui.screen(|s, _, cx| s.sync(None, ThemeName::Dark, cx));
+    assert!(ui.thumb(DEMO_CWD, &hashes[199]).is_none());
 }
