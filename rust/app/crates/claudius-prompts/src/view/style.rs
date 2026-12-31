@@ -258,7 +258,7 @@ pub const TEXT_SM_LINE: f32 = 20.;
 /// row wraps in it.
 pub fn pill(text: impl Into<SharedString>, fg: Hsla, border: Hsla, bg: Hsla) -> Div {
     div()
-        .flex_none()
+        .min_w_0()
         .rounded_full()
         .border_1()
         .border_color(border)

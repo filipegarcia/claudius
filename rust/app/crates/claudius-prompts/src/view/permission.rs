@@ -2,20 +2,23 @@
 //! request (ChatSurface keys it by `requestId`), reporting the user's
 //! choice as a [`PermissionEvent`].
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll_by_key};
+use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
+    TextLayout, Window, div, px, relative,
 };
 
 use super::feedback;
 use super::style::{
-    Colors, Look, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon,
-    inner_radius, panel, pill, plain_icon, step, tint,
+    Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable,
+    h, icon, inner_radius, panel, pill, plain_icon, step, tint,
 };
 use crate::permission::{
     AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, CLAUDE_LEAD, Decision, PermissionAction, PermissionCard,
@@ -25,6 +28,47 @@ use crate::permission::{
 /// The deny panel's buttons' padding (`px-3 py-1.5`).
 const DENY_BUTTON_PX: f32 = 12.;
 const DENY_BUTTON_PY: f32 = 6.;
+
+/// The description's `max-h-32`.
+const DESCRIPTION_MAX_H: f32 = 128.;
+
+/// A line of text and the ranges of its `<code>` parts, each with a no-break
+/// space at both ends for its `px-1`. One run of text, so a long rule wraps
+/// as the browser's inline text does.
+type CodeLine = (String, Vec<std::ops::Range<usize>>);
+
+fn push_code((text, codes): &mut CodeLine, code: &str) {
+    let from = text.len();
+    text.push('\u{00A0}');
+    text.push_str(code);
+    text.push('\u{00A0}');
+    codes.push(from..text.len());
+}
+
+/// `"Always" saves {rules} - not the whole tool.`
+fn always_narrow_line(labels: &[String]) -> CodeLine {
+    let mut line = ("\u{201C}Always\u{201D} saves ".to_owned(), Vec::new());
+    for (i, label) in labels.iter().enumerate() {
+        if i > 0 {
+            line.0.push_str(", ");
+        }
+        push_code(&mut line, label);
+    }
+    line.0.push_str(" \u{2014} not the whole tool.");
+    line
+}
+
+/// `"Always" saves the whole {tool} tool - every call it can make...`
+fn always_tool_line(tool: &str) -> CodeLine {
+    let mut line = (
+        "\u{201C}Always\u{201D} saves the whole ".to_owned(),
+        Vec::new(),
+    );
+    push_code(&mut line, tool);
+    line.0
+        .push_str(" tool \u{2014} every call it can make, not just this one.");
+    line
+}
 
 /// What the user chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +83,10 @@ pub struct PermissionView {
     feedback: Option<Entity<TextareaState>>,
     /// "Deny without feedback", the decline `defaultToNo` focuses.
     pub(crate) decline: FocusHandle,
+    /// The scroll of everything above the answer buttons.
+    scroll: ScrollHandle,
+    /// The "Always" line as last drawn (the tests read its lines).
+    always_layout: Option<TextLayout>,
     _subs: Vec<Subscription>,
 }
 
@@ -53,6 +101,8 @@ impl PermissionView {
             colors,
             feedback: None,
             decline: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
+            always_layout: None,
             _subs: Vec::new(),
         }
     }
@@ -68,6 +118,28 @@ impl PermissionView {
     /// "Deny without feedback" (the decline `defaultToNo` focuses).
     pub fn decline_handle(&self) -> &FocusHandle {
         &self.decline
+    }
+
+    /// The scroll of everything above the answer buttons.
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
+    /// The "Always" line as last drawn: its lines, for the tests.
+    pub fn always_layout(&self) -> Option<TextLayout> {
+        self.always_layout.clone()
+    }
+
+    /// A scroll key on one of the card's controls scrolls the request, so
+    /// the keyboard reaches all of it from the answer buttons too.
+    fn scroll_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let typing = self
+            .feedback
+            .as_ref()
+            .is_some_and(|f| f.focus_handle(cx).is_focused(window));
+        if !typing && scroll_by_key(&self.scroll, &e.keystroke, window) {
+            cx.stop_propagation();
+        }
     }
 
     pub fn set_colors(&mut self, colors: Colors) {
@@ -526,14 +598,28 @@ impl Render for PermissionView {
                 .child(card.summary.clone()),
         );
         if let Some(d) = &card.description {
+            // `max-h-32 overflow-y-auto scroll-thin`: its own scroll box.
             head = head.child(
-                div()
-                    .debug_selector(|| "permission-description".into())
-                    .mt(px(4.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(h(c.muted))
-                    .child(d.clone()),
+                thin_scroll_y(
+                    "permission-description",
+                    div()
+                        .debug_selector(|| "permission-description".into())
+                        .max_h(px(DESCRIPTION_MAX_H))
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(h(c.muted))
+                        .child(
+                            div()
+                                .debug_selector(|| "permission-description-text".into())
+                                .child(d.clone()),
+                        ),
+                )
+                .frame(|f| f.mt(px(4.)))
+                .wrap_scroller(move |body, handle| {
+                    body.scroll_focus_into_view(handle)
+                        .keyboard_scroll(c.accent)
+                        .into_any_element()
+                }),
             );
         }
         if let Some(t) = card.hook_text() {
@@ -653,18 +739,28 @@ impl Render for PermissionView {
         }
         if self.form.show_input {
             input = input.child(
-                div()
-                    .id("permission-input")
-                    .debug_selector(|| "permission-input".into())
-                    .max_h(px(240.))
-                    .overflow_y_scroll()
-                    .rounded(px(4.))
-                    .bg(h(c.panel_2))
-                    .p(px(8.))
-                    .font_family(claudius_gpui_theme::fonts::MONO)
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .child(card.input_text.clone()),
+                thin_scroll_y(
+                    "permission-input",
+                    div()
+                        .debug_selector(|| "permission-input".into())
+                        .max_h(px(240.))
+                        .rounded(px(4.))
+                        .bg(h(c.panel_2))
+                        .p(px(8.))
+                        .font_family(fonts::MONO)
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .child(
+                            div()
+                                .debug_selector(|| "permission-input-text".into())
+                                .child(card.input_text.clone()),
+                        ),
+                )
+                .wrap_scroller(move |body, handle| {
+                    body.scroll_focus_into_view(handle)
+                        .keyboard_scroll(c.accent)
+                        .into_any_element()
+                }),
             );
         }
 
@@ -675,11 +771,9 @@ impl Render for PermissionView {
         let card_w = f32::from(vp.width * 0.92).min(620.);
         let card_max_h = (vp.height - px(32.)).max(px(0.));
         let mut scroll_body = div()
-            .id("permission-scroll")
             .debug_selector(|| "permission-scroll".into())
             .min_h_0()
             .flex_1()
-            .overflow_y_scroll()
             .child(header)
             .child(input);
 
@@ -699,7 +793,9 @@ impl Render for PermissionView {
                     .text_size(px(12.))
                     .text_color(h(c.muted))
                     .children(icon("Lightbulb", 14., h(c.accent)))
-                    .child("Tip: Auto mode runs safe commands like this without asking each time.")
+                    .child(div().min_w_0().child(
+                        "Tip: Auto mode runs safe commands like this without asking each time.",
+                    ))
                     .child(
                         div().ml_auto().child(
                             button(
@@ -719,44 +815,23 @@ impl Render for PermissionView {
         }
 
         if let Some(rule) = &card.always_rule {
-            let code = |t: String, fg| {
-                div()
-                    .rounded(px(3.))
-                    .bg(h(c.panel))
-                    .px(px(4.))
-                    .font_family(claudius_gpui_theme::fonts::MONO)
-                    .text_color(fg)
-                    .child(t)
-            };
-            let line = match rule {
+            let amber = tint(&c, "amber-400", "amber-700");
+            let (line, fg, code_fg) = match rule {
                 AlwaysRule::Narrow(labels) => {
-                    let mut l = div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(3.))
-                        .child("\u{201C}Always\u{201D} saves");
-                    for (i, label) in labels.iter().enumerate() {
-                        let sep = if i + 1 < labels.len() { "," } else { "" };
-                        l = l.child(
-                            div()
-                                .flex()
-                                .child(code(label.clone(), h(c.foreground)))
-                                .child(sep),
-                        );
-                    }
-                    l.child("\u{2014} not the whole tool.")
+                    (always_narrow_line(labels), h(c.muted), h(c.foreground))
                 }
-                AlwaysRule::WholeTool(tool) => div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(3.))
-                    .text_color(tint(&c, "amber-400", "amber-700"))
-                    .child("\u{201C}Always\u{201D} saves the whole")
-                    .child(code(tool.clone(), tint(&c, "amber-400", "amber-700")))
-                    .child("tool \u{2014} every call it can make, not just this one."),
+                AlwaysRule::WholeTool(tool) => (always_tool_line(tool), amber, amber),
             };
+            let code = HighlightStyle {
+                color: Some(code_fg),
+                background_color: Some(h(c.panel)),
+                ..Default::default()
+            };
+            let (text, codes) = line;
+            let text = StyledText::new(text)
+                .with_highlights(codes.iter().cloned().map(|r| (r, code)))
+                .with_font_family_overrides(codes.into_iter().map(|r| (r, fonts::MONO.into())));
+            self.always_layout = Some(text.layout().clone());
             scroll_body = scroll_body.child(
                 div()
                     .debug_selector(|| "permission-always-rule".into())
@@ -766,8 +841,9 @@ impl Render for PermissionView {
                     .px(px(16.))
                     .pt(px(8.))
                     .text_size(px(11.))
-                    .text_color(h(c.muted))
-                    .child(line),
+                    .line_height(relative(PAGE_LEADING))
+                    .text_color(fg)
+                    .child(text),
             );
         }
 
@@ -775,7 +851,16 @@ impl Render for PermissionView {
             .max_w_auto()
             .max_h(card_max_h)
             .debug_selector(|| "permission-modal".into())
-            .child(scroll_body);
+            .on_key_down(cx.listener(Self::scroll_key))
+            .child(
+                thin_scroll_y("permission-scroll", scroll_body)
+                    .handle(self.scroll.clone())
+                    .bar_selector("permission-scrollbar")
+                    .frame(|f| f.flex().flex_col().flex_1().min_h_0())
+                    .wrap_scroller(|body, handle| {
+                        body.scroll_focus_into_view(handle).into_any_element()
+                    }),
+            );
 
         let mut buttons = div()
             .flex()

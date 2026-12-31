@@ -452,6 +452,41 @@ fn move_by(key: KeyScroll, handle: &ScrollHandle, axes: Axes, glide: &Glide, now
     true
 }
 
+/// Scrolls the box of `handle` up or down by a scroll key pressed on a
+/// control in or beside it: `true` when that moved it. Chromium's keys
+/// scroll the box around a focused button, which is no keyboard scroller
+/// itself ([`crate::A11yExtra::keyboard_scroll`]), so a page whose box holds
+/// controls calls this from a key listener around them. Space is left to
+/// the control. It moves at once, without a keyboard scroller's easing.
+pub fn scroll_by_key(handle: &ScrollHandle, keystroke: &Keystroke, window: &mut Window) -> bool {
+    let Some(key) = key_scroll(keystroke).filter(|k| k.axis == Axis::Y) else {
+        return false;
+    };
+    let max = handle.max_offset().y;
+    if keystroke.key == "space" || max <= px(0.) {
+        return false;
+    }
+    let mut offset = handle.offset();
+    let step = match key.step {
+        Step::Line => px(LINE),
+        Step::Page => page_step(handle.bounds().size.height),
+        Step::Edge => max,
+    };
+    let to = if key.forward {
+        offset.y - step
+    } else {
+        offset.y + step
+    }
+    .clamp(-max, px(0.));
+    if to == offset.y {
+        return false;
+    }
+    offset.y = to;
+    handle.set_offset(offset);
+    window.refresh();
+    true
+}
+
 /// Scrolls `area` by `key`, or the first area around it that can move
 /// that way (Chromium's scroll chain): `true` when something moved.
 pub(crate) fn scroll(key: KeyScroll, area: Option<&Rc<Area>>, now: Instant) -> bool {

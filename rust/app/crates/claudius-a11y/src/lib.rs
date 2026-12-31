@@ -86,5 +86,6 @@ pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
 pub use pane::{Pane, PaneExt, PaneRect};
 pub use press::{Place, Pressable, Ring};
 pub use scroll::{FocusField, FocusScroll, FocusScrolled, area_handle, field};
+pub use scroller::scroll_by_key;
 pub use tab::tab_leaves;
 pub use tree::Tree;
