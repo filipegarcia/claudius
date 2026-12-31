@@ -67,10 +67,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds,
-    ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Div, ElementId, Empty, Entity,
-    EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement,
-    KeyBinding, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Action, Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, AppContext as _,
+    Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Div, ElementId, Empty,
+    Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement,
+    IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, Subscription, Task, Transformation, WeakEntity,
     Window, WindowBounds, WindowOptions, WindowVisibility, anchored, canvas, deferred, div,
@@ -191,7 +191,11 @@ fn flag(on: bool) -> String {
 /// The page's keys: ↑ ↓ walk the changes, Delete / Backspace delete the
 /// selected one (asking first), Escape closes the popover, and ⌘⇧⏎ in the
 /// message runs Commit & Push (⌘⏎, the text area's secondary Enter, commits).
+/// A key bound in the page's own context goes through
+/// `GitScreen::page_key`: a text field passes it on.
 pub fn bind(cx: &mut App) {
+    // The menu's Enter opens a question: it must be seen going down.
+    claudius_dialog::bind(cx);
     let mac = cfg!(target_os = "macos");
     let combo = if mac {
         "cmd-shift-enter"
@@ -661,11 +665,6 @@ pub struct GitScreen {
     /// The question the dialog drew, as its page's generation and its id:
     /// an answer is that one's only.
     shown_question: Option<(u64, u64)>,
-    /// The key held down over the dialog, and the one whose press answered
-    /// a question another was waiting behind: until it comes up, its
-    /// repeats don't answer the next.
-    dialog_key: Option<String>,
-    spent_key: Option<String>,
     /// Where the press that closed the branch popover from outside was:
     /// the chip's click on that same press doesn't reopen it (the TS
     /// outside-click `ref` wraps the chip too, BranchSwitcher.tsx:447).
@@ -834,8 +833,6 @@ impl GitScreen {
             branch_filter: None,
             dialog: None,
             shown_question: None,
-            dialog_key: None,
-            spent_key: None,
             popover_closed_at: None,
             poll_timer: None,
             pr_poll_timer: None,
@@ -920,8 +917,6 @@ impl GitScreen {
         self.prompt_running = false;
         self.sub_hover = (false, false);
         self.sub_inside = false;
-        self.dialog_key = None;
-        self.spent_key = None;
     }
 
     fn unmount(&mut self) {
@@ -3736,26 +3731,6 @@ impl GitScreen {
             return;
         }
         self.act(|p| p.answer_to(id, yes), cx);
-        self.spend_key();
-    }
-
-    /// A dialog was answered: with a question open after it, this press
-    /// isn't that one's answer.
-    fn spend_key(&mut self) {
-        if self.page().is_some_and(|p| p.question.is_some()) {
-            self.spent_key = self.dialog_key.take();
-        }
-    }
-
-    /// A key goes down over the open dialog. Whether it is still the press
-    /// that answered the question before this one (its repeats).
-    fn dialog_key_down(&mut self, key: &str) -> bool {
-        if self.spent_key.as_deref() == Some(key) {
-            return true;
-        }
-        self.spent_key = None;
-        self.dialog_key = Some(key.to_owned());
-        false
     }
 
     /// The open `confirm()` / `prompt()` (`claudius-dialog`).
@@ -3768,7 +3743,6 @@ impl GitScreen {
             move |this: &mut Self, answer, _, cx| match answer {
                 Answer::Prompt(text) => {
                     this.act(|p| p.answer_branch_prompt(text.as_deref()), cx);
-                    this.spend_key();
                 }
                 answer => this.answer_shown(shown, answer.ok(), cx),
             },
@@ -4021,10 +3995,6 @@ impl Render for GitScreen {
         }
         let spec = self.mounted.as_ref().and_then(|m| dialog_spec(&m.page));
         claudius_dialog::sync(&mut self.dialog, spec, window, cx);
-        if self.dialog.is_none() {
-            self.dialog_key = None;
-            self.spent_key = None;
-        }
         // None behind a prompt, which is what the dialog shows then.
         self.shown_question = self
             .mounted
@@ -4036,7 +4006,7 @@ impl Render for GitScreen {
         if std::mem::take(&mut self.focus_arrival) {
             window.focus(&focus, cx);
         }
-        let root = div()
+        let root = claudius_dialog::follow_keys(div(), window, cx)
             .id("git-screen")
             .debug_selector(|| "git-screen".into())
             // The pop-out window has none of the page's keys
@@ -4058,46 +4028,22 @@ impl Render for GitScreen {
             // U12g2).
             .child(Self::strip_listeners(cx))
             .children(self.strip_shield(window, cx))
-            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| {
-                let key = Some(e.keystroke.key.as_str());
-                if this.dialog_key.as_deref() == key {
-                    this.dialog_key = None;
-                }
-                if this.spent_key.as_deref() == key {
-                    this.spent_key = None;
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
+            .on_action(Self::page_key(cx, |this, _: &SelectNext, cx| {
                 this.act(|p| p.step(true), cx);
                 this.reveal_selected();
             }))
-            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| {
+            .on_action(Self::page_key(cx, |this, _: &SelectPrev, cx| {
                 this.act(|p| p.step(false), cx);
                 this.reveal_selected();
             }))
-            .on_action(cx.listener(|this, _: &DeleteSelected, _, cx| {
-                // Not while the row menu is open: a focused menu item isn't
-                // "the selected file" (page.tsx:758).
-                let free = this.page().is_some_and(|p| {
-                    p.question.is_none()
-                        && p.branches.prompt.is_none()
-                        && !p.branches.open
-                        && p.menu.is_none()
-                });
-                if free {
-                    this.act(GitPage::delete_key, cx);
-                }
+            .on_action(Self::page_key(cx, |this, _: &DeleteSelected, cx| {
+                this.act(GitPage::delete_key, cx);
             }))
-            .on_action(cx.listener(|this, _: &JumpToSource, window, cx| {
-                // Not while typing or in the menu (page.tsx:858).
-                if this.keys_free(window, cx) {
-                    this.act(GitPage::jump_key, cx);
-                }
+            .on_action(Self::page_key(cx, |this, _: &JumpToSource, cx| {
+                this.act(GitPage::jump_key, cx);
             }))
-            .on_action(cx.listener(|this, _: &RollbackSelected, window, cx| {
-                if this.keys_free(window, cx) {
-                    this.act(GitPage::rollback_key, cx);
-                }
+            .on_action(Self::page_key(cx, |this, _: &RollbackSelected, cx| {
+                this.act(GitPage::rollback_key, cx);
             }))
             .on_show_menu({
                 let view = cx.entity();
@@ -4340,25 +4286,9 @@ impl GitScreen {
             }
         });
         self._subscriptions.push(sub);
-        let weak = cx.entity().downgrade();
-        let sub = cx.intercept_keystrokes(move |ev, window, cx| {
-            let Some(view) = weak.upgrade() else { return };
-            if view.update(cx, |v, cx| {
-                v.dialog.as_ref().is_some_and(|d| d.has_focus(window, cx))
-                    && v.dialog_key_down(&ev.keystroke.key)
-            }) {
-                cx.stop_propagation();
-            }
-        });
-        self._subscriptions.push(sub);
         self.console_input = Some(input);
         self.menu_focus = Some(cx.focus_handle());
         let sub = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
-            // A key let go in another window never comes up here.
-            if !window.is_window_active() {
-                this.dialog_key = None;
-                this.spent_key = None;
-            }
             // `window.blur` closes the menu.
             if !window.is_window_active()
                 && let Some(m) = this.mounted.as_mut()
@@ -4858,34 +4788,42 @@ impl GitScreen {
         cx.notify();
     }
 
-    /// Whether F4 and the rollback chord apply (page.tsx:858-864): the
-    /// focus is on the page or on one of its controls (Tab moves it there,
-    /// U22k), but not in a text field, the row menu or a dialog.
+    /// The handler of a key of the page's own ([`bind`]'s, Escape apart):
+    /// `f` runs only while [`Self::keys_free`]. Every such key goes through
+    /// here, so one a text field passes on never acts on the selection.
+    fn page_key<A: Action, F: Fn(&mut Self, &A, &mut Context<Self>) + 'static>(
+        cx: &Context<Self>,
+        f: F,
+    ) -> impl Fn(&A, &mut Window, &mut App) + use<A, F> {
+        let view = cx.entity().downgrade();
+        move |a, window, cx| {
+            let _ = view.update(cx, |this, cx| {
+                if this.keys_free(window, cx) {
+                    f(this, a, cx);
+                }
+            });
+        }
+    }
+
+    /// Whether the page's own keys apply (page.tsx:791-805 and :905-920,
+    /// `arrowKeysBelongToTarget` in ChangesList.tsx): the focus is on the
+    /// page or on one of its controls (Tab moves it there, U22k), not in a
+    /// text field, and no question, prompt, menu or popover is open.
     fn keys_free(&self, window: &Window, cx: &App) -> bool {
-        let Some(page) = &self.focus else {
+        let Some(p) = self.page() else {
             return false;
         };
-        if page.is_focused(window) {
-            return true;
-        }
-        if !page.contains_focused(window, cx) || self.dialog.is_some() {
-            return false;
-        }
-        let within = |f: FocusHandle| f.contains_focused(window, cx);
-        let typing = self
-            .message
-            .as_ref()
-            .is_some_and(|i| within(i.read(cx).focus_handle(cx)))
-            || [&self.branch_filter, &self.console_input]
-                .into_iter()
-                .flatten()
-                .any(|i| within(i.read(cx).focus_handle(cx)))
-            || [&self.editor_view, &self.old_view]
-                .into_iter()
-                .flatten()
-                .any(|v| within(v.state.read(cx).focus_handle(cx)));
-        let in_menu = self.menu_focus.clone().is_some_and(within);
-        !typing && !in_menu
+        let covered = p.question.is_some()
+            || p.branches.prompt.is_some()
+            || p.branches.open
+            || p.menu.is_some()
+            || self.view_options_open
+            || self.dialog.is_some();
+        // Every text field of the toolkit is in this context, a read-only
+        // editor's too.
+        let typing = || window.context_stack().iter().any(|c| c.contains("Input"));
+        let ours = |f: &FocusHandle| f.contains_focused(window, cx);
+        !covered && self.focus.as_ref().is_some_and(ours) && !typing()
     }
 
     /// Focuses the screen itself, as a click on its background does
