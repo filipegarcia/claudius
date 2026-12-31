@@ -979,7 +979,7 @@ pub fn info_in(
 
 /// The transcript `getSessionMessages(id, { dir })` reads: the file
 /// [`crate::session_file::find`] picks (read through a symlink).
-pub(crate) fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<PathBuf> {
+pub fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<PathBuf> {
     if !is_uuid(session_id) {
         return None;
     }

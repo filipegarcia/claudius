@@ -111,7 +111,7 @@ async fn a_message_in_the_transcript_isnt_sent_again() {
     c.cli(&dies_on_boot());
     c.open().await;
     let (_, body) = c.send("hello").await;
-    let (file, _) = claudius_core::sessions_store::find_file(&c.id, None).unwrap();
+    let file = claudius_core::sessions_store::transcript_file(&c.id, None).unwrap();
     let mut text = std::fs::read_to_string(&file).unwrap();
     text += &format!(
         "{}\n",

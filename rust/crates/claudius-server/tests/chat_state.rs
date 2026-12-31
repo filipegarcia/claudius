@@ -106,7 +106,7 @@ async fn records_from_disk_leave_the_chat_idle() {
     let session = c.mgr.get(&c.id).unwrap();
     let mut open_tab = session.subscribe(None, None);
     drain(&mut open_tab);
-    let (file, _) = claudius_core::sessions_store::find_file(&c.id, None).unwrap();
+    let file = claudius_core::sessions_store::transcript_file(&c.id, None).unwrap();
     let mut text = std::fs::read_to_string(&file).unwrap();
     text += &format!(
         "{}\n",

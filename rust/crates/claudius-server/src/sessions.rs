@@ -417,7 +417,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     // being saved (GF674).
     if opts.persist_session == Some(false)
         && let Some(r) = &resume
-        && sessions_store::find_file(r, None).is_some()
+        && sessions_store::transcript_file(r, None).is_some()
     {
         opts.persist_session = None;
     }

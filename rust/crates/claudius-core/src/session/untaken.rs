@@ -157,8 +157,8 @@ impl Session {
         }
         // The CLI's transcript names each message by the uuid it was sent
         // with. Read as text: this is rare, and any mention counts.
-        if let Some(text) = sessions_store::find_file(&self.id, Some(&self.cwd))
-            .and_then(|(file, _)| transcript::read_file(&file).ok())
+        if let Some(text) = sessions_store::transcript_file(&self.id, Some(&self.cwd))
+            .and_then(|file| transcript::read_file(&file).ok())
         {
             rows.retain(|r| {
                 let uuid = r.uuid.as_str().filter(|u| !u.is_empty());
