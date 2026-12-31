@@ -911,11 +911,63 @@ async fn mode_post(State(app): State<AppState>, Path(id): Path<String>, body: By
     ok(json!({"ok": true, "mode": result.mode}))
 }
 
-async fn mode_get(State(app): State<AppState>, Path(id): Path<String>) -> Response {
+///
+/// `?resume=1` (the native app's restored tabs): a session that isn't live
+/// answers with the mode a resume would start it in, as `create` picks it.
+async fn mode_get(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     let Some(s) = session(&app, &id) else {
-        return not_found();
+        return match q.get("resume").and_then(|_| resume_mode(&app, &id)) {
+            Some(mode) => ok(json!({"mode": mode})),
+            None => not_found(),
+        };
     };
     ok(json!({"mode": s.permission_mode()}))
+}
+
+/// The mode `POST /api/sessions {resume: id}` would start `id` in; `None`
+/// without a transcript.
+fn resume_mode(app: &AppState, id: &str) -> Option<String> {
+    if !is_uuid(id) {
+        return None;
+    }
+    let (cwd, source) = match trusted_cwd::fork_worktree_cwd(id) {
+        Some((wt, source)) => (wt, source),
+        None => {
+            let cwd = sessions_store::info(id, None)?.cwd?;
+            (cwd.clone(), Some(cwd))
+        }
+    };
+    if cwd.is_empty() {
+        return None;
+    }
+    let mut restricted = false;
+    let default = if trusted_cwd::is_customization_cwd(&cwd) {
+        Some("bypassPermissions".to_owned())
+    } else {
+        let all = workspaces::list().unwrap_or_default();
+        let at = |root: &String| all.iter().find(|w| w.root_path == *root);
+        let origin = source.as_ref().and_then(at).or_else(|| at(&cwd));
+        restricted = origin
+            .and_then(|w| w.default_value("restrictedMode"))
+            .is_some_and(|v| v == &json!(true));
+        origin
+            .and_then(|w| w.default_str("permissionMode"))
+            .map(str::to_owned)
+    };
+    let mode = app
+        .mgr
+        .resume_permission_mode(id, &cwd, default)
+        .unwrap_or_else(|| "default".into());
+    // `Session::new`: a restricted session never starts in bypass.
+    Some(if restricted && mode == "bypassPermissions" {
+        "default".into()
+    } else {
+        mode
+    })
 }
 
 /// `POST /:id/model` `{model?, source?}`. `body?.model ?? undefined` goes to

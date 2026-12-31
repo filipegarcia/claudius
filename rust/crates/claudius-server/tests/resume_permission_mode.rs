@@ -24,24 +24,43 @@ fn mode(server: &Server, id: &str) -> String {
 /// in `mode`, stamped `offset_ms` from now.
 fn transcript(world: &World, id: &str, mode: &str, offset_ms: i64) {
     let cwd = world.project.display().to_string();
-    let dir = world
-        .home
-        .join(".claude/projects")
-        .join(claudius_core::paths::encode_project_dir(&cwd));
-    std::fs::create_dir_all(&dir).unwrap();
     let at = chrono::DateTime::from_timestamp_millis(claudius_core::now_ms() + offset_ms)
         .unwrap()
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let line = json!({"type": "user", "permissionMode": mode, "timestamp": at,
+    let line = json!({"type": "user", "permissionMode": mode, "timestamp": at, "cwd": cwd,
                       "message": {"role": "user", "content": "hi"}});
-    std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    // Where the mode is read (the home folder's), and the session's folder
+    // (the config dir's).
+    for base in [world.home.join(".claude"), world.config.clone()] {
+        let dir = base
+            .join("projects")
+            .join(claudius_core::paths::encode_project_dir(&cwd));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    }
 }
 
+/// Resumes `id`; the mode it starts in is the one `?resume=1` named before,
+/// while the plain route has no session to answer for.
 fn resume(server: &Server, world: &World, id: &str) {
+    let get = |q: &str| {
+        http(
+            server.port,
+            "GET",
+            &format!("/api/sessions/{id}/mode{q}"),
+            "",
+        )
+    };
+    assert_eq!(get("").0, 404);
+    let (st, text) = get("?resume=1");
+    assert_eq!(st, 200, "{text}");
+    let expected = serde_json::from_str::<Value>(&text).unwrap()["mode"].clone();
+    assert_eq!(get("").0, 404, "asking starts nothing");
     let body = json!({"resume": id, "cwd": world.project.display().to_string()});
     let (st, text) = http(server.port, "POST", "/api/sessions", &body.to_string());
     assert_eq!(st, 200, "{text}");
     assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["id"], id);
+    assert_eq!(expected, mode(server, id));
 }
 
 #[test]
