@@ -499,10 +499,10 @@ fn the_close_all_confirm_keeps_the_keys_from_the_question_behind_it() {
 }
 
 /// GF847: after a press in a preview the keys are the page's: they leave the
-/// message box's draft and the permission card alone, and the app's menu
-/// shortcuts still work.
+/// message box's draft alone, and the app's menu shortcuts still work.
+/// Covered, the page has no keys.
 #[test]
-fn keys_in_a_preview_leave_the_message_box_and_the_card_alone() {
+fn keys_in_a_preview_leave_the_message_box_alone() {
     use claudius_app::overlays::OverlayKind;
     use claudius_webview::{NativePane, PaneFactory, PaneSpec, PressHandler};
     use std::cell::RefCell;
@@ -560,19 +560,28 @@ fn keys_in_a_preview_leave_the_message_box_and_the_card_alone() {
         assert_eq!(text(cx), "keep this", "{keys}");
     }
 
-    // A card that comes up takes neither the focus nor the page's keys.
-    assert!(claudius_prompts::target::samples::seed(&prompts, "permission").is_empty());
-    settle(cx);
-    press();
-    settle(cx);
-    cx.simulate_keystrokes("escape enter");
-    settle(cx);
-    assert!(prompts.posts().is_empty(), "{:?}", prompts.posts());
-
     cx.simulate_keystrokes("cmd-k");
     settle(cx);
     assert_eq!(
         cx.read(|cx| shell.read(cx).overlay_kind()),
         Some(OverlayKind::Palette)
     );
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    press();
+    settle(cx);
+
+    // What covers the page hides it, and a hidden page keeps no keys.
+    assert!(claudius_prompts::target::samples::seed(&prompts, "permission").is_empty());
+    settle(cx);
+    // Past the pause in which a new card takes no key.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(prompts.posts().is_empty(), "{:?}", prompts.posts());
+    assert_eq!(text(cx), "keep this");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(prompts.posts().len(), 1, "{:?}", prompts.posts());
 }
