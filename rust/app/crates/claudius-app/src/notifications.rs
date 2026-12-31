@@ -59,6 +59,9 @@ struct Seen {
     /// (U21p6i12).
     chat: Option<String>,
     session: Option<String>,
+    /// The sessions the user is in outside the main pane, each with its
+    /// workspace: the focused split pane's, the active pop-out's (GF50).
+    beside: Vec<(String, String)>,
     tabs: Vec<String>,
     attending: bool,
 }
@@ -285,7 +288,22 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         .collect();
     // `useAttentionRef`: visible and focused (GF141).
     let attending = shell.window_active && !shell.window_hidden;
+    let split = shell
+        .split_chat_tab()
+        .filter(|_| attending && shell.focused_pane() == crate::split_view::SplitPaneId::Split);
+    let beside: Vec<(String, String)> = chat
+        .clone()
+        .zip(split)
+        .into_iter()
+        .chain(
+            shell
+                .detached_chats
+                .values()
+                .filter_map(|e| e.view.read(cx).attended()),
+        )
+        .collect();
     let host = Host {
+        beside: beside.clone(),
         active_workspace: workspace.clone(),
         active_session: session.clone(),
         attending,
@@ -297,6 +315,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         workspace,
         chat,
         session,
+        beside,
         tabs,
         attending,
     };
@@ -315,6 +334,9 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             && (prev.session != seen.session || prev.workspace != seen.workspace || regained)
         {
             c.mark_session_read(sid, cx);
+        }
+        for (ws, sid) in seen.beside.iter().filter(|b| !prev.beside.contains(b)) {
+            c.mark_session_read_in(ws, sid, cx);
         }
         // A closed tab ("I'm done with this session"), from the strip on
         // screen.

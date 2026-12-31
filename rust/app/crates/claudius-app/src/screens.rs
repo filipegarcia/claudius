@@ -856,7 +856,7 @@ fn split_divider(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElemen
 /// Title displayed in `ChatPaneHeader` for a session id.
 pub(crate) fn pane_title(this: &Shell, session_id: Option<&str>) -> String {
     let Some(id) = session_id else {
-        return "New session".into();
+        return "Starting\u{2026}".into();
     };
     if let Some(t) = this.tab_views().into_iter().find(|t| t.id == id) {
         return t.a11y_name();
@@ -910,7 +910,7 @@ fn split_chat(
                     .min_h_0()
                     .children(crate::overlays::transcript_search_element_for_pane(
                         this,
-                        SplitPaneId::Split,
+                        PaneId::Split,
                         cx,
                     ))
                     .children(transcript),

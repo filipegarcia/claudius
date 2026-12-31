@@ -66,7 +66,7 @@ use gpui_kit::{
 };
 
 use crate::chat::{ChatPage, ChatSync, LiveChat, bound_tab_state};
-use crate::data::{ActiveSessionState, ShellChange, ShellData, WorkspaceIcon};
+use crate::data::{ActiveSessionState, ShellChange, ShellData, WorkspaceIcon, active_tab_status};
 use crate::nav::FocusLevel;
 use crate::pane::{Claim, PaneId};
 use crate::rail::LiveRail;
@@ -222,6 +222,8 @@ pub struct Shell {
     live_composer: Option<Arc<LiveComposer>>,
     /// One view per recently shown tab, most recent last.
     chat_views: Vec<(String, Entity<TranscriptView>)>,
+    /// The settings the pop-outs' transcripts last got (GF45).
+    pub(crate) display: Option<crate::status::Display>,
     /// What the transcripts' cards read from their host (U06a).
     pub(crate) cards: crate::card_host::CardHost,
     /// What the transcripts' working row and prompts read (U27).
@@ -590,6 +592,7 @@ impl Shell {
             composer_target: live_composer.clone().map(|c| c as Arc<dyn ComposerTarget>),
             live_composer,
             chat_views: Vec::new(),
+            display: None,
             cards: Default::default(),
             row_host: Default::default(),
             live_status,
@@ -957,7 +960,7 @@ impl Shell {
                     |this, _, ev, window, cx| this.on_status_event(ev, window, cx),
                 ));
                 self._subscriptions.push(cx.observe(&view, |this, _, cx| {
-                    crate::status::sync_transcript_clock(this, cx);
+                    crate::status::sync_transcripts(this, cx);
                 }));
                 self.status_view = Some(view);
             }
@@ -1408,8 +1411,41 @@ impl Shell {
             for t in &mut views {
                 t.split = t.id == sid;
             }
+            self.follow_split_tab(sid, &mut views);
         }
         views
+    }
+
+    /// The split pane's tab shows the live state and title that pane has
+    /// (`splitLive`, ChatSurface.tsx:2990), from its own stream.
+    fn follow_split_tab(&self, sid: &str, views: &mut [crate::tabs::TabView]) {
+        let Some(tab) = views.iter_mut().find(|t| t.id == sid) else {
+            return;
+        };
+        let (state, title) = match &self.split.chat {
+            Some(slot) => {
+                let shown = slot.chat.page_state();
+                if shown.session_id.as_deref() != Some(sid) {
+                    return;
+                }
+                let state = (!slot.chat.is_resting()).then(|| crate::chat::tab_state(&shown));
+                (state, shown.session_title.as_str().map(str::to_owned))
+            }
+            None => return,
+        };
+        if let Some(state) = state {
+            tab.status = active_tab_status(state);
+        }
+        let Some(ws) = self.state.chat_workspace().filter(|_| title.is_some()) else {
+            return;
+        };
+        if let (Some(strip), Some(title)) = (self.state.strip(&ws.id), title) {
+            let sessions = self.state.sessions(&ws.id);
+            let live = Some((sid, title.as_str()));
+            tab.label = strip
+                .view_titled(sid, sessions, None, live, self.now_year)
+                .label;
+        }
     }
 
     /// The state, for tests and the screens.
@@ -2217,6 +2253,13 @@ impl Shell {
         screen.update(cx, |s, cx| s.sync(scope, theme, cx));
     }
 
+    /// Off, focus, zen (`useFocusMode`'s `cycle`).
+    pub(crate) fn cycle_focus(&mut self, cx: &mut Context<Self>) {
+        self.state.cycle_focus();
+        self.persist_ui();
+        cx.notify();
+    }
+
     /// Focus mode and the route memory into the store (`useFocusMode`'s
     /// write, `WorkspaceSwitcher`'s `setLastPath(activeId, pathname)`,
     /// WorkspaceSwitcher.tsx:160-163). No `WorkspaceSwitcher` is mounted
@@ -2812,9 +2855,7 @@ pub(crate) fn on_actions(
     let el = on!(el, GoForward, |this, cx| this.act(cx, ShellState::forward));
     let el = on!(el, ToggleSplitChat, |this, cx| this.toggle_split(cx));
     let el = on!(el, CycleFocus, |this, cx| {
-        this.state.cycle_focus();
-        this.persist_ui();
-        cx.notify();
+        this.cycle_focus(cx);
     });
     // The overlays (U10a).
     let el = el.on_action(
@@ -2855,8 +2896,6 @@ impl Render for Shell {
         self.refit();
         self.sync_chat_view(cx);
         self.sync_status_view(window, cx);
-        crate::status::sync_transcript_verbose(self, cx);
-        crate::status::sync_transcript_clock(self, cx);
         self.sync_rail_view(window, cx);
         self.hand_over_drafts(window, cx);
         self.sync_composer(window, cx);
@@ -2864,6 +2903,7 @@ impl Render for Shell {
         crate::chat_surface_banners::sync_surface_banners(self, window, cx);
         crate::limits::sync_limits(self, window, cx);
         crate::pill_host::sync(self, cx);
+        crate::status::sync_transcripts(self, cx);
         crate::files::sync(self, window, cx);
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);

@@ -22,6 +22,7 @@
 use std::sync::Arc;
 
 use claudius_chat::FindHighlight;
+use claudius_chat::TranscriptSource;
 use claudius_chat::rows::{AssistantBlock, InlinePart, Pill, Row, ThinkingBody, UserSegment};
 use claudius_chat::view::TranscriptView;
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
@@ -48,10 +49,12 @@ use claudius_overlays::{
     TranscriptViewerOverlayView, WorktreesEvent, WorktreesOverlayView,
 };
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Entity, EntityId,
+    AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClipboardItem, Context, Entity,
+    EntityId,
     FocusHandle, IntoElement, Subscription, Task, Window,
 };
 
+use crate::chrome::FindKey;
 use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 
@@ -221,7 +224,7 @@ pub(crate) struct OverlaySlot {
     search_chat_obs: Option<Subscription>,
     search_restore: Option<FocusHandle>,
     search_tab: Option<String>,
-    search_pane: crate::split_view::SplitPaneId,
+    search_pane: PaneId,
     search_paging: SearchPaging,
     search_read: SearchRead,
     /// Last query and `match_case` remembered across close and reopen
@@ -369,37 +372,110 @@ impl Shell {
     }
 
     /// Which pane owns the open transcript find bar (U40).
-    pub fn transcript_search_pane(&self) -> crate::split_view::SplitPaneId {
+    pub fn transcript_search_pane(&self) -> PaneId {
         self.overlay.search_pane
     }
 
-    fn pane_chat_tab(&self, pane: crate::split_view::SplitPaneId) -> Option<String> {
+    fn pane_chat_tab(&self, pane: PaneId, cx: &App) -> Option<String> {
         match pane {
-            crate::split_view::SplitPaneId::Primary => self.chat_tab(),
-            crate::split_view::SplitPaneId::Split => self.split_chat_tab(),
+            PaneId::Main => self.chat_tab(),
+            PaneId::Split => self.split_chat_tab(),
+            PaneId::Window(_) => self.pane(pane, cx)?.tab,
         }
     }
 
-    fn pane_chat_view(
-        &self,
-        pane: crate::split_view::SplitPaneId,
-        tab: &str,
-    ) -> Option<Entity<TranscriptView>> {
+    fn pane_chat_view(&self, pane: PaneId, tab: &str, cx: &App) -> Option<Entity<TranscriptView>> {
         match pane {
-            crate::split_view::SplitPaneId::Primary => self.chat_view(tab),
-            crate::split_view::SplitPaneId::Split => self.split_chat_view(tab),
+            PaneId::Main => self.chat_view(tab),
+            PaneId::Split => self.split_chat_view(tab),
+            PaneId::Window(_) => self.pane_transcript(pane, cx),
         }
+    }
+
+    /// Where the searched pane's transcript comes from (GF47).
+    fn searched(&self, cx: &App) -> Arc<dyn TranscriptSource> {
+        let pane = self.pane(self.overlay.search_pane, cx);
+        pane.map_or_else(|| self.transcripts.clone(), |p| p.transcripts)
+    }
+
+    /// A pop-out draws its own find bar.
+    fn show_search(
+        &self,
+        pane: PaneId,
+        search: Option<Entity<TranscriptSearchView>>,
+        cx: &mut Context<Self>,
+    ) {
+        let PaneId::Window(id) = pane else { return };
+        if let (Some(window), Some(view)) = (self.window_of(pane), self.detached_view(id)) {
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, _, cx| {
+                    view.update(cx, |v, cx| v.set_search(search, cx));
+                });
+            });
+        }
+    }
+
+    /// The window `pane` is in.
+    fn window_of(&self, pane: PaneId) -> Option<AnyWindowHandle> {
+        match pane {
+            PaneId::Window(id) => {
+                let mut open = self.detached_chats.values().map(|e| e.window);
+                open.find(|w| w.window_id() == id)
+            }
+            _ => Some(self.main_window),
+        }
+    }
+
+    /// Does what a key asked of `pane`'s find bar; `false`: there is no chat
+    /// to search.
+    pub(crate) fn find_in(
+        &mut self,
+        pane: PaneId,
+        key: FindKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if key == FindKey::Open {
+            return self.open_transcript_search_in(pane, window, cx);
+        }
+        let Some(search) = self
+            .transcript_search_view()
+            .filter(|_| self.overlay.search_pane == pane)
+        else {
+            return false;
+        };
+        match key {
+            FindKey::Next => search.update(cx, |v, cx| v.next(cx)),
+            FindKey::Prev => search.update(cx, |v, cx| v.prev(cx)),
+            _ => self.close_transcript_search(window, cx),
+        }
+        true
     }
 
     /// Opens the in-session transcript find bar on the active chat pane, or
     /// re-focuses and selects its query if already open on that pane (`Cmd/Ctrl+F`).
     pub fn open_transcript_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let pane = self.focused_pane();
-        let Some(tab) = self.pane_chat_tab(pane) else {
+        self.open_transcript_search_in(self.focused_pane().into(), window, cx)
+    }
+
+    /// [`Self::open_transcript_search`] on `pane`, which `window` draws. One
+    /// find bar is open at a time, over all the windows.
+    fn open_transcript_search_in(
+        &mut self,
+        pane: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(tab) = self.pane_chat_tab(pane, cx) else {
             return false;
         };
-        if self.overlay.search.is_some() && self.overlay.search_pane != pane {
-            self.close_transcript_search(window, cx);
+        let open = self.overlay.search_pane;
+        if self.overlay.search.is_some() && open != pane {
+            if open.in_main_window() && pane.in_main_window() {
+                self.close_transcript_search(window, cx);
+            } else {
+                self.close_search_of(open, cx);
+            }
         }
         if let Some(existing) = self.overlay.search.clone() {
             existing.update(cx, |v, cx| v.focus_and_select(window, cx));
@@ -407,7 +483,7 @@ impl Shell {
         }
         // With nothing to look for the chat isn't read (GF646).
         let entries = self
-            .pane_chat_view(pane, &tab)
+            .pane_chat_view(pane, &tab, cx)
             .filter(|_| !self.overlay.search_last_query.trim().is_empty())
             .map(|v| extract_search_entries(v.read(cx), cx))
             .unwrap_or_default();
@@ -430,9 +506,13 @@ impl Shell {
             &view,
             window,
             move |this: &mut Shell, _, e: &TranscriptSearchEvent, window, cx| match e {
+                // `window` is the one that drew the shell: not a pop-out.
+                TranscriptSearchEvent::Close if !pane.in_main_window() => {
+                    this.close_search_of(pane, cx);
+                }
                 TranscriptSearchEvent::Close => this.close_transcript_search(window, cx),
                 TranscriptSearchEvent::JumpTo { message_uuid } => {
-                    if let Some(chat) = this.pane_chat_view(pane, &tab_for_sub) {
+                    if let Some(chat) = this.pane_chat_view(pane, &tab_for_sub, cx) {
                         chat.update(cx, |v, cx| {
                             v.jump_to_row_uuid(message_uuid, cx);
                         });
@@ -440,7 +520,7 @@ impl Shell {
                 }
                 TranscriptSearchEvent::QueryChanged { query } => {
                     if query.is_empty()
-                        && let Some(chat) = this.pane_chat_view(pane, &tab_for_sub)
+                        && let Some(chat) = this.pane_chat_view(pane, &tab_for_sub, cx)
                     {
                         chat.update(cx, |v, cx| {
                             v.set_search_highlight(None, cx);
@@ -454,7 +534,7 @@ impl Shell {
         let search_obs = cx.observe(&view, |this: &mut Shell, _, cx| {
             this.sync_transcript_search(cx);
         });
-        let search_chat_obs = self.pane_chat_view(pane, &tab).map(|chat| {
+        let search_chat_obs = self.pane_chat_view(pane, &tab, cx).map(|chat| {
             cx.observe(&chat, |this: &mut Shell, _, cx| {
                 this.sync_transcript_search(cx);
             })
@@ -472,8 +552,9 @@ impl Shell {
         self.overlay.search_pane = pane;
         self.overlay.search_paging.reset();
         self.overlay.search_read = SearchRead::default();
+        self.show_search(pane, self.overlay.search.clone(), cx);
         if let Some(uuid) = initial_uuid
-            && let Some(chat) = self.pane_chat_view(pane, &tab)
+            && let Some(chat) = self.pane_chat_view(pane, &tab, cx)
         {
             chat.update(cx, |v, cx| {
                 v.jump_to_row_uuid(&uuid, cx);
@@ -487,9 +568,30 @@ impl Shell {
     /// Closes the in-session transcript find bar, clears the highlight on the
     /// chat transcript, and restores focus.
     pub fn close_transcript_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(search) = self.overlay.search.take() else {
+        if let Some(restore) = self.end_search(cx) {
+            window.focus(&restore, cx);
+            cx.notify();
+        }
+    }
+
+    /// Closes `pane`'s find bar from another window, or as its window goes.
+    pub(crate) fn close_search_of(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if self.overlay.search_pane != pane {
             return;
-        };
+        }
+        let window = self.window_of(pane);
+        if let (Some(restore), Some(window)) = (self.end_search(cx), window) {
+            // Deferred: that window may be the one being updated.
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| window.focus(&restore, cx));
+            });
+            cx.notify();
+        }
+    }
+
+    /// The find bar goes; what had the focus before it, if it was open.
+    fn end_search(&mut self, cx: &mut Context<Self>) -> Option<FocusHandle> {
+        let search = self.overlay.search.take()?;
         {
             let m = search.read(cx).model();
             self.overlay.search_last_query = m.query().to_owned();
@@ -502,20 +604,20 @@ impl Shell {
         self.overlay.search_read = SearchRead::default();
         let pane = self.overlay.search_pane;
         if let Some(tab) = self.overlay.search_tab.take()
-            && let Some(chat) = self.pane_chat_view(pane, &tab)
+            && let Some(chat) = self.pane_chat_view(pane, &tab, cx)
         {
             chat.update(cx, |v, cx| {
                 v.set_search_highlight(None, cx);
                 v.set_find_highlight(None, cx);
             });
         }
-        let restore = self
-            .overlay
-            .search_restore
-            .take()
-            .unwrap_or_else(|| self.focus.clone());
-        window.focus(&restore, cx);
-        cx.notify();
+        self.show_search(pane, None, cx);
+        let root = match pane {
+            PaneId::Window(id) => self.detached_view(id).map(|v| v.read(cx).root_focus()),
+            _ => None,
+        };
+        let restore = self.overlay.search_restore.take().or(root);
+        Some(restore.unwrap_or_else(|| self.focus.clone()))
     }
 
     /// Keeps the open find bar's entries in sync with the active chat
@@ -532,7 +634,7 @@ impl Shell {
             return;
         };
         let pane = self.overlay.search_pane;
-        let Some(chat) = self.pane_chat_view(pane, &tab) else {
+        let Some(chat) = self.pane_chat_view(pane, &tab, cx) else {
             return;
         };
         if self.overlay.search_chat_obs.is_none() {
@@ -671,9 +773,10 @@ impl Shell {
         tab: &str,
         entries: &[SearchEntry],
         target_uuid: &str,
+        cx: &App,
     ) -> bool {
         let mut found = false;
-        self.transcripts.read(tab, &mut |state| {
+        self.searched(cx).read(tab, &mut |state| {
             found = state.messages.iter().any(|m| {
                 m.uuid == target_uuid
                     || m.folded_sdk_uuids
@@ -685,9 +788,9 @@ impl Shell {
     }
 
     /// How many messages `tab` has loaded, and the oldest one's uuid.
-    fn loaded_messages(&self, tab: &str) -> (usize, Option<String>) {
+    fn loaded_messages(&self, tab: &str, cx: &App) -> (usize, Option<String>) {
         let mut loaded = (0, None);
-        self.transcripts.read(tab, &mut |s| {
+        self.searched(cx).read(tab, &mut |s| {
             loaded = (s.messages.len(), s.messages.first().map(|m| m.uuid.clone()));
         });
         loaded
@@ -712,7 +815,7 @@ impl Shell {
             headers: Vec::new(),
             body: None,
         };
-        let Some(resp_rx) = self.transcripts.fetch(req) else {
+        let Some(resp_rx) = self.searched(cx).fetch(req) else {
             self.stop_search_paging(search, cx);
             self.overlay.search_paging.completed_key = Some(key);
             return;
@@ -750,7 +853,7 @@ impl Shell {
             return;
         };
         let pane = self.overlay.search_pane;
-        let Some(chat) = self.pane_chat_view(pane, &tab) else {
+        let Some(chat) = self.pane_chat_view(pane, &tab, cx) else {
             self.stop_search_paging(&search, cx);
             return;
         };
@@ -788,7 +891,7 @@ impl Shell {
             (extract_search_entries(tv, cx), has_more)
         };
 
-        if !has_more_above || self.transcript_contains_uuid(&tab, &entries, &target_uuid) {
+        if !has_more_above || self.transcript_contains_uuid(&tab, &entries, &target_uuid, cx) {
             self.stop_search_paging(&search, cx);
             self.overlay.search_paging.completed_key = Some(key);
             return;
@@ -812,12 +915,12 @@ impl Shell {
             self.overlay.search_paging.completed_key = Some(key);
             return;
         }
-        let Some(done_rx) = self.transcripts.load_older(tab) else {
+        let Some(done_rx) = self.searched(cx).load_older(tab) else {
             self.stop_search_paging(search, cx);
             self.overlay.search_paging.completed_key = Some(key);
             return;
         };
-        let baseline = self.loaded_messages(tab);
+        let baseline = self.loaded_messages(tab, cx);
         let paging = &mut self.overlay.search_paging;
         paging.generation = paging.generation.wrapping_add(1);
         let generation = paging.generation;
@@ -854,7 +957,7 @@ impl Shell {
             return;
         };
         let pane = self.overlay.search_pane;
-        let Some(chat) = self.pane_chat_view(pane, &tab) else {
+        let Some(chat) = self.pane_chat_view(pane, &tab, cx) else {
             self.stop_search_paging(&search, cx);
             return;
         };
@@ -910,14 +1013,14 @@ impl Shell {
             return;
         }
 
-        if self.transcript_contains_uuid(&tab, &entries, &target_uuid) {
+        if self.transcript_contains_uuid(&tab, &entries, &target_uuid, cx) {
             self.stop_search_paging(&search, cx);
             self.overlay.search_paging.completed_key = Some(key);
             return;
         }
 
         // `jumpToUuid`: a page with new messages goes on, whatever their text.
-        let made_progress = self.loaded_messages(&tab) != baseline;
+        let made_progress = self.loaded_messages(&tab, cx) != baseline;
 
         if !has_more_above || !made_progress {
             self.stop_search_paging(&search, cx);
@@ -1605,14 +1708,7 @@ impl Shell {
         }
         self.overlay._sub = None;
         let restore = self.overlay.restore.take();
-        let window = match pane {
-            PaneId::Window(id) => self
-                .detached_chats
-                .values()
-                .find(|e| e.window.window_id() == id)
-                .map(|e| e.window),
-            _ => Some(self.main_window),
-        };
+        let window = self.window_of(pane);
         // Deferred: that window may be the one being updated.
         cx.defer(move |cx| {
             if let (Some(window), Some(restore)) = (window, restore) {
@@ -1805,6 +1901,13 @@ pub(crate) fn sync_window(
         follow(shell, window, cx);
         shell.draw_window_overlay(pane, cx);
     }
+    if shell.overlay.search.is_some() && shell.overlay.search_pane == pane {
+        if shell.pane_chat_tab(pane, cx) != shell.overlay.search_tab {
+            shell.close_transcript_search(window, cx);
+        } else {
+            shell.sync_transcript_search(cx);
+        }
+    }
 }
 
 /// Registers the shell as the window's focus-lost fallback (once): when
@@ -1828,10 +1931,10 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     }
     // Keep the in-session find bar's entries in sync with the active chat
     // transcript (and close it if the user navigated away from chat).
-    if shell.overlay.search.is_some() {
+    if shell.overlay.search.is_some() && shell.overlay.search_pane.in_main_window() {
         if !shell.state.on_chat() {
             shell.close_transcript_search(window, cx);
-        } else if let Some(tab) = shell.pane_chat_tab(shell.overlay.search_pane) {
+        } else if let Some(tab) = shell.pane_chat_tab(shell.overlay.search_pane, cx) {
             if shell.overlay.search_tab.as_deref() != Some(tab.as_str()) {
                 shell.close_transcript_search(window, cx);
             } else {
@@ -1848,14 +1951,14 @@ pub(crate) fn transcript_search_element(
     shell: &Shell,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    transcript_search_element_for_pane(shell, crate::split_view::SplitPaneId::Primary, cx)
+    transcript_search_element_for_pane(shell, PaneId::Main, cx)
 }
 
 /// The in-session transcript find bar for `pane` (only rendered in the pane
 /// that owns it, U40).
 pub(crate) fn transcript_search_element_for_pane(
     shell: &Shell,
-    pane: crate::split_view::SplitPaneId,
+    pane: PaneId,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     if shell.overlay.search_pane != pane {

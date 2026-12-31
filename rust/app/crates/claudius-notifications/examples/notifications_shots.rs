@@ -203,6 +203,7 @@ mod shots {
                                 Host {
                                     active_workspace: Some("wks_demo".into()),
                                     active_session: None,
+                                    beside: Vec::new(),
                                     attending: true,
                                     names: BTreeMap::from([
                                         ("wks_demo".to_owned(), "claudius".to_owned()),

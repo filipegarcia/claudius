@@ -61,6 +61,9 @@ pub struct Host {
     pub active_workspace: Option<String>,
     /// `useActiveSessionId()`: the session on screen.
     pub active_session: Option<String>,
+    /// Sessions the user also looks at, outside the page's own chat, each
+    /// with its workspace. Read as they arrive, like the active one's.
+    pub beside: Vec<(String, String)>,
     /// `useAttentionRef`: the window is shown and focused.
     pub attending: bool,
     /// Each workspace's name (the rows' workspace label).
@@ -75,6 +78,7 @@ impl Default for Host {
         Host {
             active_workspace: None,
             active_session: None,
+            beside: Vec::new(),
             attending: false,
             names: BTreeMap::new(),
             theme: ThemeName::Dark,
@@ -286,16 +290,20 @@ impl NotificationCenter {
 
     fn arrived(&mut self, row: NotificationRow, cx: &mut Context<Self>) {
         let h = &self.host;
-        let auto = same_session_visible(
-            &row,
-            h.active_workspace.as_deref(),
-            h.active_session.as_deref(),
-            h.attending,
-        );
+        let session = row.session_id.as_deref();
+        let beside = h.beside.iter().any(|(ws, sid)| {
+            same_session_visible(&row, Some(ws.as_str()), Some(sid.as_str()), true)
+        });
+        let auto = beside
+            || same_session_visible(
+                &row,
+                h.active_workspace.as_deref(),
+                h.active_session.as_deref(),
+                h.attending,
+            );
         let gate = DeliverGate {
             attending: h.attending,
-            is_same_session: row.session_id.is_some()
-                && row.session_id.as_deref() == h.active_session.as_deref(),
+            is_same_session: session.is_some() && session == h.active_session.as_deref(),
             is_actionable_kind: is_actionable_kind(&row.kind),
         };
         let now = self.now();
@@ -348,15 +356,19 @@ impl NotificationCenter {
     /// `markSessionRead(sessionId)` for the active workspace: nothing when
     /// neither the map nor the buffer holds something it would clear.
     pub fn mark_session_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let Some(ws) = self.host.active_workspace.clone() else {
-            return;
-        };
-        if !session_read_needed(&self.unread, &self.recent, &ws, session_id) {
+        if let Some(ws) = self.host.active_workspace.clone() {
+            self.mark_session_read_in(&ws, session_id, cx);
+        }
+    }
+
+    /// [`Self::mark_session_read`] for a session of `ws`.
+    pub fn mark_session_read_in(&mut self, ws: &str, session_id: &str, cx: &mut Context<Self>) {
+        if !session_read_needed(&self.unread, &self.recent, ws, session_id) {
             return;
         }
         let now = self.now();
-        self.recent.mark_session(&ws, session_id, now);
-        let fut = self.data.mark_session_read(&ws, session_id);
+        self.recent.mark_session(ws, session_id, now);
+        let fut = self.data.mark_session_read(ws, session_id);
         self.fire(fut, cx);
         cx.notify();
     }

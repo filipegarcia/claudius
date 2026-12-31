@@ -231,9 +231,7 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
     if let Some(l) = &link {
         ask_workflow_size(shell, &l.cwd, cx);
     }
-    let show = show_previews(shell.store.get(SHOW_PREVIEWS_KEY));
-    let editor = editor(shell.store.get(EDITOR_KEY));
-    let size = shell.cards.workflow_size.unwrap_or("medium");
+    let (show, editor, size) = settings(shell);
     let prose_cols = shell.cards.prose_cols;
     // Settings → Chat size: the rows and the plan preview (U21c2).
     let chat_size = shell.chat_size();
@@ -247,17 +245,26 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
     });
 }
 
+/// What the cards read of the settings.
+pub(crate) fn settings(shell: &Shell) -> (bool, &'static str, &'static str) {
+    (
+        show_previews(shell.store.get(SHOW_PREVIEWS_KEY)),
+        editor(shell.store.get(EDITOR_KEY)),
+        shell.cards.workflow_size.unwrap_or("medium"),
+    )
+}
+
 /// A pop-out's transcript: where its files link, and the settings the cards
 /// read. Its images and prose width are its own chat's.
 pub(crate) fn sync_window(shell: &Shell, pane: &Pane, cx: &mut Context<Shell>) {
     let Some(view) = &pane.view else { return };
     let link = pane.workspace.as_deref().and_then(|id| link_of(shell, id));
-    let show = show_previews(shell.store.get(SHOW_PREVIEWS_KEY));
-    let editor = editor(shell.store.get(EDITOR_KEY));
-    let size = shell.cards.workflow_size.unwrap_or("medium");
+    let (show, editor, size) = settings(shell);
+    let chat_size = shell.chat_size();
     view.update(cx, |v, cx| {
         v.set_file_link(link, cx);
         v.set_card_settings(show, editor, size, cx);
+        v.set_chat_size(chat_size, cx);
     });
 }
 

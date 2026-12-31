@@ -41,6 +41,7 @@ use gpui_kit::{
 };
 
 use crate::motion::{C_INDEX, GLYPH_STEP, OsMotion, next_glyph, should_force_reduced_motion};
+use crate::pane::PaneId;
 use crate::shell::Shell;
 use crate::tab_drag::{Pt, Rect, Release, StripPointer, TabDrag};
 
@@ -655,6 +656,38 @@ pub(crate) fn intercept_dialog_escape(window: &Window, cx: &mut Context<Shell>) 
     })
 }
 
+/// What a key asks of the find bar (`ChatSurface`'s `keydown`,
+/// ChatSurface.tsx:980-992).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FindKey {
+    Open,
+    Close,
+    Next,
+    Prev,
+}
+
+/// ⌘/Ctrl+F; over an `open` find bar also Escape and ⌘/Ctrl+(Shift+)G.
+pub(crate) fn find_key(e: &KeyDownEvent, open: bool) -> Option<FindKey> {
+    let m = e.keystroke.modifiers;
+    let mod_key = m.platform || m.control;
+    let is = |key: &str| e.keystroke.key.eq_ignore_ascii_case(key);
+    if mod_key && !m.alt && !m.shift && is("f") {
+        Some(FindKey::Open)
+    } else if !open || m.alt {
+        None
+    } else if !mod_key && is("escape") {
+        Some(FindKey::Close)
+    } else if mod_key && is("g") {
+        Some(if m.shift {
+            FindKey::Prev
+        } else {
+            FindKey::Next
+        })
+    } else {
+        None
+    }
+}
+
 /// The window's key listener: Escape closes the drawer
 /// (`WorkspaceSwitcher`'s `keydown` effect) and the hidden tabs' menu
 /// (`SessionTabs`'), neither stopping the key; `session.focusTitle` asks
@@ -665,38 +698,14 @@ pub(crate) fn on_key(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let m = e.keystroke.modifiers;
-    let mod_key = m.platform || m.control;
     if shell.state.on_chat() && shell.main_overlay_kind().is_none() {
-        if mod_key
-            && !m.alt
-            && !m.shift
-            && e.keystroke.key.eq_ignore_ascii_case("f")
-            && shell.open_transcript_search(window, cx)
+        let at = PaneId::from(shell.focused_pane());
+        let open = shell.transcript_search_open() && shell.transcript_search_pane() == at;
+        if let Some(key) = find_key(e, open)
+            && shell.find_in(at, key, window, cx)
         {
             cx.stop_propagation();
             return;
-        }
-        if shell.transcript_search_open() && shell.transcript_search_pane() == shell.focused_pane()
-        {
-            if e.keystroke.key == "escape" && !m.platform && !m.control && !m.alt {
-                shell.close_transcript_search(window, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if mod_key && !m.alt && e.keystroke.key.eq_ignore_ascii_case("g") {
-                if let Some(search) = shell.transcript_search_view() {
-                    search.update(cx, |v, cx| {
-                        if m.shift {
-                            v.prev(cx);
-                        } else {
-                            v.next(cx);
-                        }
-                    });
-                }
-                cx.stop_propagation();
-                return;
-            }
         }
     }
     if e.keystroke.key == "escape" {

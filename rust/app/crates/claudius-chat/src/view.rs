@@ -1450,6 +1450,18 @@ impl TranscriptView {
         &self.opts.clock
     }
 
+    /// What the pills and stamps follow: `showMessageTimestamps`,
+    /// `autoContinueAtUsageLimit` and the session's levers.
+    pub fn pill_options(&self) -> (bool, bool, &Levers) {
+        let o = &self.opts;
+        (o.show_timestamps, o.auto_continue, &o.levers)
+    }
+
+    /// Whether HTML previews have something to fetch from.
+    pub fn has_preview_server(&self) -> bool {
+        self.preview_server.is_some()
+    }
+
     /// After an option the view reads as it draws and no row reads
     /// (`show_timestamps`, `levers`, `auto_continue`): the rows patch to
     /// themselves (U05y), so the frame is asked for here.

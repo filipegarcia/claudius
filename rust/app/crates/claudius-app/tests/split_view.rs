@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
+use claudius_app::pane::PaneId;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::shortcuts::ToggleSplitChat;
 use claudius_app::split_view::{
@@ -340,7 +341,7 @@ fn active_pane_gates_window_shortcuts_and_overlays_remain_mounted_on_close() {
     assert!(cx.read(|cx| shell.read(cx).transcript_search_open()));
     assert_eq!(
         cx.read(|cx| shell.read(cx).transcript_search_pane()),
-        SplitPaneId::Split
+        PaneId::Split
     );
 
     // Move focus to Primary: Cmd+Alt+T now hits primary pane, not split.
