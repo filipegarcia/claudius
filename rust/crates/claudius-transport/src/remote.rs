@@ -11,11 +11,19 @@
 //! unless started with `--host` / `CLAUDIUS_RS_HOST`, and refuses a
 //! non-loopback bind without a token.
 //!
+//! **Dead connections (GF452).** A sleeping computer or a changed network
+//! can end a connection without either side hearing of it. Connecting has a
+//! limit, idle connections are probed (TCP keepalive), and an event stream
+//! that misses three of the server's pings is opened again
+//! ([`Transport::stream_idle_limit`]). A request that waits for its answer
+//! has no limit, as in the page: some take minutes.
+//!
 //! The client is hyper's pooled one (`hyper-util` legacy, as the server's
 //! tests use), with `TCP_NODELAY`; `https://` isn't supported (the server
 //! serves plain HTTP; TLS would come from a proxy in front of it).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -26,6 +34,10 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
 use crate::{CookieJar, Origin, Request, StreamResponse, Target, Transport, TransportError, build};
+
+/// The server's streams each send `: ping` every 15 s: three missed.
+const STREAM_IDLE: Duration = Duration::from_secs(45);
+const CONNECT_LIMIT: Duration = Duration::from_secs(10);
 
 /// A `claudius` server at an `http://` origin. Clones share the connection
 /// pool and the cookies.
@@ -53,6 +65,10 @@ impl RemoteTransport {
         let origin = Origin::parse(base)?;
         let mut connector = HttpConnector::new();
         connector.set_nodelay(true);
+        connector.set_connect_timeout(Some(CONNECT_LIMIT));
+        connector.set_keepalive(Some(Duration::from_secs(15)));
+        connector.set_keepalive_interval(Some(Duration::from_secs(5)));
+        connector.set_keepalive_retries(Some(3));
         let client = Client::builder(TokioExecutor::new()).build(connector);
         Ok(Self {
             client,
@@ -118,6 +134,10 @@ impl Transport for RemoteTransport {
 
     fn shared(&self) -> Arc<dyn Transport> {
         Arc::new(self.clone())
+    }
+
+    fn stream_idle_limit(&self) -> Option<Duration> {
+        Some(STREAM_IDLE)
     }
 }
 

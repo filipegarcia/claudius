@@ -47,6 +47,7 @@ pub mod sse;
 
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -252,6 +253,13 @@ pub trait Transport: Send + Sync + 'static {
     /// connection pool and the same cookies), for the task an
     /// [`EventSource`] runs.
     fn shared(&self) -> Arc<dyn Transport>;
+
+    /// How long an event stream may stay silent before it counts as dead,
+    /// over a network that can lose a connection without a word. `None`:
+    /// never.
+    fn stream_idle_limit(&self) -> Option<Duration> {
+        None
+    }
 
     /// `await fetch(...)` with the body read to its end.
     async fn fetch(&self, req: Request) -> Result<Response, TransportError> {

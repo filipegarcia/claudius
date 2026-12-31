@@ -34,6 +34,12 @@
 //! - [`EventSourceEvent::Error`] → `event_source_error(id, ready_state,
 //!   env)`.
 //!
+//! **Silence (GF452).** A browser's page can't see the server's pings, and
+//! waits on a dead connection. With an idle limit (the transport's, or
+//! [`EventSourceOptions::idle_limit`]) a connection that brings no byte for
+//! that long is dropped and reestablished as one that broke off. The wall
+//! clock counts too: timers stand still while the computer sleeps.
+//!
 //! Not emulated: redirects (the transports don't follow them, so a 3xx
 //! fails the connection; no route redirects), Chromium's refusal of a
 //! `charset` other than UTF-8 (the spec ignores it), CORS (one origin), and
@@ -42,7 +48,7 @@
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures::{Stream, StreamExt};
 use http::HeaderMap;
@@ -95,12 +101,16 @@ pub struct EventSourceOptions {
     /// The reconnection time until a `retry:` field sets it (Chromium:
     /// 3000 ms).
     pub default_retry: Duration,
+    /// How long the server may send nothing, not even a ping. `None`: the
+    /// transport's ([`Transport::stream_idle_limit`]).
+    pub idle_limit: Option<Duration>,
 }
 
 impl Default for EventSourceOptions {
     fn default() -> Self {
         Self {
             default_retry: Duration::from_millis(3000),
+            idle_limit: None,
         }
     }
 }
@@ -227,6 +237,52 @@ fn mime_essence(input: &str) -> Option<String> {
     Some(format!("{ty}/{subtype}").to_ascii_lowercase())
 }
 
+/// When the connection last brought something, by both clocks.
+struct Heard {
+    limit: Duration,
+    at: tokio::time::Instant,
+    wall: SystemTime,
+}
+
+impl Heard {
+    /// How often the wall clock is looked at.
+    const LOOK: Duration = Duration::from_secs(5);
+
+    fn now(limit: Duration) -> Self {
+        Self {
+            limit,
+            at: tokio::time::Instant::now(),
+            wall: SystemTime::now(),
+        }
+    }
+
+    /// What is left of the limit; `None` once it is over. A wall clock set
+    /// back says nothing.
+    fn left(&self, now: tokio::time::Instant, wall: SystemTime) -> Option<Duration> {
+        let quiet = now
+            .saturating_duration_since(self.at)
+            .max(wall.duration_since(self.wall).unwrap_or_default());
+        self.limit.checked_sub(quiet).filter(|d| !d.is_zero())
+    }
+}
+
+/// `work`'s output, or `None` once `limit` passed without it.
+async fn within<F: Future>(limit: Option<Duration>, work: F) -> Option<F::Output> {
+    let Some(limit) = limit else {
+        return Some(work.await);
+    };
+    let heard = Heard::now(limit);
+    let mut work = std::pin::pin!(work);
+    while let Some(left) = heard.left(tokio::time::Instant::now(), SystemTime::now()) {
+        tokio::select! {
+            biased;
+            out = &mut work => return Some(out),
+            () = tokio::time::sleep(left.min(Heard::LOOK)) => {}
+        }
+    }
+    None
+}
+
 /// The connection loop (see the module docs). Ends when the connection
 /// fails or the handle is gone.
 async fn run(
@@ -236,6 +292,7 @@ async fn run(
     tx: mpsc::UnboundedSender<EventSourceEvent>,
 ) {
     let mut retry = opts.default_retry;
+    let idle = opts.idle_limit.or_else(|| transport.stream_idle_limit());
     let mut last_event_id = String::new();
     let mut parsed = Vec::new();
     loop {
@@ -246,8 +303,8 @@ async fn run(
         if !last_event_id.is_empty() {
             req = req.header("last-event-id", latin1_of_utf8(&last_event_id));
         }
-        match transport.send(req).await {
-            Err(crate::TransportError::Invalid(_)) => {
+        match within(idle, transport.send(req)).await {
+            Some(Err(crate::TransportError::Invalid(_))) => {
                 // Not a request a page could make (an id `Headers` refuses,
                 // say): fail rather than retry the same one forever.
                 let _ = tx.send(EventSourceEvent::Error {
@@ -255,8 +312,8 @@ async fn run(
                 });
                 return;
             }
-            Err(_) => {}
-            Ok(res) => {
+            None | Some(Err(_)) => {}
+            Some(Ok(res)) => {
                 if res.status != 200 || !is_event_stream(&res.headers) {
                     let _ = tx.send(EventSourceEvent::Error {
                         ready_state: ReadyState::Closed,
@@ -268,7 +325,7 @@ async fn run(
                 }
                 let mut parser = Parser::new(last_event_id.as_str());
                 let mut body = res.body;
-                while let Some(Ok(chunk)) = body.next().await {
+                while let Some(Some(Ok(chunk))) = within(idle, body.next()).await {
                     parser.feed(&chunk, &mut parsed);
                     for p in parsed.drain(..) {
                         match p {
@@ -320,6 +377,20 @@ mod tests {
             h.append(CONTENT_TYPE, v.parse().unwrap());
         }
         h
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn silence_is_measured_by_both_clocks() {
+        let s = Duration::from_secs;
+        let heard = Heard::now(s(45));
+        let (at, wall) = (heard.at, heard.wall);
+        assert_eq!(heard.left(at + s(15), wall + s(15)), Some(s(30)));
+        assert_eq!(heard.left(at + s(45), wall + s(45)), None);
+        // An hour asleep: the timers' clock stood still.
+        assert_eq!(heard.left(at + s(1), wall + s(3600)), None);
+        // The clock was set back.
+        assert_eq!(heard.left(at + s(15), wall - s(3600)), Some(s(30)));
+        assert_eq!(heard.left(at + s(50), wall - s(3600)), None);
     }
 
     #[test]
