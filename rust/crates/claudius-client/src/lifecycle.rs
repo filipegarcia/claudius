@@ -55,7 +55,7 @@ use crate::effect::{Action, Effect, FetchOutcome};
 use crate::effort_wait::NO_EFFORT_WAIT;
 use crate::env::with_storage;
 use crate::event::ServerEvent;
-use crate::state::{AfterRefresh, ChatState, SessionRecap, Then, TimerFn};
+use crate::state::{AfterRefresh, ChatState, PromptSeed, SessionRecap, Then, TimerFn};
 use crate::text::{prop, to_js_string, truthy};
 use crate::{ClientEnv, JsRecord, JsThrow};
 
@@ -147,7 +147,9 @@ pub(crate) enum LifeThen {
     /// `/suggested-messages`), from the commit `seq`.
     Badges { goal: bool, seq: u64 },
     /// The `?prompt=` seed's `/input` POST (no `.catch`).
-    SeedInput,
+    SeedInput { session: String, text: String },
+    /// The draft a refused seed is kept as.
+    SeedDraft,
 }
 
 /// Who awaits a `createSession`.
@@ -429,6 +431,10 @@ impl ChatState {
         self.switch_gen += 1;
         if let Some(es) = self.event_source {
             self.close_stream(es, &mut out);
+        }
+        // The seed is its session's, whether or not the page is still there.
+        if let Some(seed) = self.prompt_seed.take() {
+            self.send_seed(seed.session, seed.text, &mut out);
         }
         // A closed `EventSource` fires nothing more: a callback the host
         // still delivers is for a stream the machine no longer knows.
@@ -939,11 +945,25 @@ impl ChatState {
                     }
                 }
             }
-            LifeThen::SeedInput => {
-                if let FetchOutcome::Failed(error) = outcome {
+            LifeThen::SeedInput { session, text } => match outcome {
+                FetchOutcome::Failed(error) => {
                     cx.out.push(Effect::UnhandledRejection { error });
                 }
-            }
+                // The session is gone or can't take it: its draft keeps it.
+                FetchOutcome::Response { .. } if !outcome.ok() => {
+                    let body = claudius_core::js_string::stringify(&json!({ "text": text }));
+                    self.fetch(
+                        cx,
+                        "PUT",
+                        format!("/api/sessions/{session}/prompt-draft"),
+                        vec![("Content-Type", "application/json")],
+                        Some(body),
+                        Then::Life(LifeThen::SeedDraft),
+                    );
+                }
+                FetchOutcome::Response { .. } => {}
+            },
+            LifeThen::SeedDraft => {}
         }
     }
 
@@ -993,7 +1013,16 @@ impl ChatState {
             },
         };
         if seq != self.switch_gen {
-            // A newer create or switch superseded this one.
+            // A newer create or switch superseded this one. The session was
+            // made all the same, and the seed is its.
+            if let CreateBy::Boot {
+                seed: Some(seed), ..
+            } = &by
+                && let Ok((Some(Value::String(id)), ..)) = &reply
+                && !id.is_empty()
+            {
+                self.send_seed(id.clone(), seed.clone(), &mut cx.out);
+            }
             self.resolve_create(by, None, cx);
             return;
         }
@@ -1065,21 +1094,64 @@ impl ChatState {
                 fresh_id: Some(fresh),
             });
         }
-        if let (Some(_), Some(seed)) = (created, seed) {
-            self.prompt_seed = Some((seed, cx.env.now_ms()));
+        if let (Some(session), Some(text)) = (created, seed) {
+            if self.unmounted {
+                self.send_seed(session, text, &mut cx.out);
+                return;
+            }
+            self.prompt_seed = Some(PromptSeed {
+                text,
+                session,
+                since: cx.env.now_ms(),
+            });
             self.prompt_seed_fired(true, cx);
         }
+    }
+
+    /// POSTs the `?prompt=` seed to the session its create made.
+    fn send_seed(&mut self, session: String, text: String, out: &mut Vec<Effect>) {
+        if session.is_empty() || text.is_empty() {
+            return;
+        }
+        let body = claudius_core::js_string::stringify(&json!({ "text": text }));
+        self.fetch_into(
+            out,
+            "POST",
+            format!("/api/sessions/{session}/input"),
+            vec![("Content-Type", "application/json")],
+            Some(body),
+            Then::Life(LifeThen::SeedInput { session, text }),
+        );
+    }
+
+    /// Whether a `?prompt=` seed is still on its way (its create, its wait,
+    /// its POST): an unmounted machine is kept until it isn't.
+    pub fn owes_seed(&self) -> bool {
+        let seeded =
+            |by: &CreateBy| matches!(by, CreateBy::Boot { seed: Some(s), .. } if !s.is_empty());
+        self.prompt_seed.is_some()
+            || self.in_flight.values().any(|t| match t {
+                Then::Life(LifeThen::Create { by, .. }) => seeded(by),
+                Then::Life(LifeThen::SeedInput { .. } | LifeThen::SeedDraft) => true,
+                _ => false,
+            })
+            || self
+                .refreshes
+                .values()
+                .any(|r| matches!(&r.then, AfterRefresh::Created(c) if seeded(&c.by)))
     }
 
     /// The `?prompt=` seed: wait (100 ms steps, up to 5 s) for a bound
     /// session, strip `?prompt=` from the URL, then from 600 ms on (every
     /// 250 ms while a turn runs) POST it to `/input` once idle.
+    ///
+    /// It goes to the session the boot's create made.
     pub(crate) fn prompt_seed_fired(&mut self, wait: bool, cx: &mut Cx<'_>) {
-        let Some((seed, start)) = self.prompt_seed.clone() else {
+        let Some(seed) = self.prompt_seed.clone() else {
             return;
         };
         if wait {
-            if bound(&self.session_id).is_none() && cx.env.now_ms() - start < 5000.0 {
+            if bound(&self.session_id).is_none() && cx.env.now_ms() - seed.since < 5000.0 {
                 self.set_timer(
                     &mut cx.out,
                     TimerFn::PromptSeed { wait: true },
@@ -1098,7 +1170,7 @@ impl ChatState {
                 600.0,
                 false,
             );
-        } else if self.pending {
+        } else if self.pending && self.session_id.as_deref() == Some(seed.session.as_str()) {
             self.set_timer(
                 &mut cx.out,
                 TimerFn::PromptSeed { wait: false },
@@ -1107,17 +1179,7 @@ impl ChatState {
             );
         } else {
             self.prompt_seed = None;
-            if let Some(id) = bound(&self.session_id) {
-                let body = claudius_core::js_string::stringify(&json!({ "text": seed }));
-                self.fetch(
-                    cx,
-                    "POST",
-                    format!("/api/sessions/{id}/input"),
-                    vec![("Content-Type", "application/json")],
-                    Some(body),
-                    Then::Life(LifeThen::SeedInput),
-                );
-            }
+            self.send_seed(seed.session, seed.text, &mut cx.out);
         }
     }
 
@@ -1670,7 +1732,11 @@ mod tests {
         let mut env = FixedEnv::new(NOW);
         let mut s = ChatState::new("tab-1");
         s.location = "http://x/?prompt=hi".into();
-        s.prompt_seed = Some(("hi".into(), NOW));
+        s.prompt_seed = Some(PromptSeed {
+            text: "hi".into(),
+            session: "a".into(),
+            since: NOW,
+        });
         let mut cx = Cx::new(&mut env);
         s.prompt_seed_fired(true, &mut cx);
         let [Effect::SetTimer { id, ms, .. }] = cx.out.as_slice() else {
@@ -1717,10 +1783,14 @@ mod tests {
             }]
         );
 
-        // After 5 s of no session, it goes ahead anyway (and posts nothing).
+        // After 5 s of no session, it goes ahead anyway, to its own.
         let mut s = ChatState::new("tab-1");
         s.location = "http://x/?prompt=hi&a=1".into();
-        s.prompt_seed = Some(("hi".into(), NOW - 5000.0));
+        s.prompt_seed = Some(PromptSeed {
+            text: "hi".into(),
+            session: "a".into(),
+            since: NOW - 5000.0,
+        });
         let mut cx = Cx::new(&mut env);
         s.prompt_seed_fired(true, &mut cx);
         assert_eq!(
@@ -1732,7 +1802,91 @@ mod tests {
         let Effect::SetTimer { id, .. } = cx.out[1] else {
             panic!();
         };
-        assert!(s.timer_fired(id, &mut env).is_empty());
+        let req = fetches(&s.timer_fired(id, &mut env)).pop().unwrap();
+        assert_eq!(req.url, "/api/sessions/a/input");
+    }
+
+    /// The seed's POSTs among `fx`.
+    fn seed_posts(fx: &[Effect]) -> Vec<(FetchId, String)> {
+        fetches(fx)
+            .into_iter()
+            .filter(|r| r.method == "POST" && r.url.ends_with("/input"))
+            .map(|r| (r.id, r.url.clone()))
+            .collect()
+    }
+
+    /// GF317: the seed goes to the session its own create made, once,
+    /// whatever the chat moved to meanwhile; refused, it is that session's
+    /// draft.
+    #[test]
+    fn a_prompt_seed_goes_only_to_its_own_session() {
+        let made = r#"{"id":"mine"}"#;
+        let to_mine = "/api/sessions/mine/input".to_owned();
+        // Moved to B (or the page left) while the create was out.
+        for leave in [false, true] {
+            let mut env = FixedEnv::new(NOW);
+            let (mut s, boot) = booting("http://x/?new=1&prompt=hi", &mut env);
+            assert!(s.owes_seed());
+            let fx = if leave {
+                s.unmount()
+            } else {
+                s.switch_session("b", &mut env)
+            };
+            assert_eq!(seed_posts(&fx), [], "leave: {leave}");
+            let fx = s.fetch_settled(boot, ok(made), &mut env);
+            let sent = seed_posts(&fx);
+            assert_eq!(sent.len(), 1, "leave: {leave}");
+            assert_eq!(sent[0].1, to_mine);
+            assert!(s.owes_seed());
+            s.fetch_settled(sent[0].0, ok("{}"), &mut env);
+            assert!(!s.owes_seed());
+            assert_ne!(s.session_id.as_deref(), Some("mine"));
+        }
+        // Moved while it waited.
+        for leave in [false, true] {
+            let mut env = FixedEnv::new(NOW);
+            let (mut s, boot) = booting("http://x/?new=1&prompt=hi", &mut env);
+            let fx = s.fetch_settled(boot, ok(made), &mut env);
+            settle_all(&mut s, fx, &mut env);
+            assert_eq!(s.prompt_seed.as_ref().unwrap().session, "mine");
+            let fx = if leave {
+                s.unmount()
+            } else {
+                let fx = s.switch_session("b", &mut env);
+                assert_eq!(seed_posts(&fx), []);
+                settle_all(&mut s, fx, &mut env);
+                assert_eq!(s.session_id.as_deref(), Some("b"));
+                // B's own turn doesn't hold it back.
+                s.pending = true;
+                let wait = s
+                    .armed_timers()
+                    .find(|(_, f)| matches!(f, TimerFn::PromptSeed { .. }))
+                    .map(|(id, _)| id)
+                    .unwrap();
+                s.timer_fired(wait, &mut env)
+            };
+            let sent = seed_posts(&fx);
+            assert_eq!(sent.len(), 1, "leave: {leave}");
+            assert_eq!(sent[0].1, to_mine);
+            // Refused: kept as its draft.
+            let gone = FetchOutcome::Response {
+                status: 404,
+                body: "{}".into(),
+            };
+            let fx = s.fetch_settled(sent[0].0, gone, &mut env);
+            let draft = fetches(&fx).pop().unwrap();
+            assert_eq!(
+                (draft.method, draft.url.as_str(), draft.body.as_deref()),
+                (
+                    "PUT",
+                    "/api/sessions/mine/prompt-draft",
+                    Some(r#"{"text":"hi"}"#)
+                )
+            );
+            assert!(s.owes_seed());
+            s.fetch_settled(draft.id, ok("{}"), &mut env);
+            assert!(!s.owes_seed());
+        }
     }
 
     /// An env whose page can't use `sessionStorage`.

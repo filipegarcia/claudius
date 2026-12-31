@@ -226,10 +226,23 @@ impl ChatState {
         body: Option<String>,
         then: Then,
     ) {
+        self.fetch_into(&mut cx.out, method, url, headers, body, then);
+    }
+
+    /// [`Self::fetch`] where there is no env (the unmount).
+    pub(crate) fn fetch_into(
+        &mut self,
+        out: &mut Vec<Effect>,
+        method: &'static str,
+        url: String,
+        headers: Vec<(&'static str, &'static str)>,
+        body: Option<String>,
+        then: Then,
+    ) {
         self.next_fetch += 1;
         let id = FetchId(self.next_fetch);
         self.in_flight.insert(id, then);
-        cx.out.push(Effect::Fetch(FetchRequest {
+        out.push(Effect::Fetch(FetchRequest {
             id,
             method,
             url,

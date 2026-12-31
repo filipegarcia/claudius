@@ -211,6 +211,16 @@ pub(crate) enum Then {
     Life(crate::lifecycle::LifeThen),
 }
 
+/// The boot's `?prompt=` text, for the session its own create made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PromptSeed {
+    pub text: String,
+    /// The only session it is ever sent to.
+    pub session: String,
+    /// When the wait for a bound session began.
+    pub since: f64,
+}
+
 /// What runs after a `refreshSessions` settles.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AfterRefresh {
@@ -449,8 +459,8 @@ pub struct ChatState {
     /// Every `EventSource` the machine opened, with what its callbacks
     /// close over.
     pub streams: IndexMap<crate::effect::StreamId, crate::stream::Stream>,
-    /// The boot's `?prompt=` text and the wait's start (U01k).
-    pub prompt_seed: Option<(String, f64)>,
+    /// The boot's `?prompt=` seed until it is sent (U01k).
+    pub prompt_seed: Option<PromptSeed>,
     // ---- refs the message reducer reads (U01d, U01e, U01h) ----
     /// `scratchRef`: per-message stream delta scratch.
     pub scratch: IndexMap<String, DeltaScratch>,
