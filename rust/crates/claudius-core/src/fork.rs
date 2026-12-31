@@ -7,7 +7,7 @@
 //! [`crate::sessions_store::fork`].
 //!
 //! The data-flow records and `derived-from` (`lv`/`cv`/`Pj`/`Mj`, `kj`/`Wp`,
-//! `Dj`/`av`) are [`data_flow`]'s.
+//! `Dj`/`av`) are [`data_flow`]'s, and the marks a chat carries [`marks`]'.
 //!
 //! A fork copies the main transcript into a new session. Every message gets a
 //! fresh uuid, the parent chain is kept (progress entries are dropped and
@@ -17,6 +17,7 @@
 //! cwd, a `custom-title`).
 
 pub mod data_flow;
+mod marks;
 
 use std::collections::{HashMap, HashSet};
 
@@ -94,6 +95,9 @@ pub struct Loaded {
     /// 0.3.312). `None` until a trailer names them; a trailer with an empty
     /// (or all-blank) array still counts, and forks an empty list on.
     pub tools_used: Option<Vec<String>>,
+    /// The same lines' `stated`, a new one last (SDK 0.3.358).
+    tools_stated: Option<Vec<String>>,
+    marks: marks::Marks,
     /// `dataFlow` (`Mj`): every session's records merged, when the forked
     /// session has data-flow state.
     pub data_flow: Option<data_flow::DataFlow>,
@@ -143,10 +147,18 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
             continue;
         };
         let line = String::from_utf8_lossy(&raw[start..]);
+        let read = crate::js_string::read(&line).or_else(|e| {
+            // A byte-order mark isn't JSON, but a mark behind one still counts.
+            let bare = line.strip_prefix('\u{feff}').map(crate::js_string::read);
+            match bare {
+                Some(Ok(r)) if marks::is_mark(r.value.get("type").and_then(Value::as_str)) => Ok(r),
+                _ => Err(e),
+            }
+        });
         let Ok(claudius_agent::js::Read {
             value: Value::Object(e),
             cut,
-        }) = crate::js_string::read(&line)
+        }) = read
         else {
             continue;
         };
@@ -188,6 +200,14 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
                         }
                     }
                     out.tools_used = Some(merged);
+                    if let Some(Value::Array(stated)) = e.get("stated") {
+                        let all = out.tools_stated.get_or_insert_default();
+                        for t in stated.iter().filter_map(Value::as_str) {
+                            if !all.iter().any(|known| known == t) {
+                                all.push(t.to_owned());
+                            }
+                        }
+                    }
                 }
             }
             // 0.3.327 keeps only the object replacements (`filter(B)`).
@@ -210,6 +230,7 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
                     out.relocated_cwd = Some(cwd.to_owned());
                 }
             }
+            _ if out.marks.line(&e, cut, session_id) => {}
             _ => {
                 flow.line(&e, session_id);
             }
@@ -718,7 +739,10 @@ pub fn build(
     if kept.is_empty() {
         return Err(no_messages());
     }
-    if loaded.cut_replacements || kept.iter().any(|g| loaded.cut_rows.contains(uuid(g))) {
+    if loaded.cut_replacements
+        || loaded.marks.cut
+        || kept.iter().any(|g| loaded.cut_rows.contains(uuid(g)))
+    {
         anyhow::bail!("Session {sid} has a message nested too deeply to copy");
     }
     let kept_ids: HashMap<&str, &str> = kept
@@ -736,12 +760,16 @@ pub fn build(
     if loaded.history_suppressed {
         out.push(json!({"type": "history-suppression", "sessionId": fork_id, "cause": "fork_inherit", "ts": now}));
     }
+    out.extend(loaded.marks.before(&fork_id));
     if loaded.request_routes.is_empty() {
         out.push(json!({"type": "api-request-route", "provider": "unrecorded", "credential": "unrecorded", "sessionId": fork_id}));
     } else {
         for &(provider, credential) in &loaded.request_routes {
             out.push(json!({"type": "api-request-route", "provider": provider, "credential": credential, "sessionId": fork_id}));
         }
+    }
+    if loaded.marks.is_ended(&kept) {
+        out.push(json!({"type": "ended-by-model", "sessionId": fork_id}));
     }
     for (n, e) in kept.iter().enumerate() {
         // Nearest non-progress ancestor; a progress-only cycle maps to the
@@ -854,7 +882,11 @@ pub fn build(
         out.push(json!({"type": "atis-latch", "sessionId": fork_id, "atis": atis}));
     }
     if let Some(tools) = &loaded.tools_used {
-        out.push(json!({"type": "tools-used", "sessionId": fork_id, "tools": tools}));
+        let mut line = json!({"type": "tools-used", "sessionId": fork_id, "tools": tools});
+        if let Some(stated) = &loaded.tools_stated {
+            line["stated"] = json!(stated);
+        }
+        out.push(line);
     }
     out.extend(data_flow::trailers(
         loaded.data_flow.as_ref(),
@@ -866,6 +898,7 @@ pub fn build(
     if let Some(cwd) = &loaded.relocated_cwd {
         out.push(json!({"type": "relocated", "sessionId": fork_id, "relocatedCwd": cwd}));
     }
+    out.extend(loaded.marks.after(&fork_id, &ids));
     let title = match req
         .title
         .map(claudius_agent::js::trim)
