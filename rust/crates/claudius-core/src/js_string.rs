@@ -20,26 +20,13 @@
 
 use std::borrow::Cow;
 
-use claudius_agent::js;
+use claudius_agent::js::{self, escape_lone};
+pub use claudius_agent::js::{lone, lone_unit};
 use serde_json::{Map, Value};
-
-const LONE_BASE: u32 = 0x10_F800;
 
 /// V8's `String::kMaxLength` on 64-bit hosts (node 22): `(1 << 29) - 24`
 /// UTF-16 units; a longer string throws `RangeError: Invalid string length`.
 pub const MAX_STRING_LENGTH: usize = (1 << 29) - 24;
-
-/// The char standing in for the lone surrogate `unit` (`0xD800..=0xDFFF`).
-pub fn lone(unit: u16) -> char {
-    debug_assert!((0xD800..=0xDFFF).contains(&unit));
-    char::from_u32(LONE_BASE + (u32::from(unit) - 0xD800)).expect("below U+110000")
-}
-
-/// The surrogate `c` stands for, if it is a [`lone`] stand-in.
-pub fn lone_unit(c: char) -> Option<u16> {
-    let v = c as u32;
-    (v >= LONE_BASE).then(|| (v - LONE_BASE + 0xD800) as u16)
-}
 
 /// The JS string's UTF-16 code units.
 pub fn units(s: &str) -> Vec<u16> {
@@ -299,6 +286,13 @@ pub fn parse(text: &str) -> Result<Value, String> {
     js::json_parse_lone(text, |u, out| out.push(lone(u)))
 }
 
+/// `JSON.parse(text)` for a line the CLI wrote ([`claudius_agent::js::read`]:
+/// any nesting, cut past a depth), lone-surrogate escapes kept as their
+/// stand-ins.
+pub fn read(text: &str) -> Result<js::Read, String> {
+    js::read_lone(text)
+}
+
 /// `JSON.stringify(v)`, lone surrogates written as `\udXXX` escapes.
 pub fn stringify(v: &Value) -> String {
     escape_lone(js::stringify(v))
@@ -307,21 +301,6 @@ pub fn stringify(v: &Value) -> String {
 /// `JSON.stringify(v, null, 2)`, lone surrogates written as escapes.
 pub fn stringify_pretty(v: &Value) -> String {
     escape_lone(js::stringify_pretty(v))
-}
-
-/// Outside its strings, JSON text is ASCII, so every stand-in is inside one.
-fn escape_lone(json: String) -> String {
-    if !json.chars().any(|c| lone_unit(c).is_some()) {
-        return json;
-    }
-    let mut out = String::with_capacity(json.len() + 8);
-    for c in json.chars() {
-        match lone_unit(c) {
-            Some(u) => out.push_str(&format!("\\u{u:04x}")),
-            None => out.push(c),
-        }
-    }
-    out
 }
 
 // ---- URI components ------------------------------------------------------------

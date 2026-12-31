@@ -1415,7 +1415,7 @@ pub fn last_recorded_permission_mode_at(id: &str, cwd: &str) -> Option<Transcrip
         if !line.contains("\"permissionMode\"") {
             continue;
         }
-        let Ok(entry) = claudius_agent::js::json_parse(&line) else {
+        let Some(entry) = crate::transcript::read_line(&line) else {
             continue;
         };
         if entry.get("isSidechain") == Some(&Value::Bool(true)) {
@@ -1617,7 +1617,7 @@ pub fn read_transcript_links(
         if !line.contains("\"uuid\"") {
             continue;
         }
-        let Ok(entry) = claudius_agent::js::json_parse(&line) else {
+        let Some(entry) = crate::transcript::read_line(&line) else {
             continue;
         };
         let Some(uuid) = entry

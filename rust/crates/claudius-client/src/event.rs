@@ -433,8 +433,8 @@ impl ServerEvent {
         if let Ok(SinglePassServerEvent(ev)) = serde_json::from_str(data) {
             return Ok(ev);
         }
-        claudius_core::js_string::parse(data)
-            .map(Self::from_value)
+        claudius_core::js_string::read(data)
+            .map(|read| Self::from_value(read.value))
             .map_err(|message| JsThrow {
                 name: "SyntaxError",
                 message,
@@ -594,5 +594,21 @@ mod tests {
                 });
             assert_eq!(got, want, "mismatch on: {raw}");
         }
+    }
+
+    /// GF162: a prompt or message the server passes on, nested past
+    /// serde_json's 127 levels, isn't lost on the way to the screen.
+    #[test]
+    fn a_deep_event_is_read() {
+        let deep = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+        let input = deep(200);
+        let raw = format!(r#"{{"type":"permission_request","requestId":"r","input":{input}}}"#);
+        let ev = ServerEvent::parse(&raw).unwrap();
+        let ServerEvent::PermissionRequest(p) = &ev else {
+            panic!("{ev:?}");
+        };
+        assert_eq!(p.get("input").unwrap().to_string(), input);
+        let raw = format!(r#"{{"type":"tips","x":{}}}"#, deep(100_000));
+        assert!(matches!(ServerEvent::parse(&raw), Ok(ServerEvent::Tips(_))));
     }
 }

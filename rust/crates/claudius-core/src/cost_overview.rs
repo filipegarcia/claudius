@@ -125,7 +125,7 @@ fn transcript_cwd(key: &str, dirs: &[&str]) -> Option<String> {
                 if !line.contains("\"cwd\"") {
                     continue;
                 }
-                let Ok(r) = db_agents::json_parse_js(line) else {
+                let Ok(r) = db_agents::read_js(line) else {
                     continue; // torn last line of the head, or not JSON
                 };
                 if let Some(cwd) = r

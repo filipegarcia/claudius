@@ -602,7 +602,7 @@ fn reference(src: &[u8], include_system: bool) -> Result<Vec<Value>, String> {
         if line.is_empty() {
             continue;
         }
-        if let Ok(v) = serde_json::from_str::<Value>(&String::from_utf8_lossy(line)) {
+        if let Some(v) = transcript::read_line(&String::from_utf8_lossy(line)) {
             raw.push(v);
         }
     }
@@ -799,4 +799,23 @@ fn a_big_transcript_is_read_in_runs_the_same_way() {
         js::stringify(&Value::Array(messages_of(&src, true).unwrap())),
         want
     );
+}
+
+/// GF152: a boundary only V8 can read (half an emoji, deep nesting, a number
+/// past `f64`) is re-linked like any other, so the history above it stays.
+#[test]
+fn an_odd_boundary_is_relinked() {
+    let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+    for odd in [r#""\ud83d""#, "1e400", deep.as_str()] {
+        let text = [
+            r#"{"type":"user","uuid":"a","parentUuid":null,"message":{"role":"user","content":"1"}}"#.to_owned(),
+            r#"{"type":"assistant","uuid":"b","parentUuid":"a","message":{"id":"m","role":"assistant","content":[]}}"#.to_owned(),
+            format!(r#"{{"type":"system","subtype":"compact_boundary","uuid":"c","parentUuid":null,"logicalParentUuid":"b","compactMetadata":{{"trigger":"auto"}},"odd":{odd}}}"#),
+            r#"{"type":"user","uuid":"d","parentUuid":"c","message":{"role":"user","content":"2"}}"#.to_owned(),
+        ]
+        .join("\n");
+        let got = messages_from_text(&text, true).unwrap();
+        let ids: Vec<&str> = got.iter().map(|m| m["uuid"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["a", "b", "c", "d"], "{odd:.20}");
+    }
 }

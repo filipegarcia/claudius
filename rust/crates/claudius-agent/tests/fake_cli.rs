@@ -1303,3 +1303,205 @@ fn fakes_sharing_their_logs_never_merge_lines() {
         &[(r#"{"eof":true}"#, FAKES)],
     );
 }
+
+// ---- lines only V8 reads (GF162) ----
+
+/// `n` arrays in one another around `inner`.
+fn arrays(n: usize, inner: &str) -> String {
+    format!("{}{inner}{}", "[".repeat(n), "]".repeat(n))
+}
+
+/// A `can_use_tool` line for `input`, as the CLI writes it.
+fn ask(id: &str, input: &str) -> String {
+    format!(
+        r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"can_use_tool","tool_name":"T","input":{input},"tool_use_id":"tu"}}}}"#
+    )
+}
+
+/// Allows what it is asked after `edit`, and keeps each input it saw.
+struct Allow {
+    seen: Arc<std::sync::Mutex<Vec<Value>>>,
+    edit: fn(Value) -> Value,
+}
+
+#[async_trait]
+impl CanUseTool for Allow {
+    async fn can_use_tool(
+        &self,
+        _tool: &str,
+        input: Value,
+        _ctx: ToolPermissionContext,
+    ) -> Option<PermissionResult> {
+        self.seen.lock().unwrap().push(input.clone());
+        Some(PermissionResult::allow((self.edit)(input)))
+    }
+}
+
+/// One turn in which the CLI writes `lines` as they are and waits for the
+/// replies to `ids`: the inputs the callback saw, the turn's messages and
+/// each reply's line.
+async fn raw_turn(
+    lines: &[String],
+    ids: &[&str],
+    edit: fn(Value) -> Value,
+) -> (Vec<Value>, Vec<Value>, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let (script, log) = (dir.path().join("script.json"), dir.path().join("log"));
+    let mut steps: Vec<Value> = lines
+        .iter()
+        .map(|l| json!({"$stdout_bytes": format!("{l}\n").into_bytes()}))
+        .collect();
+    let at = steps.len() - 1;
+    steps.splice(
+        at..at,
+        [json!({"$expect": ids}), json!({"$collect_ms": 5000})],
+    );
+    std::fs::write(
+        &script,
+        json!({"turns": [{"steps": steps, "result": false}]}).to_string(),
+    )
+    .unwrap();
+    let seen = Arc::<std::sync::Mutex<Vec<Value>>>::default();
+    let mut opts = with_env(
+        base_options(),
+        &[
+            ("FAKE_CLAUDE_SCRIPT", script.display().to_string()),
+            ("FAKE_CLAUDE_LOG", log.display().to_string()),
+        ],
+    );
+    opts.can_use_tool = Some(Arc::new(Allow {
+        seen: seen.clone(),
+        edit,
+    }));
+    let mut q = Query::spawn(opts).await.unwrap();
+    let h = q.handle();
+    h.send_user_message(&user("go")).await.unwrap();
+    let msgs = collect_turn(&mut q).await;
+    // The session outlives the turn.
+    h.send_user_message(&user("still there")).await.unwrap();
+    assert_eq!(run_turn(&mut q).await, "echo:still there");
+    h.close().await;
+    let replies = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .filter(|l| l.contains(r#""type":"control_response""#))
+        .map(str::to_owned)
+        .collect();
+    let seen = seen.lock().unwrap().clone();
+    (seen, msgs, replies)
+}
+
+fn result_line(extra: &str) -> String {
+    format!(
+        r#"{{"type":"result","subtype":"success","is_error":false,"result":"done","x":{extra}}}"#
+    )
+}
+
+fn allowed(id: &str, input: &str) -> String {
+    format!(
+        r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"{id}","response":{{"behavior":"allow","updatedInput":{input},"toolUseID":"tu"}}}}}}"#
+    )
+}
+
+#[tokio::test]
+async fn deep_input_gets_its_card_and_comes_back_unchanged() {
+    let input = format!(r#"{{"a":{},"b":2}}"#, arrays(200, r#""x""#));
+    let (seen, msgs, replies) = raw_turn(
+        &[ask("r1", &input), result_line(&arrays(200, "1"))],
+        &["r1"],
+        |v| v,
+    )
+    .await;
+    assert_eq!(seen.len(), 1, "the prompt never reached the host");
+    assert_eq!(seen[0].to_string(), input);
+    assert_eq!(replies, [allowed("r1", &input)]);
+    assert_eq!(msgs.last().unwrap()["result"], "done");
+}
+
+/// The callback sees U+FFFD, but an allowed tool runs with what the CLI
+/// asked for: a lone surrogate the host didn't change is written back as
+/// the SDK writes it, and a number past `f64` as `null`.
+#[tokio::test]
+async fn allowed_input_keeps_its_lone_surrogates() {
+    let input = r#"{"q":["x \ud83d y","\ud83e","\ufffd"],"\ud800":1,"n":1e400,"plan":"old"}"#;
+    let (seen, _, replies) = raw_turn(
+        &[ask("r1", input), ask("r2", input), result_line("1e400")],
+        &["r1", "r2"],
+        |mut v| {
+            // As `AskUserQuestion` answers: keyed by the question's text.
+            v["answers"] = json!({"x \u{fffd} y": "yes", "\u{fffd}": "no"});
+            v["plan"] = json!("new");
+            v
+        },
+    )
+    .await;
+    assert_eq!(
+        seen[0]["q"],
+        json!(["x \u{fffd} y", "\u{fffd}", "\u{fffd}"])
+    );
+    // `"\ufffd"` stands for three strings, so an answer of that name stays.
+    let want = "{\"q\":[\"x \\ud83d y\",\"\\ud83e\",\"\u{fffd}\"],\"\\ud800\":1,\"n\":null,\"plan\":\"new\",\"answers\":{\"x \\ud83d y\":\"yes\",\"\u{fffd}\":\"no\"}}";
+    assert_eq!(replies, [allowed("r1", want), allowed("r2", want)]);
+}
+
+/// Past the depth the host reads, a prompt is refused rather than shown (or
+/// allowed) with a part missing, and a `result` still ends its turn.
+#[tokio::test]
+async fn hostile_depth_is_answered_and_the_session_goes_on() {
+    let deep = arrays(100_000, "1");
+    let (seen, msgs, replies) = raw_turn(
+        &[
+            format!(r#"{{"type":"assistant","message":{{"role":"assistant","content":{deep}}}}}"#),
+            ask("r1", &format!(r#"{{"a":{deep}}}"#)),
+            ask("r2", r#"{"a":1}"#),
+            result_line(&deep),
+        ],
+        &["r1", "r2"],
+        |v| v,
+    )
+    .await;
+    assert_eq!(seen, [json!({"a": 1})]);
+    assert_eq!(
+        replies,
+        [
+            r#"{"type":"control_response","response":{"subtype":"error","request_id":"r1","error":"The request nests too deeply to be handled"}}"#.to_owned(),
+            allowed("r2", r#"{"a":1}"#),
+        ]
+    );
+    let n = msgs.len();
+    assert_eq!(msgs[n - 2]["type"], "assistant");
+    assert_eq!(msgs[n - 1]["result"], "done");
+}
+
+/// So is a prompt an `initialize` reply redelivers.
+#[tokio::test]
+async fn a_deep_redelivered_prompt_gets_its_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let input = format!(r#"{{"a":{}}}"#, arrays(200, "1"));
+    let script = format!(
+        r#"{{"control":{{"initialize":{{"$response":{{}},"$envelope":{{"pending_permission_requests":[{{"request_id":"p1","request":{{"subtype":"can_use_tool","tool_name":"T","input":{input},"tool_use_id":"tu"}}}}]}}}}}}}}"#
+    );
+    let mut opts = with_env(
+        base_options(),
+        &[
+            ("FAKE_CLAUDE_SCRIPT", script),
+            ("FAKE_CLAUDE_LOG", log.display().to_string()),
+        ],
+    );
+    opts.can_use_tool = Some(Arc::new(Allow {
+        seen: Arc::default(),
+        edit: |v| v,
+    }));
+    let q = Query::spawn(opts).await.unwrap();
+    let want = allowed("p1", &input);
+    let answered = async {
+        while !std::fs::read_to_string(&log).is_ok_and(|t| t.lines().any(|l| l == want)) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), answered)
+        .await
+        .expect("no reply");
+    q.handle().close().await;
+}

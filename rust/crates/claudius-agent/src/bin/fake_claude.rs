@@ -200,7 +200,7 @@ impl Io {
         if let Some(f) = &mut self.log {
             append_line(f, &line);
         }
-        claudius_agent::js::parse_line(&line).ok()
+        claudius_agent::js::read(&line).ok().map(|read| read.value)
     }
 
     /// Send a control request and block until its response arrives
@@ -241,8 +241,9 @@ impl Script {
             std::fs::read_to_string(&raw)
                 .unwrap_or_else(|e| fail(&format!("FAKE_CLAUDE_SCRIPT {raw}: {e}")))
         };
-        let v: Value = serde_json::from_str(&text)
-            .unwrap_or_else(|e| fail(&format!("FAKE_CLAUDE_SCRIPT: bad JSON: {e}")));
+        let v = claudius_agent::js::read(&text)
+            .unwrap_or_else(|e| fail(&format!("FAKE_CLAUDE_SCRIPT: bad JSON: {e}")))
+            .value;
         let obj = |k: &str| v[k].as_object().cloned().unwrap_or_default();
         let arr = |k: &str| v[k].as_array().cloned().unwrap_or_default();
         Script {

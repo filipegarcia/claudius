@@ -153,14 +153,8 @@ pub fn read_head_tail(path: &Path) -> Option<HeadTail> {
     })
 }
 
-/// `JSON.parse(line)`: serde_json, else [`claudius_agent::js::json_parse`]
-/// for what only V8 reads (a lone-surrogate escape becomes U+FFFD, a number
-/// past `f64` becomes `null`).
-pub(crate) fn parse_line(line: &str) -> Option<Value> {
-    serde_json::from_str(line)
-        .ok()
-        .or_else(|| claudius_agent::js::json_parse(line).ok())
-}
+/// `JSON.parse(line)` for a transcript line or a file beside it.
+pub(crate) use crate::transcript::read_line as parse_line;
 
 /// `cD` — JSON-unescape a raw string body when it contains escapes.
 fn unescape(raw: &str) -> String {

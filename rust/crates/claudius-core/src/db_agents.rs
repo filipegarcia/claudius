@@ -44,6 +44,15 @@ pub fn json_parse_js(text: &str) -> Result<Value, String> {
     crate::js_string::parse(&with_infinities(text))
 }
 
+/// [`json_parse_js`] for a line the CLI wrote, nested to any depth
+/// ([`crate::js_string::read`]).
+pub fn read_js(text: &str) -> Result<Value, String> {
+    if let Some(message) = js::json_parse_error(text) {
+        return Err(message);
+    }
+    crate::js_string::read(&with_infinities(text)).map(|r| r.value)
+}
+
 /// `text` (valid JSON) with each infinite number literal replaced by its
 /// sentinel string.
 pub(crate) fn with_infinities(text: &str) -> String {

@@ -1053,6 +1053,13 @@ impl QueryHandle {
         self.write_line(&mut guard, v).await
     }
 
+    /// [`Self::write_json`] for a message already turned into its line.
+    async fn write_text(&self, line: String) -> Result<(), AgentError> {
+        self.check_writable()?;
+        let mut guard = self.shared.stdin.lock().await;
+        self.write_line_text(&mut guard, line).await
+    }
+
     /// `ProcessTransport.write`'s checks: aborted → [`AgentError::Aborted`];
     /// the CLI exited, a write failed or the reader ended →
     /// [`AgentError::Closed`].
@@ -1081,7 +1088,14 @@ impl QueryHandle {
     ) -> Result<(), AgentError> {
         // `ProcessTransport.write(JSON.stringify(message) + "\n")`: JS number
         // text (`0.000001`, not serde's `1e-6`) and integer-like keys first.
-        let mut line = js::stringify(v);
+        self.write_line_text(guard, js::stringify(v)).await
+    }
+
+    async fn write_line_text(
+        &self,
+        guard: &mut Option<ChildStdin>,
+        mut line: String,
+    ) -> Result<(), AgentError> {
         line.push('\n');
         let Some(stdin) = guard.as_mut() else {
             tracing::debug!("dropping write to ended stdin");
@@ -1776,9 +1790,10 @@ impl QueryHandle {
             return true;
         }
         // `JSON.parse`: a lone-surrogate escape reads as U+FFFD (the SDK
-        // keeps the lone surrogate), a number past f64 as `null`.
-        let v: Value = match js::parse_line(line) {
-            Ok(v) => v,
+        // keeps the lone surrogate), a number past f64 as `null`, and
+        // nesting past [`js::MAX_READ_DEPTH`] is cut.
+        let js::Read { value: v, cut } = match js::read(line) {
+            Ok(read) => read,
             Err(e) => {
                 tracing::debug!(
                     "ignoring non-JSON stdout line ({e}): {}",
@@ -1787,6 +1802,9 @@ impl QueryHandle {
                 return true;
             }
         };
+        if cut {
+            tracing::warn!("a stdout line nests too deeply; its inner levels are left out");
+        }
         if v.is_null() {
             // The reader's first `e.type` throws on a `null` line, before
             // any bookkeeping.
@@ -1821,7 +1839,9 @@ impl QueryHandle {
                 // lists. The waiter's continuation runs after those
                 // callbacks started, so it is told last.
                 let keep_reading = if waiter.initialize {
-                    self.redeliver_prompts(&resp)
+                    let faithful = faithful(line, &v);
+                    let faithful = faithful.as_ref().and_then(|f| f.get("response"));
+                    self.redeliver_prompts(&resp, faithful, cut)
                 } else {
                     if [
                         "pending_permission_requests",
@@ -1840,7 +1860,12 @@ impl QueryHandle {
                 keep_reading
             }
             Some("control_request") => {
-                self.start_control_request(v);
+                let faithful = faithful(line, &v);
+                self.start_control_request(ControlRequest {
+                    value: v,
+                    faithful,
+                    cut,
+                });
                 true
             }
             Some("control_cancel_request") => {
@@ -1876,7 +1901,7 @@ impl QueryHandle {
     /// each callback runs up to its first `await` in arrival order (two
     /// `can_use_tool`s prompt in the CLI's order). Poll once here for the
     /// same; a task finishes the rest.
-    fn start_control_request(&self, v: Value) {
+    fn start_control_request(&self, v: ControlRequest) {
         let this = self.clone();
         let mut fut = Box::pin(async move { this.handle_control_request(v).await });
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
@@ -1896,21 +1921,39 @@ impl QueryHandle {
     /// iterator before its `catch` runs, so a callback that settles within
     /// those few microtasks is still answered and a slower one is aborted;
     /// here, one that settles on its first poll is answered.
-    fn redeliver_prompts(&self, resp: &Value) -> bool {
+    ///
+    /// `faithful` is `resp` as [`ControlRequest::faithful`] has it, and `cut`
+    /// says the reply's line was cut: the prompts that nest that deep are
+    /// then refused.
+    fn redeliver_prompts(&self, resp: &Value, faithful: Option<&Value>, cut: bool) -> bool {
         let (requests, threw) = pending_prompts(resp);
+        let mut faithful = faithful.map_or_else(Vec::new, |f| pending_prompts(f).0);
+        // The same walk over the same shape lists the same prompts.
+        if faithful.len() != requests.len() {
+            faithful.clear();
+        }
+        let mut faithful = faithful.into_iter();
         // The SDK dispatches the whole batch synchronously, and a handler
         // unregisters its id only after an `await`, so an id listed twice
         // (in either list) is a duplicate even when its first callback
         // settles at once, as it may here on the first poll.
         let mut batch = std::collections::HashSet::new();
         for v in requests {
+            let faithful = faithful.next();
             if let Some(id) = v.get("request_id").and_then(Value::as_str)
                 && !batch.insert(id.to_owned())
             {
                 tracing::debug!("duplicate delivery of in-flight request {id}");
                 continue;
             }
-            self.start_control_request(v);
+            // A prompt sits 3 containers deep in the line: the message, its
+            // `response` and the list.
+            let cut = cut && js::nests(&v, js::MAX_READ_DEPTH - 3);
+            self.start_control_request(ControlRequest {
+                value: v,
+                faithful,
+                cut,
+            });
         }
         match threw {
             None => true,
@@ -2134,7 +2177,12 @@ impl QueryHandle {
         });
     }
 
-    async fn handle_control_request(&self, v: Value) {
+    async fn handle_control_request(&self, request: ControlRequest) {
+        let ControlRequest {
+            value: v,
+            faithful,
+            cut,
+        } = request;
         let Some(request_id) = v
             .get("request_id")
             .and_then(Value::as_str)
@@ -2155,10 +2203,24 @@ impl QueryHandle {
             }
             inflight.insert(request_id.clone(), (generation, token.clone()));
         }
-        let result = self
-            .process_control_request(&request_id, v.get("request"), token)
+        let result = if cut {
+            // The callback would see, and an allowed tool would run, an
+            // input with a part missing.
+            Err(ReplyError {
+                message: "The request nests too deeply to be handled".into(),
+                code: None,
+            })
+        } else {
+            self.process_control_request(&request_id, v.get("request"), token)
+                .await
+        };
+        let faithful = faithful.as_ref();
+        let result = match (result, faithful) {
+            (Ok(Some(reply)), Some(f)) => Ok(Some(restore_reply(&reply, &v, f))),
+            (result, _) => result,
+        };
+        self.reply_to_control_request(&request_id, result, faithful.is_some())
             .await;
-        self.reply_to_control_request(&request_id, result).await;
         // `finally`: unless a cancel dropped it (and the id was delivered
         // again since).
         let mut inflight = self.shared.inflight.lock().unwrap();
@@ -2172,10 +2234,13 @@ impl QueryHandle {
 
     /// Writes `handleControlRequest`'s reply, unless the query was cleaned
     /// up meanwhile (`cleanupPerformed`) or the request is left unanswered.
+    /// `lone`: the reply may hold [`js::lone`] stand-ins, to be written as
+    /// the escapes `JSON.stringify` writes.
     async fn reply_to_control_request(
         &self,
         request_id: &str,
         result: Result<Option<Value>, ReplyError>,
+        lone: bool,
     ) {
         if self.shared.closed.is_cancelled() || self.shared.cleaned_up.load(Ordering::Acquire) {
             return;
@@ -2196,7 +2261,12 @@ impl QueryHandle {
                 json!({"type": "control_response", "response": response})
             }
         };
-        if let Err(e) = self.write_json(&msg).await {
+        let line = if lone {
+            js::stringify_lone(&msg)
+        } else {
+            js::stringify(&msg)
+        };
+        if let Err(e) = self.write_text(line).await {
             tracing::error!("control response write failed: {e}");
         }
     }
@@ -2510,6 +2580,141 @@ const REDELIVERY_CLEARED: [&str; 8] = [
     "turn_in_own_words",
     "call_token",
 ];
+
+/// A `control_request` from the CLI.
+struct ControlRequest {
+    value: Value,
+    /// `value` with its lone surrogates kept as [`js::lone`] stand-ins, when
+    /// it had any. The callbacks get `value`, where they are U+FFFD; what a
+    /// reply echoes is written back from this one ([`restore_reply`]).
+    faithful: Option<Value>,
+    /// Part of `value` is missing ([`js::Read::cut`]): the request is
+    /// answered with an error, never shown.
+    cut: bool,
+}
+
+/// `line` with its lone surrogates kept, when that differs from `v`, the
+/// value [`js::read`] made of it.
+fn faithful(line: &str, v: &Value) -> Option<Value> {
+    // Lone surrogates come as `\ud800` to `\udfff`.
+    if !line.contains("\\ud") && !line.contains("\\uD") {
+        return None;
+    }
+    js::read_lone(line)
+        .ok()
+        .map(|read| read.value)
+        .filter(|f| f != v)
+}
+
+/// A callback's reply to `request`, with what it echoes of the request as
+/// the CLI sent it: the SDK hands the callback lone surrogates and writes
+/// back what it returns, so an allowed tool must not run with U+FFFD in
+/// their place. The parts of `updatedInput` the callback left alone come
+/// from the faithful `input`, key by key; any other string that is one of
+/// the request's (an `AskUserQuestion` answer's key, a permission rule)
+/// becomes the string it was read from.
+fn restore_reply(reply: &Value, request: &Value, faithful: &Value) -> Value {
+    let mut strings = HashMap::new();
+    collect_strings(request, faithful, &mut strings);
+    let input = |v: &Value| {
+        let input = v.get("request").and_then(|r| r.get("input"));
+        json!({"updatedInput": input})
+    };
+    restore(
+        reply,
+        Some(&input(request)),
+        Some(&input(faithful)),
+        &strings,
+    )
+}
+
+/// Each string and key of `seen` with the one it stands for in `faithful`;
+/// `None` when it stands for several.
+fn collect_strings(seen: &Value, faithful: &Value, out: &mut HashMap<String, Option<String>>) {
+    let mut add = |seen: &str, faithful: &str| {
+        // Only a string with a U+FFFD can stand for another.
+        if seen.contains('\u{fffd}') {
+            out.entry(seen.to_owned())
+                .and_modify(|f| {
+                    if f.as_deref() != Some(faithful) {
+                        *f = None;
+                    }
+                })
+                .or_insert_with(|| Some(faithful.to_owned()));
+        }
+    };
+    match (seen, faithful) {
+        (Value::String(s), Value::String(f)) => add(s, f),
+        (Value::Array(s), Value::Array(f)) => {
+            for (s, f) in s.iter().zip(f) {
+                collect_strings(s, f, out);
+            }
+        }
+        // Two keys that differ only in their lone surrogates are one key in
+        // `seen`: nothing pairs up then.
+        (Value::Object(s), Value::Object(f)) if s.len() == f.len() => {
+            for ((sk, _), (fk, _)) in s.iter().zip(f) {
+                add(sk, fk);
+            }
+            for (s, f) in s.values().zip(f.values()) {
+                collect_strings(s, f, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `v` with each part that equals its counterpart in `seen` taken from
+/// `faithful`, and `strings` applied to the rest.
+fn restore(
+    v: &Value,
+    seen: Option<&Value>,
+    faithful: Option<&Value>,
+    strings: &HashMap<String, Option<String>>,
+) -> Value {
+    if let (Some(seen), Some(faithful)) = (seen, faithful)
+        && v == seen
+    {
+        return faithful.clone();
+    }
+    let string = |s: &String| strings.get(s).cloned().flatten().unwrap_or(s.clone());
+    match v {
+        Value::String(s) => Value::String(string(s)),
+        Value::Array(items) => {
+            fn at(v: Option<&Value>, i: usize) -> Option<&Value> {
+                v?.as_array()?.get(i)
+            }
+            Value::Array(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| restore(item, at(seen, i), at(faithful, i), strings))
+                    .collect(),
+            )
+        }
+        Value::Object(map) => {
+            // A key the request has at this place, with its value there.
+            let entry = |k: &str| -> Option<(&String, &Value)> {
+                let (seen, faithful) = (seen?.as_object()?, faithful?.as_object()?);
+                if seen.len() != faithful.len() {
+                    return None;
+                }
+                faithful.iter().nth(seen.keys().position(|s| s == k)?)
+            };
+            Value::Object(
+                map.iter()
+                    .map(|(k, item)| {
+                        let entry = entry(k);
+                        let key = entry.map_or_else(|| string(k), |(key, _)| key.clone());
+                        let was = entry.map(|(_, v)| v);
+                        (key, restore(item, js::prop(seen, k), was, strings))
+                    })
+                    .collect(),
+            )
+        }
+        _ => v.clone(),
+    }
+}
 
 /// The prompts an `initialize` reply asks the host to redeliver, in the
 /// SDK's order: `pending_permission_requests`' `can_use_tool`s (each with

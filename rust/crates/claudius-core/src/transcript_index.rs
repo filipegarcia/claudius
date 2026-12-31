@@ -6,9 +6,10 @@
 //! only what the chain walk, the splice, the trailing queued commands and
 //! `SA` read (a few strings and flags per entry) and skip the rest. They ask
 //! for `deserialize_any`, as `Value` does, so serde_json checks everything
-//! they skip exactly as it would for a `Value`: a line a `Value` parse
-//! rejects (a bad escape, a lone surrogate, a number past `f64`, nesting past
-//! 128) is rejected here too and dropped the same way. The few lines the
+//! they skip exactly as it would for a `Value`. A line serde_json rejects is
+//! read again as `JSON.parse` reads it ([`read_light`]: a lone surrogate, a
+//! number past `f64`, deep nesting), and dropped only where V8 rejects it
+//! too. The few lines the
 //! pipeline reads whole (`queue-operation` lines, `queued_command`
 //! attachments, and `voice_call_talk` lines, which 0.3.327's `ep` rewrites
 //! before anything reads them) are also parsed into a `Value`.
@@ -27,7 +28,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use claudius_agent::js;
-use serde::de::{self, Deserialize, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    self, Deserialize, DeserializeOwned, DeserializeSeed, Deserializer, MapAccess, SeqAccess,
+    Visitor,
+};
 use serde_json::Value;
 
 use crate::chain_rules::{self, Turn};
@@ -801,6 +805,16 @@ pub(crate) fn decode(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
     String::from_utf8_lossy(bytes)
 }
 
+/// A line as `T`, a light record read straight from the text; a line only
+/// V8 reads goes through [`js::read`] first, so `T`'s visitor fills the same
+/// fields from the `Value`. `None` where `JSON.parse` throws.
+pub(crate) fn read_light<T: DeserializeOwned>(text: &str) -> Option<T> {
+    serde_json::from_str(text).ok().or_else(|| {
+        let read = js::read(text).ok()?;
+        T::deserialize(&read.value).ok()
+    })
+}
+
 /// What one line adds: an entry, or an object only `aU` reads (rare, so
 /// not boxed).
 #[allow(clippy::large_enum_variant)]
@@ -815,14 +829,14 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
     for (start, end) in lines(&src[from..to]) {
         let (start, end) = (from + start, from + end);
         let text = decode(&src[start..end]);
-        let Ok(Line(Some(mut l))) = serde_json::from_str::<Line>(&text) else {
+        let Some(Line(Some(mut l))) = read_light::<Line>(&text) else {
             continue;
         };
         // `ep`: a voice-call talk line is read whole and rewritten, and its
         // fields are those of the entry it stands for.
         let mut whole = None;
         if l.voice_call && l.ty.as_deref() == Some("system") {
-            let Ok(Value::Object(o)) = serde_json::from_str::<Value>(&text) else {
+            let Some(Value::Object(o)) = tr::read_line(&text) else {
                 continue;
             };
             let o = tr::voice_call(o);
@@ -839,7 +853,7 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             Some("attachment") => Ty::Attachment,
             Some("queue-operation") => {
                 // `aU` reads a few fields of these; parse them whole.
-                if let Ok(Value::Object(o)) = serde_json::from_str::<Value>(&text) {
+                if let Some(Value::Object(o)) = tr::read_line(&text) {
                     out.push(Event::Observe(o));
                 }
                 continue;
@@ -852,8 +866,8 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             // system entry whose `fold.command` is one (`zz`).
             Some(o) => (ty != Ty::User).then_some(o),
             None if ty == Ty::Attachment && l.attachment == AttachmentKind::QueuedCommand => {
-                match serde_json::from_str::<Value>(&text) {
-                    Ok(Value::Object(o)) => Some(Box::new(o)),
+                match tr::read_line(&text) {
+                    Some(Value::Object(o)) => Some(Box::new(o)),
                     _ => continue,
                 }
             }
@@ -1487,7 +1501,7 @@ impl Plan {
     /// `None` when the text isn't the line the plan was made from.
     pub fn message(&self, i: usize, line: &str) -> Option<Value> {
         let item = self.items[i];
-        let Ok(Value::Object(x)) = serde_json::from_str::<Value>(line) else {
+        let Some(Value::Object(x)) = tr::read_line(line) else {
             return None;
         };
         let mut x = tr::voice_call(x);

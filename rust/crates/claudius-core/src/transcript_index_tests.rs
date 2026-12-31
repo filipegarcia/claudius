@@ -544,3 +544,101 @@ fn random_327_transcripts_agree() {
     assert!(queued > 400, "{queued}");
     assert!(meta > 400, "{meta}");
 }
+
+// ---- lines only V8 reads (GF152) ----
+
+fn nested(n: usize) -> String {
+    format!("{}1{}", "[".repeat(n), "]".repeat(n))
+}
+
+/// JSON values serde_json's own parse refuses and `JSON.parse` reads.
+fn odd_values() -> Vec<(&'static str, String)> {
+    vec![
+        ("half an emoji", r#""x \ud83d y""#.into()),
+        ("200 levels", nested(200)),
+        ("1e400", "1e400".into()),
+        ("100,000 levels", nested(100_000)),
+    ]
+}
+
+/// The SDK gives `a b c d` for each of these; dropping `b` gave `c d`.
+#[test]
+fn an_odd_row_keeps_the_history_above_it() {
+    for (name, odd) in odd_values() {
+        let text = [
+            r#"{"type":"user","uuid":"a","parentUuid":null,"message":{"role":"user","content":"1"}}"#.to_owned(),
+            format!(r#"{{"type":"assistant","uuid":"b","parentUuid":"a","message":{{"id":"m","role":"assistant","content":[{{"type":"text","text":"x \ud83d y"}},{{"type":"tool_use","id":"t","name":"T","input":{{"v":{odd}}}}}]}}}}"#),
+            r#"{"type":"user","uuid":"c","parentUuid":"b","message":{"role":"user","content":"2"}}"#.to_owned(),
+            r#"{"type":"assistant","uuid":"d","parentUuid":"c","message":{"id":"n","role":"assistant","content":[]}}"#.to_owned(),
+        ]
+        .join("\n");
+        for got in [
+            messages_from_text(&text, false),
+            transcript::reference_session_messages(&text, false),
+            crate::compacted_history::messages_from_text(&text, false).unwrap(),
+        ] {
+            let ids: Vec<&str> = got.iter().map(|m| m["uuid"].as_str().unwrap()).collect();
+            assert_eq!(ids, ["a", "b", "c", "d"], "{name}");
+            let content = &got[1]["message"]["content"];
+            assert_eq!(content[0]["text"], "x \u{fffd} y", "{name}");
+            let want = js::read(&format!("[[[[[{odd}]]]]]")).unwrap().value;
+            assert_eq!(
+                content[1]["input"]["v"], want[0][0][0][0][0],
+                "{name}: the value itself"
+            );
+        }
+    }
+}
+
+/// `bytes` with `"odd": <value>` put first in every object line.
+fn with_field(bytes: &[u8], value: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in bytes.split(|b| *b == b'\n') {
+        let object = line.starts_with(b"{") && line.len() > 2;
+        // Only lines serde_json reads: the rest are dropped or odd already.
+        if object && serde_json::from_slice::<Value>(line).is_ok() {
+            out.extend_from_slice(format!("{{\"odd\":{value},").as_bytes());
+            out.extend_from_slice(&line[1..]);
+        } else {
+            out.extend_from_slice(line);
+        }
+        out.push(b'\n');
+    }
+    out
+}
+
+/// The fallback fills every field the strict parse does (`madeBy`,
+/// `rowSource` and `wakeupText` among them, which decide the branch): with
+/// an odd value in every row, the same rows come back as with a plain one,
+/// from both readers and through full history.
+#[test]
+fn odd_rows_read_like_plain_ones() {
+    type Read = fn(&str) -> Vec<Value>;
+    let readers: [Read; 3] = [
+        |t| messages_from_text(t, true),
+        |t| transcript::reference_session_messages(t, true),
+        |t| crate::compacted_history::messages_from_text(t, true).unwrap_or_default(),
+    ];
+    let odd: Vec<_> = odd_values().into_iter().take(3).collect();
+    let (mut nonempty, mut fields) = (0, [0; 3]);
+    for seed in 0..900u64 {
+        let bytes = match seed % 3 {
+            0 => synth::chain_ends(seed),
+            1 => synth::chaos(seed),
+            _ => chaos_327(seed),
+        };
+        let (name, odd) = &odd[seed as usize / 3 % 3];
+        let plain = String::from_utf8(with_field(&bytes, "0")).unwrap_or_default();
+        let odd = String::from_utf8(with_field(&bytes, odd)).unwrap_or_default();
+        for (n, key) in ["madeBy", "rowSource", "wakeupText"].iter().enumerate() {
+            fields[n] += usize::from(plain.contains(&format!("\"{key}\"")));
+        }
+        for (n, read) in readers.iter().enumerate() {
+            let (want, got) = (stringify(read(&plain)), stringify(read(&odd)));
+            assert_eq!(got, want, "{name}, seed {seed}, reader {n}\n{plain}");
+            nonempty += usize::from(want != "[]");
+        }
+    }
+    assert!(nonempty > 1500, "{nonempty}");
+    assert!(fields.iter().all(|n| *n > 20), "{fields:?}");
+}

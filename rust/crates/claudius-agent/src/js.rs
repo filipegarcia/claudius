@@ -22,7 +22,7 @@
 //!   the `toString` throw. Its `parse` is [`json_parse_lone`] and its
 //!   `stringify` is [`stringify`] with the stand-ins escaped.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// ECMAScript `Number::toString(x)` (radix 10) for a finite `x`, as
 /// `JSON.stringify` emits it. Non-finite values print `null`, like
@@ -453,7 +453,7 @@ pub fn array_index(key: &str) -> Option<u32> {
 /// `OrdinaryOwnPropertyKeys`: a JS object enumerates array-index keys first,
 /// ascending, then the other keys in insertion order. `JSON.stringify` (and
 /// so every re-serialized JS object) follows it.
-pub fn own_keys_order(map: &serde_json::Map<String, Value>) -> Vec<(&String, &Value)> {
+pub fn own_keys_order(map: &Map<String, Value>) -> Vec<(&String, &Value)> {
     let mut indexed: Vec<(u32, (&String, &Value))> = Vec::new();
     let mut named = Vec::new();
     for (k, v) in map {
@@ -537,7 +537,8 @@ pub fn dedupe(items: Vec<Value>) -> Vec<Value> {
 /// as UTF-8 (`Buffer.from`, a file, the CLI's stdin). A number out of `f64`
 /// range (`1e400`, JS `Infinity`) becomes `null`, which is what
 /// `JSON.stringify` writes for it. Nesting past serde_json's 127 levels is
-/// still an `Err`, with serde_json's message, where V8 parses it.
+/// still an `Err`, with serde_json's message, where V8 parses it; [`read`]
+/// takes it.
 pub fn json_parse(text: &str) -> Result<Value, String> {
     json_parse_lone(text, |_, out| out.push_str("\\ufffd"))
 }
@@ -556,13 +557,223 @@ pub fn json_parse_lone(text: &str, lone: fn(u16, &mut String)) -> Result<Value, 
         .map_err(|e| e.to_string())
 }
 
-/// `JSON.parse(line)` for one stream-json line, as the SDK reads the CLI's
-/// stdout (and the CLI its stdin): serde_json, else [`json_parse`] for what
-/// only V8 reads. So a line holding a lone-surrogate escape (`"\ud800"`,
-/// which `JSON.stringify` writes for a lone surrogate) is read, with U+FFFD
-/// in its place, instead of being dropped.
+/// `JSON.parse(line)` for one stream-json line, as the CLI reads its stdin:
+/// serde_json, else [`json_parse`] for what only V8 reads. So a line holding
+/// a lone-surrogate escape (`"\ud800"`, which `JSON.stringify` writes for a
+/// lone surrogate) is read, with U+FFFD in its place, instead of being
+/// dropped.
 pub fn parse_line(line: &str) -> Result<Value, String> {
     serde_json::from_str(line).or_else(|_| json_parse(line))
+}
+
+// ---- reading what the CLI wrote ---------------------------------------------
+
+/// The container nesting [`read`] keeps. V8 parses any depth, but a deeper
+/// `Value` could overflow the stack in what walks it by recursion: drop,
+/// clone, `==`, serde_json and [`stringify`]. The worst of them takes about
+/// 2.5 KiB a level in a debug build, and a tokio worker has 2 MiB. (V8's own
+/// `JSON.stringify` throws past about 6,800 levels.)
+pub const MAX_READ_DEPTH: usize = 256;
+
+/// What [`read`] made of a text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Read {
+    pub value: Value,
+    /// Containers nested past [`MAX_READ_DEPTH`] were left out, `null` in
+    /// their place: fine to show, never to write back.
+    pub cut: bool,
+}
+
+/// `JSON.parse(text)` for a line the CLI wrote (its stdout, a transcript):
+/// all that V8 reads is read, and `Err` is V8's `SyntaxError` message. The
+/// strict serde_json parse comes first, so an ordinary line costs what it
+/// did. What only V8 reads: a lone-surrogate escape is U+FFFD and a number
+/// past `f64` is `null`, as in [`json_parse`]; nesting is kept down to
+/// [`MAX_READ_DEPTH`] levels and cut below that ([`Read::cut`]), so one
+/// line can't hide a chat's history, hang a turn or overflow the stack.
+///
+/// Files that are written back (settings and the like) and request bodies
+/// use [`json_parse`], which refuses deep nesting instead of cutting it.
+pub fn read(text: &str) -> Result<Read, String> {
+    read_with(text, |_, out| out.push_str("\\ufffd"))
+}
+
+/// [`read`] with lone surrogates kept as their [`lone`] stand-ins, for a
+/// value that [`stringify_lone`] writes back.
+pub fn read_lone(text: &str) -> Result<Read, String> {
+    read_with(text, |u, out| out.push(lone(u)))
+}
+
+fn read_with(text: &str, lone: fn(u16, &mut String)) -> Result<Read, String> {
+    if let Ok(value) = serde_json::from_str(text) {
+        return Ok(Read { value, cut: false });
+    }
+    match json_parse_error(text) {
+        Some(message) => Err(message),
+        None => Ok(build(&representable(text, lone))),
+    }
+}
+
+/// The value of `text`, which V8 parses and whose every string and number
+/// serde_json can hold ([`representable`]), built without recursion.
+fn build(text: &str) -> Read {
+    enum Open {
+        Array(Vec<Value>),
+        /// The object so far, and the key whose value comes next.
+        Object(Map<String, Value>, Option<String>),
+    }
+    let b = text.as_bytes();
+    let scalar = |from: usize, to: usize| -> Value {
+        serde_json::from_str(&text[from..to]).unwrap_or(Value::Null)
+    };
+    let mut open: Vec<Open> = Vec::new();
+    let mut cut = false;
+    let mut i = 0;
+    while i < b.len() {
+        let value = match b[i] {
+            b'[' | b'{' if open.len() >= MAX_READ_DEPTH => {
+                cut = true;
+                i = container_end(b, i);
+                Value::Null
+            }
+            b'[' => {
+                open.push(Open::Array(Vec::new()));
+                i += 1;
+                continue;
+            }
+            b'{' => {
+                open.push(Open::Object(Map::new(), None));
+                i += 1;
+                continue;
+            }
+            b']' | b'}' => {
+                i += 1;
+                match open.pop() {
+                    Some(Open::Array(items)) => Value::Array(items),
+                    Some(Open::Object(map, _)) => Value::Object(map),
+                    None => break,
+                }
+            }
+            b'"' => {
+                let end = string_end(b, i);
+                let string = scalar(i, end);
+                i = end;
+                if let (Some(Open::Object(_, key @ None)), Value::String(s)) =
+                    (open.last_mut(), &string)
+                {
+                    *key = Some(s.clone());
+                    continue;
+                }
+                string
+            }
+            b' ' | b'\t' | b'\n' | b'\r' | b',' | b':' => {
+                i += 1;
+                continue;
+            }
+            // A number or a literal.
+            _ => {
+                let len = b[i..]
+                    .iter()
+                    .take_while(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}'))
+                    .count();
+                i += len;
+                scalar(i - len, i)
+            }
+        };
+        match open.last_mut() {
+            None => return Read { value, cut },
+            Some(Open::Array(items)) => items.push(value),
+            Some(Open::Object(map, key)) => {
+                // A repeated key keeps its first place and its last value.
+                map.insert(key.take().unwrap_or_default(), value);
+            }
+        }
+    }
+    // Not reached: V8 parsed the text, so it holds one whole value.
+    Read {
+        value: Value::Null,
+        cut,
+    }
+}
+
+/// Whether `v` nests at least `levels` containers, itself included.
+pub fn nests(v: &Value, levels: usize) -> bool {
+    if levels == 0 {
+        return true;
+    }
+    match v {
+        Value::Array(items) => levels == 1 || items.iter().any(|v| nests(v, levels - 1)),
+        Value::Object(map) => levels == 1 || map.values().any(|v| nests(v, levels - 1)),
+        _ => false,
+    }
+}
+
+/// Just past the closing quote of the JSON string that opens at `i`.
+fn string_end(b: &[u8], mut i: usize) -> usize {
+    i += 1;
+    while i < b.len() && b[i] != b'"' {
+        i += if b[i] == b'\\' { 2 } else { 1 };
+    }
+    (i + 1).min(b.len())
+}
+
+/// Just past the end of the JSON container that opens at `i`.
+fn container_end(b: &[u8], mut i: usize) -> usize {
+    let mut depth = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                i = string_end(b, i);
+                continue;
+            }
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth -= 1,
+            _ => {}
+        }
+        i += 1;
+        if depth == 0 {
+            break;
+        }
+    }
+    i
+}
+
+// ---- lone surrogates ----------------------------------------------------------
+
+const LONE_BASE: u32 = 0x10_F800;
+
+/// The char standing in for the lone surrogate `unit` (`0xD800..=0xDFFF`);
+/// see `claudius_core::js_string`.
+pub fn lone(unit: u16) -> char {
+    debug_assert!((0xD800..=0xDFFF).contains(&unit));
+    char::from_u32(LONE_BASE + (u32::from(unit) - 0xD800)).expect("below U+110000")
+}
+
+/// The surrogate `c` stands for, if it is a [`lone`] stand-in.
+pub fn lone_unit(c: char) -> Option<u16> {
+    let v = c as u32;
+    (v >= LONE_BASE).then(|| (v - LONE_BASE + 0xD800) as u16)
+}
+
+/// [`stringify`], [`lone`] stand-ins written as `\udXXX` escapes.
+pub fn stringify_lone(v: &Value) -> String {
+    escape_lone(stringify(v))
+}
+
+/// JSON text with its [`lone`] stand-ins written as `\udXXX` escapes.
+/// Outside its strings, JSON text is ASCII, so every stand-in is inside one.
+pub fn escape_lone(json: String) -> String {
+    if !json.chars().any(|c| lone_unit(c).is_some()) {
+        return json;
+    }
+    let mut out = String::with_capacity(json.len() + 8);
+    for c in json.chars() {
+        match lone_unit(c) {
+            Some(u) => out.push_str(&format!("\\u{u:04x}")),
+            None => out.push(c),
+        }
+    }
+    out
 }
 
 /// The `message` of the `SyntaxError` node 22's `JSON.parse(text)` throws, or
@@ -1009,6 +1220,7 @@ fn representable(text: &str, lone: fn(u16, &mut String)) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::Deserialize;
     use serde_json::json;
 
     #[test]
@@ -1205,5 +1417,93 @@ mod tests {
         ] {
             assert_eq!(env_int(Some(raw)), want, "{raw:?}");
         }
+    }
+
+    /// `n` arrays (or objects) in one another around `1`.
+    fn nested(n: usize, object: bool) -> String {
+        let (open, close) = if object { ("{\"k\":", "}") } else { ("[", "]") };
+        format!("{}1{}", open.repeat(n), close.repeat(n))
+    }
+
+    #[test]
+    fn read_takes_what_json_parse_takes() {
+        // Everything after the first field is what serde_json reads by
+        // itself, so the fallback has to make the same value of it.
+        let rest = r#""a":[1,-0,1.50,1e2,12345678901234567890,[],{},""], "b" : {"x":true,"y":false,"z":null},"":"é\n\u00e9\ud83d\ude00\"\\/]}","dup":1,"c":"x","dup":[2] }"#;
+        let plain: Value = serde_json::from_str(&format!("{{{rest}")).unwrap();
+        for (odd, want) in [
+            (r#""x \ud83d y""#, json!("x \u{fffd} y")),
+            ("1e400", Value::Null),
+            ("-1e400", Value::Null),
+        ] {
+            let got = read(&format!("{{\"odd\":{odd},{rest}")).unwrap();
+            assert!(!got.cut);
+            let mut got = got.value;
+            assert_eq!(got.as_object_mut().unwrap().shift_remove("odd"), Some(want));
+            assert_eq!(got.to_string(), plain.to_string());
+        }
+        for scalar in [r#""\ud800""#, " 1e999 "] {
+            assert!(read(scalar).is_ok(), "{scalar}");
+        }
+        // What V8 rejects still is, with its message.
+        for bad in [
+            "",
+            "{",
+            r#"{"a":"\ud83d""#,
+            r#"{"a":1e400,}"#,
+            "[1e400] x",
+            "01",
+        ] {
+            assert_eq!(read(bad).unwrap_err(), json_parse_error(bad).unwrap());
+        }
+        let open = "[".repeat(100_000);
+        assert_eq!(read(&open).unwrap_err(), json_parse_error(&open).unwrap());
+    }
+
+    #[test]
+    fn read_lone_writes_back_what_it_read() {
+        let text = r#"{"\ud83d":"a\udc00\ud83d\ude00","n":null}"#;
+        let read = read_lone(text).unwrap().value;
+        assert_eq!(
+            stringify_lone(&read),
+            text.replace(r"\ud83d\ude00", "\u{1f600}")
+        );
+    }
+
+    /// Nesting is kept whole down to [`MAX_READ_DEPTH`] and cut below it, and
+    /// nothing done with the value overflows half the 2 MiB of stack a thread
+    /// or tokio worker gets.
+    #[test]
+    fn deep_nesting_is_cut_and_never_overflows() {
+        let work = || {
+            for object in [false, true] {
+                for n in [127, 128, 200, MAX_READ_DEPTH] {
+                    let text = nested(n, object);
+                    let Read { value, cut } = read(&text).unwrap();
+                    assert!(!cut);
+                    assert!(nests(&value, n) && !nests(&value, n + 1));
+                    assert_eq!(stringify(&value), text);
+                }
+                for n in [MAX_READ_DEPTH + 1, 100_000] {
+                    let text = format!(r#"{{"type":"x","d":{},"e":2}}"#, nested(n, object));
+                    let Read { value, cut } = read(&text).unwrap();
+                    assert!(cut);
+                    assert_eq!((&value["type"], &value["e"]), (&json!("x"), &json!(2)));
+                    assert!(nests(&value, MAX_READ_DEPTH) && !nests(&value, MAX_READ_DEPTH + 1));
+                    let copy = value.clone();
+                    assert_eq!(copy, value);
+                    assert_eq!(stringify(&copy), serde_json::to_string(&value).unwrap());
+                    assert_eq!(format!("{copy}"), stringify(&value));
+                    stringify_pretty(&value);
+                    assert_eq!(Value::deserialize(&value).unwrap(), value);
+                }
+            }
+        };
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(work)
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

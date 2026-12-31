@@ -83,7 +83,7 @@ pub fn task_create_real_id(result_text: &str) -> Option<String> {
     if let Some(id) = find_task_created(result_text) {
         return Some(id);
     }
-    let payload: Value = serde_json::from_str(result_text).ok()?;
+    let payload = crate::transcript::read_line(result_text)?;
     payload
         .get("task")?
         .get("id")?
@@ -208,6 +208,11 @@ mod tests {
             Some("9")
         );
         assert_eq!(task_create_real_id("Task #3created"), None);
+        // GF164: half an emoji in the subject.
+        assert_eq!(
+            task_create_real_id(r#"{"task":{"id":"9","subject":"\ud83d"}}"#).as_deref(),
+            Some("9")
+        );
     }
 
     #[test]

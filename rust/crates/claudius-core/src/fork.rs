@@ -103,6 +103,11 @@ pub struct Loaded {
     /// `requestRoutes` (0.3.352): deduplicated `(provider, credential)` pairs
     /// from `api-request-route` lines, in first-seen order.
     pub request_routes: Vec<(&'static str, &'static str)>,
+    /// The rows [`claudius_agent::js::Read::cut`] took a part from. [`build`]
+    /// refuses to copy one: the copy would silently lose that part.
+    cut_rows: HashSet<String>,
+    /// The same, for `content_replacements`.
+    cut_replacements: bool,
 }
 
 fn str_field<'a>(o: &'a Obj, k: &str) -> Option<&'a str> {
@@ -128,8 +133,8 @@ fn is_system(o: &Obj, subtype: &str) -> bool {
 /// `jUe(buf, sessionId)`: one JSON value per line (leading bytes <= 0x20
 /// skipped, unparseable lines ignored), routed like `Nj`. A line is read as
 /// `JSON.parse` reads it: a number past the `f64` range is `null` (JS
-/// `Infinity`, which the fork writes as `null`) and a lone-surrogate escape
-/// a [`crate::js_string`] stand-in (written back as its escape).
+/// `Infinity`, which the fork writes as `null`), a lone-surrogate escape a
+/// [`crate::js_string`] stand-in, and nesting is read to any depth.
 pub fn load(buf: &[u8], session_id: &str) -> Loaded {
     let mut out = Loaded::default();
     let mut flow = data_flow::Reader::default();
@@ -138,8 +143,10 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
             continue;
         };
         let line = String::from_utf8_lossy(&raw[start..]);
-        let Ok(Value::Object(e)) =
-            serde_json::from_str::<Value>(&line).or_else(|_| crate::js_string::parse(&line))
+        let Ok(claudius_agent::js::Read {
+            value: Value::Object(e),
+            cut,
+        }) = crate::js_string::read(&line)
         else {
             continue;
         };
@@ -149,6 +156,9 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
                 if TRANSCRIPT_TYPES.contains(&t) && e.get("uuid").is_some_and(Value::is_string) =>
             {
                 flow.entry(&e);
+                if cut {
+                    out.cut_rows.insert(uuid(&e).to_owned());
+                }
                 out.transcript.push(e);
             }
             Some("history-suppression") => out.history_suppressed = true,
@@ -183,6 +193,7 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
             // 0.3.327 keeps only the object replacements (`filter(B)`).
             Some("content-replacement") if same_session => {
                 if let Some(Value::Array(r)) = e.get("replacements") {
+                    out.cut_replacements |= cut;
                     out.content_replacements
                         .extend(r.iter().filter(|v| v.is_object()).cloned());
                 }
@@ -707,6 +718,9 @@ pub fn build(
     if kept.is_empty() {
         return Err(no_messages());
     }
+    if loaded.cut_replacements || kept.iter().any(|g| loaded.cut_rows.contains(uuid(g))) {
+        anyhow::bail!("Session {sid} has a message nested too deeply to copy");
+    }
     let kept_ids: HashMap<&str, &str> = kept
         .iter()
         .map(|g| (uuid(g), ids[uuid(g)].as_str()))
@@ -873,4 +887,61 @@ pub fn build(
                     "uuid": new_uuid(), "timestamp": now}),
     );
     Ok((out, fork_id))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::sessions_store::fork_text;
+
+    const S: &str = "0b1e2a3c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+
+    /// Rows a, b, c, d in a chain, b holding `odd`; forked up to `at`.
+    fn fork(odd: &str, at: Option<&str>) -> anyhow::Result<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(format!("{S}.jsonl"));
+        let row = |ty: &str, id: &str, parent: &str, odd: &str| {
+            format!(
+                r#"{{"type":"{ty}","uuid":"{id}","parentUuid":{parent},"sessionId":"{S}","odd":{odd},"message":{{"role":"{ty}","content":"{id}"}}}}"#
+            )
+        };
+        let rows = [
+            row("user", "a", "null", "0"),
+            row("assistant", "b", r#""a""#, odd),
+            row("user", "c", r#""b""#, "0"),
+            row("assistant", "d", r#""c""#, "0"),
+        ];
+        std::fs::write(&file, rows.join("\n")).unwrap();
+        fork_text(&file, S, at, Some("t")).map(|(text, _)| text)
+    }
+
+    fn nested(n: usize) -> String {
+        format!("{}1{}", "[".repeat(n), "]".repeat(n))
+    }
+
+    /// GF152: the copy on disk keeps the row, with its value as the SDK
+    /// writes it: whole nesting, `null` for JS `Infinity`, and U+FFFD for a
+    /// lone surrogate (0.3.352's `vp`).
+    #[test]
+    fn a_copy_keeps_rows_only_v8_reads() {
+        for (odd, want) in [
+            (nested(200), nested(200)),
+            ("1e400".into(), "null".into()),
+            (r#""x \ud83d y""#.into(), "\"x \u{fffd} y\"".into()),
+        ] {
+            let text = fork(&odd, None).unwrap();
+            let rows: Vec<&str> = text.lines().filter(|l| l.contains("\"odd\"")).collect();
+            assert_eq!(rows.len(), 4, "{odd:.20}");
+            assert!(rows[1].contains(&format!("\"odd\":{want},")), "{}", rows[1]);
+        }
+    }
+
+    /// Past the depth that is read whole, a fork fails instead of writing a
+    /// copy with a part missing; one that leaves the row out still works.
+    #[test]
+    fn a_row_nested_too_deeply_is_never_half_copied() {
+        let odd = nested(100_000);
+        let err = fork(&odd, None).unwrap_err().to_string();
+        assert!(err.contains("nested too deeply"), "{err}");
+        assert!(fork(&odd, Some("a")).is_ok());
+    }
 }

@@ -114,7 +114,7 @@ impl FetchOutcome {
         match self {
             Self::Response { body, .. } => {
                 let text = body.strip_prefix('\u{feff}').unwrap_or(body);
-                claudius_core::js_string::parse(text).ok()
+                claudius_core::js_string::read(text).ok().map(|r| r.value)
             }
             Self::Failed(_) => None,
         }

@@ -416,6 +416,15 @@ impl Delivery {
     }
 }
 
+/// `JSON.parse(line)` for a transcript line ([`js::read`]), or `None` where
+/// it throws. A row the SDK reads is never dropped, since that would hide
+/// all the history above it.
+///
+/// [`js::read`]: claudius_agent::js::read
+pub(crate) fn read_line(line: &str) -> Option<Value> {
+    claudius_agent::js::read(line).ok().map(|read| read.value)
+}
+
 pub struct Parsed {
     pub entries: Vec<Obj>,
     delivered: HashMap<String, i64>,
@@ -430,7 +439,7 @@ pub fn parse(text: &str) -> Parsed {
         if line.is_empty() {
             continue;
         }
-        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(line) else {
+        let Some(Value::Object(o)) = read_line(line) else {
             continue;
         };
         let o = voice_call(o);

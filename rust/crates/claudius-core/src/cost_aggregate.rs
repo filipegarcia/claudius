@@ -247,7 +247,7 @@ fn parse_line(line: &str, tz: &TimeZone) -> Result<Option<(Row, f64)>, Thrown> {
     if !line.starts_with('{') || !may_be_turn(line) {
         return Ok(None);
     }
-    let Ok(r) = db_agents::json_parse_js(line) else {
+    let Ok(r) = db_agents::read_js(line) else {
         return Ok(None);
     };
     let r = Some(&r);

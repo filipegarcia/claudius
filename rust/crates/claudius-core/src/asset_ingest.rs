@@ -426,7 +426,7 @@ fn scan_file(
         if !line.starts_with('{') {
             continue;
         }
-        let Ok(r) = claudius_agent::js::json_parse(line) else {
+        let Some(r) = crate::transcript::read_line(line) else {
             continue;
         };
         if r.get("type").and_then(Value::as_str) != Some("user") {

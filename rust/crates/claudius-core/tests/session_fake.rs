@@ -5033,3 +5033,60 @@ async fn a_model_that_is_not_a_string_is_kept_until_another_switch_replaces_it()
     assert_eq!(s.model_value(), json!("chat-model"));
     assert_eq!(s.effective_model().as_deref(), Some("chat-model"));
 }
+
+// ---- lines only V8 reads (GF152, GF162) ----
+
+/// `n` arrays in one another.
+fn arrays(n: usize) -> String {
+    format!("{}{}", "[".repeat(n), "]".repeat(n))
+}
+
+/// A prompt whose input nests 200 levels shows its card and is allowed with
+/// that input; messages and a `result` nested 100,000 levels are read too,
+/// and the session takes another turn.
+#[tokio::test]
+async fn deep_lines_show_their_card_and_end_their_turn() {
+    let raw = |line: String| json!({"$stdout_bytes": format!("{line}\n").into_bytes()});
+    let (deep, hostile) = (arrays(200), arrays(100_000));
+    let ask = |id: &str, v: &str| {
+        raw(format!(
+            r#"{{"type":"control_request","request_id":"{id}","request":{{"subtype":"can_use_tool","tool_name":"T","input":{{"v":{v}}},"tool_use_id":"tu"}}}}"#
+        ))
+    };
+    let script = json!({"turns": [{"match": "go", "result": false, "steps": [
+        raw(format!(r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"tu","name":"T","input":{hostile}}}]}},"parent_tool_use_id":"sub"}}"#)),
+        ask("r0", &hostile),
+        ask("r1", &deep),
+        {"$expect": ["r0", "r1"]},
+        {"$collect_ms": 30_000},
+        raw(format!(r#"{{"type":"result","subtype":"success","is_error":false,"result":"done","x":{hostile}}}"#)),
+    ]}]});
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("script.json");
+    std::fs::write(&path, script.to_string()).unwrap();
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", path.display().to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    s.send_input("go", &[], SendOptions::default());
+    let evs = until(&mut sub, is("permission_request")).await;
+    let id = evs.last().unwrap()["requestId"].as_str().unwrap();
+    assert_eq!(
+        evs.iter().filter(|e| is("permission_request")(e)).count(),
+        1,
+        "the hostile prompt is refused, not shown"
+    );
+    assert!(s.resolve_permission(id, PermissionDecision::AllowOnce));
+    until(&mut sub, |e| e["message"]["result"] == "done").await;
+    let log = std::fs::read_to_string(&f.log).unwrap();
+    let reply = |id: &str| {
+        log.lines()
+            .find(|l| l.contains("control_response") && l.contains(&format!("\"{id}\"")))
+            .unwrap()
+    };
+    assert!(reply("r0").contains(r#""subtype":"error""#));
+    assert!(reply("r1").contains(&format!(r#""updatedInput":{{"v":{deep}}}"#)));
+    s.send_input("more", &[], SendOptions::default());
+    until(&mut sub, |e| assistant_text(e) == Some("echo:more")).await;
+    f.mgr.remove(&s.id).await;
+}

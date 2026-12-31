@@ -16,7 +16,6 @@
 
 use std::path::Path;
 
-use claudius_agent::js;
 use serde_json::{Map, Value};
 
 use crate::cost_pricing::{TokenBreakdown, cost_from_tokens, inference_geo_multiplier};
@@ -96,7 +95,7 @@ fn transcript_api_call(line: &str) -> Option<ApiCall> {
     if !line.starts_with('{') {
         return None;
     }
-    let r = js::json_parse(line).ok()?;
+    let r = crate::transcript::read_line(line)?;
     let r = r.as_object()?;
     if r.get("type").and_then(Value::as_str) != Some("assistant") {
         return None;

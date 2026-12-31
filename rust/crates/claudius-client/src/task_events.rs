@@ -676,7 +676,7 @@ impl ChatState {
         if let Some(idx) = self.latest_todos.iter().position(|t| t.id == id) {
             if failed {
                 self.latest_todos.remove(idx);
-            } else if let Ok(payload) = claudius_core::js_string::parse(&r.text)
+            } else if let Ok(payload) = claudius_core::js_string::read(&r.text).map(|r| r.value)
                 && let Some(real) =
                     as_str(prop(prop(Some(&payload), "task"), "id")).filter(|s| !s.is_empty())
             {

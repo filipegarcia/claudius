@@ -754,7 +754,7 @@ pub fn chaos(seed: u64) -> Vec<u8> {
                 b"{\"type\":\"user\",\"uuid\":\"u4\",\xff\"message\":{\"content\":\"between\"}}",
             ])),
             1 => {
-                // Nesting past serde_json's limit drops the line.
+                // Nesting around serde_json's limit, which V8 doesn't have.
                 let depth = rng.range(120, 135);
                 let line = format!(
                     "{{\"type\":\"user\",\"uuid\":\"u0\",\"x\":{}1{}}}",

@@ -786,7 +786,9 @@ impl ChatState {
         };
         let data = {
             let text = body.strip_prefix('\u{feff}').unwrap_or(body);
-            claudius_core::js_string::parse(text).map_err(|e| format!("SyntaxError: {e}"))?
+            claudius_core::js_string::read(text)
+                .map_err(|e| format!("SyntaxError: {e}"))?
+                .value
         };
         let raw = match prop(Some(&data), "messages") {
             Some(Value::Array(items)) => items.clone(),

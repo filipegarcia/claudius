@@ -216,10 +216,11 @@ fn row_to_entry(r: &Row) -> rusqlite::Result<TaskEntry> {
 }
 
 /// `parseInnerMessages`: a JSON array, keeping only objects with a
-/// `message` key; anything else reads as `[]`.
+/// `message` key; anything else reads as `[]`. The TS backend's rows can
+/// hold lone surrogates (U+FFFD here); a row read is never saved again.
 fn parse_inner_messages(raw: &str) -> Vec<Value> {
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::Array(items)) => items
+    match crate::transcript::read_line(raw) {
+        Some(Value::Array(items)) => items
             .into_iter()
             .filter(|x| x.as_object().is_some_and(|o| o.contains_key("message")))
             .collect(),
@@ -230,8 +231,27 @@ fn parse_inner_messages(raw: &str) -> Vec<Value> {
 /// `parseResourceLinks`: an array, or nothing.
 fn parse_resource_links(raw: Option<String>) -> Option<Value> {
     let raw = raw.filter(|r| !r.is_empty())?;
-    match serde_json::from_str::<Value>(&raw) {
-        Ok(v @ Value::Array(_)) => Some(v),
+    match crate::transcript::read_line(&raw) {
+        Some(v @ Value::Array(_)) => Some(v),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GF164: a row the TS backend wrote, whose text was cut through an emoji.
+    #[test]
+    fn half_an_emoji_hides_no_messages() {
+        let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+        for odd in [r#""x \ud83d y""#, "1e400", &deep] {
+            let raw = format!(r#"[{{"message":1}},{{"message":{odd}}},{{"other":2}}]"#);
+            assert_eq!(parse_inner_messages(&raw).len(), 2, "{odd:.20}");
+            assert!(parse_resource_links(Some(raw)).is_some(), "{odd:.20}");
+        }
+        let got = parse_inner_messages(r#"[{"message":"x \ud83d y"}]"#);
+        assert_eq!(got, [serde_json::json!({"message": "x \u{fffd} y"})]);
+        assert!(parse_inner_messages("[{").is_empty());
     }
 }

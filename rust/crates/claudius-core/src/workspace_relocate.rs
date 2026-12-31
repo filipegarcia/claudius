@@ -276,7 +276,7 @@ fn tail_relocated_cwd(file: &str) -> Result<Option<String>, Thrown> {
         if !line.contains("\"relocated\"") {
             continue;
         }
-        if let Ok(Value::Object(e)) = js_string::parse(line)
+        if let Ok(Value::Object(e)) = js_string::read(line).map(|r| r.value)
             && e.get("type").and_then(Value::as_str) == Some("relocated")
             && let Some(cwd) = e.get("relocatedCwd").and_then(Value::as_str)
         {
@@ -309,7 +309,7 @@ fn head_cwd(file: &str) -> Result<Option<String>, Thrown> {
         if !line.contains("\"cwd\"") {
             continue;
         }
-        if let Ok(Value::Object(e)) = js_string::parse(&line)
+        if let Ok(Value::Object(e)) = js_string::read(&line).map(|r| r.value)
             && let Some(cwd) = e.get("cwd").and_then(Value::as_str)
         {
             return Ok(Some(cwd.to_owned()));

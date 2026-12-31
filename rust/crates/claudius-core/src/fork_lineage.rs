@@ -61,7 +61,7 @@ pub fn read_forked_from_by_uuid(file: &Path, projects_base: &Path) -> HashMap<St
         if !line.contains("\"forkedFrom\"") {
             continue;
         }
-        let Ok(entry) = claudius_agent::js::json_parse(&line) else {
+        let Some(entry) = crate::transcript::read_line(&line) else {
             continue; // torn line
         };
         let Some(uuid) = entry.get("uuid").and_then(Value::as_str) else {

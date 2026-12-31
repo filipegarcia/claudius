@@ -346,9 +346,9 @@ fn read_range(src: &[u8], from: usize, to: usize) -> (Vec<Line>, usize) {
         if start == end {
             continue;
         }
-        match serde_json::from_str::<Parsed>(&transcript_index::decode(&src[start..end])) {
-            Ok(parsed) => out.push(Line { start, end, parsed }),
-            Err(_) => refused += 1,
+        match transcript_index::read_light(&transcript_index::decode(&src[start..end])) {
+            Some(parsed) => out.push(Line { start, end, parsed }),
+            None => refused += 1,
         }
     }
     (out, refused)
@@ -441,7 +441,7 @@ fn relinks(lines: &[Line]) -> Result<HashMap<usize, Option<&str>>, String> {
 /// spreads any other truthy `compactMetadata` into an object; neither form
 /// has the keys the chain walk reads, so it is left as written.)
 fn relinked_line(text: &str, parent: Option<&str>) -> Option<String> {
-    let Ok(Value::Object(mut e)) = serde_json::from_str::<Value>(text) else {
+    let Some(Value::Object(mut e)) = crate::transcript::read_line(text) else {
         return None;
     };
     e.insert(

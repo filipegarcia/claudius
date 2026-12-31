@@ -179,8 +179,8 @@ impl DeltaScratch {
                         // `partialJson ? coerceToolInput(JSON.parse(partialJson)) : {}`;
                         // deltas only ever append non-empty text.
                         None => Value::Object(Map::new()),
-                        Some(p) => claudius_core::js_string::parse(p)
-                            .map(|v| crate::shared::coerce_tool_input_value(Some(v)))
+                        Some(p) => claudius_core::js_string::read(p)
+                            .map(|r| crate::shared::coerce_tool_input_value(Some(r.value)))
                             .unwrap_or_else(|_| json!({ "__partial": p })),
                     };
                     let id = slot.tool_use_id.clone();

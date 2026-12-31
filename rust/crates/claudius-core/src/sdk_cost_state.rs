@@ -88,7 +88,7 @@ fn last_in(
         if !line.contains("\"cost-state\"") {
             continue;
         }
-        let Ok(Value::Object(entry)) = js::json_parse(&line) else {
+        let Some(Value::Object(entry)) = crate::transcript::read_line(&line) else {
             continue; // torn trailing line mid-write, or not a record
         };
         if entry.get("type").and_then(Value::as_str) != Some("cost-state")
