@@ -147,6 +147,50 @@ fn lock_folder(home: &str) -> FolderLock {
     FolderLock { _dir: dir }
 }
 
+/// The caps, overrides and record of `from` go to `to`, for a workspace whose
+/// folder moves. `to`'s own stay; `from`'s file goes unless it is `shared`.
+/// Not in the TS (GF500).
+pub fn carry(home: &str, from: &str, to: &str, shared: bool) -> Result<(), Thrown> {
+    let _g = lock();
+    let _folder = lock_folder(home);
+    let base = limits_dir(home);
+    let file = |cwd: &str| {
+        let name = format!("{}.json", paths::encode_project_dir(cwd));
+        node_path::resolve(&[&base, &name])
+    };
+    let (src, dst) = (file(from), file(to));
+    if !src.starts_with(&format!("{base}/")) {
+        return Err(format!("PathInjectionError: {ESCAPES}"));
+    }
+    let gone = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    if src == dst
+        || crate::same_folder::same_entry(&src, &dst)
+        || std::fs::symlink_metadata(&src).is_err_and(gone)
+    {
+        return Ok(());
+    }
+    let mut old = read_unlocked(home, from)?;
+    let mut next = read_unlocked(home, to)?;
+    for key in ["limits", "overrides"] {
+        let (Value::Object(own), Value::Object(from)) = (&mut next[key], &old[key]) else {
+            continue;
+        };
+        for (k, v) in from {
+            own.entry(k).or_insert_with(|| v.clone());
+        }
+    }
+    if let (Value::Array(own), Value::Array(from)) = (&mut next["audit"], &mut old["audit"]) {
+        own.splice(0..0, from.drain(..));
+        let over = own.len().saturating_sub(AUDIT_CAP);
+        own.drain(..over);
+    }
+    persist(home, to, &next)?;
+    if !shared {
+        std::fs::remove_file(&src).map_err(|e| format!("Error: {e}"))?;
+    }
+    Ok(())
+}
+
 /// What is wrong with `cwd`'s limits file, for its user: until it is repaired
 /// or removed no cap applies.
 pub fn problem(home: &str, cwd: &str) -> Option<String> {

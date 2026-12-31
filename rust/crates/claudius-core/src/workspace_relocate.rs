@@ -47,11 +47,15 @@ use crate::asset_list::Cell;
 pub use crate::auto_memory::Thrown;
 use crate::db::{self, Mode};
 use crate::node_fs::{self, FsError};
+use crate::same_folder::same_entry;
 use crate::session_history;
+use crate::sessions_list::{self, ListEnv};
 use crate::sql_text::JsText;
 use crate::{js_num, js_string, node_path, paths};
 
 const DB_FILE: &str = ".claudius.db";
+/// The CLI's auto memory of a project.
+const MEMORY: &str = "memory";
 
 /// The SDK reads the `relocated` stamp from this much of the transcript tail.
 const TAIL_BYTES: u64 = 64 * 1024;
@@ -71,6 +75,14 @@ pub struct RelocateResult {
 }
 
 impl RelocateResult {
+    /// Adds to `dataError`.
+    pub fn note(&mut self, problem: String) {
+        self.data_error = Some(match self.data_error.take() {
+            Some(prev) => format!("{prev}; {problem}"),
+            None => problem,
+        });
+    }
+
     /// The TS object, in its key order: `{moved, skipped, failed, dataError?}`.
     pub fn to_json(&self) -> Map<String, Value> {
         let mut m = Map::new();
@@ -201,45 +213,25 @@ fn case_insensitive_paths() -> bool {
     }
 }
 
-fn canonical_path(p: &str) -> String {
-    let abs = node_path::resolve(&[p]);
-    std::fs::canonicalize(js_string::lossy(&abs).as_ref())
-        .ok()
-        .and_then(|c| c.to_str().map(str::to_owned))
-        .unwrap_or(abs)
-}
-
-/// Whether two recorded roots name the same folder. Resolved through symlinks
-/// when they exist; on macOS / Windows a case-only difference is the same
-/// folder (as the SDK matches transcripts case-insensitively there too).
+/// Whether two recorded roots name the same folder ([`crate::same_folder`]).
 fn same_root(a: &str, b: &str) -> bool {
-    if node_path::resolve(&[a]) == node_path::resolve(&[b]) {
-        return true;
-    }
-    let ca = canonical_path(a);
-    let cb = canonical_path(b);
-    if ca == cb {
-        return true;
-    }
-    case_insensitive_paths() && ca.to_lowercase() == cb.to_lowercase()
+    crate::same_folder::same_folder_with(a, b, case_insensitive_paths())
 }
 
 /// CC 2.1.352 parity — the root a transcript belongs to, as the SDK sees it:
 /// the last `{"type":"relocated"}` stamp in the tail wins, otherwise the first
 /// line that records a `cwd`. `None` when nothing is recorded.
-fn recorded_transcript_cwd(file: &str) -> Result<Option<String>, Thrown> {
-    let base = projects_base();
+fn recorded_transcript_cwd(base: &str, file: &str) -> Result<Option<String>, Thrown> {
     if !file.starts_with(&format!("{base}/")) {
         return Err(Thrown::PathInjection("transcript escapes base".into()));
     }
-    if let Some(stamped) = tail_relocated_cwd(file)? {
+    if let Some(stamped) = tail_relocated_cwd(base, file)? {
         return Ok(Some(stamped));
     }
-    head_cwd(file)
+    head_cwd(base, file)
 }
 
-fn tail_relocated_cwd(file: &str) -> Result<Option<String>, Thrown> {
-    let base = projects_base();
+fn tail_relocated_cwd(base: &str, file: &str) -> Result<Option<String>, Thrown> {
     if !file.starts_with(&format!("{base}/")) {
         return Err(Thrown::PathInjection("transcript escapes base".into()));
     }
@@ -286,8 +278,7 @@ fn tail_relocated_cwd(file: &str) -> Result<Option<String>, Thrown> {
     Ok(None)
 }
 
-fn head_cwd(file: &str) -> Result<Option<String>, Thrown> {
-    let base = projects_base();
+fn head_cwd(base: &str, file: &str) -> Result<Option<String>, Thrown> {
     if !file.starts_with(&format!("{base}/")) {
         return Err(Thrown::PathInjection("transcript escapes base".into()));
     }
@@ -324,11 +315,12 @@ fn head_cwd(file: &str) -> Result<Option<String>, Thrown> {
 /// row, if any) decides; with neither it counts as ours (the pre-fix
 /// behaviour).
 fn transcript_belongs_to(
+    base: &str,
     file: &str,
     root: &str,
     fallback_cwd: Option<&str>,
 ) -> Result<bool, Thrown> {
-    let cwd = recorded_transcript_cwd(file)?.or_else(|| fallback_cwd.map(str::to_owned));
+    let cwd = recorded_transcript_cwd(base, file)?.or_else(|| fallback_cwd.map(str::to_owned));
     Ok(match cwd {
         None => true,
         Some(c) => same_root(&c, root),
@@ -420,6 +412,148 @@ fn classify_db_cwds(conn: &Connection, root: &str) -> rusqlite::Result<(Vec<Stri
     Ok((aliases, similar))
 }
 
+/// The path the SDK names `root`'s folder by.
+fn real_path(root: &str) -> String {
+    sessions_list::resolved(&js_string::lossy(root))
+}
+
+/// A folder with transcripts of a root.
+struct Folder {
+    /// The `projects` folder it is in.
+    base: String,
+    dir: String,
+    /// What it holds; nothing when it isn't there.
+    names: Vec<String>,
+}
+
+/// Where `root`'s transcripts can be, each folder once: first Claudius's own
+/// (`encodeProjectDir`, the only one the TS looks in), then those the SDK
+/// uses, which go by the real path, composed, and cut a long name (GF953).
+/// One that can't be read is an error: its chats would be left behind
+/// unnoticed (GF1023).
+fn transcript_folders(root: &str) -> Result<Vec<Folder>, Thrown> {
+    let base = projects_base();
+    let own = node_path::resolve(&[&base, &paths::encode_project_dir(root)]);
+    if !own.starts_with(&format!("{base}/")) {
+        return Err(Thrown::PathInjection("project dir escapes base".into()));
+    }
+    let mut found = vec![(base.clone(), own)];
+    let sdk = ListEnv::from_process();
+    let sdk_base = node_path::resolve(&[&sdk.projects.to_string_lossy()]);
+    let real = real_path(root);
+    for base in [base, sdk_base] {
+        let env = ListEnv {
+            projects: base.clone().into(),
+            ..sdk.clone()
+        };
+        // The first by name too: `project_dirs` leaves out what it can't read.
+        let mut dirs = vec![env.dir_for(&real)];
+        dirs.extend(sessions_list::project_dirs(&real, &env));
+        for dir in dirs {
+            let dir = node_path::resolve(&[&dir.to_string_lossy()]);
+            if !found.iter().any(|(_, d)| *d == dir || same_entry(d, &dir)) {
+                found.push((base.clone(), dir));
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(found.len());
+    for (i, (base, dir)) in found.into_iter().enumerate() {
+        if !dir.starts_with(&format!("{base}/")) {
+            continue;
+        }
+        let names = match node_fs::readdir(&dir) {
+            Ok(names) => names,
+            Err(e) if is_enoent(&e) && i == 0 => vec![],
+            Err(e) if is_enoent(&e) => continue,
+            Err(e) => return Err(FsError::new(&e, "scandir", Some(&dir), None).into()),
+        };
+        out.push(Folder { base, dir, names });
+    }
+    Ok(out)
+}
+
+/// Chats of `root` in Claudius's own folder for it, where the SDK doesn't
+/// look, go to where it does: a move by the TS app or an older version put
+/// them there (GF953). Returns how many.
+pub fn gather_misplaced(root: &str) -> Result<usize, Thrown> {
+    let base = projects_base();
+    let inside = format!("{base}/");
+    let own = node_path::resolve(&[&base, &paths::encode_project_dir(root)]);
+    let name = ListEnv::from_process().name_for(&real_path(root));
+    let to = node_path::resolve(&[&base, &name]);
+    if !own.starts_with(&inside) || !to.starts_with(&inside) || own == to {
+        return Ok(0);
+    }
+    if same_entry(&own, &to) {
+        return Ok(0);
+    }
+    let mut moved = 0;
+    for name in node_fs::readdir(&own).unwrap_or_default() {
+        let Some(id) = session_id_of(&name) else {
+            continue;
+        };
+        let src = node_path::resolve(&[&own, &name]);
+        let dst = node_path::resolve(&[&to, &name]);
+        if !src.starts_with(&inside) || !dst.starts_with(&inside) || path_exists(&dst)? {
+            continue;
+        }
+        let cwd = recorded_transcript_cwd(&base, &src).unwrap_or_default();
+        if !cwd.is_some_and(|c| same_root(&c, root)) {
+            continue;
+        }
+        node_fs::mkdir_recursive(&to, 0o777)?;
+        // The sidecar first: only a transcript still here is looked at again.
+        let sidecar = node_path::resolve(&[&own, id]);
+        if path_exists(&sidecar)? {
+            move_dir_merging(&base, &sidecar, &node_path::resolve(&[&to, id]))?;
+        }
+        node_fs::rename(&src, &dst)?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
+/// Chats of `root` that a move which was stopped half way left something of
+/// here (GF741): `root`'s database has rows of theirs, and their transcripts
+/// are in another folder.
+pub fn half_moved(root: &str) -> Vec<String> {
+    let Ok(db) = db::open_db(root, Mode::ReadOnly) else {
+        return vec![];
+    };
+    let ids = db.with(|conn| {
+        let tables: Vec<String> = conn
+            .prepare(
+                "SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) c
+                 WHERE m.type = 'table' AND c.name = 'session_id'",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let mut ids = std::collections::BTreeSet::new();
+        for t in tables {
+            let t = quote_ident(&t);
+            let mut st = conn.prepare(&format!("SELECT DISTINCT session_id FROM {t}"))?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                if let ValueRef::Text(id) = r.get_ref(0)? {
+                    ids.insert(String::from_utf8_lossy(id).into_owned());
+                }
+            }
+        }
+        Ok(ids)
+    });
+    let here = transcript_folders(root).unwrap_or_default();
+    let env = ListEnv::from_process();
+    ids.unwrap_or_default()
+        .into_iter()
+        .filter(|id| {
+            let name = format!("{id}.jsonl");
+            crate::is_uuid(id)
+                && !here.iter().any(|f| f.names.contains(&name))
+                && crate::session_file::find(id, None, &env).is_some()
+        })
+        .collect()
+}
+
 /// `listWorkspaceSessionIds(root, opts)`: every transcript id in the root's
 /// folder, then the `sessions` rows recorded for the root (read-only; a
 /// database that can't be opened, has no such table or no `title` column
@@ -441,17 +575,8 @@ pub fn list_workspace_session_ids(
     root: &str,
     is_live: Option<&dyn Fn(&str) -> bool>,
 ) -> Result<Vec<SessionKey>, Thrown> {
-    let base = projects_base();
-    let inside = format!("{base}/");
-    let dir = node_path::resolve(&[&base, &paths::encode_project_dir(root)]);
-    if !dir.starts_with(&inside) {
-        return Err(Thrown::PathInjection("project dir escapes base".into()));
-    }
-    let names = match node_fs::readdir(&dir) {
-        Ok(names) => names,
-        Err(e) if is_enoent(&e) => return Ok(vec![]),
-        Err(e) => return Err(FsError::new(&e, "scandir", Some(&dir), None).into()),
-    };
+    let folders = transcript_folders(root)?;
+    let names = &folders[0].names;
     let db = if names.iter().any(|n| n == DB_FILE) {
         db::open_db(root, Mode::ReadOnly).ok()
     } else {
@@ -462,20 +587,21 @@ pub fn list_workspace_session_ids(
         .and_then(|d| d.with(|conn| Ok(session_cwds(conn))).ok())
         .unwrap_or_default();
     let mut ids = Vec::new();
-    for name in &names {
-        let Some(id) = session_id_of(name) else {
-            continue;
-        };
-        let file = node_path::resolve(&[&dir, name]);
-        if !file.starts_with(&inside) {
-            continue;
+    for folder in &folders {
+        let inside = format!("{}/", folder.base);
+        for name in &folder.names {
+            let Some(id) = session_id_of(name) else {
+                continue;
+            };
+            let file = node_path::resolve(&[&folder.dir, name]);
+            if !file.starts_with(&inside) {
+                continue;
+            }
+            let fallback = db_cwds.get(id).map(String::as_str);
+            if transcript_belongs_to(&folder.base, &file, root, fallback).unwrap_or(true) {
+                add(&mut ids, SessionKey::Str(id.to_owned()));
+            }
         }
-        let belongs =
-            transcript_belongs_to(&file, root, db_cwds.get(id).map(String::as_str)).unwrap_or(true);
-        if !belongs {
-            continue;
-        }
-        add(&mut ids, SessionKey::Str(id.to_owned()));
     }
     if let Some(db) = db {
         let rows = db.with(|conn| {
@@ -536,20 +662,45 @@ pub fn relocate_workspace_sessions(
     }
     let base = projects_base();
     let inside = format!("{base}/");
-    let from_dir = node_path::resolve(&[&base, &paths::encode_project_dir(from_root)]);
     let to_dir = node_path::resolve(&[&base, &paths::encode_project_dir(to_root)]);
-    if !from_dir.starts_with(&inside) || !to_dir.starts_with(&inside) {
+    if !to_dir.starts_with(&inside) {
         return Err(Thrown::PathInjection("project dir escapes base".into()));
     }
-    let same_dir = from_dir == to_dir;
-    let names = match node_fs::readdir(&from_dir) {
-        Ok(names) => names,
-        Err(e) if is_enoent(&e) => return Ok(result),
-        Err(e) => return Err(FsError::new(&e, "scandir", Some(&from_dir), None).into()),
-    };
+    let mut folders = transcript_folders(from_root)?;
+    let from_dir = folders[0].dir.clone();
+    if !path_exists(&from_dir)? {
+        folders.remove(0);
+        if folders.is_empty() {
+            return Ok(result);
+        }
+    }
+    // Also when only the letter case differs, on a disk that ignores it: what
+    // is there stays, and is not removed as a leftover (GF250).
+    let same_dir = from_dir == to_dir || same_entry(&from_dir, &to_dir);
     if !same_dir {
         node_fs::mkdir_recursive(&to_dir, 0o777)?;
     }
+    // Claudius's own data goes to `to_dir`, where the TS app looks for it, and
+    // the transcripts to where the SDK does (GF953).
+    let sdk_name = ListEnv::from_process().name_for(&real_path(to_root));
+    let mut routes = Vec::with_capacity(folders.len());
+    for folder in folders {
+        let to = node_path::resolve(&[&folder.base, &sdk_name]);
+        if !to.starts_with(&format!("{}/", folder.base)) {
+            return Err(Thrown::PathInjection("project dir escapes base".into()));
+        }
+        let same = folder.dir == to || same_entry(&folder.dir, &to);
+        let moves = |n: &String| session_id_of(n).is_some() || n == MEMORY;
+        if !same && folder.names.iter().any(moves) {
+            node_fs::mkdir_recursive(&to, 0o777)?;
+        }
+        routes.push(Route { folder, to, same });
+    }
+    let names: Vec<String> = routes
+        .iter()
+        .find(|r| r.folder.dir == from_dir)
+        .map(|r| r.folder.names.clone())
+        .unwrap_or_default();
 
     // CC 2.1.352 parity — read the source DB up front: `sessions.cwd` is the
     // fallback owner for a transcript that records no cwd, and rows recorded
@@ -577,39 +728,48 @@ pub fn relocate_workspace_sessions(
     // share this encoded dir (`my_app` when moving `my-app`) are left alone:
     // not moved, not stamped, and they keep the shared DB/assets in place.
     let mut owned = Vec::new();
-    for name in &names {
-        let Some(session_id) = session_id_of(name) else {
-            continue;
-        };
-        let src = node_path::resolve(&[&from_dir, name]);
-        let dst = node_path::resolve(&[&to_dir, name]);
-        if !src.starts_with(&inside) || !dst.starts_with(&inside) {
-            continue;
-        }
-        // Unreadable → treat as ours (the pre-fix behaviour).
-        let belongs =
-            transcript_belongs_to(&src, from_root, db_cwds.get(session_id).map(String::as_str))
+    let mut half_moved = Vec::new();
+    let mut shared = similar_rows;
+    for route in &routes {
+        let inside = format!("{}/", route.folder.base);
+        for name in &route.folder.names {
+            let Some(session_id) = session_id_of(name) else {
+                continue;
+            };
+            let src = node_path::resolve(&[&route.folder.dir, name]);
+            let dst = node_path::resolve(&[&route.to, name]);
+            if !src.starts_with(&inside) || !dst.starts_with(&inside) {
+                continue;
+            }
+            // Unreadable → treat as ours (the pre-fix behaviour).
+            let fallback = db_cwds.get(session_id).map(String::as_str);
+            let belongs = transcript_belongs_to(&route.folder.base, &src, from_root, fallback)
                 .unwrap_or(true);
-        if !belongs {
-            result.skipped += 1;
-            continue;
+            if !belongs {
+                result.skipped += 1;
+                shared |= route.folder.dir == from_dir;
+                continue;
+            }
+            owned.push((route, session_id.to_owned(), src, dst));
         }
-        owned.push((session_id, src, dst));
+        if !route.same {
+            half_moved.extend(unfinished(route, from_root, to_root).map(|id| (route, id)));
+        }
     }
-    let shared = result.skipped > 0 || similar_rows;
 
     let mut moved_ids = Vec::new();
     let mut excluded_ids = Vec::new();
-    for (session_id, src, dst) in owned {
+    for (route, session_id, src, dst) in owned {
+        let inside = format!("{}/", route.folder.base);
         if !src.starts_with(&inside) || !dst.starts_with(&inside) {
             continue;
         }
         // Whether the transcript now lives in the new folder — its DB rows
         // follow it there even if stamping then fails.
-        let mut landed = same_dir;
+        let mut landed = route.same;
         claudius_agent::folder::test_hang(src.as_ref());
         let moved = (|| -> Result<(), Thrown> {
-            if !same_dir {
+            if !route.same {
                 if path_exists(&dst)? {
                     return Err(Thrown::Fs(FsError {
                         code: None,
@@ -619,23 +779,44 @@ pub fn relocate_workspace_sessions(
                 }
                 node_fs::rename(&src, &dst)?;
                 landed = true;
-                let src_sidecar = node_path::resolve(&[&from_dir, session_id]);
-                if path_exists(&src_sidecar)? {
-                    move_dir_merging(&src_sidecar, &node_path::resolve(&[&to_dir, session_id]))?;
-                }
             }
-            append_relocated_stamp(&dst, session_id, to_root)
+            finish_transcript(route, &session_id, &dst, to_root)
         })();
         match moved {
             Ok(()) => result.moved += 1,
             Err(e) => result
                 .failed
-                .push((session_id.to_owned(), e.message().to_owned())),
+                .push((session_id.clone(), e.message().to_owned())),
         }
         if landed {
-            moved_ids.push(session_id.to_owned());
+            moved_ids.push(session_id);
         } else {
-            excluded_ids.push(session_id.to_owned());
+            excluded_ids.push(session_id);
+        }
+    }
+    // What a move that was stopped had renamed, and nothing after (GF741).
+    for (route, id) in half_moved {
+        let dst = node_path::resolve(&[&route.to, &format!("{id}.jsonl")]);
+        match finish_transcript(route, &id, &dst, to_root) {
+            Ok(()) => result.moved += 1,
+            Err(e) => result.failed.push((id.clone(), e.message().to_owned())),
+        }
+        moved_ids.push(id);
+    }
+
+    // The CLI's memory of the project; what the new folder has stays (GF500).
+    for route in &routes {
+        if route.same || !route.folder.names.iter().any(|n| n == MEMORY) {
+            continue;
+        }
+        let src = node_path::resolve(&[&route.folder.dir, MEMORY]);
+        let dst = node_path::resolve(&[&route.to, MEMORY]);
+        let moved = match path_exists(&dst) {
+            Ok(false) if !shared => move_dir_merging(&route.folder.base, &src, &dst),
+            _ => copy_dir_merging(&route.folder.base, &src, &dst),
+        };
+        if let Err(e) = moved {
+            result.note(format!("memory: {}", e.message()));
         }
     }
 
@@ -645,13 +826,13 @@ pub fn relocate_workspace_sessions(
         let moved = if shared {
             // CC 2.1.352 parity — the sibling's sessions may reference the same
             // content-addressed files; copy rather than move when they share.
-            copy_dir_merging(&src_assets, &dst_assets)
+            copy_dir_merging(&base, &src_assets, &dst_assets)
         } else {
-            move_dir_merging(&src_assets, &dst_assets)
+            move_dir_merging(&base, &src_assets, &dst_assets)
         };
         if let Err(e) = moved {
             // The sessions are fine; their images stay behind.
-            result.data_error = Some(format!("assets: {}", e.message()));
+            result.note(format!("assets: {}", e.message()));
         }
     }
 
@@ -673,20 +854,68 @@ pub fn relocate_workspace_sessions(
             )
         };
         if let Err(msg) = merged {
-            result.data_error = Some(match result.data_error.take() {
-                Some(prev) => format!("{prev}; database: {msg}"),
-                None => format!("database: {msg}"),
-            });
+            result.note(format!("database: {msg}"));
         }
     }
 
     // Tidy up an emptied folder; anything left in it (memory, failed
     // transcripts) keeps it, since `rmdir` refuses a non-empty one.
     // CC 2.1.352 parity — and never when a sibling's transcripts remain.
-    if !same_dir && !shared {
-        let _ = std::fs::remove_dir(&from_dir);
+    if !shared {
+        for route in &routes {
+            let own = route.folder.dir == from_dir;
+            if if own { !same_dir } else { !route.same } {
+                let _ = std::fs::remove_dir(&route.folder.dir);
+            }
+        }
     }
     Ok(result)
+}
+
+/// A folder with transcripts, and the one they go to.
+struct Route {
+    folder: Folder,
+    to: String,
+    /// They are the same.
+    same: bool,
+}
+
+/// What follows a transcript's rename: its sidecar, then the stamp.
+fn finish_transcript(
+    route: &Route,
+    session_id: &str,
+    file: &str,
+    to_root: &str,
+) -> Result<(), Thrown> {
+    let base = &route.folder.base;
+    if !route.same {
+        let src = node_path::resolve(&[&route.folder.dir, session_id]);
+        if path_exists(&src)? {
+            move_dir_merging(base, &src, &node_path::resolve(&[&route.to, session_id]))?;
+        }
+    }
+    append_relocated_stamp(base, file, session_id, to_root)
+}
+
+/// The transcripts in the new folder that a stopped move left without their
+/// stamp: they still name the old root, and aren't in its folder.
+fn unfinished<'a>(
+    route: &'a Route,
+    from_root: &'a str,
+    to_root: &'a str,
+) -> impl Iterator<Item = String> + 'a {
+    let names = node_fs::readdir(&route.to).unwrap_or_default();
+    names.into_iter().filter_map(move |name| {
+        let id = session_id_of(&name)?;
+        let file = node_path::resolve(&[&route.to, &name]);
+        if route.folder.names.contains(&name)
+            || !file.starts_with(&format!("{}/", route.folder.base))
+        {
+            return None;
+        }
+        let cwd = recorded_transcript_cwd(&route.folder.base, &file).ok()??;
+        (same_root(&cwd, from_root) && !same_root(&cwd, to_root)).then(|| id.to_owned())
+    })
 }
 
 /// `pathExists`: `lstat`; only `ENOENT` is "no".
@@ -700,10 +929,13 @@ fn path_exists(p: &str) -> Result<bool, FsError> {
 
 /// `moveDirMerging(src, dst)`: `rename` when `dst` is free, else copy into
 /// it (what's there wins) and remove `src`.
-fn move_dir_merging(src: &str, dst: &str) -> Result<(), Thrown> {
-    let base = projects_base();
+fn move_dir_merging(base: &str, src: &str, dst: &str) -> Result<(), Thrown> {
     if !dst.starts_with(&format!("{base}/")) {
         return Err(Thrown::PathInjection("destination escapes base".into()));
+    }
+    // One folder under two names: it is where it goes.
+    if same_entry(src, dst) {
+        return Ok(());
     }
     if !path_exists(dst)? {
         node_fs::rename(src, dst)?;
@@ -717,8 +949,7 @@ fn move_dir_merging(src: &str, dst: &str) -> Result<(), Thrown> {
 /// CC 2.1.352 parity — copy a directory into the destination, leaving the
 /// source intact. Used for the content-addressed `assets/` store when another
 /// project's transcripts share the source dir and may still reference it.
-fn copy_dir_merging(src: &str, dst: &str) -> Result<(), Thrown> {
-    let base = projects_base();
+fn copy_dir_merging(base: &str, src: &str, dst: &str) -> Result<(), Thrown> {
     if !dst.starts_with(&format!("{base}/")) {
         return Err(Thrown::PathInjection("destination escapes base".into()));
     }
@@ -728,8 +959,12 @@ fn copy_dir_merging(src: &str, dst: &str) -> Result<(), Thrown> {
 
 /// `appendRelocatedStamp(file, sessionId, toRoot)`: the SDK's `relocated`
 /// entry, on a line of its own.
-fn append_relocated_stamp(file: &str, session_id: &str, to_root: &str) -> Result<(), Thrown> {
-    let base = projects_base();
+fn append_relocated_stamp(
+    base: &str,
+    file: &str,
+    session_id: &str,
+    to_root: &str,
+) -> Result<(), Thrown> {
     if !file.starts_with(&format!("{base}/")) {
         return Err(Thrown::PathInjection("transcript escapes base".into()));
     }
@@ -847,6 +1082,12 @@ fn merge_db(
     from_db_file: &str,
     shared: Option<SharedMerge>,
 ) -> Result<(), String> {
+    // The new folder's database is this one, whatever the two are called:
+    // never remove it (GF250).
+    if same_entry(from_db_file, &paths::db_path(to_root).to_string_lossy()) {
+        db::close_db(from_root);
+        return rekey_in_place(from_root, to_root);
+    }
     // Bring the source schema up to date, then let go of it before its
     // file is deleted.
     db::close_db(from_root);

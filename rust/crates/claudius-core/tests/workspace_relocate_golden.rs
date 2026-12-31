@@ -194,7 +194,9 @@ fn core_scenarios_match_the_ts() {
             }
             let args = st["call"].as_array().unwrap();
             let want_changes = want_here(&w, name, args, &st["changes"]);
+            let memories = w.memories();
             let (key, got) = call(&w, args);
+            w.memory_as_recorded(&memories);
             let want = st
                 .get(key)
                 .unwrap_or_else(|| panic!("{name} #{i} {args:?}: got {key} {got}, want {st}"));

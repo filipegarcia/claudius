@@ -40,6 +40,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use claudius_agent::js;
+use claudius_core::same_folder::Spellings;
 use claudius_core::{compacted_history, log, sessions_all, sessions_db, sessions_store};
 use serde_json::{Value, json};
 
@@ -99,10 +100,20 @@ async fn info(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
         let mut body = serde_json::to_value(&meta).ok()?;
         let cwd = meta.cwd.clone().or(dir).filter(|c| !c.is_empty());
         if let Some(cwd) = cwd
-            && let Ok(Some(title)) = sessions_db::get_session_title_cell(&cwd, &id)
             && let Value::Object(m) = &mut body
         {
-            m.insert("claudiusTitle".into(), title.to_json());
+            // The page compares it with its workspace's (GF803).
+            let spellings = Spellings::read();
+            let root = spellings.of(&cwd);
+            if root != cwd {
+                m.insert("cwd".into(), json!(root));
+            }
+            let title = [cwd.as_str(), root]
+                .into_iter()
+                .find_map(|cwd| sessions_db::get_session_title_cell(cwd, &id).ok().flatten());
+            if let Some(title) = title {
+                m.insert("claudiusTitle".into(), title.to_json());
+            }
         }
         Some(body)
     })

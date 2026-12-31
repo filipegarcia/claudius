@@ -1,7 +1,7 @@
 //! Process-wide registry of live sessions — port of
 //! `lib/server/session-manager.ts` + `lib/server/session-resume.ts`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -654,7 +654,37 @@ impl SessionManager {
     }
 
     pub fn sessions_by_cwd(&self, cwd: &str) -> Vec<Arc<Session>> {
-        self.list().into_iter().filter(|s| s.cwd == cwd).collect()
+        let same = self.spellings_of(cwd);
+        let mut all = self.list();
+        all.retain(|s| same.contains(&s.cwd));
+        all
+    }
+
+    /// `cwd`, and the other names it has among this manager's chats (GF803).
+    fn spellings_of(&self, cwd: &str) -> HashSet<String> {
+        let mut all: HashSet<String> = {
+            let inner = self.inner_unpoisoned();
+            let bound = inner.sessions.values().map(|s| &s.cwd);
+            let starting = inner.starting.values().map(|s| &s.session.cwd);
+            let closing = inner.closing.values().map(|c| &c.cwd);
+            bound.chain(starting).chain(closing).cloned().collect()
+        };
+        all.remove(cwd);
+        // Not under the lock: a folder may not answer.
+        let mut asked = vec![cwd.to_owned()];
+        asked.extend(all);
+        if asked.len() == 1 {
+            return asked.into_iter().collect();
+        }
+        let real = crate::blocking::wait(|| {
+            claudius_agent::folder::real_paths(&asked, claudius_agent::folder::ALIAS)
+        });
+        let mut real = real.into_iter().map(Result::ok);
+        let own = real.next().flatten();
+        let mut names = asked.into_iter();
+        let cwd = names.next();
+        let same = names.zip(real).filter(|(_, r)| r.is_some() && *r == own);
+        cwd.into_iter().chain(same.map(|(name, _)| name)).collect()
     }
 
     /// Whether `session` is the one bound to its id. A caller that got it
@@ -689,13 +719,14 @@ impl SessionManager {
 
     /// Every id with a session in `cwd`: bound, starting or still closing.
     pub fn ids_in_cwd(&self, cwd: &str) -> Vec<String> {
+        let same = self.spellings_of(cwd);
         let inner = self.inner_unpoisoned();
         let bound = inner.sessions.values();
         let starting = inner.starting.values().map(|s| &s.session);
-        let closing = inner.closing.iter().filter(|(_, c)| c.cwd == cwd);
+        let closing = inner.closing.iter().filter(|(_, c)| same.contains(&c.cwd));
         let mut ids: Vec<String> = bound
             .chain(starting)
-            .filter(|s| s.cwd == cwd)
+            .filter(|s| same.contains(&s.cwd))
             .map(|s| s.id.clone())
             .chain(closing.map(|(id, _)| id.clone()))
             .collect();
@@ -1222,20 +1253,18 @@ impl SessionManager {
             }
             return Ok(s);
         }
-        let info = sessions_store::info(id, None);
-        let file_info_found = info.is_some();
-        let Some(cwd) = info.and_then(|i| i.cwd).filter(|c| !c.is_empty()) else {
+        let Some(cwd) = sessions_store::home_cwd(id) else {
             tracing::debug!(
                 target: log::SESS_LOAD,
                 id,
-                fileInfoFound = file_info_found,
                 "[sess-load] getOrResumeSession: no fileInfo/cwd — returning null"
             );
             return Err(CreateError::Start("session not found".into()));
         };
         tracing::debug!(target: log::SESS_LOAD, id, cwd = %cwd, "[sess-load] getOrResumeSession: resuming from disk");
         let all = workspaces::list().unwrap_or_default();
-        let origin = all.iter().find(|w| w.root_path == cwd);
+        let spellings = crate::same_folder::Spellings::read();
+        let origin = all.iter().find(|w| w.root_path == spellings.of(&cwd));
         let default_mode = origin
             .and_then(|w| w.default_str("permissionMode"))
             .map(str::to_owned);
@@ -1460,7 +1489,7 @@ pub fn permission_mode_state_cwd(id: &str) -> Option<String> {
     if let Some((cwd, _)) = crate::trusted_cwd::fork_worktree_cwd(id) {
         return Some(cwd);
     }
-    sessions_store::info(id, None).and_then(|i| i.cwd)
+    sessions_store::home_cwd(id)
 }
 
 // ────────────────────────── fork agent (CC 2.1.334) ──────────────────────────
@@ -1515,9 +1544,7 @@ pub fn fork_agent_state_cwd(id: &str) -> Option<String> {
     {
         return Some(source_cwd);
     }
-    sessions_store::info(id, None)
-        .and_then(|i| i.cwd)
-        .filter(|c| !c.is_empty())
+    sessions_store::home_cwd(id)
 }
 
 /// `persistedForkAgent(id)`: the agent recorded in a session's state bag.

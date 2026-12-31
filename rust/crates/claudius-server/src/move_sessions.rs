@@ -35,7 +35,7 @@ use claudius_core::safe_path::assert_absolute_user_path;
 use claudius_core::session::TurnStatus;
 use claudius_core::workspace_relocate as reloc;
 use claudius_core::workspaces as store;
-use claudius_core::{js_string, log};
+use claudius_core::{db, js_string, log, workspace_carry};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -120,7 +120,10 @@ async fn preview(State(app): State<AppState>, Path(id): Path<String>) -> Respons
     let root = ws.get("rootPath");
     // `listWorkspaceSessionIds(ws.rootPath).catch(() => [])`: a non-string
     // root throws in `encodeProjectDir`.
-    let count = match root {
+    //
+    // `null` is "can't tell": both pages ask then, where a 0 would leave the
+    // chats behind without a word (GF1023).
+    let count: Option<usize> = match root {
         Some(Value::String(r)) => {
             let r = r.clone();
             // CC 2.1.309: count what history shows, so the prompt matches
@@ -128,13 +131,21 @@ async fn preview(State(app): State<AppState>, Path(id): Path<String>) -> Respons
             // session is live).
             let mgr = app.mgr.clone();
             let live = move |id: &str| mgr.get(id).is_some();
-            tokio::task::spawn_blocking(move || reloc::list_workspace_session_ids(&r, Some(&live)))
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .map_or(0, |ids| ids.len())
+            tokio::task::spawn_blocking(move || {
+                match reloc::list_workspace_session_ids(&r, Some(&live)) {
+                    Ok(ids) if !ids.is_empty() => Some(ids.len()),
+                    // What a move that was stopped left here (GF741).
+                    Ok(_) if db::readable(&r) => Some(reloc::half_moved(&r).len()),
+                    // An empty root.
+                    Err(reloc::Thrown::PathInjection(_)) => Some(0),
+                    Ok(_) | Err(_) => None,
+                }
+            })
+            .await
+            .ok()
+            .flatten()
         }
-        _ => 0,
+        _ => Some(0),
     };
     let busy = live_in(&app, root)
         .iter()
@@ -224,10 +235,7 @@ async fn move_sessions(
             ),
         )
     };
-    let n = live
-        .iter()
-        .filter(|s| s.status() != TurnStatus::Idle)
-        .count();
+    let n = live.iter().filter(|s| s.status() != TurnStatus::Idle).count();
     if n > 0 {
         return working(n);
     }
@@ -261,7 +269,8 @@ async fn move_sessions(
             // The new folder is saved in the same blocking call: nothing the
             // server does to this request comes between the two (GF1112).
             tokio::task::spawn_blocking(move || {
-                let result = reloc::relocate_workspace_sessions(&from, &to)?;
+                let mut result = reloc::relocate_workspace_sessions(&from, &to)?;
+                workspace_carry::carry(&id, &from, &to, &mut result);
                 Ok((result, store::update_raw(&id, &json!({ "rootPath": to }))))
             })
             .await

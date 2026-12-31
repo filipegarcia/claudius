@@ -15,6 +15,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, patch, post};
 use claudius_core::managed_settings;
+use claudius_core::same_folder::Spellings;
 use claudius_core::session::create_options;
 use claudius_core::session::{
     NewMessage, PermissionDecision, PlanDecision, Session, SetModelError, Submitted, Subscription,
@@ -194,18 +195,23 @@ async fn list(State(app): State<AppState>, RawQuery(q): RawQuery) -> Response {
     } else {
         None
     };
-    let out: Vec<Value> = app
-        .mgr
-        .list()
+    let live = app.mgr.list();
+    // A page takes a chat for its workspace's if the two texts are equal.
+    let spellings = Spellings::read();
+    let out: Vec<Value> = live
         .into_iter()
-        .filter(|s| filter.as_ref().is_none_or(|f| *f == s.cwd))
+        .filter(|s| {
+            filter
+                .as_ref()
+                .is_none_or(|f| *f == s.cwd || f == spellings.of(&s.cwd))
+        })
         .map(|s| {
             // `model: s.model` as the body or a switch gave it (left out
             // while unset), then the account the session is pinned to, each
             // only when it's a non-empty string.
             let mut row = Map::new();
             row.insert("id".into(), json!(s.id));
-            row.insert("cwd".into(), json!(s.cwd));
+            row.insert("cwd".into(), json!(spellings.of(&s.cwd)));
             let model = s.model_value();
             if !model.is_null() {
                 row.insert("model".into(), model);
@@ -302,9 +308,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if let Some(r) = &resume
         && app.mgr.wait_closed(r).await
     {
-        cwd = sessions_store::info(r, None)
-            .and_then(|i| i.cwd)
-            .filter(|c| !c.is_empty());
+        cwd = sessions_store::home_cwd(r);
         if cwd.is_none() {
             return not_found();
         }
@@ -321,9 +325,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if cwd.is_none()
         && let Some(r) = &resume
     {
-        cwd = sessions_store::info(r, None)
-            .and_then(|i| i.cwd)
-            .filter(|c| !c.is_empty());
+        cwd = sessions_store::home_cwd(r);
     }
     if cwd.is_none()
         && let Some(ws_id) = body
@@ -946,7 +948,7 @@ fn resume_mode(app: &AppState, id: &str) -> Option<String> {
     let (cwd, source) = match trusted_cwd::fork_worktree_cwd(id) {
         Some((wt, source)) => (wt, source),
         None => {
-            let cwd = sessions_store::info(id, None)?.cwd?;
+            let cwd = sessions_store::home_cwd(id)?;
             (cwd.clone(), Some(cwd))
         }
     };
@@ -958,7 +960,8 @@ fn resume_mode(app: &AppState, id: &str) -> Option<String> {
         Some("bypassPermissions".to_owned())
     } else {
         let all = workspaces::list().unwrap_or_default();
-        let at = |root: &String| all.iter().find(|w| w.root_path == *root);
+        let spellings = Spellings::read();
+        let at = |root: &String| all.iter().find(|w| w.root_path == spellings.of(root));
         let origin = source.as_ref().and_then(at).or_else(|| at(&cwd));
         restricted = origin
             .and_then(|w| w.default_value("restrictedMode"))
@@ -1656,7 +1659,7 @@ pub(crate) fn resolve_cwd(app: &AppState, id: &str) -> Option<String> {
     if let Some(s) = session(app, id) {
         return Some(s.cwd.clone());
     }
-    sessions_store::info(id, None).and_then(|i| i.cwd)
+    sessions_store::home_cwd(id)
 }
 
 async fn prompt_draft_get(State(app): State<AppState>, Path(id): Path<String>) -> Response {

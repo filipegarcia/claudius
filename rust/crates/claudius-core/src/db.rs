@@ -232,6 +232,19 @@ pub fn open_db(cwd: &str, mode: Mode) -> anyhow::Result<Arc<Db>> {
     Ok(db)
 }
 
+/// Whether `cwd`'s database can be read, or isn't there at all.
+pub fn readable(cwd: &str) -> bool {
+    let read = open_db(cwd, Mode::ReadOnly).and_then(|db| {
+        Ok(db.with(|c| c.query_row("SELECT 1 FROM sqlite_master", [], |_| Ok(())))?)
+    });
+    match read {
+        Ok(()) => true,
+        // An empty one.
+        Err(e) if matches!(e.downcast_ref(), Some(rusqlite::Error::QueryReturnedNoRows)) => true,
+        Err(e) => crate::open_tabs::holds_nothing(&e) || crate::open_tabs::no_database(cwd),
+    }
+}
+
 /// `getCachedDb(cwd, mode)`: the connection [`open_db`] cached for (mode,
 /// cwd), without opening one. The notification bus's synchronous state
 /// flush reads through it.

@@ -1053,6 +1053,25 @@ pub fn remove(session_id: &str, dir: Option<&str>) -> Result<(), String> {
     )
 }
 
+/// The folder to open chat `id` in, and whose database has its title, draft
+/// and queue: the one its transcript records, spelled as its workspace is
+/// (GF803). A chat that has a row under the recorded spelling, as the TS app
+/// makes, stays there with what it saved.
+pub fn home_cwd(id: &str) -> Option<String> {
+    let cwd = info(id, None)?.cwd.filter(|c| !c.is_empty())?;
+    let spellings = crate::same_folder::Spellings::read();
+    let root = spellings.of(&cwd);
+    if root == cwd {
+        return Some(cwd);
+    }
+    let file = |c: &str| crate::paths::db_path(c).to_string_lossy().into_owned();
+    let apart = !crate::same_folder::same_entry(&file(&cwd), &file(root));
+    if apart && crate::sessions_db::is_indexed(&cwd, id) {
+        return Some(cwd);
+    }
+    Some(root.to_owned())
+}
+
 /// The disk half of `DELETE /api/sessions/file/:id` (CC 2.1.314: a deleted
 /// session stays deleted), once the route has ended an idle live copy:
 ///

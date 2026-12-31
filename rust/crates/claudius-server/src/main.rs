@@ -293,6 +293,16 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
             sched.retry_until_owner(std::time::Duration::from_secs(30));
         }
     }
+    // Chats that an earlier move put where nothing looks (GF953).
+    tokio::task::spawn_blocking(|| {
+        for ws in claudius_core::workspaces::list().unwrap_or_default() {
+            match claudius_core::workspace_relocate::gather_misplaced(&ws.root_path) {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("found {n} chats of {} again", ws.root_path),
+                Err(e) => tracing::warn!("chats of {}: {}", ws.root_path, e.message()),
+            }
+        }
+    });
     // `instrumentation.ts`'s boot tasks after the scheduler (G12): the
     // customization upgrade check (auto-revert stale publishes), the
     // workspace reconcile, then `updaterScheduler.boot()`. Next runs them

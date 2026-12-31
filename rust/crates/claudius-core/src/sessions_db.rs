@@ -861,6 +861,15 @@ pub fn list_indexed_sessions(cwd: &str) -> anyhow::Result<Vec<SessionRow>> {
     .map_err(|e| anyhow::anyhow!(crate::db::sqlite_message(&e)))
 }
 
+/// Whether `cwd`'s database has a row for the session.
+pub fn is_indexed(cwd: &str, id: &str) -> bool {
+    open_db(cwd, Mode::ReadOnly).is_ok_and(|db| {
+        let sql = "SELECT 1 FROM sessions WHERE id = ?";
+        let row = |c: &rusqlite::Connection| c.query_row(sql, js_params![id], |_| Ok(()));
+        db.with(|c| row(c)).is_ok()
+    })
+}
+
 /// `listAllIndexedSessions(dir)`: [`list_indexed_sessions`] of `dir` (its
 /// error thrown), or without one of every workspace's truthy string
 /// `rootPath` in store order (their errors read as no rows). A `null`
