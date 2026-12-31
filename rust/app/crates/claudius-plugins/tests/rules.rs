@@ -3499,3 +3499,18 @@ fn offerable_options_replay_the_ts_golden() {
         assert_eq!(names(drawn), want, "page: {input}");
     }
 }
+
+/// GF362: with no workspace there is no project to read or write.
+#[test]
+fn only_the_user_scope_is_there_without_a_workspace() {
+    let (mut p, _) = PluginsPage::mount("");
+    for scope in [Scope::Project, Scope::Local] {
+        assert_eq!(p.set_scope(scope), vec![]);
+        assert_eq!(p.scope, Scope::User);
+    }
+    let (mut p, _) = PluginsPage::mount(CWD);
+    p.set_scope(Scope::Project);
+    assert_eq!(p.scope, Scope::Project);
+    p.set_cwd("");
+    assert_eq!(p.scope, Scope::User);
+}

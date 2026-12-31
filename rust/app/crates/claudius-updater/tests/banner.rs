@@ -556,3 +556,12 @@ fn a_release_without_the_native_app_shows_no_banner() {
     assert!(text.contains("No native release yet."), "{text}");
     assert!(!text.contains("couldn't complete"), "{text}");
 }
+
+/// GF355: a commit subject cut in the middle of an emoji.
+#[test]
+fn half_an_emoji_in_the_changelog_is_read() {
+    let body = r#"{"from":"a","to":"b","total":1,"compareUrl":"u","groups":[
+        {"key":"feat","title":"New","entries":[{"scope":null,"text":"Launch \ud83d","sha":"1a2b"}]}]}"#;
+    let log = changelog::read(&response(200, body)).unwrap();
+    assert_eq!(log.groups[0].entries[0].text, "Launch \u{fffd}");
+}

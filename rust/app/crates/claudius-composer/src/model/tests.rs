@@ -1992,3 +1992,13 @@ fn a_goal_set_after_a_session_switch_sends_nothing() {
         "the goal's send is refused once another session is bound"
     );
 }
+
+/// GF355: a command menu's reply, and a draft's, with half an emoji.
+#[test]
+fn half_an_emoji_in_a_reply_is_read() {
+    let body = r#"{"commands":[{"name":"ship","description":"go \ud83d"}],"n":1e400}"#;
+    let v = ok_json(&ok(body)).unwrap().unwrap();
+    assert_eq!(v["commands"][0]["description"], "go \u{fffd}");
+    assert_eq!(menus::json_or_empty(body), v);
+    assert_eq!(menus::json_or_empty("{"), serde_json::json!({}));
+}

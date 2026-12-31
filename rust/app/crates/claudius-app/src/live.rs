@@ -496,6 +496,18 @@ mod tests {
             ))),
             Some(vec![])
         );
+        // GF355: half an emoji in a description hides none.
+        let half = Response {
+            status: 200,
+            headers: HeaderMap::new(),
+            body: Bytes::from_static(
+                br#"{"customizations":[{"id":"c1","name":"Docker","description":"\ud83d"}],"publishes":[{"customizationId":"c1"}]}"#,
+            ),
+        };
+        assert_eq!(
+            enabled_customizations(Ok(&half)),
+            Some(vec!["docker".into()])
+        );
         // A live one without a string name throws: the empty set.
         assert_eq!(
             enabled_customizations(Ok(&res(

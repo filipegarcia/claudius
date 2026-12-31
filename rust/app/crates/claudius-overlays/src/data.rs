@@ -462,6 +462,20 @@ impl OverlayData for TransportOverlayData {
 mod tests {
     use super::*;
 
+    /// GF355: `/context` over a reply with half an emoji.
+    #[test]
+    fn half_an_emoji_in_a_reply_is_read() {
+        let res = |status: u16, body: &str| Response {
+            status,
+            headers: Default::default(),
+            body: body.to_owned().into_bytes().into(),
+        };
+        let v = read_context(&res(200, r#"{"name":"a \ud83d","max":1e400}"#)).unwrap();
+        assert_eq!(v["name"], "a \u{fffd}");
+        assert!(read_context(&res(200, "{")).is_err());
+        assert_eq!(read_context(&res(500, "{}")), Err("HTTP 500".into()));
+    }
+
     #[test]
     fn the_requests_are_the_components_fetches() {
         // OutputStyleOverlay.tsx:30 / :51: the id through

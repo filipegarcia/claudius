@@ -144,7 +144,7 @@ fn list_render(slot: &mut Option<ListMenu>, filter: &str, len: usize) {
 }
 
 /// `r.json().catch(() => ({}))`.
-fn json_or_empty(body: &str) -> Value {
+pub(super) fn json_or_empty(body: &str) -> Value {
     claudius_client::effect::read_json(body).unwrap_or_else(|_| json!({}))
 }
 
