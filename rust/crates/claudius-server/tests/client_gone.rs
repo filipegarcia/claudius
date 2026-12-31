@@ -16,7 +16,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use claudius_core::paths::encode_project_dir;
 use common::{Payload, Server, World, http, read_until, request_bytes, wait_until};
@@ -891,11 +891,11 @@ async fn a_panic_answers_as_it_did() {
     }
 }
 
-/// A handler still running when the server is told to stop gets the
-/// shutdown's 3 s, and no more.
+/// A commit still running when the server is told to stop gets the exit's
+/// 6.5 s for file jobs, and no more.
 #[test]
 fn a_shutdown_waits_a_little_for_what_runs_on() {
-    for (secs, committed) in [("1", true), ("9", false)] {
+    for (secs, committed) in [("1", true), ("14", false)] {
         let rig = Rig::new(&json!({}));
         let ws = rig.repo(&format!("touch started; sleep {secs}"));
         let s = begin(
@@ -909,13 +909,13 @@ fn a_shutdown_waits_a_little_for_what_runs_on() {
         });
         leave(s);
         let Rig { world, server, .. } = rig;
-        let t0 = Instant::now();
+        // The Electron shell kills the server after 8 s.
         let (status, log, _) = server.stop(Duration::from_secs(8));
-        let took = t0.elapsed();
         assert!(status.success(), "{status}: {log}");
-        assert!(took < Duration::from_secs(5), "{took:?}");
         let head = world.project.join(".git/refs/heads");
-        let made = std::fs::read_dir(head).unwrap().flatten().count() == 1;
-        assert_eq!(made, committed, "a hook of {secs} s");
+        let made = || std::fs::read_dir(&head).unwrap().flatten().count() == 1;
+        assert_eq!(made(), committed, "a hook of {secs} s");
+        // Git outlives the server, so the slow one is made too (GF1109).
+        wait_until("the commit", LONG, made);
     }
 }
