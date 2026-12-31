@@ -1192,7 +1192,15 @@
      "dep:objc2-speech",
      "dep:objc2-avf-audio",
      "dep:objc2-av-foundation",
-@@ -556,7 +555,6 @@
+@@ -367,7 +366,6 @@
+ version = "5.3.0"
+ features = [
+     "parsing",
+-    "default-syntaxes",
+     "regex-fancy",
+ ]
+ optional = true
+@@ -556,7 +554,6 @@
  
  [target.'cfg(target_os = "macos")'.dependencies.block2]
  version = "0.6"
@@ -1200,10 +1208,12 @@
  
  [target.'cfg(target_os = "macos")'.dependencies.core-text]
  version = "=21.0.0"
-@@ -597,6 +595,15 @@
+@@ -595,6 +592,15 @@
+     "AVAudioTypes",
+ ]
  optional = true
- default-features = false
- 
++default-features = false
++
 +[target.'cfg(target_os = "macos")'.dependencies.objc2-core-foundation]
 +version = "0.3"
 +features = [
@@ -1211,11 +1221,9 @@
 +    "block2",
 +    "CFRunLoop",
 +]
-+default-features = false
-+
+ default-features = false
+ 
  [target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
- version = "0.3"
- features = [
 --- a/src/native_menu/mod.rs
 +++ b/src/native_menu/mod.rs
 @@ -30,7 +30,7 @@

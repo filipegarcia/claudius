@@ -191,3 +191,6 @@ gpui-component = { path = "vendor/gpui-component-0.10.0" }
 # vendor/README.md); drop it when a release has both fixes.
 markdown = { path = "vendor/markdown-1.0.0" }
 ratex-layout = { path = "vendor/ratex-layout-0.1.16" }
+# A limit on the steps at one place in the code coloring (GF921,
+# vendor/README.md); drop it when a release has upstream's #706.
+syntect = { path = "vendor/syntect-5.3.0" }

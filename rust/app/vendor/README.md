@@ -964,3 +964,36 @@ claudius-chat --test markdown_panic` (the fixture is the TS's and stays;
 `TREE_DIFFERENCES` and `SPREAD_DIFFERENCES` shrink if the release fixes more;
 `markdown_rs_panics_on_each_text` fails once the definition texts parse, and
 I45's fallback can go with gpui-base's part).
+
+## `syntect-5.3.0/`
+
+[syntect](https://github.com/trishume/syntect) 5.3.0 from crates.io (upstream
+commit `e4670846ecf16d8832db6c43d531bec466214e27`), MIT (`LICENSE.txt`),
+archive SHA-256
+`656b45c05d95a5704399aeef6bd0ddec7b2b3531b7c9e900abbf7c4d2190c925`.
+gpui-component (code blocks, the Files and Git editors) and two-face take it
+through the `[patch.crates-io]` entry in `rust/app/Cargo.toml`;
+`cargo tree -i syntect` shows the one copy.
+
+### Why
+
+GF921: a limit on the steps at one place in the code coloring
+(`src/parsing/parser.rs`, `Claudius GF921`): from a state a match that takes no
+text was already taken from, the parser moves on by a character. It is
+upstream's merged [#706](https://github.com/trishume/syntect/pull/706), which
+has it for `set` only, for each such match (their open #656).
+`crates/claudius-files/tests/editor_colors.rs`'s
+`random_edits_color_as_a_whole_parse` needs it.
+
+### Files
+
+- `syntect-5.3.0/`: the published crate's `src/`, `LICENSE.txt`, `Readme.md`
+  and `Cargo.toml` without its example, test and bench targets, with the patch
+  applied. The default syntaxes and themes (`assets/`) aren't here: the app's
+  are two-face's, and gpui-component's `Cargo.toml` no longer asks for
+  `default-syntaxes`. Upstream formatting; not a workspace member.
+- `syntect-5.3.0.patch`: the patch, pristine to vendored
+  (`patch -p1 -d syntect-5.3.0 < syntect-5.3.0.patch` on a copy of those files).
+
+Drop it, with the `[patch.crates-io]` entry, once a release has #706 and the
+test passes with it.
