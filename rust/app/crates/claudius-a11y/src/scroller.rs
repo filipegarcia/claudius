@@ -382,6 +382,20 @@ impl Glide {
         }));
     }
 
+    /// The area's content grew by `by` px above what it shows, and its
+    /// offset was moved as much (GF633): the scroll in progress goes on
+    /// from there, to where it was going.
+    pub(crate) fn shift_down(&self, by: f32) {
+        if let Some(m) = self.y.get() {
+            self.y.set(Some(Motion {
+                from: m.from + by,
+                to: m.to + by,
+                wrote: m.wrote + by,
+                ..m
+            }));
+        }
+    }
+
     /// Moves `handle` as far as its scrolls have come at `now`: whether one
     /// is still in progress. Call it before the area lays its content out
     /// for the frame (its prepaint).

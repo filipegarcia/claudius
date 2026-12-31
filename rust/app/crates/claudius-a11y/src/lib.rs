@@ -45,6 +45,9 @@
 //!   [`A11yExtra::keyboard_scroll`]: a scroll area that overflows with
 //!   nothing focusable inside is a Tab stop whose keys scroll it
 //!   (U22k2d1b).
+//! - [`hold`]: a scroll area keeps the rows on screen in place while its
+//!   content changes above them, as a browser's scroll anchoring does: its
+//!   rows are wrapped in [`held_row`] (GF633).
 //! - [`tab`]: [`tab_leaves`], so that Tab and Shift-Tab leave a multi-line
 //!   text field instead of indenting it, and stay inside a modal (U22i1).
 //! - [`tab_order`]: [`tab_order::tab_anchor`] and
@@ -68,6 +71,7 @@
 pub mod announce;
 pub mod block;
 pub mod extra;
+pub mod hold;
 pub mod pane;
 pub mod press;
 pub mod probe;
@@ -83,6 +87,7 @@ pub use block::{A11yNode, BlockA11y, Kind, Plan, block_a11y};
 pub use extra::{A11yExt, A11yExtra};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
+pub use hold::{HeldRow, held_row};
 pub use pane::{Pane, PaneExt, PaneRect};
 pub use press::{Place, Pressable, Ring};
 pub use scroll::{FocusField, FocusScroll, FocusScrolled, area_handle, field};

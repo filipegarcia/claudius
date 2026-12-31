@@ -25,6 +25,8 @@
 //! - [`A11yExtra::keyboard_scroll`] makes a scroll area Chromium's
 //!   keyboard-focusable scroller ([`crate::scroller`], U22k2d1b), and a
 //!   Tab stop painted inside one keeps it from being a stop;
+//! - a scroll area with [`crate::held_row`]s keeps the ones on screen in
+//!   place while its content changes above them ([`crate::hold`], GF633);
 //! - with the crate's `test-support` feature (test builds only), a wrapped
 //!   `Stateful<Div>` is also registered with gpui-base's test observation,
 //!   so gpui-kit's `find_by_label` / `find_all_by_role` see it (U21b1): see
@@ -41,7 +43,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::{Ring, probe, scroll, scroller};
+use crate::{Ring, hold, probe, scroll, scroller};
 
 /// The extra properties, each written only when set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,6 +169,8 @@ struct ScrollArea {
     press: scroll::PressSlot,
     /// What it keeps from frame to frame, from its prepaint on.
     state: Option<Rc<scroll::AreaState>>,
+    /// The [`crate::held_row`]s laid out in it this frame.
+    rows: hold::Marks,
 }
 
 /// A keyboard scroller's configuration on [`A11yExtra`]
@@ -275,6 +279,8 @@ pub struct A11yExtra<E> {
     /// The scroll area this element is, the ways it scrolls, and who
     /// hears of a reveal.
     area: Option<ScrollArea>,
+    /// How a scroll area holds its rows ([`crate::hold`]).
+    holding: hold::Holding,
     /// A keyboard scroller's, when it is one.
     keys: Option<Keys<E>>,
 }
@@ -288,6 +294,7 @@ impl<E> A11yExtra<E> {
             url: None,
             always_record: false,
             area: None,
+            holding: hold::Holding::default(),
             keys: None,
         }
     }
@@ -371,6 +378,7 @@ impl<E> A11yExtra<E> {
             listener: prev.and_then(|a| a.listener),
             press,
             state: None,
+            rows: hold::Marks::new(),
         });
         self
     }
@@ -383,6 +391,26 @@ impl<E> A11yExtra<E> {
         if let Some(area) = self.area.as_mut() {
             area.top_inset = inset;
         }
+        self
+    }
+
+    /// Whose rows this scroll area's [`crate::held_row`]s are: a list that
+    /// shows another owner's next (another chat's) isn't moved by it, though
+    /// some keys are the same. No effect on an element that isn't a scroll
+    /// area.
+    pub fn held_rows_of(mut self, owner: impl Into<SharedString>) -> Self {
+        self.holding.owner = Some(owner.into());
+        self
+    }
+
+    /// This scroll area's [`crate::held_row`]s keep their place in the
+    /// window, not only in the area: while it is scrolled, a line that
+    /// comes or goes above the area itself doesn't move them either (a
+    /// browser's box moves with its content). Not for an area inside
+    /// another one, which moves when that one scrolls. No effect on an
+    /// element that isn't a scroll area.
+    pub fn hold_in_window(mut self) -> Self {
+        self.holding.in_window = true;
         self
     }
 
@@ -475,6 +503,7 @@ impl<E: Element> A11yExtra<E> {
                 listener: None,
                 press: scroll::PressSlot::default(),
                 state: None,
+                rows: hold::Marks::new(),
             });
         }
         let was_stop = state.stop() || shared.as_ref().is_some_and(|f| f.is_focused(window));
@@ -651,7 +680,7 @@ impl<E: Element> Element for A11yExtra<E> {
         self.observe();
         let named = self.key_named_from_contents(window);
         let inner = &mut self.inner;
-        let mut layout = |window: &mut Window| match inner {
+        let mut element = |window: &mut Window| match inner {
             Inner::Plain(e) => e.request_layout(id, inspector, window, cx),
             #[cfg(feature = "test-support")]
             Inner::Seen(e) => {
@@ -659,6 +688,16 @@ impl<E: Element> Element for A11yExtra<E> {
                 (layout, same(state))
             }
             Inner::Taken => unreachable!("the element is being moved"),
+        };
+        let area = &mut self.area;
+        let mut layout = |window: &mut Window| match area {
+            // A scroll area: the rows it holds are the ones laid out in it.
+            Some(area) => {
+                let (result, rows) = hold::collect(|| element(window));
+                area.rows = rows;
+                result
+            }
+            None => element(window),
         };
         if !named {
             return layout(window);
@@ -692,6 +731,17 @@ impl<E: Element> Element for A11yExtra<E> {
             {
                 window.request_animation_frame();
             }
+            // Then what it shows stays where it is, though its content
+            // changed above: after the layout, which says where the rows
+            // are now, and before the element places them (GF633).
+            state.hold().keep(
+                std::mem::take(&mut area.rows),
+                &self.holding,
+                &area.handle,
+                state.glide(),
+                bounds,
+                window,
+            );
             area.state = Some(state);
         }
         let state = match &mut self.inner {

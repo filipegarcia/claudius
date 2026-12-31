@@ -76,6 +76,7 @@ use gpui_kit::{
 };
 
 use crate::extra::A11yExtra;
+use crate::hold::Hold;
 use crate::scroller::{self, Glide};
 
 /// What [`crate::A11yExtra::on_focus_scroll`]'s listener gets.
@@ -108,12 +109,13 @@ pub(crate) struct Area {
 
 /// What a scroll area (a [`FocusScroll`] area or a keyboard scroller)
 /// keeps from frame to frame, in its element's state: its keyboard
-/// scrolling in progress and the area its last frame painted, for the keys
-/// a click inside it sends there (U22k2d1m11, [`crate::scroller`]). It
-/// lives as long as frames draw the element.
+/// scrolling in progress, where its rows were (GF633, [`crate::hold`]) and
+/// the area its last frame painted, for the keys a click inside it sends
+/// there (U22k2d1m11, [`crate::scroller`]). It lives as long as frames draw the element.
 #[derive(Default)]
 pub(crate) struct AreaState {
     glide: Rc<Glide>,
+    hold: Hold,
     current: RefCell<Option<Rc<Area>>>,
 }
 
@@ -132,6 +134,11 @@ impl AreaState {
 
     pub(crate) fn glide(&self) -> &Rc<Glide> {
         &self.glide
+    }
+
+    /// Where its rows were in the last frame ([`crate::hold`]).
+    pub(crate) fn hold(&self) -> &Hold {
+        &self.hold
     }
 
     /// The area this frame painted: [`enter`]'s.
