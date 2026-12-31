@@ -1749,6 +1749,8 @@ pub fn build_query_env(
 /// `readLimits(cwd).limits` → `(maxWebSearches, maxSubagents)`: the file
 /// read as `readFile(…, "utf8")` + `JSON.parse` read it (S27b).
 fn read_tool_budget_limits(cwd: &str) -> [Option<f64>; 2] {
+    let home = paths::home_dir().to_string_lossy().into_owned();
+    let cwd = &crate::limits_store::caps_folder(&home, cwd);
     let file = paths::claudius_root()
         .join("limits")
         .join(format!("{}.json", paths::encode_project_dir(cwd)));
@@ -2742,7 +2744,8 @@ impl Session {
     /// The TS says nothing, and spending goes on past the caps (GF1056).
     fn warn_if_limits_unreadable(&self) {
         let home = paths::home_dir().to_string_lossy().into_owned();
-        let Some(problem) = crate::limits_store::problem(&home, &self.cwd) else {
+        let caps = crate::limits_store::caps_folder(&home, &self.cwd);
+        let Some(problem) = crate::limits_store::problem(&home, &caps) else {
             return;
         };
         self.broadcast(json!({

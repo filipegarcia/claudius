@@ -72,6 +72,54 @@ pub fn empty_state() -> Value {
     json!({"limits": {}, "overrides": {}, "audit": []})
 }
 
+/// The folder whose caps apply to work done in `cwd` (GF512). The TS reads
+/// them by the session's own folder, so a worktree had none. A workspace's
+/// own folder, and one with caps of its own, is itself. Else it is the
+/// workspace a fork's worktree was made from, the one `cwd` lies in, or the
+/// repository a git worktree belongs to.
+pub fn caps_folder(home: &str, cwd: &str) -> String {
+    // By their text: no other workspace's folder is asked, as one on a disk
+    // that doesn't answer would hold this up (GF887).
+    let dir = node_path::resolve(&[cwd]);
+    let roots: Vec<String> = crate::workspaces::list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|w| node_path::resolve(&[&w.root_path]))
+        .collect();
+    let own = read_limits(home, cwd);
+    if roots.contains(&dir)
+        // A file that can't be read is its own to report.
+        || !own.is_ok_and(|s| s["limits"].as_object().is_some_and(serde_json::Map::is_empty))
+    {
+        return cwd.to_owned();
+    }
+    let str_at = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    let forked = crate::fork_worktrees::read_index().ok().and_then(|forks| {
+        let forks = forks.as_object()?;
+        forks
+            .values()
+            .find(|f| str_at(f, "cwd").is_some_and(|c| c == cwd))
+            .and_then(|f| str_at(f, "sourceCwd"))
+    });
+    let holding = |dir: &str| {
+        let inside = roots
+            .iter()
+            .filter(|r| dir == r.as_str() || dir.starts_with(&format!("{r}/")));
+        inside.max_by_key(|r| r.len()).cloned()
+    };
+    // A worktree's `.git` is a file: `gitdir: <repository>/.git/worktrees/<name>`.
+    let repository = || {
+        let link = std::fs::read_to_string(format!("{dir}/.git")).ok()?;
+        let dir = node_path::resolve(&[&dir, link.trim().strip_prefix("gitdir:")?.trim()]);
+        let (repo, _) = dir.rsplit_once("/.git/worktrees/")?;
+        holding(repo)
+    };
+    forked
+        .or_else(|| holding(&dir))
+        .or_else(repository)
+        .unwrap_or_else(|| cwd.to_owned())
+}
+
 const ESCAPES: &str = "limits path escapes base directory";
 
 /// `readLimits(cwd)`.

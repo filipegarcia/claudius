@@ -63,9 +63,11 @@ fn home() -> String {
     paths::home_dir().to_string_lossy().into_owned()
 }
 
-/// `resolveTrustedCwd(url.searchParams.get("cwd"))`.
+/// `resolveTrustedCwd(url.searchParams.get("cwd"))`, and the folder whose
+/// caps apply there: a worktree's are its workspace's (GF512).
 fn trusted(q: Option<&str>) -> Option<String> {
     trusted_cwd::resolve_trusted_cwd(search_param(q, "cwd").as_deref())
+        .map(|cwd| store::caps_folder(&home(), &cwd))
 }
 
 /// `try { body = await req.json() } catch { return 400 }`.
