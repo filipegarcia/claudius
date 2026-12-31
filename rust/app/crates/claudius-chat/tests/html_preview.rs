@@ -39,7 +39,7 @@ struct FakePane {
 }
 
 impl NativePane for FakePane {
-    fn place(&mut self, _: Bounds<Pixels>, shown: bool) {
+    fn place(&mut self, _: Bounds<Pixels>, _: f32, shown: bool) {
         self.log
             .borrow_mut()
             .push(if shown { "shown" } else { "hidden" }.into());
