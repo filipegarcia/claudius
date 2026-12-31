@@ -993,6 +993,13 @@ fn an_unreadable_file_keeps_the_page() {
     ui.type_in("settings-input-model", "haiku");
     ui.enter();
     assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+    // Raw JSON has no box to type over the unread file in.
+    ui.click("settings-mode-toggle");
+    assert!(ui.read(|s| s.raw_editor(Scope::User).is_none()));
+    assert!(!ui.read(|s| s.can_save()));
+    ui.click("save-draft");
+    assert_eq!(data.patches(), vec![]);
+    ui.click("settings-mode-toggle");
     *data.read_fail.lock().unwrap() = None;
     ui.click("settings-refresh");
     assert!(!ui.drawn("settings-unread"));

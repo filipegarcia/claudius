@@ -1140,8 +1140,8 @@ impl SettingsScreen {
             if let Some(editor) = self.editors.get_mut(&id) {
                 editor.pending = pending;
             }
-            self.bump_draft_version(scope);
             if pending {
+                self.bump_draft_version(scope);
                 self.force_reseed.remove(&scope);
             }
         }
