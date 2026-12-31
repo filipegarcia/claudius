@@ -330,6 +330,7 @@ fn store(active: &str) -> String {
     .to_string()
 }
 
+/// Regression guard: the rebuild itself runs apart since GF77.
 #[test]
 fn an_account_switch_finishes() {
     let rig = Rig::new(&slow_exit());
@@ -502,19 +503,24 @@ fn a_plan_acceptance_reaches_the_cli() {
 
 // ------------------------------------------------ git, customizations
 
+/// Two steps, `git add` then `git commit`, and the client leaves during the
+/// first (held in a clean filter).
 #[test]
 fn a_commit_finishes() {
     let rig = Rig::new(&json!({}));
-    let ws = rig.repo("touch started; while [ ! -e gate ]; do sleep 0.05; done");
+    let ws = rig.repo("true");
+    let filter = "touch started; while [ ! -e gate ]; do sleep 0.05; done; cat";
+    rig.git(&["config", "filter.slow.clean", filter]);
+    let project = &rig.world.project;
+    std::fs::write(project.join(".gitattributes"), "slow.txt filter=slow\n").unwrap();
+    std::fs::write(project.join("slow.txt"), "two\n").unwrap();
     let s = begin(
         rig.port,
         "POST",
         &format!("/api/workspaces/{ws}/git/commit"),
-        &json!({"message": "m"}),
+        &json!({"message": "m", "stagePaths": ["slow.txt"]}),
     );
-    wait_until("the hook", LONG, || {
-        rig.world.project.join("started").exists()
-    });
+    wait_until("the filter", LONG, || project.join("started").exists());
     leave(s);
     rig.open_gate();
     wait_until("the commit", LONG, || rig.commits() == 1);
@@ -526,7 +532,8 @@ fn slow_answer() -> Value {
         {"$text": "A tidy change."}, {"$mark": "answered"}]}]})
 }
 
-/// Nothing is stored: what finishes is the CLI's own turn.
+/// Regression guard: the answer is only returned, never stored, and a dropped
+/// query let its CLI finish and exit before the layer too.
 #[test]
 fn a_commit_message_finishes() {
     let rig = Rig::new(&slow_answer());
@@ -542,6 +549,7 @@ fn a_commit_message_finishes() {
     leave(s);
     rig.open_gate();
     wait_for(&rig.file("events"), "answered");
+    wait_for(&rig.file("events"), "eof");
 }
 
 #[test]
