@@ -15,7 +15,7 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon,
-    inner_radius, panel, pill, step, tint,
+    inner_radius, panel, pill, plain_icon, step, tint,
 };
 use crate::permission::{
     AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, CLAUDE_LEAD, Decision, PermissionAction, PermissionCard,
@@ -298,16 +298,16 @@ impl PermissionView {
                     .gap(px(4.))
                     .text_size(px(10.))
                     .text_color(h(c.muted))
+                    .hover(move |s| s.text_color(h(c.foreground)))
                     .pressable(Role::Button, card.input_toggle_label(), c.accent)
                     .disclosure(self.form.show_input)
-                    .children(icon(
+                    .children(plain_icon(
                         if self.form.show_input {
                             "ChevronDown"
                         } else {
                             "ChevronRight"
                         },
                         12.,
-                        h(c.muted),
                     ))
                     .child(SharedString::from(card.input_toggle_label().to_uppercase()))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -619,16 +619,16 @@ impl Render for PermissionView {
                 .gap(px(6.))
                 .text_size(px(10.))
                 .text_color(h(c.muted))
+                .hover(move |s| s.text_color(h(c.foreground)))
                 .pressable(Role::Button, card.input_toggle_label(), c.accent)
                 .disclosure(self.form.show_input)
-                .children(icon(
+                .children(plain_icon(
                     if self.form.show_input {
                         "ChevronDown"
                     } else {
                         "ChevronRight"
                     },
                     12.,
-                    h(c.muted),
                 ))
                 .child(SharedString::from(card.input_toggle_label().to_uppercase()))
                 .on_click(cx.listener(|this, _, _, cx| {

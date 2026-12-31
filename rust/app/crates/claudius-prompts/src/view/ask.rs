@@ -18,7 +18,9 @@ use claudius_gpui_theme::thin_scroll::thin_scroll;
 use claudius_theme::chat::ChatSize;
 
 use super::preview::HtmlPreview;
-use super::style::{Colors, Look, a, button, caps, clickable, h, icon, step, tint, white};
+use super::style::{
+    Colors, Look, a, button, caps, clickable, h, header_button, icon, step, tint, white,
+};
 use crate::arm::should_dismiss_on_backdrop_click;
 use crate::ask::{
     ArrowOut, AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, DroppedFile,
@@ -697,6 +699,7 @@ impl AskView {
                 } else {
                     (h(c.border), h(c.panel_2), h(c.muted))
                 };
+                let idle = !active && !ready;
                 strip = strip.child(
                     clickable(format!("ask-tab-{i}"))
                         .flex_none()
@@ -711,6 +714,7 @@ impl AskView {
                         .py(px(2.))
                         .text_size(px(10.))
                         .text_color(fg)
+                        .when(idle, |d| d.hover(move |s| s.bg(h(c.panel))))
                         .pressable(Role::Tab, chip.clone(), c.accent)
                         .aria_selected(active)
                         .children(ready.then(|| icon("Check", 12., fg)).flatten())
@@ -725,23 +729,17 @@ impl AskView {
         if self.has_minimize {
             first_right = false;
             row = row.child(
-                clickable("ask-minimize")
+                header_button("ask-minimize", "Minus", &c)
                     .ml_auto()
-                    .rounded(px(4.))
-                    .p(px(4.))
                     .pressable(Role::Button, "Minimize", c.accent)
-                    .children(icon("Minus", 16., h(c.muted)))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Dismiss)))
                     .a11y(),
             );
         }
         row.child(
-            clickable("ask-cancel")
+            header_button("ask-cancel", "X", &c)
                 .when(first_right, |d| d.ml_auto())
-                .rounded(px(4.))
-                .p(px(4.))
                 .pressable(Role::Button, "Cancel", c.accent)
-                .children(icon("X", 16., h(c.muted)))
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Cancel)))
                 .a11y(),
         )
@@ -900,6 +898,7 @@ impl AskView {
         };
         list = list.child(
             clickable("ask-option-other")
+                .when(!w.show_other, |d| d.hover(move |s| s.bg(a(c.panel_2, 60.))))
                 .mb(px(4.))
                 .flex()
                 .items_start()

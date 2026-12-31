@@ -9,7 +9,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    Styled as _, div, px, relative,
+    StyleRefinement, Styled as _, div, px, relative,
 };
 
 /// The palette colors the cards use.
@@ -89,11 +89,29 @@ pub fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
 }
 
+/// An icon in its parent's text color, which a hover on the parent changes.
+pub fn plain_icon(name: &str, size: f32) -> Option<Icon> {
+    icons::icon(name).map(|i| Icon::new(i).size(px(size)))
+}
+
 /// A clickable element with an id and a test selector.
 pub fn clickable(id: impl Into<SharedString>) -> Stateful<Div> {
     let id: SharedString = id.into();
     let sel = id.to_string();
     div().id(id).debug_selector(move || sel).cursor_pointer()
+}
+
+/// A card header's icon button (`rounded p-1 text-[var(--muted)]
+/// hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]`): the caller
+/// makes it pressable. The icon takes the button's text color.
+pub fn header_button(id: impl Into<SharedString>, icon_name: &str, c: &Colors) -> Stateful<Div> {
+    let (fg, bg) = (h(c.foreground), h(c.panel_2));
+    clickable(id)
+        .rounded(px(4.))
+        .p(px(4.))
+        .text_color(h(c.muted))
+        .hover(move |s| s.bg(bg).text_color(fg))
+        .children(plain_icon(icon_name, 16.))
 }
 
 /// The button looks the cards use.
@@ -109,6 +127,37 @@ pub enum Look {
     DangerSolid,
     /// The auto-mode tip's `border-[var(--accent)]/40 bg-[var(--accent)]/10`.
     AccentSoft,
+    /// The plan's Accept beside "use auto mode": `border-[var(--accent)]/50
+    /// bg-[var(--panel)] text-[var(--accent)]`.
+    AccentOutline,
+    /// The plan's "Send feedback": `border-violet-500/50 bg-violet-500/15
+    /// text-violet-100`.
+    Violet,
+}
+
+impl Look {
+    /// The label's and the icon's color.
+    fn text(self, c: &Colors) -> Hsla {
+        match self {
+            Look::Primary | Look::DangerSolid => white(),
+            Look::Secondary => h(c.foreground),
+            Look::Danger => tint(c, "red-300", "red-600"),
+            Look::AccentSoft | Look::AccentOutline => h(c.accent),
+            Look::Violet => tint(c, "violet-100", "violet-700"),
+        }
+    }
+
+    /// The look under the pointer (its `hover:` classes).
+    fn hover(self, s: StyleRefinement, c: &Colors) -> StyleRefinement {
+        match self {
+            Look::Primary => s.opacity(0.9),
+            Look::Secondary | Look::AccentOutline => s.bg(h(c.panel_2)),
+            Look::Danger => s.bg(a(step("red-500"), 20.)),
+            Look::DangerSolid => s.bg(h(step("red-500"))),
+            Look::AccentSoft => s.bg(a(c.accent, 20.)),
+            Look::Violet => s.bg(a(step("violet-500"), 25.)),
+        }
+    }
 }
 
 /// A button: `px-3 py-1.5 text-sm rounded-md` (`small`: `text-xs`).
@@ -123,13 +172,21 @@ pub fn button(
     c: &Colors,
 ) -> A11yExtra<Stateful<Div>> {
     let label: SharedString = label.into();
-    button_base(id, look, small, c)
+    button_base(id, look, small, disabled, c)
         .child(label.clone())
         .when(disabled, |b| b.opacity(0.4).cursor_default())
         .pressable_or_disabled(disabled, Role::Button, label, c.accent)
 }
 
-fn button_base(id: impl Into<SharedString>, look: Look, small: bool, c: &Colors) -> Stateful<Div> {
+/// A disabled button keeps its look under the pointer
+/// (`disabled:opacity-40` comes after `hover:`).
+fn button_base(
+    id: impl Into<SharedString>,
+    look: Look,
+    small: bool,
+    disabled: bool,
+    c: &Colors,
+) -> Stateful<Div> {
     let base = clickable(id)
         .flex()
         .items_center()
@@ -139,26 +196,30 @@ fn button_base(id: impl Into<SharedString>, look: Look, small: bool, c: &Colors)
         .rounded(px(6.))
         .text_size(px(if small { 12. } else { 14. }))
         .line_height(px(if small { 16. } else { 20. }))
-        .flex_none();
+        .flex_none()
+        .text_color(look.text(c))
+        .when(!disabled, |b| b.hover(|s| look.hover(s, c)));
     match look {
-        Look::Primary => base.bg(h(c.accent)).text_color(white()),
-        Look::Secondary => base
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground)),
+        Look::Primary => base.bg(h(c.accent)),
+        Look::Secondary => base.border_1().border_color(h(c.border)).bg(h(c.panel)),
         Look::Danger => base
             .border_1()
             .border_color(a(step("red-500"), 40.))
-            .bg(a(step("red-500"), 10.))
-            .text_color(tint(c, "red-300", "red-600")),
-        Look::DangerSolid => base.bg(a(step("red-500"), 90.)).text_color(white()),
+            .bg(a(step("red-500"), 10.)),
+        Look::DangerSolid => base.bg(a(step("red-500"), 90.)),
         Look::AccentSoft => base
             .border_1()
             .border_color(a(c.accent, 40.))
             .bg(a(c.accent, 10.))
-            .text_color(h(c.accent))
             .font_weight(FontWeight::MEDIUM),
+        Look::AccentOutline => base
+            .border_1()
+            .border_color(a(c.accent, 50.))
+            .bg(h(c.panel)),
+        Look::Violet => base
+            .border_1()
+            .border_color(a(step("violet-500"), 50.))
+            .bg(a(step("violet-500"), 15.)),
     }
 }
 
@@ -173,14 +234,8 @@ pub fn icon_button(
     c: &Colors,
 ) -> A11yExtra<Stateful<Div>> {
     let label: SharedString = label.into();
-    let fg = match look {
-        Look::Primary | Look::DangerSolid => white(),
-        Look::Secondary => h(c.foreground),
-        Look::Danger => tint(c, "red-300", "red-600"),
-        Look::AccentSoft => h(c.accent),
-    };
-    button_base(id, look, false, c)
-        .children(icon(icon_name, 14., fg))
+    button_base(id, look, false, disabled, c)
+        .children(icon(icon_name, 14., look.text(c)))
         .child(label.clone())
         .when(disabled, |b| b.opacity(0.4).cursor_default())
         .pressable_or_disabled(disabled, Role::Button, label, c.accent)
@@ -199,7 +254,8 @@ pub const TEXT_SM_LINE: f32 = 20.;
 /// A rounded pill (`rounded-full border px-1.5 py-0.5 font-mono text-[9px]`,
 /// PermissionPrompt.tsx:164, McpElicitationPrompt.tsx:118): its line is the
 /// page's 1.5, so it is 13.5 + 2 x 2 + 2 = 19.5 px tall, as in Chromium,
-/// and a header's caps row with one is that tall.
+/// and a header's caps row with one is that tall. A name wider than the
+/// row wraps in it.
 pub fn pill(text: impl Into<SharedString>, fg: Hsla, border: Hsla, bg: Hsla) -> Div {
     div()
         .flex_none()

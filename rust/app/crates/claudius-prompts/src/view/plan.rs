@@ -18,7 +18,7 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, caps, clickable, clipped_fill, h,
-    icon, icon_button, panel, step, tint,
+    header_button, icon, icon_button, panel, step, tint,
 };
 use std::sync::Arc;
 
@@ -466,6 +466,7 @@ impl PlanView {
                     .border_1()
                     .border_color(a(step("violet-500"), 40.))
                     .bg(h(c.panel))
+                    .hover(move |s| s.bg(h(c.panel_2)))
                     .px(px(16.))
                     .py(px(8.))
                     .text_size(px(14.))
@@ -512,12 +513,6 @@ impl Render for PlanView {
             Self::LEADING
         };
         let violet_fg = tint(&c, "violet-200", "violet-700");
-        let header_btn = |id: &'static str, name: &str| {
-            clickable(id)
-                .rounded(px(4.))
-                .p(px(4.))
-                .children(icon(name, 16., h(c.muted)))
-        };
         let header = div()
             .debug_selector(|| "plan-overlay-header".into())
             .flex()
@@ -545,13 +540,13 @@ impl Render for PlanView {
                     ),
             )
             .child(
-                header_btn("plan-overlay-minimize", "Minus")
+                header_button("plan-overlay-minimize", "Minus", &c)
                     .pressable(Role::Button, "Minimize", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.set_minimized(true, cx)))
                     .a11y(),
             )
             .child(
-                header_btn("plan-overlay-close", "X")
+                header_button("plan-overlay-close", "X", &c)
                     .pressable(Role::Button, "Close", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx)))
                     .a11y(),
@@ -797,7 +792,7 @@ impl Render for PlanView {
                     "Check",
                     accept_label,
                     if auto_mode_available {
-                        Look::AccentSoft
+                        Look::AccentOutline
                     } else {
                         Look::Primary
                     },
@@ -838,15 +833,14 @@ impl Render for PlanView {
                     "plan-overlay-reject",
                     if has_feedback { "MessageSquare" } else { "X" },
                     reject_label,
-                    Look::Secondary,
+                    if has_feedback {
+                        Look::Violet
+                    } else {
+                        Look::Secondary
+                    },
                     false,
                     &c,
                 )
-                .when(has_feedback, |b| {
-                    b.border_color(a(step("violet-500"), 50.))
-                        .bg(a(step("violet-500"), 15.))
-                        .text_color(tint(&c, "violet-100", "violet-700"))
-                })
                 .on_click(cx.listener(|this, _, _, cx| this.reject(cx))),
             )
             .child(
@@ -1105,6 +1099,7 @@ impl Render for PlanBanner {
                         .border_1()
                         .border_color(a(step("violet-500"), 30.))
                         .bg(a(step("violet-500"), 10.))
+                        .hover(|s| s.bg(a(step("violet-500"), 20.)))
                         .px(px(8.))
                         .py(px(2.))
                         .text_size(px(10.))
