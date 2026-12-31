@@ -375,6 +375,17 @@ a claim from inside an element the focused node controls. Without a
 prepainted after the focused one. `crates/claudius-app/tests/a11y_tree.rs`
 checks the palette, and `window/a11y.rs`'s unit tests check the gate.
 
+GF459 lets an SVG draw only the images it carries (`svg_renderer.rs`). usvg's
+default resolver opens any path an `<image>` or `<feImage>` names, whatever
+the file is, and every image the app shows from bytes (the chat's previews and
+cards, the lightbox, Files, Assets, attached images) goes through this one
+renderer. `embedded_images_only` refuses every address but a `data:` one, and
+a `data:` image over 10 MB, over 40 million pixels, or compressed as SVGZ. An
+SVG inside the SVG follows the same rule.
+`crates/claudius-chat/tests/svg_images.rs` checks it through `Image`, as the
+app's pictures are drawn. The question previews keep their stricter options
+(`claudius-prompts/src/preview_svg.rs`: no image at all).
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -385,8 +396,9 @@ manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 `src/_accessibility.rs`. Remove the Cargo override once upstream
 passes the same wrap, baseline and tab-stop tests, keeps a removed focus's
 place, has a way to order a stop other than by paint, can zoom a
-window, lets a test window connect an assistive technology and honours an
-active descendant in a controlled list.
+window, lets a test window connect an assistive technology, honours an
+active descendant in a controlled list and has an SVG renderer that opens no
+file the SVG names.
 
 ## `gpui-base-0.10.0/`
 

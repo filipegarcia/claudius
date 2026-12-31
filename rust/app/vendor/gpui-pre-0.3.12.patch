@@ -2689,3 +2689,57 @@
      #[cfg(debug_assertions)]
      pub(crate) fn capture_node_info(&mut self, node_info: &FxHashMap<NodeId, NodeDebugInfo>) {
          self.last_node_info = node_info.clone();
+--- a/src/svg_renderer.rs
++++ b/src/svg_renderer.rs
+@@ -178,6 +178,7 @@
+                 select_font: font_resolver,
+                 select_fallback: fallback_selection,
+             },
++            image_href_resolver: embedded_images_only(),
+             ..Default::default()
+         };
+         Self {
+@@ -304,8 +305,43 @@
+     resvg::render(tree, transform, &mut pixmap.as_mut());
+ 
+     Ok(pixmap)
++}
++
++/// The largest `data:` image drawn inside an SVG: its bytes, and the pixels it decodes to.
++const MAX_EMBEDDED_BYTES: usize = 10 * 1024 * 1024;
++const MAX_EMBEDDED_PIXELS: u64 = 40_000_000;
++
++/// How an SVG's `<image>` and `<feImage>` load: only from a `data:` URL, up to a size.
++/// usvg's default opens any path the SVG names, whatever the file is. An SVG inside the
++/// SVG follows the same rule (usvg hands it this resolver).
++fn embedded_images_only() -> usvg::ImageHrefResolver<'static> {
++    let resolve = usvg::ImageHrefResolver::default_data_resolver();
++    usvg::ImageHrefResolver {
++        resolve_data: Box::new(move |mime, data, options| {
++            embedded_image_fits(mime, &data)
++                .then(|| resolve(mime, data, options))
++                .flatten()
++        }),
++        resolve_string: Box::new(|_, _| None),
++    }
+ }
+ 
++fn embedded_image_fits(mime: &str, data: &[u8]) -> bool {
++    // A compressed SVG has no size to check until it is unpacked.
++    if data.len() > MAX_EMBEDDED_BYTES || data.starts_with(&[0x1f, 0x8b]) {
++        return false;
++    }
++    let pixels = image::ImageReader::new(std::io::Cursor::new(data))
++        .with_guessed_format()
++        .ok()
++        .and_then(|reader| reader.into_dimensions().ok());
++    match pixels {
++        Some((width, height)) => u64::from(width) * u64::from(height) <= MAX_EMBEDDED_PIXELS,
++        // Not a bitmap: an SVG, or nothing usvg draws.
++        None => matches!(mime, "image/svg+xml" | "text/plain"),
++    }
++}
++
+ fn load_bundled_fonts(asset_source: &dyn AssetSource, db: &mut usvg::fontdb::Database) {
+     let font_paths = [
+         "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf",
