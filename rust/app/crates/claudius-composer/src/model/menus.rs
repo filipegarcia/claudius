@@ -216,9 +216,6 @@ impl Composer {
         if ctx.current_color.is_none() {
             ctx.current_color = Some(self.prompt_color().map(|c| c.name().to_owned()));
         }
-        if ctx.current_effort.is_none() {
-            ctx.current_effort = self.facts.effort.clone();
-        }
         ctx
     }
 
@@ -624,12 +621,6 @@ impl Composer {
             && let Some(models) = slash_args::models_of(Some(&d))
         {
             self.models = Some((for_id, models));
-            if let Some(cur) = d.get("currentModel").and_then(Value::as_str) {
-                self.slash_arg_ctx.current_model = Some(cur.to_owned());
-            }
-            if let Some(cap) = d.get("maxEffortLevel").and_then(Value::as_str) {
-                self.slash_arg_ctx.max_effort_level = Some(cap.to_owned());
-            }
         }
         self.sync_menus();
     }
@@ -644,6 +635,10 @@ impl Composer {
             && let Some(on) = emoji::emoji_enabled_of(&d)
         {
             self.emoji_enabled = on;
+            // `useMaxEffortLevel(cwd)` reads the same answer.
+            self.slash_arg_ctx.max_effort_level =
+                d["settings"]["maxEffortLevel"].as_str().map(str::to_owned);
+            self.sync_menus();
         }
     }
 
@@ -676,7 +671,13 @@ impl Composer {
         self.last_view = Some(view.clone());
         let changed = self.cwd != view.cwd
             || self.slash_commands != view.slash_commands
-            || self.skills != view.skills;
+            || self.skills != view.skills
+            || self.slash_arg_ctx.current_model != view.model
+            || self.slash_arg_ctx.current_effort != view.effort
+            || self.slash_arg_ctx.current_advisor.as_ref() != Some(&view.advisor_model);
+        self.slash_arg_ctx.current_model = view.model.clone();
+        self.slash_arg_ctx.current_effort = view.effort.clone();
+        self.slash_arg_ctx.current_advisor = Some(view.advisor_model.clone());
         self.cwd = view.cwd.clone();
         self.slash_commands = view.slash_commands.clone();
         self.skills = view.skills.clone();
@@ -841,7 +842,7 @@ impl Composer {
                 "Tab" if plain => {
                     let pick = hi.unwrap_or(0);
                     let val = rows[pick].value.clone();
-                    self.pick_slash_arg(&val);
+                    self.pick_slash_arg(&val, false, &mut o.out);
                 }
                 // CC 2.1.335: Enter runs what you typed unless you arrowed to a row.
                 "Enter" if plain => {
@@ -850,7 +851,7 @@ impl Composer {
                         return Some(o);
                     }
                     let val = rows[pick].value.clone();
-                    self.pick_slash_arg(&val);
+                    self.pick_slash_arg(&val, true, &mut o.out);
                 }
                 "Escape" => {
                     self.picker.arg_token = None;
@@ -933,8 +934,9 @@ impl Composer {
         }
     }
 
-    /// Pick a row in `SlashArgPicker` (CC 2.1.335).
-    fn pick_slash_arg(&mut self, value: &str) {
+    /// Pick a row in `SlashArgPicker` (CC 2.1.335); `submit`: run the
+    /// command with it (an arrowed Enter).
+    fn pick_slash_arg(&mut self, value: &str, submit: bool, out: &mut Vec<Out>) {
         if let Some(tok) = self.picker.arg_token.take() {
             let next = slash_args::apply_slash_arg(&self.value, &tok, value);
             let at = next.len();
@@ -946,6 +948,10 @@ impl Composer {
         }
         self.sync_menus();
         self.focus_request = true;
+        if submit {
+            let view = self.last_view.clone().unwrap_or_default();
+            out.append(&mut self.submit(&view));
+        }
     }
 
     /// `insertAtMention(rel)`, guarded the same way (CC 2.1.347).
@@ -1010,7 +1016,7 @@ impl Composer {
             }
             Some(Menu::SlashArg(m)) => {
                 if let Some(opt) = m.rows.get(index) {
-                    self.pick_slash_arg(&opt.value);
+                    self.pick_slash_arg(&opt.value, false, &mut out);
                 }
             }
             Some(Menu::Slash(m)) => {

@@ -35,6 +35,9 @@ pub mod helpers;
 
 use helpers::*;
 
+/// `showToast`'s own time (ChatSurface.tsx).
+pub const TOAST_MS: f64 = 2200.0;
+
 /// `WARNING_TOAST_MS` (ChatSurface.tsx:135).
 pub const WARNING_TOAST_MS: f64 = 6000.0;
 

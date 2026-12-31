@@ -617,3 +617,88 @@ fn enter_kept_down_after_a_pick_sends_nothing() {
     keys(cx, "enter");
     assert_eq!(sent(&fx), 1);
 }
+
+// ---- the caret, the argument menus, the toast --------------------------
+
+#[test]
+fn the_mention_and_command_menus_close_when_the_caret_leaves_their_token() {
+    let mut app = app();
+    let fx = fixture();
+    fx.set_files(&[("lib/foo.ts", false)]);
+    let (view, cx) = open(&mut app, &fx);
+    typed(cx, "see @lib");
+    wait(cx, 400);
+    assert!(drawn(cx, "composer-at-picker"));
+    // Inside the token it stays; past its `@` it closes.
+    keys(cx, "left");
+    assert!(drawn(cx, "composer-at-picker"));
+    keys(cx, "left left left left");
+    assert!(!drawn(cx, "composer-at-picker"));
+    keys(cx, "cmd-a backspace");
+    typed(cx, "/dep");
+    assert!(drawn(cx, "composer-slash-picker"));
+    // A selection is off every token.
+    keys(cx, "shift-left");
+    assert!(!drawn(cx, "composer-slash-picker"));
+    assert_eq!(editor_text(&view, cx), "/dep");
+}
+
+#[test]
+fn the_effort_menu_marks_the_sessions_level_and_an_arrowed_enter_runs_it() {
+    let mut app = app();
+    let fx = fixture();
+    let ready = EventLine {
+        at: 1.0,
+        data: json!({"type": "ready", "sessionId": S1}).to_string(),
+    };
+    let init = EventLine {
+        at: 2.0,
+        data: json!({"type": "sdk", "message": {
+            "type": "system", "subtype": "init", "uuid": "i1", "effort": "high",
+        }})
+        .to_string(),
+    };
+    fx.transcripts()
+        .insert_streaming(S1, &[ready, init], Vec::new());
+    let (view, cx) = open(&mut app, &fx);
+    typed(cx, "/effort ");
+    let Some(Menu::SlashArg(m)) = menu(&view, cx) else {
+        panic!("the argument menu")
+    };
+    let current: Vec<&str> = m
+        .rows
+        .iter()
+        .filter(|r| r.current)
+        .map(|r| r.value.as_str())
+        .collect();
+    assert_eq!(current, ["high"]);
+    keys(cx, "down");
+    let (names, hi) = rows(&view, cx);
+    let picked = names[hi].clone();
+    keys(cx, "enter");
+    assert_eq!(editor_text(&view, cx), "");
+    let said = format!("{:?}", (fx.calls(), fx.requests()));
+    assert!(said.contains(&format!("{picked:?}")), "{picked} in {said}");
+}
+
+#[test]
+fn a_toast_goes_away_after_its_time() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx);
+    let shown =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| view.read(cx).toast().map(str::to_owned));
+    view.update(cx, |v, cx| v.show_toast("one", cx));
+    wait(cx, 2000);
+    // A newer toast has its own whole time.
+    view.update(cx, |v, cx| v.show_toast("two", cx));
+    wait(cx, 2000);
+    assert_eq!(shown(cx).as_deref(), Some("two"));
+    wait(cx, 300);
+    assert_eq!(shown(cx), None);
+    view.update(cx, |v, cx| v.show_toast_for("warning", 6000., cx));
+    wait(cx, 5900);
+    assert_eq!(shown(cx).as_deref(), Some("warning"));
+    wait(cx, 200);
+    assert_eq!(shown(cx), None);
+}

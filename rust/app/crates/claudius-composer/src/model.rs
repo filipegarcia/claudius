@@ -136,6 +136,8 @@ pub enum Out {
     },
     /// `onNotice(message)`: ChatSurface's toast.
     Notice(String),
+    /// `showToast(message, ms)` for a time of its own.
+    NoticeFor(String, f64),
     /// A slash command's host half (U07d): an overlay, a page, a picker,
     /// the clipboard, ...
     Host(dispatch::Host),
@@ -167,6 +169,11 @@ pub struct SessionView {
     pub skills: Vec<String>,
     /// `session.cwd` (the `@` search's, and the emoji setting's).
     pub cwd: Option<String>,
+    /// `session.model`, `session.effort` and `session.advisorModel`: the
+    /// argument menus' `currentModel`, `currentEffort`, `currentAdvisor`.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub advisor_model: Option<String>,
 }
 
 /// A row of the queue strip (`QueuedMessage`).
@@ -226,6 +233,9 @@ impl SessionView {
             slash_commands: state.slash_commands.clone(),
             skills: state.skills.clone(),
             cwd: state.cwd.as_str().map(str::to_owned),
+            model: state.model.as_str().map(str::to_owned),
+            effort: state.effort.as_str().map(str::to_owned),
+            advisor_model: state.advisor_model.clone(),
         }
     }
 }
@@ -983,6 +993,22 @@ impl Composer {
         self.sync_menus();
     }
 
+    /// The textarea's `onSelect`: [`Self::caret_moved`], where a selection
+    /// is off every `@` and `/` token.
+    pub fn selection_moved(&mut self, sel: Selection) -> Vec<Out> {
+        if sel.start == sel.end {
+            return self.caret_moved(sel.start);
+        }
+        self.picker.at_query = None;
+        self.picker.at_open_start = None;
+        self.picker.open = false;
+        self.picker.slash_query = None;
+        self.picker.slash_open_start = None;
+        self.picker.slash_at_start = false;
+        self.sync_menus();
+        self.commit()
+    }
+
     /// CC 2.1.347: caret moved without editing (click, arrow keys). Open `@`
     /// and `/` menus follow only the token whose sigil sits at `open_start`,
     /// closing if the caret moved to another token or off every token.
@@ -1011,9 +1037,6 @@ impl Composer {
                 self.picker.slash_at_start = false;
             }
             self.picker.slash_query = next;
-        }
-        if self.picker.arg_token.is_some() {
-            self.picker.arg_token = slash_args::slash_arg_token_before_caret(&self.value, caret_b);
         }
         self.sync_menus();
         self.commit_into(&mut out);
@@ -2171,7 +2194,8 @@ impl Composer {
                     self.undelivered(out, then, error);
                 }
                 Action::Announce(msg) => self.announce(out, msg),
-                Action::Toast { text, .. } => out.push(Out::Notice(text)),
+                Action::Toast { text, ms: None } => out.push(Out::Notice(text)),
+                Action::Toast { text, ms: Some(ms) } => out.push(Out::NoticeFor(text, ms)),
                 Action::Host(h) => out.push(Out::Host(h)),
                 Action::Call { call, then } => {
                     let token = then.map(|then| {

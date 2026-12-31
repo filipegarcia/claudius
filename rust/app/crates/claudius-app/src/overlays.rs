@@ -33,7 +33,7 @@ use claudius_overlays::diff::diff_refresh_token;
 use claudius_overlays::help::{CheatsheetModel, HelpModel};
 use claudius_overlays::palette::{build_items, workspace_id_from_pathname};
 use claudius_overlays::skills::SkillsModel;
-use claudius_overlays::slash::SLASH_COMMANDS;
+use claudius_overlays::slash::{SLASH_COMMANDS, SdkCommandInfo};
 use claudius_overlays::status::{Account, StatusFacts};
 use claudius_overlays::transcript_search::{SearchEntry, TranscriptSearchModel};
 use claudius_overlays::transcript_viewer::{TranscriptBlock, TranscriptRow, TranscriptViewerModel};
@@ -1218,8 +1218,16 @@ impl Shell {
 
     /// ChatSurface's `showToast(text)`: the chat's toast, the composer's.
     pub(crate) fn chat_toast(&self, text: String, cx: &mut Context<Self>) {
+        self.chat_toast_for(text, None, cx);
+    }
+
+    /// `showToast(text, ms)`.
+    pub(crate) fn chat_toast_for(&self, text: String, ms: Option<f64>, cx: &mut Context<Self>) {
         if let Some(c) = self.composer() {
-            c.update(cx, |c, cx| c.show_toast(text, cx));
+            c.update(cx, |c, cx| match ms {
+                Some(ms) => c.show_toast_for(text, ms, cx),
+                None => c.show_toast(text, cx),
+            });
         }
     }
 
@@ -1244,8 +1252,8 @@ impl Shell {
                     this.close_overlay(window, cx);
                 }
                 for a in settle(&Then::Renamed, Settled::Call(v.as_ref())) {
-                    if let Action::Toast { text, .. } = a {
-                        this.chat_toast(text, cx);
+                    if let Action::Toast { text, ms } = a {
+                        this.chat_toast_for(text, ms, cx);
                     }
                 }
             })
@@ -1353,6 +1361,48 @@ impl Shell {
         };
         let model = HelpModel::new(commands, skills, topic);
         self.open_help_view(OverlayKind::Help, HelpContent::Commands(model), window, cx);
+        self.load_help_commands(window, cx);
+    }
+
+    /// `useSdkCommands(sessionId)` for the open `/help`: the composer's
+    /// list at once, then the session's. A failed read keeps what shows.
+    fn load_help_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, OverlayView::Help(help))) = &self.overlay.view else {
+            return;
+        };
+        let help = help.downgrade();
+        let loaded = self
+            .composer()
+            .and_then(|c| c.read(cx).model().sdk_commands().map(sdk_command_infos));
+        if loaded.is_some() {
+            let _ = help.update(cx, |v, cx| v.set_rich_commands(loaded, cx));
+        }
+        let (Some(target), Some(sid)) = (self.composer_target.clone(), self.chat_session_id(cx))
+        else {
+            return;
+        };
+        let rx = target.fetch(FetchRequest {
+            id: FetchId(0),
+            method: "GET",
+            url: format!(
+                "/api/sessions/{}/commands",
+                crate::route::encode_uri_component(&sid)
+            ),
+            headers: Vec::new(),
+            body: None,
+        });
+        cx.spawn_in(window, async move |_, cx| {
+            if let Ok(FetchOutcome::Response { status, body }) = rx.await
+                && (200..300).contains(&status)
+                && let Ok(d) = serde_json::from_str(&body)
+                && let Some(list) = claudius_composer::slash::sdk_commands_of(Some(&d))
+            {
+                let _ = help.update(cx, |v, cx| {
+                    v.set_rich_commands(Some(sdk_command_infos(&list)), cx);
+                });
+            }
+        })
+        .detach();
     }
 
     fn open_help_view(
@@ -1631,6 +1681,19 @@ fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         }
         None => None,
     }
+}
+
+/// The composer's command rows as `/help` reads them.
+fn sdk_command_infos(list: &[claudius_composer::slash::SdkCommand]) -> Vec<SdkCommandInfo> {
+    list.iter()
+        .map(|c| SdkCommandInfo {
+            name: c.name.clone(),
+            description: c.description.clone(),
+            argument_hint: c.argument_hint.clone(),
+            aliases: c.aliases.clone(),
+            builtin: claudius_agent::js::truthy(&c.builtin),
+        })
+        .collect()
 }
 
 /// The status card's facts off a chat's state (ChatSurface.tsx:3161-3178),

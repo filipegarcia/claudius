@@ -282,3 +282,25 @@ fn copy_puts_the_last_response_on_the_clipboard() {
     });
     assert_eq!(toast.as_deref(), Some("Copied last response"));
 }
+
+#[test]
+fn help_shows_the_sessions_own_command_descriptions() {
+    let mut app = app();
+    let (shell, fx, cx) = open(&mut app);
+    fx.set_sdk_commands(serde_json::json!([
+        {"name": "deploy", "description": "Ships the build.", "argumentHint": "<env>"},
+    ]));
+    send(&shell, cx, "/help");
+    let described = cx.read(|cx| {
+        let v = shell.read(cx).help_overlay().expect("the help");
+        match v.read(cx).content() {
+            HelpContent::Commands(m) => m
+                .all()
+                .iter()
+                .find(|c| c.name == "deploy")
+                .map(|c| c.description.clone()),
+            HelpContent::Shortcuts(_) => None,
+        }
+    });
+    assert_eq!(described.as_deref(), Some("Ships the build."));
+}

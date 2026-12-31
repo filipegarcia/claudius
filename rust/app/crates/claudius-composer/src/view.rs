@@ -71,6 +71,7 @@
 //! ([`ComposerEvent::Store`]).
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -102,7 +103,7 @@ use gpui_kit::{
 };
 use serde_json::json;
 
-use crate::dispatch::{Host, PickerClaim, SendFacts};
+use crate::dispatch::{Host, PickerClaim, SendFacts, TOAST_MS};
 use crate::focus::{FocusAt, HostFocus, KeyPath, Pending, ReadyDeps};
 use crate::intake;
 use crate::model::{
@@ -446,8 +447,12 @@ pub struct ComposerView {
     applied_rev: u64,
     placeholder: &'static str,
     disabled: bool,
-    /// ChatSurface's toast (`onNotice`), until the next send.
+    /// ChatSurface's toast (`onNotice`), until its time is up.
     toast: Option<String>,
+    /// The shown toast's timer (`toastTimerRef`).
+    toast_timer: Option<Task<()>>,
+    /// The editor's selection when an open menu last followed it.
+    menu_sel: Option<Range<usize>>,
     /// The keys' clock's origin (`performance.now()`'s, for the
     /// double-Escape tracker): the executor's clock, so a test's virtual
     /// time drives it.
@@ -533,6 +538,10 @@ impl ComposerView {
             if matches!(ev, InputEvent::Change) {
                 this.on_editor_change(window, cx);
             }
+        });
+        // The textarea's `onSelect` (PromptInput.tsx:2663).
+        let on_select = cx.observe_in(&editor, window, |this, _, window, cx| {
+            this.on_editor_select(window, cx);
         });
         let on_sudo = cx.subscribe_in(
             &sudo,
@@ -621,6 +630,8 @@ impl ComposerView {
             placeholder,
             disabled: false,
             toast: None,
+            toast_timer: None,
+            menu_sel: None,
             started: cx.background_executor().now(),
             timers: HashMap::new(),
             focus_deps: ReadyDeps::default(),
@@ -648,6 +659,7 @@ impl ComposerView {
             uploads: None,
             _subs: vec![
                 on_edit,
+                on_select,
                 on_sudo,
                 intercept,
                 on_activation,
@@ -946,10 +958,23 @@ impl ComposerView {
         self.act(window, cx, Composer::clear_session);
     }
 
-    /// ChatSurface's `showToast(text)` from the page (U07i: an export that
-    /// failed), until the next send.
+    /// ChatSurface's `showToast(text)`.
     pub fn show_toast(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.show_toast_for(text, TOAST_MS, cx);
+    }
+
+    /// `showToast(text, ms)`: a newer toast takes over the timer.
+    pub fn show_toast_for(&mut self, text: impl Into<String>, ms: f64, cx: &mut Context<Self>) {
         self.toast = Some(text.into());
+        self.toast_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs_f64(ms / 1000.))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.toast = None;
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -1630,6 +1655,9 @@ impl ComposerView {
             start: sel.start,
             end: sel.end,
         };
+        if k.key == "Enter" {
+            self.refresh_facts();
+        }
         let Some(outcome) = self.model.picker_key(&k, sel) else {
             return false;
         };
@@ -1719,6 +1747,35 @@ impl ComposerView {
             return;
         }
         let outs = self.model.edited(&value, caret, composing);
+        self.run(outs, window, cx);
+    }
+
+    /// The editor's selection may have moved: an open menu follows it.
+    fn on_editor_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = self.model.picker();
+        if picker.at_query.is_none() && !picker.open {
+            self.menu_sel = None;
+            return;
+        }
+        let (sel, composing) = self.editor.update(cx, |s, cx| {
+            (
+                s.selected_range(),
+                s.marked_text_range(window, cx).is_some(),
+            )
+        });
+        // An edit's own `Change`, and the model's own writes, come first.
+        if composing
+            || self.model.text_rev() != self.applied_rev
+            || self.editor.read(cx).value().as_ref() != self.model.value()
+            || self.menu_sel.as_ref() == Some(&sel)
+        {
+            return;
+        }
+        self.menu_sel = Some(sel.clone());
+        let outs = self.model.selection_moved(crate::model::Selection {
+            start: sel.start,
+            end: sel.end,
+        });
         self.run(outs, window, cx);
     }
 
@@ -1905,7 +1962,8 @@ impl ComposerView {
                 Out::ClearTimer { id } => {
                     self.timers.remove(&id);
                 }
-                Out::Notice(msg) => self.toast = Some(msg),
+                Out::Notice(msg) => self.show_toast(msg, cx),
+                Out::NoticeFor(msg, ms) => self.show_toast_for(msg, ms, cx),
                 Out::Host(h) => cx.emit(ComposerEvent::Host(h)),
                 Out::Voice(v) => self.run_voice(v, window, cx),
             }
