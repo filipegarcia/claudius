@@ -82,6 +82,32 @@ fn read_parsed(cwd: &str, key: &str) -> Option<Value> {
     js_string::parse(&text).ok()
 }
 
+/// Why the saved strip can't be read, when its DB is there but fails (a
+/// damaged or locked file): [`get_open_tabs`] answers "no tabs" then, which
+/// a page would save over the real ones. No DB yet, and one without the
+/// table, hold no strip.
+pub fn read_error(cwd: &str) -> Option<anyhow::Error> {
+    if !crate::paths::db_path(cwd).exists() {
+        return None;
+    }
+    let read = open_db(cwd, Mode::ReadOnly).and_then(|db| {
+        db.with(|c| {
+            c.query_row(
+                "SELECT value FROM ui_state WHERE key = ?",
+                js_params![KEY],
+                |_| Ok(()),
+            )
+            .optional()
+        })
+        .map_err(|e| anyhow::anyhow!(crate::db::sqlite_message(&e)))
+    });
+    // Nor does one outside WAL mode, until a write switches it.
+    read.err().filter(|e| {
+        let e = e.to_string();
+        !e.starts_with("no such table") && !e.contains("readonly database")
+    })
+}
+
 /// The string items of a parsed array, in order, duplicates kept.
 fn strings_of(v: Option<Value>) -> Vec<String> {
     match v {

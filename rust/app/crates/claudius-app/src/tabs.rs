@@ -99,16 +99,41 @@ impl TabStrip {
         self.normalize();
     }
 
-    /// [`Self::hydrate`] once a read lands after the first one failed: the
-    /// tabs and pins made meanwhile stay, after the saved ones.
-    pub fn rehydrate(&mut self, saved: &OpenTabs) {
+    /// A later read of the saved strip: it replaces this one, with the tabs
+    /// and pins added since `known` (what the strip held when it was last
+    /// the saved one) after its own. The bound tab stays bound if it is
+    /// still there and the saved active one, or added since. Whether
+    /// anything added isn't saved yet.
+    pub fn refresh(&mut self, saved: &OpenTabs, known: &TabStrip) -> bool {
+        let added = |now: &[String], then: &[String]| -> Vec<String> {
+            now.iter().filter(|t| !then.contains(t)).cloned().collect()
+        };
+        self.tabs = added(&self.tabs, &known.tabs);
+        let pins = added(&self.pinned, &known.pinned);
         let mut saved = saved.clone();
-        for id in &self.pinned {
-            if !saved.pinned.contains(id) {
-                saved.pinned.push(id.clone());
+        let mut unsaved = self.tabs.iter().any(|t| !saved.tabs.contains(t));
+        for id in pins {
+            if !saved.pinned.contains(&id) {
+                saved.pinned.push(id);
+                unsaved = true;
             }
         }
+        let active = saved.active_id.as_deref().filter(|a| !a.is_empty());
+        self.bound = self.bound.take().filter(|b| {
+            self.tabs.contains(b)
+                || (saved.tabs.contains(b) && active.is_none_or(|a| a == b.as_str()))
+        });
+        self.last_added = self.bound.clone();
         self.hydrate(&saved);
+        unsaved
+    }
+
+    /// The strip without the tab the chat is on, so that a
+    /// [`Self::refresh`] over it keeps that tab.
+    pub fn without_bound(&self, bound: Option<&str>) -> TabStrip {
+        let mut strip = self.clone();
+        strip.tabs.retain(|t| Some(t.as_str()) != bound);
+        strip
     }
 
     /// Binds the chat to a session (`switchSession`, a boot resume, a new

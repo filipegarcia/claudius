@@ -156,6 +156,9 @@ struct WorkspaceData {
     unread: bool,
     /// A re-read of it is out.
     rereading: bool,
+    /// The strip as it was when it was last the saved one: what a re-read
+    /// tells the tabs added since by (GF145).
+    known: TabStrip,
     /// The strip's active tab as first read, until the chat first boots.
     saved_active: Option<String>,
 }
@@ -202,6 +205,9 @@ pub struct ShellState {
     /// The last list read sent, and the latest-sent one applied (GF195).
     reads_sent: u64,
     read_applied: u64,
+    /// The workspace whose chat is on screen, which has read its saved
+    /// strip (or is reading it) since it came there.
+    chat_mounted: Option<String>,
     /// The published customizations' names (`None`: not known yet).
     enabled_customizations: Option<Vec<String>>,
     /// A live chat boots each workspace's strip (U04b): the shell's own
@@ -242,6 +248,7 @@ impl Default for ShellState {
             workspaces_error: None,
             reads_sent: 0,
             read_applied: 0,
+            chat_mounted: None,
             enabled_customizations: None,
             live_chat: false,
             guard: None,
@@ -607,13 +614,15 @@ impl ShellState {
         self.reads_sent
     }
 
-    /// Whether read `n`'s answer still counts: not once one sent after it
-    /// was applied, which is newer (GF195).
-    pub fn workspaces_read_lands(&mut self, n: u64) -> bool {
+    /// Whether read `n`'s answer (`ok`: a list) still counts: not once a
+    /// list sent after it was applied, which is newer (GF195).
+    pub fn workspaces_read_lands(&mut self, n: u64, ok: bool) -> bool {
         if n < self.read_applied {
             return false;
         }
-        self.read_applied = n;
+        if ok {
+            self.read_applied = n;
+        }
         true
     }
 
@@ -740,24 +749,44 @@ impl ShellState {
         sessions: Vec<SessionSummary>,
     ) -> Vec<Effect> {
         let d = self.data.entry(workspace.to_owned()).or_default();
-        d.strip.hydrate(&tabs);
+        // The chat mounted again: the saved strip replaces the one shown
+        // before, which may be older (another client's changes, GF145).
+        let again = d.strip.is_hydrated();
+        let unsaved = again && d.strip.refresh(&tabs, &d.known);
+        if !again {
+            d.strip.hydrate(&tabs);
+        }
         d.sessions = sessions;
         d.loaded = true;
         d.loading = false;
+        d.unread = false;
         d.saved_active = tabs.active_id.filter(|a| !a.is_empty());
-        self.boot(workspace)
+        let mut out = Vec::new();
+        if unsaved {
+            out = self.persist(workspace);
+        }
+        out.extend(self.boot(workspace));
+        out
     }
 
     /// [`Self::workspace_loaded`] when the strip's read failed: the chat
-    /// boots over an empty strip, as the TS's `catch` leaves it, but
-    /// nothing is saved over the stored one ([`Effect::RereadTabs`]).
+    /// boots over an empty strip, as the TS's `catch` leaves it (over the
+    /// one it had, when the chat mounted again), but nothing is saved over
+    /// the stored one ([`Effect::RereadTabs`]).
     pub fn workspace_loaded_without_tabs(
         &mut self,
         workspace: &str,
         sessions: Vec<SessionSummary>,
     ) -> Vec<Effect> {
-        self.data.entry(workspace.to_owned()).or_default().unread = true;
-        self.workspace_loaded(workspace, OpenTabs::default(), sessions)
+        let d = self.data.entry(workspace.to_owned()).or_default();
+        if !d.strip.is_hydrated() {
+            d.strip.hydrate(&OpenTabs::default());
+        }
+        d.unread = true;
+        d.sessions = sessions;
+        d.loaded = true;
+        d.loading = false;
+        self.boot(workspace)
     }
 
     /// The strip's re-read answered (`None`: it failed again, and the next
@@ -772,7 +801,9 @@ impl ShellState {
             return Vec::new();
         };
         d.unread = false;
-        d.strip.rehydrate(&tabs);
+        // The chat is on its tab, saved or not.
+        let known = d.known.without_bound(d.strip.bound());
+        d.strip.refresh(&tabs, &known);
         self.persist(workspace)
     }
 
@@ -868,6 +899,11 @@ impl ShellState {
         let Some(d) = self.data.get_mut(workspace) else {
             return Vec::new();
         };
+        // The saved strip is being read again: what is added until it
+        // arrives is saved with it (`workspace_loaded`).
+        if d.loading {
+            return Vec::new();
+        }
         if d.unread {
             if std::mem::replace(&mut d.rereading, true) {
                 return Vec::new();
@@ -904,6 +940,7 @@ impl ShellState {
         let doc = self.bump_document();
         self.pending_document = Some(doc);
         self.guard = None;
+        self.chat_mounted = None;
     }
 
     /// Opens a URL through the redirect rules, as a new history entry that
@@ -931,6 +968,8 @@ impl ShellState {
                 hash: route::fragment(url),
                 document,
             };
+            // The chat's own URL: it stays mounted.
+            self.chat_mounted = self.on_chat().then(|| self.guard_id()).flatten();
             return self.arrive(true);
         }
         self.replace_url(url)
@@ -1017,6 +1056,7 @@ impl ShellState {
     fn traverse(&mut self, crossed_document: bool) -> Vec<Effect> {
         let mut out = Vec::new();
         if crossed_document {
+            self.chat_mounted = None;
             out.push(Effect::DocumentLoad);
         }
         out.extend(self.arrive(false));
@@ -1037,8 +1077,18 @@ impl ShellState {
     /// the same id waits for the same ask, and one it let through needs no
     /// other. An id it has seen in the list stays let through when the list
     /// drops it (U21p6i6, `seenId`); leaving the id and coming back asks.
+    fn guard_id(&self) -> Option<String> {
+        self.guard.as_ref().map(|g| g.id.clone())
+    }
+
     fn arrive(&mut self, bump_on_switch: bool) -> Vec<Effect> {
         let mut out = Vec::new();
+        // Another page or another workspace's chat, also one the guard still
+        // asks about: the chat that was here is gone.
+        let here = self.route().workspace().filter(|_| self.on_chat());
+        if here != self.chat_mounted.as_deref() {
+            self.chat_mounted = None;
+        }
         // `useWorkspaceRedirect` reads the list again on each path until
         // one read answers (its effect's `[pathname]`).
         if self.workspaces_never_read().is_some() {
@@ -1100,7 +1150,20 @@ impl ShellState {
         if !self.route().is_git_file() {
             self.last_page.insert(id.clone(), page.without_query());
         }
+        let mounts = self.on_chat() && self.chat_mounted.as_deref() != Some(id.as_str());
+        if mounts {
+            self.chat_mounted = Some(id.clone());
+        }
         let d = self.data.entry(id.clone()).or_default();
+        // Each chat mount reads the saved strip (ChatSurface.tsx's
+        // `/api/sessions/open-tabs` effect): another client may have
+        // changed it since (GF145).
+        if mounts && d.loaded {
+            d.loaded = false;
+            if !d.unread {
+                d.known = d.strip.clone();
+            }
+        }
         if !d.loaded {
             if !d.loading {
                 d.loading = true;
@@ -1492,15 +1555,19 @@ mod tests {
             s.workspaces_read_sent(),
             s.workspaces_read_sent(),
         );
-        assert!(s.workspaces_read_lands(second));
-        assert!(!s.workspaces_read_lands(first));
-        assert!(s.workspaces_read_lands(third));
+        assert!(s.workspaces_read_lands(second, true));
+        assert!(!s.workspaces_read_lands(first, true));
+        assert!(!s.workspaces_read_lands(first, false));
+        // A failure replaces nothing: the list of an older read counts.
+        let fourth = s.workspaces_read_sent();
+        assert!(s.workspaces_read_lands(fourth, false));
+        assert!(s.workspaces_read_lands(third, true));
         // An optimistic edit is newer than a read already out.
         let out = s.workspaces_read_sent();
         s.workspaces_edited(list(Some(W1)));
-        assert!(!s.workspaces_read_lands(out));
+        assert!(!s.workspaces_read_lands(out, true));
         let next = s.workspaces_read_sent();
-        assert!(s.workspaces_read_lands(next));
+        assert!(s.workspaces_read_lands(next, true));
     }
 
     #[test]

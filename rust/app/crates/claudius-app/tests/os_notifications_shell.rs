@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use claudius_app::data::ShellData;
+use claudius_app::data::{LiveStatus, ShellChange, ShellData};
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
@@ -26,7 +26,7 @@ use claudius_os_notifications::fake::RecordingDesktop;
 use claudius_os_notifications::{OsDelivery, Toast};
 use gpui::{
     AppContext as _, Entity, SystemNotificationResponse, TestAppContext, TestDispatcher,
-    VisualTestContext, WindowOptions, px, size,
+    VisualTestContext, WindowOptions, WindowVisibility, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -42,6 +42,7 @@ const W2_TAB: &str = "c6e5d4f3-2a1b-4c0d-8e9f-7a6b5c4d3e2f";
 
 struct Ui {
     shell: Entity<Shell>,
+    shell_data: FixtureShellData,
     data: FixtureNotificationsData,
     desk: RecordingDesktop,
     cx: VisualTestContext,
@@ -72,7 +73,8 @@ fn open(app: &mut TestAppContext, prefs: Option<Value>) -> Ui {
             json!({ "model": "opus", "notifications": p }),
         );
     }
-    let shell_data: Arc<dyn ShellData> = Arc::new(FixtureShellData::new(fixture));
+    let fixture = FixtureShellData::new(fixture);
+    let shell_data: Arc<dyn ShellData> = Arc::new(fixture.clone());
     let data = FixtureNotificationsData::new(vec![
         idle("n1", W1, OTHER_TAB, 1.),
         idle("n2", W2, W2_TAB, 2.),
@@ -98,6 +100,7 @@ fn open(app: &mut TestAppContext, prefs: Option<Value>) -> Ui {
     });
     let mut ui = Ui {
         shell,
+        shell_data: fixture,
         data,
         desk,
         cx,
@@ -295,6 +298,100 @@ fn a_row_the_user_isnt_attending_becomes_a_toast() {
     let toasts = ui.desk.toasts();
     assert_eq!(toasts.len(), 2);
     assert_eq!(toasts[1].tag, format!("{SHOWN}/n5"));
+}
+
+/// GF141: macOS draws no frame for a covered window, so attention can't
+/// wait for one: left, or hidden while still the active window, the shown
+/// session's row stays unread and is toasted.
+#[test]
+fn a_window_left_or_hidden_without_a_frame_is_not_attended() {
+    for hide in [false, true] {
+        let mut app = app();
+        let mut ui = open(&mut app, None);
+        ui.cx.update(|window, _| window.activate_window());
+        ui.settle();
+        ui.data.push(idle("n3", W1, SHOWN, 3.));
+        ui.settle();
+        assert!(!ui.unread("n3"), "read on arrival");
+        assert!(ui.desk.toasts().is_empty());
+        ui.cx.skip_drawing();
+        if hide {
+            ui.cx.simulate_visibility_change(WindowVisibility::Hidden);
+            assert!(ui.active());
+        } else {
+            ui.cx.deactivate_window();
+        }
+        ui.data.push(idle("n4", W1, SHOWN, 4.));
+        ui.cx.run_until_parked();
+        assert!(ui.unread("n4"), "hide: {hide}");
+        assert_eq!(ui.toast_tags(), [format!("{SHOWN}/n4")]);
+        // The title counts it, still without a frame (GF149).
+        assert_eq!(ui.title().as_deref(), Some("(3) Claudius"));
+        // Back: the session on screen is read.
+        if hide {
+            ui.cx.simulate_visibility_change(WindowVisibility::Visible);
+        } else {
+            ui.cx.update(|window, _| window.activate_window());
+        }
+        ui.cx.run_until_parked();
+        assert!(!ui.unread("n4"), "hide: {hide}");
+        assert_eq!(ui.title().as_deref(), Some("(2) Claudius"));
+    }
+}
+
+/// GF149: a window covered from the start still opens the stream.
+#[test]
+fn the_center_needs_no_frame_to_start() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    ui.cx.skip_drawing();
+    let data = FixtureNotificationsData::new(vec![idle("n1", W1, OTHER_TAB, 1.)]);
+    let source: Arc<dyn NotificationsData> = Arc::new(data.clone());
+    ui.cx.update(|_, cx| {
+        ui.shell
+            .update(cx, |s, cx| s.set_notifications_data(source, cx))
+    });
+    ui.cx.run_until_parked();
+    assert!(data.calls().contains(&Call::Stream));
+    assert_eq!(ui.title().as_deref(), Some("(1) Claudius"));
+    assert_eq!(ui.desk.badges().last().map(String::as_str), Some("1"));
+}
+
+/// GF139: a new notification state reads the sessions again, so a
+/// background tab's dot follows, both ways; no state reads nothing.
+#[test]
+fn a_new_state_moves_the_background_tabs_dots() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    let status = |ui: &mut Ui| {
+        ui.cx.read(|cx| {
+            let s = ui.shell.read(cx).state();
+            let row = s.sessions(W1).iter().find(|r| r.id == OTHER_TAB);
+            row.unwrap().status
+        })
+    };
+    let set = |ui: &Ui, to: LiveStatus| {
+        // Nothing tells the shell: a server-side change of a session the
+        // chat isn't bound to.
+        ui.shell_data.change(
+            ShellChange::OpenTabs {
+                workspace_id: W1.into(),
+            },
+            |f| {
+                let row = f.sessions.iter_mut().find(|r| r.id == OTHER_TAB).unwrap();
+                row.status = Some(to);
+            },
+        );
+    };
+    for (at, to) in [(3., LiveStatus::Running), (4., LiveStatus::Idle)] {
+        let before = status(&mut ui);
+        set(&ui, to);
+        ui.settle();
+        assert_eq!(status(&mut ui), before, "not told yet");
+        ui.data.push(idle(&format!("n{at}"), W2, W2_TAB, at));
+        ui.cx.run_until_parked();
+        assert_eq!(status(&mut ui), Some(to));
+    }
 }
 
 #[test]

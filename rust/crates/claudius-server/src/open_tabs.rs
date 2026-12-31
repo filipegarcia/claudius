@@ -46,7 +46,8 @@ fn bad_request(error: &str) -> Response {
     json_text(StatusCode::BAD_REQUEST, &json!({"error": error}))
 }
 
-/// A write that threw in TS: Next's empty 500.
+/// A write that threw in TS, or a read of a DB that fails: Next's empty
+/// 500.
 fn failed(e: &anyhow::Error) -> Response {
     tracing::error!(target: log::API, "[api/sessions/open-tabs] {e}");
     thrown()
@@ -119,6 +120,15 @@ async fn get_tabs(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
         Ok(c) => c,
         Err(msg) => return json_text(StatusCode::NOT_FOUND, &json!({"error": msg})),
     };
+    // The TS answers an empty strip here, which the page's next save puts
+    // over the tabs the file may still hold (GF145).
+    if let Some(e) = cwd
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(open_tabs::read_error)
+    {
+        return failed(&e);
+    }
     // `openDb` rejects a cwd that isn't a string, which every getter
     // catches: the defaults.
     let (saved_tabs, saved_active_id, label_width, saved_pinned) =

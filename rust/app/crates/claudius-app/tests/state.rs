@@ -283,9 +283,10 @@ fn switching_workspaces_selects_loads_and_remembers_pages() {
             }
         )
     );
-    // Back to W1: its chat (the last page there). Loaded once.
+    // Back to W1: its chat (the last page there), whose mount reads the
+    // strip again (GF145).
     let effects = h.act(|s| s.select_workspace(W1));
-    assert!(!effects.contains(&Effect::LoadWorkspace(W1.into())));
+    assert!(effects.contains(&Effect::LoadWorkspace(W1.into())));
     assert_eq!(h.state.route(), &Route::chat(W1));
     // Back to W2: the files page, without its query.
     h.act(|s| s.select_workspace(W2));
@@ -307,6 +308,105 @@ fn switching_workspaces_selects_loads_and_remembers_pages() {
     h.act(|s| s.back());
     assert_eq!(h.state.route(), &Route::chat(W1));
     assert_eq!(h.state.active_workspace().unwrap().id, W1);
+}
+
+/// GF145: tabs changed elsewhere show when the chat is back on screen, and
+/// the next save keeps them.
+#[test]
+fn each_chat_mount_reads_the_saved_strip() {
+    type Act = fn(&mut ShellState) -> Vec<Effect>;
+    let trips: [(Act, Act); 3] = [
+        (|s| s.nav("nav.git"), |s| s.nav("nav.chat")),
+        (|s| s.nav("nav.git"), ShellState::back),
+        (|s| s.select_workspace(W2), |s| s.select_workspace(W1)),
+    ];
+    for (leave, back) in trips {
+        let mut h = Harness::builtin();
+        h.act(leave);
+        // The web app closes a tab, opens one and moves the pin.
+        h.data.change(
+            ShellChange::OpenTabs {
+                workspace_id: W1.into(),
+            },
+            |f| {
+                let t = f.open_tabs.get_mut(W1).unwrap();
+                t.tabs.retain(|t| t != UNTITLED);
+                t.tabs.push("elsewhere".into());
+                t.pinned = vec![NEEDS.into()];
+            },
+        );
+        h.act(back);
+        let shown = [NEEDS, PINNED, RUNNING, SAVED_TITLE, NO_ROW, "elsewhere"];
+        assert_eq!(h.tabs(W1), shown);
+        assert_eq!(h.active_tab().as_deref(), Some(RUNNING));
+        h.act(|s| s.cycle_tab(true));
+        assert_eq!(h.saved(W1).tabs, shown);
+        assert_eq!(h.saved(W1).pinned, [NEEDS]);
+        // In place (a tab, the chat's own URL), nothing is read again.
+        let url = format!("/{W1}?session={RUNNING}");
+        let effects = h.act(|s| s.replace_location(&url));
+        assert!(!effects.contains(&Effect::LoadWorkspace(W1.into())));
+    }
+}
+
+/// Back from an address the guard still asks about: the chat mounts again.
+#[test]
+fn a_chat_left_for_an_unknown_workspace_reads_its_strip_again() {
+    let mut h = Harness::builtin();
+    h.state.navigate(Route::chat("wks_00000000beef"));
+    let effects = h.state.back();
+    assert!(effects.contains(&Effect::LoadWorkspace(W1.into())));
+}
+
+/// GF145: nothing is saved while the strip is read again or after that
+/// read failed, and a tab opened meanwhile joins the saved ones.
+#[test]
+fn a_strip_being_read_again_is_not_saved() {
+    let added = |h: &mut Harness| {
+        let effects = h.state.session_created(W1, "new");
+        assert!(!effects.iter().any(|e| matches!(e, Effect::PersistTabs(..))));
+    };
+    let elsewhere = |h: &Harness| {
+        let mut saved = h.saved(W1);
+        saved.tabs = vec![RUNNING.into(), "elsewhere".into()];
+        saved.pinned = Vec::new();
+        saved
+    };
+    let puts = |effects: &[Effect]| -> Vec<Vec<String>> {
+        effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::PersistTabs(_, body) => body.tabs.clone(),
+                _ => None,
+            })
+            .collect()
+    };
+    let want = vec![RUNNING.to_owned(), "elsewhere".into(), "new".into()];
+
+    let mut h = Harness::builtin();
+    h.act(|s| s.nav("nav.git"));
+    let effects = h.state.nav("nav.chat");
+    assert!(effects.contains(&Effect::LoadWorkspace(W1.into())));
+    added(&mut h);
+    let rows = h.state.sessions(W1).to_vec();
+    let saved = elsewhere(&h);
+    let effects = h.state.workspace_loaded(W1, saved, rows.clone());
+    assert_eq!(h.tabs(W1), want);
+    assert_eq!(puts(&effects)[0], want);
+
+    // The read fails: the strip stays, unsaved, until one lands.
+    let mut h = Harness::builtin();
+    let before = h.tabs(W1);
+    h.act(|s| s.nav("nav.git"));
+    h.state.nav("nav.chat");
+    let effects = h.state.workspace_loaded_without_tabs(W1, rows);
+    assert_eq!(effects, [Effect::RereadTabs(W1.into())]);
+    assert_eq!(h.tabs(W1), before);
+    added(&mut h);
+    let saved = elsewhere(&h);
+    let effects = h.state.tabs_reread(W1, Some(saved));
+    assert_eq!(h.tabs(W1), want);
+    assert_eq!(puts(&effects), [want]);
 }
 
 #[test]

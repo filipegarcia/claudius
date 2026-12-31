@@ -56,7 +56,7 @@ use claudius_composer::{ComposerTarget, ComposerView};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::{ChatPrompts, PromptSource};
-use futures::StreamExt as _;
+use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Image, ImageFormat,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,
@@ -366,6 +366,11 @@ pub struct Shell {
     icons: HashMap<String, IconEntry>,
     pub(crate) store: LocalStore,
     pub(crate) window_hidden: bool,
+    /// Whether the window is the active one, as last told or drawn.
+    pub(crate) window_active: bool,
+    /// Per workspace, the last save of its strip sent: saves go out one
+    /// after another, and a read after them.
+    tab_saves: std::collections::HashMap<String, TabSaves>,
     /// The mounted chat's `useAwayRecap` (GF07).
     pub(crate) away_recap: crate::away_recap::AwayRecap,
     _tasks: Vec<Task<()>>,
@@ -485,7 +490,10 @@ impl Shell {
             this.apply_theme(window, cx);
         });
         let activation = cx.observe_window_activation(window, |this: &mut Shell, window, cx| {
-            if window.is_window_active() {
+            this.window_active = window.is_window_active();
+            // Now, not on the next frame: a covered window gets none.
+            crate::notifications::sync(this, cx);
+            if this.window_active {
                 this.load_workspaces(cx);
                 this.load_customizations(cx);
                 this.refresh_motion_setting(cx);
@@ -652,6 +660,8 @@ impl Shell {
             icons: HashMap::new(),
             store,
             window_hidden: false,
+            window_active: window.is_window_active(),
+            tab_saves: Default::default(),
             away_recap: Default::default(),
             _tasks: vec![listen],
             _subscriptions: vec![
@@ -1543,7 +1553,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> bool {
         let read = res.is_ok();
-        if self.state.workspaces_read_lands(sent) {
+        if self.state.workspaces_read_lands(sent, read) {
             let effects = match res {
                 Ok(list) => {
                     let effects = self.state.workspaces_loaded(list);
@@ -1664,6 +1674,25 @@ impl Shell {
         .detach();
     }
 
+    /// The chat's `refreshSessions()`: an awake one reads its own list
+    /// again (the shell follows it, `ShellChange::Sessions`), a resting or
+    /// absent one's workspace is asked for.
+    pub(crate) fn refresh_chat_sessions(&mut self, cx: &mut Context<Self>) {
+        let Some(ws) = self.chat_page() else {
+            return;
+        };
+        match self
+            .chat
+            .as_ref()
+            .filter(|c| c.workspace == ws && !c.chat.is_resting())
+        {
+            Some(slot) => {
+                slot.chat.observe(|s, env| s.refresh_session_list(env));
+            }
+            None => self.load_sessions(ws, cx),
+        }
+    }
+
     fn on_change(&mut self, change: ShellChange, cx: &mut Context<Self>) {
         match change {
             ShellChange::Workspaces => self.load_workspaces(cx),
@@ -1682,6 +1711,30 @@ impl Shell {
         }
     }
 
+    /// `GET /api/sessions/open-tabs`, once the saves already sent for the
+    /// workspace are done: read before them, it would bring back what they
+    /// change.
+    fn read_open_tabs(&self, id: &str) -> crate::data::DataFuture<crate::data::OpenTabs> {
+        let Some(saves) = self.tab_saves_out(id) else {
+            return self.data.open_tabs(id);
+        };
+        let (data, id) = (self.data.clone(), id.to_owned());
+        Box::pin(async move {
+            let _ = saves.await;
+            data.open_tabs(&id).await
+        })
+    }
+
+    /// The last save of the workspace's strip, while it isn't done.
+    fn tab_saves_out(&self, id: &str) -> Option<TabSaves> {
+        let saves = self.tab_saves.get(id)?;
+        saves
+            .clone()
+            .now_or_never()
+            .is_none()
+            .then(|| saves.clone())
+    }
+
     /// Runs what the state asked for.
     pub(crate) fn run(&mut self, effects: Vec<Effect>, cx: &mut Context<Self>) {
         for effect in effects {
@@ -1694,12 +1747,13 @@ impl Shell {
                     .detach();
                 }
                 Effect::LoadWorkspace(id) => {
-                    let tabs = self.data.open_tabs(&id);
+                    let tabs = self.read_open_tabs(&id);
                     let sessions = self.data.sessions(&id);
                     cx.spawn(async move |this, cx| {
                         let (tabs, sessions) = futures::join!(tabs, sessions);
-                        let sessions = sessions.unwrap_or_default();
                         this.update(cx, |this, cx| {
+                            let sessions =
+                                sessions.unwrap_or_else(|_| this.state.sessions(&id).to_vec());
                             let effects = match tabs {
                                 Ok(tabs) => this.state.workspace_loaded(&id, tabs, sessions),
                                 Err(_) => this.state.workspace_loaded_without_tabs(&id, sessions),
@@ -1713,7 +1767,7 @@ impl Shell {
                 Effect::LoadSessions(id) => self.load_sessions(id, cx),
                 Effect::ReloadWorkspaces => self.load_workspaces(cx),
                 Effect::RereadTabs(id) => {
-                    let tabs = self.data.open_tabs(&id);
+                    let tabs = self.read_open_tabs(&id);
                     cx.spawn(async move |this, cx| {
                         let tabs = tabs.await.ok();
                         this.update(cx, |this, cx| {
@@ -1725,9 +1779,21 @@ impl Shell {
                     .detach();
                 }
                 Effect::PersistTabs(id, body) => {
-                    let fut = self.data.put_open_tabs(&id, body);
+                    let put = match self.tab_saves_out(&id) {
+                        None => self.data.put_open_tabs(&id, body),
+                        Some(saves) => {
+                            let (data, id) = (self.data.clone(), id.clone());
+                            Box::pin(async move {
+                                let _ = saves.await;
+                                data.put_open_tabs(&id, body).await
+                            })
+                        }
+                    };
+                    let (done, wait) = futures::channel::oneshot::channel::<()>();
+                    self.tab_saves.insert(id, wait.shared());
                     cx.background_spawn(async move {
-                        let _ = fut.await;
+                        let _ = put.await;
+                        let _ = done.send(());
                     })
                     .detach();
                 }
@@ -2348,6 +2414,8 @@ impl Shell {
                 if let Some(l) = &self.live_status {
                     l.changed();
                 }
+                // Now, not on the next frame: a covered window gets none.
+                crate::limits::follow(self, cx);
                 cx.notify();
             }
             Some(ChatEffect::ReplaceUrl { url }) => {
@@ -2401,6 +2469,7 @@ impl Shell {
                 .observe(move |s, env| s.visibility_changed(hidden, env));
         }
         self.away_recap_visibility(hidden, cx);
+        crate::notifications::sync(self, cx);
         cx.notify();
     }
 
@@ -2730,6 +2799,9 @@ pub(crate) fn on_actions(
     .id("claudius-shell")
 }
 
+/// Done when the save it was made for is.
+type TabSaves = futures::future::Shared<futures::channel::oneshot::Receiver<()>>;
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.refit();
@@ -2753,7 +2825,8 @@ impl Render for Shell {
         crate::community::sync(self, cx);
         crate::community_notifications::sync(self, cx);
         crate::file_permissions::sync(self, window, cx);
-        crate::notifications::sync(self, window, cx);
+        self.window_active = window.is_window_active();
+        crate::notifications::sync(self, cx);
         crate::os_notifications::sync(self, window, cx);
         crate::assets::sync(self, cx);
         crate::release_notes::sync(self, window, cx);

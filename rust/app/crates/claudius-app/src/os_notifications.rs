@@ -23,7 +23,7 @@ use std::sync::Arc;
 use claudius_notifications::NotificationCenter;
 use claudius_notifications::state::badge_label;
 use claudius_os_notifications::{OsDelivery, Prefs};
-use gpui_kit::{AnyWindowHandle, App, Context, Entity, EntityId, Subscription, Window};
+use gpui_kit::{AnyWindowHandle, App, Context, Entity, EntityId, Window};
 
 use crate::shell::Shell;
 
@@ -33,8 +33,8 @@ use crate::shell::Shell;
 pub(crate) struct OsNotificationsSlot {
     delivery: Option<Arc<OsDelivery>>,
     window: Option<AnyWindowHandle>,
-    observed: Option<EntityId>,
-    _observer: Option<Subscription>,
+    /// The center whose first count the badge has.
+    counted: Option<EntityId>,
     /// The window title last set.
     title: Option<String>,
 }
@@ -128,8 +128,34 @@ fn update(shell: &Shell, center: &Entity<NotificationCenter>, cx: &App) {
     }
 }
 
-/// Keeps the prefs and the window title current, and observes the center
-/// once it is made (the badge's first count is its mount).
+/// The center changed: the prefs, the badge and the window title, without
+/// waiting for a frame, which a covered window doesn't get (GF149).
+pub(crate) fn center_changed(
+    shell: &mut Shell,
+    center: &Entity<NotificationCenter>,
+    cx: &mut Context<Shell>,
+) {
+    if let Some(delivery) = &shell.os_notifications.delivery {
+        delivery.set_prefs(prefs(shell));
+        shell.os_notifications.counted = Some(center.entity_id());
+    }
+    update(shell, center, cx);
+    let title = window_title(center.read(cx).unread().total_unread());
+    if shell.os_notifications.title.as_deref() != Some(title.as_str()) {
+        let (window, this) = (shell.main_window, cx.entity().downgrade());
+        // Outside whatever update of the window this runs in.
+        cx.defer(move |cx| {
+            let set = window.update(cx, |_, window, _| window.set_window_title(&title));
+            if set.is_ok() {
+                this.update(cx, |s, _| s.os_notifications.title = Some(title))
+                    .ok();
+            }
+        });
+    }
+}
+
+/// Keeps the prefs and the window title current each frame, and gives the
+/// badge the center's first count.
 pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let delivery = shell.os_notifications.delivery.clone();
     if let Some(delivery) = &delivery {
@@ -144,14 +170,8 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         window.set_window_title(&title);
         shell.os_notifications.title = Some(title);
     }
-    if delivery.is_some() && shell.os_notifications.observed != Some(center.entity_id()) {
-        shell.os_notifications.observed = Some(center.entity_id());
-        shell.os_notifications._observer = Some(cx.observe(
-            &center,
-            |shell: &mut Shell, center: Entity<NotificationCenter>, cx| {
-                update(shell, &center, cx);
-            },
-        ));
+    if delivery.is_some() && shell.os_notifications.counted != Some(center.entity_id()) {
+        shell.os_notifications.counted = Some(center.entity_id());
         update(shell, &center, cx);
     }
 }

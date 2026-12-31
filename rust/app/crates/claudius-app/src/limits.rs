@@ -274,10 +274,18 @@ fn now_iso() -> String {
     claudius_core::js_date::to_iso_string(claudius_core::now_ms() as f64).unwrap_or_default()
 }
 
-/// Before each render (after the composer binds): asks for the limits when
-/// the bound session's cwd changes, works out the cap, sends the one-shot
-/// breach audit, and pauses the composer's send while breached.
+/// Before each render (after the composer binds): [`follow`]s the cap and
+/// pauses the composer's send while breached.
 pub(crate) fn sync_limits(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let breached = follow(this, cx);
+    pause_send(this, breached, window, cx);
+}
+
+/// Asks for the limits when the bound session's cwd changes, works out the
+/// cap and sends the one-shot breach audit; whether the cap is breached.
+/// Also when the chat or the limits change, as a covered window has no
+/// render (GF149).
+pub(crate) fn follow(this: &mut Shell, cx: &mut Context<Shell>) -> bool {
     if !this.state.on_chat() {
         if this.limits.cwd.is_some() || this.limits.facts.is_some() || !this.limits.state.is_null()
         {
@@ -287,8 +295,7 @@ pub(crate) fn sync_limits(this: &mut Shell, window: &mut Window, cx: &mut Contex
                 ..Limits::default()
             };
         }
-        pause_send(this, false, window, cx);
-        return;
+        return false;
     }
     let bound = this.chat_tab().and_then(|tab| {
         crate::chat_banners::read_bound(this, &tab, |s| {
@@ -327,7 +334,7 @@ pub(crate) fn sync_limits(this: &mut Shell, window: &mut Window, cx: &mut Contex
     let breached = facts.breached;
     this.limits.session = session;
     this.limits.facts = Some(facts);
-    pause_send(this, breached, window, cx);
+    breached
 }
 
 fn pause_send(this: &mut Shell, on: bool, window: &mut Window, cx: &mut Context<Shell>) {
@@ -358,6 +365,7 @@ fn get_limits(this: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
                 }
                 Err(e) => this.limits.error = Some(e),
             }
+            follow(this, cx);
             cx.notify();
         })
         .ok();

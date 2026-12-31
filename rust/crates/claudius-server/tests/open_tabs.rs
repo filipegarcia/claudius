@@ -270,8 +270,20 @@ impl Replay<'_> {
 
 /// Where Rust is known to differ, and why (each one must still differ): a
 /// body nested past serde_json's 127 levels, which V8 parses, is a 400
-/// "invalid JSON" here, so its tabs aren't written until the next PUT.
-fn known_difference(s: &Value, tainted: &mut Option<&'static str>) -> Option<&'static str> {
+/// "invalid JSON" here, so its tabs aren't written until the next PUT; and a
+/// GET over a DB that can't be opened is an error here, not an empty strip
+/// that a page would save (GF145).
+fn known_difference(
+    s: &Value,
+    tainted: &mut Option<&'static str>,
+    broken: &mut bool,
+) -> Option<&'static str> {
+    match s["op"].as_str() {
+        Some("dbfile") => *broken = true,
+        Some("file") => *broken = false,
+        Some("get") if *broken => return Some("a DB that can't be opened"),
+        _ => {}
+    }
     if s["op"] == "put" {
         let body = s["body"].as_str().unwrap_or_default();
         *tainted = body
@@ -299,8 +311,10 @@ fn replays_the_ts_golden() {
     let mut known = vec![];
     // Set by a PUT Rust is known to store differently, until the next PUT.
     let mut tainted: Option<&str> = None;
+    // The DB in use is a file (or a directory) the replay broke.
+    let mut broken = false;
     for (i, s) in steps.iter().enumerate() {
-        let why = known_difference(s, &mut tainted);
+        let why = known_difference(s, &mut tainted, &mut broken);
         let Some((want, got)) = replay.step(s) else {
             continue;
         };
@@ -327,7 +341,7 @@ fn replays_the_ts_golden() {
         steps.len(),
         failures.join("\n")
     );
-    assert_eq!(known.len(), 2, "{known:?}");
+    assert_eq!(known.len(), 4, "{known:?}");
     let requests = steps
         .iter()
         .filter(|s| s["op"] == "get" || s["op"] == "put")
@@ -464,5 +478,30 @@ fn titles_fall_back_to_the_transcript() {
         got["titles"].to_string(),
         json!({(id(1)): "From the AI", (id(2)): "Renamed", (id(4)): "Stored"}).to_string()
     );
+    server.stop(Duration::from_secs(30));
+}
+
+/// A damaged DB answers an error, with the file left as it is, not "no tabs"
+/// for a page to save over the real ones (GF145).
+#[test]
+fn a_db_that_cannot_be_read_is_an_error() {
+    let world = World::new();
+    let server = Server::spawn(&world, &[]);
+    let cwd = world.project.display().to_string();
+    let db = world
+        .home
+        .join(".claude/projects")
+        .join(paths::encode_project_dir(&cwd))
+        .join(".claudius.db");
+    // No DB yet: no tabs.
+    let (st, body) = http(server.port, "GET", URL, "");
+    assert_eq!(st, 200, "{body}");
+    remove(&db);
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    let text = "not a database, but long enough to be looked at as one";
+    std::fs::write(&db, text).unwrap();
+    let (st, body) = http(server.port, "GET", URL, "");
+    assert_eq!((st, body.as_str()), (500, ""));
+    assert_eq!(std::fs::read_to_string(&db).unwrap(), text);
     server.stop(Duration::from_secs(30));
 }

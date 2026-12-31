@@ -42,8 +42,7 @@ use claudius_notifications::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, div, px,
 };
 
 use crate::route::{Route, WorkspacePage};
@@ -75,12 +74,14 @@ pub(crate) struct NotificationsSlot {
     /// The stale workspaces the list was last re-read for
     /// (`refetchedForStaleRef`).
     refetched_for_stale: String,
+    /// The center's `stateVersion` as last seen.
+    version: f64,
     _subs: Vec<Subscription>,
 }
 
 impl Shell {
-    /// Starts the notifications center over `data` (made on the next
-    /// render).
+    /// Starts the notifications center over `data`, made as soon as this
+    /// update is over: a covered window has no render to wait for.
     pub fn set_notifications_data(
         &mut self,
         data: Arc<dyn NotificationsData>,
@@ -92,6 +93,25 @@ impl Shell {
             os,
             ..Default::default()
         };
+        let shell = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            shell.update(cx, sync).ok();
+        });
+        cx.notify();
+    }
+
+    /// The center changed (a new state, a row): the badge and the window's
+    /// title follow, and with a new `stateVersion` the chat reads its
+    /// sessions again, for its tabs' dots (ChatSurface.tsx:1331-1336).
+    fn center_changed(&mut self, center: &Entity<NotificationCenter>, cx: &mut Context<Self>) {
+        crate::os_notifications::center_changed(self, center, cx);
+        let version = center.read(cx).unread().state_version();
+        if version != self.notifications.version {
+            self.notifications.version = version;
+            if version != 0. {
+                self.refresh_chat_sessions(cx);
+            }
+        }
         cx.notify();
     }
 
@@ -211,7 +231,9 @@ pub fn jump_route(jump: &Jump, active: Option<&str>) -> Option<Route> {
 
 /// Makes the center if it's due, tells it the page, runs the
 /// `markSessionRead` triggers and hands the drawer to the rail.
-pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+///
+/// Each frame, and when the window is activated, left, hidden or shown.
+pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.notifications.data.clone() else {
         return;
     };
@@ -225,12 +247,12 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
                 .unwrap_or_else(|| Arc::new(NoOsNotifier));
             let center = cx.new(|cx| NotificationCenter::new(data, os, cx));
             shell.notifications._subs = vec![
-                cx.observe(&center, |_, _, cx| cx.notify()),
+                cx.observe(&center, |this: &mut Shell, center, cx| {
+                    this.center_changed(&center, cx)
+                }),
                 cx.subscribe(&center, |this: &mut Shell, _, ev: &CenterEvent, cx| {
                     this.on_center_event(ev, cx)
                 }),
-                // Attention regained: the frame's sync clears the session.
-                cx.observe_window_activation(window, |_, _, cx| cx.notify()),
             ];
             shell.notifications.center = Some(center.clone());
             // The Sessions page reads the same map (U15a1).
@@ -261,7 +283,8 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         .iter()
         .map(|w| (w.id.clone(), w.display_name()))
         .collect();
-    let attending = window.is_window_active();
+    // `useAttentionRef`: visible and focused (GF141).
+    let attending = shell.window_active && !shell.window_hidden;
     let host = Host {
         active_workspace: workspace.clone(),
         active_session: session.clone(),

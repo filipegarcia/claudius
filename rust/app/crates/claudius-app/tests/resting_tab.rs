@@ -100,6 +100,9 @@ fn only_a_loaded_workspace_on_its_chat_rests() {
     s.navigate(Route::page(W1, WorkspacePage::Git));
     assert_eq!(s.restored_tab(W1), None);
     s.navigate(Route::chat(W1));
+    // Once its strip is read again (each chat mount does, GF145).
+    assert_eq!(s.restored_tab(W1), None);
+    s.workspace_loaded(W1, tabs(&[A], Some(A)), vec![]);
     assert_eq!(s.restored_tab(W1).as_deref(), Some(A));
     // Not loaded yet.
     let data = FixtureShellData::builtin();

@@ -215,7 +215,38 @@ fn the_notifications_center_runs_over_the_in_process_engine() {
 
     // ── live: a request from another Alpha session reaches the tile, the
     // drawer and the OS seam
+    // The chat's list learns of a session made elsewhere only by reading
+    // it again, which the new state makes it do (GF139): nothing runs, so
+    // its 30 s poll doesn't.
+    for _ in 0..15 {
+        // The reads the boot's own states asked for come first.
+        settle(cx);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let made = "6a0e55ed-0000-4000-8000-000000000001".to_owned();
+    let dir = claudius_core::paths::sdk_projects_dir()
+        .join(claudius_core::paths::encode_project_dir(&alpha.root_path));
+    std::fs::create_dir_all(&dir).unwrap();
+    let line = json!({
+        "parentUuid": null, "isSidechain": false, "userType": "external",
+        "cwd": alpha.root_path, "sessionId": made, "version": "2.1.0", "type": "user",
+        "message": { "role": "user", "content": "from a terminal" },
+        "uuid": "6a0e55ed-0000-4000-8000-000000000002",
+        "timestamp": "2026-12-30T10:00:00.000Z",
+    });
+    std::fs::write(dir.join(format!("{made}.jsonl")), format!("{line}\n")).unwrap();
+    let listed = |cx: &mut VisualTestContext, s: &Entity<Shell>| {
+        cx.read(|cx| {
+            let rows = s.read(cx).state().sessions(&alpha.id);
+            rows.iter().any(|r| r.id == made)
+        })
+    };
+    settle(cx);
+    assert!(!listed(cx, &shell));
     ask(&alpha.root_path, "sa-other", "ra1", "Edit");
+    wait(cx, &shell, "the chat's list read again", |cx, s| {
+        listed(cx, s).then_some(())
+    });
     wait(cx, &shell, "Alpha's live row", |cx, s| {
         (count(cx, s, &alpha.id) == 1).then_some(())
     });
