@@ -228,6 +228,9 @@ pub struct Shell {
     pub(crate) confirm: Option<Confirm>,
     /// `confirm` on screen: `claudius-dialog`'s confirm (U35a).
     pub(crate) confirm_dialog: Option<claudius_dialog::PageDialog>,
+    /// The Git page's new chat until it mounts ([`Shell::open_git_url`]):
+    /// its workspace and its URL's query.
+    new_chat: Option<(String, String)>,
     /// Each tab's last measured width, px (kept while it's hidden).
     pub(crate) tab_widths: HashMap<String, f32>,
     pub(crate) strip_width: f32,
@@ -566,6 +569,7 @@ impl Shell {
             session_header_hidden: false,
             confirm: None,
             confirm_dialog: None,
+            new_chat: None,
             tab_widths: HashMap::new(),
             strip_width: 0.,
             hidden: Vec::new(),
@@ -1422,6 +1426,22 @@ impl Shell {
         self.run(effects, cx);
     }
 
+    /// [`Self::open_url`] for the Git page's links. Its conflict question
+    /// opens `/?new=1&prompt=…`: that chat boots a new session and sends it
+    /// the prompt. The route carries neither, so the boot is this mount's
+    /// only, not Back's or a return's.
+    fn open_git_url(&mut self, url: &str, cx: &mut Context<Self>) {
+        let effects = self.state.open_url(url);
+        if let Route::Workspace {
+            id,
+            page: WorkspacePage::Chat { .. },
+        } = self.state.route()
+        {
+            self.new_chat = crate::route::new_chat_query(url).map(|q| (id.clone(), q));
+        }
+        self.run(effects, cx);
+    }
+
     /// Goes to a page.
     pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
         let effects = self.state.navigate(route);
@@ -1975,7 +1995,7 @@ impl Shell {
         let sub = cx.subscribe(
             &screen,
             |this: &mut Shell, _, ev: &claudius_git::view::GitEvent, cx| match ev {
-                claudius_git::view::GitEvent::Navigate(url) => this.open_url(url, cx),
+                claudius_git::view::GitEvent::Navigate(url) => this.open_git_url(url, cx),
                 claudius_git::view::GitEvent::Store { key, value } => this.store.set(key, value),
                 _ => {}
             },
@@ -2084,6 +2104,16 @@ impl Shell {
                 self.mount_chat(&ws, cx);
             }
         }
+        // Used, or left before its chat came up: a later visit is no new chat.
+        let left = |(ws, _): &(String, String)| {
+            !matches!(self.state.route(), Route::Workspace {
+                id,
+                page: WorkspacePage::Chat { .. },
+            } if id == ws)
+        };
+        if self.chat.is_some() || self.new_chat.as_ref().is_some_and(left) {
+            self.new_chat = None;
+        }
         if let Some(l) = &self.live_transcripts {
             l.set_chat(self.chat.as_ref().map(|c| c.chat.clone()));
         }
@@ -2160,10 +2190,18 @@ impl Shell {
 
     fn mount_chat(&mut self, ws: &str, cx: &mut Context<Self>) {
         let route = self.state.route();
-        let href = format!("{PAGE_ORIGIN}{}", route.path());
+        // The Git page's new chat boots its own session over any tab.
+        let new_chat = self.new_chat.take().filter(|(at, _)| at == ws);
+        let href = match &new_chat {
+            Some((_, query)) => format!("{PAGE_ORIGIN}{}?{query}", route.pathname()),
+            None => format!("{PAGE_ORIGIN}{}", route.path()),
+        };
         let page = self.tab.page(claudius_core::now_ms() as f64);
         // A restored tab the server doesn't hold rests (U23).
-        let rest = self.state.restored_tab(ws);
+        let rest = match new_chat {
+            Some(_) => None,
+            None => self.state.restored_tab(ws),
+        };
         let opened = match &rest {
             Some(id) => self
                 .data

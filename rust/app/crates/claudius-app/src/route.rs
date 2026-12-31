@@ -699,6 +699,15 @@ pub fn fragment(url: &str) -> Option<String> {
     (!hash.is_empty()).then(|| decode(hash))
 }
 
+/// `?new=1&prompt=…` of a new chat's URL, for its boot; `None` for any other
+/// URL.
+pub(crate) fn new_chat_query(url: &str) -> Option<String> {
+    let (_, query) = split_url(url);
+    let q = |k: &str| query.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let prompt = q("prompt").filter(|p| !p.is_empty())?;
+    (q("new") == Some("1")).then(|| format!("new=1&prompt={}", encode_uri_component(prompt)))
+}
+
 /// Follows the redirects to a page (at most 8 hops; a loop is a 404).
 pub fn resolve(url: &str, ws: &dyn Workspaces) -> Route {
     resolve_location(url, ws).0

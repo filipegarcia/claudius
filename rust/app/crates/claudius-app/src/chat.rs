@@ -925,10 +925,10 @@ impl Machine {
     }
 
     /// The page is gone: keeps the unmounted machine until its callers have
-    /// their results.
+    /// their results and its `?prompt=` seed is with its session.
     async fn finish(mut self) {
         self.settle();
-        while !self.owed.is_empty() && self.driver.step().await {
+        while (!self.owed.is_empty() || self.driver.state.owes_seed()) && self.driver.step().await {
             self.settle();
         }
     }
