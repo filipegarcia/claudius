@@ -531,6 +531,35 @@ fn a_docked_session_is_claimed() {
     wait(cx, "the main pane's", |_| claims(&server, B) == 2);
 }
 
+/// GF43: "Restart" in a pop-out loads its chat again, which keeps the
+/// session.
+#[test]
+fn a_restarted_pop_out_keeps_its_session() {
+    let server = Gated::new();
+    held_by_another(&server, B);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wait(&mut own_cx, "the window's claim", |_| {
+        claims(&server, B) == 1
+    });
+    own_cx.executor().advance_clock(Duration::from_secs(11));
+    let chat = |cx: &mut VisualTestContext| {
+        cx.read(|cx| shell.read(cx).pane(own, cx).unwrap().chat.unwrap())
+    };
+    let before = chat(&mut own_cx);
+    before.act(|s, _| {
+        s.long_context_credits_nudge = obj(json!({"reason": "billing"}));
+        Vec::new()
+    });
+    wait(&mut own_cx, "the notice", |cx| {
+        cx.debug_bounds("long-context-restart").is_some()
+    });
+    click(&mut own_cx, "long-context-restart");
+    wait(&mut own_cx, "claimed again", |_| claims(&server, B) == 2);
+    assert!(!chat(&mut own_cx).ptr_eq(&before));
+}
+
 /// GF41: too late, or another process's: only the button.
 #[test]
 fn no_late_claim_and_none_from_another_process() {

@@ -852,6 +852,11 @@ fn split_chat(
     _window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    // A session that can't start says why.
+    let waiting = this
+        .split_live_chat()
+        .and_then(|c| c.state().create_error.clone())
+        .unwrap_or_else(|| "Loading session…".into());
     let Some(tab_id) = this.split_chat_tab() else {
         return centered()
             .child(
@@ -859,7 +864,7 @@ fn split_chat(
                     .debug_selector(|| "split-chat-loading".into())
                     .text_size(px(13.))
                     .text_color(c.muted)
-                    .child("Loading session…"),
+                    .child(waiting),
             )
             .into_any_element();
     };
@@ -916,12 +921,7 @@ fn split_chat(
                 .debug_selector(|| "split-chat-booting".into())
                 .text_size(px(13.))
                 .text_color(c.muted)
-                // A session that can't start says why.
-                .child(
-                    this.split_live_chat()
-                        .and_then(|c| c.state().create_error.clone())
-                        .unwrap_or_else(|| "Loading session…".into()),
-                ),
+                .child(waiting),
         )
         .into_any_element()
 }

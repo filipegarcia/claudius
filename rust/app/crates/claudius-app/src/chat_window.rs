@@ -375,6 +375,8 @@ impl DetachedChatWindow {
         self.teardown_chat();
         self.transcript = None;
         self.prompts = None;
+        // The new chat is another page to the server: the lock comes along.
+        self.claim = Some(Claim::new(&self.session_id, cx));
         self.mount_live_chat(cx);
         cx.notify();
     }
