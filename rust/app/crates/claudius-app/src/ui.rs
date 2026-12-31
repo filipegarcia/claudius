@@ -1273,14 +1273,14 @@ fn drawer_toggle(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElemen
 /// `AnimatedGlyph`: 𐌂 on the accent at rest; while the chat works, the
 /// Old Italic letters a step every 350 ms, each fading in
 /// (`animate-glyph-fade`: opacity, a 2 px rise and a 0.92 scale over its
-/// first 40 %, eased out; drawn as a font size here, GPUI having no
-/// transforms).
+/// first 40 %, eased out). GPUI scales no text, so the scale is a font
+/// size, and only one of a few ([`crate::motion::glyph_size`]).
 fn animated_glyph(this: &Shell, c: &Colors) -> AnyElement {
     let (index, running) = this.glyph();
     let letter = crate::motion::OLD_ITALIC[index];
     let glyph = div()
         .relative()
-        .text_size(px(16.))
+        .text_size(px(crate::motion::GLYPH_PX))
         .line_height(px(16.))
         .child(letter);
     let glyph = if running {
@@ -1289,10 +1289,13 @@ fn animated_glyph(this: &Shell, c: &Colors) -> AnyElement {
             .with_animation(
                 ElementId::Name(format!("nav-glyph-{index}").into()),
                 // The keyframes hold after 40 %: animate only that part.
-                gpui_kit::Animation::new(crate::motion::GLYPH_STEP.mul_f32(0.4)),
+                gpui_kit::Animation::new(crate::motion::GLYPH_FADE)
+                    .with_max_fps(crate::motion::GLYPH_FADE_FPS),
                 |d, t| {
-                    let (opacity, dy, scale) = crate::motion::glyph_fade(t * 0.4);
-                    d.opacity(opacity).top(px(dy)).text_size(px(16. * scale))
+                    let (opacity, dy, _) = crate::motion::glyph_fade(t * 0.4);
+                    d.opacity(opacity)
+                        .top(px(dy))
+                        .text_size(px(crate::motion::glyph_size(t)))
                 },
             )
             .into_any_element()

@@ -73,6 +73,34 @@ pub fn glyph_fade(t: f32) -> (f32, f32, f32) {
     (p, 2. * (1. - p), 0.92 + 0.08 * p)
 }
 
+/// The glyph's size at rest, `text-base`.
+pub const GLYPH_PX: f32 = 16.;
+
+/// The part of [`GLYPH_STEP`] in which the glyph moves (the keyframes hold
+/// after their 40 %).
+pub const GLYPH_FADE: Duration = Duration::from_millis(140);
+
+/// The sizes a glyph fades in through, before [`GLYPH_PX`]. GPUI keeps a
+/// picture of each glyph at each size it was ever drawn at, so the scale
+/// must not be drawn as it comes.
+const GLYPH_SIZES: f32 = 4.;
+
+/// The redraws a second that show each of [`GLYPH_SIZES`] once: a quarter
+/// of [`GLYPH_FADE`] apart and a hair more, so the fourth is past its end
+/// and asks for no other.
+pub const GLYPH_FADE_FPS: f32 = 28.5;
+
+/// The font size at `t` (0..=1) of [`GLYPH_FADE`]: `glyph-fade`'s scale at
+/// the last quarter begun.
+pub fn glyph_size(t: f32) -> f32 {
+    let quarter = (t * GLYPH_SIZES).floor() / GLYPH_SIZES;
+    if quarter >= 1. {
+        return GLYPH_PX;
+    }
+    let (_, _, scale) = glyph_fade(quarter * 0.4);
+    GLYPH_PX * scale
+}
+
 /// The glyph after `index` (`(n + 1) % OLD_ITALIC.length`).
 pub fn next_glyph(index: usize) -> usize {
     (index + 1) % OLD_ITALIC.len()
@@ -230,6 +258,20 @@ mod tests {
             o > 0.5 && o < 1.,
             "ease-out: past half way at half time: {o}"
         );
+    }
+
+    #[test]
+    fn the_glyph_has_five_sizes_whenever_it_is_drawn() {
+        let mut sizes: Vec<f32> = (0..=1000).map(|i| glyph_size(i as f32 / 1000.)).collect();
+        sizes.dedup();
+        assert_eq!(sizes.len(), 5, "{sizes:?}");
+        assert!(sizes.windows(2).all(|w| w[0] < w[1]), "{sizes:?}");
+        assert!(close(sizes[0], 0.92 * 16.));
+        assert_eq!(sizes[4], GLYPH_PX);
+        // Four redraws end the fade, not five.
+        assert!(4. / GLYPH_FADE_FPS > GLYPH_FADE.as_secs_f32());
+        assert!(4. / GLYPH_FADE_FPS < GLYPH_FADE.as_secs_f32() + 0.001);
+        assert_eq!(GLYPH_FADE * 10, GLYPH_STEP * 4);
     }
 
     #[test]
