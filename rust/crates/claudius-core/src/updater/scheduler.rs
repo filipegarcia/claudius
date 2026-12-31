@@ -15,9 +15,10 @@
 //! 24 h. `disabled` mode still re-arms, so a later settings change is seen.
 //!
 //! Timers go through [`Timers`]; [`TokioTimers`] is the real one, with
-//! Node's `setTimeout` clamp ([`node_delay_ms`]). An apply starts through
-//! a [`Launcher`] ([`apply::apply_update`] unless a test swaps it). The
-//! scheduler isn't booted by `main.rs` yet (G12 wires it).
+//! Node's `setTimeout` clamp ([`node_delay_ms`]). It counts the time the
+//! computer sleeps ([`wall_sleep`], GF825), as Node does on macOS. An apply
+//! starts through a [`Launcher`] ([`apply::apply_update`] unless a test
+//! swaps it). `main.rs` boots the scheduler with `--boot-tasks` (G12).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,6 +27,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 
+use crate::scheduler::{Clock, SystemClock, wall_sleep};
 use crate::updater::apply::{self, ApplyOptions, SharedApply};
 use crate::updater::detect::{self, CheckResult};
 use crate::updater::settings::{self, StatePatch};
@@ -67,11 +69,27 @@ pub trait Timers: Send + Sync {
     fn clear(&self, id: u64);
 }
 
-/// Timers on tokio.
-#[derive(Default)]
+/// Timers on tokio, due by the wall clock too ([`wall_sleep`]).
 pub struct TokioTimers {
+    clock: Arc<dyn Clock>,
     next: AtomicU64,
     pending: Arc<Mutex<HashMap<u64, tokio::task::AbortHandle>>>,
+}
+
+impl Default for TokioTimers {
+    fn default() -> TokioTimers {
+        TokioTimers::with_clock(Arc::new(SystemClock))
+    }
+}
+
+impl TokioTimers {
+    pub fn with_clock(clock: Arc<dyn Clock>) -> TokioTimers {
+        TokioTimers {
+            clock,
+            next: AtomicU64::new(0),
+            pending: Arc::default(),
+        }
+    }
 }
 
 impl Timers for TokioTimers {
@@ -79,10 +97,11 @@ impl Timers for TokioTimers {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let wait = Duration::from_secs_f64(node_delay_ms(delay_ms) / 1000.0);
         let pending = self.pending.clone();
+        let elapsed = wall_sleep(self.clock.clone(), wait);
         // Held across the spawn, so the task can't forget itself first.
         let mut map = self.pending.lock().expect("timers");
         let task = tokio::spawn(async move {
-            tokio::time::sleep(wait).await;
+            elapsed.await;
             // Fired: a later `clear` of this id does nothing.
             pending.lock().expect("timers").remove(&id);
             fire.await;
@@ -257,6 +276,7 @@ pub fn updater_scheduler() -> &'static Arc<UpdaterScheduler> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scheduler::TokioClock;
 
     #[test]
     fn node_clamps_out_of_range_delays_to_one_ms() {
@@ -300,5 +320,37 @@ mod tests {
             .await
             .expect("a 600 h delay waits 1 ms")
             .unwrap();
+    }
+
+    /// GF825: `set` a day's timer, then move the wall clock alone by
+    /// `jump_ms`; how long tokio's clock runs until it fires.
+    async fn a_day_with_a_jump(jump_ms: i64) -> Duration {
+        let clock = Arc::new(TokioClock::new(1_793_106_120_000.0));
+        let timers = TokioTimers::with_clock(clock.clone());
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        timers.set(
+            24.0 * HOUR_MS,
+            Box::pin(async move { tx.send(()).unwrap() }),
+        );
+        let start = tokio::time::Instant::now();
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        clock.jump(jump_ms);
+        rx.await.unwrap();
+        start.elapsed()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_daily_timer_counts_the_time_asleep() {
+        let hour = HOUR_MS as i64;
+        let near = |got: Duration, want_s: u64| {
+            let late = got.as_secs_f64() - want_s as f64;
+            assert!((0.0..=30.1).contains(&late), "{got:?}, not {want_s} s");
+        };
+        near(a_day_with_a_jump(0).await, 24 * 3600);
+        // Ten hours of sleep; then more than the day.
+        near(a_day_with_a_jump(10 * hour).await, 14 * 3600);
+        near(a_day_with_a_jump(40 * hour).await, 3600);
+        // A clock set back doesn't hold it up.
+        near(a_day_with_a_jump(-48 * hour).await, 24 * 3600);
     }
 }
