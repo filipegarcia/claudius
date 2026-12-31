@@ -1373,7 +1373,7 @@ async fn recap(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
 /// Validate body first (malformed JSON → 503 with V8's message; missing
 /// non-empty string `userMessageId` → 400), then restart a dead session
 /// (`restartIfDead`, CC 2.1.331: unknown → 404, failed/capped → 503); 503
-/// `session not active` without a query; 504 on timeout (`REWIND_ROUTE_TIMEOUT_MS`,
+/// [`Session::no_query_error`] without a query; 504 on timeout (`REWIND_ROUTE_TIMEOUT_MS`,
 /// CC 2.1.332); else 200 `{result}`.
 async fn rewind(State(app): State<AppState>, Path(id): Path<String>, body: Bytes) -> Response {
     let failed = |message: String| {
@@ -1396,7 +1396,7 @@ async fn rewind(State(app): State<AppState>, Path(id): Path<String>, body: Bytes
     };
     // The query itself, not `Session::rewind_files`: TS reads `session.query`.
     let Some(h) = s.query_handle() else {
-        return err(StatusCode::SERVICE_UNAVAILABLE, "session not active");
+        return err(StatusCode::SERVICE_UNAVAILABLE, &s.no_query_error());
     };
     let dry_run = b["dryRun"] == Value::Bool(true);
     let timeout_ms = app

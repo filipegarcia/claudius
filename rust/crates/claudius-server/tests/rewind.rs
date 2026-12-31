@@ -6,7 +6,8 @@
 //! and the `rewind_files` request the CLI got (byte for byte, the request id
 //! as `$ID`). Groups: request validation and the fake's canned reply;
 //! replies scripted per session (`canRewind: false`, an error, odd shapes,
-//! number text); a session whose CLI never started (`session not active`);
+//! number text); a session without a query (recorded as `session not active`;
+//! here its CLI couldn't be launched, so the reply is the launch error);
 //! one whose CLI exited after `initialize`; and lone-surrogate escapes in
 //! `userMessageId`, whose wire is compared with each lone surrogate as
 //! U+FFFD ([`LONE_SURROGATES`]).
@@ -185,6 +186,13 @@ fn replay_group(server: &Server, world: &World, log: &Path, group: &Value) -> us
         );
         let got = (status, text, wire_since(log, from));
         let mut want = expected(case);
+        // No request leaves a session without a query, so this one's CLI is
+        // missing instead. TS then has a query that rejects with the launch
+        // error, and its handler answers 503 with that (GF137).
+        if group["query"] == "none" && want.1 == r#"{"error":"session not active"}"# {
+            assert!(got.1.contains("native binary not found"), "{}", got.1);
+            want.1.clone_from(&got.1);
+        }
         if name == LONE_SURROGATES {
             let wire: Vec<String> = want.2.iter().map(|l| lossy_line(l)).collect();
             lossy += usize::from(wire != want.2);
