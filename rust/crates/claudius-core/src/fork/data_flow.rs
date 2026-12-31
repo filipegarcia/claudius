@@ -13,8 +13,8 @@
 //! * A `data-flow-records` / `data-flow-incomplete` line with a string
 //!   `sessionId` and no `agentId` key goes to that session's state (made on
 //!   first sight, in order; `cv`), merged as below (`lv`). A
-//!   `data-flow-records` line with `snapshot: true` then marks its session
-//!   covered again, whatever the merge made of it.
+//!   `data-flow-records` line with `snapshot: true` or a `delta` object then
+//!   marks its session covered again, whatever the merge made of it.
 //! * A `derived-from` line of the forked session (`kj`): with `v` other than
 //!   1 or a non-array `sessions`, nothing is read and it is *lost*; else each
 //!   session is read (`HUe`: `type` `claude_code_session` with an id, or
@@ -52,7 +52,7 @@
 //!    `records`: incomplete, nothing merged.
 //! 2. The records are read; any invalid one makes the state incomplete.
 //! 3. The state's trailing response records (after its last tool record)
-//!    come off into a map by `response_id`, unless the line is a snapshot.
+//!    come off into a map by `response_id`; a snapshot or a delta drops them.
 //! 4. Each response record of the line drops the ids it `listed` from that
 //!    map, then sets itself (a new id goes last, a known one keeps its
 //!    place). When some were listed, every state (all sessions, when read
@@ -60,9 +60,13 @@
 //!    response is a listed response loses all listed responses.
 //! 5. A snapshot replaces the records: its tool records, the first of each
 //!    key, then the map. Otherwise each tool record of the line merges by
-//!    key: a new key is appended; a `carried` record is replaced by a
-//!    non-carried one; a `no_message` one marks the kept one `no_message`
-//!    (appended as its last key). Then the map is appended.
+//!    key: a new key is appended; a refused call is replaced by one that
+//!    isn't, and a `carried` record by a non-carried one (`KH`); a
+//!    `no_message` one marks the kept one `no_message`, and a `web` one gives
+//!    it its `web`. Then the map is appended.
+//! 6. A delta (0.3.358) says what it follows: unless its `total` records are
+//!    there, over all sessions, and the one `after` names is among them, the
+//!    state is incomplete.
 //!
 //! ## What the fork carries (`Mj`, `Pj`)
 //!
@@ -265,6 +269,93 @@ fn is_plugin_id(s: &str) -> bool {
     ok(left, 128) && ok(right, 64)
 }
 
+/// `refused.call` (`UH`): the name of a call that was refused.
+const REFUSED: &str = "refused.call";
+
+/// `$H(v)` (0.3.358): a record's `web`, 1 to 8 entries of a kind: `[0]` to
+/// `[4]`, or `[0 | 1, 0, 1 | 2]`.
+fn is_web(v: &Value) -> bool {
+    let entry = |v: &Value| {
+        let numbers: Option<Vec<f64>> = v
+            .as_array()
+            .map(|a| a.iter().map(|n| n.as_f64().unwrap_or(-1.0)).collect());
+        match numbers.as_deref() {
+            Some([a]) => [0.0, 1.0, 2.0, 3.0, 4.0].contains(a),
+            Some([a, b, c]) => [0.0, 1.0].contains(a) && *b == 0.0 && [1.0, 2.0].contains(c),
+            _ => false,
+        }
+    };
+    v.as_array()
+        .is_some_and(|a| (1..=8).contains(&a.len()) && a.iter().all(entry))
+}
+
+/// `GI`: `/^memver_[A-Za-z0-9_-]{1,120}$/`.
+fn is_memory_version(v: &Value) -> bool {
+    v.as_str()
+        .and_then(|s| s.strip_prefix("memver_"))
+        .is_some_and(|s| {
+            (1..=120).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        })
+}
+
+/// A record's `touched`, or `None` when it's invalid, and the record with it.
+fn read_touched(v: &Value) -> Option<Obj> {
+    let r = v.as_object()?;
+    let word = |k: &str, known: &[&str]| {
+        let word = r.get(k).and_then(Value::as_str);
+        word.filter(|w| known.contains(w)).map(|w| json!(w))
+    };
+    let mut touched = Obj::new();
+    touched.insert(
+        "kind".into(),
+        word("kind", &["artifact", "memory", "session"])?,
+    );
+    touched.insert("id".into(), id_or_null(r.get("id"))?);
+    touched.insert("action".into(), word("action", &["read", "write", "copy"])?);
+    if let Some(to) = r.get("to") {
+        touched.insert("to".into(), json!(id(Some(to))?));
+    }
+    // A memory's versions and what it is (0.3.358).
+    let memory = touched["kind"] == "memory" && !touched["id"].is_null();
+    let write = memory && touched["action"] == "write";
+    let version = r.get("version");
+    let previous = r.get("previous_version");
+    let created = r.get("created");
+    if let Some(v) = version {
+        if !(memory && touched["action"] != "copy" && is_memory_version(v)) {
+            return None;
+        }
+        touched.insert("version".into(), v.clone());
+    }
+    if (previous.is_some() || created.is_some()) && (!write || version.is_none()) {
+        return None;
+    }
+    match (previous, created) {
+        (Some(_), Some(_)) => return None,
+        (Some(v), None) if is_memory_version(v) && previous != version => {
+            touched.insert("previous_version".into(), v.clone());
+        }
+        (None, Some(v @ Value::Bool(true))) => {
+            touched.insert("created".into(), v.clone());
+        }
+        (None, None) => {}
+        _ => return None,
+    }
+    if r.contains_key("resource_kind") {
+        let known = [
+            "memory_preferences",
+            "memory_profile",
+            "memory_index",
+            "memory",
+        ];
+        let kind = word("resource_kind", &known).filter(|_| memory)?;
+        touched.insert("resource_kind".into(), kind);
+    }
+    Some(touched)
+}
+
 /// `FUe(v)`: a record read, or `None` when it is invalid. A response record
 /// keeps its `listed` here; [`merge`] takes it off.
 fn read_record(v: &Value) -> Option<Obj> {
@@ -305,7 +396,7 @@ fn read_record(v: &Value) -> Option<Obj> {
             .filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n < INNER_CALL_INDEX_BOUND)?;
         t.insert("inner_call_index".into(), json!(n as u64));
     }
-    for k in ["no_message", "implicit", "carried"] {
+    for k in ["no_message", "implicit", "carried", "no_edge", "no_content"] {
         if e.get(k) == Some(&Value::Bool(true)) {
             t.insert(k.into(), Value::Bool(true));
         }
@@ -317,35 +408,26 @@ fn read_record(v: &Value) -> Option<Obj> {
     if let Some(m) = id(e.get("mcp_tool_name")) {
         t.insert("mcp_tool_name".into(), json!(m));
     }
+    if let Some(web) = e.get("web").filter(|w| is_web(w)) {
+        t.insert("web".into(), web.clone());
+    }
+    if let Some(p) = e.get("plugin_id") {
+        let known = p.as_str().filter(|p| is_plugin_id(p));
+        t.insert("plugin_id".into(), json!(known.unwrap_or("unknown")));
+    }
     if let Some(r) = e.get("source") {
         let r = r.as_object()?;
         let ty = id(r.get("type"))?;
         let sid = id_or_null(r.get("id"))?;
         t.insert("source".into(), json!({"type": ty, "id": sid}));
+        if ty == "claude_code_session"
+            && let Some(f @ ("transcript" | "other")) = e.get("file").and_then(Value::as_str)
+        {
+            t.insert("file".into(), json!(f));
+        }
     }
     if let Some(r) = e.get("touched") {
-        let r = r.as_object()?;
-        let kind = r
-            .get("kind")
-            .and_then(Value::as_str)
-            .filter(|k| matches!(*k, "artifact" | "memory" | "session"))?;
-        let action = r
-            .get("action")
-            .and_then(Value::as_str)
-            .filter(|a| matches!(*a, "read" | "write" | "copy"))?;
-        let tid = id_or_null(r.get("id"))?;
-        let to = match r.get("to") {
-            None => None,
-            to => Some(id(to)?),
-        };
-        let mut touched = Obj::new();
-        touched.insert("kind".into(), json!(kind));
-        touched.insert("id".into(), tid);
-        touched.insert("action".into(), json!(action));
-        if let Some(to) = to {
-            touched.insert("to".into(), json!(to));
-        }
-        t.insert("touched".into(), Value::Object(touched));
+        t.insert("touched".into(), Value::Object(read_touched(r)?));
     }
     Some(t)
 }
@@ -376,18 +458,21 @@ fn record_key(c: &Obj) -> Option<String> {
         )
     };
     let sub = |o: &str, k: &str| text(c.get(o).and_then(|v| v.get(k)));
-    Some(
-        [
-            head,
-            sub("source", "type"),
-            sub("source", "id"),
-            sub("touched", "kind"),
-            sub("touched", "id"),
-            sub("touched", "action"),
-            sub("touched", "to"),
-        ]
-        .join("\n"),
-    )
+    let mut key = vec![
+        head,
+        sub("source", "type"),
+        sub("source", "id"),
+        sub("touched", "kind"),
+        sub("touched", "id"),
+        sub("touched", "action"),
+        sub("touched", "to"),
+    ];
+    let touched = |k: &str| c.get("touched").and_then(|t| t.get(k));
+    key.extend(touched("version").map(|v| text(Some(v))));
+    key.extend(touched("previous_version").map(|v| format!("previous {}", text(Some(v)))));
+    key.extend(touched("created").map(|_| "created".to_owned()));
+    key.extend(touched("resource_kind").map(|v| text(Some(v))));
+    Some(key.join("\n"))
 }
 
 fn response_id(c: &Obj) -> Option<&str> {
@@ -461,6 +546,7 @@ fn merge(e: &Obj, flows: &mut [DataFlow], at: usize, sweep: bool) {
         flows[at].mark_incomplete(&[CODE_MALFORMED]);
     }
     let snapshot = e.get("snapshot") == Some(&Value::Bool(true));
+    let delta = e.get("delta").and_then(Value::as_object);
     let t = &mut flows[at];
     let cut = t
         .records
@@ -469,7 +555,7 @@ fn merge(e: &Obj, flows: &mut [DataFlow], at: usize, sweep: bool) {
         .map_or(0, |i| i + 1);
     let tail = t.records.split_off(cut);
     let mut responses: IndexMap<String, Obj> = IndexMap::new();
-    if !snapshot {
+    if !snapshot && delta.is_none() {
         for c in tail {
             let k = response_id(&c).unwrap_or_default().to_owned();
             responses.insert(k, c);
@@ -530,15 +616,36 @@ fn merge(e: &Obj, flows: &mut [DataFlow], at: usize, sweep: bool) {
                 continue;
             };
             let is_true = |o: &Obj, k: &str| o.get(k) == Some(&Value::Bool(true));
+            let refused = |o: &Obj| o.get("tool_name").and_then(Value::as_str) == Some(REFUSED);
             let f = &mut t.records[p];
-            if is_true(f, "carried") && !is_true(&c, "carried") {
+            if !refused(&c) && (refused(f) || (is_true(f, "carried") && !is_true(&c, "carried"))) {
                 *f = c;
-            } else if is_true(&c, "no_message") && !is_true(f, "no_message") {
+                continue;
+            }
+            if is_true(&c, "no_message") {
                 f.insert("no_message".into(), Value::Bool(true));
+            }
+            if let Some(web) = c.get("web") {
+                f.insert("web".into(), web.clone());
             }
         }
     }
     t.records.extend(responses.into_values());
+    if let Some(delta) = delta {
+        let known: HashSet<String> = flows
+            .iter()
+            .flat_map(|f| f.records.iter().filter_map(record_key))
+            .collect();
+        let total = delta.get("total").and_then(Value::as_f64);
+        let after = delta.get("after").and_then(read_record);
+        let follows = total.is_some_and(|n| known.len() as f64 >= n)
+            && after
+                .and_then(|r| record_key(&r))
+                .is_some_and(|k| known.contains(&k));
+        if !follows {
+            flows[at].mark_incomplete(&[CODE_BOUNDARY_UNCOVERED]);
+        }
+    }
 }
 
 /// `HUe(v)`: one derived-from session, or `None` when it doesn't read.
@@ -656,7 +763,10 @@ impl Reader {
             {
                 let at = self.state(sid);
                 merge(e, &mut self.flows, at, true);
-                if t == "data-flow-records" && e.get("snapshot") == Some(&Value::Bool(true)) {
+                // `JI`
+                let whole = e.get("snapshot") == Some(&Value::Bool(true))
+                    || e.get("delta").is_some_and(Value::is_object);
+                if t == "data-flow-records" && whole {
                     self.uncovered.remove(sid);
                 }
                 true
@@ -813,5 +923,165 @@ mod tests {
         assert_eq!(tagged_uuid(&format!("01{}", ones(22))), None);
         // `0` isn't base58.
         assert_eq!(tagged_uuid(&format!("x_01{}0", ones(21))), None);
+    }
+
+    const S: &str = "0b1e2a3c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+    const OTHER: &str = "22222222-2222-4222-8222-222222222222";
+
+    /// The records and codes a fork of `S` carries after these lines.
+    fn carried(lines: &[Value]) -> (Value, Vec<u8>) {
+        let mut reader = Reader::default();
+        for line in lines {
+            let line = line.as_object().unwrap();
+            if line["type"] == "system" {
+                reader.entry(line);
+            } else {
+                assert!(reader.line(line, S));
+            }
+        }
+        let flow = reader.finish(S).0.unwrap();
+        (json!(flow.records), flow.incomplete)
+    }
+
+    fn records(sid: &str, records: Value, more: Value) -> Value {
+        let mut line =
+            json!({"type": "data-flow-records", "v": 1, "sessionId": sid, "records": records});
+        let more = more.as_object().cloned().unwrap_or_default();
+        line.as_object_mut().unwrap().extend(more);
+        line
+    }
+
+    fn call(id: &str) -> Value {
+        json!({"tool_name": "Bash", "tool_use_id": id})
+    }
+
+    /// GF160: a delta follows what it says it does, or the list is
+    /// incomplete.
+    #[test]
+    fn a_delta_is_checked_against_what_came_before() {
+        let delta = |total: Value, after: Value| json!({"delta": {"total": total, "after": after}});
+        let reply = json!({"response_id": "msg_a"});
+        let first = records(S, json!([call("t1"), reply]), json!({}));
+        let boundary = json!({"type": "system", "subtype": "compact_boundary", "sessionId": S, "dataFlowOn": true});
+        let both = json!([call("t1"), call("t2")]);
+        for (more, codes) in [
+            (delta(json!(2), call("t2")), vec![]),
+            (delta(json!(1), call("t1")), vec![]),
+            (delta(json!(3), call("t2")), vec![13]),
+            (delta(json!(2), call("t3")), vec![13]),
+            (delta(json!("2"), call("t2")), vec![13]),
+            (delta(json!(2), json!({"response_id": "msg_a"})), vec![13]),
+            (json!({"delta": {"total": 2}}), vec![13]),
+        ] {
+            let lines = [
+                first.clone(),
+                boundary.clone(),
+                records(S, json!([call("t2")]), more.clone()),
+            ];
+            // The reply that waited is dropped, as before a snapshot.
+            assert_eq!(carried(&lines), (both.clone(), codes), "{more}");
+        }
+        // Another session's records count.
+        let lines = [
+            records(OTHER, json!([call("o1")]), json!({})),
+            first.clone(),
+            records(S, json!([call("t2")]), delta(json!(3), call("o1"))),
+        ];
+        assert_eq!(carried(&lines).1, [0u8; 0]);
+        // Without a delta the boundary leaves it incomplete.
+        let lines = [
+            first,
+            boundary,
+            records(S, json!([call("t2")]), json!({"delta": 5})),
+        ];
+        assert_eq!(carried(&lines).1, [13]);
+    }
+
+    /// The fields 0.3.358 reads, in its order.
+    #[test]
+    fn a_record_keeps_what_it_says() {
+        let full = json!({
+            "tool_name": "Bash", "tool_use_id": "t", "no_edge": true, "no_content": true,
+            "mcp_tool_name": "m", "web": [[0], [1, 0, 2]], "plugin_id": "a@b",
+            "source": {"type": "claude_code_session", "id": null}, "file": "transcript",
+            "touched": {"kind": "memory", "id": "m", "action": "write", "to": "x",
+                "version": "memver_2", "previous_version": "memver_1", "resource_kind": "memory_index"},
+        });
+        let read = |v: &Value| read_record(v).map(Value::Object);
+        assert_eq!(read(&full).unwrap().to_string(), full.to_string());
+        let with = |k: &str, v: Value| {
+            let mut e = full.clone();
+            e[k] = v;
+            read(&e).unwrap().get(k).cloned()
+        };
+        // An odd value is dropped, or `unknown`.
+        for web in [
+            json!([]),
+            json!([[5]]),
+            json!([[2, 0, 1]]),
+            json!([[0, 1, 1]]),
+            json!([[0, 0]]),
+            json!(vec![[0]; 9]),
+            json!([["0"]]),
+            json!(0),
+        ] {
+            assert_eq!(with("web", web.clone()), None, "{web}");
+        }
+        assert_eq!(with("web", json!(vec![[4]; 8])), Some(json!(vec![[4]; 8])));
+        assert_eq!(with("plugin_id", json!(5)), Some(json!("unknown")));
+        assert_eq!(with("file", json!("else")), None);
+        assert_eq!(with("no_edge", json!(1)), None);
+        // One in `touched` makes the record invalid.
+        for touched in [
+            json!({"kind": "memory", "id": "m", "action": "read", "version": "memver_"}),
+            json!({"kind": "memory", "id": "m", "action": "copy", "version": "memver_1"}),
+            json!({"kind": "memory", "id": null, "action": "read", "version": "memver_1"}),
+            json!({"kind": "session", "id": "m", "action": "read", "version": "memver_1"}),
+            json!({"kind": "memory", "id": "m", "action": "write", "previous_version": "memver_1"}),
+            json!({"kind": "memory", "id": "m", "action": "write", "version": "memver_1", "previous_version": "memver_1"}),
+            json!({"kind": "memory", "id": "m", "action": "read", "version": "memver_2", "previous_version": "memver_1"}),
+            json!({"kind": "memory", "id": "m", "action": "write", "version": "memver_2", "previous_version": "memver_1", "created": true}),
+            json!({"kind": "memory", "id": "m", "action": "write", "version": "memver_1", "created": false}),
+            json!({"kind": "memory", "id": "m", "action": "write", "created": true}),
+            json!({"kind": "memory", "id": "m", "action": "read", "resource_kind": "other"}),
+            json!({"kind": "artifact", "id": "m", "action": "read", "resource_kind": "memory"}),
+        ] {
+            let mut e = full.clone();
+            e["touched"] = touched.clone();
+            assert_eq!(read(&e), None, "{touched}");
+        }
+    }
+
+    #[test]
+    fn records_of_one_key_merge() {
+        let refused = json!({"tool_name": "refused.call", "tool_use_id": "t"});
+        let seen = json!({"tool_name": "WebFetch", "tool_use_id": "t", "web": [[1]]});
+        let quiet = json!({"tool_name": "WebFetch", "tool_use_id": "t", "carried": true, "no_message": true});
+        for (before, after, want) in [
+            // A call that was refused and then made.
+            (&refused, &quiet, quiet.clone()),
+            (&quiet, &refused, quiet.clone()),
+            (
+                &seen,
+                &quiet,
+                json!({"tool_name": "WebFetch", "tool_use_id": "t", "web": [[1]], "no_message": true}),
+            ),
+            (&quiet, &seen, seen.clone()),
+            (
+                &json!({"tool_name": "WebFetch", "tool_use_id": "t"}),
+                &seen,
+                seen.clone(),
+            ),
+        ] {
+            let lines = [
+                records(S, json!([before]), json!({})),
+                records(S, json!([after]), json!({})),
+            ];
+            assert_eq!(carried(&lines), (json!([want]), vec![]), "{before} {after}");
+        }
+        // Two versions of a memory are two records.
+        let memory = |v: &str| json!({"tool_name": "x", "tool_use_id": "t", "touched": {"kind": "memory", "id": "m", "action": "read", "version": v}});
+        let both = json!([memory("memver_1"), memory("memver_2")]);
+        assert_eq!(carried(&[records(S, both.clone(), json!({}))]).0, both);
     }
 }
