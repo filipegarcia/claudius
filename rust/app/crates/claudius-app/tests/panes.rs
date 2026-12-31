@@ -764,3 +764,32 @@ fn a_card_leaves_the_focus_in_a_pop_outs_box() {
     assert!(focused(&shell, &mut own, at));
     assert_eq!(text(&shell, &mut own, at), "half a thought");
 }
+
+/// GF48: the Workflow card's Resume fills the box of its own pane, which
+/// takes the caret, and sends nothing.
+#[test]
+fn a_workflows_resume_fills_its_own_panes_box() {
+    let resume = |shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId| {
+        let view = cx.read(|cx| shell.read(cx).pane_transcript(at, cx).unwrap());
+        view.update_in(cx, |v, window, cx| {
+            v.inject_draft("resume run_1".into(), window, cx)
+        });
+        settle(cx);
+        assert_eq!(text(shell, cx, at), "resume run_1");
+        assert!(focused(shell, cx, at));
+    };
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let sent = server.inputs(A).len() + server.inputs(B).len();
+    resume(&shell, cx, PaneId::Split);
+    assert_eq!(text(&shell, cx, PaneId::Main), "");
+    shell.update(cx, |s, cx| s.focus_pane(SplitPaneId::Primary, cx));
+    settle(cx);
+    resume(&shell, cx, PaneId::Main);
+    write(&shell, cx, PaneId::Split, "");
+    let (own, mut cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut cx, own, B);
+    resume(&shell, &mut cx, own);
+    assert_eq!(server.inputs(A).len() + server.inputs(B).len(), sent);
+}

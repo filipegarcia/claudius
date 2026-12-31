@@ -859,12 +859,15 @@ impl Shell {
                 crate::row_host::on_row_action(cx.entity().downgrade(), PaneId::Main);
             let on_pill_action =
                 crate::pill_host::on_pill_action(cx.entity().downgrade(), PaneId::Main);
+            let on_inject_draft =
+                crate::card_host::on_inject_draft(cx.entity().downgrade(), PaneId::Main);
             let id = tab.clone();
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, id, theme, cx);
                 v.set_on_action(on_action);
                 v.set_on_row_action(on_row_action);
                 v.set_on_pill_action(on_pill_action);
+                v.set_on_inject_draft(on_inject_draft);
                 v
             });
             self.chat_views.push((tab, view.clone()));

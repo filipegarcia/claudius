@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 use claudius_chat::TranscriptView;
 use claudius_chat::cards::{EditorLink, FileLink};
 use claudius_chat::tool_text::effective_workflow_size;
-use claudius_chat::view::{ActionHandler, CardAction, Fetched, ImageLoader};
+use claudius_chat::view::{ActionHandler, CardAction, DraftHandler, Fetched, ImageLoader};
 use claudius_client::DisplayBlock;
 use claudius_client::effect::FetchOutcome;
 use claudius_client::state::ChatState;
@@ -88,6 +88,22 @@ pub fn ask_input(state: &ChatState, tool_use_id: &str) -> Option<Value> {
         DisplayBlock::ToolUse { input, .. } => Some(input.clone()),
         _ => None,
     }
+}
+
+/// Where the Workflow card's Resume goes (`ComposerDraftProvider`, CC
+/// 2.1.345): the box of `pane`, which takes the focus and sends nothing.
+/// Once the card's click is over: the pane reads its transcript.
+pub(crate) fn on_inject_draft(shell: WeakEntity<Shell>, pane: PaneId) -> DraftHandler {
+    Box::new(move |draft, window, cx| {
+        let (shell, draft) = (shell.clone(), draft.to_owned());
+        window.defer(cx, move |window, cx| {
+            let _ = shell.update(cx, |s, cx| {
+                if let Some(c) = s.pane(pane, cx).and_then(|p| p.composer) {
+                    c.update(cx, |c, cx| c.inject(&draft, window, cx));
+                }
+            });
+        });
+    })
 }
 
 /// The shell's part: the workflow size asked for and its answer.

@@ -639,6 +639,7 @@ impl DetachedChatWindow {
                     tab.clone(),
                 ));
                 v.set_on_row_action(crate::row_host::on_row_action(shell.clone(), pane));
+                v.set_on_inject_draft(crate::card_host::on_inject_draft(shell.clone(), pane));
                 v.set_on_pill_action(crate::pill_host::on_pill_action(shell, pane));
                 v
             });

@@ -1322,7 +1322,8 @@ impl TranscriptView {
         html_frame::reply_pane_spec(preview, self.preview_server.clone())
     }
 
-    pub(super) fn inject_draft(&mut self, draft: String, window: &mut Window, cx: &mut App) {
+    /// The Workflow card's Resume was clicked.
+    pub fn inject_draft(&mut self, draft: String, window: &mut Window, cx: &mut App) {
         if let Some(f) = &self.on_inject_draft {
             f(&draft, window, cx);
         }
