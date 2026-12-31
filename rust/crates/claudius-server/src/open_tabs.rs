@@ -28,7 +28,7 @@ use axum::routing::get;
 use claudius_core::active_cwd::resolve_active_cwd;
 use claudius_core::session_titles::resolve_session_title;
 use claudius_core::{
-    customizations, js_num, log, open_tabs, sessions_db, sessions_store, workspaces,
+    customizations, js_num, log, open_tabs, sessions_db, sessions_store, unread, workspaces,
 };
 use serde_json::{Map, Value, json};
 
@@ -120,25 +120,16 @@ async fn get_tabs(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
         Ok(c) => c,
         Err(msg) => return json_text(StatusCode::NOT_FOUND, &json!({"error": msg})),
     };
-    // The TS answers an empty strip here, which the page's next save puts
-    // over the tabs the file may still hold (GF145).
-    if let Some(e) = cwd
-        .as_ref()
-        .and_then(Value::as_str)
-        .and_then(open_tabs::read_error)
-    {
-        return failed(&e);
-    }
     // `openDb` rejects a cwd that isn't a string, which every getter
     // catches: the defaults.
     let (saved_tabs, saved_active_id, label_width, saved_pinned) =
         match cwd.as_ref().and_then(Value::as_str) {
-            Some(cwd) => (
-                open_tabs::get_open_tabs(cwd),
-                open_tabs::get_active_tab(cwd),
-                open_tabs::get_tab_label_max_width(cwd),
-                open_tabs::get_pinned_tabs(cwd),
-            ),
+            Some(cwd) => match open_tabs::read_saved(cwd) {
+                Ok(s) => (s.open, s.active, s.label_max_width, s.pinned),
+                // The TS answers an empty strip here, which the page's next
+                // save puts over the tabs the file may still hold (GF145).
+                Err(e) => return failed(&e),
+            },
             None => (Vec::new(), None, None, Vec::new()),
         };
     // Drop another workspace's sessions from the strip (read-time heal).
@@ -205,6 +196,15 @@ async fn put_tabs(headers: HeaderMap, RawQuery(query): RawQuery, body: Bytes) ->
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("absPath.replace is not a function"))
     };
+    // A page that couldn't read the strip saves one without its tabs (GF895).
+    let ids = |k: &str| b.get(k).and_then(Value::as_array).map(|a| string_items(a));
+    let (open, pinned) = (ids("tabs"), ids("pinned"));
+    if (open.is_some() || pinned.is_some() || b.get("activeId").is_some())
+        && let Some(cwd) = cwd.as_ref().and_then(Value::as_str)
+        && !open_tabs::may_replace(cwd, open.as_deref(), pinned.as_deref())
+    {
+        return json_text(StatusCode::CONFLICT, &json!({"error": unread::REFUSED}));
+    }
     // `body.tabs` (no `?.`): a `null` body throws here.
     if let Some(tabs) = tri!(js_member(&b, "tabs")) {
         let Value::Array(items) = tabs else {

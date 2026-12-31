@@ -959,9 +959,33 @@ pub fn set_prompt_draft(
 /// `getPromptDraft` → `{text, images, updatedAt}` or `None`. Images that
 /// don't match the `PromptDraftImage` shape are dropped (`parseImages`).
 pub fn get_prompt_draft(cwd: &str, session_id: &str) -> Option<Value> {
-    let db = open_db(cwd, Mode::ReadOnly).ok()?;
-    let row: Option<(String, String, f64)> = db
-        .with(|c| {
+    try_prompt_draft(cwd, session_id).ok().flatten()
+}
+
+fn draft_key(session_id: &str) -> String {
+    format!("draft {session_id}")
+}
+
+/// [`get_prompt_draft`] for a page: a database that is there but fails is an
+/// error, where the TS answers "no draft" for the page to save over the real
+/// one (GF895). Until this works, [`may_replace_prompt_draft`] keeps it.
+pub fn read_prompt_draft(cwd: &str, session_id: &str) -> anyhow::Result<Option<Value>> {
+    let read = try_prompt_draft(cwd, session_id);
+    crate::unread::note(cwd, &draft_key(session_id), read.is_ok());
+    read
+}
+
+/// Whether a page may replace or clear the draft: not when it never got to
+/// see one that is there.
+pub fn may_replace_prompt_draft(cwd: &str, session_id: &str) -> bool {
+    crate::unread::may_save(cwd, &draft_key(session_id), || {
+        Ok(try_prompt_draft(cwd, session_id)?.is_none())
+    })
+}
+
+fn try_prompt_draft(cwd: &str, session_id: &str) -> anyhow::Result<Option<Value>> {
+    let read = open_db(cwd, Mode::ReadOnly).and_then(|db| {
+        db.with(|c| {
             c.query_row(
                 "SELECT text, images, updated_at FROM prompt_drafts WHERE session_id = ?",
                 js_params![session_id],
@@ -969,9 +993,16 @@ pub fn get_prompt_draft(cwd: &str, session_id: &str) -> Option<Value> {
             )
             .optional()
         })
-        .ok()
-        .flatten();
-    let (text, images, updated_at) = row?;
+        .map_err(|e| anyhow::anyhow!(crate::db::sqlite_message(&e)))
+    });
+    let row: Option<(String, String, f64)> = match read {
+        Ok(row) => row,
+        Err(e) if crate::open_tabs::holds_nothing(&e) || crate::open_tabs::no_database(cwd) => None,
+        Err(e) => return Err(e),
+    };
+    let Some((text, images, updated_at)) = row else {
+        return Ok(None);
+    };
     let images: Vec<Value> = match serde_json::from_str::<Value>(&images) {
         Ok(Value::Array(a)) => a
             .into_iter()
@@ -984,7 +1015,8 @@ pub fn get_prompt_draft(cwd: &str, session_id: &str) -> Option<Value> {
             .collect(),
         _ => vec![],
     };
-    Some(json!({"text": text, "images": images, "updatedAt": js_num(updated_at)}))
+    let draft = json!({"text": text, "images": images, "updatedAt": js_num(updated_at)});
+    Ok(Some(draft))
 }
 
 /// `clearPromptDraft` — best-effort.

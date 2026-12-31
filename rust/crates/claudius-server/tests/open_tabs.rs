@@ -272,7 +272,8 @@ impl Replay<'_> {
 /// body nested past serde_json's 127 levels, which V8 parses, is a 400
 /// "invalid JSON" here, so its tabs aren't written until the next PUT; and a
 /// GET over a DB that can't be opened is an error here, not an empty strip
-/// that a page would save (GF145).
+/// that a page would save (GF145), and a PUT after it is refused, where the TS
+/// throws (GF895).
 fn known_difference(
     s: &Value,
     tainted: &mut Option<&'static str>,
@@ -282,6 +283,9 @@ fn known_difference(
         Some("dbfile") => *broken = true,
         Some("file") => *broken = false,
         Some("get") if *broken => return Some("a DB that can't be opened"),
+        Some("put") if *broken && s["body"] != "{}" => {
+            return Some("a save over what couldn't be read");
+        }
         _ => {}
     }
     if s["op"] == "put" {
@@ -341,7 +345,7 @@ fn replays_the_ts_golden() {
         steps.len(),
         failures.join("\n")
     );
-    assert_eq!(known.len(), 4, "{known:?}");
+    assert_eq!(known.len(), 6, "{known:?}");
     let requests = steps
         .iter()
         .filter(|s| s["op"] == "get" || s["op"] == "put")
@@ -503,5 +507,69 @@ fn a_db_that_cannot_be_read_is_an_error() {
     let (st, body) = http(server.port, "GET", URL, "");
     assert_eq!((st, body.as_str()), (500, ""));
     assert_eq!(std::fs::read_to_string(&db).unwrap(), text);
+    server.stop(Duration::from_secs(30));
+}
+
+/// GF895: a page that couldn't read the tabs or the draft takes them for
+/// none; what it saves then doesn't replace them, and they are back once the
+/// database can be read.
+#[test]
+fn what_a_page_could_not_read_it_does_not_replace() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    let id = "11111111-0000-4000-8000-000000000000";
+    let cwd = world.project.display().to_string();
+    let encoded = paths::encode_project_dir(&cwd);
+    let transcripts = world.config.join("projects").join(&encoded);
+    std::fs::create_dir_all(&transcripts).unwrap();
+    let line = json!({"type": "user", "sessionId": id, "cwd": cwd, "uuid": "u",
+        "timestamp": "2026-12-11T21:25:47.281Z", "message": {"role": "user", "content": "hi"}});
+    std::fs::write(transcripts.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    let projects = world.home.join(".claude/projects");
+    let db = projects.join(&encoded).join(".claudius.db");
+    open_path(&db, Mode::ReadWrite)
+        .unwrap()
+        .execute_batch(&format!(
+            r#"INSERT INTO ui_state VALUES ('open_tabs', '["a","b"]'), ('pinned_tabs', '["b"]');
+             INSERT INTO prompt_drafts VALUES ('{id}', 'half a thought', '[]', 5)"#
+        ))
+        .unwrap();
+    let mode = |m| std::fs::set_permissions(&db, std::fs::Permissions::from_mode(m)).unwrap();
+    let server = Server::spawn(&world, &[]);
+    let draft = format!("/api/sessions/{id}/prompt-draft");
+    let call = |method: &str, url: &str, body: Value| {
+        let body = if method == "GET" {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        let (status, text) = http(server.port, method, url, &body);
+        let v: Value = serde_json::from_str(&text).unwrap_or_default();
+        (status, v)
+    };
+
+    mode(0o000);
+    assert_eq!(call("GET", URL, json!(null)).0, 500);
+    assert_eq!(call("GET", &draft, json!(null)).0, 500);
+    mode(0o644);
+    let new = json!({"tabs": ["c"], "activeId": "c", "pinned": []});
+    assert_eq!(call("PUT", URL, new.clone()).0, 409);
+    assert_eq!(
+        call("PUT", &draft, json!({"text": "x", "images": []})).0,
+        409
+    );
+    assert_eq!(call("DELETE", &draft, json!(null)).0, 200);
+
+    let (_, tabs) = call("GET", URL, json!(null));
+    assert_eq!(
+        (&tabs["tabs"], &tabs["pinned"]),
+        (&json!(["a", "b"]), &json!(["b"]))
+    );
+    assert_eq!(call("GET", &draft, json!(null)).1["text"], "half a thought");
+    // Seen, they can be replaced.
+    assert_eq!(call("PUT", URL, new).0, 200);
+    assert_eq!(call("GET", URL, json!(null)).1["tabs"], json!(["c"]));
+    assert_eq!(call("DELETE", &draft, json!(null)).0, 200);
+    assert_eq!(call("GET", &draft, json!(null)).1["text"], "");
     server.stop(Duration::from_secs(30));
 }

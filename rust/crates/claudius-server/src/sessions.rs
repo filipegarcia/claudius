@@ -1664,8 +1664,10 @@ async fn prompt_draft_get(State(app): State<AppState>, Path(id): Path<String>) -
         return not_found();
     };
     // Empty shape (no `updatedAt`) so the client can seed blindly.
-    ok(sessions_db::get_prompt_draft(&cwd, &id)
-        .unwrap_or_else(|| json!({"text": "", "images": []})))
+    match sessions_db::read_prompt_draft(&cwd, &id) {
+        Ok(draft) => ok(draft.unwrap_or_else(|| json!({"text": "", "images": []}))),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
 }
 
 async fn prompt_draft_put(
@@ -1687,6 +1689,9 @@ async fn prompt_draft_put(
         .as_array()
         .map(|a| a.iter().take(MAX_IMAGES).cloned().collect())
         .unwrap_or_default();
+    if !sessions_db::may_replace_prompt_draft(&cwd, &id) {
+        return err(StatusCode::CONFLICT, claudius_core::unread::REFUSED);
+    }
     match sessions_db::set_prompt_draft(&cwd, &id, &text, &Value::Array(images)) {
         Ok(()) => ok(json!({"ok": true})),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
@@ -1697,7 +1702,9 @@ async fn prompt_draft_delete(State(app): State<AppState>, Path(id): Path<String>
     let Some(cwd) = resolve_cwd(&app, &id) else {
         return not_found();
     };
-    sessions_db::clear_prompt_draft(&cwd, &id);
+    if sessions_db::may_replace_prompt_draft(&cwd, &id) {
+        sessions_db::clear_prompt_draft(&cwd, &id);
+    }
     ok(json!({"ok": true}))
 }
 

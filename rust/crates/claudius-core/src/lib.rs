@@ -183,6 +183,7 @@ pub mod transcript_cache;
 pub mod transcript_index;
 pub mod trusted_cwd;
 pub mod ultrathink_keyword;
+pub mod unread;
 pub mod updater;
 pub mod usage_behaviors;
 pub mod usage_seed;
