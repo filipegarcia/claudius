@@ -747,3 +747,26 @@ async fn an_edit_on_a_replaced_session_reaches_the_next_one() {
     c.until("the removal", || c.strip() == ["b"]).await;
     c.mgr.remove(&c.id).await;
 }
+
+/// A queue that can't be read just now isn't one without the message: the
+/// strip keeps it, and taking it back works once the read does (GF859).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_message_outlives_a_failed_read() {
+    let c = Chat::new(json!({"turns": [{"steps": [open_prompt()]}]})).await;
+    for uuid in ["busy", "a"] {
+        c.input(uuid, json!({})).await;
+    }
+    let sql = |sql: &str| {
+        let db = claudius_core::db::open_db(&c.cwd(), claudius_core::db::Mode::ReadWrite);
+        db.unwrap().with(|d| d.execute_batch(sql)).unwrap();
+    };
+    sql("ALTER TABLE queued_messages RENAME TO away");
+    let (status, answer) = c.call("DELETE", "/queue/a", Value::Null).await;
+    assert_eq!((status, answer), (500, Value::Null));
+    assert_eq!(c.strip(), ["a"]);
+    sql("ALTER TABLE away RENAME TO queued_messages");
+    let (status, answer) = c.call("DELETE", "/queue/a", Value::Null).await;
+    assert_eq!((status, &answer["text"]), (200, &json!("say a")));
+    c.until("the removal", || c.strip().is_empty()).await;
+    c.mgr.remove(&c.id).await;
+}

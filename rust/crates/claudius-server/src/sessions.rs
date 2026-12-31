@@ -1549,9 +1549,15 @@ async fn queue_delete(
     let Some(s) = session(&app, &id) else {
         return not_found();
     };
-    let row = claudius_core::queue_db::list_queue(&s.cwd, &s.id)
-        .into_iter()
-        .find(|r| r.uuid == uuid);
+    // A query that fails throws in the TS too: not "there's no such message".
+    let rows = match claudius_core::queue_db::read_queue(&s.cwd, &s.id) {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::error!(target: claudius_core::log::API, "[api/sessions/queue] {e:#}");
+            return crate::body::thrown();
+        }
+    };
+    let row = rows.into_iter().find(|r| r.uuid == uuid);
     let Some(row) = row else {
         return err(StatusCode::NOT_FOUND, "queued message not found");
     };
