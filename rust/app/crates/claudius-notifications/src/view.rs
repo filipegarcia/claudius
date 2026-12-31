@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, held_row, scroll};
 use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
@@ -708,7 +708,8 @@ impl NotificationCenter {
                     .children(
                         rows.into_iter()
                             .enumerate()
-                            .map(|(i, r)| row(r, i == last, c, cx)),
+                            // A new one comes in above them (GF633).
+                            .map(|(i, r)| held_row(r.id.clone(), row(r, i == last, c, cx))),
                     )
                     .into_any_element()
             }

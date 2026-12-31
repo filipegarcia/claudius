@@ -42,7 +42,8 @@ use std::time::Duration;
 
 use chrono::Local;
 use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Role, scroll, tab_leaves,
+    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Role, held_row, scroll,
+    tab_leaves,
 };
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
@@ -1374,7 +1375,11 @@ impl ScheduleScreen {
             );
         }
         for l in visible {
-            group = group.child(self.loop_item(p, l, c, cx));
+            // The loops are read again every 5 s (GF633).
+            group = group.child(held_row(
+                format!("loop-{}", l.key()),
+                self.loop_item(p, l, c, cx),
+            ));
         }
         group
     }
@@ -1646,7 +1651,8 @@ impl ScheduleScreen {
                     .bg(h(c.panel))
                     .text_color(muted)
             };
-            col = col.child(
+            col = col.child(held_row(
+                format!("job-{}", j.id),
                 hit(format!("schedule-job-{}", j.id))
                     .flex()
                     .flex_col()
@@ -1702,7 +1708,7 @@ impl ScheduleScreen {
                         this.act(move |p| p.select(&id), cx)
                     }))
                     .a11y(),
-            );
+            ));
         }
         col
     }
