@@ -26,10 +26,10 @@
 //! `node_path::resolve` + `starts_with("{base}/")` guard runs inline here,
 //! right above the fs calls, and the temp path gets its own guard.
 //!
-//! `fsync` is `fsync(2)`, as libuv calls it (std's `sync_all` is
-//! `F_FULLFSYNC` on macOS), and the temp file is closed with `close(2)` so a
-//! failure a network file system only reports there fails the save, as
-//! `FileHandle.close()` does.
+//! `fsync` is libuv's: `fsync(2)`, but on macOS, where that leaves the data
+//! in the drive's cache, `F_FULLFSYNC` first and its fallbacks (GF858). The
+//! temp file is closed with `close(2)` so a failure a network file system
+//! only reports there fails the save, as `FileHandle.close()` does.
 
 use std::fs::{File, Metadata};
 use std::io::{self, Write};
@@ -368,22 +368,62 @@ fn write_all(file: &mut File, data: &[u8]) -> Result<(), SaveError> {
         .map_err(|e| uv_exception(&e, "write", None, None).into())
 }
 
-/// `handle.sync()`: `fsync(2)`.
+/// One way to ask for a file's data to be on the disk.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sync {
+    /// Written out by the drive itself.
+    #[cfg(target_vendor = "apple")]
+    Full,
+    /// In order with later writes, for a file system without the first.
+    #[cfg(target_vendor = "apple")]
+    Barrier,
+    Plain,
+}
+
+/// `uv__fs_fsync`'s calls: each only if the one before it failed.
+#[cfg(all(unix, target_vendor = "apple"))]
+const SYNCS: &[Sync] = &[Sync::Full, Sync::Barrier, Sync::Plain];
+#[cfg(all(unix, not(target_vendor = "apple")))]
+const SYNCS: &[Sync] = &[Sync::Plain];
+
+#[cfg(unix)]
+fn sync_with(file: &File, how: Sync) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    #[cfg(test)]
+    if let Some(code) = test_hooks::on_sync(how) {
+        return Err(test_hooks::os_error(code));
+    }
+    let fd = file.as_raw_fd();
+    // SAFETY: the descriptor is open for as long as `file` lives.
+    let res = unsafe {
+        match how {
+            #[cfg(target_vendor = "apple")]
+            Sync::Full => libc::fcntl(fd, libc::F_FULLFSYNC),
+            #[cfg(target_vendor = "apple")]
+            Sync::Barrier => libc::fcntl(fd, libc::F_BARRIERFSYNC),
+            Sync::Plain => libc::fsync(fd),
+        }
+    };
+    // `fcntl` may answer any value but -1.
+    if res == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// `handle.sync()`; the last call's error counts.
 fn fsync(file: &File) -> Result<(), NodeError> {
     #[cfg(unix)]
     {
-        use std::os::fd::AsRawFd;
-        // SAFETY: the descriptor is open for as long as `file` lives.
-        if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
-            Ok(())
-        } else {
-            Err(uv_exception(
-                &io::Error::last_os_error(),
-                "fsync",
-                None,
-                None,
-            ))
+        let mut res = Ok(());
+        for how in SYNCS {
+            res = sync_with(file, *how);
+            if res.is_ok() {
+                break;
+            }
         }
+        res.map_err(|e| uv_exception(&e, "fsync", None, None))
     }
     #[cfg(not(unix))]
     {
@@ -452,6 +492,9 @@ mod test_hooks {
         write: Option<(&'static str, Vec<u8>)>,
         size: Option<u64>,
         rename: Option<&'static str>,
+        #[cfg(unix)]
+        syncs: Vec<super::Sync>,
+        fail_syncs: Vec<&'static str>,
     }
 
     thread_local! {
@@ -468,6 +511,27 @@ mod test_hooks {
 
     pub fn refuse_next_rename(code: &'static str) {
         HOOKS.with(|h| h.borrow_mut().rename = Some(code));
+    }
+
+    /// The next syncs fail, one per code.
+    #[cfg(unix)]
+    pub fn fail_next_syncs(codes: &[&'static str]) {
+        HOOKS.with(|h| h.borrow_mut().fail_syncs = codes.to_vec());
+    }
+
+    #[cfg(unix)]
+    pub fn on_sync(how: super::Sync) -> Option<&'static str> {
+        HOOKS.with(|h| {
+            let mut h = h.borrow_mut();
+            h.syncs.push(how);
+            (!h.fail_syncs.is_empty()).then(|| h.fail_syncs.remove(0))
+        })
+    }
+
+    /// The syncs asked for since the last call.
+    #[cfg(unix)]
+    pub fn take_syncs() -> Vec<super::Sync> {
+        HOOKS.with(|h| std::mem::take(&mut h.borrow_mut().syncs))
     }
 
     pub fn take_write_failure() -> Option<(&'static str, Vec<u8>)> {
@@ -487,6 +551,7 @@ mod test_hooks {
             "ENOSPC" => libc::ENOSPC,
             "EBUSY" => libc::EBUSY,
             "EXDEV" => libc::EXDEV,
+            "ENOTSUP" => libc::ENOTSUP,
             _ => libc::EIO,
         })
     }
@@ -689,6 +754,29 @@ mod tests {
         });
         assert!(versions.contains(&read(&p)));
         assert!(strays(&dir, &["race.md"]).is_empty());
+    }
+
+    /// GF858: each way to sync only after the one before it failed, and the
+    /// save fails only when the last one does.
+    #[test]
+    fn a_save_syncs_as_libuv_does() {
+        let (_t, dir) = tmp_root();
+        let p = format!("{dir}/x.md");
+        #[cfg(target_vendor = "apple")]
+        assert_eq!(SYNCS, [Sync::Full, Sync::Barrier, Sync::Plain]);
+        let failures = vec!["ENOTSUP"; SYNCS.len()];
+        for failed in 0..SYNCS.len() {
+            test_hooks::take_syncs();
+            test_hooks::fail_next_syncs(&failures[..failed]);
+            write(&p, b"new", &dir).unwrap();
+            assert_eq!(test_hooks::take_syncs(), SYNCS[..=failed]);
+        }
+        let failures = vec!["EIO"; SYNCS.len()];
+        test_hooks::fail_next_syncs(&failures);
+        let e = write(&p, b"newer", &dir).unwrap_err();
+        assert_eq!(e.message(), "EIO: i/o error, fsync");
+        assert_eq!(test_hooks::take_syncs(), SYNCS);
+        assert_eq!(read(&p), "new");
     }
 
     fn is_root() -> bool {
