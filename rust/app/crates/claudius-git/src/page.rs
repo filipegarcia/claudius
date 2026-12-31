@@ -6,7 +6,7 @@
 //! the view carries out (a request, a timer, a question, a navigation), and
 //! each answer comes back through [`GitPage::reply`].
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use crate::branches::{AfterOp, BranchAction, BranchOp, BranchSwitcher};
 use crate::changes::{self, DiffMode, DiffSelection, GroupKey, Grouped};
@@ -185,6 +185,9 @@ pub enum Reply {
 /// A TS `confirm(…)`: the question, and what a yes does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
+    /// Its number on this page: a dialog's answer names the question it
+    /// drew ([`GitPage::answer_to`]).
+    pub id: u64,
     pub message: String,
     pub then: Then,
 }
@@ -266,8 +269,13 @@ enum Purpose {
     PushFor(OpFor),
     UpdateFor,
     PullMerge,
+    /// The message request. The TS's handlers are closures of the render
+    /// the click was in, so the branch prefix and Commit & Push's files are
+    /// that render's however long Claude takes.
     Generate {
-        combo: bool,
+        prefix: Option<String>,
+        /// Commit & Push's files (`None`: plain Generate).
+        combo: Option<Vec<String>>,
     },
     Commit {
         combo: bool,
@@ -356,10 +364,11 @@ enum OpFor {
     Branch,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum AfterSave {
     Generate,
-    Combo,
+    /// Commit these files, ticked at the Commit & Push click.
+    Combo(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -430,6 +439,8 @@ pub const PULL_REFUSED: &str =
     "Pull refused: you have local changes. Commit, stash, or rollback first.";
 /// `runStage` with nothing checked (page.tsx:586).
 pub const SELECT_FIRST: &str = "Select at least one file first.";
+/// `onCommit` with no file (page.tsx:957).
+pub const NO_FILES: &str = "select at least one file";
 
 #[derive(Clone, Debug)]
 pub struct GitPage {
@@ -458,6 +469,11 @@ pub struct GitPage {
     pub commit_box: CommitBox,
     pub branches: BranchSwitcher,
     pub question: Option<Question>,
+    /// Questions late replies asked while [`Self::question`] was open: the
+    /// TS's `confirm()` blocks, so each is asked after the one before it is
+    /// answered. They go with the page.
+    waiting: VecDeque<Question>,
+    question_seq: u64,
     /// `rowMenu`: the change's context menu.
     pub menu: Option<MenuState>,
     /// The diff pane's editor (FileEditor), when the selected file is on
@@ -669,6 +685,8 @@ impl GitPage {
             diff: DiffState::default(),
             branches: BranchSwitcher::default(),
             question: None,
+            waiting: VecDeque::new(),
+            question_seq: 0,
             menu: None,
             editor: None,
             split_mode: true,
@@ -1204,16 +1222,58 @@ impl GitPage {
 
     // ---- questions --------------------------------------------------------
 
+    fn new_question(&mut self, message: String, then: Then) -> Question {
+        self.question_seq += 1;
+        Question {
+            id: self.question_seq,
+            message,
+            then,
+        }
+    }
+
+    /// A question a click or a key asks. The open `confirm()` takes every
+    /// click and key, so none can ask another behind it.
     fn ask(&mut self, message: String, then: Then) -> Vec<Out> {
-        self.question = Some(Question { message, then });
+        if self.question.is_none() {
+            self.question = Some(self.new_question(message, then));
+        }
         Vec::new()
     }
 
-    /// The question's answer.
+    /// A question a reply asks: after the open one's answer, if there is
+    /// one (`confirm()` blocks the page, so the TS reads the reply then).
+    fn ask_after(&mut self, message: String, then: Then) -> Vec<Out> {
+        let q = self.new_question(message, then);
+        if self.question.is_none() {
+            self.question = Some(q);
+        } else {
+            self.waiting.push_back(q);
+        }
+        Vec::new()
+    }
+
+    /// The answer to question `id`, the one the dialog drew: nothing once
+    /// that one is answered, so it can't answer the next.
+    pub fn answer_to(&mut self, id: u64, yes: bool) -> Vec<Out> {
+        if self.question.as_ref().is_none_or(|q| q.id != id) {
+            return Vec::new();
+        }
+        self.answer(yes)
+    }
+
+    /// The open question's answer; then the next waiting one is asked.
     pub fn answer(&mut self, yes: bool) -> Vec<Out> {
         let Some(q) = self.question.take() else {
             return Vec::new();
         };
+        let outs = self.answered(q, yes);
+        if self.question.is_none() {
+            self.question = self.waiting.pop_front();
+        }
+        outs
+    }
+
+    fn answered(&mut self, q: Question, yes: bool) -> Vec<Out> {
         if !yes {
             if let Then::ForceDelete { error, .. } = &q.then {
                 self.branches.force_declined(error);
@@ -1441,14 +1501,19 @@ impl GitPage {
     pub fn submit(&mut self) -> Vec<Out> {
         let busy = self.commit_busy();
         match self.commit_box.begin_submit(busy, self.checked.len()) {
-            Some(message) => self.commit(message, false),
+            Some(message) => self.commit(message, self.checked.paths(), false),
             None => Vec::new(),
         }
     }
 
-    /// `onCommit` (page.tsx:904).
-    fn commit(&mut self, message: String, combo: bool) -> Vec<Out> {
-        let paths = self.checked.paths();
+    /// `onCommit` (page.tsx:954) of the click whose ticked files are
+    /// `paths`: with none it is refused, before any request (git would
+    /// commit whatever is staged already).
+    fn commit(&mut self, message: String, paths: Vec<String>, combo: bool) -> Vec<Out> {
+        if paths.is_empty() {
+            self.commit_failed(NO_FILES.into(), combo);
+            return Vec::new();
+        }
         self.busy = Some(Busy::Commit);
         vec![self.send(
             Purpose::Commit { combo },
@@ -1457,6 +1522,14 @@ impl GitPage {
                 stage_paths: paths,
             },
         )]
+    }
+
+    /// `onCommit`'s `{ ok: false, error }` in the box; it ends the chain.
+    fn commit_failed(&mut self, error: String, combo: bool) {
+        self.commit_box.submitted(Err(error));
+        if combo {
+            self.commit_box.end_combo();
+        }
     }
 
     /// Generate.
@@ -1468,9 +1541,14 @@ impl GitPage {
         self.generate_request(false)
     }
 
+    /// `onGenerateMessage` (page.tsx:935) of this click.
     fn generate_request(&mut self, combo: bool) -> Vec<Out> {
         let paths = self.checked.paths();
-        vec![self.send(Purpose::Generate { combo }, Req::CommitMessage { paths })]
+        let purpose = Purpose::Generate {
+            prefix: self.commit_prefix(),
+            combo: combo.then(|| paths.clone()),
+        };
+        vec![self.send(purpose, Req::CommitMessage { paths })]
     }
 
     /// Commit & Push (⌘⇧⏎), or Stop while it runs.
@@ -1487,7 +1565,7 @@ impl GitPage {
             Some(ComboStep::Generate) => self.generate_request(true),
             Some(_) => {
                 let m = self.commit_box.message().to_owned();
-                self.commit(m, true)
+                self.commit(m, self.checked.paths(), true)
             }
             None => Vec::new(),
         }
@@ -1555,9 +1633,17 @@ impl GitPage {
     /// The page's branch handlers (page.tsx:1037–1567): the busy guard,
     /// then the request.
     fn branch_op(&mut self, op: BranchOp) -> Vec<Out> {
+        // The force delete is the first delete's own `onDeleteLocal`
+        // (BranchSwitcher.tsx:303), whose `busy` was null: an op that began
+        // since, such as the one a question before it confirmed, doesn't
+        // refuse it.
         let guarded = !matches!(
             op,
-            BranchOp::Compare { .. } | BranchOp::ShowDiff(_) | BranchOp::Update | BranchOp::Push
+            BranchOp::Compare { .. }
+                | BranchOp::ShowDiff(_)
+                | BranchOp::Update
+                | BranchOp::Push
+                | BranchOp::DeleteLocal { force: true, .. }
         );
         if guarded && let Some(b) = self.busy {
             let after = self.branches.op_done(Err(format!("busy: {}", b.as_str())));
@@ -1658,7 +1744,7 @@ impl GitPage {
         match after {
             AfterOp::Nothing => Vec::new(),
             AfterOp::Reload => self.reload_branches(),
-            AfterOp::AskForce { name, error } => self.ask(
+            AfterOp::AskForce { name, error } => self.ask_after(
                 crate::branches::force_delete_question(&name),
                 Then::ForceDelete { name, error },
             ),
@@ -1693,7 +1779,7 @@ impl GitPage {
         let n = conflicts.len();
         if n > 0 {
             let prompt = conflict_prompt(rebase, target, &conflicts);
-            out.extend(self.ask(
+            out.extend(self.ask_after(
                 format!(
                     "Open Claude Code to resolve {n} {kind} conflict{}?",
                     plural(n)
@@ -2310,7 +2396,7 @@ impl GitPage {
                         let mut out = self.refresh();
                         let n = conflicts.len();
                         let prompt = pull_conflict_prompt(&conflicts);
-                        out.extend(self.ask(
+                        out.extend(self.ask_after(
                             format!("Open Claude Code to resolve {n} conflict{}?", plural(n)),
                             Then::OpenChat(new_chat_url(&prompt)),
                         ));
@@ -2327,9 +2413,8 @@ impl GitPage {
                     }
                 }
             }
-            (Purpose::Generate { combo }, Reply::Text(r)) => {
-                let prefix = self.commit_prefix();
-                if combo {
+            (Purpose::Generate { prefix, combo }, Reply::Text(r)) => {
+                if let Some(paths) = combo {
                     if self.commit_box.cancelled() {
                         self.commit_box.end_combo();
                         return Vec::new();
@@ -2346,7 +2431,7 @@ impl GitPage {
                             vec![self.send(
                                 Purpose::SaveDraft {
                                     message: next.clone(),
-                                    then: AfterSave::Combo,
+                                    then: AfterSave::Combo(paths),
                                 },
                                 Req::SaveDraft { message: next },
                             )]
@@ -2367,7 +2452,7 @@ impl GitPage {
             }
             (Purpose::SaveDraft { message, then }, Reply::Done(r)) => {
                 if r.is_ok() {
-                    self.draft_message = message;
+                    self.draft_message = message.clone();
                     self.sync_commit_box();
                 }
                 match then {
@@ -2375,14 +2460,15 @@ impl GitPage {
                         self.commit_box.generate_done();
                         Vec::new()
                     }
-                    AfterSave::Combo => {
+                    AfterSave::Combo(paths) => {
                         if self.commit_box.cancelled() {
                             self.commit_box.end_combo();
                             return Vec::new();
                         }
                         self.commit_box.combo_step = Some(ComboStep::Commit);
-                        let m = self.commit_box.message().to_owned();
-                        self.commit(m, true)
+                        // The generated message, not the box's text now
+                        // (`onCommit(messageToCommit)`).
+                        self.commit(message, paths, true)
                     }
                 }
             }
@@ -2424,10 +2510,7 @@ impl GitPage {
                             ));
                         }
                     }
-                    (true, Err(e)) => {
-                        self.commit_box.error = Some(e);
-                        self.commit_box.end_combo();
-                    }
+                    (true, Err(e)) => self.commit_failed(e, true),
                     (true, Ok(())) => {
                         self.commit_box.combo_committed();
                         out.push(self.send(
@@ -2670,6 +2753,36 @@ impl GitPage {
                 out.extend(self.branch_result(Ok(())));
                 out
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `onCommit` and the chain with no file (page.tsx:957): the TS's error
+    /// in the box, no request, nothing busy, the chain over. The buttons
+    /// refuse the click first, so only the handler itself shows it.
+    #[test]
+    fn a_commit_of_no_files_is_refused() {
+        let (mut p, _) = GitPage::new(Scope {
+            id: "wks_1".into(),
+            name: "demo".into(),
+            root_path: "/tmp/demo".into(),
+            commit_prefix: None,
+        });
+        for combo in [false, true] {
+            p.commit_box.error = None;
+            p.commit_box.combo_step = combo.then_some(ComboStep::Commit);
+            assert!(p.commit("m".into(), Vec::new(), combo).is_empty());
+            assert_eq!(
+                p.commit_box.error.as_deref(),
+                Some("select at least one file")
+            );
+            assert_eq!(p.busy, None);
+            assert_eq!(p.commit_box.combo_step, None);
+            assert!(p.console.entries.is_empty());
         }
     }
 }

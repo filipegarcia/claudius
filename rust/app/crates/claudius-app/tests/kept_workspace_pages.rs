@@ -594,6 +594,67 @@ fn git_shows_no_active_workspace() {
     assert_eq!(git.calls(), [], "nothing read from the other workspace");
 }
 
+/// The user's switch from one workspace's Git page to another's, by its tile
+/// and by its shortcut, shows an empty page (GF192): the TS loads a new
+/// document (`select`, useWorkspaces.ts:157-181). Both repositories have the
+/// ticked file changed.
+#[test]
+fn a_switch_between_git_pages_starts_empty() {
+    use claudius_git::changes::{DiffMode, DiffSelection};
+    use claudius_git::console::ConsoleStatus;
+    use claudius_git::data::GitData;
+    use claudius_git::fixture::FixtureGitData;
+    const FILE: &str = "components/git/ChangesList.tsx";
+
+    let mut app = app();
+    let (_fixture, shell, cx) = open(&mut app);
+    let data: Arc<dyn GitData> = Arc::new(FixtureGitData::demo());
+    shell.update(cx, |s, cx| s.set_git_data(data, cx));
+    let screen = cx
+        .read(|cx| shell.read(cx).git_screen().cloned())
+        .expect("the Git screen");
+    go(cx, &shell, W2, WorkspacePage::Git);
+    go(cx, &shell, W1, WorkspacePage::Git);
+    let pick = |cx: &mut VisualTestContext| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    p.toggle_check(FILE, true);
+                    p.op_error = Some("previous error".into());
+                    p.console.push("git log", ConsoleStatus::Ok, "first");
+                    p.select_change(Some(DiffSelection::new(FILE, DiffMode::Worktree)))
+                },
+                cx,
+            )
+        });
+        settle(cx);
+        cx.read(|cx| {
+            let p = screen.read(cx).page().unwrap();
+            assert!(p.checked.contains(FILE) && p.selected.is_some());
+        });
+    };
+    let assert_empty = |cx: &mut VisualTestContext, id: &str| {
+        assert_eq!(route(cx, &shell), Route::page(id, WorkspacePage::Git));
+        cx.read(|cx| {
+            let p = screen.read(cx).page().unwrap();
+            assert_eq!(p.scope().id, id);
+            let files = &p.data.as_ref().unwrap().files;
+            assert!(files.iter().any(|f| f.path == FILE), "changed here too");
+            assert!(p.checked.is_empty(), "nothing ticked");
+            assert_eq!(p.op_error, None);
+            assert!(p.console.entries.is_empty());
+            assert_eq!(p.selected, None);
+        });
+    };
+    pick(cx);
+    click(cx, "ws-1");
+    assert_empty(cx, W2);
+    pick(cx);
+    cx.simulate_keystrokes("cmd-alt-1");
+    settle(cx);
+    assert_empty(cx, W1);
+}
+
 /// The Files page's requests, each with the workspace id it went to, over
 /// the builtin fixture (which answers alike for every id).
 struct ByWorkspace {

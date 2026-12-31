@@ -854,6 +854,138 @@ fn stopping_the_combo_ends_it_after_the_current_step() {
     assert!(!p.commit_box.cancelling);
 }
 
+/// Commit & Push clicked with `a.ts` and `b.ts` ticked and no message: the
+/// page, and the message request's ticket.
+fn combo_of_two() -> (GitPage, u64) {
+    let mut p = loaded(files());
+    p.toggle_check("b.ts", true);
+    p.toggle_check("a.ts", true);
+    p.commit_box.set_message("");
+    let outs = p.combo();
+    let t = ticket(&outs, |r| {
+        *r == Req::CommitMessage {
+            paths: vec!["b.ts".into(), "a.ts".into()],
+        }
+    });
+    (p, t)
+}
+
+/// The message answers `x` and the draft's save `saved`: the commit's
+/// request.
+fn combo_commit(p: &mut GitPage, message: u64, saved: Result<(), String>) -> (u64, Req) {
+    let outs = p.reply(message, Reply::Text(Ok("x".into())));
+    let save = ticket(&outs, |r| matches!(r, Req::SaveDraft { .. }));
+    let outs = p.reply(save, Reply::Done(saved));
+    let mut sent = sends(&outs);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    sent.remove(0)
+}
+
+fn commit_of(paths: &[&str]) -> Req {
+    Req::Commit {
+        message: "feat #4715 - x".into(),
+        stage_paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+    }
+}
+
+/// `generateCommitAndPush` runs in the click's render, so its `onCommit`
+/// has that render's `checked` (GF200): ticks, unticks and a status without
+/// the file change nothing in the commit under way.
+#[test]
+fn the_combo_commits_the_files_ticked_at_the_click() {
+    // Another file ticked, one unticked.
+    let (mut p, t) = combo_of_two();
+    p.toggle_check("a.ts", false);
+    p.toggle_check("c.txt", true);
+    let (commit, req) = combo_commit(&mut p, t, Ok(()));
+    assert_eq!(req, commit_of(&["b.ts", "a.ts"]));
+    // The commit clears every tick, the later one too (`setChecked(new Set())`).
+    p.reply(commit, Reply::Commit(Ok(CommitOk::default())));
+    assert!(p.checked.is_empty());
+
+    // Everything unticked.
+    let (mut p, t) = combo_of_two();
+    p.toggle_all(false);
+    assert_eq!(
+        combo_commit(&mut p, t, Ok(())).1,
+        commit_of(&["b.ts", "a.ts"])
+    );
+
+    // A status poll that no longer has `a.ts`.
+    let (mut p, t) = combo_of_two();
+    let outs = p.refresh();
+    let st = ticket(&outs, |r| *r == Req::Status);
+    let left = vec![GitFileChange::new("b.ts", " ", "M")];
+    p.reply(st, Reply::Status(Ok(status("feat/4715-search", left)), 5.));
+    assert_eq!(p.checked.paths(), ["b.ts"]);
+    assert_eq!(
+        combo_commit(&mut p, t, Ok(())).1,
+        commit_of(&["b.ts", "a.ts"])
+    );
+}
+
+/// The chain commits the message it generated (`messageToCommit`), whatever
+/// the box holds once the draft's save answers.
+#[test]
+fn the_combo_commits_the_message_it_generated() {
+    let (mut p, t) = combo_of_two();
+    let outs = p.reply(t, Reply::Text(Ok("x".into())));
+    let save = ticket(&outs, |r| matches!(r, Req::SaveDraft { .. }));
+    p.commit_box.set_message("typed meanwhile");
+    let outs = p.reply(save, Reply::Done(Err("HTTP 500".into())));
+    assert_eq!(reqs(&outs), [commit_of(&["b.ts", "a.ts"])]);
+}
+
+/// Another click is another render: a retry after a failed commit, and one
+/// after Stop, take the files ticked then.
+#[test]
+fn a_new_click_takes_the_ticks_of_its_own_time() {
+    let (mut p, t) = combo_of_two();
+    p.toggle_check("a.ts", false);
+    let (commit, _) = combo_commit(&mut p, t, Ok(()));
+    p.reply(commit, Reply::Commit(Err("hook failed".into())));
+    assert_eq!(p.commit_box.error.as_deref(), Some("hook failed"));
+    assert_eq!(p.commit_box.combo_step, None);
+    assert_eq!(reqs(&p.combo()), [commit_of(&["b.ts"])]);
+
+    // Stop while the draft saves: nothing is committed.
+    let (mut p, t) = combo_of_two();
+    let outs = p.reply(t, Reply::Text(Ok("x".into())));
+    let save = ticket(&outs, |r| matches!(r, Req::SaveDraft { .. }));
+    p.toggle_check("b.ts", false);
+    p.combo();
+    assert!(p.reply(save, Reply::Done(Ok(()))).is_empty());
+    assert_eq!(p.commit_box.combo_step, None);
+    // The message is in the box now, so the next click commits at once.
+    assert_eq!(reqs(&p.combo()), [commit_of(&["a.ts"])]);
+}
+
+/// Plain Generate and Commit send the click's files at once; `withPrefix`
+/// is the click's render's too, so a branch switched while Claude writes
+/// doesn't change the message's prefix.
+#[test]
+fn a_generated_message_gets_the_prefix_of_the_click_s_branch() {
+    for combo in [false, true] {
+        let mut p = loaded(files());
+        p.toggle_check("b.ts", true);
+        p.commit_box.set_message("");
+        let outs = if combo { p.combo() } else { p.generate() };
+        let t = ticket(&outs, |r| matches!(r, Req::CommitMessage { .. }));
+        let outs = p.refresh();
+        let st = ticket(&outs, |r| *r == Req::Status);
+        p.reply(st, Reply::Status(Ok(status("feat/99-other", files())), 5.));
+        assert_eq!(p.commit_prefix().as_deref(), Some("feat #99 - "));
+        let outs = p.reply(t, Reply::Text(Ok("x".into())));
+        assert_eq!(
+            reqs(&outs),
+            [Req::SaveDraft {
+                message: "feat #4715 - x".into()
+            }],
+            "combo: {combo}"
+        );
+    }
+}
+
 #[test]
 fn the_saved_draft_fills_the_box_on_mount() {
     let (mut p, outs) = GitPage::new(scope());
@@ -1278,4 +1410,94 @@ fn a_row_revert_waits_for_the_row_in_flight() {
     p.busy = Some(Busy::Fetch);
     p.deleting_path = None;
     assert!(p.revert_single("b.ts").is_empty(), "busy");
+}
+
+// ---- questions one after the other (GF203) ----------------------------------
+
+/// `git branch -d main` under way, and "Rollback b.ts?" open: the delete's
+/// ticket.
+fn rollback_over_a_delete(p: &mut GitPage) -> u64 {
+    open_popover(p);
+    p.branch_action(BranchAction::DeleteLocal("main".into()));
+    let outs = p.answer(true);
+    let t = ticket(&outs, |r| matches!(r, Req::Delete { .. }));
+    p.rollback_with_confirm("b.ts");
+    assert!(matches!(&p.question.as_ref().unwrap().then, Then::Rollback(f) if f == "b.ts"));
+    t
+}
+
+const UNMERGED: &str = "git branch exited 1: error: the branch 'main' is not fully merged";
+
+/// `confirm()` blocks the page: a reply that asks is read, and its question
+/// asked, once the open one is answered.
+#[test]
+fn a_late_question_waits_for_the_open_one() {
+    for yes in [true, false] {
+        let mut p = loaded(files());
+        let t = rollback_over_a_delete(&mut p);
+        let first = p.question.clone().unwrap();
+        p.reply(t, Reply::Output(Err(UNMERGED.into())));
+        assert_eq!(p.question.as_ref(), Some(&first), "Rollback stays");
+        let outs = p.answer_to(first.id, yes);
+        let rollback = [Req::Stage {
+            paths: vec!["b.ts".into()],
+            op: StageOp::Discard,
+        }];
+        assert_eq!(reqs(&outs), if yes { &rollback[..] } else { &[] });
+        // Then the second, which the first one's answer can't reach.
+        let second = p.question.clone().expect("the second question");
+        assert!(matches!(&second.then, Then::ForceDelete { name, .. } if name == "main"));
+        assert!(p.answer_to(first.id, true).is_empty());
+        assert_eq!(p.question.as_ref(), Some(&second), "still open");
+        let outs = p.answer_to(second.id, true);
+        assert_eq!(
+            reqs(&outs),
+            [Req::Delete {
+                name: "main".into(),
+                target: DeleteTarget::Local { force: true },
+            }]
+        );
+        assert!(p.question.is_none());
+    }
+}
+
+/// The force delete is the first delete's `onDeleteLocal`, whose `busy` was
+/// null (BranchSwitcher.tsx:303): the discard the first question started
+/// doesn't refuse it.
+#[test]
+fn the_waiting_force_delete_runs_beside_the_first_answer_s_op() {
+    let mut p = loaded(files());
+    open_popover(&mut p);
+    p.branch_action(BranchAction::DeleteLocal("main".into()));
+    let outs = p.answer(true);
+    let t = ticket(&outs, |_| true);
+    // The delete's own busy goes with its answer; a bulk Rollback asks first.
+    p.toggle_check("b.ts", true);
+    p.run_stage(StageOp::Discard);
+    p.reply(t, Reply::Output(Err(UNMERGED.into())));
+    p.answer(true);
+    assert_eq!(p.busy, Some(Busy::Discard));
+    let outs = p.answer(true);
+    assert_eq!(
+        reqs(&outs),
+        [Req::Delete {
+            name: "main".into(),
+            target: DeleteTarget::Local { force: true },
+        }]
+    );
+    assert_eq!(p.branches.action_error, None);
+}
+
+/// The open `confirm()` takes the clicks and keys, so they ask nothing
+/// behind it.
+#[test]
+fn a_click_asks_nothing_behind_an_open_question() {
+    let mut p = loaded(files());
+    p.rollback_with_confirm("b.ts");
+    let first = p.question.clone();
+    p.rollback_with_confirm("b.ts");
+    p.run_remote(RemoteOp::Push);
+    assert_eq!(p.question, first);
+    p.answer(false);
+    assert!(p.question.is_none());
 }

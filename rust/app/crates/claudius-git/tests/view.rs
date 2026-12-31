@@ -9,6 +9,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use claudius_git::branches::BranchAction;
 use claudius_git::changes::DiffMode;
 use claudius_git::console::ConsoleStatus;
 use claudius_git::data::{DeleteTarget, GitData, GitFuture, MergeFuture, RemoteOp, StageOp};
@@ -24,8 +25,8 @@ use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, point, px, size,
+    AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -1050,56 +1051,264 @@ fn coming_back_to_the_page_opens_the_changes_list_at_the_top() {
     assert_eq!(offsets(&mut ui).0, -200.);
 }
 
+/// The same workspace renamed or moved by another client keeps its page and
+/// what is picked on it.
 #[test]
-fn active_workspace_switch_keeps_page_choices_and_reloads_repo_data() {
+fn a_new_name_or_root_of_the_same_workspace_keeps_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.check("worktree", LIST);
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            let mut moved = scope(None);
+            moved.name = "renamed".into();
+            moved.root_path = "/tmp/moved".into();
+            s.sync(Some(moved), ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.scope().name, "renamed");
+        assert_eq!(p.console.cwd.as_deref(), Some("/tmp/moved"));
+        assert!(p.checked.contains(LIST));
+        assert_eq!(p.selected.as_ref().unwrap().path, LIST);
+    });
+}
+
+/// The page of another workspace's route, as the host's switch shows it.
+fn second() -> Scope {
+    let mut next = scope(None);
+    next.id = "wks_7b41e05c92aa".into();
+    next.name = "second".into();
+    next.root_path = "/tmp/second".into();
+    next
+}
+
+/// The user's switch loads a new page in the TS, so nothing picked or shown
+/// for the first repository is on the second's (GF192): not even a file both
+/// have changed.
+#[test]
+fn active_workspace_switch_starts_an_empty_page_and_reads_the_new_repo() {
     use claudius_git::changes::GroupKey;
     let mut app = app();
     let mut ui = open(&mut app);
     ui.check("worktree", LIST);
     ui.click(&format!("change-row-worktree-{LIST}"));
-    ui.data.clear_calls();
-    ui.data.set_draft(Some("second draft"));
     let screen = ui.screen.clone();
     ui.cx.update(|_, cx| {
         screen.update(cx, |s, cx| {
             s.act(
                 |p| {
-                    p.console.prompt.running = true;
-                    p.toggle_check("gone", true);
-                    p.toggle_group(GroupKey::Staged);
+                    p.toggle_group(GroupKey::Untracked);
+                    p.toggle_dir_collapsed("worktree:components");
                     p.op_error = Some("previous error".into());
                     p.console.push("git log", ConsoleStatus::Ok, "first");
-                    p.draft_message = "old".into();
-                    p.base_divergence = Some(Default::default());
-                    vec![]
+                    p.console_typed("git st");
+                    p.commit_box.set_message("");
+                    p.commit_box.error = Some("hook failed".into());
+                    p.rollback_with_confirm(LIST);
+                    p.combo()
                 },
                 cx,
-            );
-            let mut next = scope(None);
-            next.id = "second".into();
-            next.root_path = "/tmp/second".into();
-            s.sync(Some(next), ThemeName::Dark, cx);
+            )
+        })
+    });
+    ui.data.clear_calls();
+    ui.data.set_draft(Some("second draft"));
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(second()), ThemeName::Dark, cx);
             let p = s.page().unwrap();
-            assert!(p.checked.contains("gone"));
-            assert!(p.draft_message.is_empty());
-            assert!(p.base_divergence.is_none() && p.pr_badge.is_none());
-            assert!(p.diff.loading && p.diff.payload.is_none());
-        });
+            assert!(p.checked.is_empty() && p.selected.is_none());
+        })
     });
     ui.settle();
     ui.page(|p| {
-        assert_eq!(p.scope().id, "second");
-        assert!(!p.console.prompt.running);
+        assert_eq!(p.scope().id, "wks_7b41e05c92aa");
         assert_eq!(p.console.cwd.as_deref(), Some("/tmp/second"));
-        assert_eq!(p.console.last().unwrap().output, "first");
-        assert_eq!(p.op_error.as_deref(), Some("previous error"));
-        assert!(p.collapsed_groups.contains(&GroupKey::Staged));
-        assert!(p.checked.contains(LIST) && !p.checked.contains("gone"));
-        assert_eq!(p.selected.as_ref().unwrap().path, LIST);
         assert_eq!(p.commit_box.message(), "second draft");
+        assert!(
+            p.data
+                .as_ref()
+                .unwrap()
+                .files
+                .iter()
+                .any(|f| f.path == LIST)
+        );
+        assert!(p.checked.is_empty(), "nothing ticked");
+        assert_eq!(p.selected, None);
+        assert_eq!(p.banner(), None);
+        assert!(p.console.entries.is_empty());
+        assert_eq!(p.console.prompt.input, "");
+        assert!(p.collapsed_groups.is_empty() && p.collapsed_dirs.is_empty());
+        assert!(p.question.is_none());
+        assert_eq!(p.commit_box.combo_step, None);
+        assert_eq!(p.commit_box.error, None);
+        assert_eq!(p.busy, None);
     });
-    assert!(ui.data.calls().contains(&Call::Diff {
-        path: LIST.into(),
-        mode: DiffMode::Worktree
+    assert!(!ui.drawn("git-question") && !ui.drawn("git-banner"));
+    // The first page's chain and diff go no further.
+    let calls = ui.data.actions();
+    assert!(
+        !calls.iter().any(|c| matches!(
+            c,
+            Call::Commit { .. } | Call::Diff { .. } | Call::SaveDraft { .. }
+        )),
+        "{calls:?}"
+    );
+    // Stage does nothing: no file is ticked.
+    ui.data.clear_calls();
+    ui.click("git-stage");
+    assert!(ui.data.actions().is_empty());
+}
+
+/// What the screen itself holds goes too: a seam held at the switch doesn't
+/// size the new page's panel, and the console prompt a command ran from
+/// doesn't take the new page's focus.
+#[test]
+fn a_switch_drops_the_held_seam_and_the_prompt_s_focus() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    p.console.open = true;
+                    p.console.prompt.running = true;
+                    vec![]
+                },
+                cx,
+            )
+        })
+    });
+    ui.settle();
+    let width = ui.page(|p| p.panel_width);
+    let at = ui.cx.debug_bounds("git-panel-resizer").unwrap().center();
+    ui.cx
+        .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(second()), ThemeName::Dark, cx)));
+    ui.settle();
+    ui.cx.simulate_mouse_move(
+        at + point(px(80.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    ui.settle();
+    assert_eq!(ui.page(|p| p.panel_width), width);
+    ui.cx.simulate_mouse_up(
+        at + point(px(80.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    ui.settle();
+    // The page has the focus: its keys work, and typing isn't the prompt's.
+    ui.keys("down");
+    assert!(ui.page(|p| p.selected.is_some()));
+    ui.type_text("x");
+    assert_eq!(ui.page(|p| p.console.prompt.input.clone()), "");
+}
+
+impl Ui {
+    fn enter(&mut self, down: bool) {
+        let keystroke = Keystroke::parse("enter").unwrap();
+        if down {
+            self.cx.simulate_event(KeyDownEvent {
+                keystroke,
+                is_held: false,
+                prefer_character_input: false,
+            });
+        } else {
+            self.cx.simulate_event(KeyUpEvent { keystroke });
+        }
+        self.settle();
+    }
+
+    fn question(&mut self) -> String {
+        self.page(|p| {
+            p.question
+                .as_ref()
+                .map(|q| q.message.clone())
+                .unwrap_or_default()
+        })
+    }
+
+    /// "Rollback?" open, and a branch delete refused behind it.
+    fn two_questions(&mut self) {
+        self.data.fail(
+            "delete_branch",
+            "error: the branch 'main' is not fully merged",
+        );
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.act(
+                    |p| {
+                        p.branch_action(BranchAction::DeleteLocal("main".into()));
+                        let outs = p.answer(true);
+                        p.rollback_with_confirm(LIST);
+                        outs
+                    },
+                    cx,
+                )
+            })
+        });
+        self.settle();
+        assert!(self.drawn("git-question"));
+        assert!(self.question().starts_with("Rollback "), "Rollback stays");
+    }
+}
+
+/// The Enter that answers Rollback answers only that, held down or not; the
+/// force delete takes a press of its own (GF203).
+#[test]
+fn an_enter_answers_one_question() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.two_questions();
+    let deletes = |ui: &Ui| {
+        ui.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Delete { .. }))
+            .count()
+    };
+    assert_eq!(deletes(&ui), 1);
+    ui.enter(true);
+    assert!(ui.data.calls().contains(&Call::Stage {
+        paths: vec![LIST.into()],
+        op: StageOp::Discard,
     }));
+    assert!(ui.question().starts_with("'main' is not fully merged."));
+    // Its repeats while it is held, then its release.
+    ui.enter(true);
+    ui.enter(true);
+    ui.enter(false);
+    assert!(ui.drawn("git-question"), "still asked");
+    assert_eq!(deletes(&ui), 1);
+    ui.enter(true);
+    ui.enter(false);
+    assert!(!ui.drawn("git-question"));
+    assert_eq!(deletes(&ui), 2);
+}
+
+/// Two questions, then the switch: both go with their workspace.
+#[test]
+fn a_switch_drops_the_waiting_question() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.two_questions();
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(second()), ThemeName::Dark, cx)));
+    ui.settle();
+    assert!(!ui.drawn("git-question"));
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    ui.keys("delete");
+    assert!(ui.question().starts_with("Delete "));
+    ui.click("git-question-cancel");
+    assert!(!ui.drawn("git-question"), "nothing waited behind it");
 }

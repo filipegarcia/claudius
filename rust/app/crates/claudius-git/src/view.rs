@@ -70,10 +70,11 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds,
     ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Div, ElementId, Empty, Entity,
     EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement,
-    KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    Pixels, Point, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled, Subscription, Task, Transformation, WeakEntity, Window, WindowBounds, WindowOptions,
-    WindowVisibility, anchored, canvas, deferred, div, percentage, point, px, relative, size,
+    KeyBinding, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Task, Transformation, WeakEntity,
+    Window, WindowBounds, WindowOptions, WindowVisibility, anchored, canvas, deferred, div,
+    percentage, point, px, relative, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -657,6 +658,14 @@ pub struct GitScreen {
     branch_filter: Option<Entity<InputState>>,
     /// The open `confirm()` / `prompt()`.
     dialog: Option<PageDialog>,
+    /// The question the dialog drew, as its page's generation and its id:
+    /// an answer is that one's only.
+    shown_question: Option<(u64, u64)>,
+    /// The key held down over the dialog, and the one whose press answered
+    /// a question another was waiting behind: until it comes up, its
+    /// repeats don't answer the next.
+    dialog_key: Option<String>,
+    spent_key: Option<String>,
     /// Where the press that closed the branch popover from outside was:
     /// the chip's click on that same press doesn't reopen it (the TS
     /// outside-click `ref` wraps the chip too, BranchSwitcher.tsx:447).
@@ -824,6 +833,9 @@ impl GitScreen {
             shown_placeholder: None,
             branch_filter: None,
             dialog: None,
+            shown_question: None,
+            dialog_key: None,
+            spent_key: None,
             popover_closed_at: None,
             poll_timer: None,
             pr_poll_timer: None,
@@ -850,7 +862,11 @@ impl GitScreen {
     }
 
     /// The route showed (`Some`) or left (`None`) the Git page of a
-    /// workspace. Switching active workspaces keeps the mounted page’s UI state.
+    /// workspace. `scope` is the route's own workspace, never the active one
+    /// (U21p6b11), so another id is a switch by the user and a new page that
+    /// starts empty, as the TS's loads a new document (`select`,
+    /// useWorkspaces.ts:157-181; GF192). The same id under a new name, root
+    /// or prefix keeps the page.
     pub fn sync(&mut self, scope: Option<Scope>, theme: ThemeName, cx: &mut Context<Self>) {
         let theme_changed = self.theme != theme;
         self.theme = theme;
@@ -866,35 +882,20 @@ impl GitScreen {
                 }
             }
             (Some(s), _) => {
-                // Invalidate outstanding replies and timers even when the page
-                // stays mounted. Draft, status, editor and PR data belong to the id.
-                let previous = self.unmount();
+                self.unmount();
+                self.start_over();
                 self.generation += 1;
-                let (mut page, mut outs) = GitPage::new(s);
+                let (mut page, outs) = GitPage::new(s);
                 self.apply_prefs(&mut page);
-                // The new repository's changes list starts at the top (U21p6f).
+                self.focus_arrival = true;
+                // The new page's changes list and console start at the top
+                // (U21p6f).
                 self.changes_scroll = ScrollHandle::new();
-                if let Some(old) = previous {
-                    // page.tsx keeps these until the next status prunes missing
-                    // paths. Re-selecting also reads the diff under the new id.
-                    page.checked = old.checked;
-                    page.collapsed_groups = old.collapsed_groups;
-                    page.collapsed_dirs = old.collapsed_dirs;
-                    page.op_error = old.op_error;
-                    page.console.entries = old.console.entries;
-                    page.console.clock = old.console.clock;
-                    page.console.prompt = old.console.prompt;
-                    // The previous command's completion belongs to the old generation.
-                    page.console.prompt.running = false;
-                    outs.extend(page.select_change(old.selected));
-                } else {
-                    self.focus_arrival = true;
-                    self.console_scroll = ScrollHandle::new();
-                    self.console_scrolled = None;
-                    let p = self.prefs.clone();
-                    self.store(CONSOLE_OPEN_KEY, flag(p.console_open), cx);
-                    self.store(CONSOLE_HEIGHT_KEY, js_number(p.console_height), cx);
-                }
+                self.console_scroll = ScrollHandle::new();
+                self.console_scrolled = None;
+                let p = self.prefs.clone();
+                self.store(CONSOLE_OPEN_KEY, flag(p.console_open), cx);
+                self.store(CONSOLE_HEIGHT_KEY, js_number(p.console_height), cx);
                 self.mounted = Some(Mounted {
                     page,
                     generation: self.generation,
@@ -908,8 +909,25 @@ impl GitScreen {
         }
     }
 
-    fn unmount(&mut self) -> Option<GitPage> {
-        let mut m = self.mounted.take()?;
+    /// What the screen holds for the page before a new one: none of it is
+    /// the new page's. (The toggles are `localStorage`'s and stay; the
+    /// buttons held are the window's.)
+    fn start_over(&mut self) {
+        self.drag = None;
+        self.row_bounds = Rc::default();
+        self.popover_closed_at = None;
+        self.focus_commit = false;
+        self.prompt_running = false;
+        self.sub_hover = (false, false);
+        self.sub_inside = false;
+        self.dialog_key = None;
+        self.spent_key = None;
+    }
+
+    fn unmount(&mut self) {
+        let Some(mut m) = self.mounted.take() else {
+            return;
+        };
         m.page.dispose();
         self.poll_timer = None;
         self.pr_poll_timer = None;
@@ -918,7 +936,6 @@ impl GitScreen {
         self.old_view = None;
         self.console_shown = None;
         self.menu_focused = false;
-        Some(m.page)
     }
 
     /// The toggles from the host's `localStorage` (U12f): read once, as the
@@ -3709,18 +3726,51 @@ impl GitScreen {
             .into_any_element()
     }
 
+    /// An answer to `shown`, the question a dialog drew: nothing once that
+    /// one is answered or its page is gone.
+    fn answer_shown(&mut self, shown: Option<(u64, u64)>, yes: bool, cx: &mut Context<Self>) {
+        let (Some(m), Some((generation, id))) = (self.mounted.as_ref(), shown) else {
+            return;
+        };
+        if m.generation != generation {
+            return;
+        }
+        self.act(|p| p.answer_to(id, yes), cx);
+        self.spend_key();
+    }
+
+    /// A dialog was answered: with a question open after it, this press
+    /// isn't that one's answer.
+    fn spend_key(&mut self) {
+        if self.page().is_some_and(|p| p.question.is_some()) {
+            self.spent_key = self.dialog_key.take();
+        }
+    }
+
+    /// A key goes down over the open dialog. Whether it is still the press
+    /// that answered the question before this one (its repeats).
+    fn dialog_key_down(&mut self, key: &str) -> bool {
+        if self.spent_key.as_deref() == Some(key) {
+            return true;
+        }
+        self.spent_key = None;
+        self.dialog_key = Some(key.to_owned());
+        false
+    }
+
     /// The open `confirm()` / `prompt()` (`claudius-dialog`).
     fn dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let d = self.dialog.as_ref()?;
+        let shown = self.shown_question;
         Some(d.render(
             self.theme,
             cx,
-            |this: &mut Self, answer, _, cx| match answer {
-                Answer::Prompt(text) => this.act(|p| p.answer_branch_prompt(text.as_deref()), cx),
-                answer => {
-                    let ok = answer.ok();
-                    this.act(|p| p.answer(ok), cx)
+            move |this: &mut Self, answer, _, cx| match answer {
+                Answer::Prompt(text) => {
+                    this.act(|p| p.answer_branch_prompt(text.as_deref()), cx);
+                    this.spend_key();
                 }
+                answer => this.answer_shown(shown, answer.ok(), cx),
             },
         ))
     }
@@ -3971,6 +4021,16 @@ impl Render for GitScreen {
         }
         let spec = self.mounted.as_ref().and_then(|m| dialog_spec(&m.page));
         claudius_dialog::sync(&mut self.dialog, spec, window, cx);
+        if self.dialog.is_none() {
+            self.dialog_key = None;
+            self.spent_key = None;
+        }
+        // None behind a prompt, which is what the dialog shows then.
+        self.shown_question = self
+            .mounted
+            .as_ref()
+            .filter(|m| m.page.branches.prompt.is_none())
+            .and_then(|m| Some((m.generation, m.page.question.as_ref()?.id)));
         let c = Colors::of(self.theme);
         let focus = self.focus.clone().expect("made above");
         if std::mem::take(&mut self.focus_arrival) {
@@ -3998,6 +4058,15 @@ impl Render for GitScreen {
             // U12g2).
             .child(Self::strip_listeners(cx))
             .children(self.strip_shield(window, cx))
+            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| {
+                let key = Some(e.keystroke.key.as_str());
+                if this.dialog_key.as_deref() == key {
+                    this.dialog_key = None;
+                }
+                if this.spent_key.as_deref() == key {
+                    this.spent_key = None;
+                }
+            }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 this.act(|p| p.step(true), cx);
                 this.reveal_selected();
@@ -4057,13 +4126,17 @@ impl Render for GitScreen {
                     cx.notify();
                     return;
                 }
-                if let Some(m) = this.mounted.as_mut() {
-                    if m.page.question.is_some() {
-                        let outs = m.page.answer(false);
-                        this.run(outs, cx);
-                    } else if m.page.branches.open || m.page.branches.prompt.is_some() {
-                        m.page.branches.escape();
-                    }
+                let asked = this
+                    .page()
+                    .is_some_and(|p| p.question.is_some() && p.branches.prompt.is_none());
+                if asked {
+                    this.answer_shown(this.shown_question, false, cx);
+                } else if let Some(m) = this.mounted.as_mut()
+                    && (m.page.branches.open || m.page.branches.prompt.is_some())
+                {
+                    m.page.branches.escape();
+                }
+                if this.mounted.is_some() {
                     this.view_options_open = false;
                     cx.notify();
                 }
@@ -4267,9 +4340,25 @@ impl GitScreen {
             }
         });
         self._subscriptions.push(sub);
+        let weak = cx.entity().downgrade();
+        let sub = cx.intercept_keystrokes(move |ev, window, cx| {
+            let Some(view) = weak.upgrade() else { return };
+            if view.update(cx, |v, cx| {
+                v.dialog.as_ref().is_some_and(|d| d.has_focus(window, cx))
+                    && v.dialog_key_down(&ev.keystroke.key)
+            }) {
+                cx.stop_propagation();
+            }
+        });
+        self._subscriptions.push(sub);
         self.console_input = Some(input);
         self.menu_focus = Some(cx.focus_handle());
         let sub = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            // A key let go in another window never comes up here.
+            if !window.is_window_active() {
+                this.dialog_key = None;
+                this.spent_key = None;
+            }
             // `window.blur` closes the menu.
             if !window.is_window_active()
                 && let Some(m) = this.mounted.as_mut()
@@ -4300,8 +4389,10 @@ impl GitScreen {
         let console = (m.page.console.entries.len(), m.page.console.open);
         if let Some(input) = self.console_input.clone() {
             if self.console_shown != Some(rev) {
-                self.console_shown = Some(rev);
-                if input.read(cx).value().as_ref() != text {
+                // A new page's prompt is set even when equal: that drops
+                // the last page's undo history.
+                let new_page = self.console_shown.replace(rev).is_none();
+                if new_page || input.read(cx).value().as_ref() != text {
                     input.update(cx, |s, cx| s.set_value(text, window, cx));
                 }
             }
