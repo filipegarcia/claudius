@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use claudius_client::boot_guard::TabStorage;
 use claudius_client::{ClientEnv as _, JsThrow, MemStorage, SystemEnv};
+use claudius_transport::Lanes;
 
 /// A window's `sessionStorage`. Clones share it (the chats' tasks on the
 /// engine's runtime, the shell on the UI thread); like the browser's, it
@@ -112,6 +113,9 @@ impl claudius_composer::SessionStorage for TabStore {
 pub struct TabPage {
     pub storage: TabStore,
     pub load: f64,
+    /// The window's sessions' write lanes (GF183): a page's last writes go
+    /// out before the next page's.
+    pub lanes: Lanes,
 }
 
 impl TabPage {
@@ -120,6 +124,7 @@ impl TabPage {
         TabPage {
             storage: TabStore::new(),
             load: SystemEnv.now_ms(),
+            lanes: Lanes::new(),
         }
     }
 }
@@ -135,6 +140,7 @@ impl Default for TabPage {
 #[derive(Debug, Default)]
 pub struct WindowTab {
     storage: TabStore,
+    lanes: Lanes,
     /// The workspace the window's page is on.
     workspace: Option<String>,
     /// The current page load's id, once a chat mounted on it.
@@ -188,6 +194,7 @@ impl WindowTab {
         TabPage {
             storage: self.storage.clone(),
             load,
+            lanes: self.lanes.clone(),
         }
     }
 }

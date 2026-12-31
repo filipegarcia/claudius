@@ -1261,7 +1261,7 @@ impl Shell {
         self.close_overlay(window, cx);
         let toast = opened_toast(&path);
         if let Some(chat) = self.live_chat() {
-            chat.act(move |s, env| s.create_session_at(&path, env));
+            chat.start_fresh_at(&path);
         }
         self.chat_toast(toast, cx);
     }

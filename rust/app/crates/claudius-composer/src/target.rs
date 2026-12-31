@@ -9,39 +9,9 @@
 //! per-session draft, `!`-mode bash, the prompt color) are plain
 //! [`FetchRequest`]s the target runs against the server.
 //!
-//! **Over a live session (U04b).** A `Driver` per bound session already
-//! runs a `ChatState`'s effects over a transport. The trait is meant to be
-//! a few lines over that:
-//!
-//! ```ignore
-//! impl ComposerTarget for LiveSessions {
-//!     fn read(&self, id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
-//!         self.with_driver(id, |d| f(&d.state)).is_some()
-//!     }
-//!     // The transcript's own feed: one value serves both traits.
-//!     fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
-//!         TranscriptSource::subscribe(self)
-//!     }
-//!     fn call(&self, id: &str, call: SessionCall) -> oneshot::Receiver<Value> {
-//!         self.with_driver(id, |d| {
-//!             // `resolutions` is shared with the driver's UI callback,
-//!             // which hands it every `Effect::ActionResolved`.
-//!             let rx = self.resolutions.lock().unwrap().expect(call.resolves_as());
-//!             d.act(|s, env| call.apply(s, env));
-//!             rx
-//!         })
-//!         .unwrap_or_else(closed)
-//!     }
-//!     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
-//!         let (tx, rx) = oneshot::channel();
-//!         let t = self.transport.clone();
-//!         self.runtime.spawn(async move { let _ = tx.send(t.fetch_outcome(&req).await); });
-//!         rx
-//!     }
-//! }
-//! ```
-
-use std::sync::Mutex;
+//! **Over a live session.** `claudius_app::targets::LiveComposer` runs each
+//! call on the mounted chat for the session it names and answers it by the
+//! call's own number, so no caller can take another's result (GF178).
 
 use claudius_chat::source::TranscriptChange;
 use claudius_client::effect::{Action, Effect, FetchOutcome, FetchRequest};
@@ -50,7 +20,7 @@ use claudius_client::state::ChatState;
 use claudius_client::{AttachedImage, ClientEnv};
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::oneshot;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// A `useSession()` action the composer calls.
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +117,18 @@ impl SessionCall {
         }
     }
 
+    /// What its promise resolves with when it wasn't sent, as the hook
+    /// answers without a session (`null` for a `void` action).
+    pub fn unsent(&self) -> Value {
+        match self {
+            SessionCall::Send { .. } => json!({"ok": false, "error": "no session"}),
+            SessionCall::RenameTitle { .. }
+            | SessionCall::SetGoal { .. }
+            | SessionCall::ClearGoal => json!({"ok": false, "error": "no active session"}),
+            _ => Value::Null,
+        }
+    }
+
     /// The [`Action`] its promise resolves as (`Effect::ActionResolved`),
     /// or `None` for a `void` action.
     pub fn resolves_as(&self) -> Option<Action> {
@@ -161,6 +143,9 @@ impl SessionCall {
         }
     }
 }
+
+/// [`ComposerTarget::start_goal`]'s results: the goal's, the send's.
+pub type GoalReceivers = (oneshot::Receiver<Value>, oneshot::Receiver<Value>);
 
 /// What the composer reads and calls. `Send + Sync` like
 /// `TranscriptSource`, so one value can serve both.
@@ -180,6 +165,31 @@ pub trait ComposerTarget: Send + Sync + 'static {
     /// reads as a rejected promise: undelivered, `"unknown"`.
     fn call(&self, session_id: &str, call: SessionCall) -> oneshot::Receiver<Value>;
 
+    /// `startGoal`'s two calls, made together (GF179): `setGoal(goal)`,
+    /// then `send` on the same session once it settled (after a failed goal
+    /// only with `if_goal_fails`), whether or not the composer is still
+    /// there. The receivers get each one's result, the send's closed when
+    /// it isn't sent. `None`: the target can't, and the composer makes the
+    /// calls itself, one after the other.
+    fn start_goal(
+        &self,
+        _session_id: &str,
+        _goal: String,
+        _send: SessionCall,
+        _if_goal_fails: bool,
+    ) -> Option<GoalReceivers> {
+        None
+    }
+
+    /// Puts a message that wasn't sent into `session_id`'s saved draft,
+    /// after what is there (`restoreUndelivered`'s "save-to-origin"), in one
+    /// go: no other write of that draft comes in between, and it doesn't
+    /// need the composer. `false`: the target can't, and the composer makes
+    /// the two requests itself.
+    fn save_to_draft(&self, _session_id: &str, _text: &str, _images: &[AttachedImage]) -> bool {
+        false
+    }
+
     /// Runs one of the composer's own requests (relative URL, as the
     /// browser's `fetch` would).
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome>;
@@ -188,55 +198,4 @@ pub trait ComposerTarget: Send + Sync + 'static {
 /// A receiver whose sender is already gone.
 pub fn closed<T>() -> oneshot::Receiver<T> {
     oneshot::channel().1
-}
-
-/// Matches each `Effect::ActionResolved` to the oldest call still waiting
-/// on that [`Action`] (a target's helper: calls of one action resolve in
-/// the order their fetches settle, which for the composer's one-at-a-time
-/// sends is call order).
-#[derive(Default)]
-pub struct Resolutions {
-    waiting: Mutex<Vec<(Action, oneshot::Sender<Value>)>>,
-}
-
-impl Resolutions {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// A receiver for the next resolution of `action`, or a closed one for
-    /// `None` (a `void` action).
-    pub fn expect(&self, action: Option<Action>) -> oneshot::Receiver<Value> {
-        let Some(action) = action else {
-            return closed();
-        };
-        let (tx, rx) = oneshot::channel();
-        self.waiting.lock().unwrap().push((action, tx));
-        rx
-    }
-
-    /// Hands an `ActionResolved` to its waiting call; whether one waited.
-    pub fn resolve(&self, effect: &Effect) -> bool {
-        let Effect::ActionResolved { action, outcome } = effect else {
-            return false;
-        };
-        let mut waiting = self.waiting.lock().unwrap();
-        match waiting.iter().position(|(a, _)| a == action) {
-            Some(i) => {
-                let (_, tx) = waiting.remove(i);
-                let _ = tx.send(outcome.clone());
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Calls still waiting.
-    pub fn len(&self) -> usize {
-        self.waiting.lock().unwrap().len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
 }

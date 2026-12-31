@@ -220,8 +220,9 @@ impl DetachedChatWindow {
             .as_ref()
             .map(|t| Arc::new(LiveComposer::new(t.clone())));
         let live_prompts: Option<Arc<dyn PromptSource>> = live_transcripts
-            .as_ref()
-            .map(|t| Arc::new(LivePromptSource::new(t.clone())) as Arc<dyn PromptSource>);
+            .clone()
+            .zip(live_composer.clone())
+            .map(|(t, c)| Arc::new(LivePromptSource::new(t, c)) as Arc<dyn PromptSource>);
 
         let mut view = Self {
             workspace_id: init.workspace_id,
@@ -407,9 +408,6 @@ impl DetachedChatWindow {
                     l.changed();
                 }
                 cx.notify();
-            }
-            Some(e @ ChatEffect::ActionResolved { .. }) => {
-                let _ = self.live_composer.as_ref().map(|c| c.resolve(&e));
             }
             Some(ChatEffect::ConsoleWarn { text }) => eprintln!("[chat-window] {text}"),
             Some(ChatEffect::BadPayload { error }) => {

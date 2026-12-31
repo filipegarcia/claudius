@@ -5,46 +5,56 @@
 //!
 //! It reads what [`LiveTranscripts`] reads (the mounted chat's state while
 //! it is bound to the session, and the same change feed), runs each
-//! [`SessionCall`] on the chat ([`LiveChat::act`]), and answers a call's
-//! promise when the chat's `Effect::ActionResolved` reaches the shell
-//! ([`LiveComposer::resolve`]). The composer's own requests (the draft,
+//! [`SessionCall`] on the chat for the session it names
+//! ([`LiveChat::act_on`], which also answers its promise). The composer's own requests (the draft,
 //! `!` bash, the prompt color) go over the chat's own transport
 //! ([`LiveChat::fetch`]), as the browser's `fetch` would.
 
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use claudius_chat::source::{TranscriptChange, TranscriptSource};
-use claudius_client::effect::{Effect, FetchOutcome, FetchRequest};
+use claudius_client::AttachedImage;
+use claudius_client::effect::{FetchOutcome, FetchRequest};
+use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
-use claudius_composer::target::{ComposerTarget, Resolutions, SessionCall, closed};
+use claudius_composer::rules;
+use claudius_composer::target::{ComposerTarget, GoalReceivers, SessionCall, closed};
 use claudius_prompts::target::Act;
 use claudius_prompts::{PromptSource, PromptTarget};
+use claudius_transport::lanes::lane_of;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
 use serde_json::Value;
 
-use crate::chat::LiveChat;
+use crate::chat::{LiveChat, PageIo, bash_session, encode_component};
 use crate::transcripts::LiveTranscripts;
 
 pub struct LiveComposer {
     transcripts: LiveTranscripts,
-    resolutions: Resolutions,
+    /// How the sessions the composer was on are reached, by their id as a
+    /// URL has it: a draft is still saved after its page is gone.
+    pages: Mutex<HashMap<String, PageIo>>,
+    /// Where a prompt card's message goes to be sent from the box
+    /// ([`Self::page_sends`]).
+    prompts: Mutex<Option<UnboundedSender<(String, String)>>>,
 }
 
 impl LiveComposer {
     pub fn new(transcripts: LiveTranscripts) -> Self {
         LiveComposer {
             transcripts,
-            resolutions: Resolutions::new(),
+            pages: Mutex::default(),
+            prompts: Mutex::default(),
         }
     }
 
     /// The mounted chat, when it is bound to `session_id`, or rests/wakes
     /// on it (U23, U23d: the call wakes it or queues on the wake).
     fn chat_for(&self, session_id: &str) -> Option<LiveChat> {
-        self.transcripts.chat().filter(|c| {
+        let chat = self.transcripts.chat().filter(|c| {
             let snap = c.snapshot();
             if let Some(r) = &snap.resting {
                 r.session == session_id
@@ -53,18 +63,107 @@ impl LiveComposer {
             } else {
                 snap.state.session_id.as_deref() == Some(session_id)
             }
-        })
-    }
-
-    /// Hands the chat's `ActionResolved` to the call waiting on it; whether
-    /// one waited.
-    pub fn resolve(&self, effect: &Effect) -> bool {
-        self.resolutions.resolve(effect)
+        })?;
+        let mut pages = self.pages.lock().unwrap();
+        pages.insert(encode_component(session_id), chat.io());
+        Some(chat)
     }
 
     /// Calls still waiting on their promise.
     pub fn waiting(&self) -> usize {
-        self.resolutions.len()
+        self.transcripts.chat().map_or(0, |c| c.waiting())
+    }
+
+    /// The prompt cards' messages (`(session, text)`: a reopened question's
+    /// answers), for the page to send from its box, as `handleSend` does.
+    pub fn page_sends(&self) -> UnboundedReceiver<(String, String)> {
+        let (tx, rx) = unbounded();
+        *self.prompts.lock().unwrap() = Some(tx);
+        rx
+    }
+
+    /// Sends a prompt card's `text` on `session_id`: through the page's box
+    /// if it listens, else from here. One that isn't sent goes to the
+    /// session's draft either way.
+    pub fn send_prompt(&self, session_id: &str, text: String) {
+        let sent = (session_id.to_owned(), text);
+        let (session, text) = match &*self.prompts.lock().unwrap() {
+            Some(tx) => match tx.unbounded_send(sent) {
+                Ok(()) => return,
+                Err(e) => e.into_inner(),
+            },
+            None => sent,
+        };
+        self.send_without_box(&session, text);
+    }
+
+    /// [`Self::send_prompt`] with no box to send it from.
+    pub(crate) fn send_without_box(&self, session: &str, text: String) {
+        let rx = self.call(
+            session,
+            SessionCall::Send {
+                text: text.clone(),
+                images: Vec::new(),
+                opts: SendOpts::default(),
+            },
+        );
+        let Some(io) = self.io(&encode_component(session)) else {
+            return;
+        };
+        let session = session.to_owned();
+        io.rt.clone().spawn(async move {
+            let sent = rx.await.ok();
+            if sent
+                .as_ref()
+                .map_or_else(rules::undelivered, rules::send_delivery)
+                .is_err()
+            {
+                save_to_draft(&io, &session, &text, &[]).await;
+            }
+        });
+    }
+
+    fn io(&self, session: &str) -> Option<PageIo> {
+        let page = self.pages.lock().unwrap().get(session).cloned();
+        page.or_else(|| Some(self.transcripts.chat()?.io()))
+    }
+}
+
+/// The answer to a call for a session the chat isn't on, as the hook's
+/// without one (`{ ok: false, error: "no session" }`).
+fn not_sent(call: &SessionCall) -> oneshot::Receiver<Value> {
+    if call.resolves_as().is_none() {
+        return closed();
+    }
+    let (tx, rx) = oneshot::channel();
+    let _ = tx.send(call.unsent());
+    rx
+}
+
+/// Appends a message to `session`'s saved draft: the read and the write in
+/// one place in the draft's lane, taken here.
+fn save_to_draft(
+    io: &PageIo,
+    session: &str,
+    text: &str,
+    images: &[AttachedImage],
+) -> impl Future<Output = ()> + Send + 'static {
+    let read = rules::draft_request(session, None);
+    let turn = lane_of(read.method, &read.url, None).map(|(key, hold)| (io.lanes.turn(&key), hold));
+    let (transport, session) = (io.transport.clone(), session.to_owned());
+    let (text, images) = (text.to_owned(), images.to_vec());
+    async move {
+        let save = async {
+            let read = transport.fetch_outcome(&read).await;
+            let body = rules::undelivered_draft_body(&read, &text, &images);
+            transport
+                .fetch_outcome(&rules::draft_request(&session, Some(body)))
+                .await;
+        };
+        match turn {
+            Some((turn, hold)) => turn.run(hold, save).await,
+            None => save.await,
+        }
     }
 }
 
@@ -79,42 +178,73 @@ impl ComposerTarget for LiveComposer {
 
     fn call(&self, session_id: &str, call: SessionCall) -> oneshot::Receiver<Value> {
         let Some(chat) = self.chat_for(session_id) else {
-            return closed();
+            return not_sent(&call);
         };
-        let rx = self.resolutions.expect(call.resolves_as());
-        chat.act(move |s, env| call.apply(s, env));
-        rx
+        // A new session isn't a call on this one: it doesn't wake it.
+        if call == SessionCall::CreateNewSession {
+            return chat.create_new_session();
+        }
+        if call.resolves_as().is_none() {
+            chat.tell(session_id, move |s, env| call.apply(s, env));
+            return closed();
+        }
+        let unsent = call.unsent();
+        chat.act_on(session_id, move |s, env| call.apply(s, env), unsent)
+    }
+
+    fn start_goal(
+        &self,
+        session_id: &str,
+        goal: String,
+        send: SessionCall,
+        if_goal_fails: bool,
+    ) -> Option<GoalReceivers> {
+        let Some(chat) = self.chat_for(session_id) else {
+            let goal = SessionCall::SetGoal { text: goal };
+            return Some((not_sent(&goal), not_sent(&send)));
+        };
+        Some(chat.start_goal(
+            session_id,
+            move |s, env| s.set_goal(&goal, env),
+            move |s, env| send.apply(s, env),
+            if_goal_fails,
+        ))
+    }
+
+    fn save_to_draft(&self, session_id: &str, text: &str, images: &[AttachedImage]) -> bool {
+        let Some(io) = self.io(&encode_component(session_id)) else {
+            return false;
+        };
+        io.rt.spawn(save_to_draft(&io, session_id, text, images));
+        true
     }
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        // `!` bash needs the session live (U23): a resting chat wakes, and
+        // the command goes once its boot bound the session.
+        if req.method == "POST" && bash_session(&req.url).is_some() {
+            return match self.transcripts.chat() {
+                Some(chat) => chat.bash(req),
+                None => closed(),
+            };
+        }
+        // A draft goes over its own session's page, which may be gone.
+        let draft = req
+            .url
+            .strip_prefix("/api/sessions/")
+            .and_then(|rest| rest.strip_suffix("/prompt-draft"));
+        if let Some(id) = draft
+            && let Some(io) = self.io(id)
+        {
+            let mut pages = self.pages.lock().unwrap();
+            pages.entry(id.to_owned()).or_insert_with(|| io.clone());
+            return io.fetch(req);
+        }
         match self.transcripts.chat() {
-            // `!` bash needs the session live (U23): a resting chat wakes,
-            // and the command goes once its boot bound the session.
-            Some(chat) if chat.is_resting() && is_bash(&req) => {
-                let (tx, rx) = oneshot::channel();
-                let (transport, rt) = chat.transport();
-                chat.act(move |_, _| {
-                    rt.spawn(async move {
-                        let _ = tx.send(transport.fetch_outcome(&req).await);
-                    });
-                    Vec::new()
-                });
-                rx
-            }
             Some(chat) => chat.fetch(req),
             None => closed(),
         }
     }
-}
-
-/// The composer's `!` command: `POST /api/sessions/<id>/bash`.
-pub(crate) fn is_bash(req: &FetchRequest) -> bool {
-    req.method == "POST"
-        && req
-            .url
-            .strip_prefix("/api/sessions/")
-            .and_then(|rest| rest.strip_suffix("/bash"))
-            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 /// The prompt cards over the live chat (U08c): a [`PromptTarget`] per tab
@@ -124,13 +254,16 @@ pub(crate) fn is_bash(req: &FetchRequest) -> bool {
 /// session's prompts).
 pub struct LivePromptSource {
     transcripts: LiveTranscripts,
+    composer: Arc<LiveComposer>,
     auto_mode: Arc<Mutex<AutoMode>>,
 }
 
 impl LivePromptSource {
-    pub fn new(transcripts: LiveTranscripts) -> Self {
+    /// `composer`: the page's, which sends what a card answers with.
+    pub fn new(transcripts: LiveTranscripts, composer: Arc<LiveComposer>) -> Self {
         LivePromptSource {
             transcripts,
+            composer,
             auto_mode: Arc::default(),
         }
     }
@@ -141,6 +274,7 @@ impl PromptSource for LivePromptSource {
         Some(Arc::new(LivePrompts {
             session_id: session_id.to_owned(),
             transcripts: self.transcripts.clone(),
+            composer: self.composer.clone(),
             auto_mode: self.auto_mode.clone(),
         }))
     }
@@ -192,6 +326,7 @@ static NOTHING_PENDING: LazyLock<ChatState> = LazyLock::new(|| ChatState::new(""
 struct LivePrompts {
     session_id: String,
     transcripts: LiveTranscripts,
+    composer: Arc<LiveComposer>,
     auto_mode: Arc<Mutex<AutoMode>>,
 }
 
@@ -253,6 +388,13 @@ impl PromptTarget for LivePrompts {
         }
     }
 
+    /// A reopened question's answers, sent as `handleSend(text)` sends them
+    /// (GF184): a resting tab wakes for them, and answers that can't go come
+    /// back to the session's box or draft.
+    fn send_prompt(&self, text: String) {
+        self.composer.send_prompt(&self.session_id, text);
+    }
+
     fn changes(&self) -> BoxStream<'static, ()> {
         let id = self.session_id.clone();
         let chat = TranscriptSource::subscribe(&self.transcripts)
@@ -295,30 +437,6 @@ mod tests {
         FetchOutcome::Response {
             status,
             body: body.to_owned(),
-        }
-    }
-
-    #[test]
-    fn only_the_bash_post_wakes_a_resting_chat() {
-        let req = |method: &'static str, url: &str| FetchRequest {
-            id: claudius_client::effect::FetchId(1),
-            method,
-            url: url.to_owned(),
-            headers: Vec::new(),
-            body: None,
-        };
-        assert!(is_bash(&req("POST", "/api/sessions/s%201/bash")));
-        // Not the command: the draft, the color, another verb or route.
-        for (m, u) in [
-            ("GET", "/api/sessions/s1/bash"),
-            ("PUT", "/api/sessions/s1/prompt-draft"),
-            ("POST", "/api/sessions/s1/prompt-color"),
-            ("POST", "/api/sessions//bash"),
-            ("POST", "/api/sessions/s1/x/bash"),
-            ("POST", "/api/other/s1/bash"),
-            ("POST", "/api/sessions/s1/bash/x"),
-        ] {
-            assert!(!is_bash(&req(m, u)), "{m} {u}");
         }
     }
 

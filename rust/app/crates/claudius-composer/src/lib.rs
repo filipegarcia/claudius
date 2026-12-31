@@ -64,5 +64,5 @@ pub mod wide_drop;
 
 pub use cleared::{MemSessionStorage, SessionStorage};
 pub use model::{Composer, Out, SessionView};
-pub use target::{ComposerTarget, Resolutions, SessionCall};
+pub use target::{ComposerTarget, SessionCall};
 pub use view::{ComposerEvent, ComposerView, FocusProbe, HostFacts};

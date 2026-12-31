@@ -229,6 +229,21 @@ impl GoalBannerView {
             self.refresh(cx);
             return;
         };
+        let opts = SendOpts {
+            from_goal: true,
+            ..SendOpts::default()
+        };
+        if let Some(rx) = target.start_goal(text.clone(), opts.clone()) {
+            self.submit = Some(cx.spawn(async move |this, cx| {
+                let Ok(r) = rx.await else { return };
+                if let Err(e) = crate::target::outcome(Some(&r)) {
+                    let toast = RailEvent::Toast(format!("Goal failed: {e}"));
+                    this.update(cx, |_, cx| cx.emit(toast)).ok();
+                }
+            }));
+            self.refresh(cx);
+            return;
+        }
         let rx = target.set_goal(text.clone());
         self.submit = Some(cx.spawn(async move |this, cx| {
             // `await session.setGoal(goalText)`; a rejected one throws out
@@ -244,13 +259,7 @@ impl GoalBannerView {
             if bound_session(target.as_ref()).as_deref() != Some(started_on.as_str()) {
                 return;
             }
-            drop(target.send(
-                text,
-                SendOpts {
-                    from_goal: true,
-                    ..SendOpts::default()
-                },
-            ));
+            drop(target.send(text, opts));
         }));
         self.refresh(cx);
     }

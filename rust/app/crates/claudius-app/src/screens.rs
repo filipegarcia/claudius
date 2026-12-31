@@ -631,7 +631,7 @@ fn active_prompts(this: &Shell) -> Option<claudius_prompts::ChatPrompts> {
     if !draws_transcript(this, &tab.id) {
         return None;
     }
-    this.chat_prompts(&tab.id)
+    this.tab_prompts(&tab.id)
 }
 
 /// The chat's `z-40` resurrected ask layer (`AskUserQuestionPrompt.tsx:332`),

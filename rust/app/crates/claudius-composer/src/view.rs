@@ -78,12 +78,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role};
 use claudius_chat::view::lightbox::{self, image_lightbox};
+use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::prompt::{ComposerState, PromptColor, composer_frame};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
+use futures::channel::oneshot;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -701,8 +703,16 @@ impl ComposerView {
     /// `flushPendingDraft(ref, { unloading: true })`: fire and forget.
     fn flush_on_exit(&mut self) {
         for out in self.model.unmount(true) {
-            if let Out::Fetch(req) = out {
-                drop(self.target.fetch(req));
+            match out {
+                Out::Fetch(req) => drop(self.target.fetch(req)),
+                Out::SaveToDraft {
+                    session,
+                    text,
+                    images,
+                } => {
+                    self.target.save_to_draft(&session, &text, &images);
+                }
+                _ => {}
             }
         }
     }
@@ -945,6 +955,23 @@ impl ComposerView {
     pub fn send_from_page(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_facts();
         self.act(window, cx, |m| m.send_from_page(text));
+    }
+
+    /// [`Composer::send_prompt`] on `session`; `false` (and nothing sent)
+    /// when the box is on another one.
+    pub fn send_prompt(
+        &mut self,
+        session: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.model.session_id() != Some(session) {
+            return false;
+        }
+        self.refresh_facts();
+        self.act(window, cx, |m| m.send_prompt(text));
+        true
     }
 
     /// The Stop button.
@@ -1738,6 +1765,73 @@ impl ComposerView {
         }
     }
 
+    /// Reports a call's result to the model (after `goal`'s, for a goal's
+    /// opening message). With the composer gone by then, a prompt that
+    /// wasn't sent goes to its session's draft from here.
+    fn wait_for_call(
+        &mut self,
+        token: u64,
+        goal: Option<oneshot::Receiver<serde_json::Value>>,
+        rx: oneshot::Receiver<serde_json::Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let prompt = self.model.sent_with(token);
+        let target = self.target.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(goal) = goal {
+                let v = goal.await.ok();
+                this.update_in(cx, |this, window, cx| {
+                    let more = this.model.goal_settled(token, v);
+                    this.run(more, window, cx);
+                })
+                .ok();
+            }
+            let v = rx.await.ok();
+            let undelivered = v
+                .as_ref()
+                .map_or_else(rules::undelivered, rules::send_delivery)
+                .is_err();
+            let told = this.update_in(cx, |this, window, cx| {
+                let more = this.model.call_resolved(token, v, epoch_ms());
+                this.run(more, window, cx);
+            });
+            if told.is_err()
+                && undelivered
+                && let Some((session, text, images)) = prompt
+            {
+                target.save_to_draft(&session, &text, &images);
+            }
+        })
+        .detach();
+    }
+
+    /// [`Out::SaveToDraft`]: the target does it, or the composer's own two
+    /// requests (PromptInput.tsx:1178).
+    fn save_to_draft(
+        &mut self,
+        session: String,
+        text: String,
+        images: Vec<AttachedImage>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.target.save_to_draft(&session, &text, &images) {
+            return;
+        }
+        let target = self.target.clone();
+        let read = target.fetch(rules::draft_request(&session, None));
+        cx.background_spawn(async move {
+            let read = read
+                .await
+                .unwrap_or_else(|_| FetchOutcome::Failed("aborted".into()));
+            let body = rules::undelivered_draft_body(&read, &text, &images);
+            let _ = target
+                .fetch(rules::draft_request(&session, Some(body)))
+                .await;
+        })
+        .detach();
+    }
+
     /// Runs what the model asked for.
     fn run(&mut self, outs: Vec<Out>, window: &mut Window, cx: &mut Context<Self>) {
         for out in outs {
@@ -1757,19 +1851,26 @@ impl ComposerView {
                         }
                         continue;
                     };
-                    let rx = self.target.call(&id, call);
-                    if let Some(t) = token {
-                        cx.spawn_in(window, async move |this, cx| {
-                            let v = rx.await.ok();
-                            this.update_in(cx, |this, window, cx| {
-                                let more = this.model.call_resolved(t, v, epoch_ms());
-                                this.run(more, window, cx);
-                            })
-                            .ok();
-                        })
-                        .detach();
+                    let Some(t) = token else {
+                        drop(self.target.call(&id, call));
+                        continue;
+                    };
+                    if let SessionCall::SetGoal { text } = &call
+                        && let Some((send, anyway)) = self.model.goal_opening(t)
+                        && let Some((goal, sent)) =
+                            self.target.start_goal(&id, text.clone(), send, anyway)
+                    {
+                        self.wait_for_call(t, Some(goal), sent, window, cx);
+                        continue;
                     }
+                    let rx = self.target.call(&id, call);
+                    self.wait_for_call(t, None, rx, window, cx);
                 }
+                Out::SaveToDraft {
+                    session,
+                    text,
+                    images,
+                } => self.save_to_draft(session, text, images, cx),
                 Out::Fetch(req) => {
                     let id = req.id;
                     let rx = self.target.fetch(req);

@@ -780,6 +780,44 @@ fn digits_number(d: &str) -> f64 {
     d.parse::<f64>().unwrap_or(f64::NAN)
 }
 
+/// A session's saved draft: its GET, or with a `body` its PUT. (The caller
+/// waits on the reply itself, so the id names nothing.)
+pub fn draft_request(
+    session_id: &str,
+    body: Option<String>,
+) -> claudius_client::effect::FetchRequest {
+    claudius_client::effect::FetchRequest {
+        id: claudius_client::effect::FetchId(0),
+        method: if body.is_some() { "PUT" } else { "GET" },
+        url: format!("/api/sessions/{session_id}/prompt-draft"),
+        headers: match body {
+            Some(_) => vec![("Content-Type", "application/json")],
+            None => Vec::new(),
+        },
+        body,
+    }
+}
+
+/// `restoreUndelivered`'s "save-to-origin" body (PromptInput.tsx:1178): the
+/// message merged into the draft `read` answered with, alone if it answered
+/// with none (`.then(r.ok ? json : null).catch(() => null)`).
+pub fn undelivered_draft_body(
+    read: &claudius_client::effect::FetchOutcome,
+    text: &str,
+    images: &[AttachedImage],
+) -> String {
+    let data = crate::model::ok_json(read).ok().flatten();
+    let cur = data.as_ref().and_then(|d| d.get("text"));
+    let cur_images = crate::model::draft_images(data.as_ref());
+    let (text, images) = merge_into_draft(
+        cur.and_then(Value::as_str).unwrap_or(""),
+        &cur_images,
+        text,
+        images,
+    );
+    draft_body(&text, &images)
+}
+
 /// `mergeIntoDraft` (send-outcome.ts:106): the sent message appended to the
 /// session's draft, its images renumbered past the draft's highest ordinal
 /// (images and `[Image #N]` tokens) and its own tokens rewritten to match.

@@ -47,20 +47,32 @@
 //! ([`LiveChat::start_fresh`]): a fresh session, no resume. The page's own
 //! calls that aren't the user's ([`LiveChat::observe`]: visibility) don't
 //! wake it; they reach the machine right after its mount.
+//!
+//! **Whose call it is (GF176 to GF179).** What is asked while a tab wakes
+//! waits for that tab's session and runs on no other. When the user leaves
+//! first ("+", another tab, another page, the tab closed) or the start
+//! fails, each waiting call is answered as not sent, once
+//! ([`LiveChat::act_on`]), as the TS's superseded `wake()` answers
+//! `no session`; the composer then puts the message in that session's
+//! draft. A `!` command isn't cancelled by leaving in the TS, so it still
+//! runs, once the session is up. A call that did go out is answered by its
+//! own reply, even after the page that made it is gone: the chat's task
+//! stays until its last caller has its answer.
 
-use std::collections::VecDeque;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use claudius_client::effect::Effect;
+use claudius_client::effect::{Effect, FetchOutcome, FetchRequest};
 use claudius_client::event::ServerEvent;
-use claudius_client::lifecycle::Mount;
+use claudius_client::lifecycle::{Mount, Woken};
 use claudius_client::state::ChatState;
 use claudius_client::{ClientEnv, SystemEnv};
 use claudius_transport::driver::Driver;
-use claudius_transport::{Request, Transport};
+use claudius_transport::{Lanes, Request, Transport};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::oneshot;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
@@ -127,10 +139,113 @@ pub struct Resting {
 
 type ActFn = Box<dyn FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send>;
 
+/// Where a call's result goes; dropped, its promise never settles with a
+/// value (a rejected one). Counted while it lives ([`LiveChat::waiting`]).
+struct Answer {
+    tx: Option<oneshot::Sender<Value>>,
+    waiting: Arc<AtomicUsize>,
+}
+
+impl Answer {
+    fn new(waiting: &Arc<AtomicUsize>) -> (Answer, oneshot::Receiver<Value>) {
+        let (tx, rx) = oneshot::channel();
+        waiting.fetch_add(1, Ordering::SeqCst);
+        let answer = Answer {
+            tx: Some(tx),
+            waiting: waiting.clone(),
+        };
+        (answer, rx)
+    }
+
+    fn send(mut self, v: Value) {
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(v);
+        }
+    }
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        self.waiting.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// What the hook's `send` answers without its session.
+fn no_session() -> Value {
+    json!({"ok": false, "error": "no session"})
+}
+
+/// The message a goal starts Claude with (`startGoal`): sent on the goal's
+/// own session once `setGoal` settled, or on none.
+struct Opening {
+    /// `sendIfGoalFails`.
+    if_goal_fails: bool,
+    send: ActFn,
+    answer: Answer,
+}
+
+/// A call made for one session.
+struct SessionCall {
+    session: String,
+    act: ActFn,
+    /// Who waits for its result, and the result when it wasn't sent.
+    answer: Option<(Answer, Value)>,
+    opening: Option<Opening>,
+}
+
+impl SessionCall {
+    /// Settles it without running it.
+    fn not_sent(self) {
+        if let Some((answer, unsent)) = self.answer {
+            answer.send(unsent);
+        }
+        if let Some(o) = self.opening {
+            o.answer.send(no_session());
+        }
+    }
+}
+
+/// A `!` command's request, for the session whose encoded id is in its URL.
+struct Bash {
+    req: FetchRequest,
+    tx: oneshot::Sender<FetchOutcome>,
+}
+
+/// A fresh session, by what asked for it.
+enum Fresh {
+    /// "+".
+    Plain,
+    /// `/clear` and the header's Clear, which wait for the new id.
+    Answered(Answer),
+    /// "Start New Chat With …".
+    Draft(String),
+    /// A worktree's Open.
+    At(String),
+}
+
+/// A call that waits for the tab to wake.
+enum Held {
+    /// The page's, for the session that is waking.
+    Act(ActFn),
+    Session(SessionCall),
+    Bash(Bash),
+}
+
+/// A tab that is waking (its boot's create is out), and what was asked of
+/// it meanwhile, in order.
+struct Waking {
+    session: String,
+    held: VecDeque<(u64, Held)>,
+}
+
 /// A call into the chat's task.
 enum Call {
     /// The user's: wakes a resting chat.
     Act(ActFn),
+    /// The user's, for one session: wakes a chat resting on it.
+    Session(SessionCall),
+    /// A `!` command: wakes a chat resting on its session.
+    Bash(Bash),
     /// The page's own: run now, or right after a resting chat's mount.
     Observe(ActFn),
     /// The strip moved to a tab the server doesn't hold (U23, U23c): rest on
@@ -140,8 +255,8 @@ enum Call {
     /// waking at `?session=<id>` if resting or calling `switch_session` if
     /// awake.
     SwitchTo(String),
-    /// "+": a fresh session (a resting chat boots one instead of resuming).
-    Fresh,
+    /// A fresh session (a resting chat boots one instead of resuming).
+    Fresh(Fresh),
 }
 
 struct Inner {
@@ -153,6 +268,36 @@ struct Inner {
     /// its runtime.
     transport: Arc<dyn Transport>,
     rt: tokio::runtime::Handle,
+    /// The window's write lanes ([`TabPage::lanes`]).
+    lanes: Lanes,
+    /// The calls that wait for their result.
+    waiting: Arc<AtomicUsize>,
+}
+
+/// What a page's own requests need, without keeping its chat mounted: a
+/// draft is saved after the page is gone.
+#[derive(Clone)]
+pub struct PageIo {
+    pub transport: Arc<dyn Transport>,
+    pub rt: tokio::runtime::Handle,
+    pub lanes: Lanes,
+}
+
+impl PageIo {
+    /// `fetch(req)`, a session's writes in their order. The receiver may be
+    /// polled from any executor.
+    pub fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        let (tx, rx) = oneshot::channel();
+        self.fetch_to(req, tx);
+        rx
+    }
+
+    fn fetch_to(&self, req: FetchRequest, tx: oneshot::Sender<FetchOutcome>) {
+        let sent = self.lanes.fetch(self.transport.clone(), req);
+        self.rt.spawn(async move {
+            let _ = tx.send(sent.await);
+        });
+    }
 }
 
 /// A handle on a running chat. Clones share it; the chat unmounts when the
@@ -335,16 +480,13 @@ impl LiveChat {
         let (tx, rx) = mpsc::unbounded_channel();
         let (ui_tx, ui_rx) = unbounded();
         let href = href.to_owned();
-        rt.spawn(host(
-            state,
-            transport.clone(),
-            href,
-            page,
-            rest,
-            rx,
-            snap_tx,
-            ui_tx,
-        ));
+        let io = PageIo {
+            transport: transport.clone(),
+            rt: rt.clone(),
+            lanes: page.lanes.clone(),
+        };
+        let lanes = page.lanes.clone();
+        rt.spawn(host(state, io, href, page, rest, rx, snap_tx, ui_tx));
         let chat = LiveChat {
             inner: Arc::new(Inner {
                 workspace_id: workspace_id.to_owned(),
@@ -353,6 +495,8 @@ impl LiveChat {
                 next: AtomicU64::new(1),
                 transport,
                 rt: rt.clone(),
+                lanes,
+                waiting: Arc::default(),
             }),
         };
         (chat, ui_rx)
@@ -395,11 +539,16 @@ impl LiveChat {
         &self,
         req: claudius_client::effect::FetchRequest,
     ) -> futures::channel::oneshot::Receiver<claudius_client::effect::FetchOutcome> {
-        let (tx, rx) = futures::channel::oneshot::channel();
-        self.fetch_then(req, move |outcome| {
-            let _ = tx.send(outcome);
-        });
-        rx
+        self.io().fetch(req)
+    }
+
+    /// The page's requests without the chat (see [`PageIo`]).
+    pub fn io(&self) -> PageIo {
+        PageIo {
+            transport: self.inner.transport.clone(),
+            rt: self.inner.rt.clone(),
+            lanes: self.inner.lanes.clone(),
+        }
     }
 
     /// [`Self::fetch`], handing the outcome to `f` on the chat's runtime.
@@ -408,10 +557,8 @@ impl LiveChat {
         req: claudius_client::effect::FetchRequest,
         f: impl FnOnce(claudius_client::effect::FetchOutcome) + Send + 'static,
     ) {
-        let transport = self.inner.transport.clone();
-        self.inner
-            .rt
-            .spawn(async move { f(transport.fetch_outcome(&req).await) });
+        let sent = self.inner.lanes.fetch(self.inner.transport.clone(), req);
+        self.inner.rt.spawn(async move { f(sent.await) });
     }
 
     /// A page load's GET (`window.open(url)`, U07i: `/export`'s download)
@@ -443,12 +590,87 @@ impl LiveChat {
     /// Runs `f` on the machine (an action, `switch_session`, ...) after
     /// every earlier call, and the effects it asks for; its sequence number
     /// (see [`ChatSnapshot::applied`]). A resting chat wakes for it, and
-    /// runs it once its boot has bound a session (U23).
+    /// runs it once its boot has bound the tab's session (U23); if the boot
+    /// binds none, or another, it isn't run.
     pub fn act(
         &self,
         f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
     ) -> u64 {
         self.call(Call::Act(Box::new(f)))
+    }
+
+    /// Runs `f` on the machine for `session` and hands back its result (its
+    /// `ActionResolved`): a chat resting on `session` wakes for it. With
+    /// `session` not the chat's when `f`'s turn comes, `f` doesn't run and
+    /// the result is `unsent`.
+    pub fn act_on(
+        &self,
+        session: &str,
+        f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+        unsent: Value,
+    ) -> oneshot::Receiver<Value> {
+        let (answer, rx) = Answer::new(&self.inner.waiting);
+        self.call(Call::Session(SessionCall {
+            session: session.to_owned(),
+            act: Box::new(f),
+            answer: Some((answer, unsent)),
+            opening: None,
+        }));
+        rx
+    }
+
+    /// [`Self::act_on`] for an action without a result.
+    pub fn tell(
+        &self,
+        session: &str,
+        f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+    ) -> u64 {
+        self.call(Call::Session(SessionCall {
+            session: session.to_owned(),
+            act: Box::new(f),
+            answer: None,
+            opening: None,
+        }))
+    }
+
+    /// `startGoal`'s two requests on `session`: `goal` (`setGoal`), then
+    /// `send` (the message it starts Claude with), whether or not the page
+    /// is still there by then, but never on another session
+    /// (`expectSessionId`). The receivers get `goal`'s result and the
+    /// send's; the send's is closed when a failed goal means it isn't sent.
+    pub fn start_goal(
+        &self,
+        session: &str,
+        goal: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+        send: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+        if_goal_fails: bool,
+    ) -> (oneshot::Receiver<Value>, oneshot::Receiver<Value>) {
+        let (answer, goal_rx) = Answer::new(&self.inner.waiting);
+        let (sent, send_rx) = Answer::new(&self.inner.waiting);
+        self.call(Call::Session(SessionCall {
+            session: session.to_owned(),
+            act: Box::new(goal),
+            answer: Some((answer, json!({"ok": false, "error": "no active session"}))),
+            opening: Some(Opening {
+                if_goal_fails,
+                send: Box::new(send),
+                answer: sent,
+            }),
+        }));
+        (goal_rx, send_rx)
+    }
+
+    /// A `!` command's `POST /api/sessions/<id>/bash`: after what was asked
+    /// before it, once its session is up.
+    pub fn bash(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        let (tx, rx) = oneshot::channel();
+        self.call(Call::Bash(Bash { req, tx }));
+        rx
+    }
+
+    /// The calls whose result is still out.
+    pub fn waiting(&self) -> usize {
+        self.inner.waiting.load(Ordering::SeqCst)
     }
 
     /// [`Self::act`] for the page's own calls (`visibilitychange`): a
@@ -477,14 +699,26 @@ impl LiveChat {
     /// "+": `createNewSession()`; a resting chat boots a fresh session
     /// (`?new=1`) instead, without resuming the one it rests on.
     pub fn start_fresh(&self) -> u64 {
-        self.call(Call::Fresh)
+        self.call(Call::Fresh(Fresh::Plain))
+    }
+
+    /// `createNewSession()` (`/clear`, the header's Clear): the new
+    /// session's id, or `null`.
+    pub fn create_new_session(&self) -> oneshot::Receiver<Value> {
+        let (answer, rx) = Answer::new(&self.inner.waiting);
+        self.call(Call::Fresh(Fresh::Answered(answer)));
+        rx
     }
 
     /// "Start New Chat With …" and Quick Actions (U18c2):
     /// `createNewSessionWithDraft(draft)`.
     pub fn start_fresh_with_draft(&self, draft: &str) -> u64 {
-        let draft = draft.to_owned();
-        self.act(move |s, env| s.create_new_session_with_draft(&draft, env))
+        self.call(Call::Fresh(Fresh::Draft(draft.to_owned())))
+    }
+
+    /// A worktree's Open: `createSessionAt(cwd)`.
+    pub fn start_fresh_at(&self, cwd: &str) -> u64 {
+        self.call(Call::Fresh(Fresh::At(cwd.to_owned())))
     }
 
     /// While the chat rests on a restored tab (U23): the tab's session and
@@ -505,7 +739,7 @@ impl LiveChat {
 }
 
 /// `encodeURIComponent`.
-fn encode_component(s: &str) -> String {
+pub(crate) fn encode_component(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
@@ -616,12 +850,111 @@ pub(crate) fn wake_picture_done(state: &ChatState, session: &str) -> bool {
     }
 }
 
+/// The encoded session id of a `!` command's URL
+/// (`/api/sessions/<id>/bash`).
+pub(crate) fn bash_session(url: &str) -> Option<&str> {
+    url.strip_prefix("/api/sessions/")
+        .and_then(|rest| rest.strip_suffix("/bash"))
+        .filter(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// A mounted machine and the callers it owes a result.
+struct Machine {
+    driver: Driver<AppEnv>,
+    /// Off once the chat has moved to another machine: this one's effects
+    /// are no longer the page's.
+    on_page: Arc<AtomicBool>,
+    /// The results that came in, for [`Machine::settle`].
+    resolved: Arc<Mutex<Vec<(u64, Value)>>>,
+    owed: HashMap<u64, (Answer, Option<(String, Opening)>)>,
+}
+
+impl Machine {
+    fn session(&self) -> Option<&str> {
+        self.driver
+            .state
+            .session_id
+            .as_deref()
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Runs `call` as number `seq` if the machine is on its session.
+    fn run(&mut self, seq: u64, call: SessionCall) {
+        if self.session() != Some(call.session.as_str()) {
+            return call.not_sent();
+        }
+        match call.answer {
+            Some((answer, _)) => {
+                let opening = call.opening.map(|o| (call.session, o));
+                self.owed.insert(seq, (answer, opening));
+                self.driver.act_as(seq, call.act);
+                self.settle();
+            }
+            None => self.driver.act(call.act),
+        }
+    }
+
+    /// Hands out the results that came in; a goal's then sends its opening
+    /// message, if the machine is still on its session.
+    fn settle(&mut self) {
+        loop {
+            let resolved = std::mem::take(&mut *self.resolved.lock().unwrap());
+            if resolved.is_empty() {
+                return;
+            }
+            for (seq, value) in resolved {
+                let Some((answer, opening)) = self.owed.remove(&seq) else {
+                    continue;
+                };
+                let ok = value.get("ok") == Some(&Value::Bool(true));
+                answer.send(value);
+                let Some((session, o)) = opening else {
+                    continue;
+                };
+                if !ok && !o.if_goal_fails {
+                    // `startGoal` returned: no message, no result.
+                    drop(o);
+                } else if self.session() != Some(session.as_str())
+                    || !self.on_page.load(Ordering::SeqCst)
+                {
+                    o.answer.send(no_session());
+                } else {
+                    self.owed.insert(seq, (o.answer, None));
+                    self.driver.act_as(seq, o.send);
+                }
+            }
+        }
+    }
+
+    /// The page is gone: keeps the unmounted machine until its callers have
+    /// their results.
+    async fn finish(mut self) {
+        self.settle();
+        while !self.owed.is_empty() && self.driver.step().await {
+            self.settle();
+        }
+    }
+}
+
+/// Settles what waited for a tab that won't wake here. A `!` command goes
+/// out behind the session's start, which is still on its way
+/// ([`claudius_transport::lanes`]).
+fn give_up(waking: Option<Waking>, io: &PageIo) {
+    for (_, call) in waking.into_iter().flat_map(|w| w.held) {
+        match call {
+            Held::Act(_) => {}
+            Held::Session(c) => c.not_sent(),
+            Held::Bash(b) => io.fetch_to(b.req, b.tx),
+        }
+    }
+}
+
 /// The chat's task: mount (or rest, U23), then act on calls and run the
 /// driver until the handles are gone, then unmount.
 #[allow(clippy::too_many_arguments)]
 async fn host(
     state: ChatState,
-    transport: Arc<dyn Transport>,
+    io: PageIo,
     href: String,
     page: TabPage,
     rest: Option<String>,
@@ -629,39 +962,80 @@ async fn host(
     snap_tx: watch::Sender<ChatSnapshot>,
     ui_tx: UnboundedSender<Effect>,
 ) {
+    let transport = &io.transport;
     let tab_id = state.my_tab_id.clone();
     let pathname = state.pathname.clone();
     let storage = page.storage;
-    let make_driver = |state: ChatState| {
+    let make_machine = |state: ChatState| {
         let env = AppEnv {
             storage: storage.clone(),
         };
-        let ui_tx = ui_tx.clone();
-        Driver::new(state, env, transport.clone(), move |e| {
-            let _ = ui_tx.unbounded_send(e);
+        let on_page = Arc::new(AtomicBool::new(true));
+        let (ui_tx, shown) = (ui_tx.clone(), on_page.clone());
+        let mut driver = Driver::new(state, env, transport.clone(), move |e| {
+            if shown.load(Ordering::SeqCst) {
+                let _ = ui_tx.unbounded_send(e);
+            }
         })
+        .with_lanes(io.lanes.clone());
+        let resolved: Arc<Mutex<Vec<(u64, Value)>>> = Arc::default();
+        let sink = resolved.clone();
+        driver.on_resolved(move |seq, _, v| sink.lock().unwrap().push((seq, v)));
+        Machine {
+            driver,
+            on_page,
+            resolved,
+            owed: HashMap::new(),
+        }
     };
     let fresh_state = || {
         let mut s = ChatState::new(tab_id.clone());
         s.pathname = pathname.clone();
         s
     };
-    let mut driver = make_driver(state);
+    let mut m = make_machine(state);
     let page_load = page.load;
-    let mount = move |driver: &mut Driver<AppEnv>, href: &str| {
-        driver.act(|s, env| s.mount(Mount { href, page_load }, env));
+    // Boots the resting chat's machine at the page's URL with `query`; the
+    // page's calls that waited for the mount follow.
+    let wake = |m: &mut Machine,
+                query: &str,
+                woken: Woken,
+                seq: Option<u64>,
+                observed: &mut Vec<ActFn>| {
+        let href = wake_href(&href, query);
+        let boot = |s: &mut ChatState, env: &mut AppEnv| {
+            let href = href.as_str();
+            s.mount_woken(Mount { href, page_load }, woken, env)
+        };
+        match seq {
+            Some(seq) => m.driver.act_as(seq, boot),
+            None => m.driver.act(boot),
+        }
+        for f in observed.drain(..) {
+            m.driver.act(f);
+        }
+    };
+    let resume = |m: &mut Machine, session: &str, observed: &mut Vec<ActFn>| {
+        let query = format!("session={}", encode_component(session));
+        wake(m, &query, Woken::Resume, None, observed);
+        Waking {
+            session: session.to_owned(),
+            held: VecDeque::new(),
+        }
     };
     let (pic_tx, mut pic_rx) = mpsc::unbounded_channel();
     let mut resting = match rest {
         Some(session) => {
-            load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
+            load_picture(transport, session.clone(), tab_id.clone(), &pic_tx);
             Some(Resting {
                 session,
                 transcript: None,
             })
         }
         None => {
-            mount(&mut driver, &href);
+            let href = href.as_str();
+            m.driver
+                .act(|s, env| s.mount(Mount { href, page_load }, env));
             None
         }
     };
@@ -670,112 +1044,153 @@ async fn host(
     let mut waking_picture: Option<Resting> = None;
     // The page's own calls while resting, for the mount.
     let mut observed: Vec<ActFn> = Vec::new();
-    // The acts that woke the chat (and any after), until its boot binds.
-    let mut held: VecDeque<(u64, ActFn)> = VecDeque::new();
+    // The tab that is waking, until its boot binds or fails.
+    let mut waking: Option<Waking> = None;
     let mut applied = 0;
     // A shallow copy: the messages stay shared until the machine writes one.
-    let publish = |driver: &Driver<AppEnv>,
-                   applied: u64,
-                   resting: &Option<Resting>,
-                   waking_picture: &Option<Resting>| {
-        snap_tx.send_replace(ChatSnapshot {
-            state: Arc::new(driver.state.clone()),
-            applied,
-            resting: resting.clone(),
-            waking_picture: waking_picture.clone(),
-        });
-    };
-    publish(&driver, applied, &resting, &waking_picture);
+    let publish =
+        |m: &Machine, applied: u64, resting: &Option<Resting>, waking_picture: &Option<Resting>| {
+            snap_tx.send_replace(ChatSnapshot {
+                state: Arc::new(m.driver.state.clone()),
+                applied,
+                resting: resting.clone(),
+                waking_picture: waking_picture.clone(),
+            });
+        };
+    publish(&m, applied, &resting, &waking_picture);
     let mut due: Option<tokio::time::Instant> = None;
     loop {
-        let busy = resting.is_none() && driver.busy();
+        let busy = resting.is_none() && m.driver.busy();
         tokio::select! {
             call = rx.recv() => match call {
                 Some((seq, call)) => match call {
                     Call::Observe(f) if resting.is_some() => observed.push(f),
                     Call::Observe(f) => {
-                        driver.act(f);
+                        m.driver.act(f);
                         applied = seq;
                     }
                     Call::RestOn(session) => {
-                        waking_picture = None;
-                        if let Some(r) = resting.as_mut() {
+                        applied = seq;
+                        if waking.as_ref().is_some_and(|w| w.session == session) {
+                            // The strip came back to the tab that is waking.
+                        } else if let Some(r) = resting.as_mut() {
                             if r.session != session {
-                                load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
+                                load_picture(transport, session.clone(), tab_id.clone(), &pic_tx);
                                 *r = Resting {
                                     session,
                                     transcript: None,
                                 };
                             }
                         } else {
-                            // Cutting from awake to resting (U23c): unmount and
-                            // drop the running driver (streams, timers, in-flight
-                            // fetches), then rest on the cold tab's disk picture.
-                            driver.act(|s, _| s.unmount());
-                            driver = make_driver(fresh_state());
-                            held.clear();
+                            // Cutting from awake to resting (U23c): unmount the
+                            // running machine (streams, timers), then rest on the
+                            // cold tab's disk picture. What it owes is answered
+                            // when the replies come.
+                            waking_picture = None;
+                            give_up(waking.take(), &io);
+                            m.driver.act(|s, _| s.unmount());
+                            m.on_page.store(false, Ordering::SeqCst);
+                            let old = std::mem::replace(&mut m, make_machine(fresh_state()));
+                            tokio::spawn(old.finish());
                             observed.clear();
-                            load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
+                            load_picture(transport, session.clone(), tab_id.clone(), &pic_tx);
                             resting = Some(Resting {
                                 session,
                                 transcript: None,
                             });
                         }
-                        applied = seq;
                     }
                     Call::SwitchTo(session) => {
+                        applied = seq;
                         if let Some(r) = resting.take() {
+                            waking = Some(resume(&mut m, &session, &mut observed));
                             waking_picture = (r.session == session).then_some(r);
-                            let query = format!("session={}", encode_component(&session));
-                            mount(&mut driver, &wake_href(&href, &query));
-                            for f in observed.drain(..) {
-                                driver.act(f);
-                            }
-                            applied = seq;
-                        } else if !held.is_empty() {
+                        } else if waking.as_ref().is_none_or(|w| w.session != session) {
                             waking_picture = None;
-                            held.push_back((
-                                seq,
-                                Box::new(move |s, env| s.switch_session(&session, env)),
-                            ));
-                        } else {
-                            waking_picture = None;
-                            driver.act(move |s, env| s.switch_session(&session, env));
-                            applied = seq;
+                            give_up(waking.take(), &io);
+                            m.driver.act(move |s, env| s.switch_session(&session, env));
                         }
                     }
-                    Call::Fresh => {
-                        waking_picture = None;
-                        if resting.take().is_some() {
-                            mount(&mut driver, &wake_href(&href, "new=1"));
-                            for f in observed.drain(..) {
-                                driver.act(f);
-                            }
-                        } else {
-                            driver.act(|s, env| s.create_new_session(env));
-                        }
+                    Call::Fresh(kind) => {
                         applied = seq;
+                        waking_picture = None;
+                        give_up(waking.take(), &io);
+                        let asleep = resting.take().is_some();
+                        let (woken, answer) = match kind {
+                            Fresh::Plain => (Woken::New, None),
+                            Fresh::Answered(a) => (Woken::New, Some(a)),
+                            Fresh::Draft(d) => (Woken::Draft(d), None),
+                            Fresh::At(cwd) => (Woken::At(cwd), None),
+                        };
+                        let by = answer.is_some().then_some(seq);
+                        if let Some(a) = answer {
+                            m.owed.insert(seq, (a, None));
+                        }
+                        if asleep {
+                            wake(&mut m, "new=1", woken, by, &mut observed);
+                        } else {
+                            let create = move |s: &mut ChatState, env: &mut AppEnv| match woken {
+                                Woken::Draft(d) => s.create_new_session_with_draft(&d, env),
+                                Woken::At(cwd) => s.create_session_at(&cwd, env),
+                                Woken::New | Woken::Resume => s.create_new_session(env),
+                            };
+                            match by {
+                                Some(seq) => m.driver.act_as(seq, create),
+                                None => m.driver.act(create),
+                            }
+                        }
                     }
                     Call::Act(f) => {
                         if let Some(r) = resting.take() {
-                            let query = format!("session={}", encode_component(&r.session));
+                            waking = Some(resume(&mut m, &r.session, &mut observed));
                             waking_picture = Some(r);
-                            mount(&mut driver, &wake_href(&href, &query));
-                            for f in observed.drain(..) {
-                                driver.act(f);
+                        }
+                        match &mut waking {
+                            Some(w) => w.held.push_back((seq, Held::Act(f))),
+                            None => {
+                                m.driver.act(f);
+                                applied = seq;
                             }
-                            held.push_back((seq, f));
-                        } else if !held.is_empty() {
-                            held.push_back((seq, f));
-                        } else {
-                            driver.act(f);
-                            applied = seq;
+                        }
+                    }
+                    Call::Session(call) => {
+                        if let Some(r) = resting.take_if(|r| r.session == call.session) {
+                            waking = Some(resume(&mut m, &r.session, &mut observed));
+                            waking_picture = Some(r);
+                        }
+                        match &mut waking {
+                            Some(w) if w.session == call.session => {
+                                w.held.push_back((seq, Held::Session(call)));
+                            }
+                            // Another session's: a resting chat stays asleep.
+                            Some(_) => call.not_sent(),
+                            None if resting.is_some() => call.not_sent(),
+                            None => {
+                                m.run(seq, call);
+                                applied = seq;
+                            }
+                        }
+                    }
+                    Call::Bash(b) => {
+                        let of = |s: &str| bash_session(&b.req.url) == Some(&*encode_component(s));
+                        if let Some(r) = resting.take_if(|r| of(&r.session)) {
+                            waking = Some(resume(&mut m, &r.session, &mut observed));
+                            waking_picture = Some(r);
+                        }
+                        match &mut waking {
+                            Some(w) if of(&w.session) => {
+                                w.held.push_back((seq, Held::Bash(b)));
+                            }
+                            _ => {
+                                io.fetch_to(b.req, b.tx);
+                                applied = applied.max(seq);
+                            }
                         }
                     }
                 },
                 None => break,
             },
-            _ = driver.step(), if busy => {}
+            _ = m.driver.step(), if busy => {}
             Some((session, picture)) = pic_rx.recv() => {
                 if let Some(r) = resting.as_mut().filter(|r| r.session == session) {
                     r.transcript = Some(picture);
@@ -784,19 +1199,31 @@ async fn host(
                 }
             }
             _ = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
-                publish(&driver, applied, &resting, &waking_picture);
+                publish(&m, applied, &resting, &waking_picture);
                 due = None;
                 continue;
             }
         }
-        if !held.is_empty() && boot_settled(&driver.state) {
-            for (seq, f) in held.drain(..) {
-                driver.act(f);
-                applied = seq;
+        if waking.is_some() && boot_settled(&m.driver.state) {
+            let w = waking.take().expect("checked");
+            if let Some((seq, _)) = w.held.back() {
+                applied = *seq;
+            }
+            if m.session() == Some(w.session.as_str()) {
+                for (seq, call) in w.held {
+                    match call {
+                        Held::Act(f) => m.driver.act(f),
+                        Held::Session(c) => m.run(seq, c),
+                        Held::Bash(b) => io.fetch_to(b.req, b.tx),
+                    }
+                }
+            } else {
+                give_up(Some(w), &io);
             }
         }
+        m.settle();
         if let Some(w) = &waking_picture
-            && wake_picture_done(&driver.state, &w.session)
+            && wake_picture_done(&m.driver.state, &w.session)
         {
             waking_picture = None;
         }
@@ -804,10 +1231,13 @@ async fn host(
             due = Some(tokio::time::Instant::now() + PUBLISH_EVERY);
         }
     }
+    give_up(waking.take(), &io);
     if resting.is_none() {
-        driver.act(|s, _| s.unmount());
+        m.driver.act(|s, _| s.unmount());
     }
-    publish(&driver, applied, &resting, &waking_picture);
+    publish(&m, applied, &resting, &waking_picture);
+    drop(snap_tx);
+    m.finish().await;
 }
 
 #[cfg(test)]
@@ -892,6 +1322,21 @@ mod tests {
     fn a_live_chat_can_be_shared_with_a_view() {
         fn shareable<T: Send + Sync + Clone + 'static>() {}
         shareable::<LiveChat>();
+    }
+
+    #[test]
+    fn a_bash_url_names_its_session() {
+        use super::bash_session;
+        assert_eq!(bash_session("/api/sessions/s%201/bash"), Some("s%201"));
+        for url in [
+            "/api/sessions/s1/prompt-draft",
+            "/api/sessions//bash",
+            "/api/sessions/s1/x/bash",
+            "/api/other/s1/bash",
+            "/api/sessions/s1/bash/x",
+        ] {
+            assert_eq!(bash_session(url), None, "{url}");
+        }
     }
 
     #[test]

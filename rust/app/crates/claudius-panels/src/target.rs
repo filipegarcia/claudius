@@ -8,9 +8,9 @@
 //! - `setGoal(text)`, awaited before the goal's opening prompt is sent
 //!   (ChatSurface.tsx:2094), so the server arms the goal first.
 //!
-//! Over the live chat (`claudius_app::rail::LiveRail`) the send goes
-//! through the composer's own call (one queue of `send` promises), and
-//! `setGoal`'s `ActionResolved` is handed back by the shell.
+//! Over the live chat (`claudius_app::rail::LiveRail`) both go through the
+//! composer's own calls, and a goal's opening prompt is sent by the chat
+//! itself ([`RailTarget::start_goal`]).
 //!
 //! [`FixtureRail`] wraps a [`FixtureStatus`] and answers the promises from
 //! a queue the tests fill.
@@ -34,6 +34,15 @@ pub trait RailTarget: StatusTarget {
 
     /// `setGoal(text)`: the receiver gets `{ ok }` / `{ ok: false, error }`.
     fn set_goal(&self, text: String) -> oneshot::Receiver<Value>;
+
+    /// `startGoal(text, text, undefined, { sendIfGoalFails: true })`: the
+    /// goal, then the message that starts Claude with it, on the session
+    /// shown now and no other, even with the banner gone by then (GF179).
+    /// The receiver gets the goal's result. `None`: the target can't, and
+    /// the banner makes the two calls itself.
+    fn start_goal(&self, _text: String, _opts: SendOpts) -> Option<oneshot::Receiver<Value>> {
+        None
+    }
 }
 
 /// `res.ok` of a promise's value, and its error text.

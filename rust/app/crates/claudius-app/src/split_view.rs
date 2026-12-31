@@ -631,9 +631,6 @@ impl Shell {
             }
             // Secondary pane NEVER updates the main route or reloads the page.
             Some(ChatEffect::ReplaceUrl { .. } | ChatEffect::AssignUrl { .. }) => {}
-            Some(e @ ChatEffect::ActionResolved { .. }) => {
-                let _ = self.split.live_composer.as_ref().map(|c| c.resolve(&e));
-            }
             Some(ChatEffect::ConsoleWarn { text }) => eprintln!("[split-chat] {text}"),
             Some(ChatEffect::BadPayload { error }) => {
                 eprintln!(

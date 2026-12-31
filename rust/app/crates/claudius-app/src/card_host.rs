@@ -280,7 +280,7 @@ fn reopen_ask(shell: &mut Shell, tab: &str, tool_use_id: &str, cx: &mut Context<
     shell
         .transcripts
         .read(tab, &mut |st| input = ask_input(st, tool_use_id));
-    let (Some(input), Some(prompts)) = (input, shell.chat_prompts(tab)) else {
+    let (Some(input), Some(prompts)) = (input, shell.tab_prompts(tab)) else {
         return;
     };
     if prompts.reopen_ask(tool_use_id, &input, cx)

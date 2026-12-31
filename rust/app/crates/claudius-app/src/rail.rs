@@ -6,10 +6,8 @@
 //! It reads, acts and fetches as the status line does ([`LiveStatus`],
 //! the same mounted chat and change feed). Its `send` goes through the
 //! composer's own call ([`LiveComposer`]), so the rail's prompts (the
-//! add-todos append, a loop's cancel, the goal's opening prompt) share
-//! the composer's queue of `send` promises; `setGoal`'s promise is
-//! answered when the chat's `Effect::ActionResolved` reaches the shell
-//! ([`LiveRail::resolve`]).
+//! add-todos append, a loop's cancel, the goal's opening prompt) go to the
+//! shown session, or come back as not sent; so does its `setGoal`.
 //!
 //! Over the fixture (T07b2a) they read a [`FixtureShellRail`]: the shown
 //! tab's session as the transcripts hold it, what the chat beside them
@@ -18,10 +16,10 @@
 use std::sync::{Arc, Mutex};
 
 use claudius_chat::TranscriptSource;
-use claudius_client::effect::{Action, Effect, FetchOutcome, FetchRequest};
+use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
-use claudius_composer::target::{ComposerTarget, Resolutions, SessionCall, closed};
+use claudius_composer::target::{ComposerTarget, SessionCall, closed};
 use claudius_panels::RailTarget;
 use claudius_status::{Act, StatusTarget};
 use futures::StreamExt as _;
@@ -37,27 +35,16 @@ use crate::targets::LiveComposer;
 pub struct LiveRail {
     status: LiveStatus,
     composer: Option<Arc<LiveComposer>>,
-    resolutions: Resolutions,
 }
 
 impl LiveRail {
     pub fn new(status: LiveStatus, composer: Option<Arc<LiveComposer>>) -> Self {
-        LiveRail {
-            status,
-            composer,
-            resolutions: Resolutions::new(),
-        }
+        LiveRail { status, composer }
     }
 
-    /// Hands the chat's `ActionResolved` to the `setGoal` waiting on it;
-    /// whether one waited.
-    pub fn resolve(&self, effect: &Effect) -> bool {
-        self.resolutions.resolve(effect)
-    }
-
-    /// `setGoal` calls still waiting on their promise.
+    /// The chat's calls still waiting on their promise.
     pub fn waiting(&self) -> usize {
-        self.resolutions.len()
+        self.composer.as_ref().map_or(0, |c| c.waiting())
     }
 
     fn session_id(&self) -> Option<String> {
@@ -102,13 +89,24 @@ impl RailTarget for LiveRail {
     }
 
     fn set_goal(&self, text: String) -> oneshot::Receiver<Value> {
-        if !self.status.read(&mut |_| {}) {
-            return closed();
+        match (&self.composer, self.session_id()) {
+            (Some(c), Some(sid)) => c.call(&sid, SessionCall::SetGoal { text }),
+            _ => closed(),
         }
-        let rx = self.resolutions.expect(Some(Action::SetGoal));
-        self.status
-            .act(Box::new(move |s, env| s.set_goal(&text, env)));
-        rx
+    }
+
+    fn start_goal(&self, text: String, opts: SendOpts) -> Option<oneshot::Receiver<Value>> {
+        let (Some(c), Some(sid)) = (&self.composer, self.session_id()) else {
+            return Some(closed());
+        };
+        let send = SessionCall::Send {
+            text: text.clone(),
+            images: Vec::new(),
+            opts,
+        };
+        // The banner reads only the goal's result: the send reports its own
+        // failure in the chat.
+        c.start_goal(&sid, text, send, true).map(|(goal, _)| goal)
     }
 }
 

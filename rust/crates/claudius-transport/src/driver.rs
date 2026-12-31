@@ -24,23 +24,34 @@
 //!   the browser drops it. The machine ignores a stream it didn't open, or
 //!   one whose session is no longer bound; [`Driver::on_stream_event`]
 //!   observes every event either way.
+//!
+//! **Whose result it is (GF178).** [`Driver::act_as`] runs a call under its
+//! caller's number. The fetches it makes, and those their replies make,
+//! carry the number, so an [`Effect::ActionResolved`] that comes of them
+//! goes to [`Driver::on_resolved`] with it: two calls of one action can't
+//! take each other's result. One without a number goes to the UI callback.
+//!
+//! **In what order (GF183).** A session's writes go out in the order they
+//! were made ([`crate::lanes`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_client::ClientEnv;
-use claudius_client::effect::{self, Effect, FetchId, FetchOutcome, StreamId, TimerId};
+use claudius_client::effect::{self, Action, Effect, FetchId, FetchOutcome, StreamId, TimerId};
 use claudius_client::state::ChatState;
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
-use crate::{EventSource, EventSourceEvent, EventSourceOptions, Transport};
+use crate::{EventSource, EventSourceEvent, EventSourceOptions, Lanes, Transport};
 
 /// What came back from the outside world.
 #[derive(Debug)]
 enum Completion {
-    Fetch(FetchId, FetchOutcome),
+    /// A fetch, and the caller it was made for.
+    Fetch(FetchId, Option<u64>, FetchOutcome),
     Timer(TimerId),
     /// An event of the stream with this id (`StreamId.0`), from its
     /// `open_stream` numbered here.
@@ -54,6 +65,9 @@ pub type UiCallback = Box<dyn FnMut(Effect) + Send>;
 /// diagnostics). Gets the stream id and the event.
 pub type StreamTap = Box<dyn FnMut(u64, &EventSourceEvent) + Send>;
 
+/// Gets the result of a call made with [`Driver::act_as`], and its number.
+pub type ResolvedCallback = Box<dyn FnMut(u64, Action, Value) + Send>;
+
 /// A `ChatState` with its host: fetches, timers and streams over a
 /// transport, the UI's effects to a callback.
 pub struct Driver<E: ClientEnv> {
@@ -61,7 +75,9 @@ pub struct Driver<E: ClientEnv> {
     pub env: E,
     transport: Arc<dyn Transport>,
     on_ui: UiCallback,
+    on_resolved: Option<ResolvedCallback>,
     on_stream: Option<StreamTap>,
+    lanes: Lanes,
     tx: mpsc::UnboundedSender<Completion>,
     rx: mpsc::UnboundedReceiver<Completion>,
     fetches: usize,
@@ -87,7 +103,9 @@ impl<E: ClientEnv> Driver<E> {
             env,
             transport,
             on_ui: Box::new(on_ui),
+            on_resolved: None,
             on_stream: None,
+            lanes: Lanes::new(),
             tx,
             rx,
             fetches: 0,
@@ -104,6 +122,18 @@ impl<E: ClientEnv> Driver<E> {
         self
     }
 
+    /// The lanes the driver's writes go in, to share them with the page's
+    /// other requests and its next driver.
+    pub fn with_lanes(mut self, lanes: Lanes) -> Self {
+        self.lanes = lanes;
+        self
+    }
+
+    /// Where the results of [`Self::act_as`]'s calls go.
+    pub fn on_resolved(&mut self, f: impl FnMut(u64, Action, Value) + Send + 'static) {
+        self.on_resolved = Some(Box::new(f));
+    }
+
     /// Observe every stream event, before the state machine gets it.
     pub fn on_stream_event(&mut self, tap: impl FnMut(u64, &EventSourceEvent) + Send + 'static) {
         self.on_stream = Some(Box::new(tap));
@@ -116,17 +146,35 @@ impl<E: ClientEnv> Driver<E> {
         self.run(effects);
     }
 
+    /// [`Self::act`] for the caller numbered `caller`, who gets its result
+    /// ([`Self::on_resolved`]).
+    pub fn act_as(&mut self, caller: u64, f: impl FnOnce(&mut ChatState, &mut E) -> Vec<Effect>) {
+        let effects = f(&mut self.state, &mut self.env);
+        self.run_for(Some(caller), effects);
+    }
+
     /// Run `effects`, in order.
     pub fn run(&mut self, effects: Vec<Effect>) {
+        self.run_for(None, effects);
+    }
+
+    fn run_for(&mut self, caller: Option<u64>, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
                 Effect::Fetch(req) => {
                     self.fetches += 1;
-                    let (transport, tx) = (self.transport.clone(), self.tx.clone());
+                    let (id, tx) = (req.id, self.tx.clone());
+                    let sent = self.lanes.fetch(self.transport.clone(), req);
                     tokio::spawn(async move {
-                        let outcome = transport.fetch_outcome(&req).await;
-                        let _ = tx.send(Completion::Fetch(req.id, outcome));
+                        let _ = tx.send(Completion::Fetch(id, caller, sent.await));
                     });
+                }
+                Effect::ActionResolved { action, outcome }
+                    if caller.is_some() && self.on_resolved.is_some() =>
+                {
+                    if let (Some(caller), Some(f)) = (caller, self.on_resolved.as_mut()) {
+                        f(caller, action, outcome);
+                    }
                 }
                 Effect::SetTimer { id, ms, repeat } => {
                     let delay = timer_delay(ms, repeat);
@@ -198,9 +246,11 @@ impl<E: ClientEnv> Driver<E> {
             let Some(done) = self.rx.recv().await else {
                 return false;
             };
+            let mut caller = None;
             let effects = match done {
-                Completion::Fetch(id, outcome) => {
+                Completion::Fetch(id, by, outcome) => {
                     self.fetches -= 1;
+                    caller = by;
                     self.state.fetch_settled(id, outcome, &mut self.env)
                 }
                 Completion::Timer(id) => {
@@ -227,7 +277,7 @@ impl<E: ClientEnv> Driver<E> {
                     self.stream_input(id, &ev)
                 }
             };
-            self.run(effects);
+            self.run_for(caller, effects);
             return true;
         }
     }

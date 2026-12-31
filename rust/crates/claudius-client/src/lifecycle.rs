@@ -344,7 +344,36 @@ fn bound(id: &Option<String>) -> Option<String> {
     id.clone().filter(|id| !id.is_empty())
 }
 
+/// What a chat resting on a restored tab boots into (GF176).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Woken {
+    /// The user acted in the tab: resume it (the URL's `?session=`). As the
+    /// TS's `wake()`, this neither reads nor writes the crash-loop guard's
+    /// marker, which is about a page that boots on its own.
+    Resume,
+    /// `createNewSession()` (the URL's `?new=1`), its id the caller's.
+    New,
+    /// `createNewSessionWithDraft(draftText)` (`?new=1`).
+    Draft(String),
+    /// `createSessionAt(cwd)` (`?new=1`).
+    At(String),
+}
+
 impl ChatState {
+    /// [`Self::mount`] of a chat that rested on a restored tab, by what the
+    /// user did in it.
+    pub fn mount_woken(
+        &mut self,
+        m: Mount<'_>,
+        woken: Woken,
+        env: &mut dyn ClientEnv,
+    ) -> Vec<Effect> {
+        self.boot_as = Some(woken);
+        let out = self.mount(m, env);
+        self.boot_as = None;
+        out
+    }
+
     /// The hook's mount (its effects in order): arm the 30 s poll, then
     /// boot (see the module docs).
     pub fn mount(&mut self, m: Mount<'_>, env: &mut dyn ClientEnv) -> Vec<Effect> {
@@ -544,14 +573,19 @@ impl ChatState {
         env: &mut dyn ClientEnv,
     ) -> Vec<Effect> {
         let mut cx = Cx::new(env);
+        let opts = self.draft_opts(draft);
+        self.create_session(opts, CreateBy::Quiet, &mut cx);
+        self.commit(&mut cx);
+        cx.out
+    }
+
+    fn draft_opts(&self, draft: &str) -> Map<String, Value> {
         let mut opts = Map::new();
         if !draft.is_empty() {
             opts.insert("initialDraftText".into(), json!(draft));
         }
         opts.extend(self.default_cwd_opts());
-        self.create_session(opts, CreateBy::Quiet, &mut cx);
-        self.commit(&mut cx);
-        cx.out
+        opts
     }
 
     /// `openSkippedBootSession()` ("Open anyway"): flag the skipped session
@@ -615,6 +649,21 @@ impl ChatState {
         {
             self.replace_url(url, cx);
         }
+        match self.boot_as.clone() {
+            None | Some(Woken::Resume) => {}
+            Some(Woken::New) => {
+                let opts = self.default_cwd_opts();
+                return self.create_session(opts, CreateBy::NewSession, cx);
+            }
+            Some(Woken::Draft(draft)) => {
+                let opts = self.draft_opts(&draft);
+                return self.create_session(opts, CreateBy::Quiet, cx);
+            }
+            Some(Woken::At(cwd)) => {
+                let opts = Map::from_iter([("cwd".to_owned(), json!(cwd))]);
+                return self.create_session(opts, CreateBy::Quiet, cx);
+            }
+        }
         if resume.is_none() && !force_new && self.restore_last_active_boot {
             let url = open_tabs_url(self.context.as_ref());
             self.fetch(
@@ -647,8 +696,10 @@ impl ChatState {
         let mut resume_at = at;
         let mut skipped = None;
         // The guard's markers and its "open a fresh session instead" fallback
-        // are about the page boot; a pane opening a tab isn't one (`a109c7bc`).
+        // are about the page boot; a pane opening a tab isn't one
+        // (`a109c7bc`), nor is waking a resting tab (GF176).
         if !self.is_pane()
+            && self.boot_as.is_none()
             && let Some(r) = resume.clone()
         {
             let load = self.page_load;
@@ -1692,6 +1743,41 @@ mod tests {
         }
         fn random_uuid(&mut self) -> String {
             self.0.random_uuid()
+        }
+    }
+
+    /// GF176: waking a resting tab, or making a new session from it, isn't
+    /// a page boot: the guard's marker is neither read nor written, and
+    /// each makes one create.
+    #[test]
+    fn waking_a_resting_tab_leaves_the_guard_alone() {
+        let old = json!({"id": "a", "at": NOW - 10.0, "load": 1.0}).to_string();
+        for marker in [None, Some(old)] {
+            for (woken, href, body) in [
+                (Woken::Resume, "http://x/?session=a", r#"{"resume":"a"}"#),
+                (Woken::New, "http://x/?new=1", "{}"),
+                (
+                    Woken::Draft("hi".into()),
+                    "http://x/?new=1",
+                    r#"{"initialDraftText":"hi"}"#,
+                ),
+                (Woken::At("/w".into()), "http://x/?new=1", r#"{"cwd":"/w"}"#),
+            ] {
+                let mut env = FixedEnv::new(NOW);
+                if let Some(m) = &marker {
+                    let storage = env.session_storage().expect("a storage");
+                    storage.set_item(BOOT_MARKER_KEY, m).unwrap();
+                }
+                let mut s = ChatState::new("tab-1");
+                let page_load = 2.0;
+                let fx = s.mount_woken(Mount { href, page_load }, woken.clone(), &mut env);
+                let made = fetches(&fx);
+                assert_eq!(made.len(), 1, "{woken:?}");
+                assert_eq!(made[0].body.as_deref(), Some(body), "{woken:?}");
+                assert_eq!(s.skipped_boot_session(), None);
+                let storage = env.session_storage().expect("a storage");
+                assert_eq!(storage.get_item(BOOT_MARKER_KEY).unwrap(), marker);
+            }
         }
     }
 

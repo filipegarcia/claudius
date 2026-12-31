@@ -257,7 +257,6 @@ fn open(shell: &mut Shell, link: &DeepLink, cx: &mut Context<Shell>) {
             .session_id()
             .is_some_and(|active| !active.is_empty() && active != *session)
     {
-        let session = session.clone();
-        slot.chat.act(move |s, env| s.switch_session(&session, env));
+        slot.chat.switch_to(session);
     }
 }

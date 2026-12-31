@@ -538,3 +538,41 @@ async fn onopen_ends_the_outage_before_the_badge_shows() {
         "onopen didn't cancel the badge"
     );
 }
+
+/// GF178: each caller gets the result of its own call, and a call nobody
+/// numbered goes to the UI, even while a numbered one of the same action
+/// waits.
+#[tokio::test(start_paused = true)]
+async fn a_result_goes_to_the_caller_that_asked() {
+    let t = Scripted::default();
+    for (status, body) in [
+        (500, json!({"error": "first"})),
+        (200, json!({"ok": true})),
+        (500, json!({"error": "third"})),
+    ] {
+        t.answer("/api/sessions/s1/goal", Answer::Json(status, body));
+    }
+    let (mut d, ui) = driver(&t);
+    let got: Arc<Mutex<Vec<(u64, Action, Value)>>> = Arc::default();
+    let log = got.clone();
+    d.on_resolved(move |n, a, v| log.lock().unwrap().push((n, a, v)));
+    d.act(|s, env| s.set_goal("nobody waits", env));
+    d.act_as(7, |s, env| s.set_goal("seven", env));
+    d.act_as(8, |s, env| s.set_goal("eight", env));
+    idle(&mut d, 20).await;
+    let got = got.lock().unwrap();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!((got[0].0, &got[0].1), (7, &Action::SetGoal));
+    assert_eq!(got[0].2["ok"], json!(true));
+    assert_eq!(got[1].0, 8);
+    assert_eq!(got[1].2, json!({"ok": false, "error": "third"}));
+    let ui = ui.lock().unwrap();
+    let to_ui: Vec<&Value> = ui
+        .iter()
+        .filter_map(|e| match e {
+            Effect::ActionResolved { outcome, .. } => Some(outcome),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(to_ui, [&json!({"ok": false, "error": "first"})]);
+}

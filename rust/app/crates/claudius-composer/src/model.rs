@@ -118,6 +118,14 @@ pub enum Out {
     /// One of the composer's own requests; report it with
     /// [`Composer::fetch_settled`].
     Fetch(FetchRequest),
+    /// `restoreUndelivered`'s "save-to-origin": a message that wasn't sent
+    /// goes into `session`'s saved draft, after what is there. Nothing
+    /// comes back.
+    SaveToDraft {
+        session: String,
+        text: String,
+        images: Vec<AttachedImage>,
+    },
     /// `setTimeout(fn, ms)`; report it with [`Composer::timer_fired`].
     SetTimer {
         id: TimerId,
@@ -281,7 +289,7 @@ pub struct Selection {
 }
 
 /// A stash ↑ restores (`ClearedDraft`, and the failed-send slot).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Stash {
     text: String,
     images: Vec<AttachedImage>,
@@ -321,6 +329,9 @@ pub struct PasteOutcome {
 struct FailedSend {
     session_id: Option<String>,
     stash: Stash,
+    /// Its session went away before it was sent, so leaving that session
+    /// puts it in its draft; one the server refused waits behind ↑.
+    cancelled: bool,
 }
 
 /// What a fetch continues with.
@@ -334,8 +345,6 @@ enum Req {
     Bash,
     /// The bind's `GET /prompt-color`.
     Color(String),
-    /// `restoreUndelivered`'s "save-to-origin" read of the origin's draft.
-    SaveToOrigin { origin: String, sent: Stash },
     /// `useSdkCommands`' list, for this session.
     Commands(String),
     /// `GET /api/sessions/:id/model` for `SlashArgPicker` (CC 2.1.335).
@@ -362,8 +371,8 @@ enum CallThen {
     },
     /// A suggestion pick: nothing (ChatSurface doesn't read it).
     Pick,
-    /// The queue strip's Edit (`liftQueued`).
-    Lift,
+    /// The queue strip's Edit (`liftQueued`), on this session.
+    Lift { session_id: Option<String> },
     /// A slash command's continuation (U07d).
     Native(Then),
     /// `startGoal`'s `setGoal` (CC 2.1.354): the send waits on it, with
@@ -403,6 +412,9 @@ pub struct Composer {
     hist_shown: Option<String>,
     cleared_draft: Option<Stash>,
     failed_send: Option<FailedSend>,
+    /// Undelivered messages of the bound session that came back before its
+    /// draft did, with their errors: they join it when it lands.
+    unseeded: Vec<(Stash, String)>,
     send_failed: Option<(Option<String>, String)>,
     /// ChatSurface's `liftedHistory`, by session.
     lifted: HashMap<String, Vec<LiftedPrompt>>,
@@ -511,7 +523,7 @@ fn draft_url(id: &str) -> String {
 
 /// `res.ok ? res.json() : null`, with a body that isn't JSON (or a failed
 /// fetch) as `Err` (the promise rejects).
-fn ok_json(outcome: &FetchOutcome) -> Result<Option<Value>, ()> {
+pub(crate) fn ok_json(outcome: &FetchOutcome) -> Result<Option<Value>, ()> {
     match outcome {
         FetchOutcome::Failed(_) => Err(()),
         FetchOutcome::Response { status, body } => {
@@ -525,7 +537,7 @@ fn ok_json(outcome: &FetchOutcome) -> Result<Option<Value>, ()> {
 }
 
 /// A draft reply's `images` (`Array.isArray(data?.images) ? ... : []`).
-fn draft_images(data: Option<&Value>) -> Vec<AttachedImage> {
+pub(crate) fn draft_images(data: Option<&Value>) -> Vec<AttachedImage> {
     match data.and_then(|d| d.get("images")) {
         Some(Value::Array(a)) => a
             .iter()
@@ -626,6 +638,7 @@ impl Composer {
             hist_shown: None,
             cleared_draft: None,
             failed_send: None,
+            unseeded: Vec::new(),
             send_failed: None,
             lifted: HashMap::new(),
             user_typed: false,
@@ -1093,7 +1106,7 @@ impl Composer {
             return out;
         }
         // The render: the reset of everything tied to the old session.
-        self.session_id = next.clone();
+        let left = std::mem::replace(&mut self.session_id, next.clone());
         self.last_seen_session = next.clone();
         self.user_typed = false;
         self.reset_history();
@@ -1107,6 +1120,12 @@ impl Composer {
         let old = self.save_timer.take();
         self.clear_timer(&mut out, old);
         self.flush_pending(&mut out, false);
+        self.save_unseeded(&mut out, left);
+        // Cancelled by the move itself (GF176): the TS, whose session is
+        // unbound while a tab wakes, puts it in the draft at once.
+        if let Some(f) = self.failed_send.take_if(|f| f.cancelled) {
+            save_to_draft(&mut out, f.session_id, f.stash);
+        }
         // ... then the new runs: the seed GET, the debounced save (which
         // the seed guard normally stops), and ChatSurface's color load.
         if let Some(id) = &next {
@@ -1133,6 +1152,13 @@ impl Composer {
         let old = self.save_timer.take();
         self.clear_timer(&mut out, old);
         self.flush_pending(&mut out, unloading);
+        // What wasn't delivered would go with the box: into its session's
+        // draft, after what the flush saved.
+        let bound = self.session_id.clone();
+        self.save_unseeded(&mut out, bound);
+        if let Some(f) = self.failed_send.take() {
+            save_to_draft(&mut out, f.session_id, f.stash);
+        }
         let notice = self.notice_timer.take();
         self.clear_timer(&mut out, notice);
         // `useVoice`'s unmount cleanup (useVoice.ts:497).
@@ -1157,13 +1183,24 @@ impl Composer {
     /// facts.
     ///
     /// Kept: the `cleared:<id>` keys (the window's `sessionStorage`
-    /// outlives the page), and the request ids, so a reply to a request
-    /// the old mount made finds nothing here (a React state setter on an
-    /// unmounted component does nothing). [`Self::text_rev`] moves on, so
+    /// outlives the page), the messages still on their way (one that comes
+    /// back undelivered goes to its session's draft, GF177), and the
+    /// request ids, so a reply to any other request the old mount made
+    /// finds nothing here (a React state setter on an unmounted component
+    /// does nothing). [`Self::text_rev`] moves on, so
     /// the editor takes the empty text.
     pub fn remount(&mut self) -> Vec<Out> {
         let out = self.unmount(false);
+        let calls = std::mem::take(&mut self.calls)
+            .into_iter()
+            .filter_map(|(token, then)| match then {
+                CallThen::Send { .. } | CallThen::Lift { .. } => Some((token, then)),
+                CallThen::Goal { delivered, .. } => delivered.map(|d| (token, *d)),
+                CallThen::Pick | CallThen::Native(_) => None,
+            })
+            .collect();
         let fresh = Composer {
+            calls,
             text_rev: self.text_rev + 1,
             next_id: self.next_id,
             cleared_from: self.cleared_from.clone(),
@@ -1828,15 +1865,40 @@ impl Composer {
             self.images.len(),
         );
         match placement {
-            FailedSendPlacement::SaveToOrigin => {
-                let origin = origin.expect("save-to-origin has an origin");
-                let url = draft_url(&origin);
-                self.fetch(out, "GET", url, None, Req::SaveToOrigin { origin, sent });
+            FailedSendPlacement::SaveToOrigin => save_to_draft(out, origin, sent),
+            // Its draft is still on its way: a box filled now would drop it.
+            _ if self.session_id.is_some() && self.seeded_for != self.session_id => {
+                self.unseeded.push((sent, error.to_owned()));
             }
             FailedSendPlacement::Stash => {
+                let mut cancelled = error == "no session";
+                let stash = match self.failed_send.take() {
+                    // The box holds one: a second goes after the first.
+                    Some(f) if f.session_id == origin => {
+                        cancelled |= f.cancelled;
+                        let (text, images) = rules::merge_into_draft(
+                            &f.stash.text,
+                            &f.stash.images,
+                            &sent.text,
+                            &sent.images,
+                        );
+                        Stash {
+                            text,
+                            images,
+                            ..f.stash
+                        }
+                    }
+                    other => {
+                        if let Some(f) = other {
+                            save_to_draft(out, f.session_id, f.stash);
+                        }
+                        sent
+                    }
+                };
                 self.failed_send = Some(FailedSend {
                     session_id: origin,
-                    stash: sent,
+                    stash,
+                    cancelled,
                 });
                 self.send_failed = Some((
                     self.session_id.clone(),
@@ -1871,6 +1933,41 @@ impl Composer {
         }
     }
 
+    /// The undelivered messages that wait for `session`'s draft go into the
+    /// saved one: the box leaves it.
+    fn save_unseeded(&mut self, out: &mut Vec<Out>, session: Option<String>) {
+        for (sent, _) in std::mem::take(&mut self.unseeded) {
+            save_to_draft(out, session.clone(), sent);
+        }
+    }
+
+    /// The bound session's draft landed: the undelivered messages that
+    /// waited for it join it in the box, or are stashed if the user `typed`
+    /// there first.
+    fn seed_landed(&mut self, out: &mut Vec<Out>, typed: bool) {
+        for (sent, error) in std::mem::take(&mut self.unseeded) {
+            if typed || (self.value.is_empty() && self.images.is_empty()) {
+                let bound = self.session_id.clone();
+                self.restore_undelivered(out, bound, sent, &error);
+                continue;
+            }
+            let (text, images) =
+                rules::merge_into_draft(&self.value, &self.images, &sent.text, &sent.images);
+            self.user_typed = true;
+            self.dictation.seed(&text);
+            let len = text.len();
+            self.set_value(text, len);
+            self.close_pickers();
+            self.ordinal_counter = js_max(self.ordinal_counter, max_ordinal(&images));
+            self.set_images(images);
+            self.send_failed = Some((
+                self.session_id.clone(),
+                rules::send_failed_notice(&error, NoticePlacement::Restore).to_owned(),
+            ));
+            self.focus_request = true;
+        }
+    }
+
     // ------------------------------------------------- around the box
 
     /// The Stop button (`onInterrupt`).
@@ -1901,6 +1998,26 @@ impl Composer {
         let facts = self.send_facts(None);
         let actions = dispatch::handle_send(text, false, false, &facts);
         self.run_actions(&mut out, actions, None);
+        self.commit_into(&mut out);
+        out
+    }
+
+    /// [`Self::send_from_page`] of a message the user wrote elsewhere (a
+    /// reopened question's answers): one that isn't sent comes back like a
+    /// typed one.
+    pub fn send_prompt(&mut self, text: &str) -> Vec<Out> {
+        let mut out = Vec::new();
+        let facts = self.send_facts(None);
+        let actions = dispatch::handle_send(text, false, false, &facts);
+        let then = CallThen::Send {
+            session_id: self.session_id.clone(),
+            sent: Stash {
+                text: text.to_owned(),
+                ..Stash::default()
+            },
+        };
+        // The box's images aren't this message's.
+        self.run_actions_with(&mut out, actions, Some(then), Some(Vec::new()));
         self.commit_into(&mut out);
         out
     }
@@ -2113,7 +2230,8 @@ impl Composer {
     /// The queue strip's Edit (`liftQueued`, ChatSurface.tsx:1093).
     pub fn queue_edit(&mut self, qid: &str) -> Vec<Out> {
         let token = self.id();
-        self.calls.insert(token, CallThen::Lift);
+        let session_id = self.session_id.clone();
+        self.calls.insert(token, CallThen::Lift { session_id });
         vec![Out::Call {
             token: Some(token),
             call: SessionCall::EditQueued { qid: qid.into() },
@@ -2503,7 +2621,7 @@ impl Composer {
                 let actions = dispatch::settle(&then, Settled::Call(value.as_ref()));
                 self.run_actions_with(&mut out, actions, delivered.map(|b| *b), Some(images));
             }
-            CallThen::Lift => {
+            CallThen::Lift { session_id } => {
                 let Some(item) = value.filter(|v| !v.is_null()) else {
                     return out;
                 };
@@ -2512,6 +2630,17 @@ impl Composer {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
+                // The row is gone from its session's queue: with the box on
+                // another by now, its text goes to that session's draft.
+                if session_id.is_some() && session_id != self.session_id {
+                    let sent = Stash {
+                        text,
+                        images: draft_images(Some(&item)),
+                        ..Stash::default()
+                    };
+                    save_to_draft(&mut out, session_id, sent);
+                    return out;
+                }
                 if let Some(sid) = self.session_id.clone()
                     && !claudius_agent::js::trim(&text).is_empty()
                 {
@@ -2528,6 +2657,90 @@ impl Composer {
         }
         self.commit_into(&mut out);
         out
+    }
+
+    /// What `startGoal`'s `setGoal` (call `token`) is followed by, for a
+    /// target that makes both calls ([`ComposerTarget::start_goal`]): the
+    /// `send`, and whether a failed goal still sends it. Then report the
+    /// goal's result with [`Self::goal_settled`] and the send's with
+    /// [`Self::call_resolved`], both under `token`.
+    ///
+    /// [`ComposerTarget::start_goal`]: crate::ComposerTarget::start_goal
+    pub fn goal_opening(&self, token: u64) -> Option<(SessionCall, bool)> {
+        let Some(CallThen::Goal {
+            then: then @ Then::GoalStart(g),
+            images,
+            ..
+        }) = self.calls.get(&token)
+        else {
+            return None;
+        };
+        let set = json!({"ok": true});
+        dispatch::settle(then, Settled::Call(Some(&set)))
+            .into_iter()
+            .find_map(|a| match a {
+                Action::Send {
+                    text,
+                    images: with_images,
+                    opts,
+                    expect_session,
+                    ..
+                } => Some(SessionCall::Send {
+                    text,
+                    images: if with_images {
+                        images.clone()
+                    } else {
+                        Vec::new()
+                    },
+                    opts: claudius_client::queue::SendOpts {
+                        expect_session_id: expect_session,
+                        ..opts.unwrap_or_default()
+                    },
+                }),
+                _ => None,
+            })
+            .map(|send| (send, g.send_if_goal_fails))
+    }
+
+    /// The goal of a [`Self::goal_opening`] settled: its toast. The typed
+    /// prompt then waits for the send's result.
+    pub fn goal_settled(&mut self, token: u64, value: Option<Value>) -> Vec<Out> {
+        let mut out = Vec::new();
+        match self.calls.remove(&token) {
+            Some(CallThen::Goal {
+                then, delivered, ..
+            }) => {
+                let mut actions = dispatch::settle(&then, Settled::Call(value.as_ref()));
+                actions.retain(|a| !matches!(a, Action::Send { .. } | Action::Undelivered { .. }));
+                self.run_actions(&mut out, actions, None);
+                if let Some(d) = delivered {
+                    self.calls.insert(token, *d);
+                }
+            }
+            // The page was left meanwhile: only the prompt still waits.
+            Some(then) => {
+                self.calls.insert(token, then);
+            }
+            None => {}
+        }
+        self.commit_into(&mut out);
+        out
+    }
+
+    /// The typed prompt behind call `token`, for the draft of the session it
+    /// was sent on, should the composer be gone when the call settles.
+    pub fn sent_with(&self, token: u64) -> Option<(String, String, Vec<AttachedImage>)> {
+        let then = match self.calls.get(&token)? {
+            CallThen::Goal { delivered, .. } => delivered.as_deref()?,
+            then => then,
+        };
+        match then {
+            CallThen::Send {
+                session_id: Some(id),
+                sent,
+            } => Some((id.clone(), sent.text.clone(), sent.images.clone())),
+            _ => None,
+        }
     }
 
     /// One of the composer's requests settled.
@@ -2551,9 +2764,11 @@ impl Composer {
                         self.seeded_for = Some(for_id);
                         // CC 2.1.348: re-arm the debounced save if the user
                         // already typed before the seed failed.
-                        if self.user_typed {
+                        let typed = self.user_typed;
+                        if typed {
                             self.dirty = true;
                         }
+                        self.seed_landed(&mut out, typed);
                     }
                     Ok(data) => {
                         self.seeded_for = Some(for_id);
@@ -2561,6 +2776,7 @@ impl Composer {
                             // CC 2.1.348: user beat the seed GET — don't
                             // clobber, but DO save what they typed.
                             self.dirty = true;
+                            self.seed_landed(&mut out, true);
                             self.commit_into(&mut out);
                             return out;
                         }
@@ -2578,6 +2794,7 @@ impl Composer {
                             self.ordinal_counter = js_max(self.ordinal_counter, max_ordinal(&imgs));
                         }
                         self.set_images(imgs);
+                        self.seed_landed(&mut out, false);
                     }
                 }
             }
@@ -2595,29 +2812,6 @@ impl Composer {
                         .map(str::to_owned);
                     self.prompt_color
                         .loaded(&for_id, data.is_some(), color.as_deref());
-                }
-            }
-            Req::SaveToOrigin { origin, sent } => {
-                // `.then(r.ok ? json : null).catch(() => null)`.
-                let data = ok_json(outcome).ok().flatten();
-                let cur_text = data
-                    .as_ref()
-                    .and_then(|d| d.get("text"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let cur_images = draft_images(data.as_ref());
-                let (text, images) =
-                    rules::merge_into_draft(&cur_text, &cur_images, &sent.text, &sent.images);
-                if let Some(r) = rules::build_draft_flush_request(
-                    Some(&PendingDraft {
-                        session_id: origin,
-                        text,
-                        images,
-                    }),
-                    false,
-                ) {
-                    self.fetch(&mut out, r.method, r.url, Some(r.body), Req::Ignore);
                 }
             }
             Req::Commands(for_id) => self.commands_settled(for_id, outcome),
@@ -2686,6 +2880,20 @@ impl Composer {
             None => {}
         }
         out
+    }
+}
+
+/// `sent` into `session`'s saved draft ([`Out::SaveToDraft`]).
+fn save_to_draft(out: &mut Vec<Out>, session: Option<String>, sent: Stash) {
+    if sent.text.is_empty() && sent.images.is_empty() {
+        return;
+    }
+    if let Some(session) = session.filter(|s| !s.is_empty()) {
+        out.push(Out::SaveToDraft {
+            session,
+            text: sent.text,
+            images: sent.images,
+        });
     }
 }
 

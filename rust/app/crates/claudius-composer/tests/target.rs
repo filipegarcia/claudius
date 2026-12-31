@@ -1,11 +1,10 @@
-//! `SessionCall` on a `ChatState` and `Resolutions`, the helper a live
-//! target pairs each call with its `Effect::ActionResolved`.
+//! `SessionCall` on a `ChatState`.
 
-use claudius_client::effect::{Action, Effect, FetchOutcome};
+use claudius_client::effect::{Action, Effect};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_client::{AttachedImage, FixedEnv};
-use claudius_composer::{Resolutions, SessionCall};
+use claudius_composer::SessionCall;
 use serde_json::{Value, json};
 
 fn ready(id: &str) -> ChatState {
@@ -97,56 +96,6 @@ fn the_queue_calls_reach_the_state() {
     );
 }
 
-#[test]
-fn resolutions_pair_each_action_with_its_oldest_caller() {
-    let r = Resolutions::new();
-    let mut none = r.expect(None);
-    assert!(none.try_recv().is_err());
-    assert!(r.is_empty());
-    let mut first = r.expect(Some(Action::Send));
-    let mut second = r.expect(Some(Action::Send));
-    let mut edit = r.expect(Some(Action::EditQueued { qid: "q".into() }));
-    assert_eq!(r.len(), 3);
-    assert!(
-        !r.resolve(&Effect::Fetch(claudius_client::effect::FetchRequest {
-            id: claudius_client::effect::FetchId(1),
-            method: "GET",
-            url: "/x".into(),
-            headers: vec![],
-            body: None,
-        }))
-    );
-    assert!(!r.resolve(&Effect::ActionResolved {
-        action: Action::EditQueued {
-            qid: "other".into()
-        },
-        outcome: json!(null),
-    }));
-    assert!(r.resolve(&Effect::ActionResolved {
-        action: Action::Send,
-        outcome: json!({"ok": true}),
-    }));
-    assert_eq!(first.try_recv().unwrap(), Some(json!({"ok": true})));
-    assert_eq!(second.try_recv().unwrap(), None);
-    assert!(r.resolve(&Effect::ActionResolved {
-        action: Action::EditQueued { qid: "q".into() },
-        outcome: json!({"text": "t"}),
-    }));
-    assert_eq!(edit.try_recv().unwrap(), Some(json!({"text": "t"})));
-    assert_eq!(r.len(), 1);
-    drop(second);
-    // Its caller gone, the next resolution is still taken (and dropped).
-    assert!(r.resolve(&Effect::ActionResolved {
-        action: Action::Send,
-        outcome: json!({"ok": false, "error": "network"}),
-    }));
-    assert!(r.is_empty());
-    let _ = FetchOutcome::Failed(String::new());
-}
-
-/// `handleSend`'s calls (U07d) reach the state: the ask's decline posts
-/// empty answers, and `/clear`, `/rename` and `/goal`'s promises resolve
-/// as their actions.
 #[test]
 fn the_slash_commands_calls_reach_the_state() {
     let mut env = FixedEnv::new(1_000.0);

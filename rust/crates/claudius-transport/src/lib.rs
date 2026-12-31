@@ -41,6 +41,7 @@ pub mod cookies;
 pub mod driver;
 pub mod event_source;
 pub mod in_process;
+pub mod lanes;
 pub mod remote;
 pub mod sse;
 
@@ -60,6 +61,7 @@ use url::Url;
 pub use cookies::CookieJar;
 pub use event_source::{EventSource, EventSourceEvent, EventSourceOptions, ReadyState};
 pub use in_process::InProcessTransport;
+pub use lanes::Lanes;
 pub use remote::RemoteTransport;
 
 /// What the page sees when `fetch` rejects: Chromium's text, whatever the

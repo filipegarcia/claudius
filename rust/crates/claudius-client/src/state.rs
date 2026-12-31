@@ -428,6 +428,8 @@ pub struct ChatState {
     pub location: String,
     /// `performance.timeOrigin`: this page load's id for the boot guard.
     pub page_load: f64,
+    /// How [`ChatState::mount_woken`] boots; `None` for a page's own boot.
+    pub(crate) boot_as: Option<crate::lifecycle::Woken>,
     /// `usePathname()`: the committed route (`None` off the Next router).
     /// Set it before `mount`; later changes go through `set_pathname`.
     pub pathname: Option<String>,
@@ -604,6 +606,7 @@ impl ChatState {
             hidden: false,
             location: String::new(),
             page_load: 0.0,
+            boot_as: None,
             pathname: None,
             url_write: None,
             nav_intent_seq: 0,

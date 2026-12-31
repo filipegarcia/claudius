@@ -761,20 +761,111 @@ fn undelivered_send_from_another_session_merges_into_its_draft() {
     let outs = c.submit(&view(false));
     seed(&mut c, "b", "");
     let outs = c.call_resolved(token(&outs), Some(json!(false)), 0.0);
-    let r = reqs(&outs);
+    let [
+        Out::SaveToDraft {
+            session,
+            text,
+            images,
+        },
+    ] = &outs[..]
+    else {
+        panic!("{outs:?}");
+    };
+    assert_eq!(session, "a");
+    let body = |read| rules::undelivered_draft_body(&read, text, images);
     assert_eq!(
-        (r[0].method, r[0].url.as_str()),
-        ("GET", "/api/sessions/a/prompt-draft")
+        body(ok(r#"{"text":"draft a","images":[]}"#)),
+        r#"{"text":"draft a\nfor a","images":[]}"#
     );
-    let outs = c.fetch_settled(r[0].id, &ok(r#"{"text":"draft a","images":[]}"#));
-    let put = reqs(&outs)[0];
+    // A read that failed: the message alone.
+    let alone = r#"{"text":"for a","images":[]}"#;
+    assert_eq!(body(FetchOutcome::Failed("offline".into())), alone);
+    assert_eq!(c.value(), "");
+}
+
+/// The text of a composer's box, then what it saves to `s1`'s draft when
+/// the page goes away.
+fn left_behind(c: &mut Composer) -> (String, Vec<String>) {
+    let value = c.value().to_owned();
+    let saved = c
+        .remount()
+        .into_iter()
+        .filter_map(|o| match o {
+            Out::SaveToDraft { session, text, .. } => Some(format!("{session}: {text}")),
+            _ => None,
+        })
+        .collect();
+    (value, saved)
+}
+
+/// Three messages of the session on screen come back: the first refills the
+/// box, the others wait behind \u{2191} together, in order.
+#[test]
+fn several_undelivered_sends_are_all_kept() {
+    let mut c = seeded();
+    let tokens: Vec<u64> = ["one", "two", "three"]
+        .map(|text| {
+            typed(&mut c, text);
+            token(&c.submit(&view(false)))
+        })
+        .to_vec();
+    for t in tokens {
+        c.call_resolved(t, None, 0.0);
+    }
+    assert_eq!(c.value(), "one");
+    let mut kept = c.clone();
+    kept.edited("", 0, false);
+    assert!(press(&mut kept, Key::named("ArrowUp"), &view(false)).handled);
+    assert_eq!(kept.value(), "two\nthree");
+    let (value, saved) = left_behind(&mut c);
     assert_eq!(
-        (put.method, put.url.as_str()),
-        ("PUT", "/api/sessions/a/prompt-draft")
+        (value.as_str(), &saved[..]),
+        ("one", &["s1: two\nthree".to_owned()][..])
     );
-    assert_eq!(
-        put.body.as_deref(),
-        Some(r#"{"text":"draft a\nfor a","images":[]}"#)
+}
+
+/// A message on its way when the page goes away comes back after the
+/// composer mounted again, before or after its session's draft landed.
+#[test]
+fn an_undelivered_send_outlives_the_page() {
+    let mut c = seeded();
+    typed(&mut c, "lost");
+    let sent = token(&c.submit(&view(false)));
+    c.remount();
+    // On no page yet: into the draft.
+    let mut away = c.clone();
+    let outs = away.call_resolved(sent, None, 0.0);
+    assert!(
+        matches!(&outs[..], [Out::SaveToDraft { session, text, .. }] if session == "s1" && text == "lost"),
+        "{outs:?}"
+    );
+    // Back on the session, its draft still on the way: joined in the box.
+    let outs = c.bind(Some("s1"));
+    let read = reqs(&outs)
+        .into_iter()
+        .find(|r| r.url.ends_with("/prompt-draft"))
+        .expect("the draft's read")
+        .id;
+    c.call_resolved(sent, None, 0.0);
+    assert_eq!(c.value(), "");
+    let mut left = c.clone();
+    c.fetch_settled(read, &ok(r#"{"text":"draft","images":[]}"#));
+    assert_eq!(c.value(), "draft\nlost");
+    // Gone again before it landed: into the draft.
+    assert_eq!(left_behind(&mut left).1, ["s1: lost"]);
+}
+
+/// A queued message lifted into the box after a switch goes to its own
+/// session's draft: its row is gone from the queue.
+#[test]
+fn a_lifted_message_goes_back_to_its_own_session() {
+    let mut c = seeded_to("a", "");
+    let lift = token(&c.queue_edit("q1"));
+    seed(&mut c, "b", "");
+    let outs = c.call_resolved(lift, Some(json!({"text": "queued on a"})), 0.0);
+    assert!(
+        matches!(&outs[..], [Out::SaveToDraft { session, text, .. }] if session == "a" && text == "queued on a"),
+        "{outs:?}"
     );
     assert_eq!(c.value(), "");
 }

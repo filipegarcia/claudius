@@ -507,14 +507,16 @@ impl Shell {
             .map(|s| Arc::new(LiveRail::new(s, live_composer.clone())));
         let live_prompts = live_transcripts
             .clone()
-            .map(|l| Arc::new(LivePromptSource::new(l)) as Arc<dyn PromptSource>);
+            .zip(live_composer.clone())
+            .map(|(l, c)| Arc::new(LivePromptSource::new(l, c)) as Arc<dyn PromptSource>);
         let split_live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
         let split_live_composer = split_live_transcripts
             .clone()
             .map(|l| Arc::new(LiveComposer::new(l)));
         let split_live_prompts = split_live_transcripts
             .clone()
-            .map(|l| Arc::new(LivePromptSource::new(l)) as Arc<dyn PromptSource>);
+            .zip(split_live_composer.clone())
+            .map(|(l, c)| Arc::new(LivePromptSource::new(l, c)) as Arc<dyn PromptSource>);
         let split = crate::split_view::SplitPaneState {
             live_transcripts: split_live_transcripts,
             live_composer: split_live_composer,
@@ -685,6 +687,13 @@ impl Shell {
         if self.live_chat().is_some_and(|c| c.is_resting()) {
             return None;
         }
+        self.tab_prompts(tab_id)
+    }
+
+    /// [`Self::chat_prompts`], a resting tab's too: a question reopened
+    /// there shows, and its answers wake the tab (GF184). Nothing else is
+    /// pending on one.
+    pub(crate) fn tab_prompts(&self, tab_id: &str) -> Option<ChatPrompts> {
         self.prompts
             .iter()
             .find(|(id, _)| id == tab_id)
@@ -759,7 +768,7 @@ impl Shell {
         }
         let prompts = match self.focused_pane() {
             crate::split_view::SplitPaneId::Primary => {
-                self.chat_tab().and_then(|t| self.chat_prompts(&t))
+                self.chat_tab().and_then(|t| self.tab_prompts(&t))
             }
             crate::split_view::SplitPaneId::Split => self
                 .split_chat_tab()
@@ -1150,6 +1159,7 @@ impl Shell {
             // What the cards' field probe reads (U08e).
             self.slash.track(&view);
             self.composer = Some(view);
+            self.send_prompts_from_the_box(window, cx);
         }
         let composer = self.composer.clone().expect("made above");
         // The chat container's drops (U07c4) and dictation (U07c3).
@@ -1171,6 +1181,31 @@ impl Shell {
             v.set_page(page.as_deref(), window, cx);
             v.set_session(tab.as_deref(), window, cx);
         });
+    }
+
+    /// A reopened question's answers go out from the box, as ChatSurface's
+    /// `handleSend(text)` (GF184): answers that can't be sent come back to
+    /// it, or to their session's draft.
+    fn send_prompts_from_the_box(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(live) = self.live_composer.clone() else {
+            return;
+        };
+        let mut sends = live.page_sends();
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some((session, text)) = sends.next().await {
+                let taken = this
+                    .update_in(cx, |this, window, cx| {
+                        this.composer.clone().is_some_and(|c| {
+                            c.update(cx, |c, cx| c.send_prompt(&session, &text, window, cx))
+                        })
+                    })
+                    .unwrap_or(false);
+                if !taken {
+                    live.send_without_box(&session, text);
+                }
+            }
+        })
+        .detach();
     }
 
     /// The mounted chat (the workspace on screen's), if any.
@@ -2207,14 +2242,9 @@ impl Shell {
                     self.run(effects, cx);
                 }
             }
-            // A composer call's promise (U07e).
+            // Only of a call nobody waits on (GF178): the banners'.
             Some(e @ ChatEffect::ActionResolved { .. }) => {
-                let taken = self.live_composer.as_ref().is_some_and(|c| c.resolve(&e));
-                // The rail's `setGoal` (U09b).
-                let taken = taken || self.live_rail.as_ref().is_some_and(|r| r.resolve(&e));
-                if !taken {
-                    crate::chat_surface_banners::on_action_resolved(self, &e, cx);
-                }
+                crate::chat_surface_banners::on_action_resolved(self, &e, cx);
             }
             Some(ChatEffect::ConsoleWarn { text }) => eprintln!("[chat] {text}"),
             Some(ChatEffect::BadPayload { error }) => {
