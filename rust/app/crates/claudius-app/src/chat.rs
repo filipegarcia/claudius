@@ -433,6 +433,8 @@ impl std::fmt::Debug for LiveChat {
 pub struct ChatSync {
     synced: Option<String>,
     switched: u64,
+    /// The strip's [`picks`](crate::tabs::TabStrip::picks) at the last look.
+    picks: u64,
 }
 
 impl ChatSync {
@@ -442,6 +444,7 @@ impl ChatSync {
         ChatSync {
             synced: bound,
             switched: 0,
+            picks: 0,
         }
     }
 
@@ -452,6 +455,25 @@ impl ChatSync {
         let id = bound.filter(|b| self.synced.as_deref() != Some(*b))?;
         self.synced = Some(id.to_owned());
         Some(id.to_owned())
+    }
+
+    /// The user picked `active` on the strip again: the session to go back
+    /// to when the chat has left it for one that hasn't started, or didn't
+    /// (GF392). [`Self::on_strip`] alone sees no change there.
+    pub fn on_pick(
+        &mut self,
+        picks: u64,
+        active: Option<&str>,
+        snap: &ChatSnapshot,
+    ) -> Option<String> {
+        if std::mem::replace(&mut self.picks, picks) == picks {
+            return None;
+        }
+        let id = active.filter(|a| self.synced.as_deref() == Some(*a))?;
+        let away = snap.applied >= self.switched
+            && snap.resting.is_none()
+            && snap.state.session_id.as_deref() != Some(id);
+        away.then(|| id.to_owned())
     }
 
     /// The strip's switch went out as act `seq`.

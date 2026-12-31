@@ -2276,15 +2276,17 @@ impl Shell {
         let Some(ws) = self.chat.as_ref().map(|c| c.workspace.clone()) else {
             return;
         };
-        let bound = self
+        // The active tab: a closed one stays bound, and nothing goes to it.
+        let (active, picks) = self
             .state
             .strip(&ws)
-            .and_then(|s| s.bound())
-            .map(str::to_owned);
-        let switched = self
-            .chat
-            .as_mut()
-            .and_then(|slot| slot.sync.on_strip(bound.as_deref()));
+            .map_or((None, 0), |s| (s.active().map(str::to_owned), s.picks()));
+        let switched = self.chat.as_mut().and_then(|slot| {
+            let again = slot
+                .sync
+                .on_pick(picks, active.as_deref(), &slot.chat.snapshot());
+            slot.sync.on_strip(active.as_deref()).or(again)
+        });
         let Some(id) = switched else {
             return;
         };
@@ -2395,9 +2397,10 @@ impl Shell {
         let synced = resting.clone().or_else(|| {
             self.state
                 .strip(ws)
-                .and_then(|s| s.bound())
+                .and_then(|s| s.active())
                 .map(str::to_owned)
         });
+        self.state.chat_mounted(ws);
         self.chat = Some(ChatSlot {
             workspace: ws.to_owned(),
             chat,

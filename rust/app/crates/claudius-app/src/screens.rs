@@ -387,7 +387,12 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
     let live = chat.map(|c| c.state());
     // Its restored tab was closed: it boots nothing (GF307).
     let resting = chat.is_some_and(|c| c.is_resting());
-    let Some(tab) = active else {
+    // A new chat that failed to start left the tab before it: its error
+    // shows, as `sessionId` is null (GF392).
+    let failed = live
+        .as_ref()
+        .is_some_and(|l| !resting && l.session_id.is_none() && l.create_error.is_some());
+    let Some(tab) = active.filter(|_| !failed) else {
         let create_error = live.as_ref().and_then(|l| l.create_error.clone());
         // A live chat that hasn't bound yet is still booting.
         let loading = !state.is_loaded(&ws.id)

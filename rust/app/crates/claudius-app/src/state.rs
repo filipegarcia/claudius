@@ -843,6 +843,13 @@ impl ShellState {
         out
     }
 
+    /// A live chat mounts on `workspace`'s strip ([`TabStrip::mounted`]).
+    pub fn chat_mounted(&mut self, workspace: &str) {
+        if let Some(d) = self.data.get_mut(workspace) {
+            d.strip.mounted();
+        }
+    }
+
     /// The live chat bound `id` (its boot, a switch, a new session): the
     /// strip follows, as `ChatSurface` adds `session.sessionId` to the
     /// strip and persists it.

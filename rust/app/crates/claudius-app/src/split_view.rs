@@ -450,6 +450,9 @@ impl Shell {
         ) {
             TabSelectAction::Focus(pane) => {
                 self.overflow_open = false;
+                if pane == SplitPaneId::Primary {
+                    self.update_state(cx, |s| s.select_tab(id));
+                }
                 self.focus_pane(pane, cx);
             }
             TabSelectAction::Switch(SplitPaneId::Primary) => {

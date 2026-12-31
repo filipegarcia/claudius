@@ -15,6 +15,17 @@ use crate::data::{
     active_tab_status,
 };
 
+/// How often the user picked a tab: a click on the bound one counts too, as
+/// the chat may have left it (GF392). No part of what a strip is.
+#[derive(Clone, Copy, Debug, Default)]
+struct Picks(u64);
+
+impl PartialEq for Picks {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// The closed-tab stack's cap (`closedTabsRef`).
 const CLOSED_CAP: usize = 64;
 
@@ -30,9 +41,21 @@ pub struct TabStrip {
     label_max_width: Option<f64>,
     /// The persisted titles (`openTabTitles`), for tabs with no session row.
     titles: Vec<(String, String)>,
+    picks: Picks,
 }
 
 impl TabStrip {
+    /// How often the user picked a tab ([`Self::select`]).
+    pub fn picks(&self) -> u64 {
+        self.picks.0
+    }
+
+    /// A chat mounts on the strip: a new `ChatSurface` remembers no added
+    /// tab, so that the session it boots gets its tab back (GF326).
+    pub fn mounted(&mut self) {
+        self.last_added = self.active().map(str::to_owned);
+    }
+
     pub fn tabs(&self) -> &[String] {
         &self.tabs
     }
@@ -149,9 +172,13 @@ impl TabStrip {
         self.normalize();
     }
 
-    /// A tab click (`onSelect`): binds it unless it's already bound.
+    /// A tab click (`onSelect`), or a link to the session: binds it unless
+    /// it's already bound. A tab the user closed is back (GF326), which
+    /// [`Self::bind`] alone, the chat's echo, doesn't do.
     pub fn select(&mut self, id: &str) {
-        if self.bound.as_deref() != Some(id) {
+        self.picks.0 += 1;
+        if self.active() != Some(id) {
+            self.last_added = None;
             self.bind(id);
         }
     }
