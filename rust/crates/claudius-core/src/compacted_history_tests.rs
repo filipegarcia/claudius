@@ -478,6 +478,118 @@ fn the_read_fails_as_import_session_to_store_does() {
     assert!(all.iter().map(text).any(|t| t == "first question"));
 }
 
+/// The chain rules of SDK 0.3.358 through the whole history (GF151, GF153,
+/// GF156). Expected uuids: the TS `fullHistoryMessages` over the same lines,
+/// run on the real SDK.
+#[test]
+fn late_results_and_reused_ids_across_a_compaction() {
+    let row = |sec: u32, uuid: &str, parent: Value, ty: &str, more: Value| {
+        let mut o = json!({"type": ty, "uuid": uuid, "parentUuid": parent, "timestamp": format!("2026-01-01T00:00:{sec:02}.000Z")});
+        for (k, v) in more.as_object().unwrap() {
+            o[k] = v.clone();
+        }
+        o
+    };
+    let say = |sec, uuid: &str, parent: Value| {
+        let message = json!({"message": {"role": "user", "content": uuid}});
+        row(sec, uuid, parent, "user", message)
+    };
+    let assistant = |sec, uuid: &str, parent: &str, msg: &str, block: Value| {
+        let message = json!({"message": {"id": msg, "role": "assistant", "content": [block]}});
+        row(sec, uuid, json!(parent), "assistant", message)
+    };
+    let reply = |sec, uuid: &str, parent: &str, msg: &str| {
+        assistant(
+            sec,
+            uuid,
+            parent,
+            msg,
+            json!({"type": "text", "text": uuid}),
+        )
+    };
+    let call = |sec, uuid: &str, parent: &str, msg: &str, tool: &str| {
+        let block = json!({"type": "tool_use", "id": tool, "name": "Bash", "input": {}});
+        assistant(sec, uuid, parent, msg, block)
+    };
+    let result = |sec, uuid: &str, parent: &str, tool: &str, source: Value| {
+        let block = json!({"type": "tool_result", "tool_use_id": tool, "content": "ok"});
+        let more = json!({"message": {"role": "user", "content": [block]}, "sourceToolAssistantUUID": source});
+        row(sec, uuid, json!(parent), "user", more)
+    };
+    let compaction = |sec, uuid: &str| {
+        let more = json!({"subtype": "compact_boundary", "content": "Conversation compacted", "compactMetadata": {"trigger": "auto"}});
+        row(sec, uuid, json!(null), "system", more)
+    };
+    let none = || json!(null);
+    let cases = [
+        // A message id used again: the parallel reply `x` stays before it.
+        (
+            vec![
+                say(1, "a", none()),
+                reply(2, "x", "a", "M"),
+                reply(3, "b", "a", "M"),
+                compaction(4, "B"),
+                say(5, "s", json!("B")),
+                reply(6, "f", "s", "M"),
+            ],
+            "a b x B s f",
+        ),
+        // A tool id used again: its later result answers for both.
+        (
+            vec![
+                say(1, "a", none()),
+                call(2, "b1", "a", "M1", "t1"),
+                call(2, "b2", "b1", "M1", "t2"),
+                row(
+                    3,
+                    "x",
+                    json!("b2"),
+                    "attachment",
+                    json!({"attachment": {"type": "todo"}}),
+                ),
+                result(3, "r1", "x", "t1", none()),
+                result(3, "r2", "b2", "t2", none()),
+                reply(4, "c", "r2", "M2"),
+                compaction(5, "B"),
+                say(6, "s", json!("B")),
+                call(7, "f", "s", "M3", "t1"),
+                result(8, "g", "f", "t1", none()),
+            ],
+            "a b1 b2 r2 c B s f g",
+        ),
+        // A result the compaction overtook.
+        (
+            vec![
+                say(1, "a", none()),
+                call(2, "b", "a", "M", "t1"),
+                compaction(4, "B"),
+                say(4, "s", json!("B")),
+                result(3, "e", "b", "t1", json!("b")),
+                reply(6, "f", "e", "N"),
+            ],
+            "a b B s e f",
+        ),
+        // A late result on an abandoned branch.
+        (
+            vec![
+                say(0, "q", none()),
+                reply(1, "r", "q", "R"),
+                say(2, "a", json!("r")),
+                call(3, "b", "a", "M", "t1"),
+                say(4, "c", json!("r")),
+                reply(5, "d", "c", "D"),
+                result(6, "e", "b", "t1", none()),
+            ],
+            "q r c d",
+        ),
+    ];
+    for (entries, want) in cases {
+        let list = messages_of(jsonl(&entries).as_bytes(), true).unwrap();
+        let got: Vec<&str> = list.iter().map(|m| m["uuid"].as_str().unwrap()).collect();
+        assert_eq!(got.join(" "), want);
+    }
+}
+
 // ───────────────────────────── differential ─────────────────────────────
 
 /// `stitchCompactedHistory` + `getSessionMessages` + `annotateSystemMessages`
@@ -614,8 +726,11 @@ fn with_logical_parents(seed: u64) -> Vec<u8> {
 #[test]
 fn random_transcripts_match_the_value_port() {
     let (mut relinked, mut errors) = (0, 0);
-    for seed in 0..2500u64 {
-        let src = with_logical_parents(seed);
+    for seed in 0..4000u64 {
+        let src = match seed {
+            0..2500 => with_logical_parents(seed),
+            _ => synth::chain_ends(seed),
+        };
         for include_system in [true, false] {
             let want = reference(&src, include_system).map(|v| js::stringify(&Value::Array(v)));
             let got = messages_of(&src, include_system).map(|v| js::stringify(&Value::Array(v)));

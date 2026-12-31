@@ -22,7 +22,8 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use crate::transcript::{Obj, resolve_chain};
+use crate::chain_rules;
+use crate::transcript::{Obj, link, resolve_chain};
 
 /// Entry types kept as transcript messages (`eTe`).
 const TRANSCRIPT_TYPES: [&str; 5] = ["user", "assistant", "attachment", "system", "progress"];
@@ -602,6 +603,51 @@ fn remap_compact_metadata(e: &Obj, ids: &HashMap<&str, &str>) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+/// `W4`'s first step (SDK 0.3.358): the rows' parents as `Gc` leaves them,
+/// every copy of a uuid with its last copy's.
+fn settle_parents(rows: &mut [Obj]) {
+    let mut slot_of: HashMap<&str, usize> = HashMap::new();
+    let mut last: Vec<usize> = Vec::new();
+    let slots: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let slot = *slot_of.entry(uuid(r)).or_insert(last.len());
+            if slot == last.len() {
+                last.push(i);
+            } else {
+                last[slot] = i;
+            }
+            slot
+        })
+        .collect();
+    let overtaken = chain_rules::overtaken(last.iter().map(|&i| link(&rows[i])));
+    if overtaken.is_empty() && last.len() == rows.len() {
+        return;
+    }
+    let mut parents: Vec<Option<Value>> = last
+        .iter()
+        .map(|&i| rows[i].get("parentUuid").cloned())
+        .collect();
+    for slot in overtaken {
+        parents[slot] = Some(json!(uuid(&rows[last[slot - 1]])));
+    }
+    for (row, slot) in rows.iter_mut().zip(slots) {
+        match &parents[slot] {
+            Some(p) => {
+                row.insert("parentUuid".into(), p.clone());
+            }
+            // The last copy has no `parentUuid`: the SDK keeps this one's
+            // key, as `undefined`, and writes it `null` in its place.
+            None => {
+                if let Some(p) = row.get_mut("parentUuid") {
+                    *p = Value::Null;
+                }
+            }
+        }
+    }
+}
+
 /// Inputs to [`build`] besides the loaded transcript.
 pub struct ForkRequest<'a> {
     pub session_id: &'a str,
@@ -630,6 +676,7 @@ pub fn build(
     if o.is_empty() {
         return Err(no_messages());
     }
+    settle_parents(&mut o);
     if let Some(target) = req.up_to_message_id.filter(|s| !s.is_empty()) {
         let chain = resolve_chain(&o).messages;
         let index = first_index(&o);
@@ -719,6 +766,9 @@ pub fn build(
         // its spread first writes it: an undated last entry's `timestamp`
         // comes last (it came before `isSidechain` up to 0.3.352).
         let mut de = (*e).clone();
+        // `W4` has set every row's `parentUuid` by now: the key comes after
+        // the row's own ones where it had none.
+        de.entry("parentUuid").or_insert(Value::Null);
         if is_system(e, "model_refusal_fallback") {
             de.insert("neutralizedByFork".into(), Value::Bool(true));
         }

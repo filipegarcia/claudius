@@ -33,6 +33,9 @@
 //   relinks with no `anchorUuid` / `tailUuid` (`undefined`, not `null`).
 // - `cases` after 1c (R15a, 0.3.358): every field `fE` writes, as listed
 //   at section 1d below.
+// - `cases` after 1d (GF151, GF153, GF156, 0.3.358): which end of the chain
+//   wins after a rewind, a tool result that a compaction overtook, and ids
+//   reused across a compaction, as listed at section 1e below.
 // - `gitStub`: the SDK's private macOS check that `git` is only the
 //   developer-tools stub (0.3.312 `PD`, guarding `git worktree list`), lifted
 //   out of sdk.mjs by shape and run with a fake `process.platform`, env and
@@ -905,7 +908,149 @@ const CASES_358 = [
   ["unsettled_auto_mode_tool_result_is_a_reply", queuedThen(user("u4", "u3", [{ type: "tool_result", tool_use_id: "toolu_x", content: `${UNSETTLED} More.`, is_error: true }]))],
 ];
 
-for (const [name, entries] of CASES_358) {
+// ---- 1e. which end of the chain wins, and what a compaction cuts off (0.3.358) ----
+//
+// `od` ranks the chain's ends by an adjusted position: a tool result whose
+// parent is older than the newest prompt or reply takes its parent's rank, and
+// so do the attachment, duration and harness rows under it (GF151). `Gc` hangs
+// a result that was running when a compaction happened on the row before it
+// (GF153). `GG` keeps the parallel-call repair inside one compaction (GF156).
+// The ids say nothing about time here, so each row carries its second.
+
+const at = (sec, e) => ({ ...e, timestamp: `2026-01-01T00:01:${String(sec).padStart(2, "0")}.000Z` });
+const prompt = (sec, id, parent, extra) => at(sec, user(id, parent, id, extra));
+const reply = (sec, id, parent, msg, extra) =>
+  at(sec, entry(id, parent, "assistant", { message: { id: msg ?? `msg_${id}`, role: "assistant", content: [{ type: "text", text: id }] }, ...extra }));
+const callRow = (sec, id, parent, tool, msg, extra) =>
+  at(sec, entry(id, parent, "assistant", { message: { id: msg ?? `msg_${id}`, role: "assistant", content: [{ type: "tool_use", id: tool, name: "Bash", input: {} }] }, ...extra }));
+const toolResult = (sec, id, parent, tool, extra) => at(sec, user(id, parent, [{ type: "tool_result", tool_use_id: tool, content: "ok" }], extra));
+const systemRow = (sec, id, parent, subtype, extra) => at(sec, entry(id, parent, "system", { subtype, content: id, ...extra }));
+const compaction = (sec, id, meta) => systemRow(sec, id, null, "compact_boundary", { compactMetadata: { trigger: "auto", ...meta } });
+const summary = (sec, id, parent) => prompt(sec, id, parent, { isCompactSummary: true });
+
+/** A tool call on one branch (`b`), then a second branch (`c`, `d`), then `late`. */
+const rewound = (...late) => [
+  prompt(0, "q", null),
+  reply(1, "r", "q"),
+  prompt(2, "a", "r"),
+  callRow(3, "b", "a", "t1"),
+  prompt(4, "c", "r"),
+  reply(5, "d", "c"),
+  ...late,
+];
+const lateResult = toolResult(6, "e", "b", "t1");
+/** A call cut off by a compaction, whose result lands after the summary. */
+const cutOff = (meta, resultSec, ...rest) => [
+  prompt(1, "a", null),
+  callRow(2, "b", "a", "t1"),
+  compaction(4, "B", meta),
+  summary(4, "s", "B"),
+  ...rest,
+  toolResult(resultSec, "e", "b", "t1", { sourceToolAssistantUUID: "b" }),
+];
+
+const CASES_CHAIN = [
+  ["late_result_on_an_abandoned_branch", rewound(lateResult)],
+  ["late_result_then_turn_duration", rewound(lateResult, systemRow(7, "z", "e", "turn_duration"))],
+  ["late_result_then_subagent_file_changes", rewound(lateResult, systemRow(7, "z", "e", "subagent_file_changes"))],
+  ["late_result_then_another_system_row", rewound(lateResult, systemRow(7, "z", "e", "informational"))],
+  ["late_result_then_attachments", rewound(lateResult, at(7, entry("x", "e", "attachment", { attachment: { type: "todo" } })), at(8, entry("y", "x", "attachment", { attachment: { type: "todo" } })))],
+  ["late_result_then_harness_row", rewound(lateResult, prompt(7, "h", "e", { rowSource: "harness" }))],
+  ["late_result_then_harness_row_with_prompt_source", rewound(lateResult, prompt(7, "h", "e", { rowSource: "harness", promptSource: null }))],
+  ["late_result_then_reply", rewound(lateResult, reply(7, "g", "e"))],
+  ["late_result_dated_like_its_branch", rewound(toolResult(3, "e", "b", "t1"))],
+  // A duration row under an old text reply isn't late: it still wins.
+  [
+    "turn_duration_under_an_old_reply",
+    [prompt(0, "q", null), reply(1, "r", "q"), prompt(2, "a", "r"), reply(3, "b", "a"), prompt(4, "c", "r"), reply(5, "d", "c"), systemRow(6, "z", "b", "turn_duration")],
+  ],
+  // Without a prompt, only a reply the model made moves the mark, ...
+  ["late_result_after_an_unmarked_reply", [prompt(0, "q", null), callRow(1, "b", "q", "t1"), reply(2, "d", "q"), toolResult(3, "e", "b", "t1")]],
+  ["late_result_after_a_model_reply", [prompt(0, "q", null), callRow(1, "b", "q", "t1"), reply(2, "d", "q", undefined, { madeBy: "model" }), toolResult(3, "e", "b", "t1")]],
+  // ... and only its first block: the results of one message's parallel calls aren't late.
+  [
+    "parallel_calls_of_one_message_are_not_late",
+    [
+      prompt(0, "q", null),
+      callRow(1, "b1", "q", "t1", "M", { madeBy: "model" }),
+      callRow(2, "b2", "b1", "t2", "M", { madeBy: "model" }),
+      toolResult(3, "e2", "b2", "t2"),
+      toolResult(4, "e1", "b1", "t1"),
+    ],
+  ],
+  // A meta prompt moves the mark only when it is a wakeup's; a sidechain or teammate one never does.
+  ["late_result_after_a_meta_prompt", [prompt(0, "q", null), callRow(1, "b", "q", "t1"), prompt(2, "c", "q", { isMeta: true }), toolResult(3, "e", "b", "t1")]],
+  ["late_result_after_a_wakeup_prompt", [prompt(0, "q", null), callRow(1, "b", "q", "t1"), prompt(2, "c", "q", { isMeta: true, wakeupText: "w" }), reply(3, "d", "c"), toolResult(4, "e", "b", "t1")]],
+  ["late_result_after_a_sidechain_prompt", [prompt(0, "q", null), callRow(1, "b", "q", "t1"), prompt(2, "c", "q", { isSidechain: true }), reply(2, "d", "q"), toolResult(3, "e", "b", "t1")]],
+  // A row written twice counts as late only at its last copy.
+  ["late_result_written_twice", rewound(lateResult, reply(7, "g", "d"), toolResult(8, "e", "b", "t1"))],
+  // No main-chain end reaches a message (two cycles): the fallback ranks its candidates the same way.
+  [
+    "late_result_in_the_roots_fallback",
+    [
+      callRow(1, "b", "e", "t1"),
+      prompt(2, "c", "d"),
+      reply(3, "d", "c"),
+      toolResult(4, "e", "b", "t1"),
+      systemRow(5, "x", "e", "informational", { isSidechain: true }),
+      systemRow(6, "y", "d", "informational", { isSidechain: true }),
+    ],
+  ],
+  // `Gc`.
+  ["late_result_after_a_compaction", [...cutOff({}, 3), reply(6, "f", "e")]],
+  ["late_result_after_a_compaction_at_its_time", [...cutOff({}, 4), reply(6, "f", "e")]],
+  ["result_dated_after_the_compaction", [...cutOff({}, 5), reply(6, "f", "e")]],
+  ["late_result_after_a_compaction_with_no_source", [...cutOff({}, 3).slice(0, -1), toolResult(3, "e", "b", "t1"), reply(6, "f", "e")]],
+  ["late_result_after_empty_preserved_messages", [...cutOff({ preservedMessages: { anchorUuid: "s", uuids: [] } }, 3), reply(6, "f", "e")]],
+  ["late_result_after_preserved_messages", [...cutOff({ preservedMessages: { anchorUuid: "s", uuids: ["a"] } }, 3), reply(6, "f", "e")]],
+  ["late_result_after_preserved_segment", [...cutOff({ preservedSegment: { headUuid: "a", anchorUuid: "s", tailUuid: "a" } }, 3), reply(6, "f", "e")]],
+  // Moved onto the row before it, a result is where the chat goes on: it isn't late.
+  ["moved_result_is_not_late", cutOff({}, 3, prompt(5, "c", "s"), reply(6, "d", "c"), prompt(7, "c2", "s"))],
+  [
+    "two_late_results_after_a_compaction",
+    [
+      prompt(1, "a", null),
+      callRow(2, "b1", "a", "t1", "M"),
+      callRow(2, "b2", "b1", "t2", "M"),
+      compaction(5, "B"),
+      summary(5, "s", "B"),
+      toolResult(3, "e1", "b1", "t1", { sourceToolAssistantUUID: "b1" }),
+      toolResult(4, "e2", "b2", "t2", { sourceToolAssistantUUID: "b2" }),
+      reply(6, "f", "e2"),
+    ],
+  ],
+  // `GG`.
+  ["message_id_reused_across_a_compaction", [prompt(1, "a", null), reply(2, "b", "a", "M"), compaction(4, "B"), summary(5, "s", "B"), reply(6, "f", "s", "M")]],
+  [
+    "message_id_reused_across_preserved_messages",
+    [prompt(1, "a", null), reply(2, "b", "a", "M"), compaction(4, "B", { preservedMessages: { anchorUuid: "s", uuids: ["a"] } }), summary(5, "s", "B"), reply(6, "f", "a", "M")],
+  ],
+  // A result before the compaction whose tool id a later, unanswered call uses.
+  [
+    "tool_id_reused_across_a_compaction",
+    [prompt(1, "a", null), toolResult(2, "e", "a", "t1"), compaction(4, "B"), summary(5, "s", "B"), callRow(6, "f", "s", "t1")],
+  ],
+  // A call before the compaction no longer makes a later one's owner unclear.
+  [
+    "tool_id_reused_by_a_parallel_call",
+    [
+      prompt(1, "a", null),
+      callRow(2, "b", "a", "t1"),
+      compaction(4, "B"),
+      summary(5, "s", "B"),
+      callRow(6, "f", "s", "t1", "M"),
+      callRow(7, "g", "f", "t2", "M"),
+      at(8, entry("x", "g", "attachment", { attachment: { type: "todo" } })),
+      toolResult(9, "e1", "x", "t1"),
+      toolResult(10, "e2", "g", "t2"),
+      reply(11, "h", "e2"),
+    ],
+  ],
+  // An empty message id groups nothing.
+  ["empty_message_ids_are_not_a_group", [prompt(1, "a", null), reply(2, "b", "a", ""), prompt(3, "c", "a"), reply(4, "d", "c", "")]],
+];
+
+for (const [name, entries] of [...CASES_358, ...CASES_CHAIN]) {
   const id = wsid();
   const transcript = `${entries.map((e) => (typeof e === "string" ? e : JSON.stringify({ ...e, sessionId: id }))).join("\n")}\n`;
   writeFileSync(join(projects, `${id}.jsonl`), transcript);

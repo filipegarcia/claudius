@@ -87,6 +87,28 @@ fn random_transcripts_agree() {
 }
 
 #[test]
+fn random_chain_ends_agree() {
+    let (mut late, mut nonempty) = (0, 0);
+    for seed in 0..3000u64 {
+        let bytes = synth::chain_ends(seed);
+        same(&bytes).unwrap_or_else(|e| {
+            panic!(
+                "seed {seed}: {e}\n--- transcript ---\n{}",
+                String::from_utf8_lossy(&bytes)
+            )
+        });
+        nonempty += usize::from(!plan(&bytes).items.is_empty());
+        // The chain doesn't end at the last main-chain end of the file.
+        let (recs, _) = parse(&bytes);
+        let last = recs.iter().rposition(|r| r.is_main() && r.is_turn());
+        let (n, _, leaf) = resolve_chain(&recs);
+        late += usize::from(leaf.map(|l| n.slots[l].rec) != last);
+    }
+    assert!(nonempty > 2800, "{nonempty}");
+    assert!(late > 300, "{late}");
+}
+
+#[test]
 fn realistic_transcripts_agree() {
     for (seed, segments) in [(1, 1), (2, 3), (3, 6)] {
         let mut shape = synth::Shape::new(seed, 1_000_000, segments);

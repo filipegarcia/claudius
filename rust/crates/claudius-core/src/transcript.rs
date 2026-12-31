@@ -17,6 +17,10 @@
 //! `isMeta` visible (`NLe`); trailing non-messages grouped under their raw
 //! and their relinked parent (`eNe`, 0.3.323); `tool_result_meta` (`WT`);
 //! two interrupt texts (`AF`).
+//!
+//! The chain (steps 2 and 3) checked against 0.3.358 (`od`, `xI`), which
+//! adds the rules in [`crate::chain_rules`]: late tool results, results a
+//! compaction overtook, and ids reused after one.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -24,6 +28,8 @@ use std::sync::LazyLock;
 use claudius_agent::js;
 use regex::Regex;
 use serde_json::{Map, Value, json};
+
+use crate::chain_rules::{self, Turn};
 
 pub type Obj = Map<String, Value>;
 
@@ -471,6 +477,44 @@ pub struct Chain {
     pub relinked: HashMap<String, Obj>,
 }
 
+/// `WG`: a compaction that kept no messages.
+fn is_restart(o: &Obj) -> bool {
+    ty(o) == Some("system")
+        && s(o, "subtype") == Some("compact_boundary")
+        && chain_rules::keeps_nothing(o.get("compactMetadata"))
+}
+
+/// What `Gc` reads of an entry.
+pub(crate) fn link(o: &Obj) -> chain_rules::Link<'_> {
+    chain_rules::Link {
+        restart: is_restart(o),
+        parent: parent(o),
+        source: s(o, "sourceToolAssistantUUID"),
+        timestamp: ts(o),
+    }
+}
+
+/// The entry as `od`'s ranking reads it (see [`chain_rules::ranks`]).
+fn turn(o: &Obj) -> Option<Turn<'_>> {
+    if truthy(o, "isSidechain") || truthy(o, "teamName") {
+        return None;
+    }
+    match ty(o) {
+        Some("user") if !truthy(o, "isMeta") || o.contains_key("wakeupText") => Some(Turn::Prompt),
+        Some("assistant") if s(o, "madeBy") == Some("model") => Some(Turn::Model(msg_id(o))),
+        _ => None,
+    }
+}
+
+fn tags_along(o: &Obj) -> bool {
+    chain_rules::tags_along(
+        ty(o) == Some("attachment"),
+        s(o, "subtype").is_some_and(|t| chain_rules::TAGGING_SUBTYPES.contains(&t)),
+        s(o, "rowSource") == Some("harness"),
+        o.contains_key("promptSource"),
+    )
+}
+
 /// `{...e, parentUuid: v}`, a missing `v` (`undefined`) as no key: it then
 /// compares like a `parentUuid` the entry never had.
 fn set_parent(e: &mut Obj, v: Option<Value>) {
@@ -484,7 +528,7 @@ fn set_parent(e: &mut Obj, v: Option<Value>) {
     }
 }
 
-/// `Pu` + `Ove`
+/// `Pu` + `Ove` (0.3.358 `od` + `xI`)
 pub fn resolve_chain(entries: &[Obj]) -> Chain {
     let mut n = OrderedMap {
         order: Vec::new(),
@@ -498,7 +542,14 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
         n.map.insert(id, e.clone());
     }
 
-    // Compact-boundary relinks.
+    // `Gc`, then the compact-boundary relinks. `moved`: the uuids whose
+    // entry either replaced (`od` tells them by object identity).
+    let mut moved: HashSet<String> = HashSet::new();
+    for i in chain_rules::overtaken(n.values().map(link)) {
+        let (before, id) = (n.order[i - 1].clone(), n.order[i].clone());
+        set_parent(n.map.get_mut(&id).unwrap(), Some(Value::String(before)));
+        moved.insert(id);
+    }
     let boundaries: Vec<Obj> = n
         .values()
         .filter(|e| ty(e) == Some("system") && s(e, "subtype") == Some("compact_boundary"))
@@ -535,6 +586,7 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
             let mut prev = anchor.clone();
             for u in &uuids {
                 set_parent(n.map.get_mut(u).unwrap(), prev);
+                moved.insert(u.clone());
                 prev = Some(Value::String(u.clone()));
             }
             let (first, last) = (uuids[0].clone(), uuids.last().unwrap().clone());
@@ -542,6 +594,7 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
                 let e = n.map.get_mut(&id).unwrap();
                 if e.get("parentUuid") == anchor.as_ref() && id != first {
                     e.insert("parentUuid".into(), json!(last));
+                    moved.insert(id);
                 }
             }
         } else if let Some(seg) = meta
@@ -558,22 +611,45 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
                 && let Some(e) = n.map.get_mut(h)
             {
                 set_parent(e, anchor.clone());
+                moved.insert(h.clone());
             }
             for id in n.order.clone() {
                 let e = n.map.get_mut(&id).unwrap();
                 if e.get("parentUuid") == anchor.as_ref() && Some(&id) != head.as_ref() {
                     set_parent(e, tail.clone());
+                    moved.insert(id);
                 }
             }
         }
     }
 
-    let pos: HashMap<&str, usize> = entries
+    let slots: HashMap<&str, usize> = n
+        .order
         .iter()
         .enumerate()
-        .map(|(i, e)| (uuid(e), i))
+        .map(|(i, id)| (id.as_str(), i))
         .collect();
-    let pos_of = |e: &Obj| pos.get(uuid(e)).map(|p| *p as i64).unwrap_or(-1);
+    let mut last_copy = vec![0; n.order.len()];
+    for (i, e) in entries.iter().enumerate() {
+        last_copy[slots[uuid(e)]] = i;
+    }
+    let ranks = chain_rules::ranks(
+        n.order.len(),
+        entries.iter().enumerate().map(|(i, e)| {
+            let slot = slots[uuid(e)];
+            chain_rules::Row {
+                slot,
+                parent: s(e, "parentUuid").and_then(|p| slots.get(p).copied()),
+                untouched: last_copy[slot] == i && !moved.contains(uuid(e)),
+                tool_result: is_tool_result_user(e),
+                tags_along: tags_along(e),
+                turn: turn(e),
+                timestamp: ts(e),
+            }
+        }),
+        |slot| ts(&entries[last_copy[slot]]),
+    );
+    let rank_of = |e: &Obj| ranks[slots[uuid(e)]];
     let is_main = |e: &Obj| {
         !truthy(e, "isSidechain")
             && !truthy(e, "teamName")
@@ -598,7 +674,7 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
         .values()
         .filter(|e| is_main(e) && !main_parents.contains(uuid(e)))
         .collect();
-    terminals.sort_by_key(|e| std::cmp::Reverse(pos_of(e)));
+    terminals.sort_by_key(|e| std::cmp::Reverse(rank_of(e)));
 
     let mut dead: HashSet<String> = HashSet::new();
     let mut found: Option<Obj> = None;
@@ -660,10 +736,10 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
                 })
                 .collect();
             let pool = if clean.is_empty() { cands } else { clean };
-            // reduce keeping the LATER position on ties-by-greater only
+            // The highest rank, the first of equal ones.
             let mut best = pool[0];
             for e in &pool[1..] {
-                if pos_of(e) > pos_of(best) {
+                if rank_of(e) > rank_of(best) {
                     best = e;
                 }
             }
@@ -692,32 +768,43 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
 }
 
 /// `Ove` — re-insert parallel tool_use siblings / tool_results that the
-/// single-parent walk skipped, right after their chain assistant.
+/// single-parent walk skipped, right after their chain assistant. Message
+/// and tool ids count within one compaction (`GG`).
 fn splice_parallel(e: &OrderedMap, t: Vec<Obj>, n: &mut HashSet<String>) -> Vec<Obj> {
     let r: Vec<&Obj> = t.iter().filter(|x| ty(x) == Some("assistant")).collect();
     if r.is_empty() {
         return t;
     }
-    let mut o: HashMap<String, String> = HashMap::new(); // msgId → last chain assistant uuid
+    let scopes: HashMap<&str, u32> = e
+        .order
+        .iter()
+        .map(String::as_str)
+        .zip(chain_rules::scopes(e.values().map(is_restart)))
+        .collect();
+    let scoped = |x: &Obj, id: &str| (scopes[uuid(x)], id.to_owned());
+    let msg_key = |x: &Obj| msg_id(x).filter(|c| !c.is_empty()).map(|c| scoped(x, c));
+    type Key = (u32, String);
+    let mut o: HashMap<Key, String> = HashMap::new(); // message → last chain assistant uuid
     for x in &r {
-        if let Some(c) = msg_id(x) {
-            o.insert(c.to_owned(), uuid(x).to_owned());
+        if let Some(c) = msg_key(x) {
+            o.insert(c, uuid(x).to_owned());
         }
     }
-    let mut by_msg: HashMap<String, Vec<&Obj>> = HashMap::new(); // `s`
-    let mut tool_owner: HashMap<String, Option<&Obj>> = HashMap::new(); // `a`
+    let mut by_msg: HashMap<Key, Vec<&Obj>> = HashMap::new(); // `s`
+    let mut tool_owner: HashMap<Key, Option<&Obj>> = HashMap::new(); // `a`
     let mut results: Vec<&Obj> = Vec::new(); // `l`
     for x in e.values() {
-        if let Some(c) = msg_id(x) {
-            by_msg.entry(c.to_owned()).or_default().push(x);
+        if let Some(c) = msg_key(x) {
             for id in block_ids(x, "tool_use", "id") {
-                let next = match tool_owner.get(id) {
+                let id = scoped(x, id);
+                let next = match tool_owner.get(&id) {
                     None => Some(x),
-                    Some(Some(prev)) if msg_id(prev) == Some(c) => Some(x),
+                    Some(Some(prev)) if msg_key(prev).as_ref() == Some(&c) => Some(x),
                     Some(_) => None,
                 };
-                tool_owner.insert(id.to_owned(), next);
+                tool_owner.insert(id, next);
             }
+            by_msg.entry(c).or_default().push(x);
         } else if is_tool_result_user(x) {
             results.push(x);
         }
@@ -742,7 +829,7 @@ fn splice_parallel(e: &OrderedMap, t: Vec<Obj>, n: &mut HashSet<String>) -> Vec<
             edges.push((uuid(c).to_owned(), x));
         }
         for id in block_ids(x, "tool_result", "tool_use_id") {
-            if let Some(Some(owner)) = tool_owner.get(id)
+            if let Some(Some(owner)) = tool_owner.get(&scoped(x, id))
                 && same_thread(x, owner)
             {
                 edges.push((uuid(owner).to_owned(), x));
@@ -772,15 +859,15 @@ fn splice_parallel(e: &OrderedMap, t: Vec<Obj>, n: &mut HashSet<String>) -> Vec<
         .collect();
     let g = |x: &Obj| file_pos.get(uuid(x)).copied().unwrap_or(usize::MAX);
 
-    let mut done: HashSet<String> = HashSet::new();
+    let mut done: HashSet<Key> = HashSet::new();
     let mut inserts: HashMap<String, Vec<Obj>> = HashMap::new();
     let mut total = 0usize;
     for x in &r {
-        let Some(c) = msg_id(x) else { continue };
-        if !done.insert(c.to_owned()) {
+        let Some(c) = msg_key(x) else { continue };
+        if !done.insert(c.clone()) {
             continue;
         }
-        let group: Vec<&Obj> = by_msg.get(c).cloned().unwrap_or_else(|| vec![x]);
+        let group: Vec<&Obj> = by_msg.get(&c).cloned().unwrap_or_else(|| vec![x]);
         let group_ids: HashSet<&str> = group.iter().map(|g| uuid(g)).collect();
         let mut siblings: Vec<&Obj> = group
             .iter()
@@ -813,7 +900,7 @@ fn splice_parallel(e: &OrderedMap, t: Vec<Obj>, n: &mut HashSet<String>) -> Vec<
                 let ids = block_ids(k, "tool_result", "tool_use_id");
                 let wanted = ids.iter().any(|id| {
                     !covered.contains(*id)
-                        && matches!(tool_owner.get(*id), Some(Some(owner)) if group_ids.contains(uuid(owner)))
+                        && matches!(tool_owner.get(&scoped(k, id)), Some(Some(owner)) if group_ids.contains(uuid(owner)))
                 });
                 if !wanted {
                     continue;
@@ -832,7 +919,7 @@ fn splice_parallel(e: &OrderedMap, t: Vec<Obj>, n: &mut HashSet<String>) -> Vec<
             n.insert(uuid(d).to_owned());
         }
         total += out.len();
-        inserts.insert(o[c].clone(), out);
+        inserts.insert(o[&c].clone(), out);
     }
     if total == 0 {
         return t;

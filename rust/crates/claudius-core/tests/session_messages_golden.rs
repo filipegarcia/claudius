@@ -12,6 +12,9 @@
 //!   the two new interrupt texts, and queued copies compared as printed;
 //!   and a boundary without `anchorUuid` / `tailUuid` (`undefined`, not
 //!   `null`: the `null` roots are not relinked).
+//!   On 0.3.358 (GF151, GF153, GF156): which end of the chain wins after a
+//!   rewind, a tool result that a compaction overtook, and ids reused across
+//!   a compaction.
 //! - The SDK's macOS git-stub check (`PD`, run on a fake fs) against
 //!   [`git_stub::is_git_stub_with`].
 //! - `getSessionMessages` over transcript files as written (I14b), against
@@ -37,19 +40,31 @@ fn fixture() -> Value {
 fn messages_match_the_sdk() {
     let fx = fixture();
     let cases = fx["cases"].as_array().unwrap();
-    assert!(cases.len() >= 39, "{} cases", cases.len());
+    assert!(cases.len() >= 89, "{} cases", cases.len());
     let mut diffs = Vec::new();
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let text = case["transcript"].as_str().unwrap();
         for (field, include_system) in [("withoutSystem", false), ("withSystem", true)] {
-            let got = js::stringify(&Value::Array(transcript::session_messages(
-                text,
-                include_system,
-            )));
             let want = case[field].as_str().unwrap();
-            if got != want {
-                diffs.push(format!("{name} {field}:\n  SDK:  {want}\n  Rust: {got}"));
+            // The indexed reader, and the `Value` one the fork shares its
+            // chain with.
+            for (reader, got) in [
+                (
+                    "indexed",
+                    transcript::session_messages(text, include_system),
+                ),
+                (
+                    "reference",
+                    transcript::reference_session_messages(text, include_system),
+                ),
+            ] {
+                let got = js::stringify(&Value::Array(got));
+                if got != want {
+                    diffs.push(format!(
+                        "{name} {field} ({reader}):\n  SDK:  {want}\n  Rust: {got}"
+                    ));
+                }
             }
         }
     }

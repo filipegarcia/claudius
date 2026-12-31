@@ -12,6 +12,9 @@
 //! - [`chaos`] writes a small transcript of random structure (shared and
 //!   missing uuids, odd field types, duplicate keys, broken lines, control
 //!   bytes, CRLF, a BOM, invalid UTF-8) for the differential tests.
+//! - [`chain_ends`] writes a small well-formed one about which end of the
+//!   chain wins: branches, late tool results, compactions that a result
+//!   overtook, and message and tool ids reused across them.
 #![allow(dead_code)] // each test binary uses a different subset
 
 use std::io::{self, Write};
@@ -1006,6 +1009,163 @@ pub fn chaos(seed: u64) -> Vec<u8> {
     if rng.chance(0.2) {
         // Torn or missing last newline.
         out.pop();
+    }
+    out
+}
+
+// ─────────────────────────────── chain ends ───────────────────────────────
+
+/// A small transcript whose rows are well formed but whose tree isn't: rows
+/// hang off earlier branches, results come late, compactions (with and
+/// without preserved messages) restart the chain, uuids repeat, and message
+/// and tool ids are shared by a few rows. Every field that `od`, `Gc` and
+/// `xI` (SDK 0.3.358) read to pick, re-parent and repair rows is covered.
+pub fn chain_ends(seed: u64) -> Vec<u8> {
+    let mut rng = Rng::new(seed ^ 0xc4a1_ed65);
+    let mut seen: Vec<String> = Vec::new();
+    let mut calls: Vec<(String, String)> = Vec::new(); // (row, tool id)
+    let mut clock = 10usize;
+    let mut out = Vec::new();
+    for i in 0..rng.range(4, 26) {
+        let id = if !seen.is_empty() && rng.chance(0.04) {
+            rng.pick(&seen).clone()
+        } else {
+            format!("e{i}")
+        };
+        clock += rng.below(3);
+        let sec = if rng.chance(0.25) {
+            clock.saturating_sub(rng.below(8))
+        } else {
+            clock
+        };
+        let mut parent = match rng.below(20) {
+            0 => json!(null),
+            1 => json!("missing"),
+            2..=6 if !seen.is_empty() => json!(rng.pick(&seen)),
+            _ => json!(seen.last()),
+        };
+        let mut m = Map::new();
+        let kind = rng.below(20);
+        match kind {
+            // A tool call.
+            0..=4 => {
+                let tool = format!("t{}", rng.below(4));
+                m.insert("type".into(), json!("assistant"));
+                m.insert("message".into(), json!({"id": format!("m{}", rng.below(5)), "role": "assistant", "content": [{"type": "tool_use", "id": tool, "name": "Bash", "input": {}}]}));
+                calls.push((id.clone(), tool));
+            }
+            // A text reply.
+            5 | 6 => {
+                let msg = match rng.below(12) {
+                    0 => json!(""),
+                    1 => json!(null),
+                    n => json!(format!("m{}", n % 5)),
+                };
+                m.insert("type".into(), json!("assistant"));
+                m.insert("message".into(), json!({"id": msg, "role": "assistant", "content": [{"type": "text", "text": id}]}));
+            }
+            // A tool result, mostly of an earlier call.
+            7..=12 => {
+                let (row, tool) = if calls.is_empty() {
+                    ("missing".to_owned(), "t0".to_owned())
+                } else {
+                    rng.pick(&calls).clone()
+                };
+                if rng.chance(0.7) {
+                    parent = json!(row);
+                }
+                m.insert("type".into(), json!("user"));
+                m.insert("message".into(), json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool, "content": "ok"}]}));
+                if rng.chance(0.7) {
+                    m.insert("sourceToolAssistantUUID".into(), json!(row));
+                }
+            }
+            // A prompt.
+            13 | 14 => {
+                m.insert("type".into(), json!("user"));
+                m.insert("message".into(), json!({"role": "user", "content": id}));
+                if rng.chance(0.2) {
+                    m.insert("isMeta".into(), json!(true));
+                    if rng.chance(0.5) {
+                        m.insert(
+                            "wakeupText".into(),
+                            rng.pick(&[json!("w"), json!(null)]).clone(),
+                        );
+                    }
+                }
+            }
+            15 | 16 => {
+                m.insert("type".into(), json!("system"));
+                m.insert("content".into(), json!(id));
+                m.insert(
+                    "subtype".into(),
+                    json!(rng.pick(&["turn_duration", "subagent_file_changes", "informational"])),
+                );
+            }
+            17 => {
+                m.insert("type".into(), json!("attachment"));
+                m.insert("attachment".into(), json!({"type": rng.pick(&["todo", "queued_command", "fork_briefing"]), "prompt": id}));
+            }
+            18 => {
+                m.insert("type".into(), json!("progress"));
+            }
+            _ => {
+                let picked = |rng: &mut Rng| match seen.is_empty() {
+                    true => json!("missing"),
+                    false => json!(rng.pick(&seen)),
+                };
+                let meta = match rng.below(10) {
+                    0 => {
+                        json!({"preservedMessages": {"anchorUuid": picked(&mut rng), "uuids": []}})
+                    }
+                    1 => {
+                        json!({"preservedMessages": {"anchorUuid": picked(&mut rng), "uuids": [5]}})
+                    }
+                    2 => {
+                        json!({"preservedMessages": {"anchorUuid": picked(&mut rng), "uuids": [picked(&mut rng)]}})
+                    }
+                    3 => json!({"preservedSegment": {}}),
+                    4 => {
+                        json!({"preservedSegment": {"headUuid": picked(&mut rng), "anchorUuid": picked(&mut rng), "tailUuid": picked(&mut rng)}})
+                    }
+                    5 => json!(null),
+                    _ => json!({"trigger": "auto"}),
+                };
+                m.insert("type".into(), json!("system"));
+                m.insert("subtype".into(), json!("compact_boundary"));
+                m.insert("content".into(), json!(id));
+                m.insert("compactMetadata".into(), meta);
+                if rng.chance(0.9) {
+                    parent = json!(null);
+                }
+            }
+        }
+        for (k, v, p) in [
+            ("isSidechain", json!(true), 0.04),
+            ("teamName", json!("team"), 0.02),
+            ("madeBy", json!("model"), if kind < 7 { 0.6 } else { 0.02 }),
+            ("rowSource", json!("harness"), 0.06),
+            ("promptSource", json!("typed"), 0.04),
+        ] {
+            if rng.chance(p) {
+                m.insert(k.into(), v);
+            }
+        }
+        m.insert("uuid".into(), json!(id));
+        if !rng.chance(0.03) {
+            m.insert("parentUuid".into(), parent);
+        }
+        if !rng.chance(0.03) {
+            m.insert(
+                "timestamp".into(),
+                json!(format!("2026-01-01T00:00:{sec:02}.000Z")),
+            );
+        }
+        out.extend_from_slice(Value::Object(m).to_string().as_bytes());
+        out.push(b'\n');
+        if !seen.contains(&id) {
+            seen.push(id);
+        }
     }
     out
 }

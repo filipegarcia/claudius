@@ -30,6 +30,7 @@ use claudius_agent::js;
 use serde::de::{self, Deserialize, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
+use crate::chain_rules::{self, Turn};
 use crate::transcript::{self as tr, Obj};
 
 // ───────────────────────────── light parse ─────────────────────────────
@@ -489,6 +490,14 @@ struct LineInfo {
     is_meta: bool,
     is_compact_summary: bool,
     compact_boundary: bool,
+    /// [`chain_rules::TAGGING_SUBTYPES`].
+    tagging_subtype: bool,
+    /// `rowSource: "harness"`.
+    harness: bool,
+    /// `madeBy: "model"`.
+    made_by_model: bool,
+    /// It has a `wakeupText`.
+    wakeup: bool,
     /// `subtype: "voice_call_talk"` (0.3.327 `ep`).
     voice_call: bool,
     compact_meta: Option<Value>,
@@ -529,6 +538,9 @@ impl<'de> Visitor<'de> for LineV {
             PromptSource,
             Origin,
             ClosesQuietTurn,
+            RowSource,
+            MadeBy,
+            WakeupText,
             Other,
         }
         let mut l = LineInfo::default();
@@ -550,6 +562,9 @@ impl<'de> Visitor<'de> for LineV {
             "promptSource" => K::PromptSource,
             "origin" => K::Origin,
             "closesQuietTurn" => K::ClosesQuietTurn,
+            "rowSource" => K::RowSource,
+            "madeBy" => K::MadeBy,
+            "wakeupText" => K::WakeupText,
             _ => K::Other,
         }))? {
             match k {
@@ -565,6 +580,9 @@ impl<'de> Visitor<'de> for LineV {
                     let subtype = a.next_value::<Str>()?.0;
                     l.compact_boundary = subtype.as_deref() == Some("compact_boundary");
                     l.voice_call = subtype.as_deref() == Some("voice_call_talk");
+                    l.tagging_subtype = subtype
+                        .as_deref()
+                        .is_some_and(|t| chain_rules::TAGGING_SUBTYPES.contains(&t));
                 }
                 K::CompactMetadata => l.compact_meta = Some(a.next_value()?),
                 K::Attachment => {
@@ -589,6 +607,12 @@ impl<'de> Visitor<'de> for LineV {
                         .is_some_and(|k| tr::META_ORIGIN_KINDS.contains(&k))
                 }
                 K::ClosesQuietTurn => l.closes_quiet_turn = a.next_value::<IsTrue>()?.0,
+                K::RowSource => l.harness = a.next_value::<Str>()?.0.as_deref() == Some("harness"),
+                K::MadeBy => l.made_by_model = a.next_value::<Str>()?.0.as_deref() == Some("model"),
+                K::WakeupText => {
+                    a.next_value::<Skip>()?;
+                    l.wakeup = true;
+                }
                 K::Other => {
                     a.next_value::<Skip>()?;
                 }
@@ -630,6 +654,10 @@ struct Rec {
     is_compact_summary: bool,
     compact_boundary: bool,
     compact_meta: Option<Box<Value>>,
+    /// [`chain_rules::tags_along`].
+    tags_along: bool,
+    made_by_model: bool,
+    wakeup: bool,
     attachment: AttachmentKind,
     msg_id: Option<Box<str>>,
     content: ContentInfo,
@@ -701,6 +729,23 @@ impl Rec {
             && !self.team_name
             && self.ty != Ty::Progress
             && !(self.ty == Ty::Attachment && self.attachment == AttachmentKind::ForkBriefing)
+    }
+    /// `WG`: a compaction that kept no messages.
+    fn is_restart(&self) -> bool {
+        self.ty == Ty::System
+            && self.compact_boundary
+            && chain_rules::keeps_nothing(self.compact_meta.as_deref())
+    }
+    /// How the entry moves `od`'s ranking on.
+    fn turn(&self) -> Option<Turn<'_>> {
+        if self.sidechain || self.team_name {
+            return None;
+        }
+        match self.ty {
+            Ty::User if !self.is_meta || self.wakeup => Some(Turn::Prompt),
+            Ty::Assistant if self.made_by_model => Some(Turn::Model(self.msg_id())),
+            _ => None,
+        }
     }
     fn is_queued(&self) -> bool {
         self.ty == Ty::Attachment && self.attachment == AttachmentKind::QueuedCommand
@@ -829,6 +874,14 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             is_compact_summary: l.is_compact_summary,
             compact_boundary: l.compact_boundary,
             compact_meta: l.compact_meta.map(Box::new),
+            tags_along: chain_rules::tags_along(
+                ty == Ty::Attachment,
+                l.tagging_subtype,
+                l.harness,
+                l.prompt_source,
+            ),
+            made_by_model: l.made_by_model,
+            wakeup: l.wakeup,
             attachment: l.attachment,
             msg_id: l.message.id,
             content: l.message.content,
@@ -909,11 +962,20 @@ fn parse(src: &[u8]) -> (Vec<Rec>, HashMap<String, i64>) {
 // ───────────────────────────── chain ─────────────────────────────
 
 /// `Pu`'s map entry: the last record with this uuid, at the place of the
-/// first, and its parent after the compact relinks.
+/// first, and its parent after `Gc` and the compact relinks.
 struct Slot<'a> {
     uuid: &'a str,
     rec: usize,
     parent: Option<Small>,
+    /// One of those replaced the entry (even with the same parent).
+    moved: bool,
+}
+
+impl Slot<'_> {
+    fn hang_off(&mut self, parent: Option<Small>) {
+        self.parent = parent;
+        self.moved = true;
+    }
 }
 
 /// `Pu`'s uuid → entry map (JS `Map` semantics).
@@ -931,7 +993,8 @@ impl Entries<'_> {
     }
 }
 
-/// `Pu` + `Ove`: the main chain (as slots), and its leaf.
+/// `Pu` + `Ove` (0.3.358 `od` + `xI`): the main chain (as slots), and its
+/// leaf.
 fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>) {
     let mut n = Entries {
         slots: Vec::new(),
@@ -949,11 +1012,27 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
                     uuid: &r.uuid,
                     rec: i,
                     parent: r.parent.clone(),
+                    moved: false,
                 });
             }
         }
     }
     let rec = |n: &Entries, s: usize| &recs[n.slots[s].rec];
+
+    // `Gc`.
+    let overtaken = chain_rules::overtaken(n.slots.iter().map(|slot| {
+        let r = &recs[slot.rec];
+        chain_rules::Link {
+            restart: r.is_restart(),
+            parent: parent_str(slot.parent.as_ref()),
+            source: r.source_tool_assistant.as_deref(),
+            timestamp: r.ts(),
+        }
+    }));
+    for s in overtaken {
+        let before = Small::Str(n.slots[s - 1].uuid.into());
+        n.slots[s].hang_off(Some(before));
+    }
 
     // Compact-boundary relinks.
     let boundaries: Vec<usize> = (0..n.slots.len())
@@ -981,13 +1060,13 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
             let mut prev = anchor.clone();
             for u in &uuids {
                 let s = n.get(u).unwrap();
-                n.slots[s].parent = prev;
+                n.slots[s].hang_off(prev);
                 prev = Some(Small::Str((*u).into()));
             }
             let (first, last) = (uuids[0], *uuids.last().unwrap());
             for slot in &mut n.slots {
                 if slot.parent == anchor && slot.uuid != first {
-                    slot.parent = Some(Small::Str(last.into()));
+                    slot.hang_off(Some(Small::Str(last.into())));
                 }
             }
         } else if let Some(seg) = meta
@@ -998,18 +1077,35 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
             let anchor = seg.get("anchorUuid").cloned().map(Small::from);
             let tail = seg.get("tailUuid").cloned().map(Small::from);
             if let Some(s) = head.and_then(|h| n.get(h)) {
-                n.slots[s].parent = anchor.clone();
+                n.slots[s].hang_off(anchor.clone());
             }
             for slot in &mut n.slots {
                 if slot.parent == anchor && Some(slot.uuid) != head {
-                    slot.parent = tail.clone();
+                    slot.hang_off(tail.clone());
                 }
             }
         }
     }
 
-    // `pos`: a uuid's last index among the entries.
-    let pos_of = |s: usize| n.slots[s].rec as i64;
+    let ranks = chain_rules::ranks(
+        n.slots.len(),
+        recs.iter().enumerate().map(|(i, r)| {
+            let slot = n.by_uuid[&*r.uuid];
+            chain_rules::Row {
+                slot,
+                parent: match &r.parent {
+                    Some(Small::Str(p)) => n.get(p),
+                    _ => None,
+                },
+                untouched: n.slots[slot].rec == i && !n.slots[slot].moved,
+                tool_result: r.is_tool_result_user(r.parent.as_ref()),
+                tags_along: r.tags_along,
+                turn: r.turn(),
+                timestamp: r.ts(),
+            }
+        }),
+        |s| recs[n.slots[s].rec].ts(),
+    );
     let all_parents: HashSet<&str> = (0..n.slots.len()).filter_map(|s| n.parent(s)).collect();
     let roots: Vec<usize> = (0..n.slots.len())
         .filter(|&s| !all_parents.contains(n.slots[s].uuid))
@@ -1021,7 +1117,7 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
     let mut terminals: Vec<usize> = (0..n.slots.len())
         .filter(|&s| rec(&n, s).is_main() && !main_parents.contains(n.slots[s].uuid))
         .collect();
-    terminals.sort_by_key(|&s| std::cmp::Reverse(pos_of(s)));
+    terminals.sort_by_key(|&s| std::cmp::Reverse(ranks[s]));
 
     let mut dead: HashSet<&str> = HashSet::new();
     let mut found: Option<usize> = None;
@@ -1079,7 +1175,7 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
             let pool = if clean.is_empty() { cands } else { clean };
             let mut best = pool[0];
             for &e in &pool[1..] {
-                if pos_of(e) > pos_of(best) {
+                if ranks[e] > ranks[best] {
                     best = e;
                 }
             }
@@ -1103,7 +1199,8 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
 }
 
 /// `Ove` — re-insert the parallel tool_use siblings and tool results the
-/// single-parent walk skipped, right after their chain assistant.
+/// single-parent walk skipped, right after their chain assistant. Message and
+/// tool ids count within one compaction (`GG`).
 fn splice_parallel<'a>(
     recs: &'a [Rec],
     e: &Entries<'a>,
@@ -1120,23 +1217,32 @@ fn splice_parallel<'a>(
     if r.is_empty() {
         return t;
     }
-    let mut o: HashMap<&str, &str> = HashMap::new();
+    let scopes = chain_rules::scopes(e.slots.iter().map(|s| recs[s.rec].is_restart()));
+    let msg_key = |x: usize| {
+        rec(x)
+            .msg_id()
+            .filter(|c| !c.is_empty())
+            .map(|c| (scopes[x], c))
+    };
+    type Key<'a> = (u32, &'a str);
+    let mut o: HashMap<Key, &str> = HashMap::new();
     for &x in &r {
-        if let Some(c) = rec(x).msg_id() {
+        if let Some(c) = msg_key(x) {
             o.insert(c, uuid(x));
         }
     }
-    let mut by_msg: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut tool_owner: HashMap<&str, Option<usize>> = HashMap::new();
+    let mut by_msg: HashMap<Key, Vec<usize>> = HashMap::new();
+    let mut tool_owner: HashMap<Key, Option<usize>> = HashMap::new();
     let mut results: Vec<usize> = Vec::new();
     for (x, slot) in e.slots.iter().enumerate() {
         let rx = rec(x);
-        if let Some(c) = rx.msg_id() {
+        if let Some(c) = msg_key(x) {
             by_msg.entry(c).or_default().push(x);
             for id in &rx.content.tool_use_ids {
-                let next = match tool_owner.get(&**id) {
+                let id = (scopes[x], &**id);
+                let next = match tool_owner.get(&id) {
                     None => Some(x),
-                    Some(Some(prev)) if rec(*prev).msg_id() == Some(c) => Some(x),
+                    Some(Some(prev)) if msg_key(*prev) == Some(c) => Some(x),
                     Some(_) => None,
                 };
                 tool_owner.insert(id, next);
@@ -1163,7 +1269,7 @@ fn splice_parallel<'a>(
             edges.push((uuid(c), x));
         }
         for id in &rec(x).content.tool_result_ids {
-            if let Some(Some(owner)) = tool_owner.get(&**id)
+            if let Some(Some(owner)) = tool_owner.get(&(scopes[x], &**id))
                 && same_thread(x, *owner)
             {
                 edges.push((uuid(*owner), x));
@@ -1182,15 +1288,15 @@ fn splice_parallel<'a>(
     for &x in &t {
         answered.extend(rec(x).content.tool_result_ids.iter().map(|s| &**s));
     }
-    let mut done: HashSet<&str> = HashSet::new();
+    let mut done: HashSet<Key> = HashSet::new();
     let mut inserts: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut total = 0usize;
     for &x in &r {
-        let Some(c) = rec(x).msg_id() else { continue };
+        let Some(c) = msg_key(x) else { continue };
         if !done.insert(c) {
             continue;
         }
-        let group: Vec<usize> = by_msg.get(c).cloned().unwrap_or_else(|| vec![x]);
+        let group: Vec<usize> = by_msg.get(&c).cloned().unwrap_or_else(|| vec![x]);
         let group_ids: HashSet<&str> = group.iter().map(|&g| uuid(g)).collect();
         let mut siblings: Vec<usize> = group
             .iter()
@@ -1222,7 +1328,7 @@ fn splice_parallel<'a>(
                 let ids = &rec(k).content.tool_result_ids;
                 let wanted = ids.iter().any(|id| {
                     !covered.contains(&**id)
-                        && matches!(tool_owner.get(&**id), Some(Some(owner)) if group_ids.contains(uuid(*owner)))
+                        && matches!(tool_owner.get(&(scopes[k], &**id)), Some(Some(owner)) if group_ids.contains(uuid(*owner)))
                 });
                 if !wanted {
                     continue;
@@ -1241,7 +1347,7 @@ fn splice_parallel<'a>(
             visited.insert(uuid(d));
         }
         total += out.len();
-        inserts.insert(o[c], out);
+        inserts.insert(o[&c], out);
     }
     if total == 0 {
         return t;

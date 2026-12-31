@@ -76,6 +76,21 @@ const resp = (id, listed, extra = {}) => ({ response_id: `msg_${id}`, ...(listed
 const derived = (sessions, extra = {}) => ({ type: "derived-from", v: 1, sessionId: SID, sessions, ...extra });
 const ccs = (id, via = "fork", extra = {}) => ({ type: "claude_code_session", id, via, ...extra });
 
+const result = (n, parent, tool, extra = {}) => user(n, parent, [{ type: "tool_result", tool_use_id: tool, content: "ok" }], extra);
+const toolUse = (n, parent, tool) => asst(n, parent, "", { message: { id: `msg_${n}`, role: "assistant", content: [{ type: "tool_use", id: tool, name: "Bash", input: {} }] } });
+/** A tool call, a compaction, and the call's result (dated before it) after the summary. */
+const overtaken = (late = {}, meta = {}) => [
+  user(1, null, "a"),
+  toolUse(2, U(1), "t1"),
+  system(3, null, "compact_boundary", { content: "Conversation compacted", timestamp: ts(4), compactMetadata: { trigger: "auto", ...meta } }),
+  user(4, U(3), "summary", { isCompactSummary: true }),
+  result(5, U(2), "t1", { sourceToolAssistantUUID: U(2), timestamp: ts(3), ...late }),
+  asst(6, U(5), "after"),
+];
+/** A tool call on one branch, a second branch, then the call's result. */
+const rewound = () => [user(1, null, "q"), asst(2, U(1), "r"), user(3, U(2), "a"), toolUse(4, U(3), "t1"), user(5, U(2), "c"), asst(6, U(5), "d"), result(7, U(4), "t1")];
+const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
+
 // [name, transcript lines (objects or raw strings), options, sidecar title?]
 const cases = [
   ["full_copy_with_title", linear(), { title: "  My fork  " }],
@@ -1186,6 +1201,27 @@ const cases = [
     ],
     {},
   ],
+  // `Gc` in the fork (GF153, 0.3.358): a tool result dated before the
+  // compaction it follows is copied under the row before it.
+  ["late_result_after_compaction", overtaken(), {}],
+  ["late_result_after_compaction_up_to", overtaken(), { upToMessageId: U(6) }],
+  ["late_result_after_compaction_up_to_the_result", overtaken(), { upToMessageId: U(5) }],
+  ["result_dated_after_compaction", overtaken({ timestamp: ts(5) }), {}],
+  ["late_result_after_preserved_segment", overtaken({}, { preservedSegment: { headUuid: U(1), anchorUuid: U(4), tailUuid: U(1) } }), {}],
+  [
+    // The previous row is any row the fork keeps: a progress one here, and
+    // not the sidechain one after it.
+    "late_result_after_compaction_and_progress",
+    [...overtaken().slice(0, 4), progress(7, U(4)), user(8, U(4), "side", { isSidechain: true }), ...overtaken().slice(4)],
+    {},
+  ],
+  // Every copy of a row gets its last copy's parent.
+  ["row_written_twice", [user(1, null, "a"), asst(2, U(1), "b"), user(3, U(1), "c"), asst(4, U(3), "d"), user(3, U(2), "c again")], {}],
+  // A row without a `parentUuid` gets the key after its own ones.
+  ["no_parent_key", [without(user(1, null, "a"), "parentUuid"), asst(2, U(1), "b")], {}],
+  // The chain end a cut keeps (GF151): a late result doesn't, unless cut there.
+  ["late_result_up_to_the_new_branch", rewound(), { upToMessageId: U(6) }],
+  ["late_result_up_to_the_result", rewound(), { upToMessageId: U(7) }],
 ];
 
 const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
