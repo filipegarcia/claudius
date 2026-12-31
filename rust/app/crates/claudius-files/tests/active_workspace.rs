@@ -30,6 +30,7 @@ fn file(rel: &str, content: &str) -> FileContent {
         editable: None,
         read_only_reason: None,
         binary: false,
+        folder: false,
     }
 }
 

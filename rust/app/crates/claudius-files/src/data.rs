@@ -85,6 +85,9 @@ pub struct FileContent {
     pub read_only_reason: Option<String>,
     /// `binary === true`.
     pub binary: bool,
+    /// The path is a folder (CC 2.1.332): the server answered with its
+    /// listing and there is nothing to open.
+    pub folder: bool,
 }
 
 impl FileContent {
@@ -257,6 +260,8 @@ pub fn parse_file(status: u16, body: &str, root: &str) -> FilesResult<FileConten
         editable: d.get("editable").and_then(Value::as_bool),
         read_only_reason: opt_str(&d, "readOnlyReason"),
         binary: d.get("binary") == Some(&Value::Bool(true)),
+        folder: !d.get("content").is_some_and(Value::is_string)
+            && d.get("entries").is_some_and(Value::is_array),
     })
 }
 

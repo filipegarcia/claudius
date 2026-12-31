@@ -1803,3 +1803,27 @@ fn an_answer_kind_that_doesn_t_fit_its_call_is_ignored() {
     assert!(fx.is_empty());
     assert!(page.trees[0].loading);
 }
+
+#[test]
+fn a_link_to_a_folder_shows_it_in_the_tree_and_opens_nothing_page_tsx_205() {
+    // CC 2.1.332.
+    let mut r = Run::new(demo());
+    r.mount(None, Some("src/deep"));
+    let tree = &r.page.trees[0];
+    assert_eq!(tree.selected.as_deref(), Some("src/deep/"));
+    assert!(tree.is_open("src/") && tree.is_open("src/deep/"));
+    assert_eq!(r.page.open, None);
+    assert_eq!(r.page.error, None);
+    assert!(r.urls.is_empty(), "the URL stays: {:?}", r.urls);
+    assert!(r.store.is_empty(), "no last-open file: {:?}", r.store);
+    let listing =
+        r#"{"relPath":"src/deep","entries":[{"name":"a","relPath":"src/deep/a","kind":"file"}]}"#;
+    let f = claudius_files::data::parse_file(200, listing, "primary").unwrap();
+    assert!(f.folder);
+    let file = r#"{"relPath":"a","content":""}"#;
+    assert!(
+        !claudius_files::data::parse_file(200, file, "primary")
+            .unwrap()
+            .folder
+    );
+}

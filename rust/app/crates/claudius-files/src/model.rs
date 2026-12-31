@@ -262,6 +262,8 @@ pub struct Tree {
     last_query: String,
     last_selected_prop: Option<String>,
     did_expand: bool,
+    /// `expandedDirRef`: the linked folder already walked to.
+    expanded_dir: Option<String>,
     walk: Vec<(String, String)>,
 }
 
@@ -284,6 +286,7 @@ impl Tree {
             last_query: js::trim(query).to_owned(),
             last_selected_prop: selected.map(str::to_owned),
             did_expand: false,
+            expanded_dir: None,
             walk: Vec::new(),
         }
     }
@@ -521,6 +524,8 @@ pub struct FilesPage {
     /// `searchParams`' `root`, `path` and `line`.
     pub url_root: Option<String>,
     pub url_path: Option<String>,
+    /// `linkedDir`: the tree key of the folder a `?path=` turned out to be.
+    linked_dir: Option<String>,
     pub url_line: Option<u32>,
     pub roots: Option<Vec<WorkspaceRoot>>,
     pub open_groups: HashMap<String, bool>,
@@ -573,6 +578,7 @@ impl FilesPage {
             pathname: String::new(),
             url_root: None,
             url_path: None,
+            linked_dir: None,
             url_line: None,
             roots: None,
             open_groups: HashMap::from([("primary".to_owned(), true)]),
@@ -663,6 +669,7 @@ impl FilesPage {
         self.workspace = workspace;
         self.url_root = url_root;
         self.url_path = url_path;
+        self.linked_dir = None;
         self.url_line = url_line.filter(|&l| (1..=rules::MAX_LINE).contains(&l));
         self.last_open = stored_last_open.and_then(|s| last_open::parse(Some(s)));
         let mut fx = Vec::new();
@@ -801,6 +808,16 @@ impl FilesPage {
         rules::group_open(&self.query, self.open_groups.get(id).copied())
     }
 
+    /// page.tsx:245 `linkedSelection`: the `?path=`, by its folder's key once
+    /// the server said it is one.
+    fn linked_selection(&self) -> Option<&str> {
+        let path = self.url_path.as_deref()?;
+        let folder = self.linked_dir.as_deref().filter(|d| {
+            d.strip_suffix('/') == Some(path.trim_end_matches('/')) && !path.is_empty()
+        });
+        Some(folder.unwrap_or(path))
+    }
+
     /// page.tsx:405-411 / :431-436 the path a root's tree highlights.
     pub fn selected_for(&self, root_id: &str) -> Option<String> {
         rules::selected_path(
@@ -808,7 +825,7 @@ impl FilesPage {
                 .as_ref()
                 .map(|o| (o.root.as_str(), o.rel_path.as_str())),
             self.url_root.as_deref(),
-            self.url_path.as_deref(),
+            self.linked_selection(),
             root_id,
         )
         .map(str::to_owned)
@@ -894,7 +911,14 @@ impl FilesPage {
         let Some(selected) = prop.filter(|p| !p.is_empty()) else {
             return Vec::new();
         };
-        if tree.did_expand {
+        // A folder's walk runs once more than the one-shot: the page asked
+        // for the plain path first (FileTree.tsx:186).
+        if selected.ends_with('/') {
+            if tree.expanded_dir.as_deref() == Some(selected.as_str()) {
+                return Vec::new();
+            }
+            tree.expanded_dir = Some(selected.clone());
+        } else if tree.did_expand {
             return Vec::new();
         }
         tree.did_expand = true;
@@ -1092,6 +1116,11 @@ impl FilesPage {
             Err(e) => {
                 self.error = Some(e);
                 Vec::new()
+            }
+            // CC 2.1.332: shown in the tree, nothing to open.
+            Ok(file) if file.folder => {
+                self.linked_dir = Some(format!("{}/", file.rel_path));
+                self.sync_trees()
             }
             Ok(file) => {
                 self.draft = file.content.clone();

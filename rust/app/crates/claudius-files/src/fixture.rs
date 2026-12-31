@@ -376,6 +376,15 @@ impl FilesData for FixtureFilesData {
         let Some(node) = st.nodes.get(&(root.into(), rel.into())) else {
             return ready(Err("path not found".into()));
         };
+        // The server answers a folder with its listing.
+        if matches!(node, Node::Dir) {
+            return ready(Ok(FileContent {
+                root: root.to_owned(),
+                rel_path: rel.to_owned(),
+                folder: true,
+                ..FileContent::default()
+            }));
+        }
         let Node::File {
             content,
             binary,
@@ -396,6 +405,7 @@ impl FilesData for FixtureFilesData {
             editable: Some(true),
             read_only_reason: None,
             binary: *binary,
+            folder: false,
         };
         if *binary {
             f.encoding = Some("unsupported".into());
