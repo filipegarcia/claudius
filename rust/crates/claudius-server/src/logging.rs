@@ -57,16 +57,33 @@ pub fn init() {
     let out = OUT
         .get_or_init(|| Lines::start("log", std::io::stdout()))
         .clone();
+    // A file has no reader to wait for, so what was logged before an answer
+    // is in it by the time of the answer. A disk that hangs still can't stop
+    // the server.
+    let wait = stdout_is_a_file().then_some(Duration::from_millis(50));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(std::io::stdout().is_terminal())
         // It would report a failed write with `eprintln!`.
         .log_internal_errors(false)
-        .with_writer(move || LineWriter(out.clone()))
+        .with_writer(move || LineWriter(out.clone(), wait))
         .init();
     if let Some(e) = invalid {
         tracing::warn!("ignoring invalid RUST_LOG ({e})");
     }
+}
+
+#[cfg(unix)]
+fn stdout_is_a_file() -> bool {
+    use std::os::fd::AsFd;
+    let out = std::io::stdout().as_fd().try_clone_to_owned();
+    out.and_then(|fd| std::fs::File::from(fd).metadata())
+        .is_ok_and(|m| m.is_file())
+}
+
+#[cfg(not(unix))]
+fn stdout_is_a_file() -> bool {
+    false
 }
 
 /// Write what was logged so far, before the process ends.

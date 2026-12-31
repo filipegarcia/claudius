@@ -124,12 +124,15 @@ impl Lines {
 }
 
 /// [`Lines::push`] as an `io::Write` that always succeeds; each `write` is
-/// one line.
-pub struct LineWriter(pub Arc<Lines>);
+/// one line, waited for at most as long as the limit given.
+pub struct LineWriter(pub Arc<Lines>, pub Option<Duration>);
 
 impl Write for LineWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.0.push(buf);
+        if let Some(limit) = self.1 {
+            self.0.flush(limit);
+        }
         Ok(buf.len())
     }
 
