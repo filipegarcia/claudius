@@ -18,7 +18,7 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable,
-    h, icon, inner_radius, panel, pill, plain_icon, step, tint, wrapping_button,
+    h, icon, inner_radius, panel, pill, plain_icon, said, step, tint, wrapping_button,
 };
 use crate::permission::{
     AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, CLAUDE_LEAD, Decision, PermissionAction, PermissionCard,
@@ -28,6 +28,8 @@ use crate::permission::{
 /// The deny panel's buttons' padding (`px-3 py-1.5`).
 const DENY_BUTTON_PX: f32 = 12.;
 const DENY_BUTTON_PY: f32 = 6.;
+
+const AUTO_MODE_TIP: &str = "Tip: Auto mode runs safe commands like this without asking each time.";
 
 /// The description's `max-h-32`.
 const DESCRIPTION_MAX_H: f32 = 128.;
@@ -217,6 +219,7 @@ impl PermissionView {
     fn render_docked(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let c = self.colors;
         let card = self.card.clone();
+        let approves = SharedString::from(card.approval_description());
         let amber_fg = tint(&c, "amber-200", "amber-700");
         let amber_icon = tint(&c, "amber-300", "amber-700");
         let row = |sel: &'static str, icon_name: &str, fg, border, bg, body: SharedString| {
@@ -236,9 +239,15 @@ impl PermissionView {
                 .line_height(px(15.))
                 .text_color(fg)
                 .children(icon(icon_name, 12., fg))
-                .child(div().min_w_0().flex_1().child(body))
+                .child(said(
+                    div().min_w_0().flex_1().child(body.clone()),
+                    sel,
+                    body,
+                ))
         };
 
+        const HEADING: &str =
+            "Auto mode blocked this, so Claude finished without it. Allow it now?";
         let mut heading = div()
             .flex()
             .flex_wrap()
@@ -247,14 +256,22 @@ impl PermissionView {
             .text_size(px(11.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(amber_fg)
-            .child("Auto mode blocked this, so Claude finished without it. Allow it now?");
+            .child(said(
+                div().child(HEADING),
+                "permission-nonblocking-heading",
+                HEADING,
+            ));
         if let Some(agent) = &card.agent_badge {
             heading = heading.child(
-                pill(
+                said(
+                    pill(
+                        agent.clone(),
+                        h(c.accent),
+                        a(c.accent, 30.),
+                        a(c.accent, 10.),
+                    ),
+                    "permission-nonblocking-agent-badge",
                     agent.clone(),
-                    h(c.accent),
-                    a(c.accent, 30.),
-                    a(c.accent, 10.),
                 )
                 .debug_selector(|| "permission-nonblocking-agent-badge".into()),
             );
@@ -265,16 +282,23 @@ impl PermissionView {
             .mt(px(2.))
             .text_size(px(14.))
             .line_height(px(TEXT_SM_LINE))
-            .child(card.summary.clone());
+            .child(said(
+                div().child(card.summary.clone()),
+                "permission-nonblocking-summary",
+                card.summary.clone(),
+            ));
         if let Some(mcp_name) = &card.mcp_short_name {
-            title = title.child(
+            let source = format!("(MCP \u{00B7} {mcp_name})");
+            title = title.child(said(
                 div()
                     .ml(px(6.))
                     .font_family(claudius_gpui_theme::fonts::MONO)
                     .text_size(px(10.))
                     .text_color(h(c.muted))
-                    .child(format!("(MCP \u{00B7} {mcp_name})")),
-            );
+                    .child(source.clone()),
+                "permission-nonblocking-mcp",
+                source,
+            ));
         }
 
         let mut body = div().min_w_0().flex_1().child(heading).child(title);
@@ -288,7 +312,11 @@ impl PermissionView {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(h(c.muted))
-                    .child(d.clone()),
+                    .child(said(
+                        div().child(d.clone()),
+                        "permission-nonblocking-description",
+                        d.clone(),
+                    )),
             );
         }
         // CC 2.1.353: `<div className="mt-1 text-xs [overflow-wrap:anywhere]">
@@ -300,13 +328,17 @@ impl PermissionView {
                     .mt(px(4.))
                     .text_size(px(12.))
                     .line_height(px(16.))
-                    .child(StyledText::new(text).with_highlights([(
-                        0..CLAUDE_LEAD.len(),
-                        HighlightStyle {
-                            color: Some(h(c.muted)),
-                            ..Default::default()
-                        },
-                    )])),
+                    .child(said(
+                        div().child(StyledText::new(text.clone()).with_highlights([(
+                            0..CLAUDE_LEAD.len(),
+                            HighlightStyle {
+                                color: Some(h(c.muted)),
+                                ..Default::default()
+                            },
+                        )])),
+                        "permission-nonblocking-claude-description",
+                        text,
+                    )),
             );
         }
         if let Some(cmd) = &card.command {
@@ -324,7 +356,11 @@ impl PermissionView {
                     .font_family(claudius_gpui_theme::fonts::MONO)
                     .text_size(px(12.))
                     .line_height(px(16.))
-                    .child(cmd.clone())
+                    .child(said(
+                        div().child(cmd.clone()),
+                        "permission-nonblocking-command-text",
+                        cmd.clone(),
+                    ))
                     .a11y()
                     .keyboard_scroll(c.accent),
             );
@@ -411,7 +447,13 @@ impl PermissionView {
                         .font_family(claudius_gpui_theme::fonts::MONO)
                         .text_size(px(12.))
                         .line_height(px(16.))
-                        .child(card.input_text.clone()),
+                        .child(said(
+                            div().child(card.input_text.clone()),
+                            "permission-nonblocking-input-text",
+                            card.input_text.clone(),
+                        ))
+                        .a11y()
+                        .keyboard_scroll(c.accent),
                 );
             }
         }
@@ -426,7 +468,11 @@ impl PermissionView {
                     .text_size(px(11.))
                     .text_color(amber_icon)
                     .children(icon("Shield", 12., amber_icon))
-                    .child(docked_hidden_chars_text(card.hidden_char_count)),
+                    .child(said(
+                        div().child(docked_hidden_chars_text(card.hidden_char_count)),
+                        "permission-nonblocking-hidden-chars",
+                        docked_hidden_chars_text(card.hidden_char_count),
+                    )),
             );
         }
 
@@ -450,6 +496,7 @@ impl PermissionView {
                     false,
                     &c,
                 )
+                .aria_description(approves.clone())
                 .on_click(cx.listener(|this, _, _, cx| this.resolve(Decision::AllowOnce, cx))),
             );
         if !card.hide_always_buttons {
@@ -465,6 +512,7 @@ impl PermissionView {
                     Look::Secondary,
                     &c,
                 )
+                .aria_description(approves.clone())
                 .on_click(
                     cx.listener(|this, _, _, cx| this.resolve(Decision::AllowAlwaysSession, cx)),
                 ),
@@ -530,6 +578,7 @@ impl Render for PermissionView {
         }
         let c = self.colors;
         let card = self.card.clone();
+        let approves = SharedString::from(card.approval_description());
         let show_deny = self.form.show_deny;
         let feedback = show_deny.then(|| self.ensure_feedback(window, cx));
         let amber_fg = tint(&c, "amber-300", "amber-700");
@@ -543,20 +592,35 @@ impl Render for PermissionView {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .child(caps("Permission required", &c).debug_selector(|| "permission-caps".into()));
+            .child(
+                said(
+                    caps("Permission required", &c),
+                    "permission-caps",
+                    "PERMISSION REQUIRED",
+                )
+                .debug_selector(|| "permission-caps".into()),
+            );
         if let Some(q) = &card.queue_label {
             badges = badges.child(
-                pill(q.clone(), h(c.foreground), h(c.border), h(c.panel_2))
-                    .debug_selector(|| "permission-queue-count".into()),
+                said(
+                    pill(q.clone(), h(c.foreground), h(c.border), h(c.panel_2)),
+                    "permission-queue-count",
+                    q.clone(),
+                )
+                .debug_selector(|| "permission-queue-count".into()),
             );
         }
         if let Some(agent) = &card.agent_badge {
             badges = badges.child(
-                pill(
+                said(
+                    pill(
+                        agent.clone(),
+                        h(c.accent),
+                        a(c.accent, 30.),
+                        a(c.accent, 10.),
+                    ),
+                    "permission-agent-badge",
                     agent.clone(),
-                    h(c.accent),
-                    a(c.accent, 30.),
-                    a(c.accent, 10.),
                 )
                 .debug_selector(|| "permission-agent-badge".into()),
             );
@@ -572,8 +636,12 @@ impl Render for PermissionView {
                 )
             };
             badges = badges.child(
-                pill(m.text.clone(), fg, border, bg)
-                    .debug_selector(|| "permission-mcp-source-badge".into()),
+                said(
+                    pill(m.text.clone(), fg, border, bg),
+                    "permission-mcp-source-badge",
+                    m.text.clone(),
+                )
+                .debug_selector(|| "permission-mcp-source-badge".into()),
             );
         }
         let note = |sel: &'static str, icon_name: &str, fg, border, bg, body: SharedString| {
@@ -593,9 +661,13 @@ impl Render for PermissionView {
                 .line_height(px(16.))
                 .text_color(fg)
                 .children(icon(icon_name, 12., fg))
-                .child(div().min_w_0().flex_1().child(body))
+                .child(said(
+                    div().min_w_0().flex_1().child(body.clone()),
+                    sel,
+                    body,
+                ))
         };
-        let mut head = div().min_w_0().flex_1().child(badges).child(
+        let mut head = div().min_w_0().flex_1().child(badges).child(said(
             div()
                 .debug_selector(|| "permission-summary".into())
                 .mt(px(2.))
@@ -603,7 +675,9 @@ impl Render for PermissionView {
                 .line_height(px(TEXT_SM_LINE))
                 .font_weight(FontWeight::MEDIUM)
                 .child(card.summary.clone()),
-        );
+            "permission-summary",
+            card.summary.clone(),
+        ));
         if let Some(d) = &card.description {
             // `max-h-32 overflow-y-auto scroll-thin`: its own scroll box.
             head = head.child(
@@ -615,11 +689,13 @@ impl Render for PermissionView {
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(h(c.muted))
-                        .child(
+                        .child(said(
                             div()
                                 .debug_selector(|| "permission-description-text".into())
                                 .child(d.clone()),
-                        ),
+                            "permission-description-text",
+                            d.clone(),
+                        )),
                 )
                 .frame(|f| f.mt(px(4.)))
                 .wrap_scroller(move |body, handle| {
@@ -757,11 +833,13 @@ impl Render for PermissionView {
                         .font_family(fonts::MONO)
                         .text_size(px(12.))
                         .line_height(px(16.))
-                        .child(
+                        .child(said(
                             div()
                                 .debug_selector(|| "permission-input-text".into())
                                 .child(card.input_text.clone()),
-                        ),
+                            "permission-input-text",
+                            card.input_text.clone(),
+                        )),
                 )
                 .wrap_scroller(move |body, handle| {
                     body.scroll_focus_into_view(handle)
@@ -800,8 +878,10 @@ impl Render for PermissionView {
                     .text_size(px(12.))
                     .text_color(h(c.muted))
                     .children(icon("Lightbulb", 14., h(c.accent)))
-                    .child(div().min_w_0().child(
-                        "Tip: Auto mode runs safe commands like this without asking each time.",
+                    .child(said(
+                        div().min_w_0().child(AUTO_MODE_TIP),
+                        "permission-auto-mode-tip",
+                        AUTO_MODE_TIP,
                     ))
                     .child(
                         div().ml_auto().child(
@@ -813,6 +893,7 @@ impl Render for PermissionView {
                                 false,
                                 &c,
                             )
+                            .aria_description(approves.clone())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(PermissionAction::SwitchToAutoAndAllow, cx)
                             })),
@@ -835,11 +916,13 @@ impl Render for PermissionView {
                 ..Default::default()
             };
             let (text, codes) = line;
+            // The no-break spaces are its `<code>` parts' padding.
+            let line = text.replace('\u{00A0}', "");
             let text = StyledText::new(text)
                 .with_highlights(codes.iter().cloned().map(|r| (r, code)))
                 .with_font_family_overrides(codes.into_iter().map(|r| (r, fonts::MONO.into())));
             self.always_layout = Some(text.layout().clone());
-            scroll_body = scroll_body.child(
+            scroll_body = scroll_body.child(said(
                 div()
                     .debug_selector(|| "permission-always-rule".into())
                     .border_t_1()
@@ -851,7 +934,9 @@ impl Render for PermissionView {
                     .line_height(relative(PAGE_LEADING))
                     .text_color(fg)
                     .child(text),
-            );
+                "permission-always-rule",
+                line,
+            ));
         }
 
         let root = panel(&c, card_w)
@@ -893,6 +978,7 @@ impl Render for PermissionView {
                     false,
                     &c,
                 )
+                .aria_description(approves.clone())
                 .on_click(cx.listener(|this, _, _, cx| this.resolve(Decision::AllowOnce, cx))),
             );
         if !card.hide_always_buttons {
@@ -907,6 +993,7 @@ impl Render for PermissionView {
                             false,
                             &c,
                         )
+                        .aria_description(approves.clone())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.resolve(Decision::AllowAlwaysSession, cx)
                         })),
@@ -920,6 +1007,7 @@ impl Render for PermissionView {
                             false,
                             &c,
                         )
+                        .aria_description(approves.clone())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.resolve(Decision::AllowAlwaysSave("projectSettings"), cx)
                         })),
@@ -933,6 +1021,7 @@ impl Render for PermissionView {
                             false,
                             &c,
                         )
+                        .aria_description(approves.clone())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.resolve(Decision::AllowAlwaysSave("userSettings"), cx)
                         })),

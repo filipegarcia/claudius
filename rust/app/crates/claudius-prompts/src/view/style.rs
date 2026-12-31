@@ -9,7 +9,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    StyleRefinement, Styled as _, div, px, relative,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px, relative,
 };
 
 /// The palette colors the cards use.
@@ -287,6 +287,12 @@ pub fn pill(text: impl Into<SharedString>, fg: Hsla, border: Hsla, bg: Hsla) -> 
         .line_height(relative(PAGE_LEADING))
         .text_color(fg)
         .child(text.into())
+}
+
+/// `el` read out as `text`, the text drawn in it: one static text, whatever the
+/// element's lines and highlights. `id` is its own within the card.
+pub fn said(el: Div, id: &'static str, text: impl Into<SharedString>) -> Stateful<Div> {
+    el.id(id).role(Role::Label).aria_value(text)
 }
 
 /// The dimmed backdrop a modal card sits on (`fixed inset-0 bg-black/60`),

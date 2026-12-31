@@ -9,17 +9,20 @@
 use std::sync::Arc;
 
 use claudius_a11y::probe::{self, Snapshot};
-use claudius_a11y::{Role, Toggled};
+use claudius_a11y::{Role, Toggled, Tree};
 use claudius_gpui_theme::ThemeName;
+use claudius_prompts::permission::{PermissionCard, docked_hidden_chars_text, hidden_chars_text};
 use claudius_prompts::target::samples;
 use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, ParentElement as _, Render,
-    Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px,
-    size,
+    StatefulInteractiveElement as _, Styled as _, TestAppContext, TestDispatcher,
+    VisualTestContext, Window, WindowOptions, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
+use gpui_kit::accesskit::{Action, ActionRequest, TreeId};
+use gpui_kit::prelude::FluentBuilder as _;
 use serde_json::{Value, json};
 
 struct Host {
@@ -506,5 +509,152 @@ fn command_and_plan_are_keyboard_stops_only_on_overflow() {
             let (_host, mut cx) = open(&mut app, t);
             assert_eq!(node(&mut cx, id).focusable(), long, "{id}");
         }
+    }
+}
+
+/// A permission request with every row a card can show.
+fn full_permission(id: &str, non_blocking: bool) -> Value {
+    let mut event = samples::permission_bash(id);
+    event["title"] = json!("Claude wants to run a command");
+    event["description"] = json!("Pushes the branch");
+    event["input"]["command"] = json!("cat no\u{200B}tes.txt");
+    event["safetyReason"] = json!("Writes outside the folder");
+    event["worktreeRemoval"] = json!({ "reason": "It has changes" });
+    event["symlink"] =
+        json!({ "target": "/etc/hosts", "outsideWorkingDirs": true, "operation": "modify" });
+    event["hookAsk"] = json!({ "reason": "a rule" });
+    event["agentId"] = json!("explorer-2");
+    event["nonBlocking"] = json!(non_blocking);
+    event
+}
+
+/// The card's static texts and its buttons' names, in reading order, and
+/// `Allow once`'s description. No draw is forced.
+fn read_card(cx: &mut VisualTestContext) -> (Vec<String>, String) {
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| Tree::of(window)).expect("a tree");
+    let read = tree
+        .find_all(|n| matches!(n.role(), Role::Label | Role::Button))
+        .into_iter()
+        .filter_map(|id| {
+            let n = tree.node(id)?;
+            n.value().or(n.label()).map(str::to_owned)
+        })
+        .collect();
+    let allow = tree.find(Role::Button, "Allow once").expect("the button");
+    let about = tree.node(allow).unwrap().description();
+    (read, about.unwrap_or_default().to_owned())
+}
+
+#[test]
+fn a_permission_cards_texts_are_read_once_and_before_its_buttons() {
+    for non_blocking in [false, true] {
+        let t = FixturePrompts::new("s1");
+        t.event(full_permission("r1", non_blocking));
+        let card = PermissionCard::new(&full_permission("r1", non_blocking), Some(1), true);
+        let mut app = app();
+        let (_host, mut cx) = open(&mut app, t.clone());
+        assert!(cx.simulate_a11y_activation());
+        if !non_blocking {
+            let toggle = cx.debug_bounds("permission-input-toggle").unwrap();
+            cx.simulate_click(toggle.center(), Modifiers::none());
+        }
+        let (read, about) = read_card(&mut cx);
+
+        let mut texts = vec![
+            card.summary.clone(),
+            card.description.clone().unwrap(),
+            card.agent_badge.clone().unwrap(),
+            card.hook_text().unwrap(),
+            card.safety_reason_text().unwrap(),
+            card.worktree_removal_text().unwrap(),
+        ];
+        let symlink = card.symlink.as_ref().unwrap();
+        if non_blocking {
+            texts.push(card.command.clone().unwrap());
+            texts.push(symlink.docked_text());
+            texts.push(docked_hidden_chars_text(card.hidden_char_count));
+        } else {
+            texts.push(card.input_text.clone());
+            texts.push(symlink.text());
+            texts.push(hidden_chars_text(card.hidden_char_count));
+        }
+        let button = read.iter().position(|r| r == "Allow once").unwrap();
+        for text in &texts {
+            let at: Vec<usize> = (0..read.len()).filter(|i| read[*i] == *text).collect();
+            assert_eq!(at.len(), 1, "{text:?} in {read:#?}");
+            assert!(at[0] < button, "{text:?} in {read:#?}");
+        }
+        // As drawn: hidden characters are spelled out.
+        assert!(read.iter().all(|r| !r.contains('\u{200B}')), "{read:#?}");
+
+        // The button's description has the warnings, then the summary.
+        assert!(about.ends_with(&card.summary), "{about}");
+        for text in &texts[4..6] {
+            assert!(about.contains(text), "{text:?} in {about}");
+        }
+    }
+}
+
+/// The accessibility press of the node named `name`.
+fn a11y_press(cx: &mut VisualTestContext, name: &str) {
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| Tree::of(window)).expect("a tree");
+    let target_node = tree.find(Role::Button, name).expect("the button");
+    cx.simulate_a11y_action(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: None,
+    });
+    cx.run_until_parked();
+}
+
+/// Two buttons in one place, the first drawn under the second.
+struct Stacked {
+    hidden: bool,
+    pressed: Vec<&'static str>,
+}
+
+impl Render for Stacked {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hidden = self.hidden;
+        let button = |name: &'static str, cx: &mut Context<Self>| {
+            div()
+                .id(name)
+                .role(Role::Button)
+                .aria_label(name)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(100.))
+                .occlude()
+                .on_click(cx.listener(move |this, _, _, _| this.pressed.push(name)))
+        };
+        div()
+            .size_full()
+            .relative()
+            .child(button("under", cx))
+            .child(button("over", cx).when(hidden, |d| d.invisible()))
+    }
+}
+
+#[test]
+fn a_press_runs_the_buttons_own_click() {
+    for hidden in [false, true] {
+        let mut app = app();
+        let (view, cx) = app.add_window_view(|_, _| Stacked {
+            hidden,
+            pressed: Vec::new(),
+        });
+        assert!(cx.simulate_a11y_activation());
+        a11y_press(cx, "under");
+        a11y_press(cx, "over");
+        let want: &[&str] = if hidden {
+            &["under"]
+        } else {
+            &["under", "over"]
+        };
+        assert_eq!(view.read_with(cx, |v, _| v.pressed.clone()), want);
     }
 }

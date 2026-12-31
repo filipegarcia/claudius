@@ -345,6 +345,32 @@ impl PermissionCard {
         }
     }
 
+    /// What the approving buttons say besides their name: the card's warnings,
+    /// then its summary. The TS has none; there the card's text is read first.
+    pub fn approval_description(&self) -> String {
+        let hidden = self.hidden_char_count;
+        let symlink = |s: &SymlinkRow| match self.non_blocking {
+            true => s.docked_text(),
+            false => s.text(),
+        };
+        [
+            (hidden > 0).then(|| match self.non_blocking {
+                true => docked_hidden_chars_text(hidden),
+                false => hidden_chars_text(hidden),
+            }),
+            self.safety_reason_text(),
+            self.symlink.as_ref().map(symlink),
+            self.worktree_removal_text(),
+            self.auto_mode_unchecked
+                .then(|| AUTO_MODE_UNCHECKED_TEXT.to_owned()),
+            Some(self.summary.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+    }
+
     /// The docked card's Claude line: `Claude: ` and the description.
     pub fn claude_description_text(&self) -> Option<String> {
         self.claude_description
