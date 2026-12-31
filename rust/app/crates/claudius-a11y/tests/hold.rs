@@ -268,6 +268,27 @@ fn a_row_that_goes_away_leaves_the_next_one_in_place() {
     assert_eq!(places, [at]);
 }
 
+/// Rows that trade places are no change above: the others stay, whichever
+/// of the two was the first on screen.
+#[test]
+fn rows_that_trade_places_leave_the_others() {
+    for (a, b) in [(3, 4), (3, 7), (0, 3)] {
+        let mut app = app();
+        let mut ui = open(&mut app, |_| {});
+        ui.scroll_to(85.);
+        // The same heights, so that only the two move.
+        ui.change("r6", |p| p.rows.iter_mut().for_each(|r| r.1 = 25.));
+        let at = ui.at("r6");
+        assert_eq!(ui.change("r6", |p| p.rows.swap(a, b)), [at], "{a}, {b}");
+        // And with a row that comes in above in the same frame.
+        let places = ui.change("r6", |p| {
+            p.rows.swap(a, b);
+            insert(p);
+        });
+        assert_eq!(places, [at], "{a}, {b} and a new one");
+    }
+}
+
 #[test]
 fn at_the_top_the_new_row_shows() {
     let mut app = app();

@@ -24,7 +24,10 @@
 //! **Which row.** The first one, whole or cut, that the last frame's layout
 //! shows at the offset the area has now. If it is gone, the next one on
 //! screen that is still there, then the nearest one above, then the nearest
-//! below. A row can change its own height: its top is what stays.
+//! below. A row can change its own height: its top is what stays. When the
+//! rows that are left changed their order (two tasks that trade places),
+//! no single one of them says what happened above: the area moves by what
+//! most of those on screen moved, and stays if there is no such move.
 //!
 //! **The offset is moved, not restored**, so whatever else moved it since
 //! the last frame counts in full: a wheel, a Tab's reveal, the page itself.
@@ -164,20 +167,54 @@ impl Hold {
 }
 
 /// How far the row to hold moved down from `old` to `new`, with `top` to
-/// `bottom` of the old content on screen: `None` when no row is in both.
+/// `bottom` of the old content on screen: `None` when there is none.
 fn moved(old: &[Row], new: &[Row], top: Pixels, bottom: Pixels) -> Option<Pixels> {
     if old == new {
         return (!old.is_empty()).then_some(px(0.));
     }
-    let tops: HashMap<&SharedString, Pixels> = new.iter().map(|r| (&r.key, r.top)).collect();
-    let by = |r: &Row| tops.get(&r.key).map(|now| *now - r.top);
+    let now: HashMap<&SharedString, (usize, Pixels)> = new
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (&r.key, (i, r.top)))
+        .collect();
+    let by = |r: &Row| now.get(&r.key).map(|(_, now)| *now - r.top);
     let above = |r: &&Row| r.bottom <= top;
     let below = |r: &&Row| r.top >= bottom;
-    old.iter()
-        .filter(|r| !above(r) && !below(r))
-        .find_map(by)
+    let on_screen = || old.iter().filter(|r| !above(r) && !below(r));
+    let left = || on_screen().filter_map(by);
+    if !old
+        .iter()
+        .filter_map(|r| now.get(&r.key).map(|(i, _)| *i))
+        .is_sorted()
+    {
+        // Following a row to its new place would move all the others.
+        return shared(left());
+    }
+    left()
+        .next()
         .or_else(|| old.iter().rev().filter(above).find_map(by))
-        .or_else(|| old.iter().filter(below).find_map(by))
+        // Only in the place of one that was on screen.
+        .or_else(|| {
+            on_screen()
+                .next()
+                .and(old.iter().filter(below).find_map(by))
+        })
+}
+
+/// What most of the rows moved: nothing, when no move is the most common
+/// one. `None` for no rows.
+fn shared(moves: impl Iterator<Item = Pixels>) -> Option<Pixels> {
+    let mut counts: Vec<(Pixels, usize)> = Vec::new();
+    for by in moves {
+        match counts.iter_mut().find(|(m, _)| (*m - by).abs() < STILL) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((by, 1)),
+        }
+    }
+    let most = counts.iter().map(|(_, n)| *n).max()?;
+    let mut top = counts.iter().filter(|(_, n)| *n == most);
+    let first = top.next().map(|(by, _)| *by)?;
+    Some(if top.next().is_some() { px(0.) } else { first })
 }
 
 /// A row that keeps its place in the scroll area around it while the
@@ -323,5 +360,31 @@ mod tests {
         assert_eq!(by(&OLD, &[], 25.), None);
         assert_eq!(by(&[], &OLD, 25.), None);
         assert_eq!(by(&[], &[], 25.), None);
+        // No row was on screen (`e` is below it): none takes its place.
+        let old = [Row {
+            key: "e".into(),
+            top: px(90.),
+            bottom: px(100.),
+        }];
+        let new = [Row {
+            key: "e".into(),
+            top: px(120.),
+            bottom: px(130.),
+        }];
+        assert_eq!(moved(&old, &new, px(5.), px(45.)), None);
+    }
+
+    #[test]
+    fn rows_in_another_order_move_it_by_what_most_of_them_moved() {
+        // On screen: b, c, d. `b` and `a` traded places, 5 px came in.
+        let old = [("a", 10.), ("b", 20.), ("c", 9.), ("d", 50.)];
+        let new = [("x", 5.), ("b", 20.), ("a", 10.), ("c", 9.), ("d", 50.)];
+        assert_eq!(by(&old, &new, 15.), Some(5.));
+        // Each one moved by another length: it stays.
+        let new = [("d", 50.), ("c", 9.), ("b", 20.), ("a", 10.)];
+        assert_eq!(by(&old, &new, 15.), Some(0.));
+        // Only `b` on screen: it is the one to follow.
+        let old = [("a", 10.), ("b", 80.)];
+        assert_eq!(by(&old, &[("b", 80.), ("a", 10.)], 20.), Some(-10.));
     }
 }

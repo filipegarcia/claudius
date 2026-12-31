@@ -254,3 +254,36 @@ fn a_press_on_one_loop_released_on_another_cancels_nothing() {
     ui.cx.run_until_parked();
     assert_eq!(ui.cancelling(), Vec::<String>::new());
 }
+
+/// Two subagents trade places as they report progress (the longest is
+/// first), with the first one cut by the rail's top edge.
+#[test]
+fn two_tasks_trading_places_leave_the_rows_under_them() {
+    let mut app = app();
+    let mut ui = open(&mut app, 3);
+    let duration = |s: &mut ChatState, id: &str, ms: f64| {
+        s.tasks.insert(
+            id.into(),
+            from!(json!({
+                "taskId": id, "description": format!("desc {id}"), "status": "running",
+                "taskType": "local_agent", "startedAt": T0 - 5_000.0, "durationMs": ms,
+            })),
+        );
+    };
+    ui.update(|s| {
+        duration(s, "a1", 2_000.);
+        duration(s, "a2", 1_000.);
+    });
+    let top = ui.cx.debug_bounds("rail-scroll").unwrap().top();
+    let first = ui.cx.debug_bounds("task-row-a1").unwrap();
+    ui.wheel("rail-scroll", f32::from(first.top() - top) + 10.);
+    let first = ui.cx.debug_bounds("task-row-a1").unwrap();
+    assert!(first.top() < top && first.bottom() > top, "cut: {first:?}");
+    let aimed = ui.at("scheduled-loop-cancel-c1");
+    ui.update(|s| duration(s, "a2", 3_000.));
+    assert!(
+        ui.at("task-row-a2").y < ui.at("task-row-a1").y,
+        "they swapped"
+    );
+    assert_eq!(ui.at("scheduled-loop-cancel-c1"), aimed);
+}
