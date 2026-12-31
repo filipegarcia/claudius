@@ -614,6 +614,11 @@ impl ShellState {
         self.reads_sent
     }
 
+    /// The workspace the guard is asking about.
+    fn guard_id(&self) -> Option<String> {
+        self.guard.as_ref().map(|g| g.id.clone())
+    }
+
     /// Whether read `n`'s answer (`ok`: a list) still counts: not once a
     /// list sent after it was applied, which is newer (GF195).
     pub fn workspaces_read_lands(&mut self, n: u64, ok: bool) -> bool {
@@ -1077,10 +1082,6 @@ impl ShellState {
     /// the same id waits for the same ask, and one it let through needs no
     /// other. An id it has seen in the list stays let through when the list
     /// drops it (U21p6i6, `seenId`); leaving the id and coming back asks.
-    fn guard_id(&self) -> Option<String> {
-        self.guard.as_ref().map(|g| g.id.clone())
-    }
-
     fn arrive(&mut self, bump_on_switch: bool) -> Vec<Effect> {
         let mut out = Vec::new();
         // Another page or another workspace's chat, also one the guard still
