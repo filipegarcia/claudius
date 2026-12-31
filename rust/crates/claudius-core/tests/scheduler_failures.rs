@@ -1,6 +1,6 @@
 //! A scheduled run that ends by an error of Claudius's own leaves its job
-//! free: recorded as an error, armed for its next slot, and Run now works
-//! (GF871).
+//! free: recorded as an error, armed for its next slot, and Run now works.
+//! A panic (GF871), and a write or read of the store that fails (GF860).
 //!
 //! On a paused clock, moved by hand, with the fake CLI. Unlike the TS, where
 //! such a job stays in flight until the restart.
@@ -136,4 +136,89 @@ async fn a_run_that_panics_is_an_error_and_the_job_goes_on() {
     w.next_slot().await;
     w.assert_ready();
     assert_eq!(w.runs(), ["error", "error", "error"]);
+}
+
+/// Each write of a run in turn fails once. A run that couldn't be recorded
+/// shows as an error; the last write is only the next slot's time.
+#[cfg(debug_assertions)]
+#[tokio::test(start_paused = true)]
+async fn one_failed_write_does_not_stop_the_job() {
+    for (nth, shown) in (1..).zip(["error", "error", "error", "error", "success"]) {
+        let w = World::new(json!({}));
+        w.sched.store().fail_write(nth);
+        w.next_slot().await;
+        w.assert_ready();
+        assert_eq!(w.job()["lastStatus"], shown, "write {nth}");
+        assert_eq!(w.runs(), [shown], "write {nth}");
+        assert!(w.run_now().await, "write {nth}");
+        w.next_slot().await;
+        w.assert_ready();
+        assert_eq!(w.runs(), [shown, "success", "success"], "write {nth}");
+
+        // Run now says so itself.
+        if shown == "error" {
+            w.sched.store().fail_write(nth);
+            assert!(!w.run_now().await, "write {nth}");
+            assert!(w.run_now().await, "write {nth}");
+        }
+    }
+}
+
+/// The same for a run that is skipped.
+#[cfg(debug_assertions)]
+#[tokio::test(start_paused = true)]
+async fn one_failed_write_of_a_skipped_run_does_not_stop_the_job() {
+    for nth in 1..=3 {
+        let w = World::new(json!({}));
+        let mut job = w.job();
+        job["cwd"] = json!(w.at("gone"));
+        w.sched.store().save_job(job).unwrap();
+        w.sched.store().fail_write(nth);
+        w.next_slot().await;
+        w.assert_ready();
+        w.next_slot().await;
+        w.assert_ready();
+        assert_eq!(w.runs().last().unwrap(), "skipped", "write {nth}");
+    }
+}
+
+/// The store can't be read when the job is due: it runs at the first slot
+/// after that.
+#[tokio::test(start_paused = true)]
+async fn a_job_due_while_its_file_cannot_be_read_runs_later() {
+    let w = World::new(json!({}));
+    let good = std::fs::read(w.at("jobs.json")).unwrap();
+    std::fs::write(w.at("jobs.json"), "{").unwrap();
+    for _ in 0..2 {
+        w.next_slot().await;
+        w.assert_ready();
+    }
+    std::fs::write(w.at("jobs.json"), good).unwrap();
+    assert!(w.runs().is_empty());
+    w.next_slot().await;
+    w.assert_ready();
+    assert_eq!(w.runs(), ["success"]);
+}
+
+/// The history is replaced, never written over: whoever has the old file
+/// open still reads all of it, and no temp file is left.
+#[tokio::test(start_paused = true)]
+async fn the_runs_file_is_replaced_whole() {
+    let w = World::new(json!({}));
+    assert!(w.run_now().await);
+    let dir = w.at("jobs/j");
+    let file = dir.join("runs.jsonl");
+    let before = std::fs::read(&file).unwrap();
+    let open = std::fs::File::open(&file).unwrap();
+    let mut run = w.sched.store().list_runs(&Some(json!("j")), 1.0).unwrap();
+    run[0]["note"] = json!("changed");
+    w.sched.store().update_run(&run[0]).unwrap();
+    assert_eq!(std::io::read_to_string(open).unwrap().into_bytes(), before);
+    assert_eq!(
+        w.sched.store().list_runs(&Some(json!("j")), 1.0).unwrap(),
+        run
+    );
+    let names = std::fs::read_dir(&dir).unwrap().flatten();
+    let tmp = names.filter(|e| e.path().extension().is_some_and(|x| x == "tmp"));
+    assert_eq!(tmp.count(), 0);
 }

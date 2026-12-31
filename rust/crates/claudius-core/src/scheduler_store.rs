@@ -21,6 +21,8 @@
 
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+#[cfg(debug_assertions)]
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Mutex};
 
 use claudius_agent::js;
@@ -346,6 +348,9 @@ pub struct SchedulerStore {
     clock: Arc<dyn Clock>,
     /// `withJobsLock`.
     lock: Mutex<()>,
+    /// [`Self::fail_write`]; 0 is none.
+    #[cfg(debug_assertions)]
+    fail_write: std::sync::atomic::AtomicUsize,
 }
 
 impl SchedulerStore {
@@ -363,6 +368,8 @@ impl SchedulerStore {
             root,
             clock,
             lock: Mutex::new(()),
+            #[cfg(debug_assertions)]
+            fail_write: Default::default(),
         }
     }
 
@@ -427,7 +434,7 @@ impl SchedulerStore {
             std::process::id(),
             js::number_to_string(self.clock.now_ms())
         ));
-        write_text(
+        self.write(
             &tmp,
             &(js::stringify_pretty(&json!({ "jobs": jobs })) + "\n"),
             false,
@@ -572,13 +579,15 @@ impl SchedulerStore {
     }
 
     /// `appendRun(run)`: one line onto the job's runs file (made with its
-    /// directory), then the rotation.
+    /// directory), then the rotation. Under the lock, as [`Self::update_run`]
+    /// is: a job can start again while its last run is still being recorded.
     pub fn append_run(&self, run: &Value) -> Result<(), StoreError> {
+        let _g = self.locked();
         let files = self.job_files(&prop(run, "jobId"))?;
         if let Some(parent) = files.runs.parent() {
             mkdir_p(parent)?;
         }
-        write_text(&files.runs, &(js::stringify(run) + "\n"), true)?;
+        self.write(&files.runs, &(js::stringify(run) + "\n"), true)?;
         self.rotate_if_needed(&files)
     }
 
@@ -586,6 +595,7 @@ impl SchedulerStore {
     /// unreadable file is left alone. Empty lines are dropped and every
     /// other line (unparseable, not an object) is kept as it reads.
     pub fn update_run(&self, run: &Value) -> Result<(), StoreError> {
+        let _g = self.locked();
         let files = match self.job_files(&prop(run, "jobId")) {
             Ok(f) => f,
             Err(StoreError::Escape(_)) => return Ok(()),
@@ -607,7 +617,48 @@ impl SchedulerStore {
                 _ => l,
             })
             .collect();
-        write_text(&files.runs, &(next.join("\n") + "\n"), false)
+        self.replace_runs(&files.runs, &next)
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn write(&self, p: &Path, text: &str, append: bool) -> Result<(), StoreError> {
+        write_text(p, text, append)
+    }
+
+    #[cfg(debug_assertions)]
+    fn write(&self, p: &Path, text: &str, append: bool) -> Result<(), StoreError> {
+        let left = &self.fail_write;
+        if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)) == Ok(1) {
+            let full = std::io::ErrorKind::StorageFull.into();
+            return Err(fs_error(full, "write", None, None));
+        }
+        write_text(p, text, append)
+    }
+
+    /// For tests: the `nth` write from now fails as on a full disk. Debug
+    /// builds only: a release build has no such switch.
+    #[doc(hidden)]
+    #[cfg(debug_assertions)]
+    pub fn fail_write(&self, nth: usize) {
+        self.fail_write.store(nth, SeqCst);
+    }
+
+    /// The runs file with these lines, through a temp file and a rename: cut
+    /// short halfway, a write in place loses the history (GF860).
+    fn replace_runs(&self, file: &Path, lines: &[&str]) -> Result<(), StoreError> {
+        let mut tmp = file.as_os_str().to_owned();
+        tmp.push(format!(".{}.tmp", std::process::id()));
+        let tmp = PathBuf::from(tmp);
+        let written = self
+            .write(&tmp, &(lines.join("\n") + "\n"), false)
+            .and_then(|()| {
+                std::fs::rename(&tmp, file)
+                    .map_err(|e| fs_error(e, "rename", Some(&tmp), Some(file)))
+            });
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
     }
 
     /// `listRuns(jobId, limit)`: every line that parses, `.slice(-limit)`,
@@ -642,8 +693,8 @@ impl SchedulerStore {
             return Ok(());
         }
         let overflow = lines.len() - MAX_RUNS_PER_JOB;
-        write_text(&files.archive, &(lines[..overflow].join("\n") + "\n"), true)?;
-        write_text(&files.runs, &(lines[overflow..].join("\n") + "\n"), false)
+        self.write(&files.archive, &(lines[..overflow].join("\n") + "\n"), true)?;
+        self.replace_runs(&files.runs, &lines[overflow..])
     }
 }
 
@@ -832,6 +883,30 @@ mod tests {
             std::fs::read_to_string(dir.join("runs.jsonl")).unwrap(),
             "null\n{\"jobId\":\"j\",\"v\":2}\n{\"jobId\":\"j\",\"v\":2}\n{\"id\":\"a\"}\n"
         );
+    }
+
+    /// Past the 200 lines, where every new run rewrites the file (GF860).
+    #[test]
+    fn runs_recorded_at_once_all_stay() {
+        let (_t, store) = store();
+        let run = |id: String, v: u32| json!({"id": id, "jobId": "j", "v": v});
+        for n in 0..MAX_RUNS_PER_JOB {
+            store.append_run(&run(format!("old{n}"), 0)).unwrap();
+        }
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let (store, run) = (&store, &run);
+                s.spawn(move || {
+                    for n in 0..20 {
+                        store.append_run(&run(format!("{t}-{n}"), 1)).unwrap();
+                        store.update_run(&run(format!("{t}-{n}"), 2)).unwrap();
+                    }
+                });
+            }
+        });
+        let runs = store.list_runs(&Some(json!("j")), f64::INFINITY).unwrap();
+        assert_eq!(runs.len(), MAX_RUNS_PER_JOB);
+        assert_eq!(runs.iter().filter(|r| r["v"] == 2).count(), 80);
     }
 
     #[test]

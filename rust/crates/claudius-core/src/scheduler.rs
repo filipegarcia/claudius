@@ -878,13 +878,19 @@ impl Scheduler {
         let Some(stored) = self.store.patch_job(&id, &patch)?.filter(enabled_job) else {
             return Ok(());
         };
-        let fire_at = fire_at as f64;
+        self.set_timer(id, stored, fire_at as f64);
+        Ok(())
+    }
+
+    /// The job's timer for `fire_at`, in place of any it has.
+    fn set_timer(self: &Arc<Self>, id: JsValue, stored: Value, fire_at: f64) {
+        let key = key_of(&id);
         let now = self.clock.now_ms();
         let delay = node_delay((fire_at - now).clamp(0.0, MAX_TIMEOUT_MS));
         let seq = self.seq.fetch_add(1, Ordering::SeqCst);
         let mut st = self.state();
         if st.stopped {
-            return Ok(());
+            return;
         }
         let timer = Timer {
             seq,
@@ -906,7 +912,6 @@ impl Scheduler {
         } else {
             self.timers_changed.notify_one();
         }
-        Ok(())
     }
 
     /// Wait for the timers and wake each when it's due, until none is left
@@ -966,7 +971,7 @@ impl Scheduler {
     /// The timer's callback: re-arm when it woke early (the 24 h cap),
     /// else fire the job as stored now if it's still enabled.
     fn on_timer(self: &Arc<Self>, key: &str, seq: u64, id: JsValue, stored: Value, fire_at: f64) {
-        let _arming = lock(&self.arming);
+        let arming = lock(&self.arming);
         match self.state().timers.get_mut(key) {
             Some(t) if t.seq == seq => t.fired = true,
             _ => return,
@@ -990,7 +995,11 @@ impl Scheduler {
                 });
             }
             Ok(_) => {}
-            Err(e) => tracing::error!(target: LOG, "[scheduler] fire failed {key} {e}"),
+            Err(e) => {
+                tracing::error!(target: LOG, "[scheduler] fire failed {key} {e}");
+                drop(arming);
+                self.rearm_after_failure(stored, Some(fire_at));
+            }
         }
     }
 
@@ -1016,6 +1025,27 @@ impl Scheduler {
         match self.store.get_job(id)? {
             Some(job) if enabled_job(&job) => self.arm(&job),
             _ => Ok(()),
+        }
+    }
+
+    /// [`Self::rearm_from_store`], and when the store can't be read or
+    /// written, the job as it was: the store may be fine by its next slot,
+    /// where it's read again. Without it one failure stops the job until the
+    /// restart (GF860).
+    fn rearm_after_failure(self: &Arc<Self>, mut job: Value, slot_ms: Option<f64>) {
+        let id = prop(&job, "id");
+        let Err(e) = self.rearm_from_store(&id) else {
+            return;
+        };
+        tracing::error!(target: LOG, "[scheduler] arm failed {} {e}", key_of(&id));
+        // Past the slot that just fired, or it would be due again at once.
+        let last = prop(&job, "lastRunAt").and_then(|v| v.as_f64());
+        if let (Value::Object(job), Some(slot)) = (&mut job, slot_ms) {
+            job.insert("lastRunAt".into(), js_num(last.unwrap_or(0.0).max(slot)));
+        }
+        let _arming = lock(&self.arming);
+        if let Some(fire_at) = self.next_fire_after(&job) {
+            self.set_timer(id, job, fire_at as f64);
         }
     }
 
@@ -1054,9 +1084,9 @@ impl Scheduler {
     /// `fire(job, reArm, slotMs)`: one run of the job. `slot_ms` is the cron
     /// slot a timer fired for (`None` for Run now).
     ///
-    /// Not as TS: whatever ends a run early, a panic included, the job is
-    /// free for its next slot and Run now, and doesn't stay "running"
-    /// (GF871).
+    /// Not as TS: whatever ends a run early, a failed write (GF860) or a
+    /// panic (GF871), the job shows it, and is free for its next slot and
+    /// Run now.
     async fn fire(
         self: &Arc<Self>,
         job: Value,
@@ -1068,7 +1098,11 @@ impl Scheduler {
         let progress = Mutex::new(Progress::default());
         let run = self.run_job(&job, re_arm, slot_ms, &run_id, &progress);
         let res = match AssertUnwindSafe(run).catch_unwind().await {
-            Ok(res) => return res,
+            Ok(Ok(id)) => return Ok(id),
+            // A job TS can't run at all, e.g. one whose id is a number:
+            // left as it leaves it.
+            Ok(Err(e @ (StoreError::Js { .. } | StoreError::Escape(_)))) => return Err(e),
+            Ok(Err(e)) => Err(e),
             Err(_) => {
                 tracing::error!(target: LOG, "[scheduler] run panicked {}", key_of(&id));
                 Ok(run_id.clone())
@@ -1083,16 +1117,38 @@ impl Scheduler {
             self.end_live_run(&key_of(&id), &run_id);
         }
         // Best effort from here on.
+        let mut job = job;
         if let Some(mut record) = record {
+            let note = match &res {
+                Err(e) => format!("Claudius couldn't save this run: {}", e.message()),
+                Ok(_) => RUN_FAILED_INSIDE.to_owned(),
+            };
             record.insert("endedAt".into(), js_num(self.clock.now_ms()));
             record.insert("status".into(), json!("error"));
-            record.insert("note".into(), json!(RUN_FAILED_INSIDE));
-            let _ = self.store.update_run(&Value::Object(record));
-            let failed: JobPatch = vec![("lastStatus".to_owned(), Some(json!("error")))];
+            record.insert("note".into(), json!(note));
+            let started_at = record.get("startedAt").cloned();
+            let record = Value::Object(record);
+            let recorded = self.store.list_runs(&id, f64::INFINITY);
+            let recorded = recorded.is_ok_and(|all| {
+                let this = json!(run_id);
+                all.iter().any(|r| r.get("id") == Some(&this))
+            });
+            let _ = match recorded {
+                true => self.store.update_run(&record),
+                false => self.store.append_run(&record),
+            };
+            let failed: JobPatch = vec![
+                ("lastRunAt".to_owned(), started_at.clone()),
+                ("lastStatus".to_owned(), Some(json!("error"))),
+            ];
             let _ = self.store.patch_job(&id, &failed);
+            // For its next slot if the store can't be read below.
+            if let (Value::Object(job), Some(at)) = (&mut job, started_at) {
+                job.insert("lastRunAt".into(), at);
+            }
         }
         if re_arm {
-            self.rearm_from_store(&id)?;
+            self.rearm_after_failure(job, slot_ms);
         }
         res
     }
@@ -1258,6 +1314,7 @@ impl Scheduler {
             }
         }
         record.insert("transcript".into(), Value::Array(out.transcript));
+        lock(progress).record = Some(record.clone());
         self.store.update_run(&Value::Object(record))?;
         // A patch, not the job read at the start: an edit or a delete made
         // during the run sticks.
