@@ -30,7 +30,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, PaneExt as _, Pressable as _, Role};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _, Role, area_handle, held_row,
+};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_core::js_string::{from_units, units};
@@ -814,6 +816,12 @@ impl Render for RailPanel {
             return collapsed_stripe(self, &m.header, &c, cx);
         }
         let width = rail::rail_width(f32::from(window.viewport_size().width));
+        // The rail changes while the chat runs, and a stop or a × asks
+        // nothing: its section headers and rows stay where they are
+        // ([`held_row`], GF633). What stands over the sections, and the
+        // Tools list (a box that grows, with a scroll of its own), is not
+        // held, so that it can change without moving the rows after it.
+        let handle = area_handle("rail-scroll-handle", window, cx);
         let scroll = div()
             .id("rail-scroll")
             .debug_selector(|| "rail-scroll".into())
@@ -822,6 +830,9 @@ impl Render for RailPanel {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&handle)
+            // Another chat's rail has the same section headers.
+            .held_rows_of(m.session_id.clone().unwrap_or_default())
             .px(px(8.))
             .pt(px(8.))
             .pb(px(8.))
@@ -1945,7 +1956,8 @@ fn section<T>(
     div()
         .debug_selector(sel(format!("activity-section-{key}")))
         .mb(px(12.))
-        .child(
+        .child(held_row(
+            format!("section-{key}"),
             div()
                 .flex()
                 .items_center()
@@ -1984,9 +1996,16 @@ fn section<T>(
                 .children(
                     action.map(|a| div().flex().flex_none().items_center().pr(px(4.)).child(a)),
                 ),
-        )
+        ))
         .when(!s.collapsed, |d| d.child(body()))
         .into_any_element()
+}
+
+/// A section's row, which stays where it is while the ones over it change
+/// (GF633). `id` names it in its section, `kind` the section: a task that
+/// ends moves to another one.
+fn held(kind: &str, id: &str, row: impl IntoElement) -> AnyElement {
+    held_row(format!("{kind}-{id}"), row).into_any_element()
 }
 
 fn list(gap: f32) -> Div {
@@ -2055,7 +2074,7 @@ fn todos_section(
         .map(|r| {
             let (tid, did) = (r.id.clone(), r.id.clone());
             let group = format!("rail-todo-{}", r.id);
-            div()
+            let row = div()
                 .group(group.clone())
                 .debug_selector(sel(format!("rail-todo-{}-{}", r.status, r.id)))
                 .flex()
@@ -2106,8 +2125,8 @@ fn todos_section(
                         .tooltip(tip("Delete this item from the list"))
                         .on_click(cx.listener(move |this, _, _, _| this.delete_todo(&did)))
                         .a11y(),
-                )
-                .into_any_element()
+                );
+            held("todo", &r.id, row)
         })
         .collect();
     let empty = s.body.empty;
@@ -2366,7 +2385,11 @@ fn tasks_section(
     cx: &mut Context<RailPanel>,
 ) -> AnyElement {
     let wired = this.message_wired;
-    let rows: Vec<AnyElement> = s.body.iter().map(|t| task_row(t, wired, c, cx)).collect();
+    let rows: Vec<AnyElement> = s
+        .body
+        .iter()
+        .map(|t| held("task", &t.task_id, task_row(t, wired, c, cx)))
+        .collect();
     section(
         s,
         c,
@@ -2491,7 +2514,7 @@ fn system_section(
         .body
         .iter()
         .map(|t| {
-            div()
+            let row = div()
                 .debug_selector(sel(format!("system-task-row-{}", t.task_id)))
                 .flex()
                 .items_center()
@@ -2513,8 +2536,8 @@ fn system_section(
                         .font_family(fonts::MONO)
                         .child(t.text.clone()),
                 )
-                .child(div().ml_auto().flex_none().child(t.status.clone()))
-                .into_any_element()
+                .child(div().ml_auto().flex_none().child(t.status.clone()));
+            held("system", &t.task_id, row)
         })
         .collect();
     section(
@@ -2532,7 +2555,11 @@ fn tools_section(
     c: &Colors,
     cx: &mut Context<RailPanel>,
 ) -> AnyElement {
-    let rows: Vec<AnyElement> = s.body.iter().map(|e| tool_row(e, c)).collect();
+    let rows: Vec<AnyElement> = s
+        .body
+        .iter()
+        .map(|e| held("tool", &e.tool_use_id, tool_row(e, c)))
+        .collect();
     let muted = c.muted();
     section(
         s,
@@ -2637,7 +2664,11 @@ fn loops_section(
     c: &Colors,
     cx: &mut Context<RailPanel>,
 ) -> AnyElement {
-    let rows: Vec<AnyElement> = s.body.iter().map(|l| loop_row(l, c, cx)).collect();
+    let rows: Vec<AnyElement> = s
+        .body
+        .iter()
+        .map(|l| held("loop", &l.id, loop_row(l, c, cx)))
+        .collect();
     section(
         s,
         c,
@@ -2765,12 +2796,17 @@ fn running_section(
     c: &Colors,
     cx: &mut Context<RailPanel>,
 ) -> AnyElement {
-    let bashes: Vec<AnyElement> = s.body.bashes.iter().map(|b| bash_row(b, c, cx)).collect();
+    let bashes: Vec<AnyElement> = s
+        .body
+        .bashes
+        .iter()
+        .map(|b| held("bash", &b.tool_use_id, bash_row(b, c, cx)))
+        .collect();
     let procs: Vec<AnyElement> = s
         .body
         .processes
         .iter()
-        .map(|t| process_row(t, c, cx))
+        .map(|t| held("process", &t.task_id, process_row(t, c, cx)))
         .collect();
     section(
         s,
@@ -2915,7 +2951,7 @@ fn earlier_section(
     let rows: Vec<AnyElement> = s
         .body
         .iter()
-        .map(|t| earlier_row(t, wired, c, cx))
+        .map(|t| held("earlier", &t.task_id, earlier_row(t, wired, c, cx)))
         .collect();
     section(
         s,
@@ -3035,7 +3071,7 @@ fn edits_section(
         .iter()
         .map(|r| {
             let ink = c.ink(r.ink);
-            div()
+            let row = div()
                 .id(id(format!("recent-edit-{}", r.tool_use_id)))
                 .debug_selector(sel(format!("recent-edit-{}", r.tool_use_id)))
                 .flex()
@@ -3064,8 +3100,8 @@ fn edits_section(
                         .opacity(0.6)
                         .child(upper(&r.tag)),
                 )
-                .tooltip(tip(r.title.clone()))
-                .into_any_element()
+                .tooltip(tip(r.title.clone()));
+            held("edit", &r.tool_use_id, row)
         })
         .collect();
     section(
@@ -3089,7 +3125,7 @@ fn recent_section(
         .map(|t| {
             let look = t.look.unwrap_or(Look::quiet(0.));
             let fg = c.ink(look.text);
-            boxed(c, look)
+            let row = boxed(c, look)
                 .debug_selector(sel(format!("recent-row-{}", t.task_id)))
                 .px(px(8.))
                 .py(px(4.))
@@ -3115,8 +3151,8 @@ fn recent_section(
                                 .child(t.status.text.clone())
                                 .when_some(t.status.title, |d, title| d.tooltip(tip(title))),
                         ),
-                )
-                .into_any_element()
+                );
+            held("recent", &t.task_id, row)
         })
         .collect();
     section(
