@@ -769,11 +769,20 @@ fn an_escape_right_after_the_composer_s_enter_does_not_deny() {
     p.cx.executor().advance_clock(ms(100));
     p.keys("escape");
     assert_eq!(p.prompts.posts(), [], "meant for the box");
+    p.cx.executor().advance_clock(ms(600));
+    p.keys("escape");
+    assert_eq!(p.prompts.posts().len(), 1, "past the grace");
+
+    // Typing, a prompt, a click on it: the next Escape is for the prompt.
+    p.cx.executor().advance_clock(ms(600));
+    p.focus_box();
+    p.typed("on");
+    p.prompts.event(samples::permission_bash("p2"));
+    settle(p.cx);
     let at = p.center("permission-modal");
     p.cx.simulate_click(at, Modifiers::default());
-    settle(p.cx);
     p.keys("escape");
-    assert_eq!(p.prompts.posts().len(), 1, "denied");
+    assert_eq!(p.prompts.posts().len(), 2, "denied at once");
 }
 
 /// The rail's "review" (PermissionPending.tsx) focuses the docked card,
