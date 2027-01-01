@@ -159,6 +159,13 @@ struct WorkspaceData {
     /// The strip as it was when it was last the saved one: what a re-read
     /// tells the tabs added since by (GF145).
     known: TabStrip,
+    /// The strip as last read or saved, and as last sent to be saved.
+    saved: TabStrip,
+    sent: TabStrip,
+    /// Its last save failed: the server doesn't have the strip (GF976).
+    unsaved: bool,
+    /// The same for the labels' width, which is saved alone.
+    unsaved_width: bool,
     /// The strip's active tab as first read, until the chat first boots.
     saved_active: Option<String>,
 }
@@ -768,10 +775,13 @@ impl ShellState {
         // The chat mounted again: the saved strip replaces the one shown
         // before, which may be older (another client's changes, GF145).
         let again = d.strip.is_hydrated();
-        let unsaved = again && d.strip.refresh(&tabs, &d.known);
+        // What a failed save left out counts as added since (GF976).
+        let known = if d.unsaved { &d.saved } else { &d.known };
+        let unsaved = again && (d.strip.refresh(&tabs, known) || d.unsaved);
         if !again {
             d.strip.hydrate(&tabs);
         }
+        d.saved = d.strip.clone();
         d.sessions = sessions;
         d.loaded = true;
         d.loading = false;
@@ -823,16 +833,67 @@ impl ShellState {
         self.persist(workspace)
     }
 
-    /// Asks again for every strip whose read failed (the window is active
-    /// again).
-    pub fn retry_unread_tabs(&mut self) -> Vec<Effect> {
-        let unread: Vec<String> = self
+    /// Asks again for every strip whose read failed, and saves those whose
+    /// save failed (the window is active again).
+    pub fn retry_tabs(&mut self) -> Vec<Effect> {
+        let again: Vec<(String, bool)> = self
             .data
             .iter()
-            .filter(|(_, d)| d.unread && d.loaded)
-            .map(|(id, _)| id.clone())
+            .filter(|(_, d)| (d.unread || d.unsaved || d.unsaved_width) && d.loaded)
+            .map(|(id, d)| (id.clone(), d.unread))
             .collect();
-        unread.iter().flat_map(|id| self.persist(id)).collect()
+        let again = again.into_iter();
+        again
+            .flat_map(|(id, unread)| match unread {
+                true => self.persist(&id),
+                false => self.save_tabs_again(&id),
+            })
+            .collect()
+    }
+
+    /// A save of `workspace`'s strip ended (`width`: of its labels' width
+    /// alone); `last`: no later one is out. They end in the order they were
+    /// sent. Whether something of it isn't saved.
+    pub fn tabs_saved(&mut self, workspace: &str, width: bool, landed: bool, last: bool) -> bool {
+        let Some(d) = self.data.get_mut(workspace) else {
+            return false;
+        };
+        if width {
+            d.unsaved_width = !landed;
+        } else {
+            d.unsaved = !landed;
+            if landed && last {
+                d.saved = d.sent.clone();
+            }
+        }
+        d.unsaved || d.unsaved_width
+    }
+
+    /// What of the strip couldn't be saved, as it is now, while the
+    /// workspace is still there (GF976).
+    pub fn save_tabs_again(&mut self, workspace: &str) -> Vec<Effect> {
+        let Some(d) = self.data.get(workspace) else {
+            return Vec::new();
+        };
+        let (strip, width) = (d.unsaved, d.unsaved_width);
+        let mut out = Vec::new();
+        if !self.workspaces.iter().any(|w| w.id == workspace) {
+            return out;
+        }
+        if width {
+            let w = d.strip.label_max_width();
+            out.push(Effect::PersistTabs(
+                workspace.to_owned(),
+                crate::data::OpenTabsPut {
+                    label_max_width: Some(w),
+                    ..Default::default()
+                },
+            ));
+        }
+        if strip {
+            out.extend(self.persist(workspace));
+        }
+        out
     }
 
     /// A workspace's live sessions were re-read.
@@ -933,6 +994,7 @@ impl ShellState {
             }
             return vec![Effect::RereadTabs(workspace.to_owned())];
         }
+        d.sent = d.strip.clone();
         let d = &*d;
         let root = self
             .workspaces
@@ -1172,6 +1234,8 @@ impl ShellState {
         let mounts = self.on_chat() && self.chat_mounted.as_deref() != Some(id.as_str());
         if mounts {
             self.chat_mounted = Some(id.clone());
+            // Before the read below, which waits for it.
+            out.extend(self.save_tabs_again(&id));
         }
         let d = self.data.entry(id.clone()).or_default();
         // Each chat mount reads the saved strip (ChatSurface.tsx's

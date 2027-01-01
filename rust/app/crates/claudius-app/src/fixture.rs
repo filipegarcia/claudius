@@ -67,6 +67,8 @@ struct State {
     edits: u64,
     /// The uploaded icons, by workspace id.
     icons: BTreeMap<String, Vec<u8>>,
+    /// Saving a strip fails.
+    tab_saves_fail: bool,
     /// Initial drafts passed to `create_session_with_draft`, by session id.
     initial_drafts: BTreeMap<String, String>,
 }
@@ -87,6 +89,7 @@ impl FixtureShellData {
                 now_ms: 1_795_723_200_000.,
                 edits: 0,
                 icons: BTreeMap::new(),
+                tab_saves_fail: false,
                 initial_drafts: BTreeMap::new(),
             })),
             subscribers: Arc::default(),
@@ -141,6 +144,11 @@ impl FixtureShellData {
     pub fn change(&self, change: ShellChange, f: impl FnOnce(&mut Fixture)) {
         f(&mut self.state.lock().expect("fixture lock").fixture);
         self.notify(change);
+    }
+
+    /// `PUT /api/sessions/open-tabs` fails from now on, or no longer.
+    pub fn fail_tab_saves(&self, fail: bool) {
+        self.state.lock().expect("fixture lock").tab_saves_fail = fail;
     }
 
     fn notify(&self, change: ShellChange) {
@@ -220,6 +228,9 @@ impl ShellData for FixtureShellData {
     fn put_open_tabs(&self, workspace_id: &str, body: OpenTabsPut) -> DataFuture<()> {
         {
             let mut s = self.state.lock().expect("fixture lock");
+            if s.tab_saves_fail {
+                return future::ready(Err(anyhow::anyhow!("HTTP 503"))).boxed();
+            }
             let entry = s
                 .fixture
                 .open_tabs

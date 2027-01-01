@@ -381,6 +381,9 @@ pub struct Shell {
     /// Per workspace, the last save of its strip sent: saves go out one
     /// after another, and a read after them.
     tab_saves: std::collections::HashMap<String, TabSaves>,
+    /// Per workspace, the saves of its strip that failed since one landed,
+    /// and the wait for the next (GF976).
+    tab_retries: std::collections::HashMap<String, (u32, Task<()>)>,
     /// The mounted chat's `useAwayRecap` (GF07).
     pub(crate) away_recap: crate::away_recap::AwayRecap,
     _tasks: Vec<Task<()>>,
@@ -507,7 +510,7 @@ impl Shell {
                 this.load_workspaces(cx);
                 this.load_customizations(cx);
                 this.refresh_motion_setting(cx);
-                let effects = this.state.retry_unread_tabs();
+                let effects = this.state.retry_tabs();
                 if !effects.is_empty() {
                     this.run(effects, cx);
                 }
@@ -620,6 +623,7 @@ impl Shell {
             session_header_hidden: false,
             confirm: None,
             confirm_dialog: None,
+            tab_retries: HashMap::new(),
             new_chat: None,
             tab_widths: HashMap::new(),
             strip_width: 0.,
@@ -1840,6 +1844,24 @@ impl Shell {
             .then(|| saves.clone())
     }
 
+    /// A save of a workspace's strip failed: it is sent again in a while,
+    /// as the strip is by then, later each time (GF976).
+    fn retry_tab_save(&mut self, id: String, cx: &mut Context<Self>) {
+        let failed = self.tab_retries.remove(&id).map_or(0, |(n, _)| n);
+        let wait = TAB_RETRY.saturating_mul(1 << failed.min(4));
+        let timer = cx.background_executor().timer(wait);
+        let ws = id.clone();
+        let task = cx.spawn(async move |this, cx| {
+            timer.await;
+            this.update(cx, |this, cx| {
+                let effects = this.state.save_tabs_again(&ws);
+                this.run(effects, cx);
+            })
+            .ok();
+        });
+        self.tab_retries.insert(id, (failed + 1, task));
+    }
+
     /// Runs what the state asked for.
     pub(crate) fn run(&mut self, effects: Vec<Effect>, cx: &mut Context<Self>) {
         for effect in effects {
@@ -1884,6 +1906,7 @@ impl Shell {
                     .detach();
                 }
                 Effect::PersistTabs(id, body) => {
+                    let width = body.tabs.is_none();
                     let put = match self.tab_saves_out(&id) {
                         None => self.data.put_open_tabs(&id, body),
                         Some(saves) => {
@@ -1895,10 +1918,25 @@ impl Shell {
                         }
                     };
                     let (done, wait) = futures::channel::oneshot::channel::<()>();
-                    self.tab_saves.insert(id, wait.shared());
-                    cx.background_spawn(async move {
-                        let _ = put.await;
+                    let wait = wait.shared();
+                    self.tab_saves.insert(id.clone(), wait.clone());
+                    let landed = cx.background_spawn(async move {
+                        let landed = put.await.is_ok();
                         let _ = done.send(());
+                        landed
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let landed = landed.await;
+                        this.update(cx, |this, cx| {
+                            let last = this.tab_saves.get(&id).is_some_and(|s| s.ptr_eq(&wait));
+                            let unsaved = this.state.tabs_saved(&id, width, landed, last);
+                            if !unsaved {
+                                this.tab_retries.remove(&id);
+                            } else if last {
+                                this.retry_tab_save(id, cx);
+                            }
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -2949,6 +2987,10 @@ pub(crate) fn on_actions(
     )
     .id("claudius-shell")
 }
+
+/// How long after a failed save of a strip the next one goes out; twice as
+/// long after each one that fails again, up to 16 times.
+const TAB_RETRY: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// Done when the save it was made for is.
 type TabSaves = futures::future::Shared<futures::channel::oneshot::Receiver<()>>;
