@@ -271,6 +271,7 @@ impl ShellData for FixtureShellData {
                 s.fixture.sessions.push(SessionSummary {
                     id: id.clone(),
                     cwd,
+                    workspace_root: None,
                     model: None,
                     title: None,
                     created_at,

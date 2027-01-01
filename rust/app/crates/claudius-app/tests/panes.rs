@@ -10,6 +10,7 @@
 mod resting_shell;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use claudius_app::data::TabStatus;
@@ -543,7 +544,8 @@ fn a_docked_session_is_claimed() {
 }
 
 /// GF43: "Restart" in a pop-out loads its chat again, which keeps the
-/// session.
+/// session. GF683: once the server has restarted it; while it works, the
+/// notice stays.
 #[test]
 fn a_restarted_pop_out_keeps_its_session() {
     let server = Gated::new();
@@ -566,8 +568,34 @@ fn a_restarted_pop_out_keeps_its_session() {
     wait(&mut own_cx, "the notice", |cx| {
         cx.debug_bounds("long-context-restart").is_some()
     });
+    let restarts = |server: &Gated| {
+        let url = format!("/api/sessions/{B}/restart");
+        server.seen("POST", &url).len()
+    };
+    let working = Arc::new(AtomicBool::new(true));
+    let busy = working.clone();
+    server.answer(move |r| {
+        (r.url.ends_with("/restart") && busy.load(Ordering::SeqCst))
+            .then(|| (409, json!({"error": "This chat is still working."})))
+    });
+    let composer = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let composer = shell.read(cx).pane(own, cx)?.composer?;
+            composer.read(cx).toast().map(str::to_owned)
+        })
+    };
+    click(&mut own_cx, "long-context-restart");
+    wait(&mut own_cx, "the refusal", |cx| {
+        composer(cx).as_deref() == Some("Couldn't restart the chat: This chat is still working.")
+    });
+    assert_eq!(restarts(&server), 1);
+    assert!(own_cx.debug_bounds("long-context-restart").is_some());
+    assert!(chat(&mut own_cx).ptr_eq(&before));
+
+    working.store(false, Ordering::SeqCst);
     click(&mut own_cx, "long-context-restart");
     wait(&mut own_cx, "claimed again", |_| claims(&server, B) == 2);
+    assert_eq!(restarts(&server), 2);
     assert!(!chat(&mut own_cx).ptr_eq(&before));
 }
 

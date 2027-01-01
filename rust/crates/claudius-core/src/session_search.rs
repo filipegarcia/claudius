@@ -83,7 +83,7 @@ use claudius_agent::js;
 
 use crate::js_string::MAX_STRING_LENGTH;
 use crate::node_fs::IO_MAX_LENGTH;
-use crate::{node_fs, node_path, paths, project_folders};
+use crate::{node_fs, node_path, paths, project_folders, sessions_list};
 
 mod scan;
 
@@ -625,7 +625,21 @@ pub fn respond(
     };
     // The TS looks only in `base` (GF506).
     let projects = node_path::resolve(&[&node_path::join(&[home, ".claude", "projects"])]);
-    let all = project_folders::of(&projects, dir).unwrap_or_default();
+    let mut all = project_folders::of(&projects, dir).unwrap_or_default();
+    // The chats in its git worktrees too (GF510). Like the SDK's list, this
+    // leaves out those of a deleted one. No workspace is a relative folder,
+    // which would be looked up from the server's own.
+    let worktrees = dir
+        .starts_with('/')
+        .then(|| sessions_list::git_worktrees(dir));
+    for worktree in worktrees.into_iter().flatten() {
+        let more = project_folders::of(&projects, &worktree).unwrap_or_default();
+        all.extend(
+            more.into_iter()
+                .filter(|f| !all.contains(f))
+                .collect::<Vec<_>>(),
+        );
+    }
     let mut bases: Vec<&str> = all.iter().map(|f| f.dir.as_str()).collect();
     if !bases.contains(&base.as_str()) {
         bases.insert(0, &base);

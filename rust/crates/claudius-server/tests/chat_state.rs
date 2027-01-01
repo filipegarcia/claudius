@@ -320,9 +320,28 @@ async fn a_chat_with_background_agents_stays() {
     let (status, body) = c.post(&c.path("account"), json!({})).await;
     assert_eq!(status, 409, "{body}");
     assert!(body["error"].as_str().unwrap().contains("still working"));
+    let (status, body) = c.post(&c.path("restart"), json!({})).await;
+    assert_eq!(status, 409, "{body}");
     assert_eq!(c.delete().await, 409);
     assert!(c.mgr.hold(&c.id).await.is_err());
     assert!(std::sync::Arc::ptr_eq(&session, &c.mgr.get(&c.id).unwrap()));
+}
+
+/// GF683: "Restart" gives the chat a new process and keeps the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_gives_the_chat_a_new_process() {
+    let c = Chat::new();
+    let gone = "/api/sessions/99999999-9999-4999-8999-999999999999/restart";
+    assert_eq!(c.post(gone, json!({})).await.0, 404);
+    c.open().await;
+    let before = c.mgr.get(&c.id).unwrap();
+    let (status, body) = c.post(&c.path("restart"), json!({})).await;
+    assert_eq!((status, body), (200, json!({"ok": true})));
+    let after = c.mgr.get(&c.id).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+    c.send("again").await;
+    c.until("the turn", |c| c.read().len() == 1 && c.is_idle())
+        .await;
 }
 
 /// GF589, GF1035: a terminal on the same transcript has loops of its own.

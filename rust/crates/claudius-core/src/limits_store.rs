@@ -32,6 +32,7 @@ use std::sync::{Mutex, MutexGuard};
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
+use crate::worktree_owner::{Sources, below};
 use crate::{db_agents, js_string, node_fs, node_path, paths, write_file_replacing};
 
 /// `appendAudit`'s cap: the newest events kept.
@@ -93,23 +94,7 @@ pub fn caps_folder(home: &str, cwd: &str) -> String {
     {
         return cwd.to_owned();
     }
-    let str_at = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-    // A fork's index names the repository its source was in, which for a fork
-    // of a fork is another worktree.
-    let forks = crate::fork_worktrees::read_index().unwrap_or_default();
-    let forked = |dir: &str| {
-        let mut entries = forks.as_object()?.values();
-        let entry = entries.find(|f| str_at(f, "cwd").is_some_and(|c| c == dir))?;
-        str_at(entry, "sourceCwd").filter(|source| source != dir)
-    };
-    // A worktree's `.git` is a file: `gitdir: <repository>/.git/worktrees/<name>`.
-    let linked = |dir: &str| {
-        let link = std::fs::read_to_string(format!("{dir}/.git")).ok()?;
-        let git = node_path::resolve(&[dir, link.trim().strip_prefix("gitdir:")?.trim()]);
-        let (repo, _) = git.rsplit_once("/.git/worktrees/")?;
-        Some(repo.to_owned())
-    };
-    let below = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}/"));
+    let sources = Sources::read();
     let holding = |dir: &str| {
         let around = roots.iter().filter(|r| below(dir, r));
         around.max_by_key(|r| r.len()).cloned()
@@ -119,7 +104,7 @@ pub fn caps_folder(home: &str, cwd: &str) -> String {
         if roots.contains(&at) {
             return at;
         }
-        match forked(&at).or_else(|| linked(&at)) {
+        match sources.of(&at) {
             Some(source) => at = source,
             None => break,
         }

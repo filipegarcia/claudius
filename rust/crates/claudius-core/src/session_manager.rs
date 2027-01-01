@@ -245,6 +245,13 @@ struct Inner {
     claim_timer: Option<JoinHandle<()>>,
 }
 
+/// Counts a dead-CLI restart. An entry past the cooldown counts for nothing,
+/// and would stay for a chat that is never opened again (GP09).
+fn note_dead_restart(attempts: &mut HashMap<String, (u32, i64)>, id: &str, count: u32, now: i64) {
+    attempts.retain(|_, (_, at)| now - *at < DEAD_RESTART_COOLDOWN_MS);
+    attempts.insert(id.to_owned(), (count, now));
+}
+
 #[derive(Default)]
 pub struct SessionManager {
     inner: Mutex<Inner>,
@@ -1225,9 +1232,8 @@ impl SessionManager {
                 } else if attempts >= MAX_DEAD_RESTARTS {
                     refused = Some(DeadReason::MaxAttempts);
                 } else {
-                    inner
-                        .dead_restart_attempts
-                        .insert(id.to_owned(), (attempts + 1, now));
+                    let attempted = &mut inner.dead_restart_attempts;
+                    note_dead_restart(attempted, id, attempts + 1, now);
                 }
                 refused.is_none()
             };
@@ -2171,5 +2177,24 @@ mod busy_chat_tests {
             closer.await.unwrap();
             assert!(busy.is_done(), "{how}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_dead_restarts_are_forgotten() {
+        let mut attempts = HashMap::new();
+        for n in 0..50 {
+            note_dead_restart(&mut attempts, &format!("old-{n}"), 1, 0);
+        }
+        note_dead_restart(&mut attempts, "recent", 2, 1);
+        note_dead_restart(&mut attempts, "new", 1, DEAD_RESTART_COOLDOWN_MS);
+        let mut left: Vec<_> = attempts.into_iter().collect();
+        left.sort();
+        let want = [("new", (1, DEAD_RESTART_COOLDOWN_MS)), ("recent", (2, 1))];
+        assert_eq!(left, want.map(|(id, at)| (id.to_owned(), at)));
     }
 }

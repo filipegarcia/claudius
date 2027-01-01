@@ -35,6 +35,7 @@ fn session(id: &str, cwd: &str, title: Option<&str>, status: LiveStatus) -> Sess
     SessionSummary {
         id: id.into(),
         cwd: cwd.into(),
+        workspace_root: None,
         model: None,
         title: title.map(str::to_owned),
         created_at: 0.,
@@ -702,4 +703,20 @@ fn open_tabs_url_scopes_to_workspace() {
         open_tabs_url("ws with space/1"),
         "/api/sessions/open-tabs?workspaceId=ws%20with%20space%2F1"
     );
+}
+
+/// GF510: a chat in a git worktree of the workspace keeps its tab.
+#[test]
+fn a_worktree_chat_stays_in_the_saved_strip() {
+    let mut s = TabStrip::default();
+    s.hydrate(&saved(&["own", "tree", "other"], None, &[]));
+    let mut tree = session("tree", "/trees/x", None, LiveStatus::Idle);
+    tree.workspace_root = Some("/r".into());
+    let sessions = [
+        session("own", "/r", None, LiveStatus::Idle),
+        tree,
+        session("other", "/elsewhere", None, LiveStatus::Idle),
+    ];
+    let put = s.persist("/r", &sessions).unwrap();
+    assert_eq!(put.tabs, Some(ids(&["own", "tree"])));
 }

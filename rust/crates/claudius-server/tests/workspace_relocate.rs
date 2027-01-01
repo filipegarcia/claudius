@@ -781,3 +781,93 @@ fn a_worktree_fork_is_not_moved_while_it_works() {
     assert_eq!(live, json!([]), "ended first");
     assert!(git(&out, &["status"]) && git(&format!("{two}/in"), &["status"]));
 }
+
+/// GF510: a chat in a git worktree names the workspace it belongs to, and the
+/// workspace's search finds it. GF708: a chat without a transcript says so,
+/// and whether its unsent text is there; one the list only cut off doesn't.
+#[test]
+fn a_worktree_chat_and_one_without_a_transcript_are_told_apart() {
+    const LOST: &str = "88888888-8888-4888-8888-888888888888";
+    const CUT: &str = "99999999-9999-4999-8999-999999999999";
+    let w = World::new();
+    w.build(&["project", "r/one"]);
+    let (one, tree) = (w.abs("$ROOT/r/one"), w.abs("$ROOT/r/tree"));
+    let git = |args: &[&str]| {
+        let mut cmd = Command::new("git");
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().starts_with("GIT_") {
+                cmd.env_remove(k);
+            }
+        }
+        cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b", "-C", &one])
+            .args(args);
+        assert!(cmd.status().unwrap().success());
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "x"]);
+    git(&["worktree", "add", "-q", &tree, "-b", "t"]);
+    let file = one_chat(&w, &one, &tree, CHAT);
+    let cut = file.with_file_name(format!("{CUT}.jsonl"));
+    std::fs::copy(&file, &cut).unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+    let opened = std::fs::File::options().write(true).open(&cut).unwrap();
+    opened.set_modified(old).unwrap();
+
+    let server = spawn(&w);
+    let port = server.port;
+    let strip = "/api/sessions/open-tabs?workspaceId=wks_one";
+    let (st, res) = json_request(port, "PUT", strip, &json!({"tabs": [CHAT]}));
+    assert_eq!(st, 200, "{res}");
+    let db = rusqlite::Connection::open(w.db_file(&one)).unwrap();
+    for (id, cwd, at) in [(LOST, &one, 8e15), (CUT, &one, 9e15)] {
+        db.execute(
+            "INSERT INTO sessions(id, cwd, title, created_at, updated_at, last_seen_at)
+             VALUES (?1, ?2, 'named', ?3, ?3, ?3)",
+            rusqlite::params![id, cwd, at],
+        )
+        .unwrap();
+    }
+    db.execute(
+        "INSERT INTO prompt_drafts(session_id, text, images, updated_at)
+         VALUES (?1, 'not sent', '[]', 1)",
+        [LOST],
+    )
+    .unwrap();
+    drop(db);
+
+    let list = |limit: u32| {
+        let url = format!("/api/sessions/all?dir={one}&limit={limit}");
+        let (_, all) = json_request(port, "GET", &url, &Value::Null);
+        move |id: &str| {
+            let rows = all["sessions"].as_array().unwrap();
+            rows.iter().find(|r| r["sessionId"] == id).cloned()
+        }
+    };
+    let all = list(50);
+    let chat = all(CHAT).unwrap();
+    let of = |row: &Value| (row["workspaceRoot"].clone(), row["worktree"].clone());
+    assert_eq!(chat["cwd"], tree);
+    assert_eq!(of(&chat), (json!(one), json!("tree")));
+    let lost = all(LOST).unwrap();
+    assert_eq!(of(&lost), (Value::Null, Value::Null));
+    assert_eq!(lost["transcriptMissing"], true, "{lost}");
+    assert_eq!(lost["hasDraft"], true);
+    // The SDK lists one transcript here, the newest, and the DB this chat.
+    let row = list(1)(CUT).unwrap();
+    assert_eq!(row["transcriptMissing"], Value::Null, "{row}");
+
+    let (st, res) = json_request(port, "POST", "/api/sessions", &json!({"resume": CHAT}));
+    assert_eq!((st, &res["cwd"]), (200, &json!(tree)), "{res}");
+    let (_, live) = json_request(port, "GET", "/api/sessions", &Value::Null);
+    assert_eq!(of(&live[0]), (json!(one), json!("tree")), "{live}");
+
+    let text = std::fs::read_to_string(&file).unwrap();
+    let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    let said = str_of(&first["message"]["content"]).to_owned();
+    let url = format!("/api/sessions/search?q={said}&dir={one}");
+    let (_, found) = json_request(port, "GET", &url, &Value::Null);
+    let found = found["matches"].as_array().unwrap();
+    assert!(found.iter().any(|m| m["sessionId"] == CHAT), "{found:?}");
+}

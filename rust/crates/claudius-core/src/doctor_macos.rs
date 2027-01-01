@@ -12,12 +12,12 @@
 //! omits the row so these checks never break `/api/doctor`.
 
 use std::sync::LazyLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::exec_file::{self, ErrorCode, ExecFileOptions};
+use crate::exec_file::{self, ExecFileOptions};
 use crate::node_path;
 
 /// 1 GB threshold for `fseventsd` memory warning.
@@ -182,9 +182,10 @@ async fn shell_start_check(shell_env: Option<&str>) -> Option<MacosDoctorCheck> 
                     fastest = elapsed;
                 }
             }
-            Err(err) => {
-                // Killed by our timeout (signal) -> warn rather than drop.
-                if err.code == ErrorCode::Null {
+            Err(_) => {
+                // Killed by our timeout -> warn rather than drop. Another
+                // signal comes sooner (GF130).
+                if t0.elapsed() >= Duration::from_millis(SHELL_RUN_TIMEOUT_MS) {
                     return Some(classify_shell_start(
                         SHELL_RUN_TIMEOUT_MS as f64,
                         &command,
@@ -224,6 +225,26 @@ pub async fn macos_doctor_checks(platform: &str, shell_env: Option<&str>) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GF130: only our own time limit is a slow start.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_shell_killed_by_something_else_is_no_timeout() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shell = dir.path().join("zsh");
+        let run = async |script: &str| {
+            std::fs::write(&shell, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+            shell_start_check(shell.to_str())
+                .await
+                .map(|c| (c.status, c.detail))
+        };
+        assert_eq!(run("kill -KILL $$").await, None);
+        let (status, detail) = run("exec sleep 30").await.unwrap();
+        assert_eq!(status, "warn");
+        assert!(detail.contains("timed out"), "{detail}");
+    }
 
     #[test]
     fn parses_top_output_units_and_plus_marker() {

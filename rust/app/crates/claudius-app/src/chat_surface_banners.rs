@@ -40,7 +40,7 @@ use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, 
 use claudius_agent::js::truthy;
 use claudius_client::AgentTodo;
 use claudius_client::ClientEnv;
-use claudius_client::effect::{Action, Effect};
+use claudius_client::effect::{Action, Effect, FetchId, FetchOutcome, FetchRequest};
 use claudius_client::event::JsObject;
 use claudius_client::queue::FeedbackInput;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
@@ -206,9 +206,9 @@ pub fn auth_failed_view(nudge: Option<&JsObject>) -> Option<AuthFailedView> {
     let obj = nudge?;
     let oauth_revoked = obj.get("reason").and_then(Value::as_str) == Some("oauth_revoked");
     let message = if oauth_revoked {
-        "Your claude.ai login was revoked (OAuth token revoked). Sign in again or switch profile to keep going."
+        "Your claude.ai login was revoked (OAuth token revoked). Sign in again or switch profile, then click the account in the status line to move this chat to it."
     } else {
-        "Failed to authenticate \u{2014} the active credential was rejected. Add a new one or switch profile to keep going."
+        "Failed to authenticate \u{2014} the active credential was rejected. Add a new one or switch profile, then click the account in the status line to move this chat to it."
     };
     Some(AuthFailedView {
         oauth_revoked,
@@ -1318,15 +1318,65 @@ impl Shell {
         cx.notify();
     }
 
-    /// `LongContextCreditsPanel` "Restart": reloads the current chat route
-    /// (`window.location.reload()`, a new document: U21p6b4, U21p6b5).
+    /// `LongContextCreditsPanel` "Restart": restarts the chat under its id,
+    /// then reloads its route (`window.location.reload()`, a new document:
+    /// U21p6b4, U21p6b5). The TS only reloads, which leaves the running
+    /// chat as it was (GF683).
     pub fn restart_from_long_context(&mut self, cx: &mut Context<Self>) {
         self.restart_from_long_context_in(PaneId::Main, cx);
     }
 
+    /// The banner stays, with the reason in a toast, when the server doesn't
+    /// restart the chat. One that isn't running (404) starts anew as it
+    /// loads.
+    fn restart_from_long_context_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        let asked = self.pane(at, cx).and_then(|p| {
+            p.chat.as_ref()?;
+            let id = p.session(cx)?;
+            p.fetch(FetchRequest {
+                id: FetchId(0),
+                method: "POST",
+                url: format!(
+                    "/api/sessions/{}/restart",
+                    crate::route::encode_uri_component(&id)
+                ),
+                headers: Vec::new(),
+                body: None,
+            })
+            .map(|answer| (id, answer))
+        });
+        let Some((id, answer)) = asked else {
+            self.reload_chat_in(at, cx);
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let outcome = answer
+                .await
+                .unwrap_or_else(|_| FetchOutcome::Failed("no answer".into()));
+            let _ = this.update(cx, |this, cx| {
+                // Another chat is there by now.
+                let Some(pane) = this
+                    .pane(at, cx)
+                    .filter(|p| p.session(cx).as_ref() == Some(&id))
+                else {
+                    return;
+                };
+                match restart_error(&outcome) {
+                    None => this.reload_chat_in(at, cx),
+                    Some(e) => pane.toast(
+                        format!("Couldn't restart the chat: {e}"),
+                        Some(WARNING_TOAST_MS),
+                        cx,
+                    ),
+                }
+            });
+        })
+        .detach();
+    }
+
     /// The split pane is part of the main window's page; a pop-out reloads
     /// itself.
-    fn restart_from_long_context_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+    fn reload_chat_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
         self.surface_banner_act_in(at, SurfaceBannerAct::DismissLongContextCredits, cx);
         if let PaneId::Window(id) = at {
             if let Some(view) = self.detached_view(id) {
@@ -1337,6 +1387,22 @@ impl Shell {
         self.document_load(cx);
         let path = self.state.route().path();
         self.open_url(&path, cx);
+    }
+}
+
+/// Why the chat wasn't restarted, `None` when it was or wasn't running.
+fn restart_error(outcome: &FetchOutcome) -> Option<String> {
+    match outcome {
+        FetchOutcome::Failed(e) => Some(e.clone()),
+        FetchOutcome::Response { status: 404, .. } => None,
+        FetchOutcome::Response { .. } if outcome.ok() => None,
+        FetchOutcome::Response { status, .. } => {
+            let error = outcome.read_json().ok().and_then(|b| {
+                let error = b.get("error").and_then(Value::as_str);
+                error.map(str::to_owned)
+            });
+            Some(error.unwrap_or_else(|| format!("HTTP {status}")))
+        }
     }
 }
 
@@ -2696,7 +2762,7 @@ pub(crate) fn long_context_credits_el(p: &Pane, h: &NoticeHost) -> Option<AnyEle
                             .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
                             .cursor_pointer()
                             .tooltip(tooltip(
-                                "Reload to restart the session and pick up newly-enabled usage credits"
+                                "Restart the session to pick up newly-enabled usage credits"
                                     .into(),
                             ))
                             .child("Restart")

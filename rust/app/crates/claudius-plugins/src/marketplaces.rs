@@ -283,18 +283,9 @@ pub fn draft_source(kind: Kind, reference: &str) -> Value {
     Value::Object(o)
 }
 
-/// The official marketplace's GitHub source (plugin-ref-lint.ts:226).
-pub const OFFICIAL_MARKETPLACE_REPO: &str = "anthropics/claude-plugins-official";
-
-const ANTHROPIC_WEB_APEXES: [&str; 3] = ["claude.com", "claude.ai", "anthropic.com"];
-const ANTHROPIC_WEB_SUBDOMAINS: [&str; 5] = ["www", "docs", "code", "support", "help"];
-
-/// Classification of an Anthropic web URL (plugin-ref-lint.ts:265).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AnthropicUrlKind {
-    Website,
-    OfficialRepo,
-}
+pub use claudius_core::plugins::{
+    AnthropicUrlKind, OFFICIAL_MARKETPLACE_REPO, anthropic_web_url_kind, lint_marketplace_url,
+};
 
 /// What follows `http://` or `https://` (`/^https?:\/\//i`).
 fn strip_http_scheme(s: &str) -> Option<&str> {
@@ -304,111 +295,9 @@ fn strip_http_scheme(s: &str) -> Option<&str> {
     })
 }
 
-/// Parses an `http:` or `https:` URL into `(host, pathname, query)` using
-/// standard URL authority/path/query boundaries (so `https://claude.com@evil.example/`
-/// yields host `evil.example`, not `claude.com`).
-fn parse_http_url(input: &str) -> Option<(String, &str, &str)> {
-    let rest = strip_http_scheme(input)?;
-    // Strip fragment first.
-    let without_frag = rest.split_once('#').map_or(rest, |(a, _)| a);
-    // Split authority from path+query.
-    let auth_end = without_frag.find(['/', '?']).unwrap_or(without_frag.len());
-    let authority = &without_frag[..auth_end];
-    if authority.is_empty() || authority.chars().any(js::is_whitespace) {
-        return None;
-    }
-    // Strip userinfo (`user:pass@`).
-    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    if hostport.is_empty() {
-        return None;
-    }
-    // Strip port (`:8080`), respecting IPv6 `[...]`.
-    let host_raw = if hostport.starts_with('[') {
-        hostport.split_once(']')?.0.strip_prefix('[')?
-    } else {
-        hostport.split_once(':').map_or(hostport, |(h, _)| h)
-    };
-    if host_raw.is_empty() {
-        return None;
-    }
-    let host = host_raw.to_ascii_lowercase();
-    let host = host.strip_suffix('.').unwrap_or(&host).to_owned();
-    let after_auth = &without_frag[auth_end..];
-    let (pathname, query) = after_auth.split_once('?').unwrap_or((after_auth, ""));
-    Some((host, pathname, query))
-}
-
-/// First value of `key` in a `URLSearchParams`-style query string.
-fn query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
-    for pair in query.split('&') {
-        if pair.is_empty() {
-            continue;
-        }
-        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-        if k == key {
-            return Some(v);
-        }
-    }
-    None
-}
-
-/// `anthropicWebUrlKind(url)` (plugin-ref-lint.ts:265, CC 2.1.346):
-/// refuses Anthropic HTML website URLs and the official repo's HTML pages
-/// (root, `/tree/...`, `/blob/...` without `?raw=true`), while allowing raw
-/// catalog URLs and other Anthropic subdomains (e.g. `downloads.claude.ai`).
-pub fn anthropic_web_url_kind(url: &str) -> Option<AnthropicUrlKind> {
-    let (host, pathname, query) = parse_http_url(js::trim(url))?;
-    for apex in ANTHROPIC_WEB_APEXES {
-        if host == apex {
-            return Some(AnthropicUrlKind::Website);
-        }
-        if let Some(sub) = host.strip_suffix(apex).and_then(|p| p.strip_suffix('.'))
-            && ANTHROPIC_WEB_SUBDOMAINS.contains(&sub)
-        {
-            return Some(AnthropicUrlKind::Website);
-        }
-    }
-    if host == "github.com" || host == "www.github.com" {
-        let segments: Vec<&str> = pathname.split('/').filter(|s| !s.is_empty()).collect();
-        if segments.len() >= 2
-            && segments[0].eq_ignore_ascii_case("anthropics")
-            && segments[1]
-                .to_ascii_lowercase()
-                .strip_suffix(".git")
-                .unwrap_or(&segments[1].to_ascii_lowercase())
-                == "claude-plugins-official"
-        {
-            if segments.len() == 2 {
-                return Some(AnthropicUrlKind::OfficialRepo);
-            }
-            let view = segments[2].to_ascii_lowercase();
-            if (view == "tree" || view == "blob") && query_param(query, "raw") != Some("true") {
-                return Some(AnthropicUrlKind::OfficialRepo);
-            }
-        }
-    }
-    None
-}
-
 /// `isAnthropicWebUrl(url)` (plugin-ref-lint.ts:302).
 pub fn is_anthropic_web_url(url: &str) -> bool {
     anthropic_web_url_kind(url).is_some()
-}
-
-/// `lintMarketplaceUrl(url)` (plugin-ref-lint.ts:313, CC 2.1.346).
-pub fn lint_marketplace_url(url: &str) -> Option<String> {
-    let trimmed = js::trim(url);
-    if trimmed.is_empty() {
-        return None;
-    }
-    match anthropic_web_url_kind(trimmed)? {
-        AnthropicUrlKind::Website => Some(format!(
-            "{trimmed} is an Anthropic website, so it can't be used as a plugin marketplace. To add the official marketplace, use the GitHub source {OFFICIAL_MARKETPLACE_REPO}."
-        )),
-        AnthropicUrlKind::OfficialRepo => Some(format!(
-            "{trimmed} is the official marketplace's GitHub page, not a marketplace.json URL. To add the official marketplace, use the GitHub source {OFFICIAL_MARKETPLACE_REPO}."
-        )),
-    }
 }
 
 /// `refLint` (page.tsx:1297-1301): lints URLs in the URL field and http(s)

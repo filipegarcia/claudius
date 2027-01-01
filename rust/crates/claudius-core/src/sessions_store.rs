@@ -1060,6 +1060,22 @@ pub fn infos<'a>(dir: &'a str) -> impl Fn(&str) -> Option<SessionInfo> + 'a {
     }
 }
 
+/// Whether a chat of `dir` has a transcript, wherever a resume would find it,
+/// with one `git worktree list` for all. One that can't be asked for counts.
+pub(crate) fn transcripts_of(dir: &str) -> impl Fn(&str) -> bool + use<> {
+    let (dir, root) = (dir.to_owned(), crate::paths::project_root(dir));
+    let env = crate::sessions_list::ListEnv::from_process();
+    let worktrees = std::cell::OnceCell::new();
+    move |id| {
+        let Some(own) = crate::paths::within(&root, &format!("{id}.jsonl")) else {
+            return true;
+        };
+        !matches!(own.try_exists(), Ok(false))
+            || is_uuid(id)
+                && crate::session_file::find_among(id, Some(&dir), &env, &worktrees).is_some()
+    }
+}
+
 /// The transcript `getSessionMessages(id, { dir })` reads: the file
 /// [`crate::session_file::find`] picks (read through a symlink).
 pub fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<PathBuf> {

@@ -198,12 +198,7 @@ pub const REPLACE: &[(&str, &str, &str, &str)] = &[
 
 /// Steps replayed with their own expectation: `(case, step, fields that
 /// replace the recorded ones, reason)`.
-pub const OVERRIDE: &[(&str, usize, &str, &str)] = &[(
-    "divergent: a body nested past 128 levels",
-    0,
-    r#"{"got": {"status": 400, "type": "application/json", "body": "{\"error\":\"invalid JSON\"}"}, "rng": [], "pending": 0}"#,
-    "serde_json stops at 128 levels of nesting, so the body is `invalid JSON` and no flow starts; V8 parses it and starts one",
-)];
+pub const OVERRIDE: &[(&str, usize, &str, &str)] = &[];
 
 fn replace_leaves(v: &mut Value, from: &str, to: &str) {
     match v {

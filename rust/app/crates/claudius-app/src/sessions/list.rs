@@ -39,6 +39,10 @@ pub enum ListCall {
     Export {
         id: String,
     },
+    /// The unsent text of a chat whose transcript is gone.
+    Draft {
+        id: String,
+    },
 }
 
 /// Work for the screen.
@@ -50,6 +54,8 @@ pub enum ListEffect {
     Open(String),
     /// The export's text: save it as this file.
     Save { filename: String, text: String },
+    /// Start a chat with this text in its composer.
+    NewChat(String),
 }
 
 /// The list area when no row shows.
@@ -102,6 +108,11 @@ pub struct RowView {
     pub bytes: String,
     pub branch: Option<String>,
     pub cwd: Option<String>,
+    /// The git worktree it runs in, by name.
+    pub worktree: Option<String>,
+    /// Its transcript is gone; with `has_draft`, its unsent text isn't.
+    pub transcript_missing: bool,
+    pub has_draft: bool,
     /// The account label, when more than one account is configured.
     pub account: Option<String>,
     pub first_prompt: Option<String>,
@@ -268,14 +279,14 @@ impl SessionsList {
             .map(|id| format!("Delete session {}?", short_id(id)))
     }
 
-    /// The workspace's sessions: `s.cwd === workspaceRoot` (all of them
-    /// while the root is unknown).
+    /// The workspace's sessions ([`StoredSession::is_of`]; all of them while
+    /// the root is unknown).
     pub fn scoped(&self) -> Vec<&StoredSession> {
         self.sessions
             .iter()
             .filter(|s| match &self.root {
                 None => true,
-                Some(r) => s.cwd.as_deref() == Some(r.as_str()),
+                Some(r) => s.is_of(r),
             })
             .collect()
     }
@@ -473,6 +484,9 @@ impl SessionsList {
                 bytes: search::fmt_bytes(s.file_size),
                 branch: s.git_branch.clone().filter(|b| !b.is_empty()),
                 cwd: s.cwd().map(str::to_owned),
+                worktree: s.worktree().map(str::to_owned),
+                transcript_missing: s.transcript_missing(),
+                has_draft: s.transcript_missing() && s.has_draft(),
                 account: s
                     .account_label
                     .clone()
@@ -640,12 +654,37 @@ impl SessionsList {
     }
 
     /// Enter in the box: the best match.
-    pub fn open_best(&self) -> Vec<ListEffect> {
-        self.filtered()
-            .first()
-            .map(|s| ListEffect::Open(session_href(s)))
-            .into_iter()
-            .collect()
+    pub fn open_best(&mut self) -> Vec<ListEffect> {
+        let best = self.filtered().first().map(|s| s.session_id.clone());
+        best.map(|id| self.open(&id)).unwrap_or_default()
+    }
+
+    /// A row's page. One without a transcript has none (the TS opens it
+    /// into an error, GF708): its unsent text, if it has any.
+    pub fn open(&mut self, id: &str) -> Vec<ListEffect> {
+        let Some(s) = self.find(id) else {
+            return Vec::new();
+        };
+        if !s.transcript_missing() {
+            return vec![ListEffect::Open(session_href(s))];
+        }
+        if s.has_draft() {
+            return self.open_draft(id);
+        }
+        self.notice = Some(
+            "This chat has no transcript (Claude Code deletes old ones), so there is nothing to open.".into(),
+        );
+        Vec::new()
+    }
+
+    /// "Open draft": a new chat with the text that wasn't sent.
+    pub fn open_draft(&mut self, id: &str) -> Vec<ListEffect> {
+        self.action_error = None;
+        let id = id.to_owned();
+        vec![ListEffect::Send(
+            ListCall::Draft { id: id.clone() },
+            SessionsRequest::Draft { id },
+        )]
     }
 
     // ---- the keyboard selection -------------------------------------------
@@ -692,14 +731,9 @@ impl SessionsList {
     }
 
     /// Enter on the list: the selected row's page.
-    pub fn open_selected(&self) -> Vec<ListEffect> {
-        let Some(id) = self.selected() else {
-            return Vec::new();
-        };
-        self.find(id)
-            .map(|s| ListEffect::Open(session_href(s)))
-            .into_iter()
-            .collect()
+    pub fn open_selected(&mut self) -> Vec<ListEffect> {
+        let id = self.selected().map(str::to_owned);
+        id.map(|id| self.open(&id)).unwrap_or_default()
     }
 
     // ---- the row actions --------------------------------------------------
@@ -781,6 +815,22 @@ impl SessionsList {
                     Vec::new()
                 }
             },
+            ListCall::Draft { id } => {
+                let text = match &reply {
+                    Ok(r) if r.ok() => r.parse().ok().and_then(|v| {
+                        let text = v.get("text").and_then(serde_json::Value::as_str);
+                        text.filter(|t| !t.is_empty()).map(str::to_owned)
+                    }),
+                    _ => None,
+                };
+                if let Some(text) = text {
+                    return vec![ListEffect::NewChat(text)];
+                }
+                let why = action_result(&reply).err();
+                let why = why.unwrap_or_else(|| "it has no text".into());
+                self.action_error = Some(format!("Draft failed ({}): {why}", short_id(&id)));
+                Vec::new()
+            }
             ListCall::Export { id } => match reply {
                 Ok(r) if r.ok() => vec![ListEffect::Save {
                     filename: r

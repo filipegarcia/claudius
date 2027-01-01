@@ -1611,7 +1611,7 @@ impl UsageScreen {
                             Part::Plain("Switching affects only "),
                             Part::Bold("new"),
                             Part::Plain(
-                                " sessions. Open chats keep the credential they started under until you restart them.",
+                                " sessions. Open chats keep the credential they started under until you click the account in their status line.",
                             ),
                         ],
                         muted,

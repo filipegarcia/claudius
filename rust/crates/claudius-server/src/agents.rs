@@ -18,7 +18,7 @@ use axum::routing::{delete, get};
 use claudius_agent::js;
 use claudius_core::agents::{self, AgentScope};
 use claudius_core::session_manager::SessionManager;
-use claudius_core::{db_agents, log, save_guard, trusted_cwd};
+use claudius_core::{db_agents, js_string, log, save_guard, trusted_cwd};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -41,6 +41,15 @@ fn json_text(status: StatusCode, v: &Value) -> Response {
         status,
         [(header::CONTENT_TYPE, "application/json")],
         js::stringify(v),
+    )
+        .into_response()
+}
+
+/// A 200 with what the database holds, half an emoji included (GF763).
+fn kept(v: &Value) -> Response {
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        js_string::stringify(v),
     )
         .into_response()
 }
@@ -202,13 +211,13 @@ async fn db_list(uri: Uri) -> Response {
     let Some(cwd) = trusted(search_param(uri.query(), "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
-    let agents = db_agents::list_db_agents(&cwd);
-    json_text(StatusCode::OK, &json!({ "cwd": cwd, "agents": agents }))
+    let agents = db_agents::stored_db_agents(&cwd);
+    kept(&json!({ "cwd": cwd, "agents": agents }))
 }
 
 /// `PUT /api/agents/db {cwd?, name, definition}`.
 async fn db_upsert(bytes: Bytes) -> Response {
-    let Ok(body) = db_agents::json_parse(&JsonBody::text(&bytes)) else {
+    let Ok(body) = db_agents::json_parse_js(&JsonBody::text(&bytes)) else {
         return err(StatusCode::BAD_REQUEST, "invalid JSON body");
     };
     let Some(name) = field(&body, "name").filter(|n| js::truthy(n)) else {
@@ -218,7 +227,7 @@ async fn db_upsert(bytes: Bytes) -> Response {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     match db_agents::upsert_db_agent(&cwd, name, field(&body, "definition")) {
-        Ok(row) => json_text(StatusCode::OK, &json!({ "ok": true, "agent": row })),
+        Ok(row) => kept(&json!({ "ok": true, "agent": row })),
         Err(msg) => err(StatusCode::BAD_REQUEST, &msg),
     }
 }

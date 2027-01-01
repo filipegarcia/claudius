@@ -268,17 +268,11 @@ impl Replay<'_> {
     }
 }
 
-/// Where Rust is known to differ, and why (each one must still differ): a
-/// body nested past serde_json's 127 levels, which V8 parses, is a 400
-/// "invalid JSON" here, so its tabs aren't written until the next PUT; and a
-/// GET over a DB that can't be opened is an error here, not an empty strip
-/// that a page would save (GF145), and a PUT after it is refused, where the TS
-/// throws (GF895).
-fn known_difference(
-    s: &Value,
-    tainted: &mut Option<&'static str>,
-    broken: &mut bool,
-) -> Option<&'static str> {
+/// Where Rust is known to differ, and why (each one must still differ): a GET
+/// over a DB that can't be opened is an error here, not an empty strip that a
+/// page would save (GF145), and a PUT after it is refused, where the TS throws
+/// (GF895).
+fn known_difference(s: &Value, broken: &mut bool) -> Option<&'static str> {
     match s["op"].as_str() {
         Some("dbfile") => *broken = true,
         Some("file") => *broken = false,
@@ -287,16 +281,6 @@ fn known_difference(
             return Some("a save over what couldn't be read");
         }
         _ => {}
-    }
-    if s["op"] == "put" {
-        let body = s["body"].as_str().unwrap_or_default();
-        *tainted = body
-            .contains(&"[".repeat(150))
-            .then_some("nesting past 127 levels");
-        return *tainted;
-    }
-    if s["op"] == "rows" || s["op"] == "get" {
-        return *tainted;
     }
     None
 }
@@ -313,12 +297,10 @@ fn replays_the_ts_golden() {
     let steps = fx["steps"].as_array().unwrap();
     let mut failures = vec![];
     let mut known = vec![];
-    // Set by a PUT Rust is known to store differently, until the next PUT.
-    let mut tainted: Option<&str> = None;
     // The DB in use is a file (or a directory) the replay broke.
     let mut broken = false;
     for (i, s) in steps.iter().enumerate() {
-        let why = known_difference(s, &mut tainted, &mut broken);
+        let why = known_difference(s, &mut broken);
         let Some((want, got)) = replay.step(s) else {
             continue;
         };
@@ -345,7 +327,7 @@ fn replays_the_ts_golden() {
         steps.len(),
         failures.join("\n")
     );
-    assert_eq!(known.len(), 6, "{known:?}");
+    assert_eq!(known.len(), 4, "{known:?}");
     let requests = steps
         .iter()
         .filter(|s| s["op"] == "get" || s["op"] == "put")

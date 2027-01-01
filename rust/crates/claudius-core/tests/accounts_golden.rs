@@ -26,6 +26,7 @@ use claudius_core::accounts::{
 };
 use claudius_core::claude_global_config::{ClaudeGlobalConfig, config_path_for};
 use claudius_core::fetch::FetchError;
+use claudius_core::js_string;
 use claudius_core::tls_cert_hint::{self, CertFailureCause};
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -42,15 +43,18 @@ fn fixture() -> &'static Value {
 /// Where Rust knowingly differs: in case `name`, every expected string of the
 /// steps (each result, message, file text and link target, not the world the
 /// case starts from) reads with `from` replaced by `to`.
-const REPLACE: &[(&str, &str, &str, &str)] = &[
+/// With an `op`, only in the steps of that kind.
+const REPLACE: &[(&str, Option<&str>, &str, &str, &str)] = &[
     (
         "foreign: a lone surrogate escape",
+        Some("read"),
         "\\ud800",
         "\u{fffd}",
-        "js::json_parse reads a lone-surrogate escape as U+FFFD, so the label (and the rewritten file) holds U+FFFD where TS keeps the surrogate and writes its escape back",
+        "a plain read has U+FFFD for a lone surrogate; what is written back or answered keeps its escape (GF763)",
     ),
     (
         "foreign: unicode labels and secrets",
+        None,
         "\\ude00cde",
         "\u{fffd}cde",
         "the 4-unit secret preview cuts a surrogate pair; a Rust string can't hold the lone half, which prints as U+FFFD",
@@ -71,10 +75,6 @@ const TREE_KEEPS: &[(&str, &[&str], &str)] = &[(
 
 /// Cases replayed with their own expectations (see `divergent`).
 const DIVERGENT: &[(&str, &str)] = &[
-    (
-        "foreign: nested 200 deep",
-        "serde_json stops at 128 levels of nesting, so the file doesn't load: every call errors, nothing is written",
-    ),
     (
         "info: a 200 body that is a huge number",
         "js::json_parse reads 1e400 as null, so `email ?? stored` falls back to the stored email and nothing is backfilled; TS keeps Infinity, answers `email: null` and writes `emailAddress: null`",
@@ -430,7 +430,7 @@ impl Run {
             Some(i) => self.added[i as usize].clone(),
             None => step["id"].as_str().unwrap_or_default().to_owned(),
         };
-        let text = |v: Value| self.world.sub(&js::stringify(&v));
+        let text = |v: Value| self.world.sub(&js_string::stringify(&v));
         let profile_text =
             |p: Option<AccountProfile>| text(p.map_or(Value::Null, |p| p.to_value()));
         let mut fetches = None;
@@ -600,8 +600,12 @@ fn store_cases_match_the_ts() {
             continue;
         }
         let mut c = c.clone();
-        for (_, from, to, _) in REPLACE.iter().filter(|(n, ..)| *n == name) {
-            c["steps"] = replace_all(&c["steps"], from, to);
+        for (_, op, from, to, _) in REPLACE.iter().filter(|(n, ..)| *n == name) {
+            for step in c["steps"].as_array_mut().unwrap() {
+                if op.is_none_or(|op| step["op"] == op) {
+                    *step = replace_all(step, from, to);
+                }
+            }
         }
         let keeps: &[&str] = TREE_KEEPS
             .iter()
@@ -684,13 +688,6 @@ fn divergent_cases() {
         assert_eq!(start, tree_of(&c["start"]), "{name}: the world as built");
         let steps = c["steps"].as_array().unwrap();
         match *name {
-            "foreign: nested 200 deep" => {
-                for step in steps {
-                    let err = run.step(step).out.unwrap_err();
-                    assert!(err.contains("recursion limit exceeded"), "{name}: {err}");
-                    assert_eq!(run.world.tree(), start, "{name}: nothing written");
-                }
-            }
             "info: a 200 body that is a huge number" => {
                 let want = steps[0]["out"]
                     .as_str()
@@ -810,7 +807,7 @@ fn listed_differences_still_differ() {
     // A REPLACE / TREE_KEEPS entry whose case no longer contains the TS text
     // it rewrites is stale.
     let cases = fixture()["store"].as_array().unwrap();
-    for (name, from, to, _) in REPLACE {
+    for (name, _, from, to, _) in REPLACE {
         let c = cases.iter().find(|c| c["name"] == *name).unwrap();
         assert_ne!(
             replace_all(&c["steps"], from, to),

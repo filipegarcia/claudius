@@ -137,8 +137,8 @@ fn display_name(over: Option<&JsString>) -> Value {
 /// `await req.json()`, or `None` where it throws. Lone-surrogate escapes
 /// are kept (stand-ins), and a number past f64 (Infinity in JS) is `false`,
 /// which every check here treats as it treats Infinity (not an array, not
-/// null, not a string). Nesting past serde_json's 127 levels is `None`
-/// where V8 parses it.
+/// null, not a string). Nesting past 256 levels is `None` where
+/// V8 parses it.
 fn parse_body(bytes: &[u8]) -> Option<Value> {
     JsonBody::parse_js_overflow(bytes, &Value::Bool(false)).ok()
 }

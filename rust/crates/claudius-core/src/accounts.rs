@@ -41,6 +41,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use claudius_agent::js;
 use serde_json::{Map, Value};
 
+use crate::js_string;
 use crate::node_fs::{self, FsError};
 use crate::node_path;
 
@@ -681,18 +682,31 @@ impl AccountsStore {
     /// `readAccountsRaw`: missing file → empty state; any other read or
     /// parse failure is an error.
     pub fn read_raw(&self) -> Result<AccountsState, AccountsError> {
+        self.read_with(js::json_parse)
+    }
+
+    /// [`Self::read_raw`] with half an emoji kept ([`js_string`]), to be
+    /// written back or shown by [`js_string::stringify`] (GF763).
+    fn read_stored(&self) -> Result<AccountsState, AccountsError> {
+        self.read_with(js_string::parse)
+    }
+
+    fn read_with(
+        &self,
+        parse: fn(&str) -> Result<Value, String>,
+    ) -> Result<AccountsState, AccountsError> {
         let text = match node_fs::read_to_string(&self.accounts_path()) {
             Ok(t) => t,
             Err(e) if e.is_not_found() => return Ok(AccountsState::default()),
             Err(e) => return Err(e.into()),
         };
-        let parsed = js::json_parse(&text).map_err(AccountsError)?;
+        let parsed = parse(&text).map_err(AccountsError)?;
         AccountsState::parse(&parsed)
     }
 
     /// `readAccountsPublic`.
     pub fn read_public(&self) -> Result<Value, AccountsError> {
-        self.read_raw()?.to_public()
+        self.read_stored()?.to_public()
     }
 
     /// `writeAccounts`.
@@ -700,7 +714,7 @@ impl AccountsStore {
         node_fs::mkdir_recursive(&self.dir, 0o777)?;
         let path = self.accounts_path();
         let tmp = self.tmp_name(&path);
-        node_fs::write_file(&tmp, &js::stringify_pretty(&next.to_value()), 0o600)?;
+        node_fs::write_file(&tmp, &js_string::stringify_pretty(&next.to_value()), 0o600)?;
         if let Err(e) = node_fs::rename(&tmp, &path) {
             let _ = std::fs::remove_file(&tmp);
             return Err(e.into());
@@ -738,7 +752,7 @@ impl AccountsStore {
             _ => None,
         };
         let _guard = write_lock();
-        let cur = self.read_raw()?;
+        let cur = self.read_stored()?;
         let mut raw = Map::new();
         raw.insert("id".into(), format!("acc_{}", self.hex(8)).into());
         raw.insert("label".into(), label.into());
@@ -780,7 +794,7 @@ impl AccountsStore {
         let _guard = write_lock();
         let next = AccountsState {
             auto_rotate_on_rate_limit: on,
-            ..self.read_raw()?
+            ..self.read_stored()?
         };
         self.write(&next)?;
         Ok(next)
@@ -796,7 +810,7 @@ impl AccountsStore {
         meta: &AccountMetadata,
     ) -> Result<(), AccountsError> {
         let _guard = write_lock();
-        let mut cur = self.read_raw()?;
+        let mut cur = self.read_stored()?;
         let mut mutated = false;
         for p in cur.profiles.iter_mut().filter(|p| p.id() == id) {
             for (key, v) in [
@@ -827,7 +841,7 @@ impl AccountsStore {
     /// refuses still rotates, then errors.
     pub fn rotate_to_next_profile(&self) -> Result<Option<Rotation>, AccountsError> {
         let _guard = write_lock();
-        let cur = self.read_raw()?;
+        let cur = self.read_stored()?;
         let n = cur.profiles.len();
         if n < 2 {
             return Ok(None);
@@ -846,15 +860,15 @@ impl AccountsStore {
             ..cur
         })?;
         Ok(Some(Rotation {
-            from: from.to_public()?,
-            to: to.to_public()?,
+            from: js_string::lossy_value(&from.to_public()?),
+            to: js_string::lossy_value(&to.to_public()?),
         }))
     }
 
     /// `setActiveAccount`: "profile not found" for an id no profile has.
     pub fn set_active_account(&self, id: &str) -> Result<AccountsState, AccountsError> {
         let _guard = write_lock();
-        let cur = self.read_raw()?;
+        let cur = self.read_stored()?;
         if !cur.profiles.iter().any(|p| p.id() == id) {
             return fail("profile not found");
         }
@@ -872,7 +886,7 @@ impl AccountsStore {
     /// best-effort (only inside `<dir>/profiles/`).
     pub fn delete_account(&self, id: &str) -> Result<AccountsState, AccountsError> {
         let _guard = write_lock();
-        let cur = self.read_raw()?;
+        let cur = self.read_stored()?;
         let profiles: Vec<AccountProfile> = cur
             .profiles
             .iter()

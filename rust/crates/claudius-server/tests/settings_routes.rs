@@ -49,28 +49,11 @@ fn fixture() -> Value {
 /// Recorded sections (a labelled setup and the requests up to the next
 /// setup) where Rust differs, and why. Each must still differ somewhere, so
 /// a fix shows up here.
-const GAPS: &[(&str, &str, &str)] = &[
-    (
-        "full-patch",
-        "outside edit",
-        "an entry added to a grouped setting by hand stays, where the TS drops it (GF984)",
-    ),
-    (
-        "gaps",
-        "nested past 128 levels / user",
-        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
-    ),
-    (
-        "gaps",
-        "nested past 128 levels / project",
-        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
-    ),
-    (
-        "gaps",
-        "nested past 128 levels / local",
-        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
-    ),
-];
+const GAPS: &[(&str, &str, &str)] = &[(
+    "full-patch",
+    "outside edit",
+    "an entry added to a grouped setting by hand stays, where the TS drops it (GF984)",
+)];
 
 /// Watched paths, as the recorder walks them.
 const WATCH: &[&str] = &[
@@ -92,7 +75,12 @@ struct World {
 
 impl World {
     fn new(layout: &Value) -> World {
-        let dir = tempfile::tempdir().unwrap();
+        // A rule with `_` in it is one of an MCP tool's, so the path of this
+        // folder must not have one (GF121); macOS's own can.
+        let base = std::env::temp_dir();
+        let plain = !base.canonicalize().unwrap().to_string_lossy().contains('_');
+        let base = if plain { base } else { "/tmp".into() };
+        let dir = tempfile::tempdir_in(base).unwrap();
         let root = dir.path().canonicalize().unwrap();
         let root_text = root.display().to_string();
         assert!(

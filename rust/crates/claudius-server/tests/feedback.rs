@@ -39,14 +39,6 @@ fn fixture() -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// Recorded requests where Rust differs, by a piece of the request body,
-/// and why. Each must still differ, so a fix shows up here.
-const GAPS: &[(&str, &str)] = &[(
-    "\"deep\":[[[[",
-    "V8 parses nesting past 128 levels; serde_json refuses it, so the body reads as \
-     null (400 `empty feedback`) instead of the 409 for a session that isn't live",
-)];
-
 /// The group that forwards lone-surrogate escapes to a live CLI (the fake
 /// reads them as `JSON.parse` does, so TS gets its reply). `JsonBody` reads
 /// each as U+FFFD, so the CLI gets U+FFFD where TS forwards the escape, and
@@ -405,16 +397,12 @@ fn replay_group(group: &Value, failures: &mut Vec<String>) -> (usize, usize) {
                     want_wire = lossy;
                 }
                 let same = got == want && wire == want_wire;
-                match GAPS.iter().find(|(piece, _)| shown.contains(piece)) {
-                    Some((_, why)) => {
-                        if same {
-                            failures.push(format!("{here}: stale gap: {why}"));
-                        }
-                    }
-                    None if same => matched += 1,
-                    None => failures.push(format!(
+                if same {
+                    matched += 1;
+                } else {
+                    failures.push(format!(
                         "{here} {method} {path} {shown:?}\n  want {want} {want_wire:?}\n  got  {got} {wire:?}"
-                    )),
+                    ));
                 }
             }
         }
@@ -440,7 +428,7 @@ fn the_route_replays_the_ts_handler() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(matched + GAPS.len(), requests);
+    assert_eq!(matched, requests);
     assert!(requests >= 160, "{requests} requests");
 }
 

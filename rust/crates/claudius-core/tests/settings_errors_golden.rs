@@ -71,14 +71,11 @@ enum Known {
     /// A lone surrogate in a message (V8's token is half of an astral
     /// character) is dropped: a `String` can't hold it.
     LoneSurrogate,
-    /// Nesting past serde_json's limit: Rust throws where V8 parses.
+    /// Nesting past 256 levels: Rust throws where V8 parses.
     Depth,
 }
 
 const KNOWN: &[(&str, &str, Known)] = &[
-    ("read", "nested 128", Known::Depth),
-    ("read", "nested 129", Known::Depth),
-    ("read", "nested 200 objects", Known::Depth),
     ("read", "nested 3000", Known::Depth),
     (
         "read",

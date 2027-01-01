@@ -360,7 +360,7 @@ impl TabStrip {
 
     /// What the chat `PUT`s after a change, `None` before hydration (the
     /// empty boot strip would clobber the saved one). A tab whose session
-    /// lives in another workspace (`cwd` other than `root`) is left out, as
+    /// lives in another workspace ([`SessionSummary::is_of`]) is left out, as
     /// is its pin; one with no session row yet is kept. An empty `root`
     /// (no `contextRoot`: the list doesn't hold the workspace) leaves
     /// nothing out (`root ? openTabs.filter(…) : openTabs`,
@@ -378,7 +378,7 @@ impl TabStrip {
                     || sessions
                         .iter()
                         .find(|s| &s.id == *id)
-                        .is_none_or(|s| s.cwd == root)
+                        .is_none_or(|s| s.is_of(root))
             })
             .cloned()
             .collect();

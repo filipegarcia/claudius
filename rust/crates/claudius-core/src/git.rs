@@ -1316,13 +1316,14 @@ pub fn parse_branch_header(line: &str) -> BranchHeader {
 /// `getStatus`: `git status --porcelain=v1 -b -uall -z` at the repo root,
 /// plus `rev-parse --short HEAD` when the header names no branch.
 pub async fn get_status(cwd: &str) -> Result<GitStatus, GitError> {
-    if !is_git_installed().await {
-        return Err(GitError::new(
-            GitErrorCode::GitMissing,
-            "git is not installed or not on PATH",
-        ));
-    }
+    // The TS asks `git --version` first, on each poll (GP41).
     let Some(root) = get_repo_root(cwd).await else {
+        if !is_git_installed().await {
+            return Err(GitError::new(
+                GitErrorCode::GitMissing,
+                "git is not installed or not on PATH",
+            ));
+        }
         return Err(GitError::new(
             GitErrorCode::NotARepo,
             "workspace is not inside a git repository",
