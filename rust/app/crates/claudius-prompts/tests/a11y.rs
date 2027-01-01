@@ -659,7 +659,7 @@ fn a_press_runs_the_buttons_own_click() {
     }
 }
 
-/// Every text a card shows is read, in a control's name or by itself, and
+/// Every text a card shows is read once, in a control's name or by itself, and
 /// every field has a name (GF924).
 #[test]
 fn every_text_of_a_card_is_read_and_every_field_has_a_name() {
@@ -686,6 +686,16 @@ fn every_text_of_a_card_is_read_and_every_field_has_a_name() {
             )
         });
         assert_eq!(unread, [], "{name}");
+        // And once: no two texts say the same (each required field has its `*`).
+        let mut said: Vec<_> = tree
+            .find_all(|n| n.role() == Role::Label)
+            .into_iter()
+            .filter_map(|id| tree.node(id)?.value())
+            .filter(|text| *text != "*")
+            .collect();
+        said.sort_unstable();
+        let twice: Vec<_> = said.windows(2).filter(|w| w[0] == w[1]).collect();
+        assert!(twice.is_empty(), "{name}: {twice:?}");
         for id in tree.find_all(|n| {
             matches!(
                 n.role(),
