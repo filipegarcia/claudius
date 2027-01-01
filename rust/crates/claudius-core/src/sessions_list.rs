@@ -565,7 +565,7 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
 /// `TU`
 fn session_info(c: &Candidate, include_programmatic: bool) -> Option<SessionInfo> {
     let facts = session_heads::facts(&c.file)?;
-    if !include_programmatic && facts.programmatic(&c.file) {
+    if !include_programmatic && facts.programmatic(&c.file) != Some(false) {
         return None;
     }
     if let Some(next) = &facts.continued_in

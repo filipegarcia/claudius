@@ -48,31 +48,38 @@ impl HeadFacts {
         }
     }
 
-    /// Whether `path`, which these are of, is a program's chat. No list leaves
-    /// those out by default, so it's looked up when one does.
-    pub(crate) fn programmatic(&self, path: &Path) -> bool {
-        *self.programmatic.get_or_init(|| {
-            read_head_tail(path).is_some_and(|ht| is_programmatic(&ht.head, &ht.tail))
+    /// Whether `path`, which these are of, is a program's chat; `None` when it
+    /// can't be read now. No list leaves those out by default, so it's looked
+    /// up when one does.
+    pub(crate) fn programmatic(&self, path: &Path) -> Option<bool> {
+        once(&self.programmatic, || {
+            let ht = read_head_tail(path)?;
+            Some(is_programmatic(&ht.head, &ht.tail))
         })
     }
 
     /// Whether `path`, which these are of, has a message line. Only asked of
     /// a chat that another one continues in, so it's looked up then.
     pub(crate) fn has_message(&self, path: &Path) -> bool {
-        *self.message.get_or_init(|| {
-            read_head_tail(path).as_ref().is_some_and(has_message_line)
-                || self.size > 65_536 && sessions_list::scan_for_parent_uuid(path).unwrap_or(false)
+        once(&self.message, || {
+            if has_message_line(&read_head_tail(path)?) {
+                return Some(true);
+            }
+            if self.size <= 65_536 {
+                return Some(false);
+            }
+            sessions_list::scan_for_parent_uuid(path).ok()
         })
+        .unwrap_or(false)
     }
 
     /// When the user last sent something, as far as `path`'s head and tail
     /// say. Only an archived chat's is asked for, so it's looked up then.
     pub(crate) fn last_prompt(&self, path: &Path) -> Option<i64> {
-        *self.last_prompt.get_or_init(|| {
-            read_head_tail(path)
-                .as_ref()
-                .and_then(sessions_archived::last_prompt)
+        once(&self.last_prompt, || {
+            Some(sessions_archived::last_prompt(&read_head_tail(path)?))
         })
+        .flatten()
     }
 
     fn bytes(&self) -> usize {
@@ -82,6 +89,16 @@ impl HeadFacts {
             + len(&self.recorded_cwd)
             + self.info.bytes()
     }
+}
+
+/// What `kept` has, or `read` gives. A read that failed isn't kept: the next
+/// call tries again.
+fn once<T: Copy>(kept: &OnceLock<T>, read: impl FnOnce() -> Option<T>) -> Option<T> {
+    if let Some(known) = kept.get() {
+        return Some(*known);
+    }
+    let now = read()?;
+    Some(*kept.get_or_init(|| now))
 }
 
 type Files = HashMap<PathBuf, (FileKey, Arc<HeadFacts>)>;
@@ -142,4 +159,17 @@ pub(crate) fn facts(path: &Path) -> Option<Arc<HeadFacts>> {
         kept().put(path, key, facts.clone());
     }
     Some(facts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_that_failed_is_tried_again() {
+        let kept = OnceLock::new();
+        assert_eq!(once(&kept, || None::<bool>), None);
+        assert_eq!(once(&kept, || Some(true)), Some(true));
+        assert_eq!(once(&kept, || Some(false)), Some(true));
+    }
 }
