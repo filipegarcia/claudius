@@ -2727,21 +2727,24 @@ impl<M: InputModeKind> TextElement<M> {
 
         // Claudius GP34: a long line has many rows out of view, which aren't
         // shaped. A few around the viewport are, for a drag past its edge,
-        // and while the caret is out of view what it scrolls to. Aligned text
-        // needs every row's width.
+        // and a page around each caret, for where a key moves it. Aligned
+        // text needs every row's width.
         const AROUND: usize = 3;
-        let caret = state
-            .display_map
-            .offset_to_display_row(state.cursor(), state.cursor_line_end_affinity);
-        let page = if display_rows.contains(&caret) {
-            1
-        } else {
-            display_rows.len()
-        };
+        let page = display_rows.len();
+        let carets: SmallVec<[usize; 1]> = state
+            .selections
+            .iter()
+            .map(|selection| {
+                state.display_map.offset_to_display_row(
+                    selection.cursor_offset(),
+                    state.line_end_affinity_for(selection),
+                )
+            })
+            .collect();
         let in_view = |row: usize| {
             last_layout.text_align != TextAlign::Left
                 || row + AROUND >= display_rows.start && row < display_rows.end + AROUND
-                || row.abs_diff(caret) <= page
+                || carets.iter().any(|caret| row.abs_diff(*caret) <= page)
         };
 
         for (vi, &buffer_line) in last_layout.visible_buffer_lines.iter().enumerate() {

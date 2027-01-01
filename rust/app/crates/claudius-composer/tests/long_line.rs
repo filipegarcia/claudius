@@ -10,10 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    AppContext as _, Bounds, Context, DevicePixels, Entity, Font, FontId, FontMetrics, FontRun,
-    GlyphId, Hsla, IntoElement, LineLayout, ParentElement as _, Pixels, PlatformTextSystem, Render,
-    RenderGlyphParams, Result, Size, Styled as _, TestAppContext, TestDispatcher,
-    TextRenderingMode, VisualTestContext, Window, div, px, size,
+    AppContext as _, Bounds, Context, DevicePixels, Entity, EntityInputHandler as _, Font, FontId,
+    FontMetrics, FontRun, GlyphId, Hsla, IntoElement, LineLayout, ParentElement as _, Pixels,
+    PlatformTextSystem, Render, RenderGlyphParams, Result, Size, Styled as _, TestAppContext,
+    TestDispatcher, TextRenderingMode, VisualTestContext, Window, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::base::input::DisplayPoint;
@@ -227,9 +227,21 @@ fn edits_break_a_line_where_a_full_wrap_does() {
             }
             typed.update_in(cx, |s, window, cx| {
                 s.set_selected_range(start..end, cx);
-                s.replace(new.clone(), window, cx);
+                // Every fifth is composed: marked, changed, then put in.
+                if step % 5 == 0 {
+                    s.replace_and_mark_text_in_range(None, "に", None, window, cx);
+                    s.replace_and_mark_text_in_range(None, "にほん go", None, window, cx);
+                }
+                s.replace_text_in_range(None, &new, window, cx);
             });
             text.replace_range(start..end, &new);
+            if step % 7 == 0 {
+                let after = text.clone();
+                typed.update_in(cx, |s, window, cx| s.focus(window, cx));
+                cx.simulate_keystrokes("cmd-z");
+                text = cx.read(|cx| typed.read(cx).value().to_string());
+                assert_ne!(text, after, "step {step}: undone");
+            }
             whole.update_in(cx, |s, window, cx| s.set_value(text.clone(), window, cx));
             assert_eq!(cx.read(|cx| typed.read(cx).value().to_string()), text);
             assert_eq!(
@@ -238,5 +250,36 @@ fn edits_break_a_line_where_a_full_wrap_does() {
                 "step {step}: {new:?} for {start}..{end} in {text:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_page_down_in_a_long_line_keeps_the_column() {
+    let mut app = app(&Arc::default());
+    let ((input, _), cx) = open(&mut app);
+    let text: String = (0..6_000).map(|i| format!("word{i} ")).collect();
+    input.update_in(cx, |s, window, cx| {
+        s.set_value(text, window, cx);
+        s.focus(window, cx);
+    });
+    draw(cx);
+    let row = rows(&input, cx)[2].1;
+    input.update_in(cx, |s, _, cx| s.set_selected_range(row + 9..row + 9, cx));
+    draw(cx);
+    let caret = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let s = input.read(cx);
+            let at = s.selected_range().start;
+            (at, f32::from(s.range_to_bounds(&(at..at)).unwrap().left()))
+        })
+    };
+    let (mut at, x) = caret(cx);
+    for key in ["pagedown", "pagedown", "pageup", "pageup"] {
+        cx.simulate_keystrokes(key);
+        draw(cx);
+        let (to, now) = caret(cx);
+        assert_eq!(to > at, key == "pagedown", "{key}: {at} to {to}");
+        assert!((now - x).abs() < 10., "{key}: {x} to {now}");
+        at = to;
     }
 }

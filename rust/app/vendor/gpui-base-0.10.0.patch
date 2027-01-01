@@ -1720,33 +1720,36 @@
          let is_single_line = state.is_single_line();
          if state.tokens_visible() {
              return Self::layout_token_lines(state, last_layout, font_size, runs, window);
-@@ -2705,6 +2725,25 @@
+@@ -2705,6 +2725,28 @@
          // only cover visible (non-folded) lines.
          let mut run_offset = 0;
  
 +        // Claudius GP34: a long line has many rows out of view, which aren't
 +        // shaped. A few around the viewport are, for a drag past its edge,
-+        // and while the caret is out of view what it scrolls to. Aligned text
-+        // needs every row's width.
++        // and a page around each caret, for where a key moves it. Aligned
++        // text needs every row's width.
 +        const AROUND: usize = 3;
-+        let caret = state
-+            .display_map
-+            .offset_to_display_row(state.cursor(), state.cursor_line_end_affinity);
-+        let page = if display_rows.contains(&caret) {
-+            1
-+        } else {
-+            display_rows.len()
-+        };
++        let page = display_rows.len();
++        let carets: SmallVec<[usize; 1]> = state
++            .selections
++            .iter()
++            .map(|selection| {
++                state.display_map.offset_to_display_row(
++                    selection.cursor_offset(),
++                    state.line_end_affinity_for(selection),
++                )
++            })
++            .collect();
 +        let in_view = |row: usize| {
 +            last_layout.text_align != TextAlign::Left
 +                || row + AROUND >= display_rows.start && row < display_rows.end + AROUND
-+                || row.abs_diff(caret) <= page
++                || carets.iter().any(|caret| row.abs_diff(*caret) <= page)
 +        };
 +
          for (vi, &buffer_line) in last_layout.visible_buffer_lines.iter().enumerate() {
              let line_text: String = display_text.slice_line(buffer_line).into();
              let line_item = state
-@@ -2714,10 +2753,17 @@
+@@ -2714,10 +2756,17 @@
  
              debug_assert_eq!(line_item.len(), line_text.len());
  
@@ -1766,7 +1769,7 @@
                  let line_runs = runs_for_range(runs, run_offset, &range);
                  let line_runs = if bg_segments.is_empty() {
                      line_runs
-@@ -2738,7 +2784,7 @@
+@@ -2738,7 +2787,7 @@
                  expand_tabs(&mut shaped_line, tab_stop);
  
                  line_has_background |= has_background(&line_runs);
@@ -1775,7 +1778,7 @@
              }
  
              // Use the first visual line's indentation width for continuation lines.
-@@ -2754,7 +2800,7 @@
+@@ -2754,7 +2803,7 @@
              };
  
              let line_layout = LineLayout::new()
@@ -1784,7 +1787,7 @@
                  .wrap_indent(wrap_indent)
                  .with_background(line_has_background)
                  .with_whitespaces(whitespace_indicators.clone());
-@@ -3222,10 +3268,12 @@
+@@ -3222,10 +3271,12 @@
          let dim = |color: Hsla| if disabled { color.opacity(0.5) } else { color };
          let fg = dim(text_style.color);
          let (display_text, text_color) = if is_empty {
@@ -1801,7 +1804,7 @@
          } else if state.masked {
              (
                  &Rope::from(MASK_CHAR.to_string().repeat(text.chars().count())),
-@@ -3240,8 +3288,11 @@
+@@ -3240,8 +3291,11 @@
              Self::layout_line_numbers(&state, &text, text_size, &text_style, window);
  
          let mut bounds = bounds;
@@ -1814,7 +1817,7 @@
          } else {
              None
          };
-@@ -3268,7 +3319,7 @@
+@@ -3268,7 +3322,7 @@
  
          let line_height = window.line_height();
          let token_elements = self.measure_tokens(
@@ -1823,7 +1826,7 @@
              line_height,
              bounds.size.height,
              window,
-@@ -3276,7 +3327,7 @@
+@@ -3276,7 +3330,7 @@
          );
          let state = self.state.read(cx);
  
@@ -1832,7 +1835,7 @@
              self.calculate_visible_range(&state, line_height, bounds.size.height);
          let visible_start_offset = state.text.line_start_offset(visible_range.start);
          let visible_end_offset = state
-@@ -3397,6 +3448,7 @@
+@@ -3397,6 +3451,7 @@
              &state,
              &display_text,
              &last_layout,
@@ -1840,7 +1843,7 @@
              text_size,
              &runs,
              &document_colors,
-@@ -3499,8 +3551,8 @@
+@@ -3499,8 +3554,8 @@
          // last content row, so take the max rather than summing — summing
          // left a band of empty space the cursor could never reach.
          let mut scroll_size = size(
@@ -1851,12 +1854,10 @@
              } else {
                  longest_line_width
              },
-@@ -3992,6 +4044,24 @@
-         for (path, color) in prepaint.document_color_paths.iter() {
-             let color = if disabled { color.opacity(0.5) } else { *color };
+@@ -3994,6 +4049,24 @@
              window.paint_path(path.clone(), color);
-+        }
-+
+         }
+ 
 +        // Claudius U18c1b: the misspelt words' underlines, under the glyphs
 +        // as Blink paints a spelling error's.
 +        let spelling_origin = origin
@@ -1873,10 +1874,12 @@
 +        });
 +        for mark in spelling_marks {
 +            window.paint_quad(mark.quad());
-         }
- 
++        }
++
          // Paint text with inline completion ghost line support
-@@ -6496,8 +6566,13 @@
+         let mut offset_y = invisible_top_padding;
+         let ghost_lines = &prepaint.ghost_lines;
+@@ -6496,8 +6569,13 @@
              left: px(7.),
          };
  
@@ -1892,7 +1895,7 @@
  
          assert_eq!(
              layout.bounds,
-@@ -6506,8 +6581,13 @@
+@@ -6506,8 +6584,13 @@
          assert_eq!(layout.scroll_size, size(px(972.), px(200.)));
          assert_eq!(layout.scroll_viewport_size, size(px(262.), px(80.)));
  

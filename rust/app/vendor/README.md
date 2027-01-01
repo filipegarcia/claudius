@@ -676,8 +676,7 @@ where the line already broke, and keeps the rows around
 (`src/input/editor/display_map/text_wrapper.rs`, `Edited`); a line with inline
 elements, or whose indent changed, is wrapped whole as before. `layout_lines`
 (`src/input/base/element.rs`) shapes the rows in view, a few around them, and
-those around a caret that is out of view; the others only hold their text's
-place (`InputLine::unshaped`). Tested in
+a page around each caret; the others only hold their text's place (`InputLine::unshaped`). Tested in
 `claudius-composer/tests/long_line.rs`, which counts the lines CoreText lays
 out and compares random edits with a full wrap. It can go once gpui-kit does
 the same; that test must still pass.
