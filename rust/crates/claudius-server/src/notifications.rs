@@ -433,3 +433,60 @@ async fn stream() -> Response {
     h.insert("x-accel-buffering", HeaderValue::from_static("no"));
     resp
 }
+
+// ---- Next's own notifications -------------------------------------------------
+
+/// While Next runs the scheduled jobs, a finished run is announced on the bus
+/// of that process, which no client of this server hears. This passes its rows
+/// on, until the process ends (GF428), from when there is a client to tell.
+/// Only runs: the chats are here, and Next's `state` events count versions of
+/// their own.
+pub async fn follow_next(next: std::sync::Arc<crate::proxy::Proxy>, token: Option<String>) {
+    const AGAIN: Duration = Duration::from_secs(5);
+    /// A `data:` line past this is dropped.
+    const LINE: usize = 1 << 20;
+    loop {
+        while NotificationBus::global().subscriber_count() == 0 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        if let Some(mut body) = next
+            .open_stream("/api/notifications/stream", token.as_deref())
+            .await
+        {
+            let mut line: Vec<u8> = Vec::new();
+            while let Some(Ok(chunk)) = body.next().await {
+                for part in chunk.split_inclusive(|b| *b == b'\n') {
+                    line.extend_from_slice(part);
+                    if line.ends_with(b"\n") {
+                        pass_on(&String::from_utf8_lossy(&line)).await;
+                    }
+                    if line.ends_with(b"\n") || line.len() > LINE {
+                        line.clear();
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(AGAIN).await;
+    }
+}
+
+/// One line of Next's stream.
+async fn pass_on(line: &str) {
+    let Some(event) = line
+        .strip_prefix("data: ")
+        .and_then(|d| serde_json::from_str::<Value>(d).ok())
+        .filter(|e| e["type"] == "notification" && !e["notification"]["runId"].is_null())
+    else {
+        return;
+    };
+    let row = &event["notification"];
+    let (Some(ws), Some(id)) = (row["workspaceId"].as_str(), row["id"].as_str()) else {
+        return;
+    };
+    let (ws, id) = (ws.to_owned(), id.to_owned());
+    let told =
+        tokio::task::spawn_blocking(move || NotificationBus::global().announce(&ws, &id)).await;
+    if let Ok(Err(e)) = told {
+        tracing::warn!(target: log::API, "[api/notifications] a scheduled run's: {e:#}");
+    }
+}

@@ -34,6 +34,7 @@
 //! PORT_PLAN "Mirrored TS bugs" (T08a).
 
 use std::io::Read;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{anyhow, bail};
@@ -287,6 +288,12 @@ impl Store {
         node_path::join(&[&self.root, id, ".publishes"])
     }
 
+    /// Not another save, of any process (GF426).
+    fn write_lock(&self) -> (crate::store_lock::FolderLock, MutexGuard<'static, ()>) {
+        let here = lock();
+        (crate::store_lock::folder(Path::new(&self.root)), here)
+    }
+
     fn index_file(&self) -> String {
         node_path::join(&[&self.root, "index.json"])
     }
@@ -309,10 +316,17 @@ impl Store {
     fn read_shape(&self) -> anyhow::Result<Map<String, Value>> {
         let text = match node_fs::read_to_string(&self.index_file()) {
             Ok(t) => t,
-            Err(e) if e.is_not_found() => return Ok(empty_shape()),
+            Err(e) if e.is_not_found() => {
+                let empty = empty_shape();
+                let noted = Value::Object(empty.clone());
+                crate::store_lock::note_read(Path::new(&self.index_file()), &noted);
+                return Ok(empty);
+            }
             Err(e) => return Err(fs_error(e)),
         };
-        match js_string::parse(&text).map_err(|m| anyhow!(m))? {
+        let parsed = js_string::parse(&text).map_err(|m| anyhow!(m))?;
+        crate::store_lock::note_read(Path::new(&self.index_file()), &parsed);
+        match parsed {
             Value::Null => Err(null_read("version")),
             Value::Object(m)
                 if m.get("version").and_then(Value::as_f64) == Some(1.0)
@@ -332,7 +346,8 @@ impl Store {
         node_fs::mkdir_recursive(&self.root, 0o777).map_err(fs_error)?;
         let index = self.index_file();
         let tmp = format!("{index}.{}.{}.tmp", std::process::id(), (self.now)());
-        let text = js_string::stringify_pretty(&Value::Object(shape.clone())) + "\n";
+        let shape = crate::store_lock::settle(Path::new(&index), Value::Object(shape.clone()));
+        let text = js_string::stringify_pretty(&shape) + "\n";
         node_fs::write_file(&tmp, &text, 0o666).map_err(fs_error)?;
         node_fs::rename(&tmp, &index).map_err(fs_error)
     }
@@ -353,7 +368,7 @@ impl Store {
     /// v4 UUID, the JS-trimmed name or `Untitled`, both times now, and the
     /// running version as `baseVersion`.
     pub fn create_customization_record(&self, name: &str) -> anyhow::Result<Value> {
-        let _g = lock();
+        let _g = self.write_lock();
         let mut shape = self.read_shape()?;
         let id = format!("cust_{}", self.uuid12());
         let name = match js::trim(name) {
@@ -381,7 +396,7 @@ impl Store {
         id: &str,
         next: impl FnOnce(&Value, i64) -> Option<Map<String, Value>>,
     ) -> anyhow::Result<Option<Value>> {
-        let _g = lock();
+        let _g = self.write_lock();
         let mut shape = self.read_shape()?;
         let Some(idx) = find_index(list_of(&shape, list), Some(&json!(id)))? else {
             return Ok(None);
@@ -463,7 +478,7 @@ impl Store {
     /// `deleteCustomizationRecord`: drop every entry with the id (publish
     /// records stay); `false` (and no write) when there was none.
     pub fn delete_customization_record(&self, id: &str) -> anyhow::Result<bool> {
-        let _g = lock();
+        let _g = self.write_lock();
         let mut shape = self.read_shape()?;
         let target = json!(id);
         let mut next = Vec::new();
@@ -484,7 +499,7 @@ impl Store {
     /// merged over the entry whose `id` is `=== clean.id` (which, when the
     /// record has none, is the first entry without one), else appended.
     pub fn upsert_customization_record(&self, c: &Value) -> anyhow::Result<()> {
-        let _g = lock();
+        let _g = self.write_lock();
         let mut shape = self.read_shape()?;
         let mut clean = spread(c);
         clean.shift_remove("workspaceId");
@@ -505,7 +520,7 @@ impl Store {
     /// entry, writing only when one had it. `"workspaceId" in c` throws on
     /// a primitive or `null` entry.
     pub fn strip_customization_workspace_ids(&self) -> anyhow::Result<usize> {
-        let _g = lock();
+        let _g = self.write_lock();
         let mut shape = self.read_shape()?;
         let mut changed = 0;
         for c in list_mut(&mut shape, "customizations") {
@@ -576,7 +591,7 @@ impl Store {
 
     /// `recordPublish(rec)`: appended as given.
     pub fn record_publish(&self, rec: &Value) -> anyhow::Result<()> {
-        let _g = lock();
+        let _g = self.write_lock();
         let mut shape = self.read_shape()?;
         list_mut(&mut shape, "publishes").push(rec.clone());
         self.write_shape(&shape)

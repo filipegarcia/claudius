@@ -805,11 +805,15 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
             );
         }
         // :1422-1435.
-        "permissions" => push(out, "/permissions"),
-        "mcp" => push(out, "/mcp"),
+        "permissions" | "mcp" | "agents" | "plugin" => {
+            // The page acts on this chat (GF682).
+            if let Some(sid) = sid {
+                claudius_core::last_chat::used(sid);
+            }
+            let page = if id == "plugin" { "plugins" } else { id };
+            push(out, &format!("/{page}"));
+        }
         "hooks" => push(out, "/hooks"),
-        "agents" => push(out, "/agents"),
-        "plugin" => push(out, "/plugins"),
         // :1437.
         "reload-plugins" => {
             let Some(sid) = sid else {

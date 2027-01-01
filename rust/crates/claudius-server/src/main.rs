@@ -196,6 +196,8 @@ fn main() -> anyhow::Result<()> {
     unsafe {
         claudius_core::login_path::adopt()
     };
+    // SAFETY: as above.
+    unsafe { claudius_server::launcher_env::leave() };
     claudius_core::advisor::follow_clock();
     let open_files = claudius_agent::fd_limit::raise();
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -386,6 +388,12 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
         .as_deref()
         .filter(|_| !addr.ip().is_loopback())
         .map(|t| login_link(addr.port(), t, on_terminal));
+    if let Some(next) = proxy.clone().filter(|_| !args.scheduler) {
+        tokio::spawn(claudius_server::notifications::follow_next(
+            next,
+            token.clone(),
+        ));
+    }
     let state = AppState::new(mgr.clone(), proxy, dev_routes)
         .with_access_token(token)
         .with_ui(ui);

@@ -602,6 +602,7 @@ pub(crate) async fn spawn_run_with(
         tokio::pin!(deadline);
         let mut status = None;
         let mut killed = false;
+        let mut ending = Ending::default();
         let mut overflow = false;
         while stdout.is_some() || stderr.is_some() || status.is_none() {
             let mut kill = false;
@@ -634,6 +635,11 @@ pub(crate) async fn spawn_run_with(
                     drop(stdin.take());
                 }
                 _ = &mut deadline, if !killed => kill = true,
+                () = ending.next_step(pid), if killed && status.is_none() => {
+                    if ending.given_up() {
+                        break;
+                    }
+                }
             }
             if kill && !killed {
                 // `execFile`'s kill(): destroy both streams, then SIGTERM.
@@ -642,12 +648,14 @@ pub(crate) async fn spawn_run_with(
                 stderr = None;
                 if status.is_none() {
                     terminate(&mut child, pid);
+                    ending = Ending::asked();
                 }
             }
         }
         let exit = match status {
             Some(Ok(s)) => exit_of(s),
-            _ => Exit::Code(0),
+            None => Exit::Signal("SIGKILL"),
+            Some(Err(_)) => Exit::Code(0),
         };
         Ok(Run {
             stdout: out.text,
@@ -703,6 +711,56 @@ pub(crate) fn spawn_like_libuv(
             cmd.spawn()
         }
         r => r,
+    }
+}
+
+/// What follows a SIGTERM that a program ignores. Not TS (GF1094): Node sends
+/// that one signal and waits for as long as the program runs.
+#[derive(Default)]
+struct Ending {
+    asked: Option<tokio::time::Instant>,
+    forced: bool,
+    given_up: bool,
+}
+
+impl Ending {
+    /// From the SIGTERM to the SIGKILL.
+    const GRACE: Duration = Duration::from_millis(1500);
+    /// From the SIGKILL to an answer without the program's exit: one held in
+    /// a system call doesn't even end then.
+    const LAST: Duration = Duration::from_millis(400);
+
+    /// The SIGTERM was sent just now.
+    fn asked() -> Ending {
+        Ending {
+            asked: Some(tokio::time::Instant::now()),
+            ..Ending::default()
+        }
+    }
+
+    /// Waits for the next step and takes it: SIGKILL, then
+    /// [`Self::given_up`]. Cancel safe. `pid` is a child nobody waited for yet.
+    async fn next_step(&mut self, pid: Option<u32>) {
+        let asked = *self.asked.get_or_insert_with(tokio::time::Instant::now);
+        if !self.forced {
+            tokio::time::sleep_until(asked + Self::GRACE).await;
+            self.forced = true;
+            // Elsewhere the first signal was final already.
+            #[cfg(unix)]
+            if let Some(pid) = pid {
+                // SAFETY: plain kill(2) on our own unreaped child.
+                unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            }
+            #[cfg(not(unix))]
+            let _ = pid;
+        } else {
+            tokio::time::sleep_until(asked + Self::GRACE + Self::LAST).await;
+            self.given_up = true;
+        }
+    }
+
+    fn given_up(&self) -> bool {
+        self.given_up
     }
 }
 
@@ -821,15 +879,17 @@ mod detached {
             let deadline = tokio::time::sleep(timeout);
             tokio::pin!(deadline);
             let mut killed = false;
+            let mut ending = Ending::default();
             let mut note = None;
             let status = loop {
                 tokio::select! {
-                    s = child.wait() => break s,
+                    s = child.wait() => break Some(s),
                     // git alone: a hook that it was running still ends by
                     // itself, and puts back what it had set aside.
                     _ = &mut deadline, if !killed => {
                         killed = true;
                         terminate(&mut child, pid);
+                        ending = Ending::asked();
                     }
                     // Only the signing program runs then, not a hook.
                     why = watch.stopped(folder.as_deref()), if !killed => {
@@ -839,6 +899,12 @@ mod detached {
                             // SAFETY: plain kill(2) on the group of our own
                             // unreaped child.
                             unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGTERM) };
+                        }
+                        ending = Ending::asked();
+                    }
+                    () = ending.next_step(pid), if killed => {
+                        if ending.given_up() {
+                            break None;
                         }
                     }
                 }
@@ -857,7 +923,11 @@ mod detached {
             Ok(Run {
                 stdout,
                 stderr,
-                exit: status.map_or(Exit::Code(0), exit_of),
+                exit: match status {
+                    Some(Ok(s)) => exit_of(s),
+                    None => Exit::Signal("SIGKILL"),
+                    Some(Err(_)) => Exit::Code(0),
+                },
                 overflow: false,
                 stdout_crossed_at: None,
                 stderr_crossed_at: None,
@@ -3988,6 +4058,29 @@ mod tests {
             failure_of(&["push"], r).unwrap_err().message(),
             "git push killed by SIGTERM: before"
         );
+    }
+
+    /// GF1094: a program that ignores SIGTERM is answered for within its limit
+    /// plus 2 s, and is gone.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_ends_a_program_that_ignores_sigterm() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let script = format!(
+            "trap '' TERM; echo $$ > '{}'; printf before; i=0; while [ $i -lt 40 ]; do sleep 0.2; i=$((i+1)); done",
+            pid_file.display()
+        );
+        let t0 = std::time::Instant::now();
+        let r = run_sh(&script, 1_000, MAX_BUFFER).await;
+        let took = t0.elapsed();
+        assert!(took < Duration::from_millis(3_500), "{took:?}");
+        assert_eq!(
+            (r.stdout.as_str(), r.exit),
+            ("before", Exit::Signal("SIGKILL"))
+        );
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        assert!(!crate::scheduler::pid_alive(pid.trim().parse().unwrap()));
     }
 
     #[cfg(unix)]

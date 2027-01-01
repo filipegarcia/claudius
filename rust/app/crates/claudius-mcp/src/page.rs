@@ -269,7 +269,9 @@ impl McpPage {
         if generation != self.sessions_generation {
             return Vec::new();
         }
-        let next = reply.ok().and_then(|arr| pick_session(&self.cwd, &arr));
+        let next = reply
+            .ok()
+            .and_then(|arr| pick_session(&self.cwd, &claudius_core::last_chat::first(arr)));
         if next == self.session_id {
             return Vec::new();
         }

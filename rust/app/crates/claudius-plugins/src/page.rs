@@ -436,8 +436,13 @@ impl PluginsPage {
         if ticket != self.lookup {
             return Vec::new();
         }
-        let id = match &reply {
-            Ok(rows) => types::pick_session(rows.as_deref(), &self.cwd),
+        let id = match reply {
+            Ok(mut rows) => {
+                if let Some(rows) = &mut rows {
+                    rows.sort_by_key(|r| claudius_core::last_chat::rank(r.id.as_deref()));
+                }
+                types::pick_session(rows.as_deref(), &self.cwd)
+            }
             Err(_) => None,
         };
         if id == self.session_id {
@@ -620,7 +625,7 @@ impl PluginsPage {
     /// The install button's `title` (page.tsx:378).
     pub fn install_title(&self) -> &'static str {
         if self.session_id.is_some() {
-            "Send install command to chat"
+            "Install with Claude Code"
         } else {
             "Open a session first"
         }
@@ -629,7 +634,7 @@ impl PluginsPage {
     /// A catalog Install's `title` (page.tsx:626).
     pub fn catalog_install_title(&self, r: &str) -> String {
         if self.session_id.is_some() {
-            format!("Send /plugin install {r}")
+            format!("Install {r}")
         } else {
             "Open a session first".into()
         }

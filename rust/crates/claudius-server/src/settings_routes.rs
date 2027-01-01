@@ -64,8 +64,8 @@ use claudius_core::permission_rule_lint::{
 };
 use claudius_core::settings::{self, Scope, UpdateError};
 use claudius_core::{
-    db_agents, js_string, log, model_pricing_override, save_guard, settings_check, settings_patch,
-    trusted_cwd,
+    db_agents, js_string, log, model_pricing_override, project_grants, save_guard, settings_check,
+    settings_patch, trusted_cwd,
 };
 use serde_json::{Map, Value, json};
 
@@ -279,7 +279,7 @@ async fn put_full(bytes: Bytes) -> Response {
                 if let Some(why) = unread(&settings::plain(&current), &next) {
                     return Ok(Err(Box::new(bad_request(&why))));
                 }
-                settings::write_settings_value(scope, &cwd, &next).map(Ok)
+                project_grants::write(scope, &cwd, &next).map(Ok)
             });
             match merged {
                 Ok(Err(refused)) => return *refused,
@@ -293,7 +293,7 @@ async fn put_full(bytes: Bytes) -> Response {
             if let Some(why) = unread(&settings::plain(&current), &next) {
                 return bad_request(&why);
             }
-            settings::write_settings_value(scope, &cwd, &next)
+            project_grants::write(scope, &cwd, &next)
         }
     };
     match written {
@@ -618,7 +618,7 @@ fn save_additional_dirs(
         if drop_permissions {
             next.shift_remove("permissions");
         }
-        settings::write_settings_value(scope, cwd, &settings::plain(&Value::Object(next)))?;
+        project_grants::write(scope, cwd, &settings::plain(&Value::Object(next)))?;
         Ok(dirs)
     })
 }

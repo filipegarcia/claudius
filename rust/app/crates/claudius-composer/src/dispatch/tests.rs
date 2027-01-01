@@ -899,3 +899,17 @@ fn a_turned_off_advisor_only_says_so_or_clears() {
     }
     assert_eq!(toasts(&send("/advisor off", &f)), ["Advisor off"]);
 }
+
+/// GF682: a page that a chat's command opens acts on that chat.
+#[test]
+fn a_page_opened_from_a_chat_ranks_it_first() {
+    for id in ["permissions", "mcp", "agents", "plugin"] {
+        let chat = format!("gf682-{id}");
+        let f = SendFacts {
+            session_id: Some(chat.clone()),
+            ..SendFacts::default()
+        };
+        run_native(id, "", &f, &mut Vec::new());
+        assert_eq!(claudius_core::last_chat::rank(Some(&chat)), 0, "{id}");
+    }
+}

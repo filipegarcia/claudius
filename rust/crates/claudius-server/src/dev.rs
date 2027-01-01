@@ -52,7 +52,7 @@ pub fn dev_routes_enabled(
 pub fn dev_routes_from_env() -> bool {
     dev_routes_enabled(
         std::env::var(ENV_OVERRIDE).ok().as_deref(),
-        std::env::var("NODE_ENV").ok().as_deref(),
+        crate::launcher_env::node_env().as_deref(),
         cfg!(debug_assertions),
     )
 }

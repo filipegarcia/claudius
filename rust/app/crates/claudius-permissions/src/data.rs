@@ -257,7 +257,8 @@ pub fn read_reply(res: &Response) -> Reply {
 /// The sessions GET (page.tsx:70-77): `r.json()` whatever the status; a
 /// body that doesn't parse is no session.
 pub fn read_session_id(res: &Response, cwd: &str) -> Option<String> {
-    types::pick_session(&res_json(res).ok()?, cwd)
+    let rows = claudius_core::last_chat::first(res_json(res).ok()?);
+    types::pick_session(&rows, cwd)
 }
 
 /// The denials GET (useRecentDenials.ts:43-56): a 404 is no denials.

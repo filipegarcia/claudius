@@ -103,6 +103,12 @@ pub struct Written {
 /// `access` sees: a file, a folder, a symlink to one) is kept; otherwise
 /// the shard folder is made and the bytes written with `wx` (`EEXIST`, a
 /// racing writer or a dangling symlink, is fine).
+///
+/// Deliberate difference (GF190): the bytes go to a temp file that is linked
+/// into place once they are all there, where the TS writes the file itself, so
+/// a quit or a full disk leaves half an image under the hash of the whole one.
+/// Such a file, shorter than its bytes, is replaced: the TS takes it as stored
+/// at every later upload of the same image.
 pub fn write_if_absent(cwd: &str, buf: &[u8], media_type: &str) -> Result<Written, FsError> {
     let hash = sha256_hex(buf);
     // `projectRoot` refuses a cwd that encodes to nothing.
@@ -128,30 +134,43 @@ pub fn write_if_absent(cwd: &str, buf: &[u8], media_type: &str) -> Result<Writte
     if !path.starts_with(&under) {
         return Err(invalid());
     }
-    if std::fs::metadata(&path).is_ok() {
-        return Ok(done(false));
-    }
+    let cut = match std::fs::metadata(&path) {
+        Ok(m) if m.is_file() && m.len() < buf.len() as u64 => true,
+        Ok(_) => return Ok(done(false)),
+        Err(_) => false,
+    };
     let shard_dir = node_path::join(&[&dir, &shard(&hash)]);
     if !shard_dir.starts_with(&under) {
         return Err(invalid());
     }
     node_fs::mkdir_recursive(&shard_dir, 0o777)?;
-    if !path.starts_with(&under) {
+    let tmp = crate::atomic_write::random_temp_path(&path);
+    if !path.starts_with(&under) || !tmp.starts_with(&under) {
         return Err(invalid());
     }
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path);
-    match file {
-        Ok(mut f) => {
-            use std::io::Write;
-            f.write_all(buf)
-                .map_err(|e| FsError::new(&e, "write", None, None))?;
+    let written = (|| {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| FsError::new(&e, "open", Some(&path), None))?;
+        f.write_all(buf)
+            .map_err(|e| FsError::new(&e, "write", None, None))?;
+        if cut {
+            return node_fs::rename(&tmp, &path);
         }
-        Err(e) if node_fs::code(&e).as_deref() == Some("EEXIST") => {}
-        Err(e) => return Err(FsError::new(&e, "open", Some(&path), None)),
-    }
+        // A link doesn't replace: what a racing writer put there stays, and
+        // so does a dangling symlink.
+        match std::fs::hard_link(&tmp, &path) {
+            Ok(()) => Ok(()),
+            Err(e) if node_fs::code(&e).as_deref() == Some("EEXIST") => Ok(()),
+            // A disk without hard links.
+            Err(_) => node_fs::rename(&tmp, &path),
+        }
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    written?;
     Ok(done(true))
 }
 

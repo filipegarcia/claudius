@@ -445,6 +445,35 @@ async fn a_queued_message_that_cannot_be_deleted_is_a_failure() {
     assert!(c.rows().is_empty());
 }
 
+/// GF664: Edit takes the message out of the queue, and its text is only in the
+/// answer. When nobody is left to read that, it becomes the chat's draft.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edited_message_whose_answer_is_lost_becomes_the_draft() {
+    let c = Chat::new(json!({})).await;
+    let draft = || claudius_core::sessions_db::get_prompt_draft(&c.cwd(), &c.id);
+    for uuid in ["read", "lost", "lost too"] {
+        assert!(c.input(uuid, json!({"forceQueue": true})).await);
+    }
+    assert_eq!(c.call("DELETE", "/queue/read", json!({})).await.0, 200);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(draft(), None);
+    for (path, want) in [
+        ("lost", "say lost"),
+        ("lost%20too", "say lost too\n\nsay lost"),
+    ] {
+        let req = axum::http::Request::delete(format!("/api/sessions/{}/queue/{path}", c.id))
+            .header("host", "127.0.0.1")
+            .header("accept-encoding", "gzip");
+        let answer = c.router.clone().oneshot(req.body(Body::empty()).unwrap());
+        let answer = answer.await.unwrap();
+        assert_eq!(answer.status(), 200);
+        drop(answer);
+        c.until("the draft", || draft().is_some_and(|d| d["text"] == want))
+            .await;
+    }
+    assert!(c.rows().is_empty());
+}
+
 /// A drain is held between taking the queued message and sending it (its
 /// check of the session lock reads a pipe nobody writes to). A message sent
 /// meanwhile goes after it.

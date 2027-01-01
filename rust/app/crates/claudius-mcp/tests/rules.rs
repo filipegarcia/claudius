@@ -1334,3 +1334,13 @@ fn raw_config_redacts_header_and_env_values_only() {
         json!({"headers": ["a"], "env": null})
     );
 }
+
+/// GF682.
+#[test]
+fn the_chat_last_in_front_is_the_session() {
+    claudius_core::last_chat::used("front");
+    let (mut p, _) = McpPage::mount("/w");
+    let rows = json!([{"id": "old", "cwd": "/w"}, {"id": "front", "cwd": "/w"}]);
+    let outs = p.sessions_settled(1, Ok(rows));
+    assert!(matches!(&outs[..], [Out::List { session: Some(s), .. }] if s == "front"));
+}

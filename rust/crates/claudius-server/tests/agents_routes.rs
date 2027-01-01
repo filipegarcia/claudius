@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use common::{Server, World, read_until};
+use common::{Server, World, http, read_until};
 use serde_json::{Value, json};
 
 fn fixture() -> &'static Value {
@@ -346,4 +346,60 @@ fn saving_a_file_agent_reloads_the_cwds_sessions() {
     }
     drop(streams);
     server.stop(Duration::from_secs(10));
+}
+
+/// GF685: a chat's list has the agents its CLI last loaded, a personal agent
+/// reaches the chats of every folder, and a reload the CLI held back isn't
+/// counted as one.
+#[test]
+fn a_saved_agent_reaches_the_open_chats() {
+    let world = World::new();
+    let agent = |name: &str| json!({"name": name, "description": "d"});
+    let script = json!({
+        "initialize": {"agents": [agent("old")]},
+        "control": {"reload_plugins": {"$sequence": [
+            {"agents": [agent("old"), agent("new")], "commands": [], "plugins": []},
+            {"held": true, "agents": [agent("held")], "commands": [], "plugins": []},
+        ]}},
+    });
+    let server = Server::spawn(&world, &[("FAKE_CLAUDE_SCRIPT", &script.to_string())]);
+    let id = server.create_session(&world);
+    let mut sse = server.open_stream(&id);
+    read_until(&mut sse, r#""type":"tips""#, Duration::from_secs(10));
+    let names = || {
+        let (_, text) = http(
+            server.port,
+            "GET",
+            &format!("/api/sessions/{id}/agents"),
+            "",
+        );
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let names = v["agents"].as_array().unwrap().iter();
+        names
+            .map(|a| a["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(), ["old"]);
+
+    // Saved from another folder's page.
+    let other = world.root.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let workspace = json!({"name": "Other", "rootPath": other}).to_string();
+    let (status, made) = http(server.port, "POST", "/api/workspaces", &workspace);
+    assert!(status < 300, "{made}");
+    let save = |body: &str| {
+        let body = json!({"scope": "user", "cwd": other, "name": "new", "raw": body});
+        let (status, text) = http(server.port, "PUT", "/api/agents", &body.to_string());
+        assert_eq!(status, 200, "{text}");
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    let raw = "---\nname: new\ndescription: d\n---\nDo it.\n";
+    assert_eq!(save(raw), json!({"ok": true, "reloadedSessions": 1}));
+    assert_eq!(names(), ["old", "new"]);
+    let held = save(&format!("{raw}\n"));
+    assert_eq!(
+        held,
+        json!({"ok": true, "reloadedSessions": 0, "heldSessions": 1})
+    );
+    assert_eq!(names(), ["old", "new"]);
 }

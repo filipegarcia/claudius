@@ -1005,6 +1005,32 @@ pub fn set_prompt_draft(
     Ok(())
 }
 
+/// Puts a queued message (`{text, images?}`) in front of the chat's draft.
+pub fn put_back_in_draft(cwd: &str, session_id: &str, message: &Value) -> anyhow::Result<()> {
+    let mut text = message["text"].as_str().unwrap_or_default().to_owned();
+    let mut images: Vec<Value> = Vec::new();
+    for (i, image) in message["images"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let mut image = image.as_object().cloned().unwrap_or_default();
+        image.insert("id".into(), json!(uuid::Uuid::new_v4().to_string()));
+        image.entry("ordinal").or_insert(json!(i + 1));
+        images.push(Value::Object(image));
+    }
+    if let Some(draft) = try_prompt_draft(cwd, session_id)? {
+        let own = draft["text"].as_str().unwrap_or_default();
+        if !own.is_empty() && !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(own);
+        images.extend(draft["images"].as_array().into_iter().flatten().cloned());
+    }
+    set_prompt_draft(cwd, session_id, &text, &Value::Array(images))
+}
+
 /// `getPromptDraft` → `{text, images, updatedAt}` or `None`. Images that
 /// don't match the `PromptDraftImage` shape are dropped (`parseImages`).
 pub fn get_prompt_draft(cwd: &str, session_id: &str) -> Option<Value> {

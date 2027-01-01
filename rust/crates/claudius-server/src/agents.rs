@@ -5,7 +5,7 @@
 //! `db_agents` table fed to sessions as `Options.agents`).
 //!
 //! Saving or deleting a file agent reloads the plugins of every live session
-//! in that cwd ([`reload_for_cwd`]) and answers how many there were. Bodies
+//! in that cwd ([`reloaded`]) and answers how many there were. Bodies
 //! go through [`db_agents::json_parse`], so a number past f64 range is
 //! `Infinity` as in JS (a `name` of `1e400` saves `Infinity.md`).
 
@@ -16,6 +16,7 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use claudius_agent::js;
+use claudius_agent::query::is_held;
 use claudius_core::agents::{self, AgentScope};
 use claudius_core::session_manager::SessionManager;
 use claudius_core::{db_agents, js_string, log, save_guard, trusted_cwd};
@@ -81,16 +82,28 @@ async fn trusted(input: Option<&str>) -> Option<String> {
 }
 
 /// `sessionManager.reloadForCwd(cwd)`: `reloadPlugins()` on every live
-/// session in `cwd` at once (failures ignored), and how many there were.
-pub async fn reload_for_cwd(mgr: &SessionManager, cwd: &str) -> usize {
-    let targets = mgr.sessions_by_cwd(cwd);
-    futures::future::join_all(targets.iter().map(|s| async move {
-        if let Some(q) = s.query_handle() {
-            let _ = q.reload_plugins(true).await;
+/// session in `cwd` at once (failures ignored), and how many there were. A
+/// personal agent belongs to every folder's sessions, where the TS reloads
+/// only `cwd`'s. The CLI may hold a reload back: those are counted apart, as
+/// `heldSessions`, which the TS doesn't say (GF685).
+async fn reloaded(mgr: &SessionManager, scope: AgentScope, cwd: &str) -> Response {
+    let targets = match scope {
+        AgentScope::User => mgr.list(),
+        AgentScope::Project => mgr.sessions_by_cwd(cwd),
+    };
+    let held = futures::future::join_all(targets.iter().map(|s| async move {
+        match s.query_handle() {
+            Some(q) => q.reload_plugins(true).await.is_ok_and(|r| is_held(&r)),
+            None => false,
         }
     }))
     .await;
-    targets.len()
+    let held = held.into_iter().filter(|held| *held).count();
+    let mut answer = json!({ "ok": true, "reloadedSessions": targets.len() - held });
+    if held > 0 {
+        answer["heldSessions"] = json!(held);
+    }
+    json_text(StatusCode::OK, &answer)
 }
 
 /// `body?.[key]` of a parsed body.
@@ -176,11 +189,7 @@ async fn write(State(app): State<AppState>, bytes: Bytes) -> Response {
     if let Err(r) = agents::write_agent(scope, &cwd, name, raw, base) {
         return crate::body::refused(&r);
     }
-    let reloaded = reload_for_cwd(&app.mgr, &cwd).await;
-    json_text(
-        StatusCode::OK,
-        &json!({ "ok": true, "reloadedSessions": reloaded }),
-    )
+    reloaded(&app.mgr, scope, &cwd).await
 }
 
 /// `DELETE /api/agents/:name?scope&cwd`.
@@ -196,13 +205,7 @@ async fn remove(State(app): State<AppState>, Path(name): Path<String>, uri: Uri)
     match agents::delete_agent(scope, &cwd, &name) {
         Err(e) => failed("api/agents/[name]", &e.0),
         Ok(false) => err(StatusCode::NOT_FOUND, "not found"),
-        Ok(true) => {
-            let reloaded = reload_for_cwd(&app.mgr, &cwd).await;
-            json_text(
-                StatusCode::OK,
-                &json!({ "ok": true, "reloadedSessions": reloaded }),
-            )
-        }
+        Ok(true) => reloaded(&app.mgr, scope, &cwd).await,
     }
 }
 

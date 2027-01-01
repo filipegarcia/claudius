@@ -1463,3 +1463,13 @@ fn submit_accepts_mcp_parameter_rules_in_deny_and_ask_and_refuses_in_allow() {
         assert!(p.list(kind).iter().any(|r| r == RULE));
     }
 }
+
+/// GF682.
+#[test]
+fn the_chat_last_in_front_is_the_session() {
+    let body = "[{\"id\":\"old\",\"cwd\":\"/gf682\"},{\"id\":\"front\",\"cwd\":\"/gf682\"}]";
+    let pick = || read_session_id(&res(200, body), "/gf682");
+    assert_eq!(pick().as_deref(), Some("old"));
+    claudius_core::last_chat::used("front");
+    assert_eq!(pick().as_deref(), Some("front"));
+}

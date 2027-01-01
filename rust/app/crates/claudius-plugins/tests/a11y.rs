@@ -243,7 +243,7 @@ fn the_install_form_s_buttons_and_the_hints_disclosure() {
     let mut ui = open(&mut app, FixturePluginsData::demo());
     // No ref typed: Install is `disabled`.
     let install = ui.disabled("plugin-install-submit", "Install");
-    assert_eq!(install.description(), Some("Send install command to chat"));
+    assert_eq!(install.description(), Some("Install with Claude Code"));
     let refresh = ui.control("plugin-install-refresh", Role::Button, "Refresh");
     assert_eq!(refresh.description(), Some("Refresh the installed list"));
     let help = ui.control("plugin-install-help", Role::Button, "What can I install?");
@@ -254,7 +254,7 @@ fn the_install_form_s_buttons_and_the_hints_disclosure() {
 
     ui.fill(Field::Ref, "dataviz");
     let install = ui.control("plugin-install-submit", Role::Button, "Install");
-    assert_eq!(install.description(), Some("Send install command to chat"));
+    assert_eq!(install.description(), Some("Install with Claude Code"));
 }
 
 // page.tsx:507-513, :526-545, :594-602, :619-631.
@@ -284,7 +284,7 @@ fn the_catalog_s_controls_are_named() {
     );
     assert_eq!(
         install.description(),
-        Some("Send /plugin install dataviz@claude-plugins-official")
+        Some("Install dataviz@claude-plugins-official")
     );
 }
 

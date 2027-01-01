@@ -236,7 +236,7 @@ fn composed_ref_adds_the_marketplace_flag_only_with_a_source() {
     assert_eq!(types::install_text("  a@b  "), "/plugin install a@b");
     assert_eq!(
         types::sent_message("a@b"),
-        "Sent \u{201c}/plugin install a@b\u{201d} to chat. Watch progress there \u{2014} the list refreshes automatically."
+        "Installed \u{201c}a@b\u{201d}. The list refreshes automatically."
     );
 }
 
@@ -1205,8 +1205,8 @@ fn without_a_session_the_form_is_disabled_and_the_catalog_too() {
     );
     let q = loaded(Listing::default(), vec![]);
     assert_eq!(q.installed_heading(), "Installed plugins ");
-    assert_eq!(q.install_title(), "Send install command to chat");
-    assert_eq!(q.catalog_install_title("x@y"), "Send /plugin install x@y");
+    assert_eq!(q.install_title(), "Install with Claude Code");
+    assert_eq!(q.catalog_install_title("x@y"), "Install x@y");
 }
 
 #[test]
@@ -3513,4 +3513,17 @@ fn only_the_user_scope_is_there_without_a_workspace() {
     assert_eq!(p.scope, Scope::Project);
     p.set_cwd("");
     assert_eq!(p.scope, Scope::User);
+}
+
+/// GF682.
+#[test]
+fn the_chat_last_in_front_is_the_session() {
+    claudius_core::last_chat::used("gf682-front");
+    let (mut p, _) = PluginsPage::mount(CWD);
+    let rows = ["gf682-old", "gf682-front"].map(|id| SessionRow {
+        id: Some(id.into()),
+        cwd: Some(CWD.into()),
+    });
+    p.sessions_settled(1, Ok(Some(rows.to_vec())));
+    assert_eq!(p.session_id.as_deref(), Some("gf682-front"));
 }

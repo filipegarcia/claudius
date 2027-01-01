@@ -625,6 +625,41 @@ fn config_files_checks(home: &str) -> Vec<Map<String, Value>> {
         .collect()
 }
 
+/// What the TS doesn't check: a damaged database (GF652), and instruction
+/// files Claude Code leaves out (GF1086). Nothing when all is well.
+fn unseen_loss_checks(home: &str) -> Vec<Map<String, Value>> {
+    let mut checks = Vec::new();
+    for ws in workspaces::list().unwrap_or_default() {
+        if let Some(problem) = crate::damaged_db::problem(&ws.root_path) {
+            let label = format!("Saved state \u{2014} {}", ws.name);
+            checks.push(check(
+                format!("workspace-db:{}", ws.id),
+                &label,
+                "warn",
+                json!(problem),
+            ));
+        }
+        let left_out = crate::outside_files::not_loaded(home, &ws.root_path);
+        if !left_out.is_empty() {
+            let detail = format!(
+                "Not loaded in chats, because the files are outside the project: {}. Claude Code loads them only after you allow external imports: run claude in a terminal in this folder and answer its question. A linked rule with a paths field isn't loaded even then.",
+                left_out.join(", ")
+            );
+            let label = format!("Outside instructions \u{2014} {}", ws.name);
+            let mut c = check(
+                format!("outside-files:{}", ws.id),
+                &label,
+                "warn",
+                json!(detail),
+            );
+            let href = format!("/{}/memory", ws.id);
+            c.insert("link".into(), link(href, "Review in Memory"));
+            checks.push(c);
+        }
+    }
+    checks
+}
+
 /// `engineEnv()`'s user half: the user settings' `env` when it is an object
 /// (an array spreads its indices), else nothing (a file that doesn't read
 /// or parse, a `null` file, a non-object `env`).
@@ -805,6 +840,7 @@ fn report_with(
     checks.extend(prompt_audit_checks(&host.home)?);
     checks.extend(ignored_project_env_checks()?);
     checks.extend(config_files_checks(&host.home));
+    checks.extend(unseen_loss_checks(&host.home));
 
     Ok(json!({
         "runtime": {"node": node, "platform": host.platform, "arch": host.arch},

@@ -422,7 +422,10 @@ impl SchedulerStore {
         let jobs_file = self.jobs_file();
         let text = match read_text(&jobs_file) {
             Ok(t) => t,
-            Err(e) if e.is_not_found() => return Ok(Vec::new()),
+            Err(e) if e.is_not_found() => {
+                crate::store_lock::note_read(&jobs_file, &json!({"jobs": []}));
+                return Ok(Vec::new());
+            }
             Err(e) => return Err(e),
         };
         let parsed = parse(&text).map_err(|message| {
@@ -432,6 +435,7 @@ impl SchedulerStore {
             );
             StoreError::jobs_file_shape(jobs_file.clone(), Some(&reason))
         })?;
+        crate::store_lock::note_read(&jobs_file, &parsed);
         match parsed.as_object().and_then(|o| o.get("jobs")) {
             Some(Value::Array(jobs)) => Ok(jobs.clone()),
             _ => Err(StoreError::jobs_file_shape(jobs_file, None)),
@@ -448,16 +452,15 @@ impl SchedulerStore {
             std::process::id(),
             js::number_to_string(self.clock.now_ms())
         ));
-        self.write(
-            &tmp,
-            &(js_string::stringify_pretty(&json!({ "jobs": jobs })) + "\n"),
-            false,
-        )?;
+        let jobs = crate::store_lock::settle(&file, json!({ "jobs": jobs }));
+        self.write(&tmp, &(js_string::stringify_pretty(&jobs) + "\n"), false)?;
         std::fs::rename(&tmp, &file).map_err(|e| fs_error(e, "rename", Some(&tmp), Some(&file)))
     }
 
-    fn locked(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(|e| e.into_inner())
+    /// Not another save, of any process (GF426).
+    fn locked(&self) -> (crate::store_lock::FolderLock, std::sync::MutexGuard<'_, ()>) {
+        let here = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        (crate::store_lock::folder(&self.root), here)
     }
 
     /// `getJob(id)`: the first job whose `id` is `=== id`.
