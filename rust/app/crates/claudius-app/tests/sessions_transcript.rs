@@ -1083,6 +1083,19 @@ mod screen {
         assert!(ui.drawn("transcript-user-0"));
     }
 
+    /// GP08: the page's parsed texts go with it, and come back with it.
+    #[test]
+    fn leaving_the_page_lets_its_texts_go() {
+        let mut app = app(ThemeName::Dark);
+        let mut ui = open(&mut app, ThemeName::Dark, markdown_data());
+        assert!(ui.screen(|s| s.markdown_stats().live) > 0);
+        let here = ui.cx.read(|cx| ui.shell.read(cx).state().route().path());
+        ui.open_url("/settings");
+        assert_eq!(ui.screen(|s| s.markdown_stats().live), 0);
+        ui.open_url(&here);
+        assert!(ui.drawn("transcript-text-1-1"));
+    }
+
     /// A new theme lays the rows out again (the markdown's style changes
     /// with it) and the texts keep their states.
     #[test]

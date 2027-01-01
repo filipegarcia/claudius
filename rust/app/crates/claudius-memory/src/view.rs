@@ -215,21 +215,16 @@ impl Slot {
     }
 
     /// The model's text for the field (empty when its form is closed).
-    fn value(self, p: &MemoryPage) -> String {
+    fn value(self, p: &MemoryPage) -> &str {
         let create = |s: Section, f: fn(&CreateForm) -> &String| {
-            p.files(s)
-                .create
-                .as_ref()
-                .map(f)
-                .cloned()
-                .unwrap_or_default()
+            p.files(s).create.as_ref().map_or("", |c| f(c).as_str())
         };
         let edit = |s: Section, f: fn(&EditForm) -> &String| {
-            p.files(s).edit.as_ref().map(f).cloned().unwrap_or_default()
+            p.files(s).edit.as_ref().map_or("", |e| f(e).as_str())
         };
         match self {
-            Slot::Search => p.query.clone(),
-            Slot::ClaudeMd => p.claude_md.draft.clone(),
+            Slot::Search => &p.query,
+            Slot::ClaudeMd => &p.claude_md.draft,
             Slot::AutoName => create(Section::Auto, |c| &c.name),
             Slot::AutoDescription => create(Section::Auto, |c| &c.description),
             Slot::AutoFilename => create(Section::Auto, |c| &c.filename),
@@ -286,7 +281,8 @@ struct Mounted {
     /// The workspace the page was mounted for. Its root is the page's
     /// `cwd`, which follows the workspace's (U21p6i4).
     workspace: String,
-    page: MemoryPage,
+    /// Shared with a draw, which reads it while it makes the fields.
+    page: Arc<MemoryPage>,
     /// Bumped on each mount: a reply of an earlier mount is dropped
     /// (React's unmount).
     generation: u64,
@@ -359,7 +355,7 @@ impl MemoryScreen {
         }
         self.dismissed_config_dir = dir.clone();
         if let Some(m) = self.mounted.as_mut() {
-            m.page.set_dismissed_config_dir(dir);
+            Arc::make_mut(&mut m.page).set_dismissed_config_dir(dir);
         }
         cx.notify();
     }
@@ -399,7 +395,7 @@ impl MemoryScreen {
                     .as_mut()
                     .filter(|m| m.workspace == route.workspace)
                 {
-                    let outs = m.page.set_cwd(&route.cwd);
+                    let outs = Arc::make_mut(&mut m.page).set_cwd(&route.cwd);
                     if !outs.is_empty() {
                         self.run(outs, cx);
                         cx.notify();
@@ -411,7 +407,7 @@ impl MemoryScreen {
                 page.set_dismissed_config_dir(self.dismissed_config_dir.clone());
                 self.mounted = Some(Mounted {
                     workspace: route.workspace,
-                    page,
+                    page: Arc::new(page),
                     generation: self.generation,
                 });
                 self.inputs = None;
@@ -423,7 +419,7 @@ impl MemoryScreen {
 
     /// The mounted page.
     pub fn page(&self) -> Option<&MemoryPage> {
-        self.mounted.as_ref().map(|m| &m.page)
+        self.mounted.as_ref().map(|m| &*m.page)
     }
 
     /// Runs `f` on the page and carries out what it asks for.
@@ -431,7 +427,7 @@ impl MemoryScreen {
         let Some(m) = self.mounted.as_mut() else {
             return;
         };
-        let outs = f(&mut m.page);
+        let outs = f(Arc::make_mut(&mut m.page));
         self.run(outs, cx);
         cx.notify();
     }
@@ -661,7 +657,7 @@ impl MemoryScreen {
     /// The text fields, made on the first frame of a mount; each follows
     /// the model's text (a re-seed, a derived filename, a closed form).
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.page().cloned() else {
+        let Some(page) = self.mounted.as_ref().map(|m| m.page.clone()) else {
             self.inputs = None;
             return;
         };
@@ -714,14 +710,14 @@ impl MemoryScreen {
         };
         for (slot, e) in &inputs.lines {
             let want = slot.value(&page);
-            if e.read(cx).value().as_ref() != want {
-                e.update(cx, |s, cx| s.set_value(want, window, cx));
+            if *e.read(cx).text() != *want {
+                e.update(cx, |s, cx| s.set_value(want.to_owned(), window, cx));
             }
         }
         for (slot, e) in &inputs.areas {
             let want = slot.value(&page);
-            if e.read(cx).value().as_ref() != want {
-                e.update(cx, |s, cx| s.set_value(want, window, cx));
+            if *e.read(cx).text() != *want {
+                e.update(cx, |s, cx| s.set_value(want.to_owned(), window, cx));
             }
         }
         // The create body's placeholder follows the type (TYPE_HINTS).

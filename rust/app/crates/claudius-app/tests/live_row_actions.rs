@@ -111,6 +111,7 @@ fn prompt_uuid(st: &ChatState, text: &str) -> Option<String> {
 
 /// The store's file, as the shell wrote it.
 fn stored(root: &Path, key: &str) -> Option<String> {
+    claudius_app::store::flush(Duration::from_secs(5));
     let text = std::fs::read_to_string(root.join("local-storage.json")).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
     v.get(key)?.as_str().map(str::to_owned)

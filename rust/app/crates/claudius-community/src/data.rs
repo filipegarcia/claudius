@@ -27,7 +27,8 @@
 //! `claudius-transport`'s browser `EventSource` (reconnects after 3 s, as
 //! Chromium's).
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -345,8 +346,14 @@ pub fn read_dm_send(res: &Response) -> DmSent {
 /// reqwest on rustls (ring) with the OS trust store; no proxy.
 #[derive(Clone)]
 pub struct ChatHttp {
-    client: Option<reqwest::Client>,
+    /// Made by the first request, on its thread: reading the system's
+    /// certificates would hold the app's start (GP29).
+    client: Arc<OnceLock<Option<reqwest::Client>>>,
 }
+
+/// The clients made in this process.
+#[doc(hidden)]
+pub static CLIENTS_BUILT: AtomicUsize = AtomicUsize::new(0);
 
 impl Default for ChatHttp {
     fn default() -> Self {
@@ -356,15 +363,21 @@ impl Default for ChatHttp {
 
 impl ChatHttp {
     pub fn new() -> ChatHttp {
+        ChatHttp {
+            client: Arc::default(),
+        }
+    }
+
+    fn build() -> Option<reqwest::Client> {
+        CLIENTS_BUILT.fetch_add(1, Ordering::Relaxed);
         // reqwest is built without a default crypto provider; another one
         // installed first is fine too.
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder()
+        reqwest::Client::builder()
             .no_proxy()
             .referer(false)
             .build()
-            .ok();
-        ChatHttp { client }
+            .ok()
     }
 }
 
@@ -373,6 +386,7 @@ impl Transport for ChatHttp {
     async fn send(&self, req: Request) -> Result<StreamResponse, TransportError> {
         let client = self
             .client
+            .get_or_init(ChatHttp::build)
             .as_ref()
             .ok_or_else(|| TransportError::Network("no client".into()))?;
         let method = reqwest::Method::from_bytes(req.method.as_bytes())

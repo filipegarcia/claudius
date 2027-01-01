@@ -115,8 +115,8 @@ fn history_keeps_draft_while_browsing_and_recalls_images_without_collapsing_dist
         2,
         "same words + different screenshot must not collapse"
     );
-    assert_eq!(entries[0].images[0].data, "AAA");
-    assert_eq!(entries[1].images[0].data, "BBB");
+    assert_eq!(entries[0].images[0].data.as_ref(), "AAA");
+    assert_eq!(entries[1].images[0].data.as_ref(), "BBB");
 
     // Draft with its own image
     let mut env = FixedEnv::new(0.0);
@@ -153,7 +153,7 @@ fn history_keeps_draft_while_browsing_and_recalls_images_without_collapsing_dist
     assert!(o.handled);
     assert_eq!(c.value(), "look [Image #1]");
     assert_eq!(c.images().len(), 1);
-    assert_eq!(c.images()[0].data, "BBB");
+    assert_eq!(c.images()[0].data.as_ref(), "BBB");
     let save_t = timer_id(&o.out, claudius_composer::model::DRAFT_SAVE_MS).expect("save timer");
     let save_outs = c.timer_fired(save_t);
     let put_body = save_outs
@@ -178,7 +178,7 @@ fn history_keeps_draft_while_browsing_and_recalls_images_without_collapsing_dist
         end: c.value().len(),
     };
     c.key(&up, sel, &v, 0.0, false);
-    assert_eq!(c.images()[0].data, "AAA");
+    assert_eq!(c.images()[0].data.as_ref(), "AAA");
 
     // Browse down twice -> back to draft + draft image
     let sel = Selection {
@@ -192,7 +192,7 @@ fn history_keeps_draft_while_browsing_and_recalls_images_without_collapsing_dist
     };
     c.key(&down, sel, &v, 0.0, false);
     assert_eq!(c.value(), "[Image #1] my draft");
-    assert_eq!(c.images()[0].data, "DDD");
+    assert_eq!(c.images()[0].data.as_ref(), "DDD");
 }
 
 #[test]

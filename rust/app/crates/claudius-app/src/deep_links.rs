@@ -185,6 +185,11 @@ impl Shell {
         mut urls: UnboundedReceiver<Vec<String>>,
         cx: &mut Context<Self>,
     ) {
+        // A launch's links now: the workspaces may be known already, and the
+        // chat they would show isn't the link's.
+        while let Ok(batch) = urls.try_recv() {
+            self.open_deep_links(batch, cx);
+        }
         self.deep_links._listen = Some(cx.spawn(async move |this, cx| {
             while let Some(batch) = urls.next().await {
                 if this

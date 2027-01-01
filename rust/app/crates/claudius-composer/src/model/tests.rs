@@ -1283,7 +1283,7 @@ fn attached_images_get_tokens_at_the_caret_in_order() {
     assert_eq!(c.caret(), 5 + "[Image #1] [Image #2] ".len());
     let ords: Vec<f64> = c.images().iter().map(|i| i.ordinal).collect();
     assert_eq!(ords, vec![1.0, 2.0]);
-    assert_eq!(c.images()[0].data, "AAAA");
+    assert_eq!(c.images()[0].data.as_ref(), "AAAA");
     assert_eq!(c.images()[1].media_type, "image/png");
     assert_ne!(c.images()[0].id, c.images()[1].id);
     // The draft save sees it.
@@ -1394,7 +1394,7 @@ fn images_go_out_with_the_send_and_the_next_prompt_numbers_from_one() {
     let (text, images, _) = send_call(&o.out);
     assert_eq!(text, "[Image #1] what is this");
     assert_eq!(images.len(), 1);
-    assert_eq!(images[0].data, "AAAA");
+    assert_eq!(images[0].data.as_ref(), "AAAA");
     assert!(c.images().is_empty());
     c.ingest(vec![image("CCCC")], 0, &mut env());
     assert_eq!(c.images()[0].ordinal, 1.0);

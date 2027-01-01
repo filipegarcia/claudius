@@ -360,6 +360,9 @@ impl SessionsScreen {
                 if !matches!(self.page, Page::None) {
                     self.page = Page::None;
                     self.generation += 1;
+                    self.open.clear();
+                    self.md.clear();
+                    self.prose.clear();
                     self.content_timer = None;
                     self.settle_timer = None;
                     self.copy_timer = None;

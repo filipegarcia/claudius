@@ -21,15 +21,19 @@
 //! value in memory only, for the next write to try again. Each write
 //! replaces the file (a temp file, then a rename), but only this store's own
 //! change is new in it: the rest is what the file holds, as a pop-out window
-//! and another running app each keep a store over the same file (GF522).
+//! and another running app each keep a store over the same file (GF522). A
+//! thread of its own writes ([`writer`], GP29); the quit waits for it
+//! ([`flush`]).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
 use crate::nav::FocusLevel;
 use crate::route::{Route, WorkspacePage};
+
+mod writer;
 
 pub const FOCUS_KEY: &str = "claudius.focusMode";
 pub const LAST_PATH_KEY: &str = "claudius.workspace.lastPath";
@@ -42,6 +46,15 @@ pub const WHATS_NEW_LAST_SEEN_KEY: &str = claudius_release_notes::LAST_SEEN_KEY;
 pub const WHATS_NEW_PREVIOUS_SEEN_KEY: &str = claudius_release_notes::PREVIOUS_SEEN_KEY;
 pub const ZOOM_LEVEL_KEY: &str = crate::zoom::STORAGE_KEY;
 
+/// How long opening a file waits for the changes another store made to it.
+const OPEN_WAIT: Duration = Duration::from_secs(5);
+
+/// Waits until every store's changes are on disk, up to `limit`: for the
+/// quit. Whether they were in time.
+pub fn flush(limit: Duration) -> bool {
+    writer::wait(None, limit)
+}
+
 /// Where the app keeps its store: under Claudius's own state root.
 pub fn default_path() -> PathBuf {
     claudius_core::paths::claudius_root()
@@ -52,13 +65,11 @@ pub fn default_path() -> PathBuf {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct LocalStore {
     path: Option<PathBuf>,
-    items: IndexMap<String, String>,
-    /// The keys changed since the last write that landed.
-    unsaved: Vec<String>,
+    items: writer::Items,
 }
 
 /// The file's items, `None` when it can't be read or isn't an object.
-fn read_items(path: &Path) -> Option<IndexMap<String, String>> {
+fn read_items(path: &Path) -> Option<writer::Items> {
     let text = std::fs::read_to_string(path).ok()?;
     let map = serde_json::from_str::<Map<String, Value>>(&text).ok()?;
     Some(
@@ -80,11 +91,11 @@ impl LocalStore {
     /// The store in `path` (read now; an absent or bad file is empty).
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
+        writer::wait(Some(&path), OPEN_WAIT);
         let items = read_items(&path).unwrap_or_default();
         LocalStore {
             path: Some(path),
             items,
-            unsaved: Vec::new(),
         }
     }
 
@@ -97,7 +108,7 @@ impl LocalStore {
         self.items.get(key).map(String::as_str)
     }
 
-    /// `setItem`: kept, and written to the file.
+    /// `setItem`: kept, and soon in the file.
     pub fn set(&mut self, key: &str, value: &str) {
         if self.get(key) == Some(value) {
             return;
@@ -113,49 +124,18 @@ impl LocalStore {
         }
     }
 
-    /// Writes the change of `key` over what the file holds now; a file that
-    /// is gone or can't be read is written whole from memory.
-    fn flush(&mut self, key: &str) {
-        let Some(path) = &self.path else {
-            return;
-        };
-        if !self.unsaved.iter().any(|k| k == key) {
-            self.unsaved.push(key.to_owned());
+    /// Has the change of `key` written over what the file holds then, off
+    /// this thread ([`writer`]).
+    fn flush(&self, key: &str) {
+        if let Some(path) = &self.path {
+            writer::change(path, key, self.get(key), || self.items.clone());
         }
-        let items = match read_items(path) {
-            Some(mut items) => {
-                for key in &self.unsaved {
-                    match self.items.get(key) {
-                        Some(v) => {
-                            items.insert(key.clone(), v.clone());
-                        }
-                        None => {
-                            items.shift_remove(key);
-                        }
-                    }
-                }
-                items
-            }
-            None => self.items.clone(),
-        };
-        let map: Map<String, Value> = items
-            .iter()
-            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-            .collect();
-        let Ok(text) = serde_json::to_string_pretty(&Value::Object(map)) else {
-            return;
-        };
-        let write = || -> std::io::Result<()> {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-            std::fs::write(&tmp, text)?;
-            std::fs::rename(&tmp, path)
-        };
-        if write().is_ok() {
-            self.unsaved.clear();
-        }
+    }
+
+    /// How often this store's file was written in this process.
+    #[doc(hidden)]
+    pub fn file_writes(&self) -> u64 {
+        self.path.as_deref().map_or(0, writer::writes)
     }
 
     // ---- focus mode -------------------------------------------------------
@@ -529,12 +509,48 @@ mod tests {
         assert_eq!(read.get("gone"), None);
         assert_eq!(read.get("height"), Some("300"));
         assert_eq!(read.get("other"), Some("x"));
+        assert!(flush(Duration::from_secs(5)));
         // An unreadable file is written whole.
         std::fs::write(&path, "nope").unwrap();
         main.set("k", "v");
         let read = LocalStore::open(&path);
         assert_eq!(read.get("claudius.theme"), Some("paper"));
         assert_eq!(read.get("k"), Some("v"));
+    }
+
+    /// GP29: a page change or a split nudge costs the main thread no file.
+    #[test]
+    fn changes_made_together_are_one_write_and_a_quit_right_after_keeps_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("local-storage.json");
+        let mut s = LocalStore::open(&path);
+        let begun = std::time::Instant::now();
+        for n in 0..20 {
+            s.set_split_ratio(0.3 + f64::from(n) / 100.);
+        }
+        eprintln!("20 changes: {:?}", begun.elapsed());
+        assert!(flush(Duration::from_secs(5)));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("0.49"), "{text}");
+        // One, or two when this thread was held up for 50 ms among them.
+        assert!(s.file_writes() <= 2, "{} writes", s.file_writes());
+    }
+
+    /// A write that failed is done with the next change.
+    #[test]
+    fn a_change_that_could_not_be_written_goes_with_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("sub");
+        std::fs::write(&blocked, "a file, not a folder").unwrap();
+        let path = blocked.join("local-storage.json");
+        let mut s = LocalStore::open(&path);
+        s.set("a", "1");
+        assert!(flush(Duration::from_secs(5)));
+        assert_eq!((s.get("a"), s.file_writes()), (Some("1"), 0));
+        std::fs::remove_file(&blocked).unwrap();
+        s.set("b", "2");
+        let read = LocalStore::open(&path);
+        assert_eq!((read.get("a"), read.get("b")), (Some("1"), Some("2")));
     }
 
     #[test]

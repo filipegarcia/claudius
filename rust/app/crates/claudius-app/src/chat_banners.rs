@@ -1507,13 +1507,22 @@ pub fn banner_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<BannerInputs> {
     })
 }
 
+impl Shell {
+    /// Whether the compaction banner's clock ticks.
+    pub fn compact_clock_ticks(&self) -> bool {
+        self.notices.compact_clock.is_some()
+    }
+}
+
+fn is_compacting(this: &Shell, cx: &App) -> bool {
+    this.chat_tab().is_some() && this.status_view().is_some_and(|v| v.read(cx).compacting())
+}
+
 /// The elapsed clock (the banner's `useEffect` on `[compacting]`): it
 /// starts when `compacting` turns on and ticks every 150 ms; off, it
 /// stops, so the next compaction opens at 0:00.
 fn sync_compact_clock(this: &mut Shell, cx: &mut Context<Shell>) {
-    let compacting =
-        this.chat_tab().is_some() && this.status_view().is_some_and(|v| v.read(cx).compacting());
-    if !compacting {
+    if !is_compacting(this, cx) {
         this.notices.compact_clock = None;
         return;
     }
@@ -1526,7 +1535,17 @@ fn sync_compact_clock(this: &mut Shell, cx: &mut Context<Shell>) {
             cx.background_executor()
                 .timer(Duration::from_millis(COMPACT_TICK_MS))
                 .await;
-            if this.update(cx, |_, cx| cx.notify()).is_err() {
+            let on = this.update(cx, |this, cx| {
+                cx.notify();
+                // Here too: a covered window draws nothing that would stop
+                // it (GP07).
+                let on = is_compacting(this, cx);
+                if !on {
+                    this.notices.compact_clock = None;
+                }
+                on
+            });
+            if !on.unwrap_or(false) {
                 break;
             }
         }

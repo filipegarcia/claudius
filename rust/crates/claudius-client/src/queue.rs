@@ -44,7 +44,7 @@ const JSON_HEADERS: &[(&str, &str)] = &[("Content-Type", "application/json")];
 pub struct SendImage {
     pub id: Option<String>,
     pub ordinal: Option<f64>,
-    pub data: String,
+    pub data: Arc<str>,
     pub media_type: String,
 }
 

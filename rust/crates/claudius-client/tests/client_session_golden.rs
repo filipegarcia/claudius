@@ -828,7 +828,7 @@ fn queue_action(h: &mut Harness<'_>, action: &str, args: &[Value]) -> Vec<Effect
                     .map(|i| SendImage {
                         id: i.get("id").and_then(Value::as_str).map(str::to_owned),
                         ordinal: i.get("ordinal").and_then(Value::as_f64),
-                        data: i["data"].as_str().unwrap().to_owned(),
+                        data: i["data"].as_str().unwrap().into(),
                         media_type: i["mediaType"].as_str().unwrap().to_owned(),
                     })
                     .collect()
