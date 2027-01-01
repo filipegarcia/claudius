@@ -55,7 +55,9 @@ mod stream;
 pub use error::{AgentError, ErrorResult, signal_name};
 pub use hooks::{HookCallback, HookMatcher, hook_fn};
 pub use mcp::{SdkMcpServer, SdkServerSettings, ToolDef, ToolOutput, ToolServer};
-pub use options::{McpServerConfig, Options, SystemPrompt, ThinkingConfig, Tools, process_env};
+pub use options::{
+    McpServerConfig, Options, SERVER_ONLY_ENV, SystemPrompt, ThinkingConfig, Tools, process_env,
+};
 pub use permission::{
     CanUseTool, ComputerFolder, ElicitationRequest, OnElicitation, PermissionResult,
     ToolPermissionContext,
