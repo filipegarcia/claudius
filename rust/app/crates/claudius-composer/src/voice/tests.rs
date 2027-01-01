@@ -326,20 +326,15 @@ fn an_upstream_error_frame_tears_down_with_the_error_or_the_certificate_hint() {
 #[test]
 fn another_error_frame_sets_the_error_and_keeps_the_session() {
     // useVoice.ts:339: `parsed.message ?? parsed.kind ?? "voice error"`;
-    // no teardown (a `no-auth` session stays "listening", as the TS's).
+    // no teardown.
     let mut v = started();
     assert!(
-        v.stream_event(SID, msg("error", r#"{"kind":"no-auth"}"#))
+        v.stream_event(SID, msg("error", r#"{"kind":"busy"}"#))
             .is_empty()
     );
-    assert_eq!(v.error().map(|e| e.text.as_str()), Some("no-auth"));
+    assert_eq!(v.error().map(|e| e.text.as_str()), Some("busy"));
     assert!(v.listening());
     assert_eq!(v.session_id(), Some(SID));
-    v.stream_event(
-        SID,
-        msg("error", r#"{"kind":"open-failed","message":"no account"}"#),
-    );
-    assert_eq!(v.error().map(|e| e.text.as_str()), Some("no account"));
     for data in ["{}", "7", "\"x\""] {
         v.stream_event(SID, msg("error", data));
         assert_eq!(
@@ -361,6 +356,75 @@ fn another_error_frame_sets_the_error_and_keeps_the_session() {
 }
 
 #[test]
+fn a_stream_without_a_session_lets_go_of_the_microphone() {
+    for (data, error, notice) in [
+        (r#"{"kind":"no-auth"}"#, None, NO_ACCOUNT),
+        (
+            r#"{"kind":"open-failed","message":"no route"}"#,
+            Some("no route"),
+            "Dictation couldn't start: no route.",
+        ),
+    ] {
+        let mut v = started();
+        v.audio(&[1; 1600]);
+        assert_eq!(v.stream_event(SID, msg("error", data)), teardown());
+        assert_eq!(v.error().map(|e| e.text.as_str()), error);
+        assert_eq!(v.footer_notice(), Some(notice));
+        assert_eq!(v.pending_chunks(), 0);
+        assert!(!v.listening());
+        // And the next click starts again.
+        assert!(!v.start("second0000".into(), "en").is_empty());
+    }
+}
+
+#[test]
+fn a_close_that_is_not_taken_ends_dictation() {
+    for status in [Some(410), Some(503), None] {
+        let mut v = ready();
+        v.stop(false);
+        assert!(v.close_settled("someone-else", status).is_empty());
+        assert!(v.listening());
+        assert_eq!(v.close_settled(SID, status), teardown());
+        assert!(!v.listening());
+        assert_eq!(v.notice(), None);
+    }
+    // Taken: the last words are still to come.
+    let mut v = ready();
+    v.stop(false);
+    assert!(v.close_settled(SID, Some(200)).is_empty());
+    assert!(v.listening());
+}
+
+#[test]
+fn audio_that_is_not_taken_ends_dictation() {
+    let unsent = describe_self_stop(&SelfStop::Unsent);
+    let mut v = ready();
+    for _ in 0..2 {
+        for _ in 1..MAX_FAILED_UPLOADS {
+            assert!(v.chunk_settled(SID, None).is_empty());
+        }
+        // One that arrives starts the count again.
+        assert!(v.chunk_settled(SID, Some(200)).is_empty());
+    }
+    for _ in 1..MAX_FAILED_UPLOADS {
+        v.chunk_settled(SID, Some(500));
+    }
+    assert!(!v.chunk_settled(SID, None).is_empty());
+    assert!(!v.listening());
+    assert_eq!(v.notice(), Some(unsent.as_str()));
+
+    // The service never gets ready.
+    let mut v = started();
+    for _ in 0..MAX_PENDING_CHUNKS {
+        assert!(v.audio(&[1; 1600]).is_empty());
+    }
+    assert!(!v.audio(&[1; 1600]).is_empty());
+    assert!(!v.listening());
+    assert_eq!(v.pending_chunks(), 0);
+    assert_eq!(v.notice(), Some(unsent.as_str()));
+}
+
+#[test]
 fn a_native_error_before_ready_is_a_connection_failure() {
     // useVoice.ts:346: `setError(prev => prev ?? "voice connection
     // failed")` only while never ready; after ready it is ignored.
@@ -372,9 +436,9 @@ fn a_native_error_before_ready_is_a_connection_failure() {
     );
     // An earlier error wins.
     let mut v = started();
-    v.stream_event(SID, msg("error", r#"{"kind":"no-auth"}"#));
+    v.stream_event(SID, msg("error", r#"{"kind":"busy"}"#));
     v.stream_event(SID, StreamEvent::Error);
-    assert_eq!(v.error().map(|e| e.text.as_str()), Some("no-auth"));
+    assert_eq!(v.error().map(|e| e.text.as_str()), Some("busy"));
     let mut v = ready();
     v.stream_event(SID, StreamEvent::Error);
     assert_eq!(v.error(), None);
@@ -654,8 +718,8 @@ fn the_mic_buttons_title_and_tone_follow_error_listening_and_notice() {
     assert_eq!(v.mic_title(), "Stop dictation");
     assert_eq!(v.mic_tone(), MicTone::Listening);
     // An error wins the title, even while listening (the tone stays red).
-    v.stream_event(SID, msg("error", r#"{"kind":"no-auth"}"#));
-    assert_eq!(v.mic_title(), "Voice: no-auth");
+    v.stream_event(SID, msg("error", r#"{"kind":"busy"}"#));
+    assert_eq!(v.mic_title(), "Voice: busy");
     assert_eq!(v.mic_tone(), MicTone::Listening);
     // A self-stop: amber, the notice in the title.
     let mut v = ready();

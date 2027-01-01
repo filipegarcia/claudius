@@ -72,6 +72,14 @@ impl Composer {
         out
     }
 
+    /// The close POST's status.
+    pub fn voice_close_settled(&mut self, session_id: &str, status: Option<u16>) -> Vec<Out> {
+        let outs = self.voice.close_settled(session_id, status);
+        let mut out = self.run_voice(outs);
+        self.check_held_voice_send(&mut out);
+        out
+    }
+
     /// The microphone didn't start.
     pub fn voice_capture_failed(&mut self, session_id: &str, err: &CaptureError) -> Vec<Out> {
         let outs = self.voice.capture_failed(session_id, err);
