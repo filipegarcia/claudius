@@ -3805,6 +3805,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF915** Native: large answers are decoded on the main thread, so opening a very long chat under Sessions freezes all windows (a second or more at 100 MB, estimated). Medium priority. Found by GA154, by reading (`sessions/view.rs` `run_detail`, and `data.rs` of nine other pages). Fix: decode in the spawned task, as Notifications and Community do. Accept: with a transcript of 100 MB no parsing or row building runs on the main thread, rows and error texts stay the same, and leaving early shows nothing late.
 - [~] **GF916** Native: the message box copies the data of every attached picture at each draw, about 20 MB for three pictures of 5 MB (by arithmetic). Low to medium priority. Found by GA154, by reading (`chips()` in `claudius-composer/src/view.rs`). Accept: with five pictures of 10 MB ten redraws copy no picture data.
   - GP05: the pictures are also copied at every edit (`commit_into`). Accept also: ten letters with five pictures copy no picture data.
+  - Fixed in 35162b6c8: ten draws and ten letters copy no picture. Reviewed; waiting for the combined check.
 - [ ] **GF917** Native Schedule: one hard scroll past the end can show the "Durable jobs" header pinned at the top when it shouldn't be, until the next draw. Low priority, older than GF633, which found it in a test. `Render` in `claudius-schedule/src/view.rs` works out `stuck` from an offset that isn't limited to the list yet; the same kind of fault as GF657. Accept: one large wheel step to the end of a list whose header is still in view leaves the header in its place on the first frame.
 - [x] **GF920** Native, with VoiceOver on: the right rail leaves the accessibility tree at every draw that reuses its kept picture, so typing or a caret blink takes it away. High to medium priority; must be fixed before GP33. Found by GA155, by reading: a reused view replays no accessibility nodes, and `with_rail` in `claudius-app/src/screens.rs` checks only the pane names. The tests miss it because their helper forces a full draw (GF670). Fix: draw the rail uncached while `window.is_a11y_active()`. Accept: with accessibility on, a change in the message box alone leaves the rail's nodes in the tree.
   - GA156: drawing the rail uncached is fine as a first step, but it lasts until the window closes for anyone whose tools asked once (GF929). Better later: replay a reused view's nodes, as gpui does for click areas.
@@ -4679,12 +4680,14 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - GA105: a ranked list of 12 wake-ups with rates, fixes and how to measure is in its report. First: the find bar (GF646), then the caret blink, which redraws the whole window twice a second; then the activity rail's clock and the hidden chats' polls. Proposed targets: hidden and idle, no redraw and at most one timer per 30 s; active and idle, no full redraw.
   - GA107: closed Git file windows (GF656) and the per-tab work of each draw (GF659). A compaction that starts while the window is covered counts from the return, not from its start.
   - GA140: a ranked table of 15 timers is in its report; first GF836, then GF839. Measure with App Nap turned off (GF835), or it hides part of the cost.
+  - Cheap leads fixed in 073cd5183: a covered window's header glyph and compaction clock stop with the work. Left: caret blink, rail clock, find bar (GF646). Reviewed; waiting for the combined check.
 - [~] **GP08** Native memory: transcripts kept for tabs that aren't shown, decoded images, highlighter and font caches, and duplicate copies between client, store and view. Bound each cache. deps: GP01, GP02.
   - GA57 (by reading): start with the chat views kept across workspaces, reply images without a size limit, and `Revisions.last`, which keeps a closed chat's state. Its report lists every unbounded map.
   - GA101: `PreviewStore.images` never drops a loaded image; the session page's parsed text and the list of opened blocks have no limit either.
   - GA105: closed tabs keep their views (GF647).
   - GA109: do GF669 first, as dropping views frees no decoded picture by itself. A ranked list of 8 memory holders, with how to measure and release each, is in its report.
   - GA111: no text cache is dangerously large; glyph pictures are never freed, about 4 to 8 MiB per window on a normal day by arithmetic. Measure before changing.
+  - Cheap leads fixed in 073cd5183: a chat that goes and a left Sessions page keep no texts. Left: byte limits for previews and Markdown. Reviewed; waiting for the combined check.
 - [ ] **GP09** Backend memory: re-run the F07 budget on the current tip, then look at the largest holders at idle, held and peak. deps: GP03.
   - Leads from GA08: never pruned while the process runs: `thinking_recovery_attempts`, `dead_restart_attempts`, and the notification bus's `last_user_input_at`, `per_workspace` and changelog entries. Each scheduled run keeps all its events and transcript in memory.
   - GA148: a table of everything that grows is in its report; most of it has a limit.
@@ -4714,6 +4717,7 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
 - [-] **GP23** Size savings someone would notice, so the user decides: only English for Chromium's own texts (48 MB installed, may change dates and numbers), using an installed `claude` or downloading it at first start (up to 340 MB), and leaving release scripts out of Customize (2.4 MB).
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): no change to what the app ships or shows.
 - [~] **GP24** Native start: load the workspace list, the tabs and the last chat while the window is being made, not after it. Probably the largest gain of the start (from the order of steps, not measured). Accept: the first view uses one read of each, a link at launch opens its own chat, and nothing of the early load shows then.
+  - Fixed in 601ae071a: after a slow window the restored chat takes 0.02 ms, before 140 to 380 ms (dev build). Reviewed; waiting for the combined check.
 - [x] **GP25** Native start: build the server's router once and share it; today it is built 24 times on the main thread. Very low risk. Accept: one build per process, and two transports keep separate cookies.
   - Rust before and after, dev build: 24 pages: 24 to 0 new routers, 365 ms to 5 µs.
   - Done 2027-01-01 in 9cbf2ff28. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
@@ -4721,13 +4725,16 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - GP10: `foreign_tab_ids` loads and sorts whole rows, although it needs only the wanted ids.
   - Rust before and after, dev build: 30 workspaces of 1,000 chats: 634 to 170 ms; a first open beside a held database 2.0 s to 24 ms.
   - Done 2027-01-01 in 83c022337. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [~] **GP27** Native start: one full draw is thrown away, and 18 to 20 page screens are made before the first visible frame. Pass the data in while the window is built, and make a page on its first visit. Accept: one full render before the first frame, only the shown page exists then, every page opens as before, and a badge and a toast arrive on a page never visited.
+- [-] **GP27** Native start: one full draw is thrown away, and 18 to 20 page screens are made before the first visible frame. Pass the data in while the window is built, and make a page on its first visit. Accept: one full render before the first frame, only the shown page exists then, every page opens as before, and a badge and a toast arrive on a page never visited.
+  - Closed 2027-01-01: making a page on its first visit saved 0.8 ms at the start and changed 20 page files, so it was taken out. The second first draw is probably GPUI's own.
 - [x] **GP28** Native: a restored chat is read, written out as JSON and parsed again. Hand the messages over directly. Accept: one parse of the file, and the same picture for normal, compacted, forked and moved chats.
   - Rust before and after, dev build: a restored chat of 2,000 messages: 340 to 140 ms.
   - Done 2027-01-01 in 9cbf2ff28 and c16ce1e42. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
 - [~] **GP29** Native start: scheduler start and writes of `local-storage.json` off the main thread, and the community client made on first use. Accept: with 200 jobs no scheduler file is read on the main thread and a job due during the start runs exactly once; quitting right after a change keeps it.
   - GA154: `LocalStore::flush` rewrites the whole file on the main thread all through a session: at each page change, zoom, split nudge and community message.
-- [~] **GP30** Native: ship compiled Metal shaders instead of compiling them for each window. Measure first: macOS may already keep them. Accept: the same screenshots.
+  - Fixed in 51d0a8e9e and ca4658032: with 200 jobs the engine starts in 13 to 26 ms, before about 2.3 s; 20 store changes are 1 write (dev build). Reviewed; waiting for the combined check.
+- [-] **GP30** Native: ship compiled Metal shaders instead of compiling them for each window. Measure first: macOS may already keep them. Accept: the same screenshots.
+  - Closed 2027-01-01: not needed. macOS keeps compiled shaders: 263 to 673 ms the first time, 1 to 2 ms after.
 - [x] **GP31** Native start: one git run for all tabs whose chat file is missing, instead of one each. Accept: 50 tabs without titles, 10 missing: at most one git run and the same titles.
   - Rust before and after, dev build: 10 to 1 git runs a tab strip.
   - Done 2027-01-01 in 83c022337. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
@@ -4750,6 +4757,7 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - Done 2027-01-01 in f61fd06c6 and 8775193e1. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
 - [~] **GP37** Native: whole-text copies at each key or draw in the message box, the Memory page and the Git editor. Low priority; measure first. Accept: ten redraws of Memory and the Git editor copy no field text.
   - GA155: with VoiceOver on, the Files editor also builds its whole text for it at every draw.
+  - Memory page fixed in 35162b6c8. The Git editor needs nothing: its allocations are the accessibility value and a drawing buffer. Reviewed; waiting for the combined check.
 - [x] **GP38** The chat list opens and reads the start and end of up to 25 transcripts (up to 3.2 MB) at every refresh, although usually one changed. Medium priority. Both versions do it; a cache in Rust changes no answer. Found by GP10, by reading (`read_head_tail` in `sessions_store.rs`). Fix: keep what is extracted per file under F03's key. Accept: a second unchanged list opens no transcript, after one append only that file is read, a same-size rewrite and a replaced file both miss, and the list goldens pass cold and warm.
   - Fixed in 67851ef74, 8826b0352 and 3a1e56856. Rust before and after, test build: an unchanged list of 200 chats opens 0 transcripts, before 200; 4 to 18 ms, before 302 ms.
   - Done 2027-01-01 in 67851ef74 and 8826b0352 and 3a1e56856. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.

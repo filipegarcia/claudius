@@ -1819,6 +1819,11 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - **Half emoji, deliberate difference (2027-01-01).** A character in
   U+10F800-U+10FFFF is written to the CLI, jobs, accounts and agents as the half
   emoji it stands for (GF745, GF763).
+- **Native start and storage, deliberate differences (2027-01-01).** The native
+  app starts before its scheduler has read the jobs, and the schedule routes wait
+  for it. The first workspaces, tabs and resting chat are read while the window
+  is made. Local-storage changes within 50 ms are one write on a writer thread,
+  and a quit waits for it (GP24, GP29).
 
 ## Phases
 
