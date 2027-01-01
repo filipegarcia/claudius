@@ -489,6 +489,36 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
 
 /// [`git_worktrees`] as git spells them. `Err`: no answer in time.
 pub(crate) fn worktrees_as_listed(cwd: &str) -> Result<Vec<String>, ()> {
+    let out = ask_git(cwd, &["worktree", "list", "--porcelain"])?;
+    let listed = String::from_utf8_lossy(&out)
+        .split('\n')
+        .filter_map(|l| l.strip_prefix("worktree "))
+        .map(str::to_owned)
+        .collect();
+    Ok(listed)
+}
+
+/// Whether a repository tracks `file`, wherever its links lead and however
+/// its name is spelled; also when git doesn't say in time.
+pub(crate) fn is_tracked(file: &str) -> bool {
+    let Ok(real) = std::fs::canonicalize(file) else {
+        return false;
+    };
+    let (Some(dir), Some(name)) = (real.parent(), real.file_name()) else {
+        return false;
+    };
+    let ask = [
+        "--icase-pathspecs",
+        "ls-files",
+        "--",
+        &name.to_string_lossy(),
+    ];
+    ask_git(&dir.to_string_lossy(), &ask).map_or(true, |out| !out.is_empty())
+}
+
+/// What `git <args>` prints in `cwd`; nothing when it fails. `Err`: no
+/// answer in time.
+fn ask_git(cwd: &str, args: &[&str]) -> Result<Vec<u8>, ()> {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
     // SDK 0.3.312: never run the macOS developer-tools stub.
@@ -512,16 +542,12 @@ pub(crate) fn worktrees_as_listed(cwd: &str) -> Result<Vec<String>, ()> {
             git.env_remove(&name);
         }
     }
+    for name in crate::git::GIT_ENV_REMOVED {
+        git.env_remove(name);
+    }
     let child = git
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=",
-            "worktree",
-            "list",
-            "--porcelain",
-        ])
+        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor="])
+        .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -559,12 +585,7 @@ pub(crate) fn worktrees_as_listed(cwd: &str) -> Result<Vec<String>, ()> {
     if !status.ok_or(())?.success() || out.len() > 1024 * 1024 {
         return Ok(vec![]);
     }
-    let listed = String::from_utf8_lossy(&out)
-        .split('\n')
-        .filter_map(|l| l.strip_prefix("worktree "))
-        .map(str::to_owned)
-        .collect();
-    Ok(listed)
+    Ok(out)
 }
 
 // ---- one session ----------------------------------------------------------------
