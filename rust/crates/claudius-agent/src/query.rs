@@ -287,6 +287,9 @@ struct RunState {
     /// `latestCommands`: the last `system/commands_changed` list, which
     /// `supportedCommands()` prefers over the `initialize` one.
     latest_commands: Option<Value>,
+    /// The agents of the last `reload_plugins` that took effect. The SDK's
+    /// `supportedAgents()` stays at the `initialize` ones (GF685).
+    latest_agents: Option<Value>,
 }
 
 /// Why `initialize` has no response.
@@ -474,6 +477,12 @@ struct Shared {
 #[derive(Clone)]
 pub struct QueryHandle {
     shared: Arc<Shared>,
+}
+
+/// Whether the CLI held a `reload_plugins` back, for what it would do to the
+/// prompt cache: nothing changed.
+pub fn is_held(reply: &Value) -> bool {
+    reply.get("held") == Some(&json!(true))
 }
 
 /// Which query a handle drives, for identity checks (`===` on a TS
@@ -1917,7 +1926,18 @@ impl QueryHandle {
         if hold_on_cache_impact {
             body["hold_on_cache_impact"] = json!(true);
         }
-        self.request(body).await
+        let reply = self.request(body).await?;
+        if !is_held(&reply)
+            && let Some(agents @ Value::Array(_)) = reply.get("agents")
+        {
+            self.shared.run.lock().unwrap().latest_agents = Some(agents.clone());
+        }
+        Ok(reply)
+    }
+
+    /// See `latest_agents`; `None` before a reload.
+    pub fn reloaded_agents(&self) -> Option<Value> {
+        self.shared.run.lock().unwrap().latest_agents.clone()
     }
 
     /// `reloadOutputStyles()`: the styles there are now.

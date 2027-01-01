@@ -1232,8 +1232,8 @@ async fn agents_get(State(app): State<AppState>, Path(id): Path<String>) -> Resp
         Ok(Value::Null) => "Cannot read properties of null (reading 'agents')".to_owned(),
         Ok(data) => {
             let mut out = Map::new();
-            if let Some(a) = data.get("agents") {
-                out.insert("agents".into(), a.clone());
+            if let Some(a) = h.reloaded_agents().or_else(|| data.get("agents").cloned()) {
+                out.insert("agents".into(), a);
             }
             return ok(Value::Object(out));
         }
