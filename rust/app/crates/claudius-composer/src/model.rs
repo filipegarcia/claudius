@@ -1148,6 +1148,8 @@ impl Composer {
         self.user_typed = false;
         self.reset_history();
         self.cleared_draft = None;
+        // The password card belongs to the session it was opened in.
+        self.sudo_prompt = None;
         // Dictation is the session's it was started in: what is said next
         // isn't for the other one's box (GF411; the TS goes on).
         if left.is_some() {
