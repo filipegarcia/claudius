@@ -116,6 +116,12 @@ impl Transport for InProcessTransport {
         })
     }
 
+    async fn transcript(&self, session: &str) -> Option<Vec<serde_json::Value>> {
+        // On the server's runtime, as `send` is.
+        let read = claudius_server::sessions_collection::transcript_messages(session.to_owned());
+        tokio::spawn(read).await.ok()
+    }
+
     fn shared(&self) -> Arc<dyn Transport> {
         Arc::new(self.clone())
     }

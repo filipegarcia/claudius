@@ -266,6 +266,12 @@ pub trait Transport: Send + Sync + 'static {
         self.send(req).await?.collect().await
     }
 
+    /// The `messages` of `GET /api/sessions/transcript/:id`, handed over as
+    /// they are by a server in this process. `None`: ask the route.
+    async fn transcript(&self, _session: &str) -> Option<Vec<serde_json::Value>> {
+        None
+    }
+
     /// A [`FetchRequest`] the state machine made, as the outcome it takes
     /// back (`fetch_settled`): the status and body text, or the page's
     /// rejection text.

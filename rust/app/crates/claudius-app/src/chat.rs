@@ -1034,7 +1034,10 @@ pub fn rest_picture(session: &str, tab_id: &str, messages: &[Value]) -> ChatStat
 }
 
 /// The transcript route's `messages` (`[]` for a reply that isn't one).
-async fn read_transcript(transport: &Arc<dyn Transport>, session: &str) -> Vec<Value> {
+pub async fn read_transcript(transport: &Arc<dyn Transport>, session: &str) -> Vec<Value> {
+    if let Some(messages) = transport.transcript(session).await {
+        return messages;
+    }
     let url = format!("/api/sessions/transcript/{}", encode_component(session));
     let Ok(res) = transport.fetch(Request::get(url)).await else {
         return Vec::new();
