@@ -96,12 +96,14 @@ pub fn ask_event(request_id: &str, tool_use_id: Option<&Value>, questions: &[Val
 
 /// `{ type: "plan_approval_request", requestId, toolUseId, plan, raw }`.
 /// `raw` is `None` where TS leaves it out: the subscribe re-emit drops a
-/// falsy one (`...(pending.raw ? { raw } : {})`).
+/// falsy one (`...(pending.raw ? { raw } : {})`). A subagent's plan also has
+/// its `agentId`, as a permission request does (GF790).
 pub fn plan_event(
     request_id: &str,
     tool_use_id: Option<&Value>,
     plan: &str,
     raw: Option<&Value>,
+    agent_id: Option<&Value>,
 ) -> Value {
     let mut m = Map::new();
     m.insert("type".into(), json!("plan_approval_request"));
@@ -109,6 +111,7 @@ pub fn plan_event(
     put(&mut m, "toolUseId", tool_use_id.cloned());
     m.insert("plan".into(), json!(plan));
     put(&mut m, "raw", raw.cloned());
+    put(&mut m, "agentId", agent_id.cloned());
     Value::Object(m)
 }
 

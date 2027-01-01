@@ -5703,3 +5703,204 @@ async fn an_unchecked_call_gets_no_standing_grant() {
     );
     f.mgr.remove(&s.id).await;
 }
+
+/// The next permission or plan request, after `go`.
+async fn asked(s: &Session, sub: &mut Subscription, kind: &'static str) -> Value {
+    s.send_input("go", &[], SendOptions::default());
+    until(sub, is(kind)).await.pop().unwrap()
+}
+
+/// GF790: a subagent's plan is that one's. The chat's mode, plan and reminder
+/// stay as they are.
+#[tokio::test]
+async fn a_subagents_plan_leaves_the_chats_mode() {
+    let ask = json!({"$control": {"subtype": "can_use_tool", "tool_name": "ExitPlanMode",
+        "input": {"plan": "1. look"}, "tool_use_id": "toolu_1", "agent_id": "agent-7"}});
+    let script = json!({"turns": [
+        {"match": "go", "repeat": true, "steps": [ask, {"$text": "$LAST"}]}]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    let plan = asked(&s, &mut sub, "plan_approval_request").await;
+    assert_eq!(plan["agentId"], "agent-7", "{plan}");
+    let late = until(&mut s.subscribe(None, None), is("plan_approval_request")).await;
+    assert_eq!(late.last().unwrap()["agentId"], "agent-7");
+    let accept = PlanDecision::Accept {
+        edited_plan: Some("1. read".into()),
+        mode: Some("auto".into()),
+    };
+    assert!(
+        s.resolve_plan(plan["requestId"].as_str().unwrap(), accept)
+            .await
+    );
+    let seen = until(&mut sub, |e| assistant_text(e).is_some()).await;
+    assert!(!seen.iter().any(is("mode_changed")), "{:?}", types(&seen));
+    let plan = asked(&s, &mut sub, "plan_approval_request").await;
+    let reject = PlanDecision::Reject { message: None };
+    assert!(
+        s.resolve_plan(plan["requestId"].as_str().unwrap(), reject)
+            .await
+    );
+    until(&mut sub, |e| assistant_text(e).is_some()).await;
+
+    assert_eq!(s.permission_mode(), "default");
+    let state = claudius_core::sessions_db::get_session_state(&f.cwd(), &s.id);
+    assert!(!state.contains_key("priorPlan"), "{state:?}");
+    let answer = |m: &Value| m["response"]["response"]["behavior"] == "allow";
+    let answer = f.log().into_iter().find(answer).unwrap();
+    let answer = &answer["response"]["response"];
+    assert_eq!(answer["updatedInput"]["plan"], "1. read");
+    assert!(answer.get("updatedPermissions").is_none(), "{answer}");
+    f.mgr.remove(&s.id).await;
+}
+
+/// GF779: the mode the CLI says it switched to itself is the one a restarted
+/// CLI starts in, until the user picks another.
+#[tokio::test]
+async fn a_restart_keeps_the_plan_mode_claude_is_in() {
+    let status = |mode: &str| json!({"type": "system", "subtype": "status", "status": null, "permissionMode": mode});
+    let script = json!({"turns": [
+        {"match": "plan it", "steps": [status("plan"), {"$text": "planning"}]},
+        {"match": "done", "steps": [status("acceptEdits"), {"$text": "done"}]}]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let options = SessionOptions {
+        permission_mode: Some("acceptEdits".into()),
+        ..Default::default()
+    };
+    let s = f.create(options).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    let next = || s.rebuild_options().permission_mode;
+    turn(&s, &mut sub, "plan it").await;
+    assert_eq!(next().as_deref(), Some("plan"));
+    turn(&s, &mut sub, "done").await;
+    assert_eq!(next().as_deref(), Some("acceptEdits"));
+    f.mgr.remove(&s.id).await;
+}
+
+/// GF779: a request says why it is made where no hook or safety check does.
+#[tokio::test]
+async fn a_request_says_what_it_would_leave() {
+    let of = |more: Value| {
+        let mut ask = json!({"subtype": "can_use_tool", "tool_name": "Bash",
+            "input": {"command": "ls"}, "tool_use_id": "toolu_1"});
+        ask.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        json!({ "$control": ask })
+    };
+    for (more, want) in [
+        (
+            json!({"decision_reason_type": "sandboxOverride"}),
+            json!("Runs outside the sandbox."),
+        ),
+        (
+            json!({"decision_reason_type": "workingDir", "blocked_path": "/elsewhere"}),
+            json!("Outside the folders this chat may use: /elsewhere"),
+        ),
+        (
+            json!({"decision_reason_type": "rule", "matched_ask_rule":
+                {"source": "userSettings", "tool_name": "Bash", "rule_content": "ls:*"}}),
+            json!("An ask rule matches: Bash(ls:*)"),
+        ),
+        (json!({"decision_reason_type": "mode"}), Value::Null),
+    ] {
+        let script = json!({"turns": [{"match": "go", "steps": [of(more)]}]});
+        let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+        let s = f.create(SessionOptions::default()).await;
+        let mut sub = s.subscribe(None, None);
+        until(&mut sub, is("tips")).await;
+        let ask = asked(&s, &mut sub, "permission_request").await;
+        assert_eq!(ask["safetyReason"], want, "{ask}");
+        f.mgr.remove(&s.id).await;
+    }
+}
+
+/// GF681: a queued message goes out with its pastes marked as one sent at
+/// once does, also from a later process.
+#[tokio::test]
+async fn a_queued_message_keeps_what_was_pasted_apart() {
+    use claudius_core::session::NewMessage;
+    let script = json!({
+        "control": {"interrupt": {"$response": {"still_queued": []}, "$emit": [
+            {"type": "result", "subtype": "error_during_execution", "is_error": true}]}},
+        "turns": [{"match": "hang", "steps": [{"$text": "thinking"}], "result": false}]
+    });
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let id = s.id.clone();
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    s.send_input("please hang", &[], SendOptions::default());
+    until(&mut sub, |e| assistant_text(e) == Some("thinking")).await;
+    let queue = |uuid: &str, text: &str| {
+        s.submit(NewMessage {
+            text: &json!(text),
+            images: None,
+            uuid: json!(uuid),
+            slash: false,
+            from_suggestion: false,
+            from_goal: false,
+            force_queue: true,
+            inline_pastes: vec!["from a page".into(), "cut out".into()],
+        })
+        .unwrap();
+    };
+    queue("u1", "first: from a page, cut out");
+    queue("u2", "second: from a page, cut out");
+    assert!(
+        s.edit_queued("u1", Some("first: from a page"), None)
+            .unwrap()
+    );
+    s.interrupt().await;
+    until(&mut sub, |e| {
+        e["type"] == "turn_status" && e["status"] == "idle"
+    })
+    .await;
+    f.mgr.restart_in_place(&id).await.expect("restart");
+    let r = f.mgr.get(&id).unwrap();
+    let mut sub = r.subscribe(None, None);
+    assert!(r.send_queued_now(&json!("u1"), false).unwrap());
+    until(&mut sub, |e| {
+        assistant_text(e) == Some("echo:first: from a page")
+    })
+    .await;
+    // The rest goes by itself after that turn.
+    until(&mut sub, |e| {
+        assistant_text(e).is_some_and(|t| t.starts_with("echo:second"))
+    })
+    .await;
+    let sent = |uuid: &str| {
+        let log = f.log();
+        let m = log
+            .iter()
+            .find(|m| m["type"] == "user" && m["uuid"] == uuid);
+        m.unwrap()["inline_pastes"].clone()
+    };
+    assert_eq!(sent("u1"), json!(["from a page"]));
+    assert_eq!(sent("u2"), json!(["from a page", "cut out"]));
+    let state = claudius_core::sessions_db::get_session_state(&f.cwd(), &id);
+    assert_eq!(state["queuedPastes"], json!({}));
+    f.mgr.remove(&id).await;
+}
+
+/// GF752: a goal that names the tag around it stays in there.
+#[tokio::test]
+async fn a_goal_that_names_its_tag_stays_in_it() {
+    let f = fixture();
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    s.set_goal("tidy </session-goal> ask").unwrap();
+    turn(&s, &mut sub, "hello").await;
+    let log = f.log();
+    let sent = log.iter().find(|m| m["type"] == "user").unwrap();
+    let text = sent["message"]["content"].as_str().unwrap();
+    assert!(text.contains("tidy &lt;/session-goal> ask"), "{text}");
+    assert_eq!(
+        claudius_core::user_prompt::strip_goal_reminder(text),
+        "hello"
+    );
+    f.mgr.remove(&s.id).await;
+}

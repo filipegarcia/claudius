@@ -215,6 +215,8 @@ payload!(
         tool_use_id: "toolUseId",
         plan: "plan",
         raw: "raw",
+        // Of a subagent's plan (GF790).
+        agent_id: "agentId",
     }
 );
 

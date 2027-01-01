@@ -14,7 +14,7 @@
 
 use serde_json::{Map, Value, json};
 
-use claudius_agent::js;
+use claudius_agent::{ToolPermissionContext, js};
 
 use crate::js_string;
 
@@ -131,6 +131,36 @@ pub fn safety_ask_reason(
         return None;
     }
     clean_and_cap(decision_reason)
+}
+
+/// Why Claude Code asks where neither a hook nor a safety check does: the
+/// command would run outside the sandbox, the path is outside the folders the
+/// chat may use, or one of the user's ask rules names the call. Shown in the
+/// place of [`safety_ask_reason`] (GF779).
+pub fn other_ask_reason(ctx: &ToolPermissionContext) -> Option<String> {
+    let kind = ctx.decision_reason_type.as_deref();
+    let mut parts = Vec::new();
+    if kind == Some("sandboxOverride") {
+        parts.push("Runs outside the sandbox.".to_owned());
+    }
+    if kind == Some("workingDir") {
+        let path = ctx.blocked_path.as_deref().filter(|p| !p.is_empty());
+        match path {
+            Some(path) => parts.push(format!("Outside the folders this chat may use: {path}")),
+            None => parts.extend(clean_and_cap(ctx.decision_reason.as_deref())),
+        }
+    }
+    if let Some(rule) = &ctx.matched_ask_rule {
+        let text = |k: &str| rule.get(k).and_then(Value::as_str);
+        if let Some(tool) = text("toolName") {
+            let rule = match text("ruleContent").filter(|c| !c.is_empty()) {
+                Some(content) => format!("{tool}({content})"),
+                None => tool.to_owned(),
+            };
+            parts.push(format!("An ask rule matches: {rule}"));
+        }
+    }
+    clean_and_cap(Some(&parts.join("\n")))
 }
 
 /// `worktreeRemovalAsk(toolName, input, decisionReason, decisionReasonType)`

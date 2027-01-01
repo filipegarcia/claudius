@@ -51,6 +51,10 @@ pub struct QueuedRow {
     /// hit Stop on a working turn. A replaced Session's `start()` drain
     /// leaves a held head in place; see [`hold_all`] / [`release_holds`].
     pub held_by_stop: bool,
+    /// The large pastes in the text, which the CLI is told apart from the
+    /// user's own words. A queued row has them in the session's state bag
+    /// ([`pastes_of`]), not in its own (GF681).
+    pub inline_pastes: Vec<String>,
 }
 
 impl QueuedRow {
@@ -94,7 +98,57 @@ fn to_row(r: &Row) -> rusqlite::Result<QueuedRow> {
         from_goal: r.get::<_, i64>(7)? == 1,
         created_at_ms: r.get(8)?,
         held_by_stop: r.get::<_, i64>(9)? == 1,
+        inline_pastes: vec![],
     })
+}
+
+/// The state bag's key: `{<uuid>: [<paste>, ...]}`.
+const PASTES_KEY: &str = "queuedPastes";
+
+/// Keeps the pastes of `rows` for as long as they're queued, and lets go of
+/// those of rows that no longer are. Best effort.
+pub fn keep_pastes<'a>(
+    cwd: &str,
+    session_id: &str,
+    rows: impl IntoIterator<Item = (&'a Value, &'a [String])>,
+) {
+    let state = crate::sessions_db::get_session_state(cwd, session_id);
+    let old = state.get(PASTES_KEY).and_then(Value::as_object);
+    let mut all = old.cloned().unwrap_or_default();
+    if !all.is_empty() {
+        let Ok(queue) = read_queue(cwd, session_id) else {
+            return;
+        };
+        all.retain(|uuid, _| queue.iter().any(|r| r.uuid == *uuid));
+    }
+    for (uuid, pastes) in rows {
+        if let Some(uuid) = uuid.as_str().filter(|_| !pastes.is_empty()) {
+            all.insert(uuid.to_owned(), json!(pastes));
+        }
+    }
+    if old.map_or(all.is_empty(), |old| *old == all) {
+        return;
+    }
+    let patch = serde_json::Map::from_iter([(PASTES_KEY.to_owned(), Value::Object(all))]);
+    if let Err(e) = crate::sessions_db::merge_session_state(cwd, session_id, patch) {
+        tracing::warn!(target: crate::log::API, id = %session_id, "[queue] keep pastes: {e}");
+    }
+}
+
+/// The pastes of a queued row that its text, which can have been edited,
+/// still has.
+pub fn pastes_of(cwd: &str, row: &QueuedRow) -> Vec<String> {
+    let state = crate::sessions_db::get_session_state(cwd, &row.session_id);
+    let own = row
+        .uuid
+        .as_str()
+        .and_then(|u| state.get(PASTES_KEY)?.get(u));
+    let text = row.text.as_str().unwrap_or_default();
+    let own = own.and_then(Value::as_array).into_iter().flatten();
+    own.filter_map(Value::as_str)
+        .filter(|p| text.contains(p))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// `toRow`'s images: `if (r.images_json)`, then `JSON.parse`, kept when it
@@ -217,6 +271,7 @@ pub fn enqueue_tail(cwd: &str, input: NewQueued) -> anyhow::Result<QueuedRow> {
             from_goal: input.from_goal,
             created_at_ms: created,
             held_by_stop: false,
+            inline_pastes: vec![],
         })
     })?)
 }
@@ -300,6 +355,8 @@ pub fn put_first(cwd: &str, rows: &[QueuedRow]) -> anyhow::Result<()> {
     let Some(first) = rows.first() else {
         return Ok(());
     };
+    let pastes = rows.iter().map(|r| (&r.uuid, &r.inline_pastes[..]));
+    keep_pastes(cwd, &first.session_id, pastes);
     let db = open_db(cwd, Mode::ReadWrite)?;
     Ok(db.with_mut(|c| {
         let tx = c.transaction()?;

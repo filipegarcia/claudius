@@ -42,6 +42,7 @@ pub mod cost_aggregate;
 pub mod cost_overview;
 pub mod cost_pricing;
 pub mod cron;
+pub mod cross_session;
 pub mod customization_auto_fix;
 pub mod customization_bootstrap;
 pub mod customization_build;
