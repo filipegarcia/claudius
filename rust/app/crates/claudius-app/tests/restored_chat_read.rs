@@ -2,6 +2,9 @@
 //! are (GP28), and every page shares one server (GP25). One test: one world
 //! per process.
 
+// The fake CLI and its process control are Unix only.
+#![cfg(unix)]
+
 #[path = "../../../../crates/claudius-agent/tests/support/test_bins.rs"]
 mod test_bins;
 #[path = "support/world.rs"]
