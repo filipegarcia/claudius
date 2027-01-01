@@ -16,6 +16,10 @@
 //!
 //!   409 while the chat works (not in the TS).
 //!
+//! `POST /api/sessions/:id/restart` (not in the TS, GF683): the same rebuild
+//! under the account the session already has: `{ok: true}`, 409 while it
+//! works.
+//!
 //! Both answer 404 `session not found` for an id that isn't live (no resume,
 //! as TS's `sessionManager.get`). A store that can't be read, a pin that
 //! can't be written or a rebuild whose start fails is Next's empty 500,
@@ -25,7 +29,7 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use claudius_agent::js;
 use claudius_core::account_pinning::move_to_active_account;
 use claudius_core::accounts::AccountsStore;
@@ -38,10 +42,12 @@ use crate::AppState;
 use crate::body::thrown;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route(
-        "/api/sessions/{id}/account",
-        get(get_account).post(post_account),
-    )
+    Router::new()
+        .route(
+            "/api/sessions/{id}/account",
+            get(get_account).post(post_account),
+        )
+        .route("/api/sessions/{id}/restart", post(restart))
 }
 
 fn json_text(status: StatusCode, body: &Value) -> Response {
@@ -71,6 +77,24 @@ async fn get_account(State(app): State<AppState>, Path(id): Path<String>) -> Res
     };
     let account = session.account_pin().account_json().unwrap_or(Value::Null);
     json_text(StatusCode::OK, &json!({"account": account}))
+}
+
+async fn restart(State(app): State<AppState>, Path(id): Path<String>) -> Response {
+    let Some(session) = app.mgr.bound(&id).await else {
+        return not_found();
+    };
+    if in_use::is_working(&session) {
+        return json_text(
+            StatusCode::CONFLICT,
+            &json!({"error": "This chat is still working (a turn or background agents). Wait for it to finish, or stop it, then restart it."}),
+        );
+    }
+    drop(session);
+    match app.mgr.restart_in_place(&id).await {
+        Ok(()) => json_text(StatusCode::OK, &json!({"ok": true})),
+        Err(RecoverError::Gone) => not_found(),
+        Err(e) => failed(&e.to_string()),
+    }
 }
 
 async fn post_account(State(app): State<AppState>, Path(id): Path<String>) -> Response {
