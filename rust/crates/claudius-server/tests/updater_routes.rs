@@ -648,7 +648,10 @@ fn updater_routes_replay_the_ts_golden() {
             let mut got = request(server.port, method, url, &body);
             requests += 1;
             let (mut want, mut want_file) = (s["got"].clone(), s["file"].clone());
-            let over = label.split_once("file with ").map(|(_, kind)| kind);
+            // (The `pid file with …` cases are another file's.)
+            let over = [": file with ", " a file with "]
+                .iter()
+                .find_map(|of| Some(label.split_once(of)?.1));
             if let Some(mode) = over.and_then(mode_read) {
                 let read = |v: &Value| match v {
                     Value::String(t) => json!(t.replace("cc-merge", mode)),
