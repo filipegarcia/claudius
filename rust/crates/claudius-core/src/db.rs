@@ -192,6 +192,7 @@ fn open_conn(path: &Path, mode: Mode) -> rusqlite::Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     if mode == Mode::ReadWrite {
+        crate::damaged_db::copy_before_migration(&conn, path);
         apply_migrations(&mut conn)?;
     }
     Ok(conn)

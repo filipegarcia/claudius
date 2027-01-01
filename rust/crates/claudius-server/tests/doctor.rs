@@ -474,6 +474,12 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
                 "\"platform\":\"$PLATFORM\",\"arch\":\"$ARCH\"",
                 1,
             );
+            // Not in the TS: see `tests/unseen_loss.rs` (GF1086).
+            let end = "\"label\":\"Review in Memory\"}}";
+            while let Some(at) = body.find(",{\"id\":\"outside-files:") {
+                let len = body[at..].find(end).unwrap() + end.len();
+                body.replace_range(at..at + len, "");
+            }
         }
         let got = if status == 500 && content_type.is_none() && body.is_empty() {
             json!({"threw": true})

@@ -449,6 +449,11 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     {
         opts.persist_session = None;
     }
+    // Its tabs, drafts and notifications could never be saved again (GF652).
+    if let Some(cwd) = cwd.clone() {
+        let repair = move || claudius_core::damaged_db::repair(&cwd);
+        let _ = tokio::task::spawn_blocking(repair).await;
+    }
     opts.cwd = cwd;
     opts.resume = resume;
     let effective_mode = opts.permission_mode.clone();

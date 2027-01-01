@@ -1094,6 +1094,8 @@ fn merge_db(
             Err(e) => return Err(FsError::new(&e, "unlink", Some(&file), None).message),
         }
     }
+    let to = paths::db_path(to_root);
+    crate::damaged_db::move_copies(std::path::Path::new(from_db_file), &to);
     Ok(())
 }
 

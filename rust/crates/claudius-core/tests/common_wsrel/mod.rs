@@ -233,6 +233,11 @@ impl World {
                 if n.ends_with(".claudius.db-wal") || n.ends_with(".claudius.db-shm") {
                     continue;
                 }
+                // The copy of a database that was migrated, which the TS
+                // doesn't make (GF652).
+                if n.starts_with(".claudius.db.before-v") {
+                    continue;
+                }
                 self.visit(&format!("{rel}/{}", self.rel(&n)), snap);
             }
         } else if ft.is_fifo() {
