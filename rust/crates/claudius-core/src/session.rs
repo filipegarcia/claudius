@@ -2775,6 +2775,11 @@ impl Session {
             self.with(|st| st.start_error = Some(e));
             return;
         }
+        // Claude Code drops the whole sandbox over a value it can't read.
+        if let Some(why) = create_options::sandbox_problem(&self.opts) {
+            self.with(|st| st.start_error = Some(("Error", why)));
+            return;
+        }
         let mut options = self.build_options(&user_settings, config_root);
         options.agents = crate::db_agents::load_db_agents_for_options(&self.cwd); // A-P3.8
         // Resolve the resumed JSONL before anything can read it: `subscribe()`

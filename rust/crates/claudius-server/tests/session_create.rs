@@ -35,6 +35,14 @@ fn known(name: &str) -> Option<(u16, Value)> {
                 "name": "Error",
             }),
         )),
+        // A sandbox's allow-list that isn't a list starts nothing.
+        "truthy sandbox strings" => Some((
+            500,
+            json!({
+                "error": "The chat wasn't started: its sandbox's network allow-list (sandboxNetworkAllowedDomains) must be a list of domain names. Correct it in the workspace's settings.",
+                "name": "Error",
+            }),
+        )),
         _ => None,
     }
 }
