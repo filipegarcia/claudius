@@ -410,6 +410,23 @@ fn a_click_right_after_the_swap_does_nothing() {
     assert_eq!(prompts(&fx, S1), ["long job", "not ready yet"]);
 }
 
+/// GF558: another chat's button took nobody's place.
+#[test]
+fn a_click_right_after_a_change_of_chat_counts() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx, S1);
+    send(cx, "long job");
+    assert!(pending(&fx, S1));
+    bind(&view, cx, S2);
+    typed(cx, "the other chat");
+    click(cx, "composer-send");
+    assert_eq!(prompts(&fx, S2), ["the other chat"]);
+    bind(&view, cx, S1);
+    click(cx, "composer-interrupt");
+    assert!(!pending(&fx, S1));
+}
+
 #[test]
 fn ctrl_c_interrupts_too() {
     let mut app = app();
