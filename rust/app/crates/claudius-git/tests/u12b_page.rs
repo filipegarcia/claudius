@@ -447,3 +447,98 @@ fn the_window_picks_its_file_from_the_status() {
     assert!(w.window_target().is_none());
     assert!(w.selected.is_none());
 }
+
+// ---- unsaved text (GF366, GF369) -------------------------------------------------
+
+fn path_and_draft(p: &GitPage) -> (&str, &str) {
+    let e = p.editor.as_ref().expect("an editor");
+    (&e.path, &e.draft)
+}
+
+fn new_status(p: &mut GitPage, files: Vec<GitFileChange>) {
+    let outs = p.refresh();
+    let t = ticket(&outs, |r| *r == Req::Status);
+    p.reply(t, Reply::Status(Ok(status(files)), 5.));
+}
+
+#[test]
+fn another_file_asks_before_it_replaces_unsaved_text() {
+    let mut p = editing();
+    p.editor_edit("mine");
+    // A click and an arrow key.
+    let click =
+        |p: &mut GitPage| p.select_change(Some(DiffSelection::new("a.ts", DiffMode::Worktree)));
+    let arrow = |p: &mut GitPage| p.step(true);
+    for go in [&click as &dyn Fn(&mut GitPage) -> Vec<Out>, &arrow] {
+        assert!(go(&mut p).is_empty());
+        let q = p.question.as_ref().expect("a question");
+        assert_eq!(q.message, "Discard unsaved changes to b.ts?");
+        p.answer(false);
+        assert_eq!(path_and_draft(&p), ("b.ts", "mine"));
+        assert_eq!(p.selected.as_ref().unwrap().path, "b.ts");
+    }
+    click(&mut p);
+    let outs = p.answer(true);
+    assert!(reqs(&outs).contains(&Req::ReadFile {
+        path: "a.ts".into()
+    }));
+    assert_eq!(p.editor.as_ref().unwrap().path, "a.ts");
+    assert!(p.question.is_none());
+}
+
+#[test]
+fn unsaved_text_stays_when_its_file_leaves_the_list() {
+    let mut p = editing();
+    p.editor_edit("mine");
+    new_status(&mut p, vec![GitFileChange::new("a.ts", "M", "M")]);
+    assert_eq!(path_and_draft(&p), ("b.ts", "mine"));
+    assert!(p.editor_left());
+    // It can still be saved: its change is listed again then.
+    assert!(matches!(&reqs(&p.editor_save())[..],
+        [Req::SaveFile { path, text }] if path == "b.ts" && text == "mine"));
+    // Without unsaved text it goes, as before.
+    let mut p = editing();
+    new_status(&mut p, Vec::new());
+    assert!(p.editor.is_none() && p.selected.is_none());
+    // And so it does once the edits are discarded.
+    let mut p = editing();
+    p.editor_edit("mine");
+    new_status(&mut p, Vec::new());
+    p.editor_discard();
+    assert!(p.editor.is_none() && p.selected.is_none());
+}
+
+#[test]
+fn a_save_that_lands_after_a_switch_leaves_the_other_file_alone() {
+    let mut p = editing();
+    p.editor_edit("mine");
+    let save = ticket(&p.editor_save(), |r| matches!(r, Req::SaveFile { .. }));
+    p.select_change(Some(DiffSelection::new("a.ts", DiffMode::Worktree)));
+    let outs = p.answer(true);
+    let read = ticket(&outs, |r| matches!(r, Req::ReadFile { .. }));
+    p.reply(read, Reply::File(Ok(file_payload("a.ts", "A\n"))));
+    p.reply(save, Reply::Done(Ok(())));
+    let e = p.editor.as_ref().unwrap();
+    assert_eq!((e.path.as_str(), e.dirty()), ("a.ts", false));
+}
+
+#[test]
+fn a_file_page_asks_once_for_another_path_and_when_it_closes() {
+    let (mut p, outs) = GitPage::new_window(scope(), "b.ts", Some(DiffMode::Worktree));
+    let st = ticket(&outs, |r| *r == Req::Status);
+    let outs = p.reply(st, Reply::Status(Ok(status(files())), 5.));
+    let read = ticket(&outs, |r| matches!(r, Req::ReadFile { .. }));
+    p.reply(read, Reply::File(Ok(file_payload("b.ts", "one\n"))));
+    assert!(!p.ask_close());
+    p.editor_edit("mine");
+    p.set_window_path("a.ts");
+    assert!(p.question.is_some());
+    p.answer(false);
+    // The route still says so at each frame.
+    p.set_window_path("a.ts");
+    assert!(p.question.is_none());
+    assert_eq!(path_and_draft(&p), ("b.ts", "mine"));
+    assert!(p.ask_close());
+    assert_eq!(p.answer(true), [Out::CloseWindow]);
+    assert!(!p.ask_close());
+}

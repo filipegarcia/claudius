@@ -78,6 +78,7 @@ pub mod targets;
 pub mod traffic_lights;
 pub mod transcripts;
 mod ui;
+pub mod unsaved;
 mod updater;
 mod usage;
 pub mod webview_host;

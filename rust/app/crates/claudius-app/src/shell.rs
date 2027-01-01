@@ -204,6 +204,8 @@ impl Appearance {
 pub struct Confirm {
     pub workspace: String,
     pub message: String,
+    /// It is about unsaved text instead (`unsaved.rs`): what a yes does.
+    pub leaving: Option<crate::unsaved::Leaving>,
 }
 
 /// Transcript views kept for recently shown tabs (each keeps its scroll
@@ -541,6 +543,7 @@ impl Shell {
         .detach();
         let mut state = ShellState::new();
         state.set_live_chat(data.has_live_chat());
+        crate::unsaved::watch(cx);
         let tab = WindowTab::new();
         crate::quit::watch(tab.lanes(), cx);
         // Over a live chat, the transcripts are the mounted chat's (U04h).
@@ -1897,7 +1900,11 @@ impl Shell {
                     .detach();
                 }
                 Effect::ConfirmCloseAll { workspace, message } => {
-                    self.confirm = Some(Confirm { workspace, message });
+                    self.confirm = Some(Confirm {
+                        workspace,
+                        message,
+                        leaving: None,
+                    });
                 }
                 Effect::CheckWorkspace { id, ask } => {
                     let fut = self.data.workspace_status(&id);
@@ -2590,8 +2597,13 @@ impl Shell {
         if let Some(c) = self.confirm.take()
             && yes
         {
-            let effects = self.state.close_all_confirmed(&c.workspace);
-            self.run(effects, cx);
+            match c.leaving {
+                Some(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
+                None => {
+                    let effects = self.state.close_all_confirmed(&c.workspace);
+                    self.run(effects, cx);
+                }
+            }
         }
         cx.notify();
     }
