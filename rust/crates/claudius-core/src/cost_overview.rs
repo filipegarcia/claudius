@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use claudius_agent::js;
+use claudius_agent::{folder, js};
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{Map, Value, json};
 
@@ -40,7 +40,10 @@ use crate::cost_aggregate::{
     session_id_for_transcript, slot, summarize_project_dir,
 };
 use crate::litellm_pricing::PricingTable;
-use crate::{db_agents, js_num, js_string, node_fs, node_path, paths, session_accounts, settings};
+use crate::{
+    db_agents, js_num, js_string, node_fs, node_path, paths, session_accounts, sessions_list,
+    settings,
+};
 
 /// `UNPINNED_ACCOUNT_KEY`: spend in sessions without a pinned profile.
 pub const UNPINNED_ACCOUNT_KEY: &str = "_unpinned";
@@ -198,7 +201,7 @@ fn slice12(key: &str) -> String {
 /// `aggregateOverview()`, with `table` from `getPricingTable()`.
 pub fn aggregate_overview(table: Arc<PricingTable>, clock: &Clock) -> Result<Value, Thrown> {
     let home = paths::home_dir().to_string_lossy().into_owned();
-    let sources = list_project_sources(&home);
+    let mut sources = list_project_sources(&home);
     let workspaces = crate::workspaces::list_raw().unwrap_or_default();
     let profiles = AccountsStore::from_env()
         .read_raw()
@@ -220,6 +223,26 @@ pub fn aggregate_overview(table: Arc<PricingTable>, clock: &Clock) -> Result<Val
             return Err("absPath.replace is not a function".into());
         };
         ws_by_dir.insert(paths::encode_project_dir(root), (root, m));
+    }
+
+    // A workspace opened through a link has its chats in the folder of the real
+    // path (GF506).
+    let roots = ws_by_dir.values().map(|(root, _)| (*root).to_owned());
+    let roots: Vec<String> = roots.collect();
+    let real = crate::blocking::wait(|| folder::real_paths(&roots, folder::ALIAS));
+    for (root, real) in roots.iter().zip(real) {
+        let Ok(real) = real else { continue };
+        let real = sessions_list::ke(&real.to_string_lossy());
+        let (key, other) = (
+            paths::encode_project_dir(root),
+            paths::sdk_project_dir_name(&real),
+        );
+        if other != key
+            && !ws_by_dir.contains_key(&other)
+            && let Some(found) = sources.shift_remove(&other)
+        {
+            sources.entry(key).or_default().extend(found);
+        }
     }
 
     let mut meta: IndexMap<String, Meta> = IndexMap::new();

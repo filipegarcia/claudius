@@ -59,6 +59,12 @@ fn fixture() -> &'static Value {
 /// `(case, field, reason)`: where Rust knowingly differs from the recording
 /// (`*`: every field that differs).
 const KNOWN: &[(&str, &str, &str)] = &[
+    // GF819: the recording counts a call the user denied.
+    (
+        "denied prompts still count",
+        "*",
+        "a denied call doesn't use up the limit",
+    ),
     // S27b1: a callback that throws. The SDK turns the TypeError into an
     // error control reply, so the turn goes on without a prompt; Rust's
     // `CanUseTool` / `HookCallback` have no error path and park a prompt

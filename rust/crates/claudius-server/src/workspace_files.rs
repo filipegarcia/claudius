@@ -50,7 +50,7 @@ use std::path::Path as FsPath;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, RawQuery};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -67,6 +67,7 @@ use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::body::thrown;
+use crate::chat_folder;
 use crate::session_transcript::search_param;
 
 pub fn router() -> Router<AppState> {
@@ -144,8 +145,16 @@ struct Root {
 /// `resolveWorkspaceRoot(id, rootSel)` (an empty selector is `primary`):
 /// `Ok(None)` is its `null`, `Err` what it throws. A customization counts
 /// when `getCustomization` finds it (a failed read is not found).
-fn resolve_root(id: &str, selector: Option<&str>) -> anyhow::Result<Option<Root>> {
+fn resolve_root(app: &AppState, id: &str, selector: Option<&str>) -> anyhow::Result<Option<Root>> {
     let want = selector.filter(|s| !s.is_empty()).unwrap_or("primary");
+    for name in [id, want] {
+        if chat_folder::is(name) {
+            return Ok(chat_folder::of(app, name).map(|abs| Root {
+                id: name.to_owned(),
+                abs,
+            }));
+        }
+    }
     if id.starts_with("cust_") {
         if !matches!(customizations::get_customization(id), Ok(Some(_))) || want != "primary" {
             return Ok(None);
@@ -213,12 +222,13 @@ fn guard_key(target: &str) -> String {
 /// `resolveBoundedTarget(id, rootSel, rawPath, baseSel)`: `(root, target)`
 /// for a path strictly under the root, or the refusal.
 async fn bounded_target(
+    app: &AppState,
     id: &str,
     selector: Option<&str>,
     raw_path: &str,
     base: Option<&str>,
 ) -> Result<(String, String), Box<Response>> {
-    let resolved = match resolve_root(id, selector) {
+    let resolved = match resolve_root(app, id, selector) {
         Ok(Some(r)) => r,
         Ok(None) => return Err(Box::new(not_resolved(selector))),
         Err(e) => return Err(Box::new(threw(&e))),
@@ -250,10 +260,14 @@ struct GetQuery {
     case_sensitive: bool,
 }
 
-async fn get_files(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+async fn get_files(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
     let q = query.as_deref();
     let selector = search_param(q, "root");
-    let resolved = match resolve_root(&id, selector.as_deref()) {
+    let resolved = match resolve_root(&app, &id, selector.as_deref()) {
         Ok(Some(r)) => r,
         Ok(None) => return not_resolved(selector.as_deref()),
         Err(e) => return threw(&e),
@@ -442,9 +456,15 @@ fn serve_image(target: &str, meta: &std::fs::Metadata) -> Response {
 
 // ---- PUT / POST / DELETE / PATCH -----------------------------------------------------
 
-async fn put_file(Path(id): Path<String>, RawQuery(query): RawQuery, body: Bytes) -> Response {
+async fn put_file(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+    body: Bytes,
+) -> Response {
     let q = query.as_deref();
     let (root, target) = match bounded_target(
+        &app,
         &id,
         search_param(q, "root").as_deref(),
         &search_param(q, "path").unwrap_or_default(),
@@ -534,7 +554,11 @@ fn put_in(root: &str, target: &str, text: &str, base_hash: Option<&str>) -> Resp
     }
 }
 
-async fn post_file(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+async fn post_file(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
     let q = query.as_deref();
     let dir = match search_param(q, "kind").as_deref() {
         Some("file") => false,
@@ -542,6 +566,7 @@ async fn post_file(Path(id): Path<String>, RawQuery(query): RawQuery) -> Respons
         _ => return error(StatusCode::BAD_REQUEST, "kind must be file or dir"),
     };
     let (root, target) = match bounded_target(
+        &app,
         &id,
         search_param(q, "root").as_deref(),
         &search_param(q, "path").unwrap_or_default(),
@@ -597,9 +622,14 @@ fn post_in(root: &str, target: &str, dir: bool) -> Response {
     }
 }
 
-async fn delete_file(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+async fn delete_file(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
     let q = query.as_deref();
     let (root, target) = match bounded_target(
+        &app,
         &id,
         search_param(q, "root").as_deref(),
         &search_param(q, "path").unwrap_or_default(),
@@ -631,10 +661,15 @@ fn delete_in(root: &str, target: &str) -> Response {
     }
 }
 
-async fn patch_file(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+async fn patch_file(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
     let q = query.as_deref();
     let selector = search_param(q, "root");
     let src = match bounded_target(
+        &app,
         &id,
         selector.as_deref(),
         &search_param(q, "path").unwrap_or_default(),
@@ -646,6 +681,7 @@ async fn patch_file(Path(id): Path<String>, RawQuery(query): RawQuery) -> Respon
         Err(r) => return *r,
     };
     let dst = match bounded_target(
+        &app,
         &id,
         selector.as_deref(),
         &search_param(q, "newPath").unwrap_or_default(),

@@ -483,16 +483,22 @@ pub(crate) fn resolved(p: &str) -> String {
 /// without running git at all when it's only the macOS stub
 /// ([`crate::git_stub`]).
 pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
+    let listed = worktrees_as_listed(cwd).unwrap_or_default();
+    listed.iter().map(|w| ke(w)).collect()
+}
+
+/// [`git_worktrees`] as git spells them. `Err`: no answer in time.
+pub(crate) fn worktrees_as_listed(cwd: &str) -> Result<Vec<String>, ()> {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
     // SDK 0.3.312: never run the macOS developer-tools stub.
     if crate::git_stub::is_git_stub() {
-        return vec![];
+        return Ok(vec![]);
     }
     // A folder that doesn't answer would hold the spawn, outside the limit.
     let asked = folder::ask(cwd.as_ref(), folder::ALIAS);
     if asked.is_err_and(|e| folder::is_silent(&e)) {
-        return vec![];
+        return Err(());
     }
     folder::test_hang(cwd.as_ref());
     let mut git = Command::new("git");
@@ -522,7 +528,7 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
         .stderr(Stdio::null())
         .spawn();
     let Ok(mut child) = child else {
-        return vec![];
+        return Ok(vec![]);
     };
     let mut stdout = child.stdout.take().expect("piped stdout");
     let deadline = Instant::now() + Duration::from_millis(5000);
@@ -548,16 +554,17 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
         }
     };
     let Ok(out) = out else {
-        return vec![];
+        return Err(());
     };
-    if !status.is_some_and(|s| s.success()) || out.len() > 1024 * 1024 {
-        return vec![];
+    if !status.ok_or(())?.success() || out.len() > 1024 * 1024 {
+        return Ok(vec![]);
     }
-    String::from_utf8_lossy(&out)
+    let listed = String::from_utf8_lossy(&out)
         .split('\n')
         .filter_map(|l| l.strip_prefix("worktree "))
-        .map(ke)
-        .collect()
+        .map(str::to_owned)
+        .collect();
+    Ok(listed)
 }
 
 // ---- one session ----------------------------------------------------------------

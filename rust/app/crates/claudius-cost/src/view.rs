@@ -141,15 +141,15 @@ const FIELDS: [(&str, &str, &str, bool, &str); LIMIT_FIELDS] = [
     ),
     (
         "Max web searches per session",
-        "CC 2.1.212 parity: a runaway-loop safety net. Once a session hits this many WebSearch calls, further calls are denied with a message the model can read \u{2014} start a new session or use /clear to reset the count.",
-        "0 (disabled \u{2014} Claude Code defaults to 200)",
+        "A safety net against loops. Once a session has made this many WebSearch calls, further ones are denied with a message the model can read; a call that was denied doesn't count. Start a new session or use /clear to reset the count.",
+        "0 (disabled)",
         true,
         "limits-max-web-searches",
     ),
     (
         "Max subagent spawns per session",
-        "CC 2.1.212 parity: caps how many Task (subagent) calls a session can make before further spawns are denied. /clear resets the count.",
-        "0 (disabled \u{2014} Claude Code defaults to 200)",
+        "Caps how many subagents a session can start before further ones are denied; one that was denied doesn't count. /clear resets the count.",
+        "0 (disabled)",
         true,
         "limits-max-subagents",
     ),
@@ -1278,7 +1278,7 @@ impl CostScreen {
                     div().mb(px(16.)).map(text_px(12., 20.)).child(runs(&[
                         ("The USD caps below are enforced client-side using the per-turn ", false, muted),
                         ("total_cost_usd", true, muted),
-                        (" the SDK already reports \u{2014} they do not affect Anthropic-side billing or rate limits, for that see your account dashboard. The web-search and subagent caps are enforced server-side (the tool call is denied outright) and only apply while a permission check actually runs for that tool call \u{2014} a mode that skips permission checks entirely (e.g. Bypass permissions) also skips these caps.", false, muted),
+                        (" the SDK already reports \u{2014} they do not affect Anthropic-side billing or rate limits, for that see your account dashboard. The web-search and subagent caps hold in every permission mode, Bypass permissions included, and for tools you always allow: a call past the cap is denied. A change applies to a chat the next time it starts.", false, muted),
                     ])),
                 )
                 .when(l.project_breached(today), |d| {

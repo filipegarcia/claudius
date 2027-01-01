@@ -484,6 +484,8 @@ impl Server {
             .env_remove("CLAUDIUS_SCHEDULER")
             .env("CLAUDIUS_STATE_HOME", &world.home)
             .env("CLAUDE_CONFIG_DIR", &world.config)
+            // Never the user's own shell files.
+            .env("CLAUDIUS_LOGIN_PATH", "0")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for (k, v) in env {

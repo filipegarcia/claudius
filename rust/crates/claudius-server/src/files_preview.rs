@@ -32,6 +32,7 @@ use claudius_core::{js_string, log, workspace_roots};
 
 use crate::AppState;
 use crate::body::thrown;
+use crate::chat_folder;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/workspaces/{id}/files/preview/{*path}", get(preview))
@@ -90,12 +91,18 @@ async fn preview(State(app): State<AppState>, req: Request) -> Response {
     let Some((id, rel_path)) = next_params(req.uri().path()) else {
         return crate::proxy::handler(State(app), req).await;
     };
-    tokio::task::spawn_blocking(move || answer(&id, &rel_path))
+    tokio::task::spawn_blocking(move || answer(&app, &id, &rel_path))
         .await
         .unwrap_or_else(|_| thrown())
 }
 
-fn answer(id: &str, rel_path: &str) -> Response {
+fn answer(app: &AppState, id: &str, rel_path: &str) -> Response {
+    if chat_folder::is(id) {
+        return match chat_folder::of(app, id) {
+            Some(root) => file(&root, rel_path),
+            None => text(StatusCode::NOT_FOUND, "workspace not found"),
+        };
+    }
     let resolved = match workspace_roots::resolve_workspace_root(id, None) {
         Ok(Some(r)) => r,
         Ok(None) => return text(StatusCode::NOT_FOUND, "workspace not found"),
@@ -104,7 +111,11 @@ fn answer(id: &str, rel_path: &str) -> Response {
             return thrown();
         }
     };
-    match files_preview::read(&resolved.root.abs_path, rel_path) {
+    file(&resolved.root.abs_path, rel_path)
+}
+
+fn file(root: &str, rel_path: &str) -> Response {
+    match files_preview::read(root, rel_path) {
         Preview::Escapes => text(StatusCode::FORBIDDEN, "path escapes workspace root"),
         Preview::NotFound => text(StatusCode::NOT_FOUND, "not found"),
         Preview::NotAFile => text(StatusCode::NOT_FOUND, "not a file"),

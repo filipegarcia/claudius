@@ -414,16 +414,16 @@ mod tests {
         assert_eq!(first.json().unwrap()["current"], json!("default"));
         fx.hold(false);
         let set = fx
-            .set_output_style("s1", "concise")
+            .set_output_style("s1", "Concise")
             .now_or_never()
             .unwrap()
             .unwrap();
         assert_eq!(
             set.json().unwrap(),
-            json!({"ok": true, "outputStyle": "concise"})
+            json!({"ok": true, "outputStyle": "Concise"})
         );
         let again = fx.output_styles("s1").now_or_never().unwrap().unwrap();
-        assert_eq!(again.json().unwrap()["current"], json!("concise"));
+        assert_eq!(again.json().unwrap()["current"], json!("Concise"));
         assert_eq!(fx.requests().len(), 3);
         let wt = fx.worktrees("/demo").now_or_never().unwrap().unwrap();
         assert_eq!(wt.json().unwrap(), demo_worktrees());

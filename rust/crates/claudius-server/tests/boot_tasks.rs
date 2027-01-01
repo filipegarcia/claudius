@@ -20,6 +20,7 @@
 mod common;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use common::{Server, World};
 use serde_json::{Value, json};
@@ -190,4 +191,47 @@ fn the_updater_boots_with_the_boot_tasks() {
     );
     assert_eq!(updater_state(&file)["recovery"]["phase"], "install");
     drop(server);
+}
+
+/// GF357: opened from Finder, a server has the PATH of the user's shell.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_bare_path_becomes_the_login_shells() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    let shell = world.root.path().join("fakesh");
+    let run = "#!/bin/sh\necho hello\nexport PATH=/from/shell:$PATH SECRET=x\nfor last; do :; done\neval \"$last\"\n";
+    std::fs::write(&shell, run).unwrap();
+    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let bare = "/usr/bin:/bin:/usr/sbin:/sbin";
+    for (path, want) in [
+        (bare, format!("/from/shell:{bare}")),
+        (
+            "/from/terminal:/usr/bin:/bin",
+            "/from/terminal:/usr/bin:/bin".to_owned(),
+        ),
+    ] {
+        let seen = world.root.path().join("env");
+        let env = [
+            ("PATH", path),
+            ("SHELL", shell.to_str().unwrap()),
+            ("CLAUDIUS_LOGIN_PATH", "1"),
+            ("FAKE_CLAUDE_SCRIPT", "{}"),
+            ("FAKE_CLAUDE_ENV", seen.to_str().unwrap()),
+        ];
+        let _ = std::fs::remove_file(&seen);
+        let server = Server::spawn(&world, &env);
+        server.create_session(&world);
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        let text = loop {
+            match std::fs::read_to_string(&seen) {
+                Ok(text) if !text.is_empty() => break text,
+                _ => assert!(std::time::Instant::now() < end),
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(text.contains(&want), "{text}");
+        assert!(!text.contains("SECRET"), "only the PATH");
+        server.stop(Duration::from_secs(15));
+    }
 }

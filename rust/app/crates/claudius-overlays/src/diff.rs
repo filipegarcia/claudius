@@ -49,6 +49,7 @@ impl RepoTab {
 pub fn repo_source_label(source: &str) -> &str {
     match source {
         "primary" => "Workspace root",
+        "chat" => "where this chat works",
         "nested" => "inside the workspace root",
         "workspace" => "defaults",
         "settings" => "settings.json",
@@ -309,6 +310,11 @@ pub struct DiffModel {
     pub repos_generation: u64,
     /// User-picked repo id (`None` = server default / primary root).
     pub picked_repo: Option<String>,
+    /// The folder of the chat, when that isn't in the workspace: shown first
+    /// (GF513).
+    pub chat_repo: Option<String>,
+    /// The server doesn't know that folder (any more).
+    chat_gone: bool,
     pub status_runner: Runner,
     pub diff_runner: Runner,
     /// The refresh token each runner last covered.
@@ -380,6 +386,7 @@ impl DiffModel {
     pub fn query_repo(&self) -> Option<&str> {
         self.picked_repo
             .as_deref()
+            .or(self.chat_repo.as_deref())
             .or_else(|| self.first_repo_when_primary_is_not())
     }
 
@@ -405,6 +412,12 @@ impl DiffModel {
             && self.repos.as_deref().is_some_and(|rs| {
                 !rs.is_empty() && (rs.len() > 1 || self.active_repo_id() != Some("primary"))
             })
+    }
+
+    /// The chat works in `folder`, outside of the workspace.
+    pub fn of_chat(&mut self, folder: String) -> Vec<Fetch> {
+        self.chat_repo = Some(folder);
+        self.reset_for_repo_switch()
     }
 
     fn reset_for_repo_switch(&mut self) -> Vec<Fetch> {
@@ -438,7 +451,18 @@ impl DiffModel {
         }
         let prev_query = self.query_repo().map(str::to_owned);
         self.repos_settled = true;
-        if let Ok(list) = r {
+        if let Ok(mut list) = r {
+            if self.chat_gone {
+                self.chat_repo = None;
+            }
+            if let (Some(chat), Some(list)) = (&self.chat_repo, &mut list) {
+                let tab = RepoTab {
+                    id: chat.clone(),
+                    label: "Worktree".to_owned(),
+                    source: "chat".to_owned(),
+                };
+                list.insert(0, tab);
+            }
             self.repos = list;
             // Re-list after a 404: forget a pick that's no longer offered.
             if let Some(cur) = self.picked_repo.as_deref() {
@@ -541,6 +565,7 @@ impl DiffModel {
                     && self.query_repo().is_some()
                     && let Some(ws) = self.workspace_id.clone()
                 {
+                    self.chat_gone |= self.query_repo() == self.chat_repo.as_deref();
                     self.repos_generation += 1;
                     out.push(Fetch::Repos {
                         ws,
@@ -585,6 +610,7 @@ impl DiffModel {
                     && self.query_repo().is_some()
                     && let Some(ws) = self.workspace_id.clone()
                 {
+                    self.chat_gone |= self.query_repo() == self.chat_repo.as_deref();
                     self.repos_generation += 1;
                     out.push(Fetch::Repos {
                         ws,

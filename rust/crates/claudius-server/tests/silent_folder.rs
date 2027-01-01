@@ -473,6 +473,8 @@ fn a_worktree_waits_for_its_repository() {
         "timestamp": "2026-12-30T10:00:00.000Z", "message": {"role": "user", "content": "before"}});
     std::fs::write(projects.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
 
+    // An accepted folder is kept for 5 s (GF79).
+    std::thread::sleep(Duration::from_millis(5500));
     f.hang.hold(&[&f.silent], SHORT);
     assert_eq!(settings(&wt), 400);
     assert_eq!(settings(&base.join("stranger")), 400);

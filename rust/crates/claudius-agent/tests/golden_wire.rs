@@ -226,6 +226,7 @@ fn options_from_spec(spec: &Value) -> Options {
                                 .map(|_| hook_fn(|_, _| async { json!({"continue": true}) }))
                                 .collect(),
                             timeout: m["timeout"].as_u64(),
+                            block_on_failure: false,
                         })
                         .collect();
                     o.hooks.insert(event.clone(), list);

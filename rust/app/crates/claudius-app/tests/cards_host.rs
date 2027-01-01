@@ -585,3 +585,42 @@ fn keys_in_a_preview_leave_the_message_box_alone() {
     settle(cx);
     assert_eq!(prompts.posts().len(), 1, "{:?}", prompts.posts());
 }
+
+/// GF513: the files of a chat in a worktree of its own open from there, in
+/// the workspace's Files page.
+#[test]
+fn a_forks_path_opens_its_own_file() {
+    let fork = "/Users/demo/.claude/.claudius/fork-worktrees/fork-7";
+    for (cwd, path, want) in [
+        (
+            fork,
+            format!("{fork}/src/main.rs"),
+            Some(format!("chat_{}", ids::DEMO)),
+        ),
+        // A folder in the workspace is the workspace's.
+        (&*format!("{ROOT}/src"), format!("{ROOT}/src/main.rs"), None),
+        // As is one that the CLI spells otherwise.
+        ("/private/src/claudius", format!("{ROOT}/src/main.rs"), None),
+    ] {
+        let mut app = app();
+        let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+        s.ready().replay_done();
+        let init = json!({"cwd": cwd, "slashCommands": [], "agents": [], "skills": []});
+        s.event(json!({"type": "session_snapshot", "init": init}));
+        s.user("Go.");
+        s.tool("msg_1", "toolu_1", "Read", json!({"file_path": path}));
+        s.tool_result("toolu_1", "fn main() {}", false);
+        let (shell, cx) = open(&mut app, &s.lines(), &[]);
+        click(cx, "tool-call-path");
+        match route(&shell, cx) {
+            Route::Workspace {
+                id,
+                page: WorkspacePage::Files { root, path, .. },
+            } => {
+                assert_eq!((&*id, root), (WS, want));
+                assert_eq!(path.as_deref(), Some("src/main.rs"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}

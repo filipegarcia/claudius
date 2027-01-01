@@ -31,7 +31,7 @@ use crate::db::{Mode, open_db};
 use crate::image_size::{Dim, image_size};
 use crate::js_date::date_parse;
 use crate::session_search::{Limits, ReadError};
-use crate::{asset_store, js_num, js_params, log, node_path, paths, sql_text};
+use crate::{asset_store, js_num, js_params, log, node_path, sql_text};
 
 /// `IngestUseResult`.
 #[derive(Clone, Debug, PartialEq)]
@@ -355,27 +355,30 @@ pub fn backfill_project(cwd: &str) -> anyhow::Result<BackfillProgress> {
 /// offset-less timestamp is read in the process's zone (`TZ`), as V8 reads
 /// it.
 pub fn backfill_project_with(cwd: &str, now: &dyn Fn() -> f64) -> anyhow::Result<BackfillProgress> {
-    let home = paths::home_dir().to_string_lossy().into_owned();
-    let dir = node_path::join(&[
-        &home,
-        ".claude",
-        "projects",
-        &paths::encode_project_dir(cwd),
-    ]);
-    let Ok(entries) = crate::node_fs::readdir(&dir) else {
+    let folders = crate::project_folders::of(&crate::workspace_relocate::projects_base(), cwd);
+    let mut jsonls: Vec<(String, String)> = Vec::new();
+    let mut any = false;
+    for folder in folders.unwrap_or_default() {
+        let Ok(entries) = crate::node_fs::readdir(&folder.dir) else {
+            continue;
+        };
+        any = true;
+        for name in entries.into_iter().filter(|n| n.ends_with(".jsonl")) {
+            if !jsonls.iter().any(|(_, n)| *n == name) {
+                jsonls.push((folder.dir.clone(), name));
+            }
+        }
+    }
+    if !any {
         return Ok(BackfillProgress::default());
-    };
-    let jsonls: Vec<String> = entries
-        .into_iter()
-        .filter(|n| n.ends_with(".jsonl"))
-        .collect();
+    }
     let db = open_db(cwd, Mode::ReadWrite)?;
     let mut progress = BackfillProgress {
         total: jsonls.len(),
         ..Default::default()
     };
-    for name in &jsonls {
-        let path = node_path::join(&[&dir, name]);
+    for (dir, name) in &jsonls {
+        let path = node_path::join(&[dir, name]);
         let session_id = name.strip_suffix(".jsonl").unwrap_or(name);
         let Ok(meta) = std::fs::metadata(&path) else {
             progress.scanned += 1;

@@ -214,6 +214,8 @@ fn only_registered_folders_their_realpaths_and_worktrees() {
     // nobody else loses anything. A folder that may be its worktree has no
     // settings root to run on: that is an error, not "none".
     if cfg!(debug_assertions) {
+        // An accepted folder is kept for 5 s (GF79).
+        std::thread::sleep(EXPIRED);
         let silent = Hold::new(&hang, &at("link"), 100);
         accepts(&at("link"));
         refuses(at("real/linked"));

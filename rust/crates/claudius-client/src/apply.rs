@@ -329,6 +329,7 @@ impl ChatState {
                 self.pending_plan = Value::Null;
                 self.set_pending_tracked(false, cx);
             }
+            ServerEvent::OpenElsewhere(e) => self.on_open_elsewhere(e.info.as_ref()),
             ServerEvent::Error(e) => {
                 self.errors.push(or_null(e.message));
                 if truthy(e.session_ended.as_ref()) {

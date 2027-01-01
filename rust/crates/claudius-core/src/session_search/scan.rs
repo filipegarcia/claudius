@@ -1088,7 +1088,7 @@ mod tests {
         for chunk in [1, 2, 3, 4, 64] {
             let find = |io_max, max_units, q: &str| {
                 ids(search_chunked(
-                    &base,
+                    &[&base],
                     q,
                     100,
                     Limits { io_max, max_units },
@@ -1145,7 +1145,7 @@ mod tests {
                 .set_times(std::fs::FileTimes::new().set_modified(t))
                 .unwrap();
         }
-        let want = search_chunked(&base, "needle", 100, Limits::NODE, CHUNK_BYTES);
+        let want = search_chunked(&[&base], "needle", 100, Limits::NODE, CHUNK_BYTES);
         assert_eq!(ids(want.clone()), ["a", "c", "d", "e"]);
         for (m, (_, body)) in want.iter().zip(files.iter().filter(|(n, _)| *n != "b")) {
             let t = u(body);
@@ -1156,7 +1156,7 @@ mod tests {
         }
         for chunk in 1..=9 {
             assert_eq!(
-                search_chunked(&base, "needle", 100, Limits::NODE, chunk),
+                search_chunked(&[&base], "needle", 100, Limits::NODE, chunk),
                 want,
                 "{chunk}"
             );

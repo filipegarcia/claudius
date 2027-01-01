@@ -619,7 +619,21 @@ impl ChatState {
 
     /// `dismissOpenElsewhere()` (CC 2.1.354): the notice's ×.
     pub fn dismiss_open_elsewhere(&mut self) {
-        self.open_elsewhere = None;
+        self.dismissed_elsewhere = self.open_elsewhere.take();
+    }
+
+    /// The server saw the chat open in another program, or closed there
+    /// (GF1034). A tab that connects again hears of it again: a notice closed
+    /// for that program stays closed.
+    pub(crate) fn on_open_elsewhere(&mut self, info: Option<&Value>) {
+        let id = self.session_ref();
+        let found = OpenElsewhereInfo::parse(info).zip(id);
+        self.open_elsewhere = found.map(|(info, id)| (id, info));
+        if self.open_elsewhere.is_none() {
+            self.dismissed_elsewhere = None;
+        } else if self.open_elsewhere == self.dismissed_elsewhere {
+            self.open_elsewhere = None;
+        }
     }
 
     /// The `refreshSessions()` action: its promise's merged list is an

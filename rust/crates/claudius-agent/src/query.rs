@@ -650,6 +650,9 @@ impl Query {
                 if let Some(t) = m.timeout {
                     e.insert("timeout".into(), json!(t));
                 }
+                if m.block_on_failure {
+                    e.insert("onFailure".into(), json!("block"));
+                }
                 entries.push(Value::Object(e));
             }
             hooks_payload.insert(event.clone(), Value::Array(entries));
@@ -1890,6 +1893,12 @@ impl QueryHandle {
             body["hold_on_cache_impact"] = json!(true);
         }
         self.request(body).await
+    }
+
+    /// `reloadOutputStyles()`: the styles there are now.
+    pub async fn reload_output_styles(&self) -> Result<Value, AgentError> {
+        self.request(json!({"subtype": "reload_output_styles"}))
+            .await
     }
 
     /// `backgroundTasks(toolUseId?)`: `response.backgrounded ?? true`. Without

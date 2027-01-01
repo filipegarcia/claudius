@@ -609,6 +609,12 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
             obj.insert("modifiedMs".into(), Value::String("<MTIME>".into()));
             got.2 = claudius_agent::js::stringify(&Value::Object(obj));
         }
+        // Claude Code shortens the name of a long folder (GF506), where the TS
+        // has one that the disk refuses.
+        if name == "auto cwds" && url.contains("/long/") {
+            assert!(got.0 < 300, "{what}: {got:?}");
+            continue;
+        }
         let gap = GAPS.iter().find(|(g, marker, _, _)| {
             *g == name && req["body"].as_str().is_some_and(|b| b.contains(marker))
         });
@@ -680,7 +686,9 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
             );
         }
     }
-    let end: Value = Value::Object(world.snapshot().into_iter().collect());
+    let tree = world.snapshot().into_iter();
+    let tree = tree.filter(|(path, _)| !path.contains("-long-aaaa"));
+    let end: Value = Value::Object(tree.collect());
     assert_eq!(
         iso_deep(&end),
         iso_deep(&group["final"]),

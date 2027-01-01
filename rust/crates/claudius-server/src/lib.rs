@@ -8,6 +8,7 @@ pub mod accounts_oauth;
 pub mod agents;
 pub mod assets;
 pub mod body;
+pub mod chat_folder;
 pub mod community;
 pub mod cost;
 pub mod cost_prices;

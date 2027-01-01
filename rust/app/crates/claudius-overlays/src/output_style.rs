@@ -27,20 +27,9 @@ pub fn set_notice(style: &str) -> String {
     format!("Output style set to {style}")
 }
 
-/// `STATIC_OUTPUT_STYLES` (output-styles.ts:14): the route's fallback list.
-pub const STATIC_OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "developer"];
-
-/// `outputStyleDescription(name)` (output-styles.ts:34): the built-ins'
-/// line, else the generic one.
-pub fn description(name: &str) -> &'static str {
-    match name {
-        "default" => "Claude's standard responses.",
-        "explanatory" => "Adds educational insights about the choices it makes while working.",
-        "concise" => "Shorter responses that get to the point.",
-        "developer" => "Tuned for software engineering — direct, code-first.",
-        _ => "Custom output style.",
-    }
-}
+/// Claude Code's own styles and their lines, where `output-styles.ts` has
+/// others (GF843).
+pub use claudius_core::output_styles::{BUILT_IN as STATIC_OUTPUT_STYLES, description};
 
 /// What the load's `.then(d => …)` / `.catch` leaves.
 #[derive(Clone, Debug, PartialEq)]
@@ -229,22 +218,10 @@ mod tests {
     }
 
     #[test]
-    fn descriptions_are_output_styles_ts_s() {
-        // output-styles.ts:27-35.
-        assert_eq!(description("default"), "Claude's standard responses.");
-        assert_eq!(
-            description("developer"),
-            "Tuned for software engineering — direct, code-first."
-        );
-        assert_eq!(
-            description("explanatory"),
-            "Adds educational insights about the choices it makes while working."
-        );
-        assert_eq!(
-            description("concise"),
-            "Shorter responses that get to the point."
-        );
-        assert_eq!(description("Default"), "Custom output style.");
+    fn each_style_of_claude_codes_has_its_line() {
+        for style in STATIC_OUTPUT_STYLES {
+            assert_ne!(description(style), "Custom output style.", "{style}");
+        }
         assert_eq!(description("my-plugin-style"), "Custom output style.");
     }
 
@@ -253,11 +230,11 @@ mod tests {
         // OutputStyleOverlay.tsx:31-35.
         assert_eq!(
             loaded(&ok(
-                json!({"current": "concise", "available": ["default", "concise"]})
+                json!({"current": "Concise", "available": ["default", "Concise"]})
             )),
             Loaded::Styles {
-                current: json!("concise"),
-                available: vec!["default".into(), "concise".into()],
+                current: json!("Concise"),
+                available: vec!["default".into(), "Concise".into()],
             }
         );
         // `d.current ?? "default"`, `d.available ?? []`.
@@ -314,9 +291,9 @@ mod tests {
     fn a_pick_reads_only_r_ok() {
         // OutputStyleOverlay.tsx:56-61.
         assert_eq!(
-            picked("concise", &ok(json!({"ok": true}))),
+            picked("Concise", &ok(json!({"ok": true}))),
             Picked::Set {
-                notice: "Output style set to concise".into()
+                notice: "Output style set to Concise".into()
             }
         );
         let refused = Ok(Reply {
@@ -353,7 +330,7 @@ mod tests {
         assert_eq!(m.select("default"), None);
         assert_eq!(
             m.on_loaded(&ok(
-                json!({"current": "concise", "available": STATIC_OUTPUT_STYLES})
+                json!({"current": "Concise", "available": STATIC_OUTPUT_STYLES})
             )),
             None
         );
@@ -361,13 +338,13 @@ mod tests {
         let Body::Rows(rows) = m.body() else {
             panic!("rows")
         };
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), STATIC_OUTPUT_STYLES.len());
         assert_eq!(
             rows.iter()
                 .filter(|r| r.current)
                 .map(|r| r.style.as_str())
                 .collect::<Vec<_>>(),
-            ["concise"]
+            ["Concise"]
         );
         assert_eq!(rows[0].description, description("default"));
         // A non-string current matches no row.
@@ -390,20 +367,20 @@ mod tests {
     #[test]
     fn a_pick_disables_every_row_until_it_fails() {
         let mut m = OutputStyleModel::new("s 1");
-        m.on_loaded(&ok(json!({"available": ["default", "concise"]})));
+        m.on_loaded(&ok(json!({"available": ["default", "Concise"]})));
         assert_eq!(m.select("nope"), None);
         assert_eq!(
-            m.select("concise"),
+            m.select("Concise"),
             Some(OverlayRequest::SetOutputStyle {
                 session_id: "s 1".into(),
-                style: "concise".into()
+                style: "Concise".into()
             })
         );
-        assert_eq!(m.busy(), Some("concise"));
+        assert_eq!(m.busy(), Some("Concise"));
         // `disabled={busy != null}`.
         assert_eq!(m.select("default"), None);
         assert_eq!(
-            m.on_picked("concise", &Err(FAILED_TO_FETCH.into())),
+            m.on_picked("Concise", &Err(FAILED_TO_FETCH.into())),
             Picked::Failed
         );
         assert_eq!(m.busy(), None);

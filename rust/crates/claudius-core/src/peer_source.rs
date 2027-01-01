@@ -587,6 +587,47 @@ pub fn find_session_open_elsewhere(
     if !is_session_id(&wanted) {
         return None;
     }
+    let mut found = None;
+    each_open(roots, |id, _, info| {
+        if *id == *wanted {
+            found = Some(info);
+        }
+        found.is_none()
+    });
+    found
+}
+
+/// Every conversation that another running process has open, by session id
+/// (one may be open more than once). Unlike [`find_session_open_elsewhere`],
+/// whose answer is only shown, a record left behind by a crash doesn't count
+/// when its pid is another process by now. Blocking.
+pub fn sessions_open_elsewhere(
+    roots: &PeerSourceRoots,
+    of: &std::collections::HashSet<String>,
+) -> std::collections::HashMap<String, Vec<OpenElsewhereInfo>> {
+    let mut all: std::collections::HashMap<String, Vec<OpenElsewhereInfo>> = Default::default();
+    each_open(roots, |id, started, info| {
+        let id = String::from_utf16_lossy(id);
+        if of.contains(&id) {
+            let reused = started.is_some_and(|at| {
+                crate::session_locks::pid_start_time(info.pid)
+                    .is_some_and(|began| began > at + STARTED_SLACK_MS)
+            });
+            if !reused {
+                all.entry(id).or_default().push(info);
+            }
+        }
+        true
+    });
+    all
+}
+
+/// The records of running processes other than this one: the session id, the
+/// record's `startedAt` and what it says, until `f` returns false.
+fn each_open(
+    roots: &PeerSourceRoots,
+    mut f: impl FnMut(&[u16], Option<f64>, OpenElsewhereInfo) -> bool,
+) {
     let own = f64::from(std::process::id());
     for base in registry_dirs(roots) {
         let Ok(names) = node_fs::readdir(&base) else {
@@ -604,9 +645,9 @@ pub fn find_session_open_elsewhere(
                 continue;
             };
             let rec = Some(&rec);
-            if !matches!(get(rec, "sessionId"), Some(Js::Str(id)) if *id == wanted) {
+            let Some(Js::Str(id)) = get(rec, "sessionId") else {
                 continue;
-            }
+            };
             let Some(&Js::Num(pid)) = get(rec, "pid") else {
                 continue;
             };
@@ -617,15 +658,21 @@ pub fn find_session_open_elsewhere(
             if pid == own || !pid_alive(pid) {
                 continue;
             }
-            return Some(OpenElsewhereInfo {
+            let started = match get(rec, "startedAt") {
+                Some(&Js::Num(at)) => Some(at),
+                _ => None,
+            };
+            let info = OpenElsewhereInfo {
                 pid: pid as i64,
                 name: non_empty_str(get(rec, "name")).map(|u| js_string::from_units(&u)),
                 entrypoint: non_empty_str(get(rec, "entrypoint"))
                     .map(|u| js_string::from_units(&u)),
-            });
+            };
+            if !f(id, started, info) {
+                return;
+            }
         }
     }
-    None
 }
 
 /// `isSendMessageFor`: a `SendMessage` `tool_use` whose trimmed

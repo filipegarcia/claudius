@@ -83,7 +83,7 @@ use claudius_agent::js;
 
 use crate::js_string::MAX_STRING_LENGTH;
 use crate::node_fs::IO_MAX_LENGTH;
-use crate::{node_fs, node_path, paths};
+use crate::{node_fs, node_path, paths, project_folders};
 
 mod scan;
 
@@ -403,32 +403,29 @@ pub fn project_base(home: &str, dir: &str) -> Option<String> {
     child.starts_with(&format!("{base}/")).then_some(child)
 }
 
-/// The `.jsonl` names under `base` in scan order: newest `mtimeMs` first,
-/// ties in `readdir` order, at most [`MAX_FILES`]. Empty when `base` can't
+/// The `.jsonl` names under each of `bases` in scan order: newest `mtimeMs` first,
+/// ties in `readdir` order, at most [`MAX_FILES`]. Empty when none can
 /// be listed.
-pub fn list_files(base: &str) -> Vec<String> {
-    let Ok(names) = node_fs::readdir(base) else {
-        return Vec::new();
-    };
-    let under = format!("{base}/");
-    let mut files: Vec<(String, f64)> = names
-        .into_iter()
-        .filter(|n| n.ends_with(".jsonl"))
-        .map(|name| {
+pub fn list_files<'a>(bases: &[&'a str]) -> Vec<(&'a str, String)> {
+    let mut files: Vec<((&str, String), f64)> = Vec::new();
+    for base in bases {
+        let under = format!("{base}/");
+        let names = node_fs::readdir(base).unwrap_or_default();
+        for name in names.into_iter().filter(|n| n.ends_with(".jsonl")) {
             let target = node_path::resolve(&[base, &name]);
-            if !target.starts_with(&under) {
-                return (name, 0.0);
+            let mut mtime = 0.0;
+            if target.starts_with(&under) {
+                mtime = std::fs::metadata(&target)
+                    .and_then(|m| m.modified())
+                    .map_or(0.0, node_fs::mtime_ms);
             }
-            let mtime = std::fs::metadata(&target)
-                .and_then(|m| m.modified())
-                .map_or(0.0, node_fs::mtime_ms);
-            (name, mtime)
-        })
-        .collect();
+            files.push(((base, name), mtime));
+        }
+    }
     // `sort((a, b) => b.mtime - a.mtime)`: stable, and the times are finite.
     files.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     files.truncate(MAX_FILES);
-    files.into_iter().map(|(name, _)| name).collect()
+    files.into_iter().map(|(file, _)| file).collect()
 }
 
 /// One `SessionContentMatch`; `snippet` is UTF-16 since it can hold a lone
@@ -539,23 +536,23 @@ fn scan_read(
 /// scan order, read [`CONCURRENCY`] at a time. Workers stop taking files
 /// once `limit` matches are in, and every file before the cursor has been
 /// read by then, so the first `limit` by index are the answer.
-pub fn search_in(base: &str, query: &str, limit: usize) -> Vec<Match> {
-    search_with(base, query, limit, Limits::NODE)
+pub fn search_in(bases: &[&str], query: &str, limit: usize) -> Vec<Match> {
+    search_with(bases, query, limit, Limits::NODE)
 }
 
-fn search_with(base: &str, query: &str, limit: usize, limits: Limits) -> Vec<Match> {
-    search_chunked(base, query, limit, limits, scan::CHUNK_BYTES)
+fn search_with(bases: &[&str], query: &str, limit: usize, limits: Limits) -> Vec<Match> {
+    search_chunked(bases, query, limit, limits, scan::CHUNK_BYTES)
 }
 
 /// [`search_with`], reading `chunk` bytes at a time (tests shrink it).
 fn search_chunked(
-    base: &str,
+    bases: &[&str],
     query: &str,
     limit: usize,
     limits: Limits,
     chunk: usize,
 ) -> Vec<Match> {
-    let files = list_files(base);
+    let files = list_files(bases);
     let query: Vec<u16> = query.encode_utf16().collect();
     let pat = scan::Pattern::new(&query);
     let cursor = AtomicUsize::new(0);
@@ -567,7 +564,9 @@ fn search_chunked(
                 let mut buf = Buffers::new(chunk);
                 while found.load(Ordering::SeqCst) < limit {
                     let i = cursor.fetch_add(1, Ordering::SeqCst);
-                    let Some(name) = files.get(i) else { break };
+                    let Some((base, name)) = files.get(i) else {
+                        break;
+                    };
                     if let Some(m) = scan_file(base, name, &pat, limits, &mut buf) {
                         hits.lock().unwrap().push((i, m));
                         found.fetch_add(1, Ordering::SeqCst);
@@ -578,7 +577,11 @@ fn search_chunked(
     });
     let mut hits = hits.into_inner().unwrap();
     hits.sort_by_key(|(i, _)| *i);
-    hits.into_iter().take(limit).map(|(_, m)| m).collect()
+    // A chat that is in two folders is one.
+    let mut seen = std::collections::HashSet::new();
+    let matches = hits.into_iter().map(|(_, m)| m);
+    let once = matches.filter(|m| seen.insert(m.session_id.clone()));
+    once.take(limit).collect()
 }
 
 /// `JSON.stringify({ matches })`.
@@ -620,7 +623,14 @@ pub fn respond(
     let Some(base) = project_base(home, dir) else {
         return (400, r#"{"error":"invalid dir"}"#.into());
     };
-    (200, matches_json(&search_in(&base, q, limit)))
+    // The TS looks only in `base` (GF506).
+    let projects = node_path::resolve(&[&node_path::join(&[home, ".claude", "projects"])]);
+    let all = project_folders::of(&projects, dir).unwrap_or_default();
+    let mut bases: Vec<&str> = all.iter().map(|f| f.dir.as_str()).collect();
+    if !bases.contains(&base.as_str()) {
+        bases.insert(0, &base);
+    }
+    (200, matches_json(&search_in(&bases, q, limit)))
 }
 
 #[cfg(test)]
@@ -817,7 +827,7 @@ mod tests {
         std::fs::write(dir.path().join("long.jsonl"), "€€€€x").unwrap();
         std::os::unix::fs::symlink("/dev/zero", dir.path().join("zero.jsonl")).unwrap();
         let find = |io_max, max_units, q: &str| {
-            ids(search_with(&base, q, 100, Limits { io_max, max_units }))
+            ids(search_with(&[&base], q, 100, Limits { io_max, max_units }))
         };
         assert_eq!(find(10, 10, "needle"), ["ten"]);
         assert!(find(9, 10, "needle").is_empty(), "10 bytes: refused unread");
@@ -926,12 +936,12 @@ mod tests {
         }
         std::fs::write(dir.path().join("f99.txt"), "a hit").unwrap();
         for _ in 0..20 {
-            assert_eq!(ids(search_in(&base, "HIT", 5)), want[..5]);
-            assert_eq!(ids(search_in(&base, "hit", 200)), want);
-            assert_eq!(ids(search_in(&base, "hit", 1)), want[..1]);
+            assert_eq!(ids(search_in(&[&base], "HIT", 5)), want[..5]);
+            assert_eq!(ids(search_in(&[&base], "hit", 200)), want);
+            assert_eq!(ids(search_in(&[&base], "hit", 1)), want[..1]);
         }
-        assert_eq!(list_files(&base).len(), 40);
-        assert!(search_in(&format!("{base}/nope"), "hit", 5).is_empty());
+        assert_eq!(list_files(&[&base]).len(), 40);
+        assert!(search_in(&[&format!("{base}/nope")], "hit", 5).is_empty());
     }
 
     #[test]

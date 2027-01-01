@@ -47,9 +47,10 @@ use crate::asset_list::Cell;
 pub use crate::auto_memory::Thrown;
 use crate::db::{self, Mode};
 use crate::node_fs::{self, FsError};
+use crate::project_folders::{self, real_path};
 use crate::same_folder::same_entry;
 use crate::session_history;
-use crate::sessions_list::{self, ListEnv};
+use crate::sessions_list::ListEnv;
 use crate::sql_text::JsText;
 use crate::{js_num, js_string, node_path, paths};
 
@@ -412,11 +413,6 @@ fn classify_db_cwds(conn: &Connection, root: &str) -> rusqlite::Result<(Vec<Stri
     Ok((aliases, similar))
 }
 
-/// The path the SDK names `root`'s folder by.
-fn real_path(root: &str) -> String {
-    sessions_list::resolved(&js_string::lossy(root))
-}
-
 /// A folder with transcripts of a root.
 struct Folder {
     /// The `projects` folder it is in.
@@ -432,35 +428,11 @@ struct Folder {
 /// One that can't be read is an error: its chats would be left behind
 /// unnoticed (GF1023).
 fn transcript_folders(root: &str) -> Result<Vec<Folder>, Thrown> {
-    let base = projects_base();
-    let own = node_path::resolve(&[&base, &paths::encode_project_dir(root)]);
-    if !own.starts_with(&format!("{base}/")) {
+    let Some(found) = project_folders::of(&projects_base(), root) else {
         return Err(Thrown::PathInjection("project dir escapes base".into()));
-    }
-    let mut found = vec![(base.clone(), own)];
-    let sdk = ListEnv::from_process();
-    let sdk_base = node_path::resolve(&[&sdk.projects.to_string_lossy()]);
-    let real = real_path(root);
-    for base in [base, sdk_base] {
-        let env = ListEnv {
-            projects: base.clone().into(),
-            ..sdk.clone()
-        };
-        // The first by name too: `project_dirs` leaves out what it can't read.
-        let mut dirs = vec![env.dir_for(&real)];
-        dirs.extend(sessions_list::project_dirs(&real, &env));
-        for dir in dirs {
-            let dir = node_path::resolve(&[&dir.to_string_lossy()]);
-            if !found.iter().any(|(_, d)| *d == dir || same_entry(d, &dir)) {
-                found.push((base.clone(), dir));
-            }
-        }
-    }
+    };
     let mut out = Vec::with_capacity(found.len());
-    for (i, (base, dir)) in found.into_iter().enumerate() {
-        if !dir.starts_with(&format!("{base}/")) {
-            continue;
-        }
+    for (i, project_folders::Folder { base, dir }) in found.into_iter().enumerate() {
         let names = match node_fs::readdir(&dir) {
             Ok(names) => names,
             Err(e) if is_enoent(&e) && i == 0 => vec![],

@@ -713,3 +713,71 @@ fn a_workspace_opened_through_a_link_keeps_its_chats() {
     let (_, kept) = json_request(port, "GET", &draft, &Value::Null);
     assert_eq!(kept["text"], "draft");
 }
+
+/// GF511: a worktree fork of the workspace is one of its chats: at work it
+/// blocks the move, idle it is ended first. Its worktree works afterwards.
+#[test]
+fn a_worktree_fork_is_not_moved_while_it_works() {
+    let w = World::new();
+    w.build(&["project", "r/one"]);
+    let (one, two) = (w.abs("$ROOT/r/one"), w.abs("$ROOT/r/two"));
+    let git = |dir: &str, args: &[&str]| {
+        let mut cmd = Command::new("git");
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().starts_with("GIT_") {
+                cmd.env_remove(k);
+            }
+        }
+        let who = ["-c", "user.name=a", "-c", "user.email=a@b", "-C", dir];
+        cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .args(who)
+            .args(args)
+            .stderr(Stdio::null())
+            .stdout(Stdio::null());
+        cmd.status().unwrap().success()
+    };
+    assert!(git(&one, &["init", "-q"]));
+    assert!(git(&one, &["commit", "-q", "--allow-empty", "-m", "x"]));
+    let forks = "home/.claude/.claudius/fork-worktrees";
+    std::fs::create_dir_all(w.path(forks)).unwrap();
+    let out = w.path(forks).join("fork-7").display().to_string();
+    let inside = format!("{one}/in");
+    assert!(git(&one, &["worktree", "add", "-q", &out, "-b", "o"]));
+    assert!(git(&one, &["worktree", "add", "-q", &inside, "-b", "i"]));
+    let index = json!({"version": 1, "forks": {(CHAT): {
+        "cwd": out, "branch": "o", "sourceCwd": one}}});
+    std::fs::write(w.path(forks).join("index.json"), index.to_string()).unwrap();
+    let file = one_chat(&w, &one, &one, CHAT);
+    let server = spawn(&w);
+    let port = server.port;
+    let body = json!({"resume": CHAT, "cwd": out});
+    let (st, opened) = json_request(port, "POST", "/api/sessions", &body);
+    assert_eq!((st, &opened["cwd"]), (200, &json!(out)), "{opened}");
+    let input = format!("/api/sessions/{CHAT}/input");
+    let go = w.path("go");
+    let turn = json!([{"$wait_file": go}, {"$text": "done"}]);
+    let text = format!("script:{turn}");
+    let (st, _) = json_request(port, "POST", &input, &json!({"text": text}));
+    assert_eq!(st, 200);
+
+    std::fs::rename(&one, &two).unwrap();
+    assert!(!git(&out, &["status"]));
+    wait_until("a turn", Duration::from_secs(20), || {
+        json_request(port, "GET", MOVE, &Value::Null).1["busy"] == 1
+    });
+    let (st, res) = json_request(port, "POST", MOVE, &json!({"to": two}));
+    assert_eq!(st, 409, "{res}");
+    assert!(file.exists());
+
+    std::fs::write(&go, "").unwrap();
+    wait_until("idle", Duration::from_secs(20), || {
+        json_request(port, "GET", MOVE, &Value::Null).1["busy"] == 0
+    });
+    let (st, res) = json_request(port, "POST", MOVE, &json!({"to": two}));
+    assert_eq!((st, &res["moved"]), (200, &json!(1)), "{res}");
+    assert_eq!(res["dataError"], Value::Null, "{res}");
+    let (_, live) = json_request(port, "GET", "/api/sessions", &Value::Null);
+    assert_eq!(live, json!([]), "ended first");
+    assert!(git(&out, &["status"]) && git(&format!("{two}/in"), &["status"]));
+}

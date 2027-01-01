@@ -85,6 +85,13 @@ impl DiffOverlayView {
         v
     }
 
+    /// Shows the changes in the folder of a chat that works outside of the
+    /// workspace, by the id the server knows it by (GF513).
+    pub fn of_chat(&mut self, folder: String, cx: &mut Context<Self>) {
+        let fetches = self.model.of_chat(folder);
+        self.start(fetches, cx);
+    }
+
     pub fn model(&self) -> &DiffModel {
         &self.model
     }

@@ -464,6 +464,9 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
             tracing::error!(target: log::API, "[api/sessions] initialDraftText write failed: {e}");
         }
     }
+    if let Some(info) = &open_elsewhere {
+        s.opened_elsewhere(info.clone());
+    }
     let mut out = json!({"id": s.id, "cwd": s.cwd});
     // `{ …, model: session.model }`: the body's own value, and no key at all
     // when the session has no model (`undefined`).
@@ -667,11 +670,11 @@ async fn input_once(
     let images = b.get("images");
     // CC 2.1.311 — the CLI ended on its own (a crash, a non-zero exit):
     // `send_input` would silently drop this message while we answered `ok`.
-    // `restart_if_dead` hands back the live session unchanged, rebuilds a dead
+    // `for_send` hands back the live session unchanged, rebuilds a dead
     // one from its transcript, or joins a rebuild another send started; if it
     // can't, say so instead of pretending the message went through.
-    let s = match app.mgr.restart_if_dead(id, false).await {
-        Ok(live) => live.session,
+    let s = match app.mgr.for_send(id, false).await {
+        Ok(live) => live,
         Err(reason) => return Some(dead_session(&reason)),
     };
     let came_up = !s.is_dead();
@@ -1206,9 +1209,9 @@ async fn agents_get(State(app): State<AppState>, Path(id): Path<String>) -> Resp
     err(StatusCode::SERVICE_UNAVAILABLE, &message)
 }
 
-/// `STATIC_OUTPUT_STYLES` (lib/shared/output-styles.ts): the list GET falls
-/// back to without a live CLI.
-pub const STATIC_OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "developer"];
+/// The list GET falls back to without a live CLI: Claude Code's own styles,
+/// where `STATIC_OUTPUT_STYLES` (lib/shared/output-styles.ts) has others.
+pub use claudius_core::output_styles::BUILT_IN as STATIC_OUTPUT_STYLES;
 
 /// The GET body from the CLI's `initializationResult()`, or the fallback
 /// when there's none (`None`: no CLI, or the call failed). The CLI's
@@ -1229,6 +1232,16 @@ pub fn output_style_view(init: Option<&Value>) -> Value {
         .filter(|c| !c.is_null())
         .cloned()
         .unwrap_or_else(|| json!("default"));
+    // Saved in another spelling, it is marked in the list all the same.
+    let names: Vec<String> = available.as_array().map_or(vec![], |a| {
+        a.iter()
+            .filter_map(|s| s.as_str().map(str::to_owned))
+            .collect()
+    });
+    let spelled = current
+        .as_str()
+        .and_then(|c| claudius_core::output_styles::resolve(c, &names));
+    let current = spelled.map_or(current, Value::String);
     json!({"current": current, "available": available, "source": "session"})
 }
 
@@ -1273,7 +1286,11 @@ async fn output_style_patch(
     if name.is_empty() {
         return err(StatusCode::BAD_REQUEST, "outputStyle is required");
     }
-    match s.set_output_style(name).await {
+    let name = match s.find_output_style(name).await {
+        Ok(name) => name,
+        Err(why) => return json(StatusCode::BAD_REQUEST, json!({"ok": false, "error": why})),
+    };
+    match s.set_output_style(&name).await {
         Ok(n) => ok(json!({"ok": true, "outputStyle": n})),
         Err(e) => json(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1645,8 +1662,8 @@ async fn queue_send_now(
     // and drop it while we answered `ok`. Restart it first (or join a rebuild
     // already under way); the rebuilt session drains the persisted queue on
     // start, so a row it already sent reads as "already on its way".
-    let s = match app.mgr.restart_if_dead(&id, false).await {
-        Ok(live) => live.session,
+    let s = match app.mgr.for_send(&id, true).await {
+        Ok(live) => live,
         Err(reason) => return dead_session(&reason),
     };
     // `sendQueuedNow` throws on a database error or images it can't send.
@@ -1658,8 +1675,8 @@ async fn queue_send_now(
 
 async fn queue_send_all(State(app): State<AppState>, Path(id): Path<String>) -> Response {
     // CC 2.1.311, as `queue_send_now` above.
-    let s = match app.mgr.restart_if_dead(&id, false).await {
-        Ok(live) => live.session,
+    let s = match app.mgr.for_send(&id, true).await {
+        Ok(live) => live,
         Err(reason) => return dead_session(&reason),
     };
     let Ok(dispatched) = s.send_all_queued() else {
@@ -1945,7 +1962,7 @@ mod tests {
         for (init, want) in [
             (
                 json!({"output_style": "concise", "available_output_styles": ["default", "mine"]}),
-                session(json!("concise"), json!(["default", "mine"])),
+                session(json!("Concise"), json!(["default", "mine"])),
             ),
             // Missing, empty or non-array lists fall back to the static one.
             (json!({}), session(json!("default"), statics.clone())),

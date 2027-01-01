@@ -57,6 +57,7 @@ use crate::{log, now_ms, paths, sessions_store};
 /// The create route's untyped option reads (S27d).
 pub mod create_options;
 /// `sendInput`'s reads of the raw input: slash parts, image blocks (S29).
+mod elsewhere;
 mod input;
 /// The live-`system/init` hooks behind [`Session::broadcast`] (S28a).
 mod live_init;
@@ -68,6 +69,7 @@ pub mod transcript_dir;
 mod recovery;
 mod untaken;
 
+pub(crate) use elsewhere::Wait;
 pub use recovery::Replay;
 
 pub use replay_buffer::BUFFER_CAP;
@@ -477,6 +479,8 @@ struct State {
     loops: crate::session_loops::LoopTracker,
     /// Those of a terminal on the same transcript.
     loops_elsewhere: crate::session_loops::LoopTracker,
+    /// What another program does with the same chat.
+    elsewhere: elsewhere::Elsewhere,
     /// `recentReadPaths`: every file the model has Read this session, in
     /// first-read order. Never pruned; re-seeded after each compaction.
     recent_read_paths: indexmap::IndexSet<String>,
@@ -486,7 +490,9 @@ struct State {
     post_write_snapshots: crate::reminders::PostWriteSnapshots,
     last_seen_local_date: Option<String>,
     plan_awaiting_verify: bool,
-    tool_budget_used: [u64; 2],
+    /// The calls that count, by [`prompt_events::budget_kind`]: their
+    /// `tool_use_id`s.
+    tool_budget_used: [HashSet<String>; 2],
     /// `thinkingReplayRecoveryScheduled`: one auto-recovery per query
     /// lifetime, however often the 400 is surfaced.
     thinking_replay_recovery_scheduled: bool,
@@ -689,6 +695,17 @@ impl State {
         })
     }
 
+    fn has_counted(&self, id: &str) -> bool {
+        self.tool_budget_used.iter().any(|used| used.contains(id))
+    }
+
+    /// A call that was denied after all doesn't use up a limit.
+    fn uncount_call(&mut self, id: &str) {
+        for used in &mut self.tool_budget_used {
+            used.remove(id);
+        }
+    }
+
     fn fan_out(&mut self, ev: &Value) {
         self.subs.retain(|s| s.tx.send(ev.clone()).is_ok());
     }
@@ -754,6 +771,10 @@ impl State {
                 self.broadcast(nudge);
             }
             if sub == "permission_denied" {
+                if let Some(id) = m.get("tool_use_id").and_then(Value::as_str) {
+                    let id = id.to_owned();
+                    self.uncount_call(&id);
+                }
                 // `??` keeps any non-null value as sent; a non-number `at` is now.
                 let field = |k: &str| m.get(k).filter(|v| !v.is_null()).cloned();
                 let tool = field("tool_name").unwrap_or_else(|| json!("(unknown)"));
@@ -2508,6 +2529,8 @@ impl Session {
             self.with(|st| st.start_error = Some(("TypeError", msg)));
             return;
         };
+        let cwd = self.cwd.clone();
+        crate::off_workers(move || crate::output_styles::repair_saved(&cwd)).await;
         // The account this session runs under (its pin, else the active
         // profile) and the CLI's environment for it; a profile whose config
         // dir can't be provisioned fails the start (S30).
@@ -2969,6 +2992,7 @@ impl Session {
     /// What [`Self::start_with`] reads of the transcripts it resumes: the
     /// history, the title, the cost checkpoint and the usage totals.
     fn load_history(&self) {
+        self.with(|st| st.elsewhere.history_read_at = now_ms());
         if let Some(resume) = self.opts.resume.as_deref() {
             self.replay_transcript(resume);
         }
@@ -3366,6 +3390,40 @@ impl Session {
                 }
             }))],
         );
+        // The limits on subagents and searches: this hook runs for every call,
+        // whatever the mode and the rules, and one that fails blocks the call.
+        if (0..2).any(|kind| self.tool_budget_cap(kind).is_some()) {
+            let w = self.weak.clone();
+            let limit = HookMatcher {
+                matcher: Some("WebSearch|Task|Agent".into()),
+                block_on_failure: true,
+                ..HookMatcher::new(hook_fn(move |input: Value, id: Option<String>| {
+                    let w = w.clone();
+                    async move {
+                        let tool = input.get("tool_name").and_then(Value::as_str);
+                        let denied = match w.upgrade() {
+                            Some(s) if tool.is_some() => {
+                                let key = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                                s.over_tool_budget(tool.unwrap_or(""), key)
+                            }
+                            _ => Some("This session has ended.".to_owned()),
+                        };
+                        match denied {
+                            None => json!({"continue": true}),
+                            Some(why) => json!({"continue": true, "hookSpecificOutput": {
+                                "hookEventName": "PreToolUse",
+                                "permissionDecision": "deny",
+                                "permissionDecisionReason": why,
+                            }}),
+                        }
+                    }
+                }))
+            };
+            hooks
+                .entry("PreToolUse".into())
+                .or_insert_with(Vec::new)
+                .push(limit);
+        }
         // The post-write snapshot behind the linter-modified-file reminder.
         let w = self.weak.clone();
         hooks.insert(
@@ -3723,6 +3781,37 @@ impl Session {
         };
         let _ = h.apply_flag_settings(json!({"ultracode": enabled})).await;
         self.refresh_applied_effort();
+    }
+
+    /// The style that `name` means, as Claude Code spells it, or why there is
+    /// none. The TS saves any name, and a wrong one leaves the chat in the
+    /// default style (GF843).
+    pub async fn find_output_style(&self, name: &str) -> Result<String, String> {
+        let names = |v: Result<Value, _>| -> Option<Vec<String>> {
+            let v: Value = v.map_err(|_: claudius_agent::AgentError| ()).ok()?;
+            let list = v.get("available_output_styles")?.as_array()?;
+            let names = list.iter().filter_map(Value::as_str);
+            Some(names.map(str::to_owned).collect())
+        };
+        let mut all = vec![];
+        if let Some(h) = self.handle() {
+            all = names(h.initialization_result().await).unwrap_or_default();
+            if crate::output_styles::resolve(name, &all).is_none()
+                // One may have been written since.
+                && let Some(now) = names(h.reload_output_styles().await)
+            {
+                all = now;
+            }
+        }
+        crate::output_styles::resolve(name, &all).ok_or_else(|| {
+            if all.is_empty() {
+                all = crate::output_styles::BUILT_IN.map(str::to_owned).into();
+            }
+            format!(
+                "There is no output style \"{name}\". Available: {}",
+                all.join(", ")
+            )
+        })
     }
 
     /// `setOutputStyle(name)`: live-apply through
@@ -4179,6 +4268,9 @@ impl Session {
                 let _ = tx.send(ready);
             }
             let _ = tx.send(json!({"type": "mode_changed", "mode": st.permission_mode}));
+            if let Some(ev) = st.open_elsewhere_event() {
+                let _ = tx.send(ev);
+            }
             // `this.model ?? this.sdkModel`, re-emitted when truthy: the raw
             // value a switch stored (`5`, `[]`), and none for `""` / `0`.
             let model = match st.model_value() {
@@ -4597,6 +4689,7 @@ impl Session {
             || self.with(|st| {
                 let waits = || st.queue.iter().any(|r| !r.held_by_stop);
                 st.recovering
+                    || st.waits_for_restart()
                     || (!st.queue_dispatch_asap && (!st.is_idle_for_dispatch() || waits()))
             });
         if queue {
@@ -4911,6 +5004,14 @@ impl Session {
         if self.with(|st| st.queue.is_empty() || !st.is_idle_for_dispatch()) {
             return;
         }
+        // The restarted CLI sends it (GF1033).
+        if self.with(|st| st.waits_for_restart()) {
+            if self.with(|st| !unless_held || st.queue.iter().any(|r| !r.held_by_stop)) {
+                let (mgr, id) = (self.manager(), self.id.clone());
+                tokio::spawn(async move { mgr.for_send(&id, false).await.map(drop) });
+            }
+            return;
+        }
         // The TS stops at a held head. What was queued after the Stop goes
         // past it here: nothing else would send it, and with it waiting every
         // new message would queue too (GF676).
@@ -4936,7 +5037,69 @@ impl Session {
 
     // ─────────────────────────── permissions ─────────────────────────────
 
+    /// The cap in force for a kind of call.
+    fn tool_budget_cap(&self, kind: usize) -> Option<f64> {
+        let limits = *self
+            .tool_budget_limits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let env = std::env::var_os(prompt_events::BUDGET_ENV[kind]);
+        prompt_events::resolve_cap(
+            limits[kind],
+            env.as_deref().map(|e| e.to_string_lossy()).as_deref(),
+        )
+    }
+
+    /// Counts a call of `tool` under `key`, or says why it may not run. The
+    /// TS counts only what Claude asks for, so a limit doesn't hold where it
+    /// needn't ask (GF819).
+    fn over_tool_budget(&self, tool: &str, key: String) -> Option<String> {
+        let kind = prompt_events::budget_kind(tool)?;
+        let cap = self.tool_budget_cap(kind);
+        self.with(|st| {
+            let used = &mut st.tool_budget_used[kind];
+            let denied = prompt_events::budget_denial(kind, cap, used.len() as u64);
+            if denied.is_none() {
+                used.insert(key);
+            }
+            denied
+        })
+    }
+
+    /// The same chat goes on in `self`, and its limits with it.
+    pub(crate) fn keep_tool_budget(&self, old: &Session) {
+        let used = old.with(|st| st.tool_budget_used.clone());
+        self.with(|st| st.tool_budget_used = used);
+    }
+
     async fn can_use_tool(
+        &self,
+        tool_name: &str,
+        input: Value,
+        ctx: ToolPermissionContext,
+    ) -> PermissionResult {
+        // Counted by the hook, or here, for a CLI without its `onFailure`.
+        let call = prompt_events::tool_use_id(&ctx.raw);
+        let call = call.and_then(|id| id.as_str().map(str::to_owned));
+        let counted = |id: &String| self.with(|st| st.has_counted(id));
+        let key = match call.filter(counted) {
+            Some(id) => id,
+            None => {
+                let key = uuid::Uuid::new_v4().to_string();
+                if let Some(msg) = self.over_tool_budget(tool_name, key.clone()) {
+                    return PermissionResult::deny(msg).host_decided();
+                }
+                key
+            }
+        };
+        let answer = self.ask_permission(tool_name, input, ctx).await;
+        if matches!(answer, PermissionResult::Deny { .. }) {
+            self.with(|st| st.uncount_call(&key));
+        }
+        answer
+    }
+
+    async fn ask_permission(
         &self,
         tool_name: &str,
         input: Value,
@@ -4945,27 +5108,6 @@ impl Session {
         let request_id = uuid::Uuid::new_v4().to_string();
         if tool_name.starts_with("mcp__claudius_goal__") {
             return PermissionResult::allow(input).host_decided();
-        }
-        if let Some(kind) = prompt_events::budget_kind(tool_name) {
-            let limits = *self
-                .tool_budget_limits
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let env = std::env::var_os(prompt_events::BUDGET_ENV[kind]);
-            let cap = prompt_events::resolve_cap(
-                limits[kind],
-                env.as_deref().map(|e| e.to_string_lossy()).as_deref(),
-            );
-            let denied = self.with(|st| {
-                let denied = prompt_events::budget_denial(kind, cap, st.tool_budget_used[kind]);
-                if denied.is_none() {
-                    st.tool_budget_used[kind] += 1;
-                }
-                denied
-            });
-            if let Some(msg) = denied {
-                return PermissionResult::deny(msg).host_decided();
-            }
         }
 
         // CC 2.1.309: a dangerous rm/rmdir safety check in Bypass
@@ -6416,7 +6558,7 @@ impl Session {
                     times.push(carried);
                 }
             });
-            Ok((disk.len(), disk.build(&picked)?, times))
+            Ok((disk.len(), disk.build_named(&picked)?, times))
         });
         let (disk_len, missing, times) = match read {
             Ok(read) => read,
@@ -6437,15 +6579,21 @@ impl Session {
         } else {
             self.read_fork_lineage(&self.id, &file)
         };
+        let own = if missing.is_empty() {
+            String::new()
+        } else {
+            self.own_entrypoint()
+        };
         self.with(|st| {
             // Looked at again: the CLI may have sent some meanwhile.
             let mut added = 0;
-            for (m, at) in missing.into_iter().zip(times) {
+            for ((m, by), at) in missing.into_iter().zip(times) {
                 let known = m.get("uuid").and_then(Value::as_str);
                 if known.is_none_or(|uuid| st.sent.has(uuid)) {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
+                st.note_outside(&m, at, by.as_deref(), &own);
                 st.track_scheduled_loops(&m, at, true);
                 let mut ev = json!({"type": "sdk", "message": m});
                 if let Some(a) = at {

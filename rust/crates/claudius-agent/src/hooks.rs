@@ -27,6 +27,8 @@ pub struct HookMatcher {
     pub hooks: Vec<Arc<dyn HookCallback>>,
     /// Seconds.
     pub timeout: Option<u64>,
+    /// `onFailure: "block"`: the action doesn't go ahead when the hook fails.
+    pub block_on_failure: bool,
 }
 
 impl HookMatcher {
@@ -35,6 +37,7 @@ impl HookMatcher {
             matcher: None,
             hooks: vec![hook],
             timeout: None,
+            block_on_failure: false,
         }
     }
 }
