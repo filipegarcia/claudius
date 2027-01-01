@@ -492,3 +492,71 @@ fn a_merge_that_keeps_some_edits_aside_loses_none() {
     let place = "stash@{0}^3:pic.bin";
     assert_eq!(w.git("install", &["show", place]), "mine\0\u{2}");
 }
+
+/// GF443: update, publish, revert, sync, delete and app build take turns.
+#[test]
+fn the_checkout_takes_one_change_at_a_time() {
+    let mut w = World::new();
+    let base = "home/.claude/.claudius/customizations";
+    let cust = json!({"id": "cust_a", "name": "a"});
+    let index = json!({"version": 1, "customizations": [cust], "publishes": []});
+    w.write(&format!("{base}/index.json"), index.to_string());
+    w.write(&format!("{base}/cust_a/src/a.txt"), "mine");
+    let publish = |w: &mut World| {
+        let port = w.port();
+        http(port, "POST", "/api/customizations/cust_a/publish", "{}")
+    };
+    // The app build waits for `gate`.
+    w.write("install/electron-builder.yml", "");
+    w.write("install/scripts/build-app-local.mjs", "");
+    let gate = w.dir.join("gate");
+    w.script(
+        "tools/node",
+        &format!("while [ ! -e '{}' ]; do sleep 0.1; done", gate.display()),
+    );
+    let tools = w.dir.join("tools");
+    for (k, v) in &mut w.env {
+        if k == "PATH" {
+            *v = format!("{}:{v}", tools.display());
+        }
+    }
+    let port = w.port();
+    let build = "/api/customizations/cust_a/build-app";
+    let (status, body) = http(port, "POST", build, "{}");
+    assert_eq!(status, 200, "{body}");
+    let skipped = w.apply();
+    assert_eq!(skipped["kind"], "skipped", "{skipped}");
+    assert!(
+        text(&skipped["reason"]).contains("An app build"),
+        "{skipped}"
+    );
+    let (status, body) = publish(&mut w);
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("An app build"), "{body}");
+    assert_eq!(w.read("install/upstream.txt"), "1\n");
+    w.write("gate", "");
+    common::wait_until("the build's end", WAIT, || {
+        !http(port, "GET", build, "").1.contains("\"building\"")
+    });
+
+    // The update waits in `bun`; another server on the checkout sees it too.
+    w.write(
+        "bun.sh",
+        "echo > \"$W/at-bun\"; while [ ! -e \"$W/gate2\" ]; do sleep 0.1; done\n",
+    );
+    let update = std::thread::spawn(move || http(port, "POST", "/api/updater/apply", "{}"));
+    let at_bun = w.dir.join("at-bun");
+    common::wait_until("the install", WAIT, || at_bun.exists());
+    let (status, body) = publish(&mut w);
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("An update"), "{body}");
+    let first = w.server.take();
+    let (status, body) = publish(&mut w);
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("another Claudius process"), "{body}");
+    w.write("gate2", "");
+    let (_, body) = update.join().unwrap();
+    assert!(body.contains("\"applied\""), "{body}");
+    w.stop();
+    w.server = first;
+}

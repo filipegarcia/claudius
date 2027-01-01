@@ -32,7 +32,7 @@ use claudius_core::customization_build::{build_availability, get_build_state, st
 use claudius_core::customization_description::{
     DescribeEnv, Described, describe_customization, diff_hash_for,
 };
-use claudius_core::customization_files::{Change, Refused, change, reviewed};
+use claudius_core::customization_files::{Change, Refused, change_in, reviewed};
 use claudius_core::customization_sync::{Verdict, apply_safe_sync, compute_sync_status};
 use claudius_core::customizations::Store;
 use claudius_core::exec_file::ExecFileOutput;
@@ -113,10 +113,14 @@ pub(crate) fn in_main_only() -> Result<(), Box<Response>> {
     )))
 }
 
-/// [`in_main_only`], and no other publish, revert, sync or delete running.
-pub(crate) fn start_change(what: &'static str) -> Result<Change, Box<Response>> {
+/// [`in_main_only`], and no other publish, revert, sync, delete, app build or
+/// update running, here or in another process.
+pub(crate) async fn start_change(what: &'static str) -> Result<Change, Box<Response>> {
     in_main_only()?;
-    change(what).map_err(|e| Box::new(error(StatusCode::CONFLICT, &e.0)))
+    let live = runtime_dir::live_source_dir();
+    blocking(what, move || change_in(&live, what))
+        .await?
+        .map_err(|e| Box::new(error(StatusCode::CONFLICT, &e.0)))
 }
 
 /// 409 for what the user has to sort out first, else 500.
@@ -216,7 +220,7 @@ async fn sync_apply(Path(id): Path<String>) -> Response {
     }
     let live = runtime_dir::live_source_dir();
     let _job = crate::finish::job();
-    let change = match start_change("sync") {
+    let change = match start_change("sync").await {
         Ok(c) => c,
         Err(r) => return *r,
     };
@@ -387,7 +391,7 @@ async fn build_start(Path(id): Path<String>) -> Response {
     let started = blocking("/[id]/build-app", move || start_build(&store, &live, &id)).await;
     match started {
         Ok(Ok(state)) => json_text(StatusCode::OK, &state),
-        Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &message(&e)),
+        Ok(Err(e)) => not_done(&e),
         Err(r) => *r,
     }
 }
@@ -404,7 +408,7 @@ async fn publish(Path(id): Path<String>) -> Response {
     }
     let live = runtime_dir::live_source_dir();
     let _job = crate::finish::job();
-    let change = match start_change("publish") {
+    let change = match start_change("publish").await {
         Ok(c) => c,
         Err(r) => return *r,
     };
@@ -548,7 +552,7 @@ async fn deactivate(Path(id): Path<String>) -> Response {
             &json!({"ok": true, "reverted": 0, "alreadyInactive": true}),
         );
     }
-    let _change = match start_change("revert") {
+    let _change = match start_change("revert").await {
         Ok(c) => c,
         Err(r) => return *r,
     };
@@ -614,7 +618,7 @@ async fn revert(Path((id, pub_id)): Path<(String, String)>) -> Response {
             &json!({"ok": true, "alreadyReverted": true}),
         );
     }
-    let _change = match start_change("revert") {
+    let _change = match start_change("revert").await {
         Ok(c) => c,
         Err(r) => return *r,
     };

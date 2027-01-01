@@ -272,6 +272,44 @@ pub async fn enter(root: &str, kind: Kind) -> Turn {
     }
 }
 
+/// Take `root`'s lock for a change that isn't an update (GF443: publish,
+/// revert, sync, delete, app build), so none starts beside it. `None` while
+/// another process has it, or this one restarts. A process that waits for
+/// this one finds no result of it, and runs then.
+pub fn hold(root: &str) -> Option<Lease> {
+    let lease = || Lease {
+        root: root.to_owned(),
+        kind: Kind::Check,
+    };
+    let mut holds = holds();
+    if let Some(ours) = holds.get_mut(root) {
+        let restarting = ours
+            .record
+            .as_ref()
+            .is_some_and(|r| r.restarting_at.is_some());
+        if restarting {
+            return None;
+        }
+        ours.depth += 1;
+        return Some(lease());
+    }
+    match try_take(root, &Holder::this_process()) {
+        Take::Taken(record) => {
+            let text = record.as_ref().map(Record::to_text).unwrap_or_default();
+            holds.insert(
+                root.to_owned(),
+                Hold {
+                    depth: 1,
+                    record,
+                    text,
+                },
+            );
+            Some(lease())
+        }
+        Take::Busy(_) => None,
+    }
+}
+
 /// One look at the lock: `None` while another process's run goes on.
 fn look(root: &str, kind: Kind, me: &Holder, waited_for: &mut Option<String>) -> Option<Turn> {
     let lease = || {

@@ -48,6 +48,7 @@ use futures::future::{BoxFuture, FutureExt, Shared};
 use serde_json::{Map, Value};
 
 use crate::customization_auto_fix::replace_all;
+use crate::customization_files;
 use crate::updater::detect::{self, CheckResult};
 use crate::updater::edits::{self, Back};
 use crate::updater::git::{self, Stream};
@@ -237,7 +238,12 @@ async fn run_locked(opts: ApplyOptions) -> ApplyResult {
         Turn::Joined(theirs) => theirs.map(ApplyOutcome::Joined),
         Turn::Ours(lease) => {
             detect::test_panic("apply");
-            let result = run_apply(opts).await;
+            // No publish, revert, sync, delete or app build meanwhile
+            // (GF443). Unlike the TS, it doesn't start beside one either.
+            let result = match customization_files::change(customization_files::UPDATE) {
+                Ok(_change) => run_apply(opts).await,
+                Err(busy) => Ok(ApplyOutcome::Skipped { reason: busy.0 }),
+            };
             lease.publish(result.as_ref().map(ApplyOutcome::to_json));
             result
         }

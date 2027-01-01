@@ -88,7 +88,13 @@ struct World {
     cli: String,
     /// The TS `CLAUDIUS_VERSION` the recording carries, and this build's.
     versions: (String, String),
+    /// The live tree's hash after the publish. Not the recorded one: the
+    /// updater's folder is in the tree too (GF443).
+    live_hash: std::cell::RefCell<String>,
 }
+
+/// [`World::live_hash`] in the recording.
+const RECORDED_LIVE_HASH: &str = "d3deb9b3b26a449f7769457ab11ad0d71c1ba936";
 
 impl Drop for World {
     fn drop(&mut self) {
@@ -127,6 +133,7 @@ impl World {
                 str_of(&fx["version"]).to_owned(),
                 claudius_core::customizations::claudius_version(),
             ),
+            live_hash: RECORDED_LIVE_HASH.to_owned().into(),
         }
     }
 
@@ -143,6 +150,7 @@ impl World {
     /// pinned clock there, the real one here) become `$VER` and `$DATE`.
     fn fake(&self, s: &str) -> String {
         let node = self.path("fakebin/node").to_string_lossy().into_owned();
+        let s = s.replace(self.live_hash.borrow().as_str(), RECORDED_LIVE_HASH);
         mask_date(
             &s.replace(&self.versions.0, "$VER")
                 .replace(&self.versions.1, "$VER"),
@@ -291,10 +299,19 @@ impl World {
     }
 
     fn snapshot(&self) -> Snapshot {
+        // The updater's lock, taken by each change (GF443).
+        let mut live = self.tree(&self.path("live"));
+        if let Some(m) = live.as_object_mut()
+            && m.get(".claudius")
+                .and_then(Value::as_object)
+                .is_some_and(|c| c.len() == 1 && c.contains_key("updater"))
+        {
+            m.shift_remove(".claudius");
+        }
         Snapshot {
             index: std::fs::read(self.index()).ok(),
             tree: self.tree(&self.claudius()),
-            live: self.tree(&self.path("live")),
+            live,
         }
     }
 }
@@ -729,6 +746,13 @@ fn routes_match_the_ts_routes() {
         let got = request(server.port, method, &path, &body);
         let window = (t0, now_ms());
         let run = (t_begin, now_ms());
+        if got.status == 201 && path.ends_with("/publish") {
+            // As the next start computes it, or it would revert the publish.
+            let live = w.path("live");
+            let hash = claudius_core::customizations::hash_tree(live.to_str().unwrap()).unwrap();
+            assert!(got.body.contains(&hash), "{ctx}: {hash}, {}", got.body);
+            *w.live_hash.borrow_mut() = hash;
+        }
         let rec = &step["got"];
         let now = w.snapshot();
         if rec.get("threw").is_some() {

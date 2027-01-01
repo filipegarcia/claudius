@@ -712,6 +712,11 @@ pub fn hash_file_or_null(path: &str) -> Result<Option<String>, FsError> {
 pub fn hash_tree(root: &str) -> Result<String, FsError> {
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY);
     for rel in list_source_files(root)? {
+        // Held by the publish that stores this hash, and gone when the next
+        // start compares it (GF443).
+        if rel == ".claudius/updater/updater.lock" {
+            continue;
+        }
         let sha = hash_file(&node_path::join(&[root, &rel]))?;
         for part in [rel.as_bytes(), b"\0", sha.as_bytes(), b"\n"] {
             ctx.update(part);

@@ -19,6 +19,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
 use serde_json::{Value, json};
@@ -90,8 +91,11 @@ pub fn list_files(root: &str) -> Result<Vec<String>, FsError> {
 
 static CHANGE: Mutex<Option<&'static str>> = Mutex::new(None);
 
-/// Held while a publish, revert, sync or delete runs.
-pub struct Change(());
+/// Held while a publish, revert, sync, delete, app build or update runs.
+pub struct Change {
+    /// The checkout's lock, against other processes.
+    _checkout: Option<crate::updater::lock::Lease>,
+}
 
 impl Drop for Change {
     fn drop(&mut self) {
@@ -107,12 +111,45 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub fn change(what: &'static str) -> Result<Change, Refused> {
     let mut running = lock(&CHANGE);
     if let Some(other) = *running {
+        let other = match other {
+            UPDATE => "An update".to_owned(),
+            APP_BUILD => "An app build".to_owned(),
+            other => format!("A customization {other}"),
+        };
         return Err(Refused(format!(
-            "A customization {other} is still running. Wait for it to finish, then try again."
+            "{other} is still running. Wait for it to finish, then try again."
         )));
     }
     *running = Some(what);
-    Ok(Change(()))
+    Ok(Change { _checkout: None })
+}
+
+pub const UPDATE: &str = "update";
+pub const APP_BUILD: &str = "app build";
+
+/// How long [`change_in`] waits for another process: it may only be checking
+/// for an update, which takes a few seconds.
+const OTHER_PROCESS: Duration = Duration::from_secs(10);
+
+/// [`change`], and no other process at work on the checkout `live` either
+/// (GF443). It holds the updater's lock there, which the TS server's updater
+/// takes too. Blocks.
+pub fn change_in(live: &str, what: &'static str) -> Result<Change, Refused> {
+    let mut change = change(what)?;
+    let start = Instant::now();
+    loop {
+        change._checkout = crate::updater::lock::hold(live);
+        if change._checkout.is_some() {
+            return Ok(change);
+        }
+        if start.elapsed() > OTHER_PROCESS {
+            return Err(Refused(
+                "An update is still running in another Claudius process. Wait for it to finish, then try again."
+                    .to_owned(),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 // ---- conflicts the user is dealing with -------------------------------------------
