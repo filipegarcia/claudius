@@ -9,7 +9,7 @@ use std::process::Command;
 use common::{Server, World, http};
 
 #[test]
-fn a_status_poll_runs_two_git_processes() {
+fn a_status_poll_runs_three_git_processes() {
     let world = World::new();
     let project = world.project.display().to_string();
     let path = std::env::var("PATH").unwrap();
@@ -52,5 +52,7 @@ fn a_status_poll_runs_two_git_processes() {
     assert_eq!(status, 200, "{body}");
     assert!(body.contains(r#""branch":"main""#), "{body}");
     let ran = std::fs::read_to_string(&runs).unwrap();
-    assert_eq!(ran.lines().count(), 2, "{ran}");
+    // The folder, the filters (GF474) and the status: no `git --version`.
+    assert_eq!(ran.lines().count(), 3, "{ran}");
+    assert!(!ran.contains("--version"), "{ran}");
 }
