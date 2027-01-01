@@ -188,7 +188,13 @@ fn the_agents_page_runs_over_the_in_process_engine() {
     let p = wait(cx, &shell, "the page", |_, p| p.cloned());
     assert_eq!(p.cwd(), ws.root_path);
     assert_eq!(p.error, None);
-    assert_eq!(p.session_id, Some(json!(sid)));
+    // The window opened a chat of its own, and the page acts on the one last in
+    // front (GF682).
+    let picked = p.session_id.as_ref().and_then(|id| id.as_str()).unwrap();
+    assert!(
+        picked == sid || claudius_core::last_chat::rank(Some(picked)) == 0,
+        "{picked}"
+    );
     assert_eq!(p.loaded_agents.as_deref(), Some(&sdk[..]));
     assert!(names(&p, AgentScope::Project).is_empty());
     assert!(cx.debug_bounds("agents-pick").is_some());
