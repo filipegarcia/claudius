@@ -511,7 +511,8 @@ pub fn write_scope(
         return Err(Thrown::path_injection("path escapes base directory").into());
     }
     if scope != ClaudeMdScope::User
-        && let Some(why) = real_place::outside(&[project_cwd], &path, real_place::Change::Content)
+        && let Some(why) =
+            real_place::outside_project(project_cwd, &path, real_place::Change::Content)
     {
         return Err(WriteError::NotSaved(Refusal::new(400, why)));
     }

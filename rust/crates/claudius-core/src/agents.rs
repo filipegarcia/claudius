@@ -301,7 +301,7 @@ pub fn write_agent(
         return Err(bad(&gone));
     }
     if scope == AgentScope::Project
-        && let Some(why) = real_place::outside(&[project_cwd], &p, Change::Content)
+        && let Some(why) = real_place::outside_project(project_cwd, &p, Change::Content)
     {
         return Err(bad(&why));
     }
@@ -340,7 +340,7 @@ pub fn delete_refused(scope: AgentScope, project_cwd: &str, name: &str) -> Optio
     if scope == AgentScope::User {
         return None;
     }
-    real_place::outside(&[project_cwd], &p, Change::Entry)
+    real_place::outside_project(project_cwd, &p, Change::Entry)
 }
 
 /// `deleteAgent(scope, projectCwd, name)`: whether a file was removed.

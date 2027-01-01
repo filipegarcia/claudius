@@ -373,8 +373,8 @@ pub fn write_settings_value(
     // In the home folder, a project's file is the user's own.
     if scope != Scope::User
         && settings_path(Scope::User, project_cwd)? != path
-        && let Some(why) = crate::real_place::outside(
-            &[project_cwd],
+        && let Some(why) = crate::real_place::outside_project(
+            project_cwd,
             &path.to_string_lossy(),
             crate::real_place::Change::Content,
         )

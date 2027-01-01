@@ -414,7 +414,7 @@ pub fn write_skill(
         ));
     }
     if scope == SkillScope::Project
-        && let Some(why) = real_place::outside(&[project_cwd], &p, Change::Content)
+        && let Some(why) = real_place::outside_project(project_cwd, &p, Change::Content)
     {
         return Err(Refusal::new(400, why));
     }
@@ -451,7 +451,7 @@ pub fn delete_skill(
         return Err(Thrown::path_injection("path escapes base directory"));
     }
     if scope == SkillScope::Project
-        && let Some(why) = real_place::outside(&[project_cwd], &dir, Change::Entry)
+        && let Some(why) = real_place::outside_project(project_cwd, &dir, Change::Entry)
     {
         return Err(Thrown::error(why));
     }

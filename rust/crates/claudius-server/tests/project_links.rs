@@ -207,6 +207,81 @@ fn a_change_through_a_link_stays_in_the_project() {
     assert!(text.contains("dark"), "{text}");
 }
 
+/// A worktree can share its settings with the main checkout by links.
+#[test]
+fn a_worktree_saves_into_its_main_checkout() {
+    let world = World::new();
+    let root = world.root.path().canonicalize().unwrap();
+    let (main, tree) = (root.join("main"), root.join("tree"));
+    put(&main.join("CLAUDE.md"), "c");
+    put(&main.join(".mcp.json"), "{}");
+    put(&main.join(".claude/settings.json"), "{}");
+    put(&main.join(".claude/agents/gone.md"), "a");
+    git(&main, &["init", "-q"]);
+    let id = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+    git(&main, &[&id[..], &commit[..]].concat());
+    let add = ["worktree", "add", "-q", tree.to_str().unwrap()];
+    git(&main, &add);
+    for name in [".claude", "CLAUDE.md", ".mcp.json"] {
+        symlink(main.join(name), tree.join(name)).unwrap();
+    }
+
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    workspace(port, &tree);
+    let cwd = tree.to_str().unwrap();
+    let raw = "---\nname: x\ndescription: d\n---\n";
+    let entry = json!({ "scope": "project", "cwd": cwd, "name": "x", "raw": raw });
+    let rule = json!({ "filename": "n.md", "body": "x" });
+    let set = json!({ "scope": "project", "cwd": cwd, "patch": { "set": { "theme": "dark" } } });
+    let mcp =
+        json!({ "scope": "project", "cwd": cwd, "name": "srv", "config": { "command": "x" } });
+    let memory = json!({ "scope": "project", "cwd": cwd, "content": "new" });
+    let rules = format!("/api/memory/rules?scope=project&cwd={cwd}");
+    let gone = format!("/api/agents/gone?scope=project&cwd={cwd}");
+    for (method, url, body, file, text) in [
+        (
+            "PUT",
+            "/api/skills",
+            &entry,
+            ".claude/skills/x/SKILL.md",
+            raw,
+        ),
+        ("PUT", "/api/agents", &entry, ".claude/agents/x.md", raw),
+        ("POST", &rules, &rule, ".claude/rules/n.md", "x"),
+        (
+            "PUT",
+            "/api/settings/full",
+            &set,
+            ".claude/settings.json",
+            "dark",
+        ),
+        ("POST", "/api/mcp", &mcp, ".mcp.json", "srv"),
+        ("PUT", "/api/claudemd", &memory, "CLAUDE.md", "new"),
+    ] {
+        let got = call(port, method, url, body);
+        assert!(got.0 < 300, "{method} {url}: {got:?}");
+        let saved = fs::read_to_string(main.join(file)).unwrap();
+        assert!(saved.contains(text), "{file}: {saved}");
+    }
+    assert_eq!(call(port, "DELETE", &gone, &Value::Null).0, 200);
+    assert!(!main.join(".claude/agents/gone.md").exists());
+
+    // Not into what git keeps there, nor anywhere else.
+    put(&root.join("other.md"), "o");
+    for to in [main.join(".git/made.md"), root.join("other.md")] {
+        fs::remove_file(tree.join("CLAUDE.md")).unwrap();
+        symlink(&to, tree.join("CLAUDE.md")).unwrap();
+        let got = call(port, "PUT", "/api/claudemd", &memory);
+        assert_eq!(got.0, 400, "{got:?}");
+        let error = got.1["error"].as_str().unwrap_or_default();
+        assert!(error.contains("outside this project"), "{got:?}");
+    }
+    assert!(!main.join(".git/made.md").exists());
+    assert_eq!(fs::read_to_string(root.join("other.md")).unwrap(), "o");
+}
+
 #[test]
 fn a_folder_the_repository_lists_waits_for_a_yes() {
     let world = World::new();

@@ -490,7 +490,7 @@ static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 /// one with its mode, a symlink written through).
 fn write_json(base: &str, rel: &str, value: &Value) -> Result<()> {
     let target = safe_path::assert_within(base, rel).map_err(McpConfigError::PathInjection)?;
-    if let Some(why) = real_place::outside(&[base], &target, real_place::Change::Content) {
+    if let Some(why) = real_place::outside_project(base, &target, real_place::Change::Content) {
         return Err(McpConfigError::NoFolder(why));
     }
     let body = format!("{}\n", js_string::stringify_pretty(value));

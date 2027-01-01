@@ -147,8 +147,8 @@ fn guard_key(path: &str) -> String {
 /// A rule that is itself a link can still be edited.
 fn elsewhere(scope: RuleScope, base: &str, name: &str, cwd: Option<&str>) -> Option<String> {
     let cwd = cwd.filter(|_| scope == RuleScope::Project)?;
-    real_place::outside(
-        &[cwd],
+    real_place::outside_project(
+        cwd,
         &node_path::resolve(&[base, name]),
         real_place::Change::Entry,
     )
