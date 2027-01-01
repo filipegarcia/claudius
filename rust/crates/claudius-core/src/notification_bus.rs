@@ -1064,6 +1064,24 @@ impl NotificationBus {
         }
     }
 
+    /// Tells the subscribers of a row another process inserted (Next's
+    /// scheduler, whose own bus no client of this server hears; GF428).
+    /// `false` when there is no such row.
+    pub fn announce(&self, workspace_id: &str, id: &str) -> anyhow::Result<bool> {
+        let rows = self.list(workspace_id, &ListOpts::default())?;
+        let Some(row) = rows.into_iter().find(|r| r.id == id) else {
+            return Ok(false);
+        };
+        let Some(Ok(cwd)) = workspace_by_id(workspace_id)?.map(|ws| ws.root) else {
+            return Ok(false);
+        };
+        self.shared
+            .lock()
+            .fan_out(&StreamEvent::Notification(Box::new(row)));
+        self.schedule_state_emit(workspace_id, &cwd);
+        Ok(true)
+    }
+
     /// The number of live subscribers.
     pub fn subscriber_count(&self) -> usize {
         self.shared.lock().subs.len()

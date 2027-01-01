@@ -386,6 +386,12 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
         .as_ref()
         .filter(|_| !addr.ip().is_loopback())
         .map(|t| format!("http://<this-machine>:{}/?token={t}", addr.port()));
+    if let Some(next) = proxy.clone().filter(|_| !args.scheduler) {
+        tokio::spawn(claudius_server::notifications::follow_next(
+            next,
+            token.clone(),
+        ));
+    }
     let state = AppState::new(mgr.clone(), proxy, dev_routes)
         .with_access_token(token)
         .with_ui(ui);

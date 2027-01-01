@@ -37,6 +37,27 @@ impl Proxy {
     pub fn base(&self) -> &str {
         &self.base
     }
+
+    /// The body of a `GET` this server makes for itself; `None` when Next
+    /// doesn't answer it.
+    pub async fn open_stream(
+        &self,
+        path: &str,
+        token: Option<&str>,
+    ) -> Option<axum::body::BodyDataStream> {
+        let mut req = Request::get(format!("{}{path}", self.base));
+        if let Some(token) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let res = self
+            .client
+            .request(req.body(Body::empty()).ok()?)
+            .await
+            .ok()?;
+        res.status()
+            .is_success()
+            .then(|| Body::new(res.into_body()).into_data_stream())
+    }
 }
 
 const HOP_BY_HOP: [&str; 7] = [
