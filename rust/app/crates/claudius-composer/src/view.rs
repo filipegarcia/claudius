@@ -2437,12 +2437,10 @@ impl ComposerView {
         {
             div()
                 .id("composer-draft-not-saved")
-                .role(Role::Status)
-                .aria_value(rules::DRAFT_NOT_SAVED)
+                .a11y_message(Message::Status, Live::Polite, rules::DRAFT_NOT_SAVED)
                 .debug_selector(|| "composer-draft-not-saved".into())
                 .text_color(amber)
                 .child(rules::DRAFT_NOT_SAVED)
-                .a11y_live(Live::Polite)
                 .into_any_element()
         } else if let Some(n) = self.model.invisible_notice() {
             div()
