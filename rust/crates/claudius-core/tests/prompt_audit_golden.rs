@@ -406,13 +406,22 @@ fn modules() {
         let got = ph.rel_value(&got);
         // Claude Code takes the real folder, so these have the memories of
         // `$ROOT/m/proj`, which the TS doesn't find (GF506).
-        let other = ["$ROOT/m/proj/", "$ROOT/m/../m/proj"].contains(&s(args.last().unwrap()));
-        let plain = json!(["auditWorkspacePrompts", "$ROOT/m/proj"]);
+        // Its agents are in a database that goes by the spelling.
+        let mut plain = json!(["auditWorkspacePrompts", "$ROOT/m/proj"]);
         let calls = fx["calls"].as_array().unwrap();
-        let call = match calls.iter().find(|c| c["call"] == plain) {
-            Some(plain) if other && args[0] == "auditWorkspacePrompts" => plain,
-            _ => call,
-        };
+        if args[0] == plain[0]
+            && ["$ROOT/m/proj/", "$ROOT/m/../m/proj"].contains(&s(args.last().unwrap()))
+        {
+            let found = calls.iter().find(|c| c["call"] == plain).unwrap();
+            plain = found.clone();
+            for list in ["findings", "staleCommands"] {
+                let list = plain["result"][list].as_array_mut().unwrap();
+                list.retain(|f| f["source"]["kind"] != "agent");
+            }
+        } else {
+            plain = call.clone();
+        }
+        let call = &plain;
         let want = match (&call.get("result"), &call.get("threw")) {
             (Some(r), _) => json!({"result": r}),
             // D12's `Thrown` has no errno `code`: compare name + message.
