@@ -537,6 +537,28 @@ fn call(r: &Root, port: u16, step: &Value) -> Value {
 }
 
 /// Rebuild and replay the recorded group `name`.
+/// The answer without what only Rust says of a chat: the workspace of its
+/// worktree (GF510), and that its transcript is gone (GF708).
+fn without_marks(got: &Value) -> Value {
+    let mut got = got.clone();
+    let Some(text) = got["body"].as_str() else {
+        return got;
+    };
+    let Ok(mut body) = claudius_core::js_string::parse(text) else {
+        return got;
+    };
+    let Some(rows) = body.get_mut("sessions").and_then(Value::as_array_mut) else {
+        return got;
+    };
+    for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+        for mark in ["workspaceRoot", "worktree", "transcriptMissing", "hasDraft"] {
+            row.shift_remove(mark);
+        }
+    }
+    got["body"] = claudius_core::js_string::stringify(&body).into();
+    got
+}
+
 fn replay(name: &str) {
     let g = group(name);
     if g["perms"] == true && is_root_user() {
@@ -570,7 +592,7 @@ fn replay(name: &str) {
                 continue;
             }
         };
-        if got != step["got"] {
+        if without_marks(&got) != step["got"] {
             failures.push(format!(
                 "[{i}] {}\n  ts:   {}\n  rust: {got}",
                 serde_json::to_string(&json!({

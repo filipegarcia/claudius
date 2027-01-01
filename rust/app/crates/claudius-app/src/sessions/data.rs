@@ -60,6 +60,8 @@ pub enum SessionsRequest {
         up_to_message_id: Option<String>,
         dir: Option<String>,
     },
+    /// The unsent text of a chat whose transcript is gone (GF708).
+    Draft { id: String },
     /// "Delete": the transcript file.
     Delete { id: String, dir: Option<String> },
     /// "Export": the plain-text transcript.
@@ -105,6 +107,7 @@ impl SessionsRequest {
                 encode_uri_component(q),
                 encode_uri_component(dir)
             ),
+            SessionsRequest::Draft { id } => format!("/api/sessions/{id}/prompt-draft"),
             SessionsRequest::Rename { .. } => "/api/sessions/rename".into(),
             SessionsRequest::Fork { .. } => "/api/sessions/fork".into(),
             SessionsRequest::Delete { id, dir } => {
@@ -322,6 +325,29 @@ impl StoredSession {
     /// `s.cwd` when truthy.
     pub fn cwd(&self) -> Option<&str> {
         truthy(&self.cwd)
+    }
+
+    /// Whether it is a chat of the workspace at `root`: it runs there, or in
+    /// one of its git worktrees, which the TS leaves out (GF510).
+    pub fn is_of(&self, root: &str) -> bool {
+        let owner = self.extra.get("workspaceRoot").and_then(Value::as_str);
+        self.cwd.as_deref() == Some(root) || owner == Some(root)
+    }
+
+    /// The git worktree of its workspace that it runs in, by name.
+    pub fn worktree(&self) -> Option<&str> {
+        self.extra.get("worktree").and_then(Value::as_str)
+    }
+
+    /// Whether Claude Code deleted its transcript (after 30 days, unless
+    /// set otherwise), so that there is nothing to open (GF708).
+    pub fn transcript_missing(&self) -> bool {
+        self.extra.get("transcriptMissing") == Some(&Value::Bool(true))
+    }
+
+    /// Whether text that wasn't sent is saved for a chat without transcript.
+    pub fn has_draft(&self) -> bool {
+        self.extra.get("hasDraft") == Some(&Value::Bool(true))
     }
 
     /// The rename box's pre-fill: `claudiusTitle ?? customTitle ?? ""`.

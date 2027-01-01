@@ -8,7 +8,7 @@ use chrono::Utc;
 use claudius_app::sessions::data::{
     Reply, SessionsData, SessionsPage, SessionsRequest, StoredSession,
 };
-use claudius_app::sessions::fixture::FixtureSessionsData;
+use claudius_app::sessions::fixture::{FixtureSessionsData, SessionsFixture};
 use claudius_app::sessions::list::{
     EmptyState, ListCall, ListEffect, SessionsList, badge_count, resume_href,
 };
@@ -33,6 +33,7 @@ struct Harness {
     data: FixtureSessionsData,
     opened: Vec<String>,
     saved: Vec<(String, String)>,
+    new_chats: Vec<String>,
 }
 
 impl Harness {
@@ -48,6 +49,7 @@ impl Harness {
             data,
             opened: Vec::new(),
             saved: Vec::new(),
+            new_chats: Vec::new(),
         };
         let start = h.list.start();
         h.run(start);
@@ -64,6 +66,7 @@ impl Harness {
                 }
                 ListEffect::Open(url) => self.opened.push(url),
                 ListEffect::Save { filename, text } => self.saved.push((filename, text)),
+                ListEffect::NewChat(text) => self.new_chats.push(text),
             }
         }
         let more = self.list.drive();
@@ -937,4 +940,39 @@ fn while_a_page_loads_load_more_waits_and_the_older_search_says_so() {
     h.run(next);
     assert_eq!(h.ids().len(), 1);
     assert_eq!(h.list.empty_state(), None);
+}
+
+/// GF510: the chats in the workspace's git worktrees are listed, by the
+/// worktree's name. GF708: a chat whose transcript is gone says so, and opens
+/// its unsent text in a new chat instead of an error.
+#[test]
+fn worktree_chats_are_listed_and_a_lost_transcript_offers_its_draft() {
+    let fixture: SessionsFixture = serde_json::from_value(json!({"now": NOW, "sessions": [
+        {"sessionId": "tree", "lastModified": NOW, "cwd": "/trees/x",
+         "workspaceRoot": ROOT, "worktree": "x"},
+        {"sessionId": "other", "lastModified": NOW, "cwd": "/trees/y", "workspaceRoot": "/y",
+         "worktree": "y"},
+        {"sessionId": "drafted", "lastModified": NOW - 1., "cwd": ROOT,
+         "transcriptMissing": true, "hasDraft": true, "draftText": "not sent"},
+        {"sessionId": "lost", "lastModified": NOW - 2., "cwd": ROOT, "transcriptMissing": true},
+    ]}))
+    .unwrap();
+    let mut h = Harness::with(FixtureSessionsData::new(fixture), Some(ROOT));
+    assert_eq!(h.ids(), ["tree", "drafted", "lost"]);
+    let rows = h.list.rows_with(NOW, 2026, &utc_date);
+    let shown = |i: usize| {
+        let r = &rows[i];
+        (r.worktree.as_deref(), r.transcript_missing, r.has_draft)
+    };
+    assert_eq!(shown(0), (Some("x"), false, false));
+    assert_eq!(shown(1), (None, true, true));
+    assert_eq!(shown(2), (None, true, false));
+
+    h.act(|l| l.open("drafted"));
+    assert_eq!(h.new_chats, ["not sent"]);
+    h.act(|l| l.open("lost"));
+    assert!(h.list.notice().unwrap().contains("transcript"));
+    assert!(h.opened.is_empty());
+    h.act(|l| l.open("tree"));
+    assert_eq!(h.opened, ["/sessions/tree?dir=%2Ftrees%2Fx"]);
 }

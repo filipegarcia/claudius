@@ -28,6 +28,7 @@ fn row(id: &str, status: Option<LiveStatus>) -> SessionSummary {
     SessionSummary {
         id: id.to_owned(),
         cwd: "/w".into(),
+        workspace_root: None,
         model: None,
         title: None,
         created_at: 0.,

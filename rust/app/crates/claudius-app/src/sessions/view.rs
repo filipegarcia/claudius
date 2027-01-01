@@ -170,7 +170,7 @@ impl SessionsScreen {
                         this.filter_changed(&text, cx);
                     }
                     InputEvent::PressEnter { .. } => {
-                        if let Page::List(l) = &this.page {
+                        if let Page::List(l) = &mut this.page {
                             let effects = l.open_best();
                             this.run_list(effects, cx);
                         }
@@ -521,6 +521,15 @@ impl SessionsScreen {
                 }
                 ListEffect::Open(url) => self.open_url(url, cx),
                 ListEffect::Save { filename, text } => self.save(filename, text, cx),
+                ListEffect::NewChat(text) => {
+                    let shell = self.shell.clone();
+                    cx.defer(move |cx| {
+                        let start = |s: &mut Shell, cx: &mut Context<Shell>| {
+                            s.start_new_chat_with_text(&text, cx);
+                        };
+                        shell.update(cx, start).ok();
+                    });
+                }
             }
         }
         if let Page::List(l) = &mut self.page {
@@ -1506,7 +1515,6 @@ impl SessionsScreen {
         let id = r.id.clone();
         let unread = r.unread;
         let sep = || div().opacity(0.5).child("·");
-        let href = r.href.clone();
         let meta = div()
             .mt(px(2.))
             .flex()
@@ -1529,6 +1537,29 @@ impl SessionsScreen {
                         .truncate()
                         .font_family(fonts::MONO)
                         .child(cwd),
+                )
+            })
+            .when_some(r.worktree.clone(), |d, w| {
+                d.child(sep()).child(
+                    div()
+                        .debug_selector({
+                            let s = format!("session-worktree-{i}");
+                            move || s.clone()
+                        })
+                        .min_w_0()
+                        .truncate()
+                        .child(format!("worktree {w}")),
+                )
+            })
+            .when(r.transcript_missing, |d| {
+                d.child(sep()).child(
+                    div()
+                        .debug_selector({
+                            let s = format!("session-missing-{i}");
+                            move || s.clone()
+                        })
+                        .text_color(tw("amber-400", 100.))
+                        .child("no transcript"),
                 )
             })
             .when_some(r.account.clone(), |d, a| {
@@ -1589,7 +1620,7 @@ impl SessionsScreen {
                         ))),
                 )
             });
-        let open_href = href.clone();
+        let open_id = id.clone();
         let main = div()
             .id(ElementId::Name(format!("open-{id}").into()))
             .pressable(Role::Link, r.title.clone(), c.accent)
@@ -1597,7 +1628,10 @@ impl SessionsScreen {
                 let s = format!("session-open-{i}");
                 move || s.clone()
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.open_url(open_href.clone(), cx)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let id = open_id.clone();
+                this.list_action(cx, |l| l.open(&id))
+            }))
             .flex_1()
             .min_w_0()
             .child(title_line)
@@ -1672,6 +1706,18 @@ impl SessionsScreen {
             .gap(px(4.))
             .when(!shown, |d| {
                 d.opacity(0.).group_hover("session-row", |s| s.opacity(1.))
+            })
+            .when(r.has_draft, |d| {
+                let id = id.clone();
+                d.child(
+                    action("draft", "Open draft", false)
+                        .pressable(Role::Button, "Open draft", c.accent)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let id = id.clone();
+                            this.list_action(cx, |l| l.open_draft(&id))
+                        }))
+                        .a11y(),
+                )
             })
             .child(
                 action("resume", "Resume", false)

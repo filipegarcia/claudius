@@ -21,6 +21,7 @@ use claudius_core::session::{
     NewMessage, PermissionDecision, PlanDecision, Session, SetModelError, Submitted, Subscription,
     TodoItemAction, TodosClearReason,
 };
+use claudius_core::worktree_owner::Owners;
 use claudius_core::{
     fork_worktrees, is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces,
 };
@@ -198,8 +199,14 @@ async fn list(State(app): State<AppState>, RawQuery(q): RawQuery) -> Response {
         None
     };
     let live = app.mgr.list();
+    let owned = tokio::task::spawn_blocking(move || live_rows(live, filter));
+    owned.await.unwrap_or_else(|_| crate::body::thrown())
+}
+
+fn live_rows(live: Vec<Arc<Session>>, filter: Option<String>) -> Response {
     // A page takes a chat for its workspace's if the two texts are equal.
     let spellings = Spellings::read();
+    let owners = Owners::read(&spellings);
     let out: Vec<Value> = live
         .into_iter()
         .filter(|s| {
@@ -228,6 +235,7 @@ async fn list(State(app): State<AppState>, RawQuery(q): RawQuery) -> Response {
             if let Some(l) = pin.label.filter(|l| !l.is_empty()) {
                 row.insert("accountLabel".into(), json!(l));
             }
+            owners.mark(&mut row, spellings.of(&s.cwd));
             Value::Object(row)
         })
         .collect();

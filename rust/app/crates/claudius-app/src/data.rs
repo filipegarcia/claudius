@@ -307,6 +307,9 @@ pub struct SessionSummary {
     /// `""` when the row has none (`undefined` in the TS: no root matches).
     #[serde(default)]
     pub cwd: String,
+    /// The workspace whose git worktree `cwd` is (GF510).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// The user's (or the SDK's) title; `null` until there is one.
@@ -322,6 +325,14 @@ pub struct SessionSummary {
     pub account_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_label: Option<String>,
+}
+
+impl SessionSummary {
+    /// Whether it is a chat of the workspace at `root`: it runs there, or in
+    /// one of its git worktrees, which the TS leaves out (GF510).
+    pub fn is_of(&self, root: &str) -> bool {
+        self.cwd == root || self.workspace_root.as_deref() == Some(root)
+    }
 }
 
 /// The dot on a tab (`SessionTabs.tsx` `TabStatus`).

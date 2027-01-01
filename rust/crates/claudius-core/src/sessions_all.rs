@@ -37,6 +37,7 @@ use crate::db::{Mode, open_db};
 use crate::session_history;
 use crate::sessions_db::{self, SessionRow};
 use crate::sessions_store::{self, SessionInfo};
+use crate::worktree_owner::Owners;
 
 /// One listed session as the route holds it.
 #[derive(Clone)]
@@ -48,6 +49,9 @@ struct Entry {
     cwd: Option<String>,
     /// `s.lastModified ?? 0` as `-` coerces it.
     last_modified: f64,
+    /// From a row whose transcript the SDK didn't list. Its list is cut at
+    /// the limit, so there may be one.
+    db_only: bool,
 }
 
 impl Entry {
@@ -61,6 +65,7 @@ impl Entry {
             id: Cell::Text(info.session_id.clone()),
             cwd: info.cwd.clone().filter(|c| !c.is_empty()),
             last_modified: info.last_modified as f64,
+            db_only: false,
         }
     }
 
@@ -84,6 +89,7 @@ impl Entry {
             cwd: row.cwd.truthy().then(|| row.cwd.to_js_string()),
             id: row.id,
             last_modified: last_modified.to_number(),
+            db_only: true,
         }
     }
 }
@@ -190,9 +196,24 @@ pub fn list_all(
             entries.iter().map(|e| (e.cwd.as_deref(), &e.id)).collect();
         resolve_session_accounts(&pairs)
     };
+    let owners = Owners::read(&spellings);
+    let mut transcripts = HashMap::new();
     let sessions: Vec<Value> = entries
         .into_iter()
         .map(|mut e| {
+            if let Some(cwd) = &e.cwd {
+                owners.mark(&mut e.json, cwd);
+            }
+            if e.db_only
+                && !session_history::id_is_live(&e.id, is_live)
+                && let (Cell::Text(id), Some(cwd)) = (&e.id, &e.cwd)
+            {
+                let known = transcripts.entry(cwd.clone());
+                let has = known.or_insert_with(|| sessions_store::transcripts_of(cwd));
+                if !has(id) {
+                    mark_missing(&mut e.json, cwd, id);
+                }
+            }
             if let Some((id, label)) =
                 lookup_session_account(&by_key, e.cwd.as_deref(), &e.id.to_js_string())
             {
@@ -204,6 +225,18 @@ pub fn list_all(
         })
         .collect();
     Ok(json!({"sessions": sessions, "accountsConfigured": accounts_configured}))
+}
+
+/// Says that a chat has no transcript (Claude Code deletes it after 30 days,
+/// unless set otherwise), which the TS opens into an error, and whether text
+/// that wasn't sent is saved for it (GF708).
+fn mark_missing(json: &mut Map<String, Value>, cwd: &str, id: &str) {
+    json.insert("transcriptMissing".into(), true.into());
+    let draft = sessions_db::get_prompt_draft(cwd, id);
+    let text = draft.as_ref().and_then(|d| d["text"].as_str());
+    if text.is_some_and(|t| !t.is_empty()) {
+        json.insert("hasDraft".into(), true.into());
+    }
 }
 
 /// `{accountId, accountLabel}` by title-style key.

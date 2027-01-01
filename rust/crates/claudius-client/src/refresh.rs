@@ -177,6 +177,8 @@ impl ChatState {
             let mut row = Map::new();
             row.insert("id".into(), id.clone());
             put(&mut row, "cwd", prop(Some(d), "cwd"));
+            // Only the Rust server sends it (GF510).
+            put(&mut row, "workspaceRoot", prop(Some(d), "workspaceRoot"));
             row.insert("title".into(), title);
             put(&mut row, "lastModified", prop(Some(d), "lastModified"));
             put(&mut row, "accountId", prop(Some(d), "accountId"));

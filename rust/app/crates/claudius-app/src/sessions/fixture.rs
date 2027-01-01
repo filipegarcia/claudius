@@ -234,7 +234,7 @@ impl FixtureSessionsData {
                 let mut rows: Vec<&StoredSession> = f
                     .sessions
                     .iter()
-                    .filter(|r| dir.is_none() || r.cwd == *dir)
+                    .filter(|r| dir.as_deref().is_none_or(|d| r.is_of(d)))
                     .collect();
                 rows.sort_by(|a, b| b.last_modified.total_cmp(&a.last_modified));
                 rows.truncate(*limit as usize);
@@ -245,6 +245,12 @@ impl FixtureSessionsData {
                 Some(i) => Reply::json(200, &json!(f.sessions[i])),
                 None => not_found(),
             },
+            SessionsRequest::Draft { id } => {
+                let row = find(f, id).map(|i| &f.sessions[i]);
+                let text = row.and_then(|r| r.extra.get("draftText"));
+                let text = text.cloned().unwrap_or_else(|| json!(""));
+                Reply::json(200, &json!({"text": text, "images": []}))
+            }
             SessionsRequest::Transcript { id, .. } => {
                 let body = f
                     .transcripts

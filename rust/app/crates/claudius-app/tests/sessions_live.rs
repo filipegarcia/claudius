@@ -77,6 +77,7 @@ fn run_list(list: &mut SessionsList, data: &dyn SessionsData, fx: Vec<ListEffect
                 }
                 ListEffect::Open(url) => out.opened.push(url),
                 ListEffect::Save { filename, text } => out.saved.push((filename, text)),
+                ListEffect::NewChat(_) => unreachable!("no row here lost its transcript"),
             }
         }
         let more = list.drive();
