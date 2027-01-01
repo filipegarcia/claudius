@@ -3,16 +3,15 @@
 //! install dirs on `PATH`, the read-only helpers the check needs (D27a), and
 //! `apply`'s pull / stash / heal helpers plus `spawnStreamed` (D27b).
 
-use std::path::Path;
+use std::time::Duration;
 
 use claudius_agent::js;
 
-use crate::exec_file::{ErrorCode, ExecFileError, ExecFileOptions, ExecFileOutput, exec_file_env};
+use crate::exec_file::ExecFileOutput;
+use crate::updater::child::{self, Bounds};
 use crate::updater::spawn_env;
 use crate::{js_string, paths};
 
-/// `MAX_BUFFER`.
-pub const MAX_BUFFER: usize = 16 * 1024 * 1024;
 /// `DEFAULT_TIMEOUT_MS`.
 pub const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 /// `FETCH_TIMEOUT_MS`.
@@ -65,32 +64,56 @@ pub(super) async fn git_with_env(
     timeout_ms: u64,
     more: &[(&str, &str)],
 ) -> Result<ExecFileOutput, UpdaterGitError> {
-    let opts = ExecFileOptions {
-        cwd: Some(Path::new(cwd)),
-        timeout_ms,
-        max_buffer: MAX_BUFFER,
-    };
     // An argument holding a lone surrogate reaches the OS as Node's UTF-8
     // encoder writes it: U+FFFD.
     let args: Vec<String> = args
         .iter()
         .map(|a| js_string::lossy(a).into_owned())
         .collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let env = git_env();
-    let env = env.iter().map(|(k, v)| (k.as_str(), v.as_str()));
-    let env: Vec<(&str, &str)> = env.chain(more.iter().copied()).collect();
-    exec_file_env("git", &args, opts, &env, &[])
-        .await
-        .map_err(|e: ExecFileError| UpdaterGitError {
-            message: e.message,
-            stderr: e.stderr,
-            exit_code: match e.code {
-                ErrorCode::Exit(c) => Some(c),
-                _ => None,
-            },
-            stdout: e.stdout,
-        })
+    let failed = |message: String| UpdaterGitError {
+        message,
+        stderr: String::new(),
+        exit_code: None,
+        stdout: String::new(),
+    };
+    let mut command = tokio::process::Command::new("git");
+    command
+        .args(&args)
+        .current_dir(cwd)
+        .envs(git_env())
+        .envs(more.iter().copied())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    child::own_group(&mut command);
+    let mut child = crate::git::spawn_like_libuv(&mut command)
+        .map_err(|e| failed(crate::git::spawn_message("git", &e)))?;
+    let bounds = Bounds {
+        limit: Duration::from_millis(timeout_ms),
+        stoppable: false,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = child::drive(&mut child, bounds, |bytes, stream| match stream {
+        Stream::Out => out.extend_from_slice(bytes),
+        Stream::Err => err.extend_from_slice(bytes),
+    })
+    .await;
+    let stdout = String::from_utf8_lossy(&out).into_owned();
+    let mut stderr = String::from_utf8_lossy(&err).into_owned();
+    let exit_code = match code {
+        Ok(Some(0)) => return Ok(ExecFileOutput { stdout, stderr }),
+        Ok(code) => code,
+        Err(why) => {
+            stderr.push_str(&why);
+            None
+        }
+    };
+    Err(UpdaterGitError {
+        message: format!("Command failed: git {}\n{stderr}", args.join(" ")),
+        stderr,
+        exit_code,
+        stdout,
+    })
 }
 
 async fn run(args: &[&str], cwd: &str) -> Result<ExecFileOutput, UpdaterGitError> {
@@ -340,12 +363,13 @@ impl Stream {
 /// its own, split on `\n` with one `\r` before it dropped. At `close` the
 /// unterminated tail of stdout, then of stderr, comes as a last line. `Ok`
 /// is the exit code (1 after a signal); `Err` is Node's spawn error
-/// message (`spawn bun ENOENT`).
-pub async fn spawn_streamed(
+/// message (`spawn bun ENOENT`), or why it was ended ([`Bounds`]).
+pub(super) async fn spawn_streamed(
     cmd: &str,
     args: &[&str],
     cwd: &str,
     env: &[(&str, Option<&str>)],
+    bounds: Bounds,
     mut on_line: impl FnMut(&str, Stream),
 ) -> Result<i32, String> {
     // `normalizeSpawnArguments` refuses a NUL in an argument or the cwd.
@@ -371,58 +395,27 @@ pub async fn spawn_streamed(
             None => command.env_remove(k),
         };
     }
+    child::own_group(&mut command);
     let mut child = crate::git::spawn_like_libuv(&mut command)
         .map_err(|e| crate::git::spawn_message(cmd, &e))?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
     let (mut out_tail, mut err_tail) = (String::new(), String::new());
-    let (mut out_buf, mut err_buf) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
-    let mut status = None;
-    while stdout.is_some() || stderr.is_some() || status.is_none() {
-        tokio::select! {
-            r = read_some(&mut stdout, &mut out_buf), if stdout.is_some() => {
-                match r {
-                    Ok(n) if n > 0 => {
-                        out_tail.push_str(&String::from_utf8_lossy(&out_buf[..n]));
-                        flush_lines(&mut out_tail, Stream::Out, &mut on_line);
-                    }
-                    _ => stdout = None,
-                }
-            }
-            r = read_some(&mut stderr, &mut err_buf), if stderr.is_some() => {
-                match r {
-                    Ok(n) if n > 0 => {
-                        err_tail.push_str(&String::from_utf8_lossy(&err_buf[..n]));
-                        flush_lines(&mut err_tail, Stream::Err, &mut on_line);
-                    }
-                    _ => stderr = None,
-                }
-            }
-            s = child.wait(), if status.is_none() => status = Some(s),
-        }
-    }
+    let code = child::drive(&mut child, bounds, |bytes, stream| {
+        let tail = match stream {
+            Stream::Out => &mut out_tail,
+            Stream::Err => &mut err_tail,
+        };
+        tail.push_str(&String::from_utf8_lossy(bytes));
+        flush_lines(tail, stream, &mut on_line);
+    })
+    .await;
     if !out_tail.is_empty() {
         on_line(&out_tail, Stream::Out);
     }
     if !err_tail.is_empty() {
         on_line(&err_tail, Stream::Err);
     }
-    Ok(match status {
-        Some(Ok(s)) => s.code().unwrap_or(1),
-        _ => 1,
-    })
-}
-
-/// One read from a pipe that is still open.
-async fn read_some<R: tokio::io::AsyncRead + Unpin>(
-    pipe: &mut Option<R>,
-    buf: &mut [u8],
-) -> std::io::Result<usize> {
-    use tokio::io::AsyncReadExt;
-    match pipe.as_mut() {
-        Some(p) => p.read(buf).await,
-        None => Ok(0),
-    }
+    code.map(|c| c.unwrap_or(1))
+        .map_err(|why| format!("{cmd} {}: {why}", args.join(" ")))
 }
 
 /// `buf.split(/\r?\n/)`: every complete line goes to `on_line`, the rest
@@ -461,6 +454,10 @@ mod tests {
             &["a b", "c"],
             dir.path().to_str().unwrap(),
             &[],
+            Bounds {
+                limit: Duration::from_secs(60),
+                stoppable: false,
+            },
             |line, stream| lines.push(format!("{}:{line}", stream.as_str())),
         )
         .await;

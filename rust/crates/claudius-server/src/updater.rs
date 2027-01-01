@@ -42,7 +42,7 @@ use claudius_core::updater::apply::{self, ApplyOptions};
 use claudius_core::updater::release_changelog::{self, ChangelogCache};
 use claudius_core::updater::restart::{self, RecordingBoundary};
 use claudius_core::updater::settings::{self, SettingsPatch};
-use claudius_core::updater::{detect, git, root, unfinished};
+use claudius_core::updater::{child, detect, git, root, unfinished};
 use claudius_core::{js_num, js_string, log, node_path, now_ms};
 use serde_json::{Map, Value, json};
 
@@ -58,7 +58,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/updater/log", get(log_tail))
         .route("/api/updater/check", post(check))
         .route("/api/updater/changelog", get(changelog))
-        .route("/api/updater/apply", post(apply_update))
+        .route("/api/updater/apply", post(apply_update).delete(stop_update))
 }
 
 /// `NextResponse.json(body, {status})`: `JSON.stringify`, lone surrogates
@@ -329,6 +329,13 @@ fn allow_cc_merge(body: &[u8]) -> bool {
 }
 
 /// `POST /api/updater/apply`.
+/// `DELETE /api/updater/apply`, the Rust server's own (GF1063): stop the
+/// update that runs here, at a step that can be stopped, and answer
+/// `{"stopped": false}` when none does. Its own request says how it ended.
+async fn stop_update() -> Response {
+    ok(&json!({ "stopped": child::stop() }))
+}
+
 async fn apply_update(State(app): State<AppState>, body: Bytes) -> Response {
     dev_restart_boundary(app.dev_routes);
     let opts = ApplyOptions {

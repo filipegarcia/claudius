@@ -42,6 +42,7 @@ use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use claudius_agent::{Options, Query, js};
 use futures::future::{BoxFuture, FutureExt, Shared};
@@ -49,6 +50,7 @@ use serde_json::{Map, Value};
 
 use crate::customization_auto_fix::replace_all;
 use crate::customization_files;
+use crate::updater::child::{self, Bounds};
 use crate::updater::detect::{self, CheckResult};
 use crate::updater::edits::{self, Back};
 use crate::updater::git::{self, Stream};
@@ -240,10 +242,12 @@ async fn run_locked(opts: ApplyOptions) -> ApplyResult {
             detect::test_panic("apply");
             // No publish, revert, sync, delete or app build meanwhile
             // (GF443). Unlike the TS, it doesn't start beside one either.
+            child::new_run();
             let result = match customization_files::change(customization_files::UPDATE) {
                 Ok(_change) => run_apply(opts).await,
                 Err(busy) => Ok(ApplyOutcome::Skipped { reason: busy.0 }),
             };
+            child::end_run();
             lease.publish(result.as_ref().map(ApplyOutcome::to_json));
             result
         }
@@ -691,6 +695,7 @@ async fn try_apply(
         &install_args,
         Phase::Install,
         &env_for_bun_phase(Phase::Install),
+        INSTALL_LIMIT,
         &[],
     )
     .await?;
@@ -700,6 +705,7 @@ async fn try_apply(
         &["run", "build"],
         Phase::Build,
         &env_for_bun_phase(Phase::Build),
+        BUILD_LIMIT,
         &[],
     )
     .await?;
@@ -714,6 +720,7 @@ async fn try_apply(
             &["build-rust"],
             Phase::Build,
             &env_for_rust_build(),
+            RUST_BUILD_LIMIT,
             &[(RUST_FRONT_DOOR_STALE_EXIT, RUST_FRONT_DOOR_STALE)],
         )
         .await?;
@@ -827,6 +834,10 @@ async fn native_build_affected(root: &str, from_sha: &Value) -> bool {
         ],
         root,
         &[],
+        Bounds {
+            limit: Duration::from_secs(60),
+            stoppable: false,
+        },
         |line, _| {
             if !js::trim(line).is_empty() {
                 changed += 1;
@@ -1132,10 +1143,17 @@ async fn run_cc_conflict_resolve(
     Ok(())
 }
 
+/// Far more than each needs, also on a slow machine or line (GF1063).
+const INSTALL_LIMIT: Duration = Duration::from_secs(30 * 60);
+const BUILD_LIMIT: Duration = Duration::from_secs(60 * 60);
+const RUST_BUILD_LIMIT: Duration = Duration::from_secs(120 * 60);
+const CLAUDE_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// `runClaudeAgent(root, prompt)`: one unattended single-prompt session
 /// (bypass permissions, no prompts, the six tools, 40 turns), its text and
 /// tool uses gisted into the log. `Ok` is the last text (the result's when
-/// it has one); `Err` a non-success result or the error that ended it.
+/// it has one); `Err` a non-success result or the error that ended it. It
+/// ends at [`CLAUDE_LIMIT`] or a stop, and is gone when this returns.
 async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Result<String, String> {
     let options = Options {
         cwd: Some(PathBuf::from(root)),
@@ -1153,8 +1171,16 @@ async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Resu
         .await
         .map_err(|e| e.to_string())?;
     let mut last_text = String::new();
+    let (stop, limit) = (child::token(), child::limit(CLAUDE_LIMIT));
+    let late = tokio::time::sleep(limit);
+    tokio::pin!(late);
     let out = loop {
-        let msg = match q.next().await {
+        let next = tokio::select! {
+            next = q.next() => next,
+            () = stop.cancelled() => break Err(format!("claude: {}", child::STOPPED)),
+            () = &mut late => break Err(format!("claude: {}", child::too_long(limit))),
+        };
+        let msg = match next {
             None => break Ok(last_text),
             Some(Err(e)) => break Err(e.to_string()),
             Some(Ok(msg)) => msg,
@@ -1180,7 +1206,9 @@ async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Resu
             }
         }
     };
+    // It may still write files: the edits come back once it is gone.
     q.handle().close().await;
+    q.handle().wait_exit().await;
     out
 }
 
@@ -1405,10 +1433,15 @@ async fn run_streamed(
     args: &[&str],
     phase: Phase,
     env: &[(&str, Option<&str>)],
+    limit: Duration,
     exit_heads: &[(i32, &str)],
 ) -> Result<(), Thrown> {
+    let bounds = Bounds {
+        limit: child::limit(limit),
+        stoppable: true,
+    };
     let mut err_tail: VecDeque<String> = VecDeque::new();
-    let code = git::spawn_streamed(cmd, args, root, env, |line, stream| {
+    let code = git::spawn_streamed(cmd, args, root, env, bounds, |line, stream| {
         append_log(
             root,
             &format!("[{}/{}] {line}\n", phase.as_str(), stream.as_str()),

@@ -560,3 +560,46 @@ fn the_checkout_takes_one_change_at_a_time() {
     w.stop();
     w.server = first;
 }
+
+/// GF1063: a `bun` that hangs, with a child that ignores SIGTERM, ends at a
+/// stop or at its limit, and the next run works.
+#[test]
+fn a_hanging_step_can_be_stopped_and_has_a_limit() {
+    let mut w = World::new();
+    w.write(
+        "bun.sh",
+        "sh -c 'trap \"\" TERM; echo $$ > \"$W/kid\"; while :; do sleep 1; done' &\nwait\n",
+    );
+    let kid = w.dir.join("kid");
+    let gone = |kid: &Path| {
+        let pid = common::read_pid(kid).unwrap();
+        common::wait_until("its child's end", WAIT, || !common::process_alive(pid));
+        std::fs::remove_file(kid).unwrap();
+    };
+    let port = w.port();
+    let none = http(port, "DELETE", "/api/updater/apply", "");
+    assert_eq!(none, (200, r#"{"stopped":false}"#.to_owned()));
+    let update = std::thread::spawn(move || http(port, "POST", "/api/updater/apply", "{}"));
+    common::wait_until("the install", WAIT, || common::read_pid(&kid).is_some());
+    let (_, body) = http(port, "DELETE", "/api/updater/apply", "");
+    assert_eq!(body, r#"{"stopped":true}"#);
+    let (_, body) = update.join().unwrap();
+    assert!(
+        body.contains("stopped by you") && body.contains("install"),
+        "{body}"
+    );
+    gone(&kid);
+    assert!(text(&w.state()["lastError"]).contains("stopped by you"));
+
+    w.stop();
+    let limit = ("CLAUDIUS_UPDATER_LIMIT_MS".to_owned(), "1500".to_owned());
+    w.env.push(limit);
+    let late = w.apply();
+    assert!(text(&late["message"]).contains("ended after"), "{late}");
+    gone(&kid);
+    w.stop();
+    w.env.pop();
+    w.write("bun.sh", "");
+    assert_eq!(w.apply()["kind"], "applied");
+    w.assert_done();
+}
