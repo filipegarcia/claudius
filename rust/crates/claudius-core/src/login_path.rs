@@ -121,6 +121,7 @@ fn ask(shell: &Path, home: &Path, limit: Duration) -> Result<String, String> {
     // Each shell has these, and `printenv` prints PATH with colons in fish too.
     let script = format!("/bin/echo {MARK}; /usr/bin/printenv PATH; /bin/echo {MARK}");
     let mut cmd = std::process::Command::new(shell);
+    crate::host_env::keep_server_env(&mut cmd);
     cmd.args(flags)
         .arg(script)
         .current_dir(if home.is_dir() { home } else { Path::new("/") })

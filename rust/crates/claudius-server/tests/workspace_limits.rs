@@ -150,6 +150,23 @@ fn a_chat_in_the_folder_a_link_or_a_worktree_has_its_limits() {
     std::os::unix::fs::symlink(&root, &link).unwrap();
     f.workspace(&link);
     f.has_its_limits(&chat(&f.world, 1, &root), "link");
+    // On a disk that takes them as one folder.
+    for (n, name) in [(3, "Caf\u{e9}"), (4, "Cafe\u{301}")] {
+        let dir = f.world.root.path().canonicalize().unwrap().join(name);
+        let _ = std::fs::create_dir(&dir);
+        let other = dir
+            .parent()
+            .unwrap()
+            .join(if n == 3 { "cAF\u{e9}" } else { "caf\u{e9}" });
+        if !other.exists() {
+            continue;
+        }
+        if n == 3 {
+            f.workspace(&other);
+        }
+        let real = other.canonicalize().unwrap();
+        f.has_its_limits(&chat(&f.world, n, &real), name);
+    }
     let linked = root.join("linked");
     git(&root, &["worktree", "add", "-q", linked.to_str().unwrap()]);
     f.has_its_limits(&chat(&f.world, 2, &linked), "worktree");

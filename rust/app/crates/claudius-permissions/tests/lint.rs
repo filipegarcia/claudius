@@ -572,11 +572,6 @@ fn validate_permission_rule_mcp_param_rules() {
             PermissionRuleCheck::Valid,
             "{kind:?}"
         );
-        assert_eq!(
-            validate_permission_rule("mcp__srv__tool(x)", kind),
-            PermissionRuleCheck::Valid,
-            "{kind:?}"
-        );
     }
 
     // Allow rule on one MCP tool's parameter is still refused with the 2.1.352 reason.
@@ -674,5 +669,29 @@ fn validate_permission_rule_loaded() {
             PermissionRuleCheck::Valid,
             "{rule} ({kind:?})"
         );
+    }
+}
+
+#[test]
+fn a_rule_on_an_mcp_parameter_names_it_and_its_value() {
+    for kind in [RuleKind::Deny, RuleKind::Ask] {
+        for bad in [
+            "mcp__x__y(foo)",
+            "mcp__x__y(*)",
+            "mcp__x__y(repo:)",
+            "mcp__x__y(https://a.b)",
+            "mcp__x__y(c:\\repo)",
+        ] {
+            let got = validate_permission_rule(bad, kind);
+            let said = permission_rule_refusal_message(&got).unwrap_or_default();
+            assert!(said.contains("param:value"), "{bad}: {said}");
+        }
+        for good in ["mcp__x__y(repo:acme*)", "mcp__x__y( a.b-c : d)"] {
+            assert_eq!(
+                validate_permission_rule(good, kind),
+                PermissionRuleCheck::Valid,
+                "{good}"
+            );
+        }
     }
 }

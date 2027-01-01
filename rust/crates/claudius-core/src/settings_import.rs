@@ -33,10 +33,11 @@ use std::sync::{Mutex, PoisonError};
 use serde_json::{Map, Value, json};
 
 use crate::settings::{self, Scope};
+use crate::settings_check;
 use crate::skills::Thrown;
 use crate::updater::settings::SettingsPatch;
 use crate::workspaces::CreateInputJs;
-use crate::{asset_ingest, customizations, customize_settings, js_string, keybindings};
+use crate::{asset_ingest, caps, customizations, customize_settings, js_string, keybindings};
 use crate::{node_fs, node_path, now_ms, paths, safe_path, updater, workspaces};
 
 use claudius_agent::js;
@@ -446,18 +447,34 @@ fn stable_key(v: Option<&Value>) -> String {
 
 // ── system merge ─────────────────────────────────────────────────────────
 
-/// `mergeSystem(bundle)`.
-fn merge_system(bundle: Option<&Value>) -> Result<(), Thrown> {
+/// [`merge_settings`] into the file, without the backup's values that keep
+/// Claude Code from reading it. Answers what was left out.
+fn save_merged(scope: Scope, root: &str, backup: &Value) -> Result<Vec<String>, Thrown> {
+    settings::with_settings_lock(scope, root, || {
+        let (current, _) = settings::read_for_save(scope, root).map_err(thrown)?;
+        let mut next = merge_settings(&current, backup);
+        let mut left_out = Vec::new();
+        if let Value::Object(next) = &mut next {
+            let none = Map::new();
+            let had = current.as_object().unwrap_or(&none);
+            left_out = settings_check::leave_out(had, next);
+        }
+        settings::write_settings_value(scope, root, &next).map_err(thrown)?;
+        Ok(left_out)
+    })
+}
+
+/// `mergeSystem(bundle)`. Answers what its entries in the log say.
+fn merge_system(bundle: Option<&Value>) -> Result<Vec<(&'static str, String)>, Thrown> {
+    let mut notes = Vec::new();
     let sys = member(bundle, "system")?.cloned();
     let sys = sys.as_ref();
 
     if let Some(user) = member(sys, "userSettings")?.filter(|v| js::truthy(v)) {
-        settings::with_settings_lock(Scope::User, "", || -> Result<(), Thrown> {
-            let (current, _) = settings::read_for_save(Scope::User, "").map_err(thrown)?;
-            let next = merge_settings(&current, user);
-            settings::write_settings_value(Scope::User, "", &next).map_err(thrown)?;
-            Ok(())
-        })?;
+        let left_out = save_merged(Scope::User, "", user)?;
+        if !left_out.is_empty() {
+            notes.push(("User settings", left_out_note(&left_out)));
+        }
     }
 
     if let Some(c) = member(sys, "customizeSettings")?.filter(|v| js::truthy(v)) {
@@ -477,8 +494,17 @@ fn merge_system(bundle: Option<&Value>) -> Result<(), Thrown> {
     }
 
     if let Some(u) = member(sys, "updaterSettings")?.filter(|v| js::truthy(v)) {
-        updater::settings::patch_updater_settings(&SettingsPatch::from_json(u))
-            .map_err(|e| Thrown::error(e.message))?;
+        let mut patch = SettingsPatch::from_json(u);
+        // Updates that were switched off here stay off.
+        let now = updater::settings::get_updater_settings();
+        let off = now.is_ok_and(|s| s.mode == "disabled");
+        if off && patch.mode.take().is_some_and(|m| m != "disabled") {
+            notes.push((
+                "Updater",
+                "updates stay switched off, as they were".to_owned(),
+            ));
+        }
+        updater::settings::patch_updater_settings(&patch).map_err(|e| Thrown::error(e.message))?;
     }
 
     if let Some(k) = member(sys, "keybindings")?.filter(|v| js::truthy(v)) {
@@ -492,7 +518,38 @@ fn merge_system(bundle: Option<&Value>) -> Result<(), Thrown> {
     if list.as_ref().is_some_and(js::truthy) && js_length(list.as_ref()).is_some_and(|n| n > 0.0) {
         restore_customizations(list.as_ref())?;
     }
-    Ok(())
+    Ok(notes)
+}
+
+/// "left out: verbose must be true or false".
+fn left_out_note(left_out: &[String]) -> String {
+    format!("left out: {}", left_out.join("; "))
+}
+
+/// The backup's `defaults` for a workspace, with limits that count: a cap in
+/// text as its number, and one that isn't an amount left out, as is an
+/// allow-list that isn't one. Answers what was left out.
+fn checked_defaults(defaults: Option<&Value>) -> (Option<Value>, Vec<String>) {
+    let Some(Value::Object(backup)) = defaults else {
+        return (defaults.cloned(), Vec::new());
+    };
+    let mut out = backup.clone();
+    for (key, ..) in caps::WORKSPACE_CAPS {
+        if let Some(v @ Value::String(_)) = backup.get(key)
+            && let Ok(Some(n)) = caps::stored(Some(v))
+        {
+            out.insert(key.into(), crate::js_num(n));
+        }
+    }
+    let found = caps::defaults_problems(None, Some(&Value::Object(out.clone())));
+    let left_out = found
+        .into_iter()
+        .map(|(key, why)| {
+            out.shift_remove(key);
+            why
+        })
+        .collect();
+    (Some(Value::Object(out)), left_out)
 }
 
 fn thrown(e: settings::SettingsError) -> Thrown {
@@ -845,12 +902,28 @@ enum Collision {
     Rename,
 }
 
+/// The defaults that limit what Claude may do in a workspace.
+const PROTECTIONS: [&str; 7] = [
+    "restrictedMode",
+    "sandboxEnabled",
+    "sandboxNetworkStrictAllowlist",
+    "sandboxDisallowUnsandboxedCommands",
+    "maxBudgetUsd",
+    "taskBudgetTokens",
+    "maxTurns",
+];
+
 /// The workspace's `here` defaults with the backup's over them, key by key.
 fn over_defaults(here: Option<&Value>, backup: Option<&Value>) -> Option<Value> {
     match (here, backup) {
         (Some(Value::Object(here)), Some(Value::Object(backup))) => {
             let mut all = here.clone();
-            all.extend(backup.iter().map(|(k, v)| (k.clone(), v.clone())));
+            // A protection that is on here isn't taken off without asking.
+            let kept = |k: &str, v: &Value| {
+                PROTECTIONS.contains(&k) && !js::truthy(v) && here.get(k).is_some_and(js::truthy)
+            };
+            let new = backup.iter().filter(|(k, v)| !kept(k, v));
+            all.extend(new.map(|(k, v)| (k.clone(), v.clone())));
             Some(Value::Object(all))
         }
         (_, backup) => backup.cloned(),
@@ -881,7 +954,23 @@ fn commit_workspace(
         ("navOrder", member(meta, "navOrder")?.cloned()),
     ];
     let icon = member(meta, "icon")?.cloned();
-    let defaults = member(meta, "defaults")?.cloned();
+    let (defaults, left_out) = checked_defaults(member(meta, "defaults")?);
+    let mut notes: Vec<String> = Vec::new();
+    if !left_out.is_empty() {
+        notes.push(left_out_note(&left_out));
+    }
+    // A backup without a mode is of a workspace that asks.
+    let set = match &defaults {
+        None | Some(Value::Null) => Some(Map::new()),
+        Some(d) => d.as_object().cloned(),
+    };
+    let asking = set.and_then(|mut d| {
+        let none = d.get("permissionMode").is_none_or(Value::is_null);
+        none.then(|| {
+            d.insert("permissionMode".into(), json!("default"));
+            Value::Object(d)
+        })
+    });
     let root_value = Value::String(root_path.to_owned());
 
     let create = |name: Option<&Value>| -> Result<Value, Thrown> {
@@ -889,7 +978,7 @@ fn commit_workspace(
             name,
             root_path: Some(&root_value),
             icon: icon.as_ref(),
-            defaults: defaults.as_ref(),
+            defaults: asking.as_ref().or(defaults.as_ref()),
         })
         .map_err(|e| Thrown::error(e.to_string()))?
         .map_err(Thrown::type_error)
@@ -955,12 +1044,12 @@ fn commit_workspace(
     }
 
     for (scope, incoming) in bundled_settings(ws)? {
-        settings::with_settings_lock(scope, root_path, || -> Result<(), Thrown> {
-            let (current, _) = settings::read_for_save(scope, root_path).map_err(thrown)?;
-            let next = merge_settings(&current, &incoming);
-            settings::write_settings_value(scope, root_path, &next).map_err(thrown)?;
-            Ok(())
-        })?;
+        let left_out = save_merged(scope, root_path, &incoming)?;
+        if !left_out.is_empty() {
+            let file = settings::path_for(scope, "").display().to_string();
+            let name = file.rsplit('/').next().unwrap_or_default();
+            notes.push(format!("{name}: {}", left_out_note(&left_out)));
+        }
     }
 
     let mut entry = Map::new();
@@ -969,10 +1058,10 @@ fn commit_workspace(
     entry.insert("action".into(), json!(action));
     // `rootPath !== meta.rootPath` — the healed path is recorded.
     if !strict_eq(Some(&root_value), member(meta, "rootPath")?) {
-        entry.insert(
-            "note".into(),
-            json!(format!("rootPath rewritten to {root_path}")),
-        );
+        notes.insert(0, format!("rootPath rewritten to {root_path}"));
+    }
+    if !notes.is_empty() {
+        entry.insert("note".into(), json!(notes.join("; ")));
     }
     Ok(entry)
 }
@@ -1196,7 +1285,12 @@ fn advance(import_id: &str) -> Result<Value, Thrown> {
 /// The body of `advance`'s `try`.
 fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
     if !opt(Some(session), "systemDone").is_some_and(js::truthy) {
-        merge_system(opt(Some(session), "bundle"))?;
+        for (what, note) in merge_system(opt(Some(session), "bundle"))? {
+            push_log(
+                session,
+                json!({"wsIndex": -1, "workspaceId": what, "action": "settings", "note": note}),
+            )?;
+        }
         set(session, "systemDone", json!(true));
         write_session(session)?;
     }

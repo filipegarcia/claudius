@@ -60,8 +60,39 @@ fn fixture() -> &'static Value {
         const KEPT: &str = r#"\"updatedAt\": 1700000185000,\n      \"lastOpenedAt\": 1700000143000,\n      \"defaults\": {\n        \"permissionMode\": \"auto\"\n      }\n"#;
         let text = std::fs::read_to_string(path).unwrap();
         assert_eq!(text.matches(GONE).count(), 2);
-        js_string::parse(&text.replace(GONE, KEPT)).unwrap()
+        let mut all = js_string::parse(&text.replace(GONE, KEPT)).unwrap();
+        for group in all["groups"].as_array_mut().unwrap() {
+            if group["name"] == "flow" || group["name"] == "tamper" {
+                restored_ones_ask(group);
+            }
+        }
+        all
     })
+}
+
+/// Every workspace in these groups is restored from a backup without a mode:
+/// here it asks (GF1046).
+fn restored_ones_ask(group: &mut Value) {
+    let ask = |v: &mut Value| {
+        let text = js::stringify(v)
+            .replace(
+                r#"\"permissionMode\": \"auto\""#,
+                r#"\"permissionMode\": \"default\""#,
+            )
+            .replace(
+                r#"\"permissionMode\":\"auto\""#,
+                r#"\"permissionMode\":\"default\""#,
+            );
+        *v = js_string::parse(&text).unwrap();
+    };
+    for step in group["steps"].as_array_mut().unwrap() {
+        for key in ["got", "changes"] {
+            if let Some(v) = step.get_mut(key) {
+                ask(v);
+            }
+        }
+    }
+    ask(&mut group["final"]);
 }
 
 fn now_ms() -> u64 {

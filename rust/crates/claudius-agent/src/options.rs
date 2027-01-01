@@ -360,12 +360,18 @@ pub fn tidy_ld_library_path(env: &mut HashMap<String, String>, linux: bool) {
     }
 }
 
+/// Names in a Claudius server's environment that only the server reads, not
+/// the programs it starts.
+pub const SERVER_ONLY_ENV: [&str; 2] = ["CLAUDIUS_ACCESS_TOKEN", "CLAUDIUS_CHAT_ADMIN_TOKEN"];
+
 /// This process's environment, as Node's `process.env` reads it: what isn't
 /// UTF-8 in a name or a value becomes U+FFFD. (`std::env::vars` panics.)
+/// Without [`SERVER_ONLY_ENV`], as it is for what this process starts.
 pub fn process_env() -> HashMap<String, String> {
     let text = |s: std::ffi::OsString| s.to_string_lossy().into_owned();
     std::env::vars_os()
         .map(|(k, v)| (text(k), text(v)))
+        .filter(|(k, _)| !SERVER_ONLY_ENV.contains(&k.as_str()))
         .collect()
 }
 

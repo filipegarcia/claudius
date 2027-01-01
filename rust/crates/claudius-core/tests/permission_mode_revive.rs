@@ -512,3 +512,72 @@ fn transport_failures_are_not_refusals() {
         assert!(!is_transport_closed_error(m), "{m}");
     }
 }
+
+/// A folder where the database goes: nothing in it can be read or saved.
+fn block_database(f: &Fixture) -> PathBuf {
+    let db = paths::db_path(&f.cwd());
+    std::fs::create_dir_all(&db).unwrap();
+    db
+}
+
+#[tokio::test]
+async fn an_unreadable_record_resumes_in_manual_or_a_narrower_default() {
+    let f = fixture(None);
+    let id = "rev-unreadable";
+    f.transcript(id, "auto", now_ms());
+    block_database(&f);
+    let resume = |default: Option<&str>| {
+        f.mgr
+            .resume_permission_mode(id, &f.cwd(), default.map(str::to_owned))
+    };
+    assert_eq!(resume(Some("auto")).as_deref(), Some("default"));
+    assert_eq!(
+        resume(Some("bypassPermissions")).as_deref(),
+        Some("default")
+    );
+    assert_eq!(resume(Some("dontAsk")).as_deref(), Some("dontAsk"));
+    f.transcript(id, "plan", now_ms());
+    assert_eq!(resume(Some("auto")).as_deref(), Some("plan"));
+}
+
+#[tokio::test]
+async fn a_switch_that_cant_be_saved_is_tried_again_and_said() {
+    let f = fixture(None);
+    let (s, mut sub) = f.started("rev-save", "auto").await;
+    claudius_core::db::close_db(&f.cwd());
+    for suffix in ["", "-wal", "-shm"] {
+        let file = format!("{}{suffix}", paths::db_path(&f.cwd()).display());
+        let _ = std::fs::remove_file(file);
+    }
+    let blocked = block_database(&f);
+    let pick = |mode: &'static str| s.try_set_permission_mode_opts(mode, false, true);
+    pick("default").await.unwrap();
+    std::fs::remove_dir(&blocked).unwrap();
+    eventually(|| f.record("rev-save").is_some()).await;
+    let record = f.record("rev-save").unwrap();
+    assert_eq!(
+        (record.mode.as_str(), record.user_picked),
+        ("default", true)
+    );
+
+    claudius_core::db::close_db(&f.cwd());
+    std::fs::remove_file(paths::db_path(&f.cwd())).unwrap();
+    for suffix in ["-wal", "-shm"] {
+        let file = format!("{}{suffix}", paths::db_path(&f.cwd()).display());
+        let _ = std::fs::remove_file(file);
+    }
+    block_database(&f);
+    pick("dontAsk").await.unwrap();
+    until(&mut sub, |e| {
+        e["message"]["content"]
+            .as_str()
+            .is_some_and(|c| c.contains("permission mode couldn't be saved"))
+    })
+    .await;
+    // The chat itself keeps it.
+    let kept = f
+        .mgr
+        .resume_permission_mode("rev-save", &f.cwd(), Some("auto".into()));
+    assert_eq!(kept.as_deref(), Some("dontAsk"));
+    f.mgr.remove(&s.id).await;
+}

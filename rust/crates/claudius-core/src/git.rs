@@ -699,6 +699,7 @@ const ENOEXEC_RUNS_EXECVP: bool = cfg!(all(unix, not(target_vendor = "apple")));
 pub(crate) fn spawn_like_libuv(
     cmd: &mut tokio::process::Command,
 ) -> std::io::Result<tokio::process::Child> {
+    crate::host_env::keep_server_env(cmd.as_std_mut());
     match cmd.spawn() {
         #[cfg(unix)]
         Err(e) if ENOEXEC_RUNS_EXECVP && e.raw_os_error() == Some(libc::ENOEXEC) => {
@@ -840,6 +841,7 @@ mod detached {
         for name in GIT_ENV_REMOVED {
             cmd.env_remove(name);
         }
+        crate::host_env::keep_server_env(cmd.as_std_mut());
         let watch = signing::Watch::new(&mut cmd);
         cmd.stdin(match input {
             Some(text) => {

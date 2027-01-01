@@ -52,6 +52,7 @@ pub fn reveal_command(abs_path: &str, is_dir: bool) -> (&'static str, Vec<String
 pub fn reveal_on_host(abs_path: &str, is_dir: bool) -> Result<(), String> {
     let (file, args) = reveal_command(abs_path, is_dir);
     let mut cmd = Command::new(file);
+    crate::host_env::keep_server_env(&mut cmd);
     cmd.args(args.iter().map(|a| lossy(a).into_owned()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -5,6 +5,7 @@
 //! [`crate::view::form::WorkspaceForm`].
 
 use claudius_agent::js;
+use claudius_core::caps;
 use claudius_core::js_string;
 use serde_json::{Map, Value};
 
@@ -122,6 +123,7 @@ pub enum Toggle {
     SandboxLogins,
     SandboxNewRepos,
     SandboxStrict,
+    SandboxStayIn,
     OneM,
     Ephemeral,
     Restricted,
@@ -217,6 +219,8 @@ pub struct FormModel {
     pub sandbox_new_repos: bool,
     pub sandbox_domains: String,
     pub sandbox_strict: bool,
+    /// No command leaves the sandbox (`sandboxDisallowUnsandboxedCommands`).
+    pub sandbox_stay_in: bool,
     pub one_m: bool,
     pub ephemeral: bool,
     pub restricted: bool,
@@ -292,15 +296,6 @@ pub fn trimmed_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `Number(s)` when finite and > 0 (the cap fields' rule).
-fn positive(s: &str) -> Option<f64> {
-    if js::trim(s).is_empty() {
-        return None;
-    }
-    let n = js::to_number(s);
-    (n.is_finite() && n > 0.).then_some(n)
-}
-
 fn num(n: f64) -> Value {
     if n.fract() == 0. && n.abs() < 9.007_199_254_740_992e15 {
         Value::from(n as i64)
@@ -342,6 +337,8 @@ impl FormModel {
             sandbox_new_repos: d.and_then(|d| d.get("sandboxAllowNewRepositories"))
                 == Some(&Value::Bool(true)),
             sandbox_domains: lines_field(d, "sandboxNetworkAllowedDomains"),
+            sandbox_stay_in: d.and_then(|d| d.get("sandboxDisallowUnsandboxedCommands"))
+                == Some(&Value::Bool(true)),
             sandbox_strict: d.and_then(|d| d.get("sandboxNetworkStrictAllowlist"))
                 == Some(&Value::Bool(true)),
             one_m: d.and_then(|d| d.get("enable1mContext")) == Some(&Value::Bool(true)),
@@ -477,6 +474,7 @@ impl FormModel {
                     self.sandbox_logins = false;
                     self.sandbox_new_repos = false;
                     self.sandbox_strict = false;
+                    self.sandbox_stay_in = false;
                 }
             }
             Toggle::SandboxNoFs => self.sandbox_no_fs = on,
@@ -487,6 +485,7 @@ impl FormModel {
             }
             Toggle::SandboxNewRepos => self.sandbox_new_repos = on,
             Toggle::SandboxStrict => self.sandbox_strict = on,
+            Toggle::SandboxStayIn => self.sandbox_stay_in = on,
             Toggle::OneM => self.one_m = on,
             Toggle::Ephemeral => self.ephemeral = on,
             Toggle::Restricted => self.restricted = on,
@@ -502,6 +501,7 @@ impl FormModel {
             Toggle::SandboxLogins => self.sandbox_logins && !self.sandbox_no_fs,
             Toggle::SandboxNewRepos => self.sandbox_new_repos,
             Toggle::SandboxStrict => self.sandbox_strict,
+            Toggle::SandboxStayIn => self.sandbox_stay_in,
             Toggle::OneM => self.one_m,
             Toggle::Ephemeral => self.ephemeral,
             Toggle::Restricted => self.restricted,
@@ -554,6 +554,38 @@ impl FormModel {
         }
     }
 
+    /// A cap field for the save: its amount, or what is stored where that
+    /// can't be read and the field still shows it.
+    fn cap(&self, key: &str, text: &str, counts: bool) -> Option<Value> {
+        match caps::parse(text, counts) {
+            Ok(n) => n.map(num),
+            Err(_) => self.stored_cap(key, text),
+        }
+    }
+
+    /// The stored value of a cap field that wasn't changed.
+    fn stored_cap(&self, key: &str, text: &str) -> Option<Value> {
+        let d = self.initial.as_ref()?.defaults.as_ref();
+        let stored = d.and_then(|d| d.get(key)).cloned();
+        stored.filter(|_| num_field(d, key) == text)
+    }
+
+    /// Why a cap field that was changed can't be saved.
+    fn cap_error(&self) -> Option<String> {
+        caps::WORKSPACE_CAPS
+            .into_iter()
+            .find_map(|(key, label, counts)| {
+                let text = match key {
+                    "maxBudgetUsd" => &self.default_budget,
+                    "taskBudgetTokens" => &self.default_task_budget,
+                    _ => &self.default_max_turns,
+                };
+                let why = caps::parse(text, counts).err()?;
+                let kept = self.stored_cap(key, text).is_some();
+                (!kept).then(|| format!("{label} {why}"))
+            })
+    }
+
     /// The defaults a save sends (WorkspaceForm.tsx:235-288): the saved
     /// ones carried forward, each field set or deleted in place.
     pub fn build_defaults(&self) -> Map<String, Value> {
@@ -586,17 +618,17 @@ impl FormModel {
         set(
             &mut d,
             "maxBudgetUsd",
-            positive(&self.default_budget).map(num),
+            self.cap("maxBudgetUsd", &self.default_budget, false),
         );
         set(
             &mut d,
             "taskBudgetTokens",
-            positive(&self.default_task_budget).map(|n| num(n.floor())),
+            self.cap("taskBudgetTokens", &self.default_task_budget, true),
         );
         set(
             &mut d,
             "maxTurns",
-            positive(&self.default_max_turns).map(|n| num(n.floor())),
+            self.cap("maxTurns", &self.default_max_turns, true),
         );
         set(&mut d, "fallbackModel", text(&self.default_fallback));
         set(
@@ -635,6 +667,11 @@ impl FormModel {
         );
         set(
             &mut d,
+            "sandboxDisallowUnsandboxedCommands",
+            (self.sandbox && self.sandbox_stay_in).then_some(Value::Bool(true)),
+        );
+        set(
+            &mut d,
             "enable1mContext",
             self.one_m.then_some(Value::Bool(true)),
         );
@@ -669,6 +706,10 @@ impl FormModel {
         }
         if js::trim(&self.root_path).is_empty() {
             self.error = Some("rootPath required".into());
+            return Vec::new();
+        }
+        if let Some(why) = self.cap_error() {
+            self.error = Some(why);
             return Vec::new();
         }
         self.submitting = true;

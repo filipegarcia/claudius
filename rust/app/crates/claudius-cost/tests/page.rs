@@ -358,6 +358,31 @@ fn the_limits_panel_fills_its_inputs_and_saves() {
 }
 
 #[test]
+fn an_input_that_isnt_an_amount_is_said_and_nothing_is_saved() {
+    for (i, text) in [
+        (0, "0,50"),
+        (0, "$5"),
+        (1, "1,000"),
+        (1, "-5"),
+        (1, "1e400"),
+        (2, "0.5"),
+        (3, "ten"),
+    ] {
+        let (mut p, _) = mounted();
+        let ticket = limits_ticket(&p.set_view(View::Limits));
+        p.reply(Reply::Limits(ticket, Ok(Some(limits_state(25.0)))));
+        p.set_input(i, text);
+        assert_eq!(p.save_limits(), Vec::new(), "{text}");
+        let l = p.limits.as_ref().unwrap();
+        assert!(l.error.as_deref().unwrap().contains("must be"), "{text}");
+        assert!(!l.saving);
+        assert_eq!(l.inputs[i], text);
+        p.set_input(i, "20");
+        assert_eq!(p.save_limits().len(), 1);
+    }
+}
+
+#[test]
 fn a_failed_save_keeps_the_inputs_surfaces_error_and_hides_saved() {
     let (mut p, _) = mounted();
     let t = limits_ticket(&p.set_view(View::Limits));
