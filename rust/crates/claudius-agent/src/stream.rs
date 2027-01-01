@@ -14,6 +14,9 @@ pub(crate) const STDERR_TAIL_UNITS: usize = 2048;
 /// `\n` (`ddt`, 500 MiB); a longer one is dropped whole.
 pub(crate) const MAX_LINE_BYTES: usize = 524_288_000;
 
+/// The most room the splitter keeps between two lines.
+const KEPT_BYTES: usize = 1 << 20;
+
 /// How the SDK's `ProcessTransport` reads stdout (0.3.352): through `JM`,
 /// which passes on only whole `\n`-terminated lines, dropping one longer
 /// than [`MAX_LINE_BYTES`] and whatever is left unterminated at the end;
@@ -102,8 +105,12 @@ impl LineSplitter {
         }
         // What `readline` got ended with `\n`, so nothing is left over.
         debug_assert_eq!(start, held.len());
-        self.held = held;
-        self.held.clear();
+        // Used again for the next line, unless one picture would keep its
+        // size for as long as the chat lives.
+        if held.capacity() <= KEPT_BYTES {
+            self.held = held;
+            self.held.clear();
+        }
         self.line_bytes = 0;
     }
 }
@@ -202,6 +209,22 @@ fn strip_exit_cause_lines(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GF882: a line of 10 MB (a picture) doesn't keep its room.
+    #[test]
+    fn a_long_line_gives_its_room_back() {
+        let mut lines = LineSplitter::default();
+        let mut got = Vec::new();
+        let long = "x".repeat(10 << 20);
+        for chunk in format!("{long}\nshort\n").as_bytes().chunks(64 << 10) {
+            lines.push(chunk, &mut |l| got.push(l.len()));
+        }
+        assert_eq!(got, [10 << 20, 5]);
+        assert!(lines.held.capacity() <= KEPT_BYTES);
+        lines.push(b"half", &mut |_| {});
+        lines.push(b" a line\n", &mut |l| got.push(l.len()));
+        assert_eq!(got[2], 11);
+    }
 
     fn split(chunks: &[&[u8]]) -> Vec<String> {
         split_max(chunks, MAX_LINE_BYTES)
