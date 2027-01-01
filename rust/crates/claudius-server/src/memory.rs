@@ -32,7 +32,7 @@ use claudius_core::auto_memory::{
     self as am, MemoryOp, MemoryUpdate, PatchMemoryInput, Thrown, WriteMemoryInput,
 };
 use claudius_core::rules::{self, RuleScope};
-use claudius_core::{log, node_path, paths, trusted_cwd};
+use claudius_core::{log, paths, trusted_cwd};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -324,20 +324,18 @@ async fn auto_delete(State(app): State<AppState>, RawQuery(query): RawQuery) -> 
                 return respond(error(400, "filename query param required"));
             };
             let home = home();
+            let path = am::memory_path(&home, &cwd, &filename);
             match am::delete_memory_file(&home, &cwd, &filename) {
-                Ok(Ok(())) => {
-                    let path = node_path::join(&[&am::auto_memory_dir(&home, &cwd), &filename]);
-                    (
-                        json_text(StatusCode::OK, &json!({ "ok": true })),
-                        Some((
-                            cwd,
-                            MemoryUpdate {
-                                op: MemoryOp::Deleted,
-                                path,
-                            },
-                        )),
-                    )
-                }
+                Ok(Ok(())) => (
+                    json_text(StatusCode::OK, &json!({ "ok": true })),
+                    Some((
+                        cwd,
+                        MemoryUpdate {
+                            op: MemoryOp::Deleted,
+                            path,
+                        },
+                    )),
+                ),
                 Ok(Err(r)) => respond(refused(&r)),
                 Err(t) => respond(failed(&t)),
             }

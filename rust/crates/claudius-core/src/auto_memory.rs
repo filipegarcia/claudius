@@ -1,6 +1,5 @@
 //! `lib/server/auto-memory.ts`: Claude Code's per-project auto-memory
-//! directory, `homedir()/.claude/projects/<encodeProjectDir(cwd)>/memory`
-//! (the home dir, not the CLI's config dir), and the `memory-update`
+//! directory ([`auto_memory_dir`]), and the `memory-update`
 //! reminder (session.ts `MemoryUpdate` / `memoryUpdateReminderBody`) the
 //! `/api/memory/auto` route fans out to the live sessions in that cwd.
 //! Replayed against the TS in `tests/memory_golden.rs`.
@@ -38,7 +37,7 @@ use serde_json::{Map, Value};
 
 use crate::node_fs::{self, FsError};
 use crate::text_encoding::{self, Detected, Editable};
-use crate::{js_string, node_path, safe_path, write_file_replacing};
+use crate::{js_string, node_path, project_folders, safe_path, write_file_replacing};
 
 pub use crate::paths::encode_project_dir;
 
@@ -140,8 +139,15 @@ impl Refusal {
 /// or throws.
 pub type Outcome<T> = Result<Result<T, Refusal>, Thrown>;
 
-/// `autoMemoryDir(projectCwd)` under `home` (`homedir()`).
+/// The folder Claude Code reads the memories of a chat in `cwd` from
+/// ([`project_folders::memory_dir`]); `home` is `homedir()`. The TS has
+/// [`old_memory_dir`] (GF506).
 pub fn auto_memory_dir(home: &str, cwd: &str) -> String {
+    project_folders::memory_dir(home, cwd)
+}
+
+/// `autoMemoryDir(projectCwd)`, where the TS saves them.
+fn old_memory_dir(home: &str, cwd: &str) -> String {
     node_path::join(&[
         home,
         ".claude",
@@ -149,6 +155,27 @@ pub fn auto_memory_dir(home: &str, cwd: &str) -> String {
         &encode_project_dir(cwd),
         "memory",
     ])
+}
+
+/// The folder that `name` is in: Claude Code's, unless only the one the TS
+/// uses has it.
+fn dir_of(home: &str, cwd: &str, name: &str) -> String {
+    let dir = auto_memory_dir(home, cwd);
+    let old = old_memory_dir(home, cwd);
+    let has = |dir: &str| {
+        let base = node_path::resolve(&[dir]);
+        let target = node_path::resolve(&[&base, name]);
+        target.starts_with(&format!("{base}/")) && std::fs::metadata(&target).is_ok()
+    };
+    if old != dir && !has(&dir) && has(&old) {
+        return old;
+    }
+    dir
+}
+
+/// The path of the memory `name`, which is checked already.
+pub fn memory_path(home: &str, cwd: &str, name: &str) -> String {
+    node_path::join(&[&dir_of(home, cwd, name), name])
 }
 
 /// A `MemoryFile` (also the rules routes' `RuleFile`).
@@ -255,7 +282,23 @@ pub(crate) fn list_md_files(dir: &str, files_only: bool) -> Result<Vec<MemoryFil
 
 /// `listAutoMemory(projectCwd)`.
 pub fn list_auto_memory(home: &str, cwd: &str) -> Result<Vec<MemoryFile>, FsError> {
-    list_md_files(&auto_memory_dir(home, cwd), false)
+    let dir = auto_memory_dir(home, cwd);
+    let mut all = list_md_files(&dir, false)?;
+    let old = old_memory_dir(home, cwd);
+    if old != dir && !crate::same_folder::same_entry(&old, &dir) {
+        let files = match list_md_files(&old, false) {
+            // The TS can't have saved one there.
+            Err(e) if e.code.as_deref() == Some("ENAMETOOLONG") => vec![],
+            files => files?,
+        };
+        for file in files {
+            if !all.iter().any(|f| f.name == file.name) {
+                all.push(file);
+            }
+        }
+        all.sort_by(|a, b| b.modified_ms.total_cmp(&a.modified_ms));
+    }
+    Ok(all)
 }
 
 /// `/^[\w.\-]+\.md$/` (also `isValidRuleFilename`).
@@ -286,7 +329,7 @@ pub fn read_memory_file_with_stat(
     if !is_valid_memory_filename(name) {
         return Ok(None);
     }
-    let base = node_path::resolve(&[&auto_memory_dir(home, cwd)]);
+    let base = node_path::resolve(&[&dir_of(home, cwd, name)]);
     let target = node_path::resolve(&[&base, name]);
     if !target.starts_with(&format!("{base}/")) {
         return Ok(None);
@@ -349,8 +392,8 @@ pub(crate) fn write_encoded(
 
 /// Why `MEMORY.md` can't be written back (its text-encoding `reason`), or
 /// `None` when it can — including when it doesn't exist yet.
-fn memory_index_unwritable_reason(home: &str, cwd: &str) -> Result<Option<&'static str>, FsError> {
-    let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
+fn memory_index_unwritable_reason(dir: &str) -> Result<Option<&'static str>, FsError> {
+    let index_path = node_path::join(&[dir, "MEMORY.md"]);
     match read_encoded(&index_path) {
         Ok(Ok(_)) => Ok(None),
         Ok(Err(reason)) => Ok(Some(reason)),
@@ -461,10 +504,10 @@ pub fn write_memory_file(
     if !MEMORY_TYPES.contains(&input.type_.as_str()) {
         return Ok(Err(Refusal::new(400, "invalid type")));
     }
-    if let Some(reason) = memory_index_unwritable_reason(home, cwd)? {
+    let dir = auto_memory_dir(home, cwd);
+    if let Some(reason) = memory_index_unwritable_reason(&dir)? {
         return Ok(Err(Refusal::new(409, reason)));
     }
-    let dir = auto_memory_dir(home, cwd);
     node_fs::mkdir_recursive(&dir, 0o777)?;
     let target = safe_path::assert_within(&dir, &input.filename)
         .map_err(|m| Thrown::PathInjection(m.into()))?;
@@ -761,7 +804,8 @@ pub fn patch_memory_file(
     {
         return Ok(Err(Refusal::new(400, "invalid type")));
     }
-    let base = node_path::resolve(&[&auto_memory_dir(home, cwd)]);
+    let dir = dir_of(home, cwd, &input.filename);
+    let base = node_path::resolve(&[&dir]);
     let target = node_path::resolve(&[&base, &input.filename]);
     if !target.starts_with(&format!("{base}/")) {
         return Ok(Err(Refusal::new(400, "invalid path")));
@@ -796,7 +840,7 @@ pub fn patch_memory_file(
         .description
         .as_ref()
         .is_some_and(|d| d.as_str() != Some(parsed.description.as_str()));
-    if description_changed && let Some(reason) = memory_index_unwritable_reason(home, cwd)? {
+    if description_changed && let Some(reason) = memory_index_unwritable_reason(&dir)? {
         return Ok(Err(Refusal::new(409, reason)));
     }
     let modified = iso_string(now_ms);
@@ -819,13 +863,12 @@ pub fn patch_memory_file(
         &modified,
         given(&input.body, &parsed.body).then_some(body_text.as_str()),
     );
-    if let Err(e) = write_encoded(&target, &content, encoding, &auto_memory_dir(home, cwd)) {
+    if let Err(e) = write_encoded(&target, &content, encoding, &dir) {
         return Ok(Err(Refusal::new(500, e.message)));
     }
     if description_changed {
         replace_memory_index_line(
-            home,
-            cwd,
+            &dir,
             &input.filename,
             &parsed.name,
             &string_of(&description)?,
@@ -848,7 +891,8 @@ pub fn delete_memory_file(home: &str, cwd: &str, filename: &str) -> Outcome<()> 
     if !is_valid_memory_filename(filename) {
         return Ok(Err(Refusal::new(400, "invalid filename")));
     }
-    let base = node_path::resolve(&[&auto_memory_dir(home, cwd)]);
+    let dir = dir_of(home, cwd, filename);
+    let base = node_path::resolve(&[&dir]);
     let target = node_path::resolve(&[&base, filename]);
     if !target.starts_with(&format!("{base}/")) {
         return Ok(Err(Refusal::new(400, "invalid path")));
@@ -861,7 +905,7 @@ pub fn delete_memory_file(home: &str, cwd: &str, filename: &str) -> Outcome<()> 
             Refusal::new(500, fe.message)
         }));
     }
-    if let Some(reason) = memory_index_unwritable_reason(home, cwd)? {
+    if let Some(reason) = memory_index_unwritable_reason(&dir)? {
         return Ok(Err(Refusal::new(409, reason)));
     }
     if let Err(e) = unlink(&target) {
@@ -871,7 +915,7 @@ pub fn delete_memory_file(home: &str, cwd: &str, filename: &str) -> Outcome<()> 
             Refusal::new(500, e.message)
         }));
     }
-    remove_memory_index_line(home, cwd, filename)?;
+    remove_memory_index_line(&dir, filename)?;
     Ok(Ok(()))
 }
 
@@ -892,13 +936,12 @@ fn read_memory_index_for_edit(index_path: &str) -> Result<Option<(String, Editab
 /// `replaceMemoryIndexLine`: the first index line holding `(<filename>)`
 /// rewritten; nothing written when there's none.
 fn replace_memory_index_line(
-    home: &str,
-    cwd: &str,
+    dir: &str,
     filename: &str,
     name: &str,
     description: &str,
 ) -> Result<(), FsError> {
-    let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
+    let index_path = node_path::join(&[dir, "MEMORY.md"]);
     let Some((existing, encoding)) = read_memory_index_for_edit(&index_path)? else {
         return Ok(());
     };
@@ -908,18 +951,13 @@ fn replace_memory_index_line(
         return Ok(());
     };
     *line = format!("- [{name}]({filename}) \u{2014} {description}");
-    write_encoded(
-        &index_path,
-        &lines.join("\n"),
-        encoding,
-        &auto_memory_dir(home, cwd),
-    )
+    write_encoded(&index_path, &lines.join("\n"), encoding, dir)
 }
 
 /// `removeMemoryIndexLine`: every index line holding `(<filename>)` dropped;
 /// nothing written when there's none.
-fn remove_memory_index_line(home: &str, cwd: &str, filename: &str) -> Result<(), FsError> {
-    let index_path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
+fn remove_memory_index_line(dir: &str, filename: &str) -> Result<(), FsError> {
+    let index_path = node_path::join(&[dir, "MEMORY.md"]);
     let Some((existing, encoding)) = read_memory_index_for_edit(&index_path)? else {
         return Ok(());
     };
@@ -933,12 +971,7 @@ fn remove_memory_index_line(home: &str, cwd: &str, filename: &str) -> Result<(),
     if kept.len() == lines.len() {
         return Ok(());
     }
-    write_encoded(
-        &index_path,
-        &kept.join("\n"),
-        encoding,
-        &auto_memory_dir(home, cwd),
-    )
+    write_encoded(&index_path, &kept.join("\n"), encoding, dir)
 }
 
 /// `text.replace(/^---\n[\s\S]*?\n---\n?/, "")`: a leading `--- … ---`
@@ -995,6 +1028,11 @@ pub fn memory_index_load_status(
     home: &str,
     cwd: &str,
 ) -> Result<Option<MemoryIndexLoadStatus>, FsError> {
+    let path = node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]);
+    // Claude doesn't load the one that the TS left in its own folder.
+    if memory_path(home, cwd, "MEMORY.md") != path {
+        return Ok(None);
+    }
     let Some(read) = read_memory_file_with_stat(home, cwd, "MEMORY.md")? else {
         return Ok(None);
     };
@@ -1007,7 +1045,7 @@ pub fn memory_index_load_status(
     let lines = count_memory_index_lines(&loaded);
     let bytes = loaded.len();
     Ok(Some(MemoryIndexLoadStatus {
-        path: node_path::join(&[&auto_memory_dir(home, cwd), "MEMORY.md"]),
+        path,
         lines,
         bytes,
         over_lines: lines > MEMORY_INDEX_MAX_LINES,

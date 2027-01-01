@@ -126,6 +126,7 @@ pub mod pr_status;
 pub mod preview_runtime;
 pub mod preview_server;
 pub mod process_group;
+pub mod project_folders;
 pub mod prompt_audit;
 pub mod prompt_caching_env;
 pub mod prompt_events;

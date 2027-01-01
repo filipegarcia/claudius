@@ -69,7 +69,7 @@ use crate::session_search::Limits;
 use crate::settings::{self, Scope};
 use crate::{
     collate, db_agents, js_date, js_num, js_string, managed_settings, node_fs, node_path, paths,
-    session_accounts, sessions_db, usage_seed,
+    project_folders, session_accounts, sessions_db, usage_seed, workspace_relocate,
 };
 
 /// What a call threw: the `err.message` the route answers with.
@@ -1167,19 +1167,31 @@ pub fn aggregate(
     clock: &Clock,
     table: &mut dyn FnMut() -> Arc<PricingTable>,
 ) -> Result<Value, Thrown> {
-    let dir = project_dir(cwd);
-    let Some(summaries) = summarize_project_dir(&dir, &clock.tz)? else {
+    let own = project_dir(cwd);
+    // The TS looks only in the first (GF506).
+    let mut dirs: Vec<String> = project_folders::of(&workspace_relocate::projects_base(), cwd)
+        .map_or(vec![], |all| {
+            all.into_iter().skip(1).map(|f| f.dir).collect()
+        });
+    dirs.insert(0, own);
+    let mut found = Vec::new();
+    for dir in &dirs {
+        if let Some(summaries) = summarize_project_dir(dir, &clock.tz)? {
+            found.push((dir, summaries));
+        }
+    }
+    if found.is_empty() {
         return Ok(empty_report());
-    };
+    }
     let table = table();
     let pricing = resolve_pricing(cwd);
 
-    let mut files: Vec<&FileSummary> = summaries
+    let mut files: Vec<(&String, &FileSummary)> = found
         .iter()
-        .map(|f| &**f)
-        .filter(|f| !f.rows.is_empty())
+        .flat_map(|(dir, all)| all.iter().map(|f| (*dir, &**f)))
+        .filter(|(_, f)| !f.rows.is_empty())
         .collect();
-    v8_sort(&mut files, |a, b| file_order(a, b));
+    v8_sort(&mut files, |a, b| file_order(a.1, b.1));
 
     let mut pricer = Pricer::new(&table);
     let mut dedup: HashSet<&str, Fx> = HashSet::default();
@@ -1188,7 +1200,7 @@ pub fn aggregate(
     let mut sessions: IndexMap<String, SessionAcc> = IndexMap::new();
     let mut total = 0.0;
 
-    for file in &files {
+    for (dir, file) in &files {
         let mut session_usd = 0.0;
         let mut session_turns = 0.0;
         let mut hist: FxIndexMap<String, f64> = IndexMap::default();
@@ -1222,7 +1234,7 @@ pub fn aggregate(
         if session_turns == 0.0 {
             continue; // fully duplicated elsewhere
         }
-        let id = session_id_for_transcript(&dir, &file.path);
+        let id = session_id_for_transcript(dir, &file.path);
         match sessions.get_mut(&id) {
             None => {
                 sessions.insert(

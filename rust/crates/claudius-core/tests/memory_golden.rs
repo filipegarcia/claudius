@@ -672,6 +672,12 @@ fn module_scenarios_match_the_ts() {
                 continue;
             }
             calls += 1;
+            // Claude Code takes the real folder and shortens a long name
+            // (GF506, `tests/linked_workspace.rs`).
+            let cwd = step["call"][1].as_str().unwrap_or("");
+            if cwd == "$ROOT/project/" || cwd.starts_with("$ROOT/long/") {
+                continue;
+            }
             let args = w.ph.deep_abs(&step["call"]);
             let before = snapshot(&w);
             let run = || {
