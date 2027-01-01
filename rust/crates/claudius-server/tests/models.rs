@@ -86,6 +86,8 @@ impl Env {
         set("MODELS_WRAP_DIR", &wrap);
         set("MODELS_WRAP_FAKE", &fake_bin());
         vars.insert("PATH".into(), "/usr/bin:/bin:/usr/sbin:/sbin".into());
+        // That is what the Dock gives: no look for the login shell's (GF357).
+        vars.insert("CLAUDIUS_LOGIN_PATH".into(), "0".into());
         Env { world, wrap, vars }
     }
 
