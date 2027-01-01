@@ -1377,6 +1377,8 @@ impl SettingsScreen {
                 set_default_on(&s, key, on)
             } else if key == "queueDispatchMode" {
                 set_asap(&s, key, on)
+            } else if key == "autoDreamEnabled" {
+                next_auto_dream(&s)
             } else {
                 set_flag(&s, key, on)
             }
@@ -1613,6 +1615,19 @@ pub fn set_flag(settings: &Value, key: &str, on: bool) -> Option<Value> {
     } else {
         next.remove(key);
     }
+    Some(Value::Object(next))
+}
+
+/// The next state of `autoDreamEnabled` (GF228): not set, on, off, and not
+/// set again. Claude Code decides while it isn't set, so off has to be
+/// written; the React page deletes the key instead.
+pub fn next_auto_dream(settings: &Value) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    match next.get("autoDreamEnabled").and_then(Value::as_bool) {
+        None => next.insert("autoDreamEnabled".into(), Value::Bool(true)),
+        Some(true) => next.insert("autoDreamEnabled".into(), Value::Bool(false)),
+        Some(false) => next.remove("autoDreamEnabled"),
+    };
     Some(Value::Object(next))
 }
 
@@ -3678,7 +3693,10 @@ impl SettingsScreen {
                 "autoDreamEnabled",
                 "Enable background memory consolidation (auto-dream). When set, overrides the server-side default.",
                 flag("autoDreamEnabled"),
-                self.override_note_text(scope, "autoDreamEnabled"),
+                self.override_note_text(scope, "autoDreamEnabled").or_else(|| {
+                    let unset = draft.get("autoDreamEnabled").is_none_or(Value::is_null);
+                    unset.then(|| "Not set: Claude Code decides.".to_owned())
+                }),
                 c,
                 cx,
             ));
@@ -4145,6 +4163,20 @@ mod tests {
         );
         let on = json!({ "autoDreamEnabled": true });
         assert_eq!(set_flag(&on, "autoDreamEnabled", false).unwrap(), json!({}));
+    }
+
+    /// GF228.
+    #[test]
+    fn auto_dream_can_be_turned_off() {
+        let mut s = json!({});
+        for want in [
+            json!({"autoDreamEnabled": true}),
+            json!({"autoDreamEnabled": false}),
+            json!({}),
+        ] {
+            s = next_auto_dream(&s).unwrap();
+            assert_eq!(s, want);
+        }
     }
 
     #[test]
