@@ -820,6 +820,9 @@ impl ComposerView {
         if self.model.session_id() == id {
             return;
         }
+        if let Some(id) = id {
+            claudius_core::last_chat::used(id);
+        }
         let outs = self.model.bind(id);
         self.reread(window, cx);
         self.run(outs, window, cx);

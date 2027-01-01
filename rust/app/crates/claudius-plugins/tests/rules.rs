@@ -3514,3 +3514,16 @@ fn only_the_user_scope_is_there_without_a_workspace() {
     p.set_cwd("");
     assert_eq!(p.scope, Scope::User);
 }
+
+/// GF682.
+#[test]
+fn the_chat_last_in_front_is_the_session() {
+    claudius_core::last_chat::used("gf682-front");
+    let (mut p, _) = PluginsPage::mount(CWD);
+    let rows = ["gf682-old", "gf682-front"].map(|id| SessionRow {
+        id: Some(id.into()),
+        cwd: Some(CWD.into()),
+    });
+    p.sessions_settled(1, Ok(Some(rows.to_vec())));
+    assert_eq!(p.session_id.as_deref(), Some("gf682-front"));
+}

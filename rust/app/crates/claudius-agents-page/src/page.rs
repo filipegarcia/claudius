@@ -290,7 +290,7 @@ impl AgentsPage {
             return Vec::new();
         }
         let arr = match reply {
-            Ok(arr) => arr,
+            Ok(arr) => claudius_core::last_chat::first(arr),
             Err(e) => {
                 self.loaded_error = Some(e).filter(|e| !e.is_empty());
                 return Vec::new();
