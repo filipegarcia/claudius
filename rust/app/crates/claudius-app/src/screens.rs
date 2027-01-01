@@ -631,8 +631,8 @@ fn slow_open(this: &Shell, at: PaneId, cx: &mut Context<Shell>) -> Option<AnyEle
 
 /// The chat route's active tab in workspace `ws`, as [`chat`] shows it.
 fn active_tab(this: &Shell, ws: &str) -> Option<TabView> {
-    let views = this.state.tab_views(this.bound_state(ws), this.now_year);
-    views.into_iter().find(|t| t.active)
+    this.state
+        .active_tab_view(this.bound_state(ws), this.now_year)
 }
 
 /// Whether the chat route draws `tab`'s transcript, and so its prompt

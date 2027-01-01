@@ -11,6 +11,16 @@ use crate::nav::{self, FocusLevel, NavItem};
 use crate::route::{self, Route, WorkspacePage};
 use crate::tabs::{TabStrip, TabView};
 
+thread_local! {
+    static TAB_VIEW_BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread built a view of each tab (GF659's test).
+#[doc(hidden)]
+pub fn tab_view_builds() -> u64 {
+    TAB_VIEW_BUILDS.with(std::cell::Cell::get)
+}
+
 /// Work for the data source.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
@@ -526,6 +536,27 @@ impl ShellState {
         self.tab_views_titled(bound_state, None, now_year)
     }
 
+    /// The chat's workspace's active tab ([`Self::chat_workspace`]), without
+    /// building a view of each tab (GF659).
+    pub fn active_tab_id(&self) -> Option<&str> {
+        let ws = self.chat_workspace()?;
+        self.data.get(&ws.id)?.strip.active()
+    }
+
+    /// The same tab as drawn, by the session list alone.
+    pub fn active_tab_view(
+        &self,
+        bound_state: Option<ActiveSessionState>,
+        now_year: i32,
+    ) -> Option<TabView> {
+        let d = self.data.get(&self.chat_workspace()?.id)?;
+        let id = d.strip.active()?;
+        Some(
+            d.strip
+                .view_titled(id, &d.sessions, bound_state, None, now_year),
+        )
+    }
+
     /// The chat's workspace's tabs as drawn ([`Self::chat_workspace`]: on
     /// a kept, deleted workspace its own strip, as `ChatSurface` keeps its
     /// `openTabs`), in strip order: the chat's session's tab is labelled by
@@ -542,6 +573,7 @@ impl ShellState {
         let Some(d) = self.data.get(&ws.id) else {
             return Vec::new();
         };
+        TAB_VIEW_BUILDS.with(|n| n.set(n.get() + 1));
         d.strip
             .tabs()
             .iter()

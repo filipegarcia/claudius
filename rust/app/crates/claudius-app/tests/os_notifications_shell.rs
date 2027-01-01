@@ -593,3 +593,32 @@ fn back_and_forward_off_the_chat_show_no_session() {
     assert_eq!(ui.session_reads(), [(W1.to_owned(), SHOWN.to_owned())]);
     assert!(!ui.unread("n3"));
 }
+
+/// GF837: a window that shows again reads the workspaces and the unread
+/// counts, focused or not, and once when it gets the focus too.
+#[test]
+fn a_window_shown_again_reads_once() {
+    for focused in [false, true] {
+        let mut app = app();
+        let mut ui = open(&mut app, None);
+        ui.away();
+        ui.cx.simulate_visibility_change(WindowVisibility::Hidden);
+        ui.settle();
+        ui.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(5));
+        let counts = |ui: &Ui| {
+            let calls = ui.data.calls();
+            calls.iter().filter(|c| matches!(c, Call::Counts)).count()
+        };
+        let before = (ui.shell_data.workspace_reads(), counts(&ui));
+        ui.cx.simulate_visibility_change(WindowVisibility::Visible);
+        ui.settle();
+        if focused {
+            ui.regain();
+        }
+        let after = (ui.shell_data.workspace_reads(), counts(&ui));
+        let read = (after.0 - before.0, after.1 - before.1);
+        assert_eq!(read, (1, 1), "focused: {focused}");
+    }
+}
