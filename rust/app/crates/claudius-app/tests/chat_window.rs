@@ -58,7 +58,13 @@ fn app() -> TestAppContext {
 }
 
 fn open(app: &mut TestAppContext) -> (Entity<Shell>, AnyWindowHandle, VisualTestContext) {
-    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    open_with(app, Arc::new(FixtureShellData::builtin()))
+}
+
+fn open_with(
+    app: &mut TestAppContext,
+    data: Arc<dyn ShellData>,
+) -> (Entity<Shell>, AnyWindowHandle, VisualTestContext) {
     let src = FixtureTranscripts::builtin();
     let fx = FixtureComposer::builtin(src.clone(), None);
     let transcripts: Arc<dyn TranscriptSource> = src;
@@ -665,4 +671,61 @@ fn closing_a_tab_drops_its_view_and_prompts() {
     assert_eq!(kept(&cx, &there), (false, false));
     assert!(view.upgrade().is_none());
     assert_eq!(kept(&cx, &here), (true, true));
+}
+
+/// GF647: the transcript on screen is the one that isn't at rest, with no
+/// prompt source and on the way to another page and back.
+#[test]
+fn only_the_transcript_on_screen_is_awake() {
+    let mut app = app();
+    let (shell, _main, mut cx) = open(&mut app);
+    let ids = tabs(&shell, &mut cx);
+    let here = primary_tab(&shell, &mut cx).unwrap();
+    let there = ids.iter().find(|id| **id != here).unwrap().clone();
+    let awake = |cx: &VisualTestContext, id: &str| {
+        cx.read(|cx| shell.read(cx).chat_view(id).unwrap().read(cx).is_shown())
+    };
+    assert!(awake(&cx, &here));
+    shell.update(&mut cx, |s, cx| s.select_tab_routed(&there, cx));
+    cx.settle();
+    assert_eq!((awake(&cx, &here), awake(&cx, &there)), (false, true));
+    let chat = cx.read(|cx| shell.read(cx).state().route().clone());
+    shell.update(&mut cx, |s, cx| s.open_url("/cost", cx));
+    cx.settle();
+    assert!(!awake(&cx, &there));
+    shell.update(&mut cx, |s, cx| s.navigate(chat, cx));
+    cx.settle();
+    assert_eq!((awake(&cx, &here), awake(&cx, &there)), (false, true));
+}
+
+/// GF1122: a workspace's icon is freed when another takes its place.
+#[test]
+fn a_replaced_workspace_icon_is_freed() {
+    use claudius_workspaces_ui::WorkspacesData as _;
+    use futures::FutureExt as _;
+    // A red pixel and a blue one.
+    const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+    const BLUE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC";
+    let data = FixtureShellData::builtin();
+    let workspaces = data.workspaces_data();
+    let id = data.snapshot().workspaces.active_id.clone().unwrap();
+    let upload = |png: &str| {
+        let bytes = claudius_core::asset_ingest::buffer_from_base64(png);
+        assert!(workspaces.upload_icon(&id, bytes).now_or_never().unwrap());
+    };
+    upload(RED);
+    let mut app = app();
+    let (shell, _main, mut cx) = open_with(&mut app, Arc::new(data));
+    let drawn = |cx: &VisualTestContext| {
+        cx.read(|cx| shell.read(cx).icon_image(&id).and_then(|icon| icon.drawn()))
+    };
+    let first = drawn(&cx).expect("the icon is drawn");
+    assert!(cx.update(|window, _| window.has_image_atlas_entry(&first)));
+    upload(BLUE);
+    // The list is read again as the window comes back.
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    cx.settle();
+    assert_ne!(drawn(&cx).expect("the new icon is drawn").id, first.id);
+    assert!(!cx.update(|window, _| window.has_image_atlas_entry(&first)));
 }

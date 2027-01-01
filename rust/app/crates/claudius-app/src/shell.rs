@@ -829,19 +829,21 @@ impl Shell {
     /// The views of closed tabs go, and one that isn't shown rests: no
     /// timer, no decoded pictures (GF647, GF1122).
     fn sync_kept_views(&mut self, cx: &mut Context<Self>) {
-        let main = self.prompt_tab();
-        let split = self.split_chat_tab().filter(|_| self.split_open());
+        // With every tab closed, the live chat's prompts stay (GF394).
+        let (tab, prompt_tab) = (self.chat_tab(), self.prompt_tab());
+        let split = self.split_chat_tab();
         let state = &self.state;
+        self.prompts
+            .retain(|(id, _)| prompt_tab.as_ref() == Some(id) || state.is_open_tab(id));
+        self.split.prompts.retain(|(id, _)| state.is_open_tab(id));
         let lists = [
-            (&main, &mut self.chat_views, &mut self.prompts),
-            (&split, &mut self.split.chat_views, &mut self.split.prompts),
+            (tab, &mut self.chat_views),
+            (split, &mut self.split.chat_views),
         ];
-        for (shown, views, prompts) in lists {
-            let keep = |id: &String| shown.as_ref() == Some(id) || state.is_open_tab(id);
-            views.retain(|(id, _)| keep(id));
-            prompts.retain(|(id, _)| keep(id));
+        for (tab, views) in lists {
+            views.retain(|(id, _)| tab.as_ref() == Some(id) || state.is_open_tab(id));
             for (id, view) in views {
-                let shown = shown.as_ref() == Some(id);
+                let shown = tab.as_ref() == Some(id);
                 view.update(cx, |v, cx| v.set_shown(shown, cx));
             }
         }

@@ -1568,6 +1568,11 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// See [`Self::set_shown`].
+    pub fn is_shown(&self) -> bool {
+        self.shown
+    }
+
     /// Whether the one-second tick runs (a running timer shows).
     pub fn ticking(&self) -> bool {
         self.ticker.is_some()

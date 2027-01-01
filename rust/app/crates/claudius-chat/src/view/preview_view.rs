@@ -110,7 +110,7 @@ pub(super) enum Loaded {
     Loading,
     /// Decoded, with its intrinsic size.
     Ready(Picture, (f32, f32)),
-    /// As fetched, while the view isn't shown.
+    /// As fetched, while it isn't on screen.
     Resting(Arc<Image>, (f32, f32)),
     Failed,
 }
@@ -144,6 +144,18 @@ struct Entry {
 }
 
 impl Entry {
+    fn decoded_bytes(&self) -> usize {
+        let Loaded::Ready(picture, _) = &self.loaded else {
+            return 0;
+        };
+        picture.drawn().map_or(0, |drawn| {
+            (0..drawn.frame_count())
+                .filter_map(|frame| drawn.as_bytes(frame))
+                .map(<[u8]>::len)
+                .sum()
+        })
+    }
+
     fn rest(&mut self) {
         if let Loaded::Ready(picture, size) = &self.loaded {
             self.loaded = Loaded::Resting(picture.image().clone(), *size);
@@ -209,32 +221,18 @@ impl PreviewStore {
     pub(super) fn start_frame(&mut self, limit: usize) {
         let last = self.frame;
         self.frame += 1;
-        let mut held = Vec::new();
-        for (url, entry) in &self.images {
-            if let Loaded::Ready(picture, _) = &entry.loaded
-                && let Some(drawn) = picture.drawn()
-            {
-                let frames = 0..drawn.frame_count();
-                let bytes: usize = frames
-                    .filter_map(|f| drawn.as_bytes(f))
-                    .map(<[u8]>::len)
-                    .sum();
-                held.push((entry.used, bytes, url.clone()));
-            }
-        }
-        let mut total: usize = held.iter().map(|(_, bytes, _)| bytes).sum();
+        let mut total: usize = self.images.values().map(Entry::decoded_bytes).sum();
         if total <= limit {
             return;
         }
-        held.sort_unstable();
-        for (used, bytes, url) in held {
-            if total <= limit || used == last {
+        let mut held: Vec<&mut Entry> = self.images.values_mut().collect();
+        held.sort_unstable_by_key(|entry| entry.used);
+        for entry in held {
+            if total <= limit || entry.used == last {
                 break;
             }
-            if let Some(entry) = self.images.get_mut(&url) {
-                entry.rest();
-            }
-            total -= bytes;
+            total -= entry.decoded_bytes();
+            entry.rest();
         }
     }
 
