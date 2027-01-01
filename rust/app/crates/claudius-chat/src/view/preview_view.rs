@@ -122,6 +122,8 @@ pub(super) struct PreviewStore {
     images: HashMap<String, Entry>,
     /// The HTML previews' remote content, by frame key (GF459).
     pub(super) remote: HashMap<String, super::html_frame::Remote>,
+    /// Whether the last draw had an HTML preview open.
+    pub(super) page_drawn: bool,
     /// The fetches sent so far.
     fetches: u64,
 }

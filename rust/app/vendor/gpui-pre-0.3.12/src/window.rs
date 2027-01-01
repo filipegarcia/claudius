@@ -2653,6 +2653,16 @@ impl Window {
         }
     }
 
+    /// Claudius GP33: whether the view, or one drawn inside it last, was
+    /// notified since this draw began.
+    pub(crate) fn changed_in_draw(&self, view: EntityId) -> bool {
+        let tree = &self.rendered_frame.dispatch_tree;
+        let changed = &self.invalidator.inner.borrow().dirty_views;
+        changed
+            .iter()
+            .any(|&id| tree.view_path_reversed(id).any(|v| v == view))
+    }
+
     pub(crate) fn refresh_visibility(&mut self, cx: &mut App) {
         let visibility = self.platform_window.visibility();
         if self.visibility != visibility {

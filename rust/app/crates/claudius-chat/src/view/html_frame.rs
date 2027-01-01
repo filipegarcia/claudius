@@ -121,6 +121,7 @@ pub(super) fn remote_gate(
             let _ = view.update(cx, |_, cx| cx.notify());
         })
     };
+    lock(store).page_drawn = true;
     RemoteGate {
         state: lock(store).remote.get(key).copied(),
         asked: set(Remote::Asked),

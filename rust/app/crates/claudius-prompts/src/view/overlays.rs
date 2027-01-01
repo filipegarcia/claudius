@@ -896,8 +896,17 @@ impl InlineAsk {
     }
 
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
-        self.colors = Colors::of(theme);
-        let (colors, label) = (self.colors, self.target.session_label());
+        let (colors, label) = (Colors::of(theme), self.target.session_label());
+        // The host says it at each of its draws.
+        let same = colors == self.colors
+            && self
+                .view
+                .as_ref()
+                .is_none_or(|v| v.read(cx).session_label == label);
+        if same {
+            return;
+        }
+        self.colors = colors;
         if let Some(v) = &self.view {
             v.update(cx, |v, _| v.set_colors(colors, label));
         }

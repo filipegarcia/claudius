@@ -93,8 +93,8 @@ use gpui_kit::{
     ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
     ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
     MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
-    Window, div, list, point, px, relative,
+    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _, StyledImage as _,
+    Subscription, Task, Window, div, list, point, px, relative,
 };
 
 use crate::cards::{
@@ -638,6 +638,7 @@ pub struct TranscriptView {
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
+    rows_built: usize,
     /// The thumbnail open in the lightbox (U05h).
     lightbox: Option<lightbox::Zoom>,
     /// Its picture at full size, kept while it is open.
@@ -808,6 +809,7 @@ impl TranscriptView {
             tab_slot: TabSlot::default(),
             ticker: None,
             ticks: 0,
+            rows_built: 0,
             lightbox: None,
             lightbox_picture: None,
             focus: cx.focus_handle(),
@@ -1238,7 +1240,7 @@ impl TranscriptView {
     pub fn set_file_link(&mut self, link: Option<FileLink>, cx: &mut Context<Self>) {
         if self.opts.file_link != link {
             self.opts.file_link = link;
-            self.refresh(cx);
+            self.redraw(cx);
         }
     }
 
@@ -1260,7 +1262,7 @@ impl TranscriptView {
             *o = show_previews;
             *e = editor.to_owned();
             *w = workflow_size.to_owned();
-            self.refresh(cx);
+            self.redraw(cx);
         }
     }
 
@@ -1468,8 +1470,7 @@ impl TranscriptView {
         self.preview_server.is_some()
     }
 
-    /// After an option the view reads as it draws and no row reads
-    /// (`show_timestamps`, `levers`, `auto_continue`): the rows patch to
+    /// After an option the view reads as it draws: the rows can patch to
     /// themselves (U05y), so the frame is asked for here.
     fn redraw(&mut self, cx: &mut Context<Self>) {
         self.refresh(cx);
@@ -1530,6 +1531,24 @@ impl TranscriptView {
         self.ticks
     }
 
+    /// How often a row was built to be drawn (tests).
+    pub fn rows_built(&self) -> usize {
+        self.rows_built
+    }
+
+    /// `view` for a host that draws itself more often than the chat changes
+    /// (each key typed in the message box): the chat's last picture, until
+    /// the chat is notified, also by the host as it draws. An open HTML
+    /// preview has the chat drawn each time, as its web page looks then
+    /// whether something covers it.
+    pub fn kept(view: &Entity<Self>, cx: &App) -> AnyElement {
+        if preview_view::lock(&view.read(cx).previews).page_drawn {
+            return view.clone().into_any_element();
+        }
+        let style = StyleRefinement::default().flex_1().min_h_0().size_full();
+        view.clone().cached(style).into_any_element()
+    }
+
     /// Whether a row draws something the clock changes: a running card's
     /// timer, or a rate-limit countdown that hasn't reached its reset.
     fn needs_tick(&self) -> bool {
@@ -1583,7 +1602,7 @@ impl TranscriptView {
             }
         }
         self.opts.verbose = level;
-        self.refresh(cx);
+        self.redraw(cx);
     }
 
     /// The Workflow / ProposeGoal cards on the list: key, open, and their
@@ -1761,9 +1780,7 @@ impl TranscriptView {
             closed.retain(|k, _| self.call_card(k).is_some_and(|c| c.search_hit));
             self.opts.search_closed = closed;
         }
-        if !query_changed {
-            cx.notify();
-        }
+        cx.notify();
     }
 
     /// Inline find highlights currently applied to cached markdown block `key`
@@ -2770,6 +2787,7 @@ impl TranscriptView {
     }
 
     fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.rows_built += 1;
         let Some(row) = self.transcript.rows.get(ix).cloned() else {
             return self.render_tail(ix);
         };
@@ -4739,6 +4757,7 @@ fn thinking(
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
+        preview_view::lock(&self.previews).page_drawn = false;
         // The rows render after this, in this frame's layout.
         self.a11y_on = self.a11y_always || window.is_a11y_active();
         self.a11y_log.borrow_mut().clear();
