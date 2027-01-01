@@ -146,17 +146,11 @@ async fn status() -> Response {
         Ok(Err(e)) => return failed("status", &e.message),
         Err(e) => return failed("status", &e.to_string()),
     };
-    let is_repo = git::is_git_checkout(&root).await;
-    let head = if is_repo {
-        git::head_sha(&root).await.ok()
-    } else {
-        None
-    };
-    let branch = if is_repo {
-        git::current_branch(&root).await.unwrap_or(None)
-    } else {
-        None
-    };
+    let git::Checkout {
+        is_repo,
+        head,
+        branch,
+    } = git::checkout(&root).await;
     // A `pending` the live HEAD already contains (an outside `git pull`) is
     // left off the answer; the file keeps it until the next check.
     let mut state = file.state;

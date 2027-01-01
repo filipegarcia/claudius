@@ -14,7 +14,9 @@
 //! content type and body text ("threw" is Next's empty 500), leave the same
 //! `updater.json`, make the same upstream requests, and make the fake `git`
 //! log the same calls (cwd, argv, `GIT_TERMINAL_PROMPT`, `GIT_ASKPASS`,
-//! `PATH`'s first entry).
+//! `PATH`'s first entry). The one call the status asks everything with first
+//! (GP39) isn't in the recording: it is left out, and the fake `git` refuses
+//! it, so the three recorded ones follow.
 //!
 //! The recorder ran on a counter clock; this server runs on the real one,
 //! so timestamps compare as `$T`. On a git other than the recorder's, the
@@ -288,7 +290,12 @@ impl Replay {
                 let p = self.p(CALLS);
                 let text = std::fs::read_to_string(&p).unwrap_or_default();
                 let _ = std::fs::remove_file(&p);
-                let got = self.norm(&text);
+                let once = "[rev-parse] [--is-inside-work-tree] [HEAD] [--abbrev-ref] [HEAD]";
+                let got: String = self
+                    .norm(&text)
+                    .split_inclusive('\n')
+                    .filter(|l| !l.contains(once))
+                    .collect();
                 let want = s["text"].as_str().unwrap();
                 if got != want {
                     self.fail("calls", format!("\n got: {got}\nwant: {want}"));
