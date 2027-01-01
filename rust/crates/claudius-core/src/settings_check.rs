@@ -416,6 +416,68 @@ pub fn introduced(current: &Map<String, Value>, next: &Map<String, Value>) -> Ve
         .collect()
 }
 
+/// Takes out of `next` the values that keep Claude Code from reading the file
+/// and that `current` doesn't have: the file's own value comes back, or none.
+/// Answers what was taken out ([`Problem::message`]).
+pub fn leave_out(current: &Map<String, Value>, next: &mut Map<String, Value>) -> Vec<String> {
+    let mut out = Vec::new();
+    // One at a time: what goes from a list moves the rest of it.
+    while let Some(problem) = introduced(current, next).into_iter().next() {
+        if !take_out(current, next, &problem.path) {
+            // The whole setting, then.
+            let key = problem.path.split('.').next().unwrap_or_default();
+            if !put_back(next, key, current.get(key).cloned()) {
+                break;
+            }
+        }
+        out.push(problem.message());
+    }
+    out
+}
+
+fn take_out(current: &Map<String, Value>, next: &mut Map<String, Value>, path: &str) -> bool {
+    let parts: Vec<&str> = path.split('.').collect();
+    let Some((last, parents)) = parts.split_last() else {
+        return false;
+    };
+    let old = at(current, path)
+        .filter(|v| at(next, path) != Some(v))
+        .cloned();
+    let Some((first, rest)) = parents.split_first() else {
+        return put_back(next, last, old);
+    };
+    let Some(mut list) = next.get_mut(*first) else {
+        return false;
+    };
+    for key in rest {
+        let inner = match list {
+            Value::Object(m) => m.get_mut(*key),
+            Value::Array(a) => key.parse::<usize>().ok().and_then(|i| a.get_mut(i)),
+            _ => None,
+        };
+        let Some(inner) = inner else { return false };
+        list = inner;
+    }
+    match list {
+        Value::Object(m) => put_back(m, last, old),
+        Value::Array(a) => match last.parse::<usize>() {
+            Ok(i) if i < a.len() => {
+                a.remove(i);
+                true
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn put_back(m: &mut Map<String, Value>, key: &str, old: Option<Value>) -> bool {
+    match old {
+        Some(old) => m.insert(key.to_owned(), old).is_some(),
+        None => m.shift_remove(key).is_some(),
+    }
+}
+
 /// What a route answers for [`introduced`] problems.
 pub fn refusal(found: &[Problem]) -> Option<String> {
     let first = found.first()?;
