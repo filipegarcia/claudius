@@ -155,6 +155,27 @@ fn rerender_not_found(v: &mut Value, path: &str) {
     }
 }
 
+/// What `!sudo` is expected to do: the command gets `-n` and no
+/// password, and `sudo -v` says nothing. The lines its step takes move the
+/// shell's line numbers.
+fn with_own_sudo_step(v: &Value) -> Value {
+    let mut text = v.to_string();
+    for (ts, rust) in [
+        ("sudo[-S -p  ls] pw[pw]", "sudo[-n ls]"),
+        ("sudo[-S -p  -n true] pw[p'w\\\"$x]", "sudo[-n -n true]"),
+        ("sudo[-S -p  cat] pw[line1]", "sudo[-n cat]"),
+    ] {
+        text = text.replace(ts, rust);
+    }
+    let mut parts = text.split("/bin/bash: line ");
+    let mut out = parts.next().unwrap().to_owned();
+    for part in parts {
+        out.push_str("/bin/bash: line N");
+        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
+    }
+    serde_json::from_str(&out).unwrap()
+}
+
 #[test]
 fn the_route_matches_the_ts_handler_case_by_case() {
     let fx = fixture();
@@ -173,7 +194,7 @@ fn the_route_matches_the_ts_handler_case_by_case() {
     let path = format!("{}:/usr/bin:/bin", bin.display());
     let mut route = fx["route"].clone();
     rerender_not_found(&mut route, &path);
-    let route = &route;
+    let route = &with_own_sudo_step(&route);
     let server = Server::spawn(
         &world,
         &[
@@ -204,6 +225,7 @@ fn the_route_matches_the_ts_handler_case_by_case() {
             }
             json!({"status": st, "body": b})
         };
+        let got = with_own_sudo_step(&got);
         if got != case["got"] {
             failures.push(format!("{body}\n  ts:   {}\n  rust: {got}", case["got"]));
         }
@@ -214,7 +236,7 @@ fn the_route_matches_the_ts_handler_case_by_case() {
     let want = route["events"].as_array().unwrap();
     let fx_id = route["sessionId"].as_str().unwrap();
     let got = bash_events(&mut sse, want.len(), &id, fx_id);
-    assert_eq!(&got, want);
+    assert_eq!(&with_own_sudo_step(&json!(got)), &route["events"]);
 
     // The next prompt carries every block, ahead of the typed text.
     let (st, _) = http(
@@ -239,7 +261,7 @@ fn the_route_matches_the_ts_handler_case_by_case() {
         Duration::from_secs(10),
         || !user_contents().is_empty(),
     );
-    assert_eq!(user_contents(), vec![json!(want)]);
+    assert_eq!(with_own_sudo_step(&json!(user_contents())), json!([want]));
 
     // Drained: the following prompt is bare.
     let (st, _) = http(

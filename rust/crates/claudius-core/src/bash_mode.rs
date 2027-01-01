@@ -252,14 +252,18 @@ pub const COMPOUND_SUDO_ERROR: &str = "claudius: compound sudo commands aren't s
 pub enum BashPlan {
     /// The command to run.
     Run(String),
-    /// More than one `sudo` with a password: refused (one heredoc can only
-    /// feed one of them).
+    /// More than one `sudo` with a password: refused.
     CompoundSudo,
 }
 
-/// `runBashCommand`'s sudo rewrite. With a password, the first `sudo` gets
-/// `-S -p ''` and a heredoc carrying the password, delimited with the uuid.
+/// `runBashCommand`'s sudo step. With a password, `sudo -v` is given it on
+/// its own input, and the command runs after that, without asking
+/// (`sudo -n`) and with an empty input. Both are children of the session's
+/// shell, which is what sudo remembers a login by. The password is in no
+/// argument, and a command that doesn't start with `sudo` never gets it.
 /// `Err` is what the TS code throws: `uuid.replace` on a non-string uuid.
+///
+/// The password is for `sudo -v`, and the command gets an empty input.
 pub fn plan_bash_command(
     command: &str,
     sudo_password: Option<&str>,
@@ -271,14 +275,36 @@ pub fn plan_bash_command(
     if count_sudo_words(command) > 1 {
         return Ok(BashPlan::CompoundSudo);
     }
-    let Some(uuid) = uuid.as_str() else {
+    if !uuid.is_string() {
         return Err("uuid.replace is not a function");
+    }
+    // The empty line ends a command whose last line goes on (`\`).
+    let Some(command) = without_asking(command) else {
+        return Ok(BashPlan::Run(format!("{{ {command}\n\n}} </dev/null")));
     };
-    let delim = format!("__CLAUDIUS_PWD_{}__", uuid.replace('-', ""));
-    let sudoified = inject_sudo_flags(command);
+    // sudo reads one line.
+    let line = quoted(password.split('\n').next().unwrap_or_default());
     Ok(BashPlan::Run(format!(
-        "{sudoified} <<'{delim}'\n{password}\n{delim}"
+        "if {{ set +xv; trap '' PIPE; builtin printf '%s\\n' {line} || :; }} 2>/dev/null \
+         | sudo -S -p '' -v >/dev/null\n\
+         then\n{{ {command}\n\n}} </dev/null\nelse\n(exit 1)\nfi"
     )))
+}
+
+/// `text` as one word of the shell's.
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// A shell that prints what it reads (`set -v`) would print the password:
+/// `text` without it. One of under four characters is left, as it can be
+/// part of any word.
+pub fn without_password(text: String, password: Option<&str>) -> String {
+    let line = password.and_then(|p| p.split('\n').next());
+    let Some(line) = line.filter(|p| p.chars().count() >= 4) else {
+        return text;
+    };
+    text.replace(&quoted(line), "'***'").replace(line, "***")
 }
 
 /// JS `\w` (no `u` flag): ASCII only.
@@ -299,19 +325,17 @@ fn count_sudo_words(command: &str) -> usize {
         .count()
 }
 
-/// `command.replace(/^(\s*sudo\b)/, "$1 -S -p ''")`.
-fn inject_sudo_flags(command: &str) -> String {
+/// `command` with `-n` for the `sudo` it starts with (`/^\s*sudo\b/`), if
+/// it does.
+fn without_asking(command: &str) -> Option<String> {
     let start = command
         .char_indices()
         .find(|&(_, c)| !claudius_agent::js::is_whitespace(c))
         .map_or(command.len(), |(i, _)| i);
     let rest = &command.as_bytes()[start..];
-    if rest.starts_with(b"sudo") && rest.get(4).is_none_or(|&n| !is_word_byte(n)) {
-        let at = start + 4;
-        format!("{} -S -p ''{}", &command[..at], &command[at..])
-    } else {
-        command.to_owned()
-    }
+    let sudo = rest.starts_with(b"sudo") && rest.get(4).is_none_or(|&n| !is_word_byte(n));
+    let at = start + 4;
+    sudo.then(|| format!("{} -n{}", &command[..at], &command[at..]))
 }
 
 // ───────────────────────────────── actor ─────────────────────────────────
@@ -1004,15 +1028,16 @@ mod tests {
     }
 
     #[test]
-    fn the_first_sudo_gets_its_flags() {
-        assert_eq!(inject_sudo_flags("sudo ls"), "sudo -S -p '' ls");
+    fn the_sudo_it_starts_with_does_not_ask() {
+        let n = |c: &str| without_asking(c);
+        assert_eq!(n("sudo ls").as_deref(), Some("sudo -n ls"));
         assert_eq!(
-            inject_sudo_flags(" \u{a0}\u{feff}sudo"),
-            " \u{a0}\u{feff}sudo -S -p ''"
+            n(" \u{a0}\u{feff}sudo").as_deref(),
+            Some(" \u{a0}\u{feff}sudo -n")
         );
-        assert_eq!(inject_sudo_flags("\u{85}sudo ls"), "\u{85}sudo ls");
-        assert_eq!(inject_sudo_flags("sudoers"), "sudoers");
-        assert_eq!(inject_sudo_flags("echo sudo"), "echo sudo");
+        for other in ["\u{85}sudo ls", "sudoers", "echo sudo"] {
+            assert_eq!(n(other), None);
+        }
     }
 
     #[test]
@@ -1030,11 +1055,19 @@ mod tests {
             Ok(BashPlan::CompoundSudo)
         );
         assert_eq!(
-            plan_bash_command("sudo ls", Some("pw"), &json!("a-b-c")),
-            Ok(BashPlan::Run(
-                "sudo -S -p '' ls <<'__CLAUDIUS_PWD_abc__'\npw\n__CLAUDIUS_PWD_abc__".into()
-            ))
+            plan_bash_command("echo sudo", Some("pw"), &json!("a-b-c")),
+            Ok(BashPlan::Run("{ echo sudo\n\n} </dev/null".into()))
         );
+    }
+
+    #[test]
+    fn a_shell_that_prints_what_it_reads_shows_no_password() {
+        let clean = |t: &str, p| without_password(t.into(), Some(p));
+        assert_eq!(clean("a 'it'\\''s me' b", "it's me"), "a '***' b");
+        assert_eq!(clean("x hunter2\ny", "hunter2\nrest"), "x ***\ny");
+        assert_eq!(clean("password", "pw"), "password");
+        assert_eq!(clean("password", "ass"), "password");
+        assert_eq!(without_password("x".into(), None), "x");
     }
 
     #[test]

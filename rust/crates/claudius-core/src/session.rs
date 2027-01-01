@@ -7041,7 +7041,13 @@ impl Session {
                 timed_out: false,
             },
             crate::bash_mode::BashPlan::Run(wrapped) => {
-                bash.exec(&wrapped, crate::bash_mode::DEFAULT_TIMEOUT).await
+                let r = bash.exec(&wrapped, crate::bash_mode::DEFAULT_TIMEOUT).await;
+                let clean = |t| crate::bash_mode::without_password(t, sudo_password);
+                crate::bash_mode::BashExecResult {
+                    stdout: clean(r.stdout),
+                    stderr: clean(r.stderr),
+                    ..r
+                }
             }
         };
         self.keep_bash_folder(bash.folder());
