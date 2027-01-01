@@ -244,7 +244,8 @@ impl<L: axum::serve::Listener<Addr = SocketAddr>> axum::serve::Listener for List
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         loop {
             let (io, addr) = self.inner.accept().await;
-            let place = if addr.ip().to_canonical().is_loopback() {
+            let loopback = addr.ip().to_canonical().is_loopback();
+            let place = if loopback {
                 None
             } else {
                 match self.waiting.clone().try_acquire_owned() {
@@ -253,6 +254,7 @@ impl<L: axum::serve::Listener<Addr = SocketAddr>> axum::serve::Listener for List
                 }
             };
             let accepted = Accepted(Arc::new(First {
+                loopback,
                 came: AtomicBool::new(false),
                 place: Mutex::new(place),
             }));
@@ -277,11 +279,26 @@ impl<L: axum::serve::Listener<Addr = SocketAddr>> axum::serve::Listener for List
 pub struct Accepted(Arc<First>);
 
 struct First {
+    loopback: bool,
     came: AtomicBool,
     place: Mutex<Option<OwnedSemaphorePermit>>,
 }
 
 impl Accepted {
+    #[cfg(test)]
+    pub(crate) fn of(loopback: bool) -> Accepted {
+        Accepted(Arc::new(First {
+            loopback,
+            came: AtomicBool::new(true),
+            place: Mutex::default(),
+        }))
+    }
+
+    /// Whether the other end is on this machine.
+    pub(crate) fn is_loopback(&self) -> bool {
+        self.0.loopback
+    }
+
     pub fn mark(&self) {
         if !self.0.came.swap(true, Ordering::Relaxed) {
             let mut place = self.0.place.lock().unwrap_or_else(PoisonError::into_inner);
@@ -471,6 +488,7 @@ mod tests {
             end: None,
             first: None,
             accepted: Accepted(Arc::new(First {
+                loopback: true,
                 came: AtomicBool::new(true),
                 place: Mutex::new(None),
             })),

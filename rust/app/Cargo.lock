@@ -1951,6 +1951,7 @@ dependencies = [
  "bytes",
  "claudius-agent",
  "claudius-core",
+ "flate2",
  "futures",
  "http-body-util",
  "httpdate",

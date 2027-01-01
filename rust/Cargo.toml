@@ -28,6 +28,8 @@ jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 # Look-around for the fixed secret-redaction patterns ported from the SDK
 # (never compiled from input).
 fancy-regex = "0.20"
+# Gzip for what goes over a network (GP42).
+flate2 = "1"
 futures = "0.3"
 # Profile ids and temp-file names for the account store (`randomBytes`).
 getrandom = "0.4"

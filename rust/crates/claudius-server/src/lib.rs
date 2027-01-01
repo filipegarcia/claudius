@@ -10,6 +10,7 @@ pub mod assets;
 pub mod body;
 pub mod chat_folder;
 pub mod community;
+pub mod compress;
 pub mod cost;
 pub mod cost_prices;
 pub mod customization_actions;
@@ -223,6 +224,10 @@ pub fn app(state: AppState) -> Router {
         // the static UI when there is one (N05), else the Next proxy. A second
         // `.fallback` would replace this one.
         .fallback(pages::handler)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            compress::layer,
+        ))
         .layer(axum::middleware::map_request(drain::unread_bodies))
         .layer(DefaultBodyLimit::max(256 * 1024 * 1024))
         // Answers before any route or the Next proxy runs.
