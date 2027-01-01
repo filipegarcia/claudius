@@ -3269,6 +3269,20 @@ impl Session {
         });
     }
 
+    /// The `claude` this chat runs, for a subcommand of it: in the chat's
+    /// folder, with its account.
+    pub fn cli_command(&self, args: &[&str]) -> Option<tokio::process::Command> {
+        let bin = self.opts.runtime.claude_bin.clone();
+        let bin = bin.or_else(claudius_agent::binary::locate)?;
+        let mut command = tokio::process::Command::new(bin);
+        command
+            .args(args)
+            .current_dir(&self.cwd)
+            .env_clear()
+            .envs(self.query_env());
+        Some(command)
+    }
+
     /// The CLI's environment: `buildQueryEnv(envOverride, restrictedMode)`.
     fn query_env(&self) -> HashMap<String, String> {
         build_query_env(

@@ -620,7 +620,7 @@ impl PluginsPage {
     /// The install button's `title` (page.tsx:378).
     pub fn install_title(&self) -> &'static str {
         if self.session_id.is_some() {
-            "Send install command to chat"
+            "Install with Claude Code"
         } else {
             "Open a session first"
         }
@@ -629,7 +629,7 @@ impl PluginsPage {
     /// A catalog Install's `title` (page.tsx:626).
     pub fn catalog_install_title(&self, r: &str) -> String {
         if self.session_id.is_some() {
-            format!("Send /plugin install {r}")
+            format!("Install {r}")
         } else {
             "Open a session first".into()
         }

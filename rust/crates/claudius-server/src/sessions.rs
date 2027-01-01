@@ -666,6 +666,11 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
     if !js_truthy(Some(&b)) || (!has_text && !has_images) {
         return err(StatusCode::BAD_REQUEST, "text or images required");
     }
+    if let Some(plugin) = crate::plugin_install::asked(&b)
+        && let Some(s) = session(&app, &id)
+    {
+        return crate::plugin_install::install(&s, plugin).await;
+    }
     // `body.uuid ?? randomUUID()` and `body.text ?? ""`: what was posted, of
     // any type, goes everywhere TS hands it (S29a).
     let nullish = |k: &str, or: fn() -> Value| match &b[k] {

@@ -44,6 +44,7 @@ pub mod notifications;
 pub mod open_tabs;
 pub mod pages;
 pub mod peer_source;
+pub mod plugin_install;
 pub mod plugins;
 pub mod proxy;
 pub mod request_guard;

@@ -917,9 +917,7 @@ pub fn composed_ref(draft: &str, source: &str) -> String {
 
 /// The install form's success line (page.tsx:349).
 pub fn sent_message(r: &str) -> String {
-    format!(
-        "Sent \u{201c}/plugin install {r}\u{201d} to chat. Watch progress there \u{2014} the list refreshes automatically."
-    )
+    format!("Installed \u{201c}{r}\u{201d}. The list refreshes automatically.")
 }
 
 /// What `install` sends to the chat: `` `/plugin install ${ref.trim()}` ``
