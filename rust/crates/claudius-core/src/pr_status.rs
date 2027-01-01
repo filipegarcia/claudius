@@ -482,6 +482,11 @@ fn reads_as_number(branch: &str) -> bool {
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// `-x`: `gh` and `glab` read it as an option. git makes no such branch.
+fn reads_as_option(branch: &str) -> bool {
+    branch.starts_with('-')
+}
+
 // ------------------------------- pr-status.ts -------------------------------
 
 struct Hit {
@@ -567,7 +572,7 @@ pub async fn look_up(cwd: &str) -> Lookup {
         Ok(None) => return Lookup::default(),
         Err(()) => return after_failure(None),
     };
-    if reads_as_number(&branch) {
+    if reads_as_number(&branch) || reads_as_option(&branch) {
         return Lookup::default();
     }
     let key = format!("{cwd}|{}|{branch}", host.as_str());
@@ -796,6 +801,8 @@ mod tests {
             assert!(reads_as_number(b), "{b}");
         }
         assert!(!reads_as_number("fix-123"));
+        assert!(reads_as_option("--x") && reads_as_option("-"));
+        assert!(!reads_as_option("fix-1"));
         assert_eq!(
             repo_path("git@github.com:Me/Proj.git").as_deref(),
             Some("me/proj")

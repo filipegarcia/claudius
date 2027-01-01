@@ -409,6 +409,9 @@ async fn run_git_env(
     input: Option<&str>,
     timeout: Duration,
 ) -> Result<Run, String> {
+    let own = reading::settings(args, cwd, timeout).await?;
+    let own = own.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+    let env: Vec<(&str, &str)> = GIT_ENV.iter().copied().chain(own).collect();
     spawn_run_with(
         "git",
         args,
@@ -416,11 +419,108 @@ async fn run_git_env(
         input,
         timeout,
         MAX_BUFFER,
-        GIT_ENV,
+        &env,
         GIT_ENV_REMOVED,
     )
     .await
     .map_err(|e| e.message)
+}
+
+/// Settings for the commands that only read ([`git`]), in git's environment
+/// so that their arguments and messages stay as they are. They read the work
+/// tree as it is: no file monitor, no hooks, no filter the repository's own
+/// config defines (the user's, like LFS, apply), and a repository is only
+/// found through its `.git`. git 2.31 reads settings there.
+mod reading {
+    use super::*;
+
+    const FIXED: [(&str, &str); 4] = [
+        ("log.showSignature", "false"),
+        ("core.fsmonitor", "false"),
+        ("core.hooksPath", "/dev/null"),
+        ("safe.bareRepository", "explicit"),
+    ];
+
+    /// The names and values `git config -z --show-scope --get-regexp` gave,
+    /// as the filters to leave out.
+    pub(super) fn own_filters(listed: &str) -> Vec<&str> {
+        let mut names = Vec::new();
+        let mut parts = listed.split('\0');
+        while let (Some(scope), Some(entry)) = (parts.next(), parts.next()) {
+            if !matches!(scope, "local" | "worktree") {
+                continue;
+            }
+            let key = entry.split('\n').next().unwrap_or_default();
+            let name = key.strip_prefix("filter.").and_then(|k| k.rsplit_once('.'));
+            if let Some((name, _)) = name
+                && !names.contains(&name)
+            {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    pub(super) async fn settings(
+        args: &[&str],
+        cwd: &Path,
+        timeout: Duration,
+    ) -> Result<Vec<(String, String)>, String> {
+        let files = match args.first() {
+            Some(&("status" | "diff" | "diff-files" | "diff-index")) => true,
+            Some(&("show" | "log")) => false,
+            _ => return Ok(vec![]),
+        };
+        let mut set: Vec<(String, &str)> =
+            FIXED.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+        let mut listed = String::new();
+        if files {
+            let ask = [
+                "config",
+                "-z",
+                "--show-scope",
+                "--includes",
+                "--get-regexp",
+                "^filter\\.",
+            ];
+            let run = spawn_run_with(
+                "git",
+                &ask,
+                Some(cwd),
+                None,
+                timeout,
+                MAX_BUFFER,
+                GIT_ENV,
+                GIT_ENV_REMOVED,
+            )
+            .await
+            .map_err(|e| e.message)?;
+            listed = run.stdout;
+            // git names a filter by bytes, and these are text.
+            if run.overflow || matches!(run.exit, Exit::Signal(_)) || listed.contains('\u{fffd}') {
+                return Err("the filters in the repository's git config can't be read".to_owned());
+            }
+        }
+        for name in own_filters(&listed) {
+            for (key, value) in [
+                ("clean", ""),
+                ("smudge", ""),
+                ("process", ""),
+                ("required", "false"),
+            ] {
+                set.push((format!("filter.{name}.{key}"), value));
+            }
+        }
+        // After the ones the environment has already.
+        let had = std::env::var("GIT_CONFIG_COUNT").ok();
+        let had = had.and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+        let mut env = vec![("GIT_CONFIG_COUNT".to_owned(), (had + set.len()).to_string())];
+        for (i, (key, value)) in set.into_iter().enumerate() {
+            env.push((format!("GIT_CONFIG_KEY_{}", had + i), key));
+            env.push((format!("GIT_CONFIG_VALUE_{}", had + i), value.to_owned()));
+        }
+        Ok(env)
+    }
 }
 
 /// [`run`], with the thrown error's `code` too.
@@ -1462,6 +1562,7 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
             "--cached",
             "--no-color",
             "--no-textconv",
+            "--no-ext-diff",
             "--",
             &path,
         ]
@@ -1471,6 +1572,7 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
             "-p",
             "--no-color",
             "--no-textconv",
+            "--no-ext-diff",
             "--",
             &path,
         ]
@@ -1491,6 +1593,7 @@ pub async fn diff_no_index(root: &str, path: &str) -> Result<Diff, String> {
         "--no-index",
         "--no-color",
         "--no-textconv",
+        "--no-ext-diff",
         "--",
         "/dev/null",
         path,
@@ -2046,7 +2149,14 @@ pub async fn compare_branches(cwd: &str, base: &str, head: &str) -> Result<Strin
     let ahead = stdout_of(&["log", "--oneline", "--no-color", &ahead], &root).await?;
     let behind = stdout_of(&["log", "--oneline", "--no-color", &behind], &root).await?;
     let stat = stdout_of(
-        &["diff", "--stat", "--no-color", "--no-textconv", &both],
+        &[
+            "diff",
+            "--stat",
+            "--no-color",
+            "--no-textconv",
+            "--no-ext-diff",
+            &both,
+        ],
         &root,
     )
     .await?;
@@ -2101,6 +2211,7 @@ pub async fn diff_branch_against_worktree(cwd: &str, branch: &str) -> Result<Str
         "-p",
         "--no-color",
         "--no-textconv",
+        "--no-ext-diff",
         branch,
         "--",
     ];
@@ -2494,7 +2605,13 @@ impl MergeOutcome {
 /// JS-trimmed and blank ones dropped; `[]` when that fails.
 pub async fn list_conflicts(root: &str) -> Vec<String> {
     match git(
-        &["diff", "--name-only", "--diff-filter=U", "-z"],
+        &[
+            "diff",
+            "--name-only",
+            "--no-ext-diff",
+            "--diff-filter=U",
+            "-z",
+        ],
         Path::new(root),
         GitOpts::default(),
     )
@@ -3197,7 +3314,14 @@ pub async fn get_diff_for_commit(cwd: &str, paths: &[String]) -> Result<String, 
     let mut parts = vec![];
     if !tracked.is_empty() {
         let args = with_paths(
-            &["diff-index", "-p", "--no-color", "--no-textconv", "HEAD"],
+            &[
+                "diff-index",
+                "-p",
+                "--no-color",
+                "--no-textconv",
+                "--no-ext-diff",
+                "HEAD",
+            ],
             &tracked,
         );
         let out = git(&strs(&args), Path::new(&root), GitOpts::default())

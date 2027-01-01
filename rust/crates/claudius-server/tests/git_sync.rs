@@ -663,7 +663,10 @@ fn assert_no_injected_options(call: &[String], caller: git_env::Caller) {
     let args = git_env::checked_argv(args, caller);
     let fallback = args.len() == 4 && args[0] == "push" && args[1] == "-u";
     for (i, a) in args.iter().enumerate() {
-        if !a.starts_with('-') || OPTIONS.contains(&a.as_str()) {
+        if !a.starts_with('-')
+            || OPTIONS.contains(&a.as_str())
+            || git_env::READING.contains(&a.as_str())
+        {
             continue;
         }
         assert!(

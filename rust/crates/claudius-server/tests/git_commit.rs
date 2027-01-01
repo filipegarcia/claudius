@@ -680,7 +680,9 @@ fn assert_no_injected_options(call: &[String]) {
         .take_while(|a| *a != "--")
     {
         assert!(
-            !a.starts_with('-') || OPTIONS.contains(&a.as_str()),
+            !a.starts_with('-')
+                || OPTIONS.contains(&a.as_str())
+                || git_env::READING.contains(&a.as_str()),
             "an option reached git: {call:?}"
         );
     }
