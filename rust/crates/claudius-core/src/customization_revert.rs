@@ -100,7 +100,8 @@ pub fn prepare_revert(store: &Store, live: &str, p: &Value) -> anyhow::Result<Op
         let now = hash_file_or_null(&target).map_err(|e| anyhow!(e.message))?;
         if let Some(base) = base {
             let snapshot = node_path::join(&[snapshots, path]);
-            let kept = hash_file_or_null(&snapshot).map_err(|e| anyhow!(e.message))?;
+            // One that can't be read is as good as damaged.
+            let kept = hash_file_or_null(&snapshot).unwrap_or_else(|_| Some(String::new()));
             // The script passes over a missing one: fine if there's nothing
             // to put back.
             let missing = kept.is_none() && now.as_deref() != Some(base);

@@ -230,6 +230,38 @@ fn a_revert_keeps_later_edits_and_newer_publishes() {
     refusal(prepare_revert(&w.store, &w.dir(), &second));
 }
 
+/// GF987: the script deletes each live file before it copies the original
+/// back, so an original that is missing, unreadable or another one is found
+/// before it runs: the refusal names it, and nothing has changed.
+#[test]
+fn a_missing_original_stops_a_revert_before_any_file() {
+    let w = World::new(&[("a", "1"), ("b", "1")]);
+    write(&w.mirror("a"), "mine");
+    write(&w.mirror("b"), "mine");
+    let p = w.publish().unwrap();
+    let snapshot = Path::new(p["snapshotDir"].as_str().unwrap()).join("b");
+    let aside = w.tmp.path().join("aside");
+    let refused = |what: &str| {
+        let why = refusal(prepare_revert(&w.store, &w.dir(), &p));
+        assert!(why.contains(" b "), "{what}: {why}");
+        assert!(why.contains("Nothing was changed"), "{what}: {why}");
+        assert_eq!(
+            (read(&w.live("a")), read(&w.live("b"))),
+            ("mine".into(), "mine".into())
+        );
+        assert_eq!(w.active()[0]["id"], p["id"], "{what}");
+    };
+    std::fs::rename(&snapshot, &aside).unwrap();
+    refused("missing");
+    std::fs::create_dir(&snapshot).unwrap();
+    refused("not a file");
+    std::fs::remove_dir(&snapshot).unwrap();
+    write(&snapshot, "another");
+    refused("damaged");
+    std::fs::rename(&aside, &snapshot).unwrap();
+    assert_eq!(prepare_revert(&w.store, &w.dir(), &p).unwrap(), None);
+}
+
 /// The real script reads the records this writes.
 #[tokio::test]
 async fn the_ts_script_reverts_a_publish_made_here() {
