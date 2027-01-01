@@ -921,10 +921,14 @@ fn a_failed_save_keeps_its_message_through_the_rollback_read() {
     };
     assert!(p.list(RuleKind::Deny).contains(&"WebFetch".to_owned()));
     let outs = p.save_settled(add, rejected());
-    assert!(matches!(outs[..], [Out::Rules { .. }]), "{outs:?}");
+    let [Out::Rules { ticket, .. }] = outs[..] else {
+        panic!("{outs:?}")
+    };
     assert_eq!(p.list(RuleKind::Deny), &before);
     assert_eq!(p.draft(RuleKind::Deny), "WebFetch");
     assert!(p.save_error.as_deref().unwrap().starts_with("Not saved: "));
+    p.rules_settled(ticket, Err("Failed to fetch".into()));
+    assert_eq!(p.list(RuleKind::Deny), &before);
     let on = p.flag(Flag::BlockWrites);
     let [Out::Save(flip)] = &p.set_flag(Flag::BlockWrites, !on)[..] else {
         panic!("a save")

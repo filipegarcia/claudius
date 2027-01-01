@@ -164,6 +164,7 @@ fn allow_once_and_allow_always_post_their_decisions() {
         )]
     );
     // The next queued request comes up fresh.
+    arm(cx);
     assert!(drawn(cx, "permission-modal"));
     assert!(drawn(cx, "permission-agent-badge"));
     t.clear_effects();
@@ -262,6 +263,7 @@ fn the_queue_count_shows_one_of_n_and_counts_down() {
     assert_eq!(label(&host, cx).as_deref(), Some("1 of 3"));
     click(cx, "permission-allow-once");
     assert_eq!(label(&host, cx).as_deref(), Some("1 of 2"));
+    arm(cx);
     click(cx, "permission-allow-once");
     assert_eq!(label(&host, cx), None);
     assert!(!drawn(cx, "permission-queue-count"));
