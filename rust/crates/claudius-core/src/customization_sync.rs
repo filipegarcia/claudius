@@ -15,7 +15,10 @@ use claudius_agent::js;
 use indexmap::IndexSet;
 use serde_json::{Map, Value, json};
 
-use crate::customization_manifest::{ensure_manifest, file_hash, file_keys, write_manifest};
+use crate::customization_files::{belongs, list_files, put, record_files};
+use crate::customization_manifest::{
+    file_hash, file_keys, manifest_path, read_manifest, write_manifest,
+};
 use crate::customizations::{self, Store, claudius_version};
 use crate::node_fs::{self, FsError};
 use crate::{collate, node_path};
@@ -64,7 +67,7 @@ impl Verdict {
     }
 
     /// `SAFE_VERDICTS`: what [`apply_safe_sync`] applies.
-    fn is_safe(self) -> bool {
+    pub fn is_safe(self) -> bool {
         matches!(
             self,
             Verdict::UpstreamOnly | Verdict::NewUpstream | Verdict::DeletedUpstream
@@ -188,24 +191,27 @@ pub fn classify(manifest: &Value, custom: Option<&str>, live: Option<&str>) -> V
 }
 
 /// `computeSyncStatus(id)` against the live source dir `live`: the manifest
-/// (made from the mirror if there is none), the record's `baseVersion`, and
+/// (none in it without one: a file that differs is a conflict then, and an
+/// extra one the user's), the record's `baseVersion`, and
 /// one entry per path of the live walk, then the mirror's, then the
 /// manifest's keys, sorted by `localeCompare`. Any read error (but a
 /// missing file) is the TS error.
 pub fn compute_sync_status(store: &Store, live: &str, id: &str) -> anyhow::Result<SyncStatus> {
     let src = store.customization_src_dir(id);
-    let manifest = ensure_manifest(store, id, &src)?;
+    // Nothing is written while only looking (GF967).
+    let manifest = read_manifest(store, id)?
+        .unwrap_or_else(|| json!({"version": 1, "createdAt": store.now(), "files": {}}));
     let record = store.get_customization(id)?;
     let base_version = record.as_ref().and_then(|r| r.get("baseVersion")).cloned();
-    let live_files = customizations::list_source_files(live).map_err(fs_error)?;
-    let custom_files = customizations::list_source_files(&src).map_err(fs_error)?;
+    let live_files = list_files(live).map_err(fs_error)?;
+    let custom_files = list_files(&src).map_err(fs_error)?;
     let files = manifest.get("files").cloned().unwrap_or(Value::Null);
     let live_set: HashSet<&str> = live_files.iter().map(String::as_str).collect();
     let custom_set: HashSet<&str> = custom_files.iter().map(String::as_str).collect();
     let mut all: IndexSet<String> = IndexSet::new();
     all.extend(live_files.iter().cloned());
     all.extend(custom_files.iter().cloned());
-    all.extend(file_keys(&files));
+    all.extend(file_keys(&files).into_iter().filter(|f| belongs(f)));
     let hash_of = |root: &str, rel: &str, listed: bool| -> anyhow::Result<Option<String>> {
         if !listed {
             return Ok(None);
@@ -263,9 +269,12 @@ impl SyncResult {
 }
 
 /// `applySafeSync(id)`: each safe entry in status order, best-effort (a
-/// failed copy or delete is skipped), then the re-based manifest (its write
-/// error is the error) and `baseVersion` set to the running version (a
-/// failed write ignored).
+/// failed copy or delete, or a file that changed since the status, is
+/// skipped), then the re-based manifest (its write error is the error) and
+/// `baseVersion` set to the running version (a failed write ignored). A
+/// skipped file keeps its place in the manifest; in the TS it reads as the
+/// user's own edit afterwards, which a publish puts over the newer file. A
+/// manifest that isn't version 1 is a later Claudius's, so it stays.
 pub fn apply_safe_sync(store: &Store, live: &str, id: &str) -> anyhow::Result<SyncResult> {
     let src = store.customization_src_dir(id);
     let status = compute_sync_status(store, live, id)?;
@@ -273,18 +282,28 @@ pub fn apply_safe_sync(store: &Store, live: &str, id: &str) -> anyhow::Result<Sy
         skipped_conflicts: status.total(Verdict::Conflict),
         ..Default::default()
     };
+    let mut skipped: HashSet<String> = HashSet::new();
     for entry in status.entries.iter().filter(|e| e.verdict.is_safe()) {
         let live_abs = node_path::join(&[live, &entry.path]);
         let custom_abs = node_path::join(&[&src, &entry.path]);
         if entry.verdict == Verdict::DeletedUpstream {
-            if node_fs::rm_force(&custom_abs).is_ok() {
+            let same = customizations::hash_file_or_null(&custom_abs)
+                .is_ok_and(|now| now == entry.custom_hash);
+            if same && node_fs::rm_force(&custom_abs).is_ok() {
                 result.deleted += 1;
                 result.applied_paths.push(entry.path.clone());
+            } else {
+                skipped.insert(entry.path.clone());
             }
             continue;
         }
-        let copied = node_fs::mkdir_recursive(&node_path::dirname(&custom_abs), 0o777)
-            .and_then(|()| node_fs::copy_file(&live_abs, &custom_abs));
+        let live_hash = entry.live_hash.as_deref().unwrap_or_default();
+        let copied = put(
+            &live_abs,
+            live_hash,
+            &custom_abs,
+            entry.custom_hash.as_deref(),
+        );
         if copied.is_ok() {
             if entry.verdict == Verdict::NewUpstream {
                 result.added += 1;
@@ -292,22 +311,71 @@ pub fn apply_safe_sync(store: &Store, live: &str, id: &str) -> anyhow::Result<Sy
                 result.applied += 1;
             }
             result.applied_paths.push(entry.path.clone());
+        } else {
+            skipped.insert(entry.path.clone());
         }
     }
-    let next = rebuild_manifest_preserving_user_state(&status, store.now());
+    let path = manifest_path(store, id);
+    if read_manifest(store, id)?.is_none() && node_fs::access(&path, node_fs::F_OK).is_ok() {
+        return Ok(result);
+    }
+    let mut next = rebuild_manifest_preserving_user_state(&status, &skipped, store.now());
+    keep_published_edits(store, id, &status, &mut next)?;
     write_manifest(store, id, &next).map_err(fs_error)?;
     let _ = store.update_customization_record(id, &json!({"baseVersion": claudius_version()}));
     Ok(result)
 }
 
+/// A file this customization published is the same on both sides, yet still
+/// the user's edit: its base stays what the publish replaced. With the live
+/// hash for a base, as in the TS, the edit counts as an old original once the
+/// publish is reverted, and the next sync takes it away.
+fn keep_published_edits(
+    store: &Store,
+    id: &str,
+    status: &SyncStatus,
+    manifest: &mut Value,
+) -> anyhow::Result<()> {
+    let Some(files) = manifest.get_mut("files").and_then(Value::as_object_mut) else {
+        return Ok(());
+    };
+    let in_sync: HashSet<&str> = status
+        .entries
+        .iter()
+        .filter(|e| e.verdict == Verdict::InSync)
+        .map(|e| e.path.as_str())
+        .collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    for p in store.active_publishes_ordered()? {
+        if p.get("customizationId") != Some(&json!(id)) {
+            continue;
+        }
+        for (path, base, _) in record_files(&p) {
+            // The oldest one: what all the reverts together put back.
+            if in_sync.contains(path) && seen.insert(path.to_owned()) {
+                match base {
+                    Some(base) => files.insert(path.to_owned(), json!(base)),
+                    None => files.shift_remove(path),
+                };
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `rebuildManifestPreservingUserState(status)`: the live hash for the
 /// files now equal to live, the old (truthy) manifest value for the user's
-/// files and conflicts, nothing for the rest. A `__proto__` path sets the
+/// files, conflicts and what was `skipped`, nothing for the rest. A `__proto__` path sets the
 /// prototype in TS, so it never becomes a key.
-fn rebuild_manifest_preserving_user_state(status: &SyncStatus, now: i64) -> Value {
+fn rebuild_manifest_preserving_user_state(
+    status: &SyncStatus,
+    skipped: &HashSet<String>,
+    now: i64,
+) -> Value {
     let mut files = Map::new();
     for e in &status.entries {
         let value = match e.verdict {
+            _ if skipped.contains(&e.path) => Some(e.manifest_hash.clone()).filter(js::truthy),
             Verdict::InSync | Verdict::UpstreamOnly | Verdict::NewUpstream => e
                 .live_hash
                 .as_ref()

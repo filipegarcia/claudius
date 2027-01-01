@@ -55,6 +55,23 @@ Window
     Button "Name this session"
     Region "Transcript"
       Article "Claude" description="Sent <date>, <time>"
+        GenericContainer
+          Paragraph value="I'll read the React cards first."
+            Label value="I'll read the React cards first."
+        Group "Read"
+          Button "Read" expanded=false
+          GenericContainer
+            Label value="/Users/demo/Projects/claudius/components/chat/ToolCall.tsx"
+        Group "Grep"
+          Button "Grep" expanded=false
+          Link "components/chat"
+        Group "Glob"
+          Button "Glob" expanded=false
+          GenericContainer
+            Label value="/Users/demo/Projects/claudius/components/chat"
+        Group "Bash"
+          Button "Bash" expanded=false
+      Article "Claude" description="Sent <date>, <time>"
         Group "Edit"
           Button "Edit" expanded=false
           GenericContainer

@@ -16,7 +16,7 @@ use crate::auto_memory::{self, MemoryFile, Outcome, Refusal, Thrown, Written};
 use crate::claude_config_dir;
 use crate::node_fs;
 use crate::text_encoding::{self, Detected};
-use crate::{node_path, safe_path};
+use crate::{node_path, safe_path, save_guard};
 
 /// `RuleScope`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,10 +128,27 @@ pub fn read_rule(
     Ok(read_rule_detailed(home, scope, name, cwd)?.map(|r| r.content))
 }
 
+/// The Rules editor was answered with this file (see [`save_guard`]).
+pub fn opened(home: &str, scope: RuleScope, name: &str, cwd: Option<&str>, content: &str) {
+    if let Ok(dir) = rules_dir(home, scope, cwd) {
+        save_guard::opened(
+            &guard_key(&node_path::resolve(&[&dir, name])),
+            Some(content),
+        );
+    }
+}
+
+/// What [`save_guard`] knows the Rules editor's copy of a file by.
+fn guard_key(path: &str) -> String {
+    format!("rule:{path}")
+}
+
 /// `writeRule(scope, name, body, projectCwd, overwrite)`: a create (409
 /// when the name exists) or, with `overwrite`, an edit of an existing file
-/// (404 when it doesn't, 409 when its encoding can't be round-tripped). The
-/// directory is made either way.
+/// (404 when it doesn't, 409 when its encoding can't be round-tripped, or
+/// when it changed since it was opened (GF368; `base_hash` is the request's
+/// `baseHash`)). The directory is made either way, unless the project's own
+/// folder is gone (GF896).
 pub fn write_rule(
     home: &str,
     scope: RuleScope,
@@ -139,11 +156,17 @@ pub fn write_rule(
     body: &str,
     cwd: Option<&str>,
     overwrite: bool,
+    base_hash: Option<&str>,
 ) -> Outcome<Written> {
     if !is_valid_rule_filename(name) {
         return Ok(Err(Refusal::new(400, "invalid filename")));
     }
     let base = node_path::resolve(&[&rules_dir(home, scope, cwd)?]);
+    if scope == RuleScope::Project
+        && let Some(gone) = cwd.and_then(save_guard::folder_gone)
+    {
+        return Ok(Err(Refusal::new(400, gone)));
+    }
     node_fs::mkdir_recursive(&base, 0o777)?;
     let target = node_path::resolve(&[&base, name]);
     if !target.starts_with(&format!("{base}/")) {
@@ -170,9 +193,15 @@ pub fn write_rule(
                 return Ok(Err(Refusal::new(409, guess.reason())));
             }
         };
+        let current = text_encoding::decode_text(&existing, encoding).unwrap_or_default();
+        if let Err(stale) = save_guard::check(&guard_key(&target), Some(&current), body, base_hash)
+        {
+            return Ok(Err(stale));
+        }
         if let Err(e) = auto_memory::write_encoded(&target, body, encoding, &base) {
             return Ok(Err(Refusal::new(500, e.message)));
         }
+        save_guard::saved(&guard_key(&target), body, encoding);
         return Ok(Ok(written()));
     }
     if let Err(e) = auto_memory::write_new(&target, body) {
@@ -202,6 +231,7 @@ pub fn delete_rule(home: &str, scope: RuleScope, name: &str, cwd: Option<&str>) 
             Refusal::new(500, e.message)
         }));
     }
+    save_guard::forget(&guard_key(&target));
     Ok(Ok(()))
 }
 
@@ -252,7 +282,16 @@ mod tests {
         assert!(detailed.editable);
         assert_eq!(detailed.content, "ab");
         assert!(detailed.read_only_reason.is_none());
-        let res = write_rule(&home, RuleScope::Project, "bom.md", "xy", Some(&cwd), true).unwrap();
+        let res = write_rule(
+            &home,
+            RuleScope::Project,
+            "bom.md",
+            "xy",
+            Some(&cwd),
+            true,
+            None,
+        )
+        .unwrap();
         assert!(res.is_ok());
         assert_eq!(
             std::fs::read(&bom_path).unwrap(),
@@ -276,6 +315,7 @@ mod tests {
             "new",
             Some(&cwd),
             true,
+            None,
         )
         .unwrap()
         .unwrap_err();

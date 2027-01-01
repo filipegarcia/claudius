@@ -15,8 +15,11 @@ use claudius_agent::js;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use crate::auto_memory::{self, Refusal};
 use crate::node_path::{join, resolve};
-use crate::{collate, db_agents, node_fs, node_path, paths, write_file_replacing, yaml};
+use crate::{
+    collate, db_agents, node_fs, node_path, paths, save_guard, write_file_replacing, yaml,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentScope {
@@ -203,22 +206,63 @@ fn js_length(v: &Value) -> Option<usize> {
     }
 }
 
+/// `TEMPLATE` (agents/page.tsx): what "New agent" saves, under the new name.
+const TEMPLATE: &str = r##"---
+name: my-agent
+description: One-line description of when to use this agent
+tools: [Read, Grep, Glob, Bash]
+model: claude-opus-4-7
+# Optional advanced fields (uncomment as needed):
+# effort: high                 # low | medium | high | xhigh | max
+# maxTurns: 20                 # cap agentic round-trips before stopping
+# autoCompactWindow: 100000    # token count at which this subagent auto-compacts (can only lower the inherited window)
+# background: false            # run as a non-blocking background task when invoked
+# omitClaudeMd: false          # run without user/project/local CLAUDE.md files (managed policy files still load)
+# memory: project              # user | project | local — auto-load agent memory
+# isolation: worktree         # run the agent in a temporary git worktree (isolated copy of the repo)
+# permissionMode: default      # default | acceptEdits | bypassPermissions | plan | dontAsk
+# skills: [pdf, docx]          # preload these skills into the agent's context
+# disallowedTools: [Bash]      # explicitly remove tools from the inherited set
+# experimental:                # advanced/experimental options (object form)
+#   cacheTtl: 1h               # 5m | 1h — prompt-cache TTL for this agent's turns
+# mcpServers:                  # object form (or a flat list of server names)
+#   my-server:
+#     command: node
+#     args: [./server.js]
+---
+
+You are a focused subagent. Describe how it should behave here.
+"##;
+
+/// What [`crate::save_guard`] knows the Agents page's copy of a file by.
+pub fn guard_key(path: &str) -> String {
+    format!("agent:{}", resolve(&[path]))
+}
+
 /// `writeAgent(scope, projectCwd, name, raw)`. `name` is whatever the
 /// request body held (from [`db_agents::json_parse`]), which the checks and
-/// the filename see through `String(name)`. `Err` is the thrown error's
-/// `message`, which the route answers 400 with.
+/// the filename see through `String(name)`. `Err` is what the route answers:
+/// the thrown error's `message` with 400.
+///
+/// Refused with 409, where the TS replaces the file: "New agent" (the same
+/// request as Save, told by its template) over an existing one (GF365), and
+/// a save over a file that changed since it was opened (GF368; `base_hash` is
+/// the request's `baseHash`). Refused with 400: a project whose folder is
+/// gone (GF896).
 pub fn write_agent(
     scope: AgentScope,
     project_cwd: &str,
     name: &Value,
     raw: &str,
-) -> Result<(), String> {
+    base_hash: Option<&str>,
+) -> Result<(), Refusal> {
+    let bad = |m: &str| Refusal::new(400, m);
     // `/^[\w.\-]+$/.test(name)`: `String(name)` throws first for an object
     // with its own `toString`.
-    let name_text = db_agents::js_string(name)
-        .map_err(|_| "Cannot convert object to primitive value".to_owned())?;
+    let name_text =
+        db_agents::js_string(name).map_err(|_| bad("Cannot convert object to primitive value"))?;
     if !is_name(&name_text) {
-        return Err("invalid agent name".into());
+        return Err(bad("invalid agent name"));
     }
     let fm = parse_frontmatter(raw).frontmatter;
     if fm
@@ -226,36 +270,60 @@ pub fn write_agent(
         .as_ref()
         .is_some_and(|n| n.contains(&u16::from(b':')))
     {
-        return Err(
-            "agent name cannot contain ':' \u{2014} reserved for plugin namespacing".into(),
-        );
+        return Err(bad(
+            "agent name cannot contain ':' \u{2014} reserved for plugin namespacing",
+        ));
     }
     if name.is_null() {
         // `null.length` (the route never gets here: it wants a truthy name)
-        return Err("Cannot read properties of null (reading 'length')".into());
+        return Err(bad("Cannot read properties of null (reading 'length')"));
     }
     let too_long = format!("agent name too long (max {MAX_AGENT_NAME_LENGTH} characters)");
     if js_length(name).is_some_and(|n| n > MAX_AGENT_NAME_LENGTH) {
-        return Err(too_long);
+        return Err(bad(&too_long));
     }
     if fm
         .name
         .as_ref()
         .is_some_and(|n| n.len() > MAX_AGENT_NAME_LENGTH)
     {
-        return Err(too_long);
+        return Err(bad(&too_long));
     }
     let base = resolve(&[&agents_dir(scope, project_cwd)]);
     let p = resolve(&[&base, &format!("{name_text}.md")]);
     if p != base && !p.starts_with(&format!("{base}/")) {
-        return Err("path escapes base directory".into());
+        return Err(bad("path escapes base directory"));
     }
-    node_fs::mkdir_recursive(&node_path::dirname(&p), 0o777).map_err(|e| e.message)?;
+    if scope == AgentScope::Project
+        && let Some(gone) = save_guard::folder_gone(project_cwd)
+    {
+        return Err(bad(&gone));
+    }
+    node_fs::mkdir_recursive(&node_path::dirname(&p), 0o777).map_err(|e| bad(&e.message))?;
     // (the barrier again, at the sink)
     if !p.starts_with(&format!("{base}/")) {
-        return Err("path escapes base directory".into());
+        return Err(bad("path escapes base directory"));
     }
-    write_file_replacing::write(&p, raw.as_bytes(), &base).map_err(|e| e.message().to_owned())?;
+    let key = guard_key(&p);
+    if raw == TEMPLATE.replacen("name: my-agent", &format!("name: {name_text}"), 1) {
+        if std::fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
+            return Ok(());
+        }
+        // Exclusive, so that `rev` doesn't replace `Rev.md` on a disk that
+        // ignores case.
+        auto_memory::write_new(&p, raw).map_err(|e| match e.code.as_deref() {
+            Some("EEXIST") => Refusal::with_code(
+                409,
+                format!("An agent named \"{name_text}\" already exists here. Pick another name."),
+                "exists",
+            ),
+            _ => bad(&e.message),
+        })?;
+    } else {
+        save_guard::check_file(&key, std::fs::read(&p), raw, base_hash)?;
+        write_file_replacing::write(&p, raw.as_bytes(), &base).map_err(|e| bad(e.message()))?;
+    }
+    save_guard::opened(&key, Some(raw));
     Ok(())
 }
 
@@ -267,7 +335,10 @@ pub fn delete_agent(scope: AgentScope, project_cwd: &str, name: &str) -> Result<
         return Err(Thrown("path escapes base directory".into()));
     }
     match std::fs::remove_file(&p) {
-        Ok(()) => Ok(true),
+        Ok(()) => {
+            save_guard::forget(&guard_key(&p));
+            Ok(true)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(Thrown(e.to_string())),
     }
@@ -528,14 +599,17 @@ mod tests {
         let raw = "---\ndescription: d\n---\nx";
         for name in [json!({"toString": 1}), json!([{"toString": 1}])] {
             assert_eq!(
-                write_agent(AgentScope::Project, cwd, &name, raw),
-                Err("Cannot convert object to primitive value".into())
+                write_agent(AgentScope::Project, cwd, &name, raw, None),
+                Err(Refusal::new(
+                    400,
+                    "Cannot convert object to primitive value"
+                ))
             );
         }
         for name in [json!({"a": 1}), json!([1, null, 2]), json!("../x")] {
             assert_eq!(
-                write_agent(AgentScope::Project, cwd, &name, raw),
-                Err("invalid agent name".into())
+                write_agent(AgentScope::Project, cwd, &name, raw, None),
+                Err(Refusal::new(400, "invalid agent name"))
             );
         }
     }
@@ -559,6 +633,7 @@ mod tests {
             cwd_s,
             &json!("a"),
             "---\nname: a\n---\nbody\n",
+            None,
         )
         .unwrap();
         let dir = cwd.join(".claude/agents");

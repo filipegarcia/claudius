@@ -217,6 +217,12 @@ fn parse_frontmatter_reads_the_block_as_the_page_does() {
     assert_eq!(p.body, "body text\n");
     assert_eq!(p.modified, "2026-12-01T10:00:00.000Z");
     // No block, no name, an empty name: none.
+    // As Claude Code writes it (GF364).
+    let nested = "---\nname: a\nmetadata:\n  type: project\n---\nb";
+    assert_eq!(
+        parse_frontmatter(nested).unwrap().type_,
+        MemoryType::Project
+    );
     assert_eq!(parse_frontmatter("just text"), None);
     assert_eq!(parse_frontmatter("---\ndescription: x\n---\nbody"), None);
     assert_eq!(parse_frontmatter("---\nname:   \n---\nbody"), None);

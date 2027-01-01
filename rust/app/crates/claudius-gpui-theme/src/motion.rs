@@ -4,22 +4,25 @@
 //! function between each pair of keyframes, so the fade to 0.5 and the fade
 //! back each ease on their own.
 //!
-//! [`pulse`] is a GPUI `with_animation`, so `App::reduce_motion` holds it
-//! at full opacity, as `globals.css`'s reduced-motion rule stills the CSS
-//! one. (The shell's tab dot and the chat's cards carry their own copies of
-//! the same curve: `claudius-app/src/motion.rs`, `claudius-chat`'s
-//! `pulse_opacity`.)
+//! [`pulse`] and [`spin`] (`animate-spin`) don't draw the window again
+//! (GF836): a browser's compositor runs the CSS ones, and here the window
+//! changes the finished picture (`Window::with_live`), 30 times a second for
+//! all of them together. `App::reduce_motion` holds them at their first look,
+//! as `globals.css`'s reduced-motion rule stills the CSS ones, and one that
+//! isn't on screen costs nothing.
 
 use std::time::Duration;
 
-use gpui_kit::{Animation, AnimationElement, AnimationExt as _, ElementId, IntoElement, Styled};
+use gpui_kit::{
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
+    LayoutId, Motion, Pixels, Wave, Window,
+};
 
 /// `animate-pulse`'s cycle (`pulse 2s …`).
 pub const PULSE: Duration = Duration::from_secs(2);
 
-/// How often a pulse redraws, at most: a 2 s fade between 1 and 0.5 is
-/// smooth at 30 frames a second, and it halves the redraws.
-pub const PULSE_FPS: f32 = 30.;
+/// `animate-spin`'s turn (`spin 1s linear infinite`).
+pub const SPIN: Duration = Duration::from_secs(1);
 
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at progress `x` (clamped to 0..=1):
 /// the curve's y where its x is `x`. x is monotonic for `x1, x2` in 0..=1,
@@ -58,13 +61,99 @@ pub fn pulse_opacity(phase: f32) -> f32 {
 
 /// `animate-pulse` on `el`; `id` keys the animation's clock (one per
 /// pulsing element, stable across renders).
-pub fn pulse<E>(el: E, id: impl Into<ElementId>) -> AnimationElement<E>
-where
-    E: IntoElement + Styled + 'static,
-{
-    el.with_animation(
-        id,
-        Animation::new(PULSE).repeat().with_max_fps(PULSE_FPS),
-        |el, phase| el.opacity(pulse_opacity(phase)),
-    )
+pub fn pulse<E: IntoElement + 'static>(el: E, id: impl Into<ElementId>) -> Moving<E> {
+    Moving {
+        el: Some(el),
+        id: id.into(),
+        kind: Kind::Pulse,
+    }
+}
+
+/// `animate-spin` on `el`, an icon; `id` keys the animation's clock.
+pub fn spin<E: IntoElement + 'static>(el: E, id: impl Into<ElementId>) -> Moving<E> {
+    Moving {
+        el: Some(el),
+        id: id.into(),
+        kind: Kind::Spin,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Pulse,
+    Spin,
+}
+
+/// See [`pulse`] and [`spin`].
+pub struct Moving<E> {
+    el: Option<E>,
+    id: ElementId,
+    kind: Kind,
+}
+
+impl<E: IntoElement + 'static> IntoElement for Moving<E> {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl<E: IntoElement + 'static> Element for Moving<E> {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, AnyElement) {
+        let mut el = self.el.take().expect("laid out once").into_any_element();
+        (el.request_layout(window, cx), el)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        el: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        el.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        el: &mut AnyElement,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let now = cx.background_executor().now();
+        // A cycle starts at the first paint, and goes on over the next ones.
+        let start = window.with_element_state(id.expect("it has an id"), |start, _| {
+            let start = start.unwrap_or(now);
+            (start, start)
+        });
+        let (wave, cycle) = match self.kind {
+            Kind::Pulse => (Wave::Opacity(pulse_opacity), PULSE),
+            Kind::Spin => (Wave::Turn(bounds.center()), SPIN),
+        };
+        window.with_live(Motion { wave, cycle, start }, |window| el.paint(window, cx));
+    }
 }

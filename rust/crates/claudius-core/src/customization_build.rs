@@ -1,6 +1,6 @@
 //! "Build installable app": port of `lib/server/customization-build.ts`
-//! (D14). [`start_build`] writes the overlay list (the changed and added
-//! files of `computeDiff`) to `<root>/<id>/.build-overlay.txt` and spawns
+//! (D14). [`start_build`] writes the overlay list (the files the user edited,
+//! [`customization_files::plan`]) to `<root>/<id>/.build-overlay.txt` and spawns
 //! `<live>/scripts/build-app-local.mjs --overlay-src <src> --overlay-manifest
 //! <list>` in the live source dir, on the first node (or bun) found
 //! ([`resolve_launcher`]). The build state is in memory only, one per
@@ -25,10 +25,10 @@ use anyhow::{anyhow, bail};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-use crate::customization_publish::diff_error;
+use crate::customization_files;
 use crate::customizations::Store;
 use crate::node_fs::{self, FsError};
-use crate::{node_path, now_ms};
+use crate::{collate, node_path, now_ms};
 
 /// `LOG_TAIL_MAX`.
 const LOG_TAIL_MAX: usize = 400;
@@ -253,13 +253,10 @@ pub fn start_build(store: &Store, live: &str, customization_id: &str) -> anyhow:
     let Some(launcher) = resolve_launcher() else {
         bail!("no node/bun runtime found to run the build");
     };
-    let diff = store
-        .compute_diff(customization_id, live)
-        .map_err(diff_error)?;
-    let overlay: Vec<&str> = diff["files"]
-        .as_array()
-        .map(|a| a.iter().filter_map(|f| f["path"].as_str()).collect())
-        .unwrap_or_default();
+    // The user's edits; a conflict is only in this app, so it may win here.
+    let plan = customization_files::plan(store, live, customization_id)?;
+    let mut overlay: Vec<&str> = plan.edits().map(|e| e.path.as_str()).collect();
+    overlay.sort_by(|a, b| collate::locale_compare(a, b));
     let manifest_file = node_path::join(&[
         &store.customization_dir(customization_id),
         ".build-overlay.txt",

@@ -7,6 +7,7 @@
 //! each answer comes back through [`GitPage::reply`].
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use crate::branches::{AfterOp, BranchAction, BranchOp, BranchSwitcher};
 use crate::changes::{self, DiffMode, DiffSelection, GroupKey, Grouped};
@@ -14,7 +15,7 @@ use crate::commit_box::{ComboStep, CommitBox};
 use crate::commit_prefix::render_commit_prefix;
 use crate::console::{Console, ConsoleStatus, mutates_git, shell_entry, summarize_git_error};
 use crate::data::{DeleteTarget, MergeFailure, RemoteOp, StageOp, encode_uri_component};
-use crate::diff::DIFF_ROW_PAGE;
+use crate::diff::{DIFF_ROW_PAGE, ParsedDiff};
 use crate::editor::{FileEditor, old_ref, shows_split};
 use crate::menu::{self, MenuAction, MenuItem};
 use crate::poll::{GIT_POLL_INTERVAL_MS, StatusPoll};
@@ -415,10 +416,13 @@ enum AfterClear {
 }
 
 /// The diff pane's fetch (`GitFileView`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct DiffState {
     pub key: Option<DiffSelection>,
     pub payload: Option<DiffPayload>,
+    /// [`Self::payload`]'s diff, parsed once (GF876). An answer with the
+    /// same text keeps it, so what was made from it stays.
+    pub parsed: Option<Arc<ParsedDiff>>,
     pub loading: bool,
     pub error: Option<String>,
     /// Number of rows currently paged in (`DiffViewer.tsx:40`, CC 2.1.341).
@@ -433,11 +437,22 @@ impl Default for DiffState {
         DiffState {
             key: None,
             payload: None,
+            parsed: None,
             loading: false,
             error: None,
             row_limit: DIFF_ROW_PAGE,
             generation: 0,
         }
+    }
+}
+
+impl DiffState {
+    fn answered(&mut self, payload: DiffPayload) {
+        let same = |p: &DiffPayload| p.diff == payload.diff;
+        if self.parsed.is_none() || !self.payload.as_ref().is_some_and(same) {
+            self.parsed = Some(Arc::new(ParsedDiff::new(&payload.diff)));
+        }
+        self.payload = Some(payload);
     }
 }
 
@@ -1183,6 +1198,7 @@ impl GitPage {
         self.diff = DiffState {
             key: Some(sel.clone()),
             payload: None,
+            parsed: None,
             loading: true,
             error: None,
             row_limit: DIFF_ROW_PAGE,
@@ -2465,7 +2481,7 @@ impl GitPage {
             (Purpose::Diff(generation), Reply::Diff(r)) => {
                 if generation == self.diff.generation {
                     match r {
-                        Ok(p) => self.diff.payload = Some(p),
+                        Ok(p) => self.diff.answered(p),
                         Err(e) => self.diff.error = Some(e),
                     }
                     self.diff.loading = false;

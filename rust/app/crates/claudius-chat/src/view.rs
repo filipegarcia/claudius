@@ -31,7 +31,6 @@ mod block_flow;
 mod card_view;
 mod code_view;
 mod found;
-mod frames;
 mod ghost;
 pub mod html_frame;
 pub mod inline_code_view;
@@ -62,17 +61,22 @@ use pre_wrap::{PreWrapHandle, PreWrapText};
 pub use preview_view::{Fetched, ImageLoader};
 pub use prompt_actions::Rewind;
 
-use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_a11y::tab_order::{TabSlot, at_tab_anchor, tab_anchor};
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role as AxRole};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Ring,
+    Role as AxRole,
+};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
+use claudius_gpui_theme::motion;
 use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
@@ -90,7 +94,7 @@ use gpui_kit::{
     ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
     MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
-    Transformation, Window, div, list, percentage, point, px, relative,
+    Window, div, list, point, px, relative,
 };
 
 use crate::cards::{
@@ -181,25 +185,18 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
 
 /// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
 /// infinite`), in a box a test finds by `selector`; `id` keys the
-/// animation's start, and its frames are the view's [`frames::Frames`]
-/// (U27a1). Still under reduced motion, as `globals.css` stills it.
+/// animation's start. Still under reduced motion, as `globals.css` stills it.
 fn spinning_icon(
     name: &str,
     size: f32,
     color: Hsla,
     id: impl Into<ElementId>,
     selector: &'static str,
-    frames: &frames::Frames,
 ) -> AnyElement {
     let icon = match icons::icon(name) {
-        Some(i) => frames::animated(
-            Icon::new(i).size(px(size)).text_color(color),
-            id,
-            Duration::from_secs(1),
-            frames,
-            |icon, phase| icon.transform(Transformation::rotate(percentage(phase))),
-        )
-        .into_any_element(),
+        Some(i) => {
+            motion::spin(Icon::new(i).size(px(size)).text_color(color), id).into_any_element()
+        }
         None => div().size(px(size)).into_any_element(),
     };
     div()
@@ -578,6 +575,11 @@ pub struct TranscriptView {
     a11y_always: bool,
     /// The last frame's pushes, while [`Self::set_a11y_always`] is on.
     a11y_log: block_a11y::PushLog,
+    /// The rows whose last draw held a text still being parsed, for the
+    /// list: their heights don't count yet (GF622).
+    unparsed: Rc<RefCell<HashSet<usize>>>,
+    /// The list's row being drawn.
+    drawing: Option<usize>,
     /// `lastUserUuid` at the last jump to the bottom.
     anchored_user: Option<String>,
     /// The stamps' "today" (the wall clock when `None`).
@@ -636,8 +638,6 @@ pub struct TranscriptView {
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
-    /// The animations' one frame timer (U27a1).
-    frames: frames::Frames,
     /// The thumbnail open in the lightbox (U05h).
     lightbox: Option<lightbox::Zoom>,
     /// Its picture at full size, kept while it is open.
@@ -740,6 +740,11 @@ impl TranscriptView {
         });
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         list.set_follow_mode(FollowMode::Tail);
+        let unparsed: Rc<RefCell<HashSet<usize>>> = Rc::default();
+        list.set_item_measurement_readiness({
+            let unparsed = unparsed.clone();
+            move |ix, _| !unparsed.borrow().contains(&ix)
+        });
         let this = cx.entity().downgrade();
         list.set_scroll_handler(move |_, _, cx| {
             // Repaint the "Jump to latest" button's state. (The list is
@@ -774,6 +779,8 @@ impl TranscriptView {
             a11y_on: false,
             a11y_always: false,
             a11y_log: Default::default(),
+            unparsed,
+            drawing: None,
             anchored_user: None,
             now_ms: None,
             executor_clock: None,
@@ -807,7 +814,6 @@ impl TranscriptView {
             lightbox_focus: cx.focus_handle(),
             window: None,
             spin: Default::default(),
-            frames: Default::default(),
             acts: Default::default(),
             code: Default::default(),
             peers: Default::default(),
@@ -1612,6 +1618,14 @@ impl TranscriptView {
     /// reset (React unmounts its body).
     pub fn toggle(&mut self, key: String, cx: &mut Context<Self>) {
         self.opts.toggled.retain(|k| !Toggle::is_part_of(k, &key));
+        // A card's markdown, whose key is its fold's.
+        if let Some(whole) = key.strip_prefix("fold:")
+            && !self.opts.toggled.contains(&key)
+            && self.md.state(&key).is_some()
+        {
+            self.list.pause_following_tail();
+            self.md.takes_place_of(whole, &key, cx);
+        }
         // A card the find bar's query matches is open for it (ToolCall.tsx's
         // `openedBySearch`): a click still closes it, and opens it again.
         if let Some(own_open) = self
@@ -2686,6 +2700,11 @@ impl TranscriptView {
             Some(frame),
             cx,
         );
+        if let Some(ix) = self.drawing
+            && self.md.unparsed(&key, cx)
+        {
+            self.unparsed.borrow_mut().insert(ix);
+        }
         let el = match self
             .md
             .highlights(&key)
@@ -2779,6 +2798,8 @@ impl TranscriptView {
         let article = self.article(&row).filter(|_| !covered);
         self.covered = covered;
         self.in_pin = pinned.is_some() && !covered;
+        self.drawing = Some(ix);
+        self.unparsed.borrow_mut().remove(&ix);
         let body = match row {
             // The `<div>`s' texts (U22f4a, MessageList.tsx:636-645).
             Row::Older { loading } => {
@@ -2820,6 +2841,7 @@ impl TranscriptView {
         };
         self.in_pin = false;
         self.covered = false;
+        self.drawing = None;
         // The pinned prompt's wrapper keeps its look in the flow too
         // (`bg-background/90 border-b`, 16 px out to the list's edges).
         let body = match pinned {
@@ -3544,6 +3566,7 @@ impl TranscriptView {
             return md;
         };
         let toggle = Toggle::Fold(uuid.to_owned(), index).key();
+        let whole = format!("{kind}:{uuid}:{index}");
         let expanded = matches!(fold, Fold::Expanded);
         let focus = self.pin_focus_handle(format!("fold:{uuid}:{index}"), cx);
         div()
@@ -3585,6 +3608,12 @@ impl TranscriptView {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             // A prompt's fold isn't its bubble's jump.
                             cx.stop_propagation();
+                            if !expanded {
+                                // The rest opens under the reader's line, at
+                                // the end of the chat too.
+                                this.list.pause_following_tail();
+                                this.md.takes_place_of(&whole, &format!("fold:{whole}"), cx);
+                            }
                             this.toggle(toggle.clone(), cx)
                         }))
                         .a11y(),
@@ -3642,13 +3671,8 @@ impl TranscriptView {
             .rounded_full()
             .bg(h(c.accent));
         let dot = if m.streaming_live {
-            card_view::pulsing(
-                dot,
-                format!("pulse-head-{}", m.uuid),
-                "assistant-dot-pulse",
-                &self.frames,
-            )
-            .into_any_element()
+            card_view::pulsing(dot, format!("pulse-head-{}", m.uuid), "assistant-dot-pulse")
+                .into_any_element()
         } else {
             dot.into_any_element()
         };
@@ -4490,8 +4514,11 @@ impl TranscriptView {
             // region whose value is its line.
             Placeholder::CatchingUp { disconnected: true } => div()
                 .id("transcript-catching-up-disconnected")
-                .role(AxRole::Status)
-                .aria_value("Disconnected — reconnecting…")
+                .a11y_message(
+                    Message::Status,
+                    Live::Polite,
+                    "Disconnected — reconnecting…",
+                )
                 .debug_selector(|| "catching-up-disconnected".into())
                 .flex()
                 .items_center()
@@ -4500,19 +4527,16 @@ impl TranscriptView {
                 .text_color(h(c.muted))
                 .children(icon("WifiOff", 14., h(step("amber-300"))))
                 .child("Disconnected — reconnecting…")
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             Placeholder::CatchingUp {
                 disconnected: false,
             } => div()
                 .id("transcript-catching-up")
-                .role(AxRole::Status)
-                .aria_value("Catching up…")
+                .a11y_message(Message::Status, Live::Polite, "Catching up…")
                 .debug_selector(|| "catching-up".into())
                 .text_size(px(14.))
                 .text_color(h(c.muted))
                 .child("Catching up…")
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             _ => self.splash_head(c, window, cx),
         };
@@ -4743,11 +4767,12 @@ impl Render for TranscriptView {
             .bg(h(c.background))
             .text_color(h(c.foreground));
         if self.transcript.placeholder != Placeholder::List {
-            self.md.evict();
+            self.md.evict(cx);
             return root.child(self.placeholder(&c, window, cx)).a11y();
         }
         self.splash_gone();
         self.keep_reading_place();
+        self.unparsed.borrow_mut().clear();
         let show_jump =
             !self.list.is_following_tail() && self.list.is_scrolled_to_end() != Some(true);
         let list_el = list(self.list.clone(), cx.processor(Self::render_row))
@@ -4758,7 +4783,11 @@ impl Render for TranscriptView {
         self.pin_stuck = false;
         self.tab_slot.clear();
         let sticky = self.sticky_prompt(window, cx);
-        self.md.evict();
+        // Its rows in the list are ghosts: a screen reader steps over them.
+        let ghosts = self.pinned().filter(|(_, stuck)| *stuck);
+        self.list
+            .set_a11y_ghosts(ghosts.map_or(0..0, |(g, _)| g.row..g.pills_end));
+        self.md.evict(cx);
         self.a11y.evict();
         let lightbox = self.lightbox_view(window, cx);
         let restore = self.restore_view(window, cx);
@@ -4832,7 +4861,6 @@ impl Render for TranscriptView {
                                             dot,
                                             "pulse-jump-pending-ask".into(),
                                             "jump-to-latest-pulse",
-                                            &self.frames,
                                         ))
                                     } else {
                                         d.children(icon("ChevronDown", 12., h(step("white"))))

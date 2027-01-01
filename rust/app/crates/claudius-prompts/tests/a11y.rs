@@ -658,3 +658,51 @@ fn a_press_runs_the_buttons_own_click() {
         assert_eq!(view.read_with(cx, |v, _| v.pressed.clone()), want);
     }
 }
+
+/// Every text a card shows is read once, in a control's name or by itself, and
+/// every field has a name (GF924).
+#[test]
+fn every_text_of_a_card_is_read_and_every_field_has_a_name() {
+    let cards = [
+        ("question", samples::ask_preview("q")),
+        ("questions", samples::ask_two("q")),
+        ("plan", samples::plan("q")),
+        ("mcp form", samples::elicitation_form("q")),
+        ("mcp link", samples::elicitation_url("q", None)),
+        ("modal", full_permission("q", false)),
+        ("docked", full_permission("q", true)),
+    ];
+    for (name, event) in cards {
+        let t = FixturePrompts::new("s1");
+        t.event(event);
+        let mut app = app();
+        let (_host, cx) = open(&mut app, t);
+        assert!(cx.simulate_a11y_activation());
+        cx.run_until_parked();
+        let (tree, unread) = cx.clone().update(|window, _| {
+            (
+                Tree::of(window).expect("a tree"),
+                window.a11y_unread_texts().to_vec(),
+            )
+        });
+        assert_eq!(unread, [], "{name}");
+        // And once: no two texts say the same (each required field has its `*`).
+        let mut said: Vec<_> = tree
+            .find_all(|n| n.role() == Role::Label)
+            .into_iter()
+            .filter_map(|id| tree.node(id)?.value())
+            .filter(|text| *text != "*")
+            .collect();
+        said.sort_unstable();
+        let twice: Vec<_> = said.windows(2).filter(|w| w[0] == w[1]).collect();
+        assert!(twice.is_empty(), "{name}: {twice:?}");
+        for id in tree.find_all(|n| {
+            matches!(
+                n.role(),
+                Role::TextInput | Role::MultilineTextInput | Role::NumberInput
+            )
+        }) {
+            assert!(tree.node(id).unwrap().label().is_some(), "{name}: {id:?}");
+        }
+    }
+}

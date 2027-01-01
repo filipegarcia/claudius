@@ -78,7 +78,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Ring, Role};
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
@@ -96,7 +96,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, AnyView, AnyWindowHandle, App, AppContext as _,
+    AnchoredPositionMode, AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClickEvent,
     ClipboardEntry, ClipboardItem, Context, DispatchPhase, Div, Entity, EntityInputHandler as _,
     ExternalPaths, FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, Image,
     ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton,
@@ -384,6 +384,10 @@ pub fn read_attach(a: Attach) -> Incoming {
     }
 }
 
+/// How long the button that takes the other's place (Send, Stop) lets
+/// clicks go: a double-click on Send isn't a Stop (GF558).
+const END_SWAP_GUARD: Duration = Duration::from_millis(400);
+
 /// The composer's key context: the focus is in the box or on one of the
 /// composer's controls while `window.context_stack()` holds it.
 pub const KEY_CONTEXT: &str = "Composer";
@@ -507,6 +511,9 @@ pub struct ComposerView {
     /// Dictation (U07c3, [`Self::set_voice`]): the voice routes, the
     /// microphone and `navigator.language`'s tag.
     voice_link: Option<Arc<dyn VoiceLink>>,
+    /// Whether the last button drawn was Stop, and when it took Send's
+    /// place or gave it back.
+    end_swap: Option<(bool, Option<Instant>)>,
     audio: Option<Arc<dyn AudioSource>>,
     voice_lang: String,
     /// The open event source's reader (dropping it closes the source).
@@ -585,6 +592,9 @@ impl ComposerView {
                 KeyPath::Box => view.update(cx, |v, cx| {
                     v.on_keystroke(&ev.keystroke, ev.is_held, window, cx)
                 }),
+                // What is open over the page has the keys: a menu under it
+                // takes none (GF637).
+                KeyPath::Picker if view.read(cx).under_overlay(window, cx) => false,
                 KeyPath::Picker => view.update(cx, |v, cx| {
                     v.on_picker_keystroke(&ev.keystroke, ev.is_held, window, cx)
                 }),
@@ -680,6 +690,7 @@ impl ComposerView {
             wide_drop_target: false,
             wide_drop: WideDrop::default(),
             voice_link: None,
+            end_swap: None,
             audio: None,
             voice_lang: crate::voice::language_of(DEFAULT_LANGUAGE),
             voice_stream: None,
@@ -1064,6 +1075,16 @@ impl ComposerView {
         self.refresh_facts();
         self.act(window, cx, |m| m.send_prompt(text));
         true
+    }
+
+    /// Whether Send became Stop, or Stop Send, a moment ago: a mouse click
+    /// then was meant for the other one (GF558). A key goes to what the
+    /// focus is on.
+    fn end_just_swapped(&self, ev: &ClickEvent, cx: &App) -> bool {
+        let swapped = self.end_swap.and_then(|(_, at)| at);
+        let key = matches!(ev, ClickEvent::Keyboard(_));
+        !key && swapped
+            .is_some_and(|at| cx.background_executor().now().duration_since(at) < END_SWAP_GUARD)
     }
 
     /// The Stop button.
@@ -1647,6 +1668,13 @@ impl ComposerView {
         if self.pending_focus.any() {
             cx.notify();
         }
+    }
+
+    /// Whether the host has something modal open over the composer.
+    fn under_overlay(&self, window: &Window, cx: &App) -> bool {
+        self.focus_probe
+            .as_ref()
+            .is_some_and(|p| p(window, cx).overlay_open)
     }
 
     /// The queued focus frames, at the frame (the view's render): the box
@@ -2366,12 +2394,10 @@ impl ComposerView {
             // `role="status"` (PromptInput.tsx:2375).
             div()
                 .id("composer-send-failed-notice")
-                .role(Role::Status)
-                .aria_value(n.to_owned())
+                .a11y_message(Message::Status, Live::Polite, n.to_owned())
                 .debug_selector(|| "composer-send-failed-notice".into())
                 .text_color(amber)
                 .child(n.to_owned())
-                .a11y_live(Live::Polite)
                 .into_any_element()
         } else if let Some(n) = self.model.invisible_notice() {
             div()
@@ -2678,7 +2704,7 @@ impl ComposerView {
     /// the resize handle's pin, else 320 px when [`Self::fit_editor`] says
     /// the draft is taller than that.
     fn frame(
-        &self,
+        &mut self,
         c: &Colors,
         text: f32,
         height: Option<f32>,
@@ -2707,6 +2733,12 @@ impl ComposerView {
         );
         let wide = self.wide_drop_target;
         let pending = self.view.pending;
+        let now = cx.background_executor().now();
+        if self.end_swap.is_none_or(|(was, _)| was != pending) {
+            // (The first draw swaps nothing.)
+            let at = self.end_swap.is_some().then_some(now);
+            self.end_swap = Some((pending, at));
+        }
         let send_disabled = self.model.send_button_disabled(&self.view);
         let amber400 = h(step("amber-400"));
         let chip = bash.then(|| {
@@ -2814,7 +2846,11 @@ impl ComposerView {
                 .tooltip(tip(INTERRUPT_TITLE.into()))
                 .pressable(Role::Button, INTERRUPT_TITLE, c.foreground)
                 .keeps_focus()
-                .on_click(cx.listener(|this, _, window, cx| this.interrupt(window, cx)))
+                .on_click(cx.listener(|this, ev, window, cx| {
+                    if !this.end_just_swapped(ev, cx) {
+                        this.interrupt(window, cx);
+                    }
+                }))
                 .a11y_disabled(false)
         } else {
             div()
@@ -2844,7 +2880,11 @@ impl ComposerView {
                     Role::Button,
                     SEND_TITLE,
                     c.foreground,
-                    cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                    cx.listener(|this, ev, window, cx| {
+                        if !this.end_just_swapped(ev, cx) {
+                            this.submit(window, cx);
+                        }
+                    }),
                 )
         };
         div()
@@ -3190,15 +3230,13 @@ impl ComposerView {
             // `role="alert"` (AtMentionPicker.tsx:204).
             div()
                 .id("composer-at-search-error")
-                .role(Role::Alert)
-                .aria_value(e.clone())
+                .a11y_message(Message::Alert, Live::Assertive, e.clone())
                 .debug_selector(|| "composer-at-search-error".into())
                 .px(px(8.))
                 .py(px(4.))
                 .text_size(px(12.))
                 .text_color(h(step("red-300")))
                 .child(e)
-                .a11y_live(Live::Assertive)
                 .into_any_element()
         });
         let count = m.rows.len();
@@ -3421,15 +3459,13 @@ impl Render for ComposerView {
         let toast = self.toast.clone().map(|t| {
             div()
                 .id("composer-toast")
-                .role(Role::Status)
-                .aria_value(t.clone())
+                .a11y_message(Message::Status, Live::Polite, t.clone())
                 .debug_selector(|| "composer-toast".into())
                 .mb(px(6.))
                 .px(px(4.))
                 .text_size(px(12.))
                 .text_color(h(c.muted))
                 .child(t)
-                .a11y_live(Live::Polite)
         });
         let sudo = self.sudo_modal(&c, window, cx);
         let menu = self.menu(&c, cx);

@@ -22,7 +22,9 @@ use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
-use claudius_overlays::transcript_viewer::{RoleFilter, TranscriptViewerModel};
+use claudius_overlays::transcript_viewer::{
+    RoleFilter, TranscriptBlock, TranscriptRow, TranscriptViewerModel,
+};
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -436,6 +438,28 @@ fn transcript_viewer_overlay_opens_filters_exports_and_closes_in_shell() {
         Some(OverlayKind::TranscriptViewer)
     );
     assert!(shown(cx, "transcript-viewer"));
+    // The tool calls carry their inputs, as the web prints them (GF1120).
+    let inputs: Vec<String> = cx.read(|cx| {
+        let v = shell.read(cx).transcript_viewer().unwrap();
+        let rows = v.read(cx).model().filtered_rows();
+        rows.iter()
+            .filter_map(|(_, r)| match r {
+                TranscriptRow::Assistant { blocks, .. } => Some(blocks),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|b| match b {
+                TranscriptBlock::ToolUse { input, .. } => Some(input.clone()),
+                _ => None,
+            })
+            .collect()
+    });
+    assert!(!inputs.is_empty(), "the fixture chat calls tools");
+    for input in &inputs {
+        let v: serde_json::Value = serde_json::from_str(input).expect("the input's JSON");
+        assert!(v.as_object().is_some_and(|o| !o.is_empty()), "{input}");
+        assert!(input.contains("\n  \""), "indented: {input}");
+    }
 
     // Escape closes it.
     cx.simulate_keystrokes("escape");

@@ -62,6 +62,15 @@ struct Known {
 /// resolves nowhere in Rust; TS (`path.join(root, id, "src")`) reads and
 /// writes under `~/.claude/.claudius/y/src`.
 const KNOWN: &[Known] = &[
+    // The TS makes a project folder that is gone again (GF896).
+    Known {
+        group: "write",
+        method: "PUT",
+        url: "/api/workspaces/wks_missing/files?path=m.txt",
+        status: 409,
+        body: "{\"error\":\"Workspace folder `$ROOT/missing` doesn't exist. The folder was moved or deleted \u{2014} recreate it, or remove this workspace from the sidebar and re-add the real path.\"}",
+        skip_tree: true,
+    },
     Known {
         group: "store",
         method: "GET",
@@ -493,6 +502,22 @@ fn request(port: u16, method: &str, target: &str, body: &[u8]) -> Got {
 }
 
 /// Compare an answer with a recorded `got`; `Err` describes the difference.
+/// The answer with the id the TS gives its extra folder (GF497), when it has
+/// the right one of ours.
+fn with_recorded_root_id(got: &str, want: Option<&str>) -> String {
+    let id = |text: &str| {
+        let v: Value = serde_json::from_str(text).ok()?;
+        let id = v["rootId"].as_str()?.strip_prefix("extra:")?;
+        Some((id.to_owned(), v["rootPath"].as_str()?.to_owned()))
+    };
+    let (Some((ours, path)), Some((theirs, _))) = (id(got), want.and_then(id)) else {
+        return got.to_owned();
+    };
+    let ours = format!("extra:{ours}");
+    assert_eq!(ours, claudius_core::workspace_roots::extra_id(&path));
+    got.replacen(&ours, &format!("extra:{theirs}"), 1)
+}
+
 fn check(world: &World, want: &Value, got: &Got) -> Result<(), String> {
     if want.get("threw").is_some() {
         return if got.status == 500 && got.body.is_empty() && got.content_type.is_none() {
@@ -523,7 +548,8 @@ fn check(world: &World, want: &Value, got: &Got) -> Result<(), String> {
     }
     assert!(want.get("headers").is_none(), "other headers: {want}");
     if got.content_type.as_deref() == Some("application/json") {
-        let text = world.fake(&String::from_utf8_lossy(&got.body));
+        let text = String::from_utf8_lossy(&got.body);
+        let text = world.fake(&with_recorded_root_id(&text, want["body"].as_str()));
         if got.body.len() <= 16384 {
             if want["body"].as_str() != Some(text.as_str()) {
                 problems.push(format!("body\n      {text}\n want {}", want["body"]));

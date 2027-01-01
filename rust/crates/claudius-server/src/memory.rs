@@ -29,14 +29,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use claudius_agent::js;
 use claudius_core::auto_memory::{
-    self as am, MemoryOp, MemoryUpdate, PatchMemoryInput, Refusal, Thrown, WriteMemoryInput,
+    self as am, MemoryOp, MemoryUpdate, PatchMemoryInput, Thrown, WriteMemoryInput,
 };
 use claudius_core::rules::{self, RuleScope};
 use claudius_core::{log, node_path, paths, trusted_cwd};
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::body::{JsonBody, thrown};
+use crate::body::{JsonBody, refused, thrown};
 use crate::session_transcript::search_param;
 
 pub fn router() -> Router<AppState> {
@@ -72,14 +72,6 @@ fn error(status: u16, msg: &str) -> Response {
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         &json!({ "error": msg }),
     )
-}
-
-fn refused(r: &Refusal) -> Response {
-    let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    match r.code {
-        Some(code) => json_text(status, &json!({ "error": r.error, "code": code })),
-        None => json_text(status, &json!({ "error": r.error })),
-    }
 }
 
 /// `homedir()`.
@@ -394,6 +386,7 @@ async fn rules_get(RawQuery(query): RawQuery) -> Response {
             if let Some(file) = non_empty(q, "file") {
                 return match rules::read_rule_detailed(&home, scope, &file, cwd) {
                     Ok(Some(rule)) => {
+                        rules::opened(&home, scope, &file, cwd, &rule.content);
                         let mut m = serde_json::Map::new();
                         m.insert("name".into(), Value::String(file));
                         m.insert("content".into(), Value::String(rule.content));
@@ -442,7 +435,7 @@ async fn rules_post(RawQuery(query): RawQuery, body: Bytes) -> Response {
             else {
                 return error(400, "filename and body required");
             };
-            match rules::write_rule(&home(), scope, filename, text, cwd.as_deref(), false) {
+            match rules::write_rule(&home(), scope, filename, text, cwd.as_deref(), false, None) {
                 Ok(Ok(w)) => json_text(
                     StatusCode::CREATED,
                     &json!({ "name": w.name, "path": w.path }),
@@ -475,7 +468,8 @@ async fn rules_patch(RawQuery(query): RawQuery, body: Bytes) -> Response {
             let Some(text) = str_field(&b, "body") else {
                 return error(400, "body required");
             };
-            match rules::write_rule(&home(), scope, &filename, text, cwd.as_deref(), true) {
+            let base = str_field(&b, "baseHash");
+            match rules::write_rule(&home(), scope, &filename, text, cwd.as_deref(), true, base) {
                 Ok(Ok(w)) => json_text(StatusCode::OK, &json!({ "name": w.name, "path": w.path })),
                 Ok(Err(r)) => refused(&r),
                 Err(t) => fail(&t),

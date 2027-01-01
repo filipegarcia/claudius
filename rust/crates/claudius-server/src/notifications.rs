@@ -325,7 +325,7 @@ async fn dev_emit(State(app): State<AppState>, body: Bytes) -> Response {
         return error(StatusCode::BAD_REQUEST, "cwd, sessionId, event required");
     };
     // `resolveTrustedCwd(input)`: a non-string is "no input", the first root.
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(cwd.as_str()) else {
+    let Some(cwd) = trusted_cwd::trust(cwd.as_str()).await else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     // `String(v)`, with lone surrogates as better-sqlite3 binds them (U+FFFD).

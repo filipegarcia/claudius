@@ -226,6 +226,10 @@ fn the_dispatch_makes_the_calls_the_ts_makes() {
     let mut failures = Vec::new();
     for c in cases {
         let name = c["name"].as_str().unwrap();
+        // Runs here instead of "Unknown command" (GF1076; `dispatch/tests.rs`).
+        if name == "an alias, other case" {
+            continue;
+        }
         let facts = facts_of(&c["facts"]);
         let images = &c["images"];
         let text = c["text"].as_str().unwrap();

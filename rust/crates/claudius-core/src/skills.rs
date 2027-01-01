@@ -23,10 +23,13 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
+use crate::auto_memory::{self, Refusal};
 use crate::js_string::{self, NoPrimitive};
 use crate::node_fs::{self, NodeError};
 use crate::write_file_replacing::{self, SaveError};
-use crate::{agents, collate, db_agents, fs_list, node_path, safe_path, skill_names, yaml};
+use crate::{
+    agents, collate, db_agents, fs_list, node_path, safe_path, save_guard, skill_names, yaml,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkillScope {
@@ -304,24 +307,60 @@ fn not_a_path_string(v: &Value) -> Thrown {
     ))
 }
 
+/// `TEMPLATE` (skills/page.tsx): what "New skill" saves, under the new name.
+const TEMPLATE: &str = "---
+name: my-skill
+description: One-line description of when this skill applies. Be specific \u{2014} Claude reads this to decide when to invoke it.
+allowed-tools:
+  - Read
+  - Grep
+  - Glob
+  - Bash
+---
+
+# My skill
+
+What this skill does, when to invoke it, and the steps to follow. Keep it
+short and opinionated \u{2014} long skill docs get skipped.
+";
+
+/// What [`crate::save_guard`] knows the Skills page's copy of a file by.
+pub fn guard_key(path: &str) -> String {
+    format!("skill:{}", node_path::resolve(&[path]))
+}
+
+impl From<Thrown> for Refusal {
+    /// The route's `catch`: 400 with the message.
+    fn from(t: Thrown) -> Refusal {
+        Refusal::new(400, t.message)
+    }
+}
+
 /// `writeSkill(scope, projectCwd, name, raw)`, `name` being whatever the
-/// request body held. `Err` is the thrown error, whose `message` the route
-/// answers 400 with.
+/// request body held. `Err` is what the route answers: the thrown error's
+/// `message` with 400.
+///
+/// Refused with 409, where the TS replaces the file: "New skill" (the same
+/// request as Save, told by its template) over an existing one (GF365), and
+/// a save over a file that changed since it was opened (GF368; `base` is the
+/// request's `baseHash`). Refused with 400: a project whose folder is gone
+/// (GF896).
 pub fn write_skill(
     home: &str,
     scope: SkillScope,
     project_cwd: &str,
     name: &Value,
     raw: &str,
-) -> Result<(), Thrown> {
+    base_hash: Option<&str>,
+) -> Result<(), Refusal> {
     // `skillPath`: the regex test sees `String(name)`, `path.join` the value.
     let text = string_of(name)
         .map_err(|_| Thrown::type_error("Cannot convert object to primitive value"))?;
     if !skill_names::is_valid_skill_dir_name(&text) {
-        return Err(Thrown::error("invalid skill name"));
+        return Err(Thrown::error("invalid skill name").into());
     }
     let Some(name) = db_agents::as_str(name) else {
-        return Err(not_a_path_string(name));
+        return Err(not_a_path_string(name).into());
     };
     let p = skill_path(home, scope, project_cwd, name)?;
     let base = resolved_base(home, scope, project_cwd);
@@ -330,7 +369,7 @@ pub fn write_skill(
         // won't offer.
         let skill_dir = node_path::resolve(&[&base, name]);
         if !inside(&base, &skill_dir) {
-            return Err(Thrown::error("invalid skill name"));
+            return Err(Thrown::error("invalid skill name").into());
         }
         match std::fs::metadata(&skill_dir) {
             Ok(_) => {}
@@ -339,24 +378,49 @@ pub fn write_skill(
                 return Err(Thrown::error(format!(
                     "{shown} is not offered: {}",
                     skill_names::ENGINE_NAME_RULE_MESSAGE
-                )));
+                ))
+                .into());
             }
             Err(e) => {
-                return Err(
-                    node_fs::uv_exception(&e, "stat", Some(Path::new(&skill_dir)), None).into(),
-                );
+                let e = node_fs::uv_exception(&e, "stat", Some(Path::new(&skill_dir)), None);
+                return Err(Thrown::from(e).into());
             }
         }
     }
     let folder = node_path::dirname(&p);
     if !inside(&base, &folder) {
-        return Err(Thrown::path_injection("path escapes base directory"));
+        return Err(Thrown::path_injection("path escapes base directory").into());
     }
-    node_fs::sys::mkdir_recursive(Path::new(&folder))?;
+    if scope == SkillScope::Project
+        && let Some(gone) = save_guard::folder_gone(project_cwd)
+    {
+        return Err(Refusal::new(400, gone));
+    }
     if !inside(&base, &p) {
-        return Err(Thrown::path_injection("path escapes base directory"));
+        return Err(Thrown::path_injection("path escapes base directory").into());
     }
-    write_file_replacing::write(&p, raw.as_bytes(), &skills_dir(home, scope, project_cwd))?;
+    let creating = raw == TEMPLATE.replacen("name: my-skill", &format!("name: {name}"), 1);
+    // The folder counts as well: it may be a link, or hold no readable
+    // SKILL.md, and then the page doesn't list it.
+    if creating && std::fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
+        return Ok(());
+    }
+    if creating && (std::fs::symlink_metadata(&p).is_ok() || std::fs::read_link(&folder).is_ok()) {
+        return Err(Refusal::with_code(
+            409,
+            format!("A skill named \"{name}\" already exists here. Pick another name."),
+            "exists",
+        ));
+    }
+    save_guard::check_file(&guard_key(&p), std::fs::read(&p), raw, base_hash)?;
+    node_fs::sys::mkdir_recursive(Path::new(&folder)).map_err(Thrown::from)?;
+    if creating {
+        auto_memory::write_new(&p, raw).map_err(|e| Refusal::new(400, e.message))?;
+    } else {
+        write_file_replacing::write(&p, raw.as_bytes(), &skills_dir(home, scope, project_cwd))
+            .map_err(Thrown::from)?;
+    }
+    save_guard::opened(&guard_key(&p), Some(raw));
     Ok(())
 }
 
@@ -381,7 +445,10 @@ pub fn delete_skill(
         return Err(Thrown::path_injection("path escapes base directory"));
     }
     match crate::node_fs::rm_recursive(&dir, false) {
-        Ok(()) => Ok(true),
+        Ok(()) => {
+            save_guard::forget(&guard_key(&dir));
+            Ok(true)
+        }
         Err(e) if e.is_not_found() => Ok(false),
         Err(e) => Err(Thrown::error(e.message)),
     }

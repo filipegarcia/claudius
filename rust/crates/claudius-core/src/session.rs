@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 use crate::effort;
 use crate::events::{
     self, REPLAY_SKIP_TYPES, allow_rule_suggestions, build_session_snapshot, ev_type,
-    select_replay_window, should_buffer_event,
+    should_buffer_event,
 };
 use crate::jsonl_watch::{self, Fired, JsonlWatch};
 use crate::model_recognition::{self, JsObject};
@@ -65,7 +65,10 @@ mod replay_buffer;
 /// The transcript-folder check at session start (CC 2.1.354).
 pub mod transcript_dir;
 
+mod recovery;
 mod untaken;
+
+pub use recovery::Replay;
 
 pub use replay_buffer::BUFFER_CAP;
 use replay_buffer::{ReplayBuffer, Sent};
@@ -375,6 +378,9 @@ struct State {
     latest_user_prompt: Option<Value>,
     latest_user_prompt_at: f64,
     latest_init: Option<Value>,
+    /// The `commands_changed` that stands in for it until then
+    /// ([`Session::offer_commands`]).
+    first_commands: Option<Value>,
     /// `pluginLoadErrors`: the newest `system/init`'s `plugin_errors`.
     plugin_load_errors: Vec<Value>,
     latest_todos: Option<Vec<Value>>,
@@ -469,6 +475,8 @@ struct State {
     ephemeral: bool,
     /// `scheduledLoops` and its pending maps (`trackScheduledLoops`).
     loops: crate::session_loops::LoopTracker,
+    /// Those of a terminal on the same transcript.
+    loops_elsewhere: crate::session_loops::LoopTracker,
     /// `recentReadPaths`: every file the model has Read this session, in
     /// first-read order. Never pruned; re-seeded after each compaction.
     recent_read_paths: indexmap::IndexSet<String>,
@@ -482,6 +490,14 @@ struct State {
     /// `thinkingReplayRecoveryScheduled`: one auto-recovery per query
     /// lifetime, however often the 400 is surfaced.
     thinking_replay_recovery_scheduled: bool,
+    /// That recovery is under way: the queue waits for the rebuilt chat, and
+    /// new messages join it.
+    recovering: bool,
+    /// What the user sent for the running turn, its opener first, and what
+    /// the CLI still holds ([`recovery`]).
+    turn_inputs: Vec<recovery::TurnInput>,
+    /// Interrupted: the running turn's end is no failure.
+    stopped: bool,
     /// The overload / long-context / auth / token-expiry nudges.
     nudges: crate::detectors::Nudges,
     /// `activeProfileExpiresAt`: the token expiry of the profile the session
@@ -602,6 +618,9 @@ impl State {
         };
         let subagent = m.get("parent_tool_use_id").is_some_and(js::truthy);
         if works && !subagent && !self.turn_in_flight {
+            if !self.turn_is_theirs {
+                self.turn_inputs.clear();
+            }
             self.turn_in_flight = true;
             self.broadcast_turn_status_if_changed();
         }
@@ -715,12 +734,13 @@ impl State {
                 self.plugin_load_errors =
                     crate::plugins::plugin_error_array(m.get("plugin_errors"));
             }
-            if sub == "commands_changed"
-                && let Some(init) = self.latest_init.as_mut()
-            {
+            if sub == "commands_changed" {
                 let names = events::command_names_from_changed(m.get("commands"));
                 if !names.is_empty() {
-                    init["slashCommands"] = Value::Array(names);
+                    match self.latest_init.as_mut() {
+                        Some(init) => init["slashCommands"] = Value::Array(names),
+                        None => self.first_commands = Some(ev.clone()),
+                    }
                 }
             }
             // The token-expiry nudge goes out from inside this broadcast, as
@@ -1433,10 +1453,19 @@ impl State {
     /// `trackScheduledLoops(message, at)`: `at` is the message's time (the
     /// transcript's on a replay), else now. Runs the tracker's database
     /// writes best effort, as TS fires them.
-    fn track_scheduled_loops(&mut self, message: &Value, at: Option<i64>) {
+    ///
+    /// `elsewhere`: from the transcript of a running chat, so a terminal's
+    /// that has it open too. Those loops run there: they never arm, replace
+    /// or cancel ours (GF1035). The TS takes them for its own.
+    fn track_scheduled_loops(&mut self, message: &Value, at: Option<i64>, elsewhere: bool) {
         use crate::loop_ticks_db::{LoopTick, attach_loop_tick_tokens, record_loop_tick};
         use crate::session_loops::LoopEffect;
-        let effects = self.loops.track(message, at.unwrap_or_else(now_ms));
+        let tracker = if elsewhere {
+            &mut self.loops_elsewhere
+        } else {
+            &mut self.loops
+        };
+        let effects = tracker.track(message, at.unwrap_or_else(now_ms));
         let Some((cwd, id)) = &self.state_key else {
             return;
         };
@@ -1464,6 +1493,32 @@ impl State {
                 } => attach_loop_tick_tokens(cwd, &tool_use_id, tokens),
             }
         }
+    }
+
+    /// A wake-up lived in the process that armed it (a cron is armed again
+    /// from the transcript). The TS goes on counting down to one that never
+    /// comes; here the chat says that the loop doesn't go on (GF691).
+    fn end_replayed_wakeups(&mut self) {
+        let now = now_ms();
+        let Some(l) = self.loops.pending_wakeup(now) else {
+            return;
+        };
+        let count = self.loops.cancel_wakeups_up_to(now);
+        self.broadcast(json!({"type": "loop_wakeups_cancelled", "at": now, "count": count}));
+        // The CLI's own marks for a loop without a prompt say nothing to the
+        // user.
+        let prompt = match js::trim(&l.prompt) {
+            p if p.is_empty() || p.starts_with("<<") => "/loop",
+            p => p,
+        };
+        self.broadcast(json!({"type": "sdk", "message": {
+            "type": "system",
+            "subtype": "informational",
+            "level": "warning",
+            "content": format!("Claude was started again for this chat, so its loop doesn't continue here. To start it again, send: {prompt}"),
+            "uuid": format!("loop-stopped-{}", l.tool_use_id),
+            "session_id": self.state_key.as_ref().map(|(_, id)| id.clone()),
+        }, "at": now}));
     }
 
     fn persist_task_for_tool_use(&mut self, tool_use_id: &str) {
@@ -1749,6 +1804,8 @@ pub fn build_query_env(
 /// `readLimits(cwd).limits` → `(maxWebSearches, maxSubagents)`: the file
 /// read as `readFile(…, "utf8")` + `JSON.parse` read it (S27b).
 fn read_tool_budget_limits(cwd: &str) -> [Option<f64>; 2] {
+    let home = paths::home_dir().to_string_lossy().into_owned();
+    let cwd = &crate::limits_store::caps_folder(&home, cwd);
     let file = paths::claudius_root()
         .join("limits")
         .join(format!("{}.json", paths::encode_project_dir(cwd)));
@@ -2064,6 +2121,10 @@ impl Session {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    pub(crate) fn cli_pid(&self) -> Option<u32> {
+        self.handle()?.pid()
     }
 
     pub fn broadcast(&self, ev: Value) {
@@ -2390,6 +2451,7 @@ impl Session {
         // Not for a chat that was deleted or moved meanwhile.
         if !cancel.is_cancelled() && !self.abort.is_cancelled() {
             self.restore_bash_output(&persisted);
+            self.with(State::end_replayed_wakeups);
         }
         self.with(|st| st.is_replaying = false);
         // Deleted, moved or ended meanwhile: nothing may be started or saved.
@@ -2642,6 +2704,9 @@ impl Session {
         let me = self.arc();
         tokio::spawn(async move { me.consume(messages).await });
 
+        let (me, h) = (self.arc(), handle.clone());
+        tokio::spawn(async move { me.offer_commands(&h).await });
+
         if self.permission_mode() == "auto" {
             let me = self.arc();
             tokio::spawn(async move {
@@ -2662,6 +2727,35 @@ impl Session {
         // `drainQueueOnStart` (CC 2.1.316): a head the user stopped behind
         // stays queued, as the replaced Session would have left it.
         self.spawn_drain_queue_on_start();
+    }
+
+    /// A tab takes the commands it knows from the `init`, which the CLI sends
+    /// with the first turn only: until then it refuses the user's own skills
+    /// and plugin commands as unknown. So it gets the list the CLI started
+    /// with first, as the message the CLI has for a changed one (GF1075).
+    async fn offer_commands(&self, handle: &QueryHandle) {
+        let Ok(commands) = handle.supported_commands().await else {
+            return;
+        };
+        if events::command_names_from_changed(Some(&commands)).is_empty() {
+            return;
+        }
+        // One that sends its `init` at once needs no stand-in.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        self.with(|st| {
+            if st.done || st.latest_init.is_some() || st.first_commands.is_some() {
+                return;
+            }
+            let ev = json!({"type": "sdk", "message": {
+                "type": "system",
+                "subtype": "commands_changed",
+                "commands": commands,
+                "uuid": uuid::Uuid::new_v4().to_string(),
+                "session_id": self.id,
+            }, "at": now_ms()});
+            st.fan_out(&ev);
+            st.first_commands = Some(ev);
+        });
     }
 
     /// A CLI that can't be launched. The SDK spawns on its own and reports
@@ -2742,7 +2836,8 @@ impl Session {
     /// The TS says nothing, and spending goes on past the caps (GF1056).
     fn warn_if_limits_unreadable(&self) {
         let home = paths::home_dir().to_string_lossy().into_owned();
-        let Some(problem) = crate::limits_store::problem(&home, &self.cwd) else {
+        let caps = crate::limits_store::caps_folder(&home, &self.cwd);
+        let Some(problem) = crate::limits_store::problem(&home, &caps) else {
             return;
         };
         self.broadcast(json!({
@@ -3004,7 +3099,7 @@ impl Session {
                 };
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
                 // Disk-resident loops too, armed at their JSONL time.
-                st.track_scheduled_loops(&m, at);
+                st.track_scheduled_loops(&m, at, false);
                 let mut ev = json!({"type": "sdk", "message": m});
                 if let Some(a) = at {
                     ev["at"] = json!(a);
@@ -3809,14 +3904,13 @@ impl Session {
         // their own (TS runs them right after the broadcast); here first, so
         // the message can move.
         let read_paths = crate::read_paths::extract_read_paths(&msg);
-        let thinking_replay_error =
-            crate::thinking_replay::thinking_replay_error_from(&msg).is_some();
+        let thinking_replay_error = recovery::is_replay_error(&msg);
         let nudge_signals = crate::detectors::Observed::of(&msg);
         let rate_limit_hit = crate::account_pinning::is_rate_limit_hit_sdk_message(&msg);
         self.with(|st| {
             st.note_taken(&msg);
             st.note_own_turn(&msg);
-            st.track_scheduled_loops(&msg, None);
+            st.track_scheduled_loops(&msg, None, false);
             st.recent_read_paths.extend(read_paths);
         });
         let moved_to = self.with(|st| st.keep_root(&mut msg));
@@ -3886,6 +3980,16 @@ impl Session {
             // The turn boundary is the mid-session MCP poll point
             // (`recheckMcpStatusMidSession`, throttled).
             crate::mcp_notices::recheck_mid_session(self.arc());
+            let clean = subtype == "success" && result.get("is_error") != Some(&Value::Bool(true));
+            // In one step with the turn's end: a message that comes in between
+            // would queue behind rows that wait for it.
+            let order = (!clean).then(|| self.ordered());
+            let (recovering, stopped) = self.with(|st| {
+                if !st.recovering {
+                    st.turn_inputs_done(&result);
+                }
+                (st.recovering, std::mem::take(&mut st.stopped))
+            });
             let (totals, todo_clear, theirs, more) = self.with(|st| {
                 st.turn_in_flight = false;
                 st.broadcast_turn_status_if_changed();
@@ -3913,6 +4017,16 @@ impl Session {
                     .flatten();
                 (totals, todo_clear, theirs, more)
             });
+            if let Some(order) = order
+                && !recovering
+            {
+                if stopped {
+                    // What was queued after the Stop goes out.
+                    self.spawn_drain_queue_after_success(false, more);
+                } else {
+                    self.hold_queue(&order);
+                }
+            }
             if let Some(t) = totals {
                 let _ = sessions_db::save_session_usage(&self.cwd, &self.id, &t);
             }
@@ -3929,7 +4043,8 @@ impl Session {
                 // API-error turn, the thinking-replay 400 included, also ends
                 // with `subtype: "success"`, plus `is_error: true`
                 // (CC 2.1.318): counting it would reset the cap every time.
-                if result.get("is_error") != Some(&Value::Bool(true)) {
+                // So would the end of the turn that is being recovered.
+                if clean && !recovering {
                     self.manager().note_thinking_recovery_success(&self.id);
                 }
                 self.spawn_plan_usage();
@@ -3938,7 +4053,9 @@ impl Session {
                 if let Some(reason) = todo_clear {
                     self.clear_todos(reason);
                 }
-                self.spawn_drain_queue_after_success(theirs, more);
+                if clean {
+                    self.spawn_drain_queue_after_success(theirs, more);
+                }
             }
         }
     }
@@ -4003,7 +4120,7 @@ impl Session {
     ) -> Subscription {
         let (tx, rx) = mpsc::unbounded_channel::<Value>();
         let (sub_id, count) = self.with(|st| {
-            let (events, start_idx, more) = select_replay_window(&st.buffer, tail);
+            let (events, start_idx, more) = replay_buffer::window(&st.buffer, tail);
             let has_more = more || st.buffer.trimmed;
             tracing::debug!(
                 target: log::SESS_LOAD,
@@ -4039,6 +4156,13 @@ impl Session {
                 st.latest_init.as_ref(),
             ) {
                 let _ = tx.send(snap);
+            }
+            if let Some(ev) = st
+                .first_commands
+                .as_ref()
+                .filter(|_| st.latest_init.is_none())
+            {
+                let _ = tx.send(ev.clone());
             }
             if st.has_query {
                 let mut ready = self.ready_event(st);
@@ -4314,6 +4438,11 @@ impl Session {
                 created_at_ms: now_ms(),
                 held_by_stop: false,
             };
+            let mut input = recovery::TurnInput {
+                row: row.clone(),
+                inline_pastes: opts.inline_pastes.clone(),
+                bash: vec![],
+            };
             let was_mid_turn = st.turn_in_flight;
             if was_mid_turn {
                 st.sent_mid_turn = true;
@@ -4355,6 +4484,7 @@ impl Session {
                     bash: vec![],
                     refused: false,
                 });
+                st.turn_inputs.push(input);
                 return Ok(true);
             }
             let today = local_date_key();
@@ -4411,6 +4541,7 @@ impl Session {
             // `!` output first (past turns the user already saw), then the
             // goal and the reminders, closest to "now".
             let (bash, output) = st.take_bash_output();
+            input.bash.clone_from(&bash);
             let prefix = format!("{output}{}{}", st.take_goal_reminder(), st.take_reminders());
             let content = match (model_content, prefix.is_empty()) {
                 (None, true) => json!(text),
@@ -4442,6 +4573,7 @@ impl Session {
                 bash,
                 refused: false,
             });
+            st.turn_inputs.push(input);
             Ok(true)
         })
     }
@@ -4456,8 +4588,9 @@ impl Session {
         self.load_queue(&order);
         let queue = m.force_queue
             || self.with(|st| {
-                !st.queue_dispatch_asap
-                    && (!st.is_idle_for_dispatch() || st.queue.iter().any(|r| !r.held_by_stop))
+                let waits = || st.queue.iter().any(|r| !r.held_by_stop);
+                st.recovering
+                    || (!st.queue_dispatch_asap && (!st.is_idle_for_dispatch() || waits()))
             });
         if queue {
             self.enqueue_ordered(&order, m)?;
@@ -4752,55 +4885,6 @@ impl Session {
         }
     }
 
-    // ───────────────── thinking-block replay recovery ─────────────────
-
-    /// `scheduleThinkingReplayRecovery`: once per query lifetime, announce
-    /// the recovery and run it off the consume loop, which must unwind
-    /// before the session is torn down.
-    fn schedule_thinking_replay_recovery(&self) {
-        if self.with(|st| std::mem::replace(&mut st.thinking_replay_recovery_scheduled, true)) {
-            return;
-        }
-        self.broadcast(json!({"type": "error", "message":
-            "Thinking-block replay error (HTTP 400) \u{2014} auto-recovering: rewinding past the failed turn and retrying."}));
-        let me = self.arc();
-        tokio::spawn(async move { me.run_thinking_replay_recovery().await });
-    }
-
-    /// `runThinkingReplayRecovery`: plan the rewind from the transcript on
-    /// disk, then rebuild this session under its id, resumed at the plan's
-    /// boundary, and re-send the prompt. Every failure becomes an `error`
-    /// event; nothing is retried here.
-    async fn run_thinking_replay_recovery(&self) {
-        use crate::session_manager::RecoverError;
-        // `getSessionMessages(id, { dir: cwd })`: nothing without a transcript,
-        // or for one it can't read, so no rewind point rather than a failure.
-        let (id, cwd) = (self.id.clone(), self.cwd.clone());
-        let messages =
-            crate::off_workers(move || sessions_store::messages(&id, Some(&cwd), false)).await;
-        let Some(plan) = crate::thinking_replay::plan_thinking_replay_recovery(&messages) else {
-            self.broadcast(json!({"type": "error", "message":
-                "Could not auto-recover from the thinking-block error (no safe rewind point). Start a new session, or fork before the failing turn."}));
-            return;
-        };
-        let message = match self
-            .manager()
-            .recover_in_place(
-                &self.id,
-                &plan.resume_at,
-                &plan.replay_prompt,
-                &plan.dropped_tool_uses,
-            )
-            .await
-        {
-            Ok(()) => return,
-            Err(RecoverError::MaxAttempts) => "Auto-recovery gave up after repeated thinking-block failures on the same turn \u{2014} please start a new session.".to_owned(),
-            Err(RecoverError::Gone) => "Auto-recovery could not rebuild the session (gone).".to_owned(),
-            Err(RecoverError::Create(e)) => format!("Auto-recovery failed: {e}"),
-        };
-        self.broadcast(json!({"type": "error", "message": message}));
-    }
-
     /// `flushQueueIfIdle(opts)`. `unless_held` is `opts.unlessHeld`, the
     /// `start()` drain's (CC 2.1.316): what a Stop holds stays queued.
     pub fn flush_queue_if_idle(&self, unless_held: bool) {
@@ -4810,12 +4894,10 @@ impl Session {
     /// Where the TS skips a drain that meets another (`isDraining`), the
     /// second one waits here and looks again.
     fn flush_queue(&self, order: &Ordered, unless_held: bool) {
-        // CC 2.1.318: a session scheduled for thinking-replay recovery is
-        // about to be rebuilt with the failed prompt re-sent; the queue
-        // waits for the rebuilt session.
-        if self.with(|st| {
-            st.done || st.thinking_replay_recovery_scheduled || !st.is_idle_for_dispatch()
-        }) {
+        // CC 2.1.318: a session under thinking-replay recovery is about to be
+        // rebuilt with the failed prompt re-sent; the queue waits for the
+        // rebuilt session.
+        if self.with(|st| st.done || st.recovering || !st.is_idle_for_dispatch()) {
             return;
         }
         self.load_queue(order);
@@ -5297,6 +5379,7 @@ impl Session {
         // An idle session's Stop waits for nothing.
         if self.with(|st| st.status() != TurnStatus::Idle) {
             let _order = self.ordered();
+            self.with(|st| st.stopped = st.turn_in_flight);
             if queue_db::hold_all(&self.cwd, &self.id).is_ok() {
                 let non_empty = self.with(|st| {
                     st.untaken
@@ -6356,8 +6439,7 @@ impl Session {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
-                // An external writer can arm or cancel loops on disk.
-                st.track_scheduled_loops(&m, at);
+                st.track_scheduled_loops(&m, at, true);
                 let mut ev = json!({"type": "sdk", "message": m});
                 if let Some(a) = at {
                     ev["at"] = json!(a);
@@ -6379,8 +6461,18 @@ impl Session {
 
     /// `getScheduledLoops`: the loops and wake-ups the agent armed (with
     /// `CronCreate` / `ScheduleWakeup`) in this session's lifetime.
+    /// A terminal's are `inherited`: they run in another process.
     pub fn scheduled_loops(&self) -> Vec<crate::session_loops::SessionLoop> {
-        self.with(|st| st.loops.loops())
+        self.with(|st| {
+            let mut loops = st.loops.loops();
+            for mut l in st.loops_elsewhere.loops() {
+                if !loops.iter().any(|ours| ours.id == l.id) {
+                    l.inherited = true;
+                    loops.push(l);
+                }
+            }
+            loops
+        })
     }
 
     /// `hasArmedLoops(now)`: a loop that still needs this session's CLI (the
@@ -6393,7 +6485,7 @@ impl Session {
         if self.with(|st| st.done) {
             return false;
         }
-        crate::loop_keepalive::has_armed_loop(&self.scheduled_loops(), now)
+        crate::loop_keepalive::has_armed_loop(&self.with(|st| st.loops.loops()), now)
     }
 
     /// `hasLiveBackgroundAgents()` (CC 2.1.319): a backgrounded agent,
@@ -6451,6 +6543,20 @@ impl Session {
             st.subs.len()
         });
         self.sub_count.send_replace(count);
+    }
+
+    /// This session was closed for a new one that didn't start. Its tabs say
+    /// so, then connect again, which tries once more.
+    pub(crate) fn replace_failed(&self, error: &crate::session_manager::CreateError) {
+        if !matches!(error, crate::session_manager::CreateError::Removed) {
+            let message = if self.with(|st| st.recovering) {
+                format!("Auto-recovery failed: {error}")
+            } else {
+                format!("The chat couldn't be started again: {error}")
+            };
+            self.broadcast(json!({"type": "error", "message": message}));
+        }
+        self.close_streams();
     }
 
     /// `requestRecap(origin)`: generate the "where were we?" recap and
@@ -6599,7 +6705,9 @@ impl Session {
             let go = match when {
                 EndIf::Always => true,
                 EndIf::Unwatched => st.subs.is_empty() && !st.has_pending_user_prompts(),
-                EndIf::Idle => st.status() == TurnStatus::Idle,
+                EndIf::Idle => {
+                    st.status() == TurnStatus::Idle && !st.has_live_background_agents(st.task_now())
+                }
             };
             if !go {
                 return false;
@@ -6624,6 +6732,7 @@ impl Session {
         self.with(|st| {
             st.drain_pending_decisions("Aborted");
             st.loops.clear();
+            st.loops_elsewhere.clear();
         });
         crate::transcript_cache::forget(&self.id);
         // The `!` shell and its process group go with the session.

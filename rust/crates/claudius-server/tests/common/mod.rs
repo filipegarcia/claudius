@@ -577,3 +577,18 @@ impl Drop for Server {
         let _ = self.child.wait();
     }
 }
+
+/// A `/roots` answer with the TS's ids: it numbers the extra folders, while
+/// ours are a hash of each one's path (GF497).
+pub fn extra_ids_by_position(answer: &str) -> String {
+    const ID: &str = "{\"id\":\"extra:";
+    let mut parts = answer.split(ID);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for (i, part) in parts.enumerate() {
+        out.push_str(&format!(
+            "{ID}{i}{}",
+            part.trim_start_matches(|c: char| c.is_ascii_hexdigit())
+        ));
+    }
+    out
+}

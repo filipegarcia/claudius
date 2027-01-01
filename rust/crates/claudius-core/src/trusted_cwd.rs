@@ -167,6 +167,12 @@ pub fn resolve_trusted_cwd(input: Option<&str>) -> Option<String> {
     stored_roots(false).contains(&root.stored).then_some(wanted)
 }
 
+/// [`resolve_trusted_cwd`] for an async caller.
+pub async fn trust(input: Option<&str>) -> Option<String> {
+    let input = input.map(str::to_owned);
+    crate::off_workers(move || resolve_trusted_cwd(input.as_deref())).await
+}
+
 /// Whether `wanted` is among `git worktree list`'s folders for `root`.
 fn has_worktree(root: &str, wanted: &str) -> bool {
     sessions_store::git_worktrees(root)

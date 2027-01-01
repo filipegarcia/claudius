@@ -15,7 +15,9 @@
 //!   scope's file ([`settings_patch::apply_settings_patch`]: the top-level
 //!   keys set, except `__proto__` / `constructor` / `prototype`, then the
 //!   `unset` ones deleted), so a hand edit made since the page loaded is
-//!   kept. Without a `patch`, `PUT {scope, cwd?, settings}` writes
+//!   kept, entry by entry in a grouped setting; an entry changed on both
+//!   sides is a 409 (GF984, [`save_guard::merge_settings`]; the TS replaces the
+//!   group). Without a `patch`, `PUT {scope, cwd?, settings}` writes
 //!   `settings` (any object or array) over the file as it is.
 //! * `GET /api/settings/permissions?cwd=`: each scope's `permissions ?? {}`.
 //!   `POST {scope, cwd?, ruleDelta}` (CC 2.1.323; `{kind, add?, remove?}`,
@@ -61,7 +63,9 @@ use claudius_core::permission_rule_lint::{
     PermissionRuleKind, permission_rule_refusal_message, validate_permission_rule,
 };
 use claudius_core::settings::{self, Scope, UpdateError};
-use claudius_core::{db_agents, js_string, log, settings_patch, trusted_cwd};
+use claudius_core::{
+    db_agents, js_string, log, model_pricing_override, save_guard, settings_patch, trusted_cwd,
+};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -159,8 +163,8 @@ fn is_object(v: Option<&Value>) -> bool {
 }
 
 /// `resolveTrustedCwd(input)`: a non-string input is no input.
-fn trusted(input: Option<&str>) -> Option<String> {
-    trusted_cwd::resolve_trusted_cwd(input)
+async fn trusted(input: Option<&str>) -> Option<String> {
+    trusted_cwd::trust(input).await
 }
 
 fn unknown_cwd() -> Response {
@@ -171,7 +175,7 @@ fn unknown_cwd() -> Response {
 async fn get_settings(RawQuery(query): RawQuery) -> Response {
     const ROUTE: &str = "settings";
     let q = query.as_deref();
-    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()).await else {
         return unknown_cwd();
     };
     if let Some(name) = search_param(q, "scope").filter(|s| !s.is_empty()) {
@@ -195,17 +199,23 @@ async fn get_settings(RawQuery(query): RawQuery) -> Response {
 
 /// `GET /api/settings/full`.
 async fn get_full(RawQuery(query): RawQuery) -> Response {
-    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()).await else {
         return unknown_cwd();
     };
     let mut out = Vec::new();
     for (scope, name) in SCOPES {
         match settings::read_settings_twin(scope, &cwd) {
-            Ok(v) => out.push(json!({
-                "scope": name,
-                "path": settings::path_for(scope, &cwd).to_string_lossy(),
-                "settings": settings::plain(&v),
-            })),
+            Ok(v) => {
+                let path = settings::path_for(scope, &cwd)
+                    .to_string_lossy()
+                    .into_owned();
+                save_guard::settings_opened(&path, &v);
+                out.push(json!({
+                    "scope": name,
+                    "path": path,
+                    "settings": settings::plain(&v),
+                }));
+            }
             Err(e) => return failed("settings/full", e.name(), &e),
         }
     }
@@ -226,26 +236,45 @@ async fn put_full(bytes: Bytes) -> Response {
     let patch = match b.get("patch") {
         None => None,
         Some(raw) => match settings_patch::parse_settings_patch(raw) {
-            Some(p) => Some(p),
+            Some(mut p) => {
+                // GF1015: the TS saves them, and they price every model.
+                let pricing = p.set.get_mut("modelPricing");
+                if let Some(Err(why)) = pricing.map(model_pricing_override::drop_unnamed_rows) {
+                    return bad_request(why);
+                }
+                Some(p)
+            }
             None => return bad_request("invalid patch"),
         },
     };
     if patch.is_none() && !is_object(b.get("settings")) {
         return bad_request("settings required");
     }
-    let Some(cwd) = trusted(text(&b, "cwd")) else {
+    let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
     // CC 2.1.327 — a save that didn't reach disk (the file doesn't load, or
     // can't be written) returns a message naming the file instead of a bare 500.
     let written = match patch {
         // CC 2.1.323 + CC 2.1.330: merged into a fresh read under the file's lock.
-        Some(patch) => settings::with_settings_lock(scope, &cwd, || {
-            settings::read_settings_twin(scope, &cwd).and_then(|current| {
-                let next = settings_patch::apply_settings_patch(&current, &patch);
-                settings::write_settings_value(scope, &cwd, &settings::plain(&Value::Object(next)))
-            })
-        }),
+        Some(patch) => {
+            let path = settings::path_for(scope, &cwd)
+                .to_string_lossy()
+                .into_owned();
+            let merged = settings::with_settings_lock(scope, &cwd, || {
+                let current = settings::read_settings_twin(scope, &cwd)?;
+                let next = match save_guard::merge_settings(&path, &current, &patch) {
+                    Ok(next) => settings::plain(&Value::Object(next)),
+                    Err(refused) => return Ok(Err(refused)),
+                };
+                settings::write_settings_value(scope, &cwd, &next).map(Ok)
+            });
+            match merged {
+                Ok(Err(refused)) => return crate::body::refused(&refused),
+                Ok(Ok(())) => Ok(()),
+                Err(e) => Err(e),
+            }
+        }
         None => settings::write_settings_value(scope, &cwd, &settings::plain(&b["settings"])),
     };
     match written {
@@ -257,7 +286,7 @@ async fn put_full(bytes: Bytes) -> Response {
 /// `GET /api/settings/permissions`.
 async fn get_permissions(RawQuery(query): RawQuery) -> Response {
     const ROUTE: &str = "settings/permissions";
-    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()).await else {
         return unknown_cwd();
     };
     let mut out = Map::new();
@@ -324,7 +353,7 @@ async fn post_permissions(bytes: Bytes) -> Response {
             ));
         }
     }
-    let Some(cwd) = trusted(text(&b, "cwd")) else {
+    let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
     // CC 2.1.326: a rule must never look saved when the file wasn't
@@ -381,7 +410,7 @@ fn rule_delta(v: &Value) -> Option<RuleDelta> {
 /// The user scope's `autoMode ?? {}`, for GET.
 async fn get_auto_mode(RawQuery(query): RawQuery) -> Response {
     const ROUTE: &str = "settings/auto-mode";
-    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()).await else {
         return unknown_cwd();
     };
     let s = match settings::read_settings_twin(Scope::User, &cwd) {
@@ -404,7 +433,7 @@ async fn post_auto_mode(bytes: Bytes) -> Response {
     if !is_object(b.get("patch")) {
         return bad_request("patch required");
     }
-    let Some(cwd) = trusted(text(&b, "cwd")) else {
+    let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
     // CC 2.1.327 — name ~/.claude/settings.json when the change couldn't be saved.
@@ -419,7 +448,7 @@ async fn post_auto_mode(bytes: Bytes) -> Response {
 
 /// `DELETE /api/settings/auto-mode`.
 async fn delete_auto_mode(RawQuery(query): RawQuery) -> Response {
-    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()).await else {
         return unknown_cwd();
     };
     match settings::reset_auto_mode(&cwd) {
@@ -500,7 +529,7 @@ async fn post_additional_dirs(bytes: Bytes) -> Response {
             rejected.join(", ")
         ));
     }
-    let Some(cwd) = trusted(text(&b, "cwd")) else {
+    let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
     // CC 2.1.326: a folder must never look added when the file wasn't
@@ -570,7 +599,7 @@ fn save_additional_dirs(
 /// The project scope's `skillOverrides ?? {}`, for GET.
 async fn get_skill_overrides(RawQuery(query): RawQuery) -> Response {
     const ROUTE: &str = "settings/skill-overrides";
-    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(query.as_deref(), "cwd").as_deref()).await else {
         return unknown_cwd();
     };
     let s = match settings::read_settings_twin(Scope::Project, &cwd) {
@@ -597,7 +626,7 @@ async fn post_skill_override(bytes: Bytes) -> Response {
     if !settings::is_skill_override_value(value) {
         return bad_request("invalid value");
     }
-    let Some(cwd) = trusted(text(&b, "cwd")) else {
+    let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
     let value = value.and_then(Value::as_str).unwrap_or_default();

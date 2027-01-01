@@ -164,7 +164,7 @@ pub fn describe_tool_use(name: &str, input: Option<&Value>) -> String {
 
 /// Collect labels for every `tool_use` / `server_tool_use` block in assistant
 /// records `from..end`, [`READ_ONLY_TOOLS`] left out.
-fn collect_tool_uses(messages: &[Value], from: usize) -> Vec<String> {
+pub(crate) fn collect_tool_uses(messages: &[Value], from: usize) -> Vec<String> {
     let mut out = Vec::new();
     for m in &messages[from..] {
         if !is_assistant(m) {
@@ -219,16 +219,16 @@ pub fn build_replayed_turn_reminder(dropped_tool_uses: &[String]) -> Option<Stri
     Some(lines.join("\n"))
 }
 
-fn is_assistant(m: &Value) -> bool {
+pub(crate) fn is_assistant(m: &Value) -> bool {
     m.get("type").and_then(Value::as_str) == Some("assistant")
 }
 
-fn content(m: &Value) -> Option<&Value> {
+pub(crate) fn content(m: &Value) -> Option<&Value> {
     m.get("message").and_then(|msg| msg.get("content"))
 }
 
 /// `assistantHasThinking`.
-fn has_thinking(m: &Value) -> bool {
+pub(crate) fn has_thinking(m: &Value) -> bool {
     content(m).and_then(Value::as_array).is_some_and(|blocks| {
         blocks.iter().any(|b| {
             matches!(
@@ -240,7 +240,8 @@ fn has_thinking(m: &Value) -> bool {
 }
 
 /// `planThinkingReplayRecovery(messages)` over the transcript (oldest
-/// first):
+/// first). The TS's plan; this server recovers by its own rule
+/// (`session/recovery.rs`, GF705):
 /// 1. the anchor is the latest assistant record with a thinking block, else
 ///    the latest assistant record;
 /// 2. the prompt is the last real user prompt before it

@@ -558,23 +558,15 @@ fn the_members_refresh_glyph_turns_while_they_load() {
     assert!(!ui.panel(|p| p.members_busy));
     assert!(ui.drawn("community-admin-members-refresh"));
     assert!(!ui.drawn("community-admin-members-spin"));
-    // The panel's first members fetch turned it for a frame: that frame's
-    // timer may still be due.
-    assert!(ui.redraws(100) <= 1);
-    assert_eq!(ui.redraws(200), 0, "a still glyph");
 
     ui.members_busy(true);
     let spin = ui.cx.debug_bounds("community-admin-members-spin").unwrap();
     assert_eq!(spin.size, size(px(12.), px(12.)), "h-3 w-3");
-    assert!(ui.redraws(200) > 0, "it turns");
-    ui.cx.executor().advance_clock(Duration::from_millis(1_100));
-    ui.settle();
-    assert!(ui.redraws(200) > 0, "past its first turn");
+    // It turns in the finished picture (GF836): nothing is drawn for it.
+    assert_eq!(ui.redraws(200), 0, "it draws nothing");
 
     ui.members_busy(false);
     assert!(!ui.drawn("community-admin-members-spin"));
-    assert!(ui.redraws(100) <= 1);
-    assert_eq!(ui.redraws(200), 0, "still again");
 }
 
 impl Ui {

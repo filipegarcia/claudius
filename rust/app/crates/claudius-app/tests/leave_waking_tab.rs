@@ -9,9 +9,14 @@
 #[path = "support/resting_shell.rs"]
 mod resting_shell;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use claudius_app::chat::SLOW_OPEN;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use claudius_composer::model::Incoming;
+use claudius_prompts::target::samples;
 use gpui::{Entity, VisualTestContext};
 use resting_shell::*;
 use serde_json::json;
@@ -241,4 +246,93 @@ fn the_strip_follows_a_tab_left_while_it_woke() {
     wait(cx, "the strip on C", |cx| {
         bound(&shell, cx).as_deref() == Some(C)
     });
+}
+
+/// GF1106: a tab whose session doesn't open says so after ten seconds, and
+/// "Try again" asks at once, though the first request is still out. The
+/// message sent meanwhile goes out once, and the text typed after it stays.
+#[test]
+fn a_tab_that_does_not_open_can_be_tried_again() {
+    let server = Gated::new();
+    let first = AtomicBool::new(true);
+    let stuck = server.hold(move |r| {
+        r.url == "/api/sessions" && r.method == "POST" && first.swap(false, Ordering::SeqCst)
+    });
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    type_in(&shell, cx, "hello");
+    let t0 = Instant::now();
+    submit(&shell, cx);
+    wait(cx, "the wake", |_| {
+        server.seen("POST", "/api/sessions").len() == 1
+    });
+    type_in(&shell, cx, "and then");
+    wait(cx, "the notice", |cx| {
+        cx.debug_bounds("slow-open").is_some()
+    });
+    assert!(t0.elapsed() >= SLOW_OPEN, "{:?}", t0.elapsed());
+    click(cx, "slow-open-again");
+    let t0 = Instant::now();
+    wait(cx, "the message", |_| server.inputs(A) == ["hello"]);
+    assert!(t0.elapsed() < SLOW_OPEN, "{:?}", t0.elapsed());
+    assert_eq!(server.seen("POST", "/api/sessions").len(), 2);
+    stuck.open();
+    a_moment(cx);
+    assert!(cx.debug_bounds("slow-open").is_none());
+    assert_eq!(server.inputs(A), ["hello"]);
+    assert_eq!(cx.read(|cx| box_of(shell.read(cx), cx)).1, "and then");
+    let on = cx.read(|cx| shell.read(cx).live_chat().unwrap().state());
+    assert_eq!(on.session_id.as_deref(), Some(A));
+}
+
+/// GF394: with the last tab closed the session still runs. What it asks
+/// shows and can be answered, and the Activity panel stays.
+#[test]
+fn a_prompt_shows_and_is_answered_with_every_tab_closed() {
+    for (ask, card, button, route) in [
+        (
+            samples::permission_bash("r1"),
+            "permission-allow-once",
+            "permission-allow-once",
+            "/permission",
+        ),
+        (
+            samples::plan("r1"),
+            "plan-overlay",
+            "plan-overlay-accept",
+            "/plan",
+        ),
+        (
+            samples::elicitation_form("r1"),
+            "mcp-elicitation-modal",
+            "mcp-elicitation-decline",
+            "/elicitation",
+        ),
+    ] {
+        let server = Gated::new();
+        let of_a = format!("/api/sessions/{A}/stream");
+        server.answer(move |r| {
+            let stream = r.url.split('?').next() == Some(of_a.as_str());
+            stream.then(|| (200, json!([ask.clone()])))
+        });
+        let mut app = app();
+        let (shell, cx) = open(&mut app, Data::new(&server));
+        type_in(&shell, cx, "hi");
+        submit(&shell, cx);
+        wait(cx, card, |cx| cx.debug_bounds(card).is_some());
+        for id in [B, A] {
+            shell.update(cx, |s, cx| s.update_state(cx, |st| st.close_tab(id)));
+            settle(cx);
+        }
+        assert!(cx.read(|cx| shell.read(cx).chat_tab()).is_none());
+        assert!(cx.debug_bounds("chat-empty").is_some());
+        assert!(cx.debug_bounds(card).is_some(), "{card}");
+        assert!(cx.debug_bounds("right-rail").is_some(), "{card}: the panel");
+        click(cx, button);
+        wait(cx, "the answer", |_| {
+            let to = format!("/api/sessions/{A}{route}");
+            server.seen("POST", &to).len() == 1
+        });
+        wait(cx, "the card closed", |cx| cx.debug_bounds(card).is_none());
+    }
 }

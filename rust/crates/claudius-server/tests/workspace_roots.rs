@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use claudius_core::js_string;
 use claudius_core::reminders::sha256_hex;
+use claudius_core::workspace_roots::extra_id;
 use common::{Server, World};
 use serde_json::{Map, Value, json};
 
@@ -371,7 +372,7 @@ fn replays_the_ts_golden() {
                     h.as_str().unwrap().to_owned(),
                 ),
                 None => (
-                    String::from_utf8_lossy(&got.body).into_owned(),
+                    common::extra_ids_by_position(&String::from_utf8_lossy(&got.body)),
                     rig.real(want["body"].as_str().unwrap()),
                 ),
             };
@@ -547,8 +548,8 @@ fn roots_and_reveal_support_local_settings_and_relative_paths() {
         json!({
             "roots": [
                 {"id": "primary", "absPath": proj.to_str().unwrap(), "source": "primary"},
-                {"id": "extra:0", "absPath": shared_proj.to_str().unwrap(), "source": "settings"},
-                {"id": "extra:1", "absPath": shared_local.to_str().unwrap(), "source": "local-settings"},
+                {"id": extra_id(shared_proj.to_str().unwrap()), "absPath": shared_proj.to_str().unwrap(), "source": "settings"},
+                {"id": extra_id(shared_local.to_str().unwrap()), "absPath": shared_local.to_str().unwrap(), "source": "local-settings"},
             ]
         })
     );
@@ -579,8 +580,8 @@ fn roots_and_reveal_support_local_settings_and_relative_paths() {
         json!({
             "roots": [
                 {"id": "primary", "absPath": proj.to_str().unwrap(), "source": "primary"},
-                {"id": "extra:0", "absPath": shared_local.to_str().unwrap(), "source": "local-settings"},
-                {"id": "extra:1", "absPath": shared_proj.to_str().unwrap(), "source": "local-settings"},
+                {"id": extra_id(shared_local.to_str().unwrap()), "absPath": shared_local.to_str().unwrap(), "source": "local-settings"},
+                {"id": extra_id(shared_proj.to_str().unwrap()), "absPath": shared_proj.to_str().unwrap(), "source": "local-settings"},
             ]
         })
     );

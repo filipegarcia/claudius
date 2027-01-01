@@ -25,7 +25,7 @@ use super::style::{
 };
 use crate::arm::should_dismiss_on_backdrop_click;
 use crate::ask::{
-    ArrowOut, AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, DroppedFile,
+    ArrowOut, AskAnswer, AskForm, AskKey, AskMode, AskOption, AskQuestion, AskStep, DroppedFile,
     PreviewContent, RightPane, arrow_out_of_other, is_rtl_text, session_chip, type_on_option_char,
 };
 
@@ -816,7 +816,9 @@ impl AskView {
                 .debug_selector(move || selector.into())
                 .h(px(height))
                 .min_h_0()
-                .child(field(Textarea::new(other).h_full())),
+                .child(field(
+                    Textarea::new(other).aria_label("Your answer").h_full(),
+                )),
         )
     }
 
@@ -1119,7 +1121,8 @@ impl AskView {
                                 this.pointer_row = Some(OptionRow::Option(i));
                             }),
                         )
-                        .pressable(role, opt.label.clone(), c.accent)
+                        // A `<button>`'s name is all its text.
+                        .pressable(role, option_name(opt, i, width), c.accent)
                         .when_some(opt_handle, |d, fh| d.track_focus(&fh))
                         .toggle(selected)
                         .on_click(cx.listener(move |this, _, _, cx| this.pick(i, cx)))
@@ -1178,7 +1181,7 @@ impl AskView {
                             this.pointer_row = Some(OptionRow::Other);
                         }),
                     )
-                    .pressable(other_role, "Other", c.accent)
+                    .pressable(other_role, "Other Provide your own answer", c.accent)
                     .track_focus(&self.other_button)
                     .toggle(w.show_other)
                     .on_click(
@@ -1451,6 +1454,18 @@ impl AskView {
     }
 }
 
+/// An option's name: its label, its description and, where it shows, its key.
+fn option_name(opt: &AskOption, ix: usize, width: Pixels) -> String {
+    let mut name = opt.label.clone();
+    if !opt.description.is_empty() {
+        name = format!("{name} {}", opt.description);
+    }
+    if width >= px(SM_PX) {
+        name = format!("{name} {}", ix + 1);
+    }
+    name
+}
+
 impl Render for AskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(q) = self.form.question().cloned() else {
@@ -1549,6 +1564,7 @@ impl Render for AskView {
                     .children(self.right(pane, window)),
             )
             .child(self.footer(cx));
+        let card = card.a11y_texts();
 
         if inline {
             // In the chat column, as the transcript's rows are.

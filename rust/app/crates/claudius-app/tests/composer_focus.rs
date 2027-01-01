@@ -461,6 +461,31 @@ fn a_question_keeps_the_focus_when_the_window_comes_back() {
     }
 }
 
+/// GF637: an open `/` menu takes no key of the question asked over it.
+#[test]
+fn a_question_over_an_open_menu_has_the_keys() {
+    let mut app = app();
+    let mut p = open(&mut app, "");
+    p.focus_box();
+    p.typed("/re");
+    assert!(p.menu().is_some());
+    let ask = |p: &mut Page| {
+        p.shell
+            .update(p.cx, |s, cx| s.update_state(cx, |s| s.close_all_tabs()));
+        settle(p.cx);
+        assert!(p.cx.debug_bounds("confirm-card").is_some());
+        assert!(!p.box_focused());
+    };
+    ask(&mut p);
+    p.keys("escape");
+    assert!(p.cx.debug_bounds("confirm-card").is_none(), "cancelled");
+    assert!(p.menu().is_some(), "the menu is still there");
+    ask(&mut p);
+    p.keys("enter");
+    assert!(p.cx.debug_bounds("confirm-card").is_none(), "answered");
+    assert_ne!(p.text(), "/review ", "nothing was picked");
+}
+
 #[test]
 fn off_the_chat_page_the_composer_takes_neither_focus_nor_keys() {
     // PromptInput is the chat page's: its listeners go with it, and so do

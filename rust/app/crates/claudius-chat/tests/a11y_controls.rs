@@ -1036,9 +1036,10 @@ fn jump_pill_switches_to_pending_question_and_jumps_on_click_and_keyboard() {
     assert_eq!(back.bounds, cx.debug_bounds("jump-to-latest"));
 }
 
-/// How many times `view` notified (each one a redraw) over `ms` of the
-/// test clock, in 10 ms steps (as `cards.rs`'s).
-fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
+/// How often what pulses or spins moved while the clock ran `ms` in 10 ms
+/// steps: a change of the finished picture, for which the view doesn't ask to
+/// be drawn (GF836; its counters may, once a second).
+fn moves(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
     let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let c = count.clone();
     let sub = cx.update(|_, cx| {
@@ -1046,22 +1047,23 @@ fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -
             c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })
     });
+    let before = cx.update(|window, _| window.live_ticks());
     for _ in 0..ms / 10 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(10));
         settle(cx);
     }
     drop(sub);
-    count.load(std::sync::atomic::Ordering::SeqCst)
+    let redraws = count.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(redraws <= 1, "{redraws} redraws in {ms} ms");
+    cx.update(|window, _| window.live_ticks()) - before
 }
 
-/// U27a1 on the pending-question dot (ported with U22f4 onto HEAD): it asks
-/// the view's one frame timer for its frames, as the cards' pulses do. A
-/// redraw that lands between two of them (a delta, a hover) asks for no
-/// timer of its own, so the transcript still draws at most 30 times a
-/// second.
+/// U27a1 on the pending-question dot (ported with U22f4 onto HEAD): it moves
+/// on the window's one clock, as the cards' pulses do, at most 30 times a
+/// second, also when the view is drawn between two moves (a delta, a hover).
 #[test]
-fn the_jump_pills_pending_dot_takes_its_frames_from_the_views_timer() {
+fn the_jump_pills_pending_dot_moves_on_the_windows_clock() {
     let src = Arc::new(Source::default());
     src.set(|s| {
         for i in 0..16 {
@@ -1093,16 +1095,13 @@ fn the_jump_pills_pending_dot_takes_its_frames_from_the_views_timer() {
     settle(cx);
     assert!(drawn(cx, "jump-to-latest-pulse"));
     assert!(!drawn(cx, "working-row-spinner"), "the dot alone");
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws while the dot pulses");
+    let n = moves(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} moves while the dot pulses");
     // A redraw of the view's own, 5 ms into a frame.
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(5));
     view.update(cx, |_, cx| cx.notify());
     settle(cx);
-    let n = redraws(&view, cx, 350);
-    assert!(
-        (6..=12).contains(&n),
-        "{n} redraws after one between frames"
-    );
+    let n = moves(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} moves after one between frames");
 }

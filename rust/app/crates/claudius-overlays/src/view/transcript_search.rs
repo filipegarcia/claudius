@@ -7,7 +7,7 @@
 //! Enter / Shift+Enter and Cmd/Ctrl+G / Cmd/Ctrl+Shift+G step matches;
 //! Escape closes.
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Messages as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -411,11 +411,15 @@ impl Render for TranscriptSearchView {
                             ),
                     )
                     .child(
+                        // `<span aria-live="polite">`.
                         tagged("transcript-find-count")
+                            .id("transcript-find-count")
+                            .role(Role::Label)
                             .flex_none()
                             .text_size(px(11.))
                             .text_color(status_color)
-                            .child(status),
+                            .child(status.clone())
+                            .a11y_live(Live::Polite, status),
                     )
                     .child(prev_btn)
                     .child(next_btn)

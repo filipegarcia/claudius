@@ -25,6 +25,7 @@ Window
     Link "Permissions" keys="⌘⌥P"
     Link "Workspace" keys="⌘⌥W"
   Main
+    Label value="Settings" live=Off
     TextInput "Search settings" value="" placeholder="Search settings"
     Button "Refresh"
     Button "Raw JSON"
@@ -32,12 +33,18 @@ Window
     Button "User"
     Button "Project"
     Button "Local"
+    Label value="—" live=Off
+    Label value="Open in editor" live=Off
+    Label value="Click-through editor for file paths in tool blocks. URL scheme only — no install..." live=Off
     Button "VS Code" description="vscode://file/<path>:<line>"
     Button "Cursor" description="cursor://file/<path>:<line>"
     Button "Windsurf" description="windsurf://file/<path>:<line>"
     Button "Zed" description="zed://file/<path>:<line>"
     Button "JetBrains" description="jetbrains://idea/navigate/reference?path=<path>&line=<line>"
     Button "System default" description="file://<path>"
+    Label value="vscode://file/<path>:<line>" live=Off
+    Label value="Web app theme" live=Off
+    Label value="Applies to the Claudius browser UI only." live=Off
     Button "Dark"
     Button "Light"
     Button "Midnight"
@@ -45,241 +52,721 @@ Window
     Button "TUI"
     Button "TUI Light"
     Button "Synthwave"
+    Label value="Previews" live=Off
+    Label value="Show inline image and HTML previews in chat tool calls and the file browser." live=Off
     CheckBox "Show file previews — images (PNG, GIF, SVG, …) and rendered HTML" toggled=true
+    Label value="Stored locally in the browser. Images render expanded by default; HTML renders c..." live=Off
+    Label value="Chat size" live=Off
+    Label value="Reading-column width and base text size for the chat surface. Unset = automatic,..." live=Off
     Button "Fit" description="Set the column to the current width of the preview pane (a fixed size)"
     Button "Full" description="Let the chat fill the whole pane, and keep filling it as the window or panels re..." toggled=false
     Button "Auto" description="Restore the responsive default" disabled
+    Label value="COLUMN WIDTH" live=Off
+    Label value="auto · 60 rem" live=Off
     Slider "Column width 60rem"
+    Label value="36rem" live=Off
+    Label value="90 rem · screen" live=Off
+    Label value="BODY TEXT" live=Off
+    Label value="auto · 17 px" live=Off
     Slider "Body text 17px"
+    Label value="13px" live=Off
+    Label value="48px" live=Off
+    Label value="LIVE PREVIEW" live=Off
+    Label value="How does it keep up with streaming?" live=Off
+    Label value="The transcript is a virtualized list over the chat state, with long rows folded." live=Off
+    Label value="Link target" live=Off
+    Label value="Where clicked links open. Right-click still lets you override per-link." live=Off
     Button "Default browser Open links in your system browser (Safari, Chrome, Firefox, …)."
     Button "In-app viewer Open links in a sandboxed window inside Claudius — handy when you ..."
+    Label value="Self-update" live=Off
+    Label value="Desktop app — you choose when to download a new version and when to restart into..." live=Off
     Link "Open updater"
-    Label "Not checked yet." live=Polite
+    Label value="Not checked yet." live=Polite
     Button "Check now"
+    Label value="App shortcuts" live=Off
     Link "/keybindings"
       Label value="Keyboard chords for the app UI — tab switching, workspace cycling, side-nav navi..."
+    Label value="SESSION TABS" live=Off
+    Label value="Next tab" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="Cycle to the next session tab. Wraps at the end." live=Off
+    Label value="⌘⌥→" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Previous tab" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="Cycle to the previous session tab. Wraps at the start." live=Off
+    Label value="⌘⌥←" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Select tab by number" live=Off
+    Label value="+ 1–9" live=Off
+    Label value="Pressed with 1–9 selects that tab (or the last tab when 9 is pressed and >9 tabs..." live=Off
+    Label value="⌘⇧1…9" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="New tab" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="Open a new chat session in a new tab. In the browser build this chord is reserve..." live=Off
+    Label value="⌘T" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Close tab" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="Close the active tab. On the last remaining tab, opens a fresh chat instead of c..." live=Off
+    Label value="⌘W" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Reopen closed tab" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="Restore the most recently closed tab." live=Off
+    Label value="⌘⇧T" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Last tab" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="Jump to the rightmost tab." live=Off
+    Label value="⌘9" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 1" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘1" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 2" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘2" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 3" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘3" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 4" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘4" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 5" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘5" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 6" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘6" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 7" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘7" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to tab 8" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘8" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="WORKSPACES" live=Off
+    Label value="Next workspace" live=Off
+    Label value="Cycle to the next workspace in the rail." live=Off
+    Label value="⌘⇧]" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Previous workspace" live=Off
+    Label value="Cycle to the previous workspace in the rail." live=Off
+    Label value="⌘⇧[" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 1" live=Off
+    Label value="Jump to the workspace in position 1 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥1" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 2" live=Off
+    Label value="Jump to the workspace in position 2 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥2" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 3" live=Off
+    Label value="Jump to the workspace in position 3 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥3" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 4" live=Off
+    Label value="Jump to the workspace in position 4 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥4" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 5" live=Off
+    Label value="Jump to the workspace in position 5 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥5" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 6" live=Off
+    Label value="Jump to the workspace in position 6 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥6" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 7" live=Off
+    Label value="Jump to the workspace in position 7 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥7" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 8" live=Off
+    Label value="Jump to the workspace in position 8 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥8" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Go to workspace 9" live=Off
+    Label value="Jump to the workspace in position 9 of the rail. No-op when fewer workspaces are..." live=Off
+    Label value="⌘⌥9" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="SIDE-NAV NAVIGATION" live=Off
+    Label value="Open Chat" live=Off
+    Label value="⌘⌥C" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Sessions" live=Off
+    Label value="⌘⌥S" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Files" live=Off
+    Label value="⌘⌥F" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Git" live=Off
+    Label value="⌘⌥G" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Memory" live=Off
+    Label value="⌘⌥M" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Assets" live=Off
+    Label value="⌘⌥I" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Cost" live=Off
+    Label value="⌘⌥B" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Agents" live=Off
+    Label value="⌘⌥A" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Skills" live=Off
+    Label value="⌘⌥K" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open MCP" live=Off
+    Label value="⌘⌥N" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Hooks" live=Off
+    Label value="⌘⌥H" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Schedule" live=Off
+    Label value="⌘⌥L" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Permissions" live=Off
+    Label value="⌘⌥P" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Docker" live=Off
+    Label value="⌘⌥D" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Tracker" live=Off
+    Label value="⌘⌥R" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Database" live=Off
+    Label value="⌘⌥E" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Notebooks" live=Off
+    Label value="⌘⌥J" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Workspace settings" live=Off
+    Label value="⌘⌥W" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open command palette" live=Off
+    Label value="Fuzzy-search across nav, sessions, slash commands, and shortcuts." live=Off
+    Label value="⌘K" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Toggle sidebar" live=Off
+    Label value="Show or hide the left navigation rail." live=Off
+    Label value="⌘B" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Show keyboard cheatsheet" live=Off
+    Label value="Open the keyboard-shortcut help overlay." live=Off
+    Label value="⌘/" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Find session" live=Off
+    Label value="Focus the search box on the Sessions page." live=Off
+    Label value="⌘F" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Cycle focus mode" live=Off
+    Label value="Cycle off → focus → zen (hide rails, then everything but chat)." live=Off
+    Label value="⌘." live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Rename session" live=Off
+    Label value="Focus the session title input so you can rename the current session." live=Off
+    Label value="⌘⌥T" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="WINDOW CONTROLS" live=Off
+    Label value="Minimize window" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord."
+    Label value="Fixed menu chord — the app menu owns this action, so its chord can’t be changed ..." live=Off
+    Label value="⌘M" live=Off
+    Label value="Zoom window" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord."
+    Label value="macOS only — toggle the green traffic-light zoom." live=Off
+    Label value="Fixed menu chord — the app menu owns this action, so its chord can’t be changed ..." live=Off
+    Label value="off" live=Off
+    Label value="Toggle fullscreen" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord."
+    Label value="Fixed menu chord — the app menu owns this action, so its chord can’t be changed ..." live=Off
+    Label value="⌃⌘F" live=Off
+    Label value="VIEW" live=Off
+    Label value="Toggle split view" live=Off
+    Label value="Show two chats side by side (opens the next tab in a right-hand pane), or close ..." live=Off
+    Label value="⌘\\" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Zoom in" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord."
+    Label value="Fixed menu chord — the app menu owns this action, so its chord can’t be changed ..." live=Off
+    Label value="⌘=" live=Off
+    Label value="Zoom out" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord."
+    Label value="Fixed menu chord — the app menu owns this action, so its chord can’t be changed ..." live=Off
+    Label value="⌘-" live=Off
+    Label value="Actual size" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord."
+    Label value="Fixed menu chord — the app menu owns this action, so its chord can’t be changed ..." live=Off
+    Label value="⌘0" live=Off
+    Label value="APPLICATION" live=Off
+    Label value="Open Settings" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="⌘," live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Open Workspace…" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord. Remapping here st..."
+    Label value="Pick a folder to add as a workspace." live=Off
+    Label value="⌘O" live=Off
     Button "Record" description="Record a new chord"
     Button "Disable this shortcut"
+    Label value="Quit Claudius" live=Off
+    Label value="APP MENU" description="The native app menu owns the canonical handler for this chord."
+    Label value="Fixed menu chord — the app menu owns this action, so its chord can’t be changed ..." live=Off
+    Label value="⌘Q" live=Off
+    Label value="Rate-limit warnings" live=Off
+    Label value="Controls when the “Approaching” pill appears in chat. Rejection events (you’ve a..." live=Off
     Button "Always 0%" description="Show every rate-limit event the SDK fires."
     Button "Halfway ≥ 50%" description="Heads-up once you've burned through half the window."
     Button "Most-spent ≥ 75%" description="Wait until you're three-quarters through."
     Button "About to hit ≥ 90%" description="Only when you're close to the wall."
     Button "Hard stop only rejection only" description="Hide warnings entirely; only show on rejection."
+    Label value="Custom threshold" live=Off
     TextInput "Custom threshold" value="50"
+    Label value="% utilization" live=Off
+    Label value="Heads-up once you've burned through half the window. The SDK doesn’t always atta..." live=Off
+    Label value="Context-window warning" live=Off
+    Label value="Controls when the “Context window is filling up” banner appears in chat, with a ..." live=Off
     Button "Early ≥ 75%" description="Heads-up with plenty of headroom left."
     Button "Comfortable ≥ 80%" description="Warn once the window is mostly full."
     Button "Recommended ≥ 90%" description="Nudge to compact before auto-compaction kicks in."
     Button "Last call ≥ 95%" description="Only when the window is nearly exhausted."
     Button "Never off" description="Hide the soft nudge; still warns if the window is actually exceeded."
+    Label value="Custom threshold" live=Off
     TextInput "Custom threshold" value="90"
+    Label value="% of context window" live=Off
+    Label value="Nudge to compact before auto-compaction kicks in." live=Off
+    Label value="Resume from summary" live=Off
+    Label value="When a conversation has been idle for 1h 10m or more and holds at least 100k tok..." live=Off
     CheckBox "Offer to resume idle sessions from a summary On by default. “Don't ask me again”..." toggled=true
+    Label value="Session goal prompt" live=Off
+    Label value="The “Set a session goal” row in the chat header. Hiding it only suppresses the e..." live=Off
     CheckBox "Show the session goal prompt On by default. Turn off to hide the empty “Set a se..." toggled=true
+    Label value="Layout" live=Off
+    Label value="How the chat screen is arranged. Stored per browser." live=Off
+    Label value="Tab placement" live=Off
+    Label value="Where the session tabs dock around the chat. You can also switch it by right-cli..." live=Off
     RadioGroup "Tab placement"
       RadioButton "Top Horizontal strip above the chat. Scroll it sideways when it overflows." toggled=true
       RadioButton "Left Vertical column between the side nav and the chat." toggled=false
       RadioButton "Right Vertical column on the right, next to the activity panel." toggled=false
     CheckBox "Show the Activity panel The right-hand panel with the session card, context, to-..." toggled=true
+    Label value="Backup & restore" live=Off
+    Label value="Export every Claudius setting — install-wide stores under ~/.claude plus each wo..." live=Off
+    Label value="settings.local.json often contains machine-specific absolute paths. Review per-w..." live=Off
+    Label value="Export" live=Off
+    Label value="Downloads claudius-backup-YYYY-MM-DD.json." live=Off
     Button "Download bundle"
+    Label value="Import" live=Off
+    Label value="Picks up where the export left off. Missing workspace paths and collisions pause..." live=Off
     Button "Choose file…"
     Button "Paste JSON instead"
+    Label value="File permissions (macOS)" live=Off
+    Label value="Claudius runs Claude Code, which reads files in the projects you open. macOS ask..." live=Off
     Button "Open permissions setup"
+    Label value="Manage grants in System Settings → Privacy & Security → Files and Folders." live=Off
+    Label value="Model & UI" live=Off
+    Label value="Defaults Claude Code reads on startup." live=Off
+    Label value="MODEL" live=Off
     TextInput "Model" value="opus" placeholder="(unset — uses CLI default)"
+    Label value="THEME (CLI RENDERING)" live=Off
     ComboBox "Theme (CLI rendering)" value="dark" expanded=true
+    Label value="OUTPUT STYLE" live=Off
     ComboBox "Output style" value="(unset)" expanded=false
+    Label value="Project (.claude/settings.json) takes precedence" live=Off
+    Label value="STATUS LINE SCRIPT" live=Off
     TextInput "Status line script" value="" placeholder="/path/to/statusline.sh"
+    Label value="REFRESH INTERVAL (S)" live=Off
     TextInput "Refresh interval (s)" value="" placeholder="(event-driven only)" disabled
+    Label value="Memory" live=Off
     Switch "autoMemoryEnabled Enable auto-memory for this project. When false, Claude will n..." toggled=true
     Switch "autoDreamEnabled Enable background memory consolidation (auto-dream). When set, ..." toggled=false
+    Label value="AUTOMEMORYDIRECTORY" live=Off
     TextInput "autoMemoryDirectory" value="" placeholder="~/.claude/projects/<sanitized-cwd>/memory/"
+    Label value="CLAUDEMDEXCLUDES (COMMA-SEPARATED GLOBS)" live=Off
     TextInput "claudeMdExcludes (comma-separated globs)" value="" placeholder="**/secrets/**, vendor/**"
+    Label value="Worktree" live=Off
+    Label value="Git worktree creation options (the --worktree flag / EnterWorktree)." live=Off
+    Label value="SPARSEPATHS (COMMA-SEPARATED DIRS)" live=Off
     TextInput "sparsePaths (comma-separated dirs) Directories to include when creating worktree..." value="" placeholder="apps/web, packages/ui"
+    Label value="Directories to include when creating worktrees, via git sparse-checkout (cone mo..." live=Off
+    Label value="SYMLINKDIRECTORIES (COMMA-SEPARATED DIRS)" live=Off
     TextInput "symlinkDirectories (comma-separated dirs) Directories symlinked from the main re..." value="" placeholder="node_modules, .cache, .bin"
+    Label value="Directories symlinked from the main repository to each worktree to avoid disk bl..." live=Off
+    Label value="Chat" live=Off
     Switch "promptSuggestionEnabled Show AI-predicted follow-up prompts as clickable chips u..." toggled=true
     Switch "emojiCompletionEnabled Type \":heart:\" to insert ❤\u{fe0f}, or \":hea\" to see suggestions..." toggled=true
     Switch "spellcheckEnabled Underline misspelled words as you type in the message composer..." toggled=true
     Switch "showMessageTimestamps Show the time each chat message was sent. On by default; t..." toggled=true
     Switch "sessionRecapEnabled Show a \"where were we?\" one-line recap above the composer wh..." toggled=true
     Switch "queueDispatchMode = asap When you send a message while the agent is still workin..." toggled=false
+    Label value="Model & behavior" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="advisorModel" live=Off
+    Label value="EXPERIMENTAL" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Advisor (experimental)" live=Off
+    Label value="When Claude needs stronger judgment — a complex decision, an ambiguous failure, ..." live=Off
     RadioGroup "Advisor (experimental)"
       RadioButton "Opus 5.5 recommended" toggled=false
       RadioButton "Opus 4.8" toggled=false
       RadioButton "Sonnet 5" toggled=false
       RadioButton "No advisor" toggled=true
+    Label value="Recommended setup: Sonnet as the main model with Opus as the advisor. For certai..." live=Off
     Link "Learn more →"
+    Label value="language" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Preferred language for Claude responses and voice dictation (e.g., \"japanese\", \"..." live=Off
     TextInput "japanese" value="" placeholder="japanese"
+    Label value="fastMode" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="When true, fast mode is enabled. When absent or false, fast mode is off. On Vert..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="autoContinueAtUsageLimit" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="When true, a session paused at the usage limit continues automatically once the ..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="workflowSizeGuideline" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Advisory size guideline for \"ultracode\" (Dynamic Workflows) — how large a fan-ou..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="modelPicker" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Curate the /model picker with an ordered, labeled list of models (any id spellin..." live=Off
+    Label value="Mode:" live=Off
     ComboBox value="Append after built-in lineup" expanded=false
     Button "+ Add model"
+    Label value="Cost & pricing" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="modelPricing" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Organization-contracted per-model $/MT rates and/or a pricing multiplier, used o..." live=Off
+    Label value="Pricing multiplier:" live=Off
     TextInput "0.9" value="" placeholder="0.9"
+    Label value="0.1–10 — e.g. 0.9 for a 10% discount, or up to 10x for a marked-up internal char..." live=Off
     Button "+ Add model rate"
+    Label value="Thinking & effort" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="alwaysThinkingEnabled" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="When false, thinking is disabled. When absent or true, thinking is enabled autom..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="showThinkingSummaries" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Request API-side thinking summaries and show them in the conversation and in the..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="effortLevel" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Persisted effort level — the legacy fallback for supported models. A per-model e..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="maxEffortLevel" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Maximum effort level. Anything above it is clamped to it, on every provider incl..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="lockedEffortLevel" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Effort level that people cannot change: it applies instead of /effort, --effort,..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Context & compaction" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="autoCompactEnabled" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Automatically compact conversation when context fills" live=Off
     ComboBox value="Default" expanded=false
+    Label value="autoCompactWindow" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Auto-compact window size, in tokens (100,000–1,000,000; k and M suffixes work, e..." live=Off
     TextInput "(default) e.g. 200k" value="" placeholder="(default) e.g. 200k"
     TextInput "claude-opus-4-8" value="" placeholder="claude-opus-4-8"
     TextInput "auto / 200k" value="" placeholder="auto / 200k"
     Button "Add a per-model window" disabled
+    Label value="idleCompaction" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Set to false to stop Claude Code from compacting a long conversation while the s..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="promptCacheTtl" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Prompt cache TTL for the main conversation (interactive, -p and SDK turns, plus ..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="subagentPromptCacheTtl" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Prompt cache TTL for everything outside the main conversation — subagents, workf..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Storage & sessions" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="cleanupPeriodDays" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Number of days to retain chat transcripts before automatic cleanup (default: 30)..." live=Off
     TextInput "30" value="" placeholder="30"
+    Label value="desktopSessionCleanupPeriodDays" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Retention ceiling (days) for session transcripts written by a desktop-host surfa..." live=Off
     TextInput "0" value="" placeholder="0"
+    Label value="feedbackSurveyRate" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Probability (0–1) that the session quality survey appears when eligible. 0.05 is..." live=Off
     TextInput "0.05" value="" placeholder="0.05"
+    Label value="feedbackDrafts" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Deprecated (SDK 0.3.347): Claude no longer drafts feedback, so this has no effec..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Files" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="respectGitignore" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Whether file picker should respect .gitignore files (default: true). Note: .igno..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Git" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="attribution" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Attribution in commits and PRs. Default shows the standard Claude Code attributi..." live=Off
     ComboBox value="Default (attribution shown)" expanded=false
+    Label value="attributionProject" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="The claude.ai Project this session names for your organization's usage reports: ..." live=Off
     TextInput "claude_proj_…" value="" placeholder="claude_proj_…"
+    Label value="includeCoAuthoredBy" live=Off
+    Label value="DEPRECATED" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Deprecated — use `attribution` instead. Include Claude's `Co-Authored-By: Claude..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="includeGitInstructions" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Include built-in commit and PR workflow instructions in Claude's system prompt (..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="prUrlTemplate" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="URL template for PR links in the footer badge and inline messages. Placeholders:..." live=Off
     TextInput "https://reviews.example.com/{owner}/{repo}/pull/{number}" value="" placeholder="https://reviews.example.com/{owner}/{repo}/pull/{number}"
+    Label value="MCP" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="enableAllProjectMcpServers" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Whether to automatically approve all MCP servers in the project" live=Off
     ComboBox value="Default" expanded=false
+    Label value="enabledMcpjsonServers" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="List of approved MCP servers from .mcp.json" live=Off
     TextInput "server-a, server-b" value="" placeholder="server-a, server-b"
+    Label value="disabledMcpjsonServers" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="List of rejected MCP servers from .mcp.json" live=Off
     TextInput "server-c" value="" placeholder="server-c"
+    Label value="Plugins" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="prependPlugins" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Managed plugins (plugin@marketplace ids) whose hooks run first, outermost, in th..." live=Off
     TextInput "plugin@marketplace" value="" placeholder="plugin@marketplace"
+    Label value="appendPlugins" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Managed plugins (plugin@marketplace ids) whose hooks run last among plugins, inn..." live=Off
     TextInput "plugin@marketplace" value="" placeholder="plugin@marketplace"
+    Label value="Skills" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="skillListingMaxDescChars" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Per-skill description character cap in the skill listing sent to Claude (default..." live=Off
     TextInput "1536" value="" placeholder="1536"
+    Label value="skillListingBudgetFraction" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Fraction of the context window (in characters) reserved for the skill listing se..." live=Off
     TextInput "0.01" value="" placeholder="0.01"
+    Label value="disableSkillShellExecution" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Disable inline shell execution in skills and custom slash commands from user, pr..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Permissions" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="skipDangerousModePermissionPrompt" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Whether the user has accepted the bypass permissions mode dialog" live=Off
     ComboBox value="Default" expanded=false
+    Label value="disableAutoMode" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Disable Auto mode (the autonomous permission mode) entirely — hides \"Auto\" from ..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="skipAutoPermissionPrompt" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Whether the user has accepted the auto mode opt-in dialog" live=Off
     ComboBox value="Default" expanded=false
+    Label value="useAutoModeDuringPlan" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Whether plan mode uses auto mode semantics when auto mode is available (SDK defa..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Collaboration" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="crossSessionInbound" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="How inbound cross-session SendMessage peer turns (a SendMessage fired from anoth..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Dialogs & messaging" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="dialogExpiry" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Max time a permission/user dialog forwarded to a remote client stays parked awai..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="disableReplyCheck" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Disable the reply check in Claude Tag sessions on a self-hosted runner. The chec..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Shell" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="defaultShell" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Default shell for input-box ! commands. Defaults to 'bash' on all platforms (no ..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="disableWindowsBashCommandSplit" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Windows only. Keep every Bash command in a single argument to bash so endpoint s..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="bashEditDiffEnabled" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Whether the Bash tool shows a diff of the files a Bash command changed (PostTool..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="bashOutputMaxChars" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="How many characters of a successful Bash/PowerShell command's output Claude rece..." live=Off
     TextInput "30000" value="" placeholder="30000"
+    Label value="taskOutputMaxChars" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Deprecated: no longer has any effect (the TaskOutput tool was removed). Read a b..." live=Off
     TextInput "32000" value="" placeholder="32000"
+    Label value="keybindingFlavor" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Deprecated as of Claude Code 2.1.261 — no longer has any effect; the CLI's own p..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Display" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="timeFormat" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Clock format for Claudius's message timestamps and turn-end clock (and the CLI's..." live=Off
     TextInput "auto" value="" placeholder="auto"
+    Label value="timeZone" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="IANA time zone for Claudius's message timestamps and turn-end clock (and the CLI..." live=Off
     TextInput "UTC" value="" placeholder="UTC"
+    Label value="maxProseWidth" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Maximum width, in columns, of the prose in Claude's responses (paragraphs, headi..." live=Off
     TextInput "(full width)" value="" placeholder="(full width)"
+    Label value="prefersReducedMotion" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Reduce or disable animations for accessibility (spinner shimmer, the running-too..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="Authentication" live=Off
+    Label value="Claude Code settings from the SDK. Blank / “Default” means the key is absent and..." live=Off
+    Label value="forceLoginMethod" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Force a specific login method: \"claudeai\" for a Claude subscription (individual,..." live=Off
     ComboBox value="Default" expanded=false
+    Label value="forceLoginGatewayUrl" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Cloud gateway URL to pre-fill and auto-connect to during login, alongside forceL..." live=Off
     TextInput "https://gateway.example.com" value="" placeholder="https://gateway.example.com"
+    Label value="gatewayInternalNetworks" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="IPv4 CIDR blocks (at most 4, each /8 to /32) your Cloud gateway sits in, letting..." live=Off
     TextInput "203.0.113.0/24" value="" placeholder="203.0.113.0/24"
+    Label value="apiKeyHelper" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Path to a script that outputs authentication values" live=Off
     TextInput "/path/to/key-helper.sh" value="" placeholder="/path/to/key-helper.sh"
+    Label value="customHeadersHelper" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Command that outputs a JSON object of HTTP headers to add to model requests. Set..." live=Off
     TextInput "/path/to/headers-helper.sh" value="" placeholder="/path/to/headers-helper.sh"
+    Label value="proxyAuthHelper" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Shell command that outputs a Proxy-Authorization header value (EAP)" live=Off
     TextInput "(unset)" value="" placeholder="(unset)"
+    Label value="awsCredentialExport" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Path to a script that exports AWS credentials" live=Off
     TextInput "/path/to/aws-creds.sh" value="" placeholder="/path/to/aws-creds.sh"
+    Label value="awsAuthRefresh" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Path to a script that refreshes AWS authentication" live=Off
     TextInput "/path/to/aws-refresh.sh" value="" placeholder="/path/to/aws-refresh.sh"
+    Label value="gcpAuthRefresh" live=Off
+    Label value="DEFAULT" live=Off
+    Label value="Command to refresh GCP authentication (e.g., gcloud auth application-default log..." live=Off
     TextInput "gcloud auth application-default login" value="" placeholder="gcloud auth application-default login"
+    Label value="Environment" live=Off
     TextInput "KEY" value="" placeholder="KEY"
     TextInput "value" value="" placeholder="value"
     Button "Add" disabled
+    Label value="Plugins" live=Off
+    Label value="Read-only here — manage via /plugin (Phase 13)." live=Off
+    Label value="{}" live=Off
     Switch "syncClaudeAiPlugins Sync plugins you've enabled on claude.ai into every session ..." toggled=true
     Switch "syncClaudeAiSkills Sync skills you've enabled on claude.ai into every session (o..." toggled=true
+    Label value="Other" live=Off
+    Label value="Every other key in this file, editable. Booleans become toggles, scalars become ..." live=Off
+    Label value="No other keys." live=Off
     TextInput "newSettingKey" value="" placeholder="newSettingKey"
     ComboBox value="string" expanded=false
     Button "Add key" disabled

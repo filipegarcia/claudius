@@ -11,16 +11,15 @@
 //! `HOME`, the state and config dirs, `CLAUDIUS_LIVE_SOURCE`, the fakes'
 //! dirs and `CLAUDIUS_PREVIEW_PORTS` (a free 8-port block, the recorder's
 //! patched `PORT_START` / `PORT_END`). `next dev` is `claudius-fake-next`
-//! behind the fixture's shell wrapper, and `lsof` the fixture's fake, which
+//! behind the fixture's shell wrapper, and `lsof` a fake that
 //! lists only the live pids registered for a port: nothing outside the test
 //! is ever signalled, and the real 3100-3199 range is never touched.
 //!
 //! Every request must answer the same status, content type and body
 //! ("threw" is Next's empty 500; a JSON body must also be exactly
-//! `JSON.stringify` of itself), make the same `lsof` calls in the same
-//! order, run the same `bun` with the same argv, cwd and env, leave the same
-//! customizations tree (modes and link targets included) and kill exactly
-//! the squatters the recording saw die. Every `wait` must see the fake
+//! `JSON.stringify` of itself), run the same `bun` with the same argv, cwd and env, leave the same
+//! customizations tree (modes and link targets included) and leave
+//! every squatter alive. Every `wait` must see the fake
 //! `next` launched with the same argv, cwd and env, after the same output
 //! got the preview to the same state.
 //!
@@ -31,9 +30,18 @@
 //! `startedAt` `$T<n>`, numbered by first appearance within a group, and a
 //! new `$T` must be a time within its own request.
 //!
-//! The recording has one deliberate difference ([`expected_difference`]):
-//! POST and `restart` for an id whose mirror is outside the root (`../x`)
-//! answer 403 here, before any `lsof`. Two more behaviors are this port's
+//! The recording has these deliberate differences:
+//! * POST and `restart` for an id whose mirror is outside the root (`../x`)
+//!   answer 403 here, before any `lsof` ([`expected_difference`]);
+//! * the `lsof` calls differ and no squatter dies: only a preview's own
+//!   leftover is ended (GF225, [`another_program_on_a_port_is_left_alone`]).
+//!   The recorded calls are not compared;
+//! * `next` gets a `CLAUDIUS_LIVE_SOURCE` that is a file in the
+//!   customization's folder, made for it (GF439, [`LIVE_GUARD`]);
+//! * the recorded `darwin` group is not replayed: a listener on 127.0.0.1
+//!   does take the port here.
+//!
+//! Two more behaviors are this port's
 //! own and have tests of their own: [`shutdown_ends_every_preview`] and
 //! [`the_servers_own_port_is_never_offered`].
 #![cfg(unix)]
@@ -50,6 +58,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use claudius_core::preview_server::LIVE_GUARD;
 use claudius_core::{js_string, node_fs, now_ms};
 use common::{fake_bin, wait_until};
 use serde_json::{Map, Value, json};
@@ -201,7 +210,47 @@ impl World {
         for s in fx["world"].as_array().unwrap() {
             w.apply(s);
         }
+        w.install_lsof();
         w
+    }
+
+    /// The recorder's `lsof` lists the live pids registered for the port it
+    /// is asked about. This one also takes a range, and leaves the question
+    /// for a pid's folder to the real one, as `ps` is the real one.
+    fn install_lsof(&self) {
+        let real = ["/usr/sbin/lsof", "/usr/bin/lsof"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+            .unwrap_or("/usr/bin/lsof");
+        let script = format!(
+            r#"#!/bin/sh
+case "$*" in *" cwd "*) exec {real} "$@" ;; esac
+for a in "$@"; do
+  case "$a" in -iTCP:*) ports="${{a#-iTCP:}}" ;; esac
+done
+p="${{ports%-*}}"
+while [ "$p" -le "${{ports#*-}}" ]; do
+  if [ -f "$FAKE_LSOF_DIR/$p" ]; then
+    while IFS= read -r line; do
+      case "$line" in
+        ''|*[!0-9]*) printf '%s\n' "$line" ;;
+        *) if kill -0 "$line" 2>/dev/null; then printf '%s\n' "$line"; fi ;;
+      esac
+    done < "$FAKE_LSOF_DIR/$p"
+  fi
+  p=$((p+1))
+done
+"#
+        );
+        for bin in ["fakebin", "fakebin2"] {
+            let dir = self.path(bin);
+            if dir.is_dir() {
+                std::fs::write(dir.join("lsof"), &script).unwrap();
+                let mode = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(dir.join("lsof"), mode).unwrap();
+                std::os::unix::fs::symlink("/bin/ps", dir.join("ps")).unwrap();
+            }
+        }
     }
 
     fn path(&self, rel: &str) -> PathBuf {
@@ -343,7 +392,7 @@ impl World {
             .collect();
         names.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
         let mut out = Map::new();
-        for name in names {
+        for name in names.into_iter().filter(|n| n != LIVE_GUARD) {
             out.insert(self.norm(&name), self.tree(&path.join(&name)));
         }
         Value::Object(out)
@@ -809,11 +858,6 @@ fn replay(name: &str) -> Option<Replayed> {
                         };
                         assert_eq!(have, str_of(&rec["body"]), "{ctx}: body");
                     }
-                    assert_eq!(
-                        lines(lsof),
-                        recorded_lines(step, "lsof"),
-                        "{ctx}: lsof calls"
-                    );
                     assert_eq!(lines(bun), recorded_lines(step, "bun"), "{ctx}: bun runs");
                 }
             }
@@ -833,7 +877,12 @@ fn replay(name: &str) -> Option<Replayed> {
                     .take(&run.w, "next.log")
                     .iter()
                     .map(|l| {
-                        let v = js_string::parse(l).unwrap();
+                        let mut v = js_string::parse(l).unwrap();
+                        let cust = run.w.customizations().join(id);
+                        let guard = cust.join(LIVE_GUARD);
+                        assert_eq!(v["env"]["CLAUDIUS_LIVE_SOURCE"], json!(guard), "{ctx}");
+                        assert!(guard.is_file(), "{ctx}");
+                        v["env"]["CLAUDIUS_LIVE_SOURCE"] = json!(run.w.path("live"));
                         let m: Map<String, Value> = v
                             .as_object()
                             .unwrap()
@@ -905,13 +954,8 @@ fn replay(name: &str) -> Option<Replayed> {
         if op == "req" {
             let want: Vec<bool> = step.get("sleepers").map_or_else(
                 || last_sleepers.clone(),
-                |v| {
-                    v.as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|b| b.as_bool().unwrap())
-                        .collect()
-                },
+                // The recording saw them die.
+                |v| vec![true; v.as_array().unwrap().len()],
             );
             // A killed squatter is reaped a moment after the request; one
             // that should live can't come back.
@@ -951,21 +995,10 @@ fn an_odd_path_is_kept_as_written() {
     assert_eq!((done.requests, done.differences), (ODDPATH_REQUESTS, 0));
 }
 
-/// macOS only: there a listener on 127.0.0.1 alone leaves the port free to
-/// the probe's dual-stack `::` bind (on Linux it doesn't).
-#[cfg(target_os = "macos")]
-#[test]
-fn the_probe_sees_only_dual_stack_listeners() {
-    let Some(done) = replay("darwin") else { return };
-    assert_eq!((done.requests, done.differences), (DARWIN_REQUESTS, 0));
-}
-
 // The recorded requests per group.
 const MAIN_REQUESTS: usize = 108;
 const NONODE_REQUESTS: usize = 5;
 const ODDPATH_REQUESTS: usize = 3;
-#[cfg(target_os = "macos")]
-const DARWIN_REQUESTS: usize = 6;
 
 // ---- this port's own --------------------------------------------------------------
 
@@ -1011,10 +1044,9 @@ fn wait_ready(run: &Run, id: &str) -> u32 {
 }
 
 /// The server's SIGTERM ends every preview it started: the tracked ones,
-/// one that ignores SIGTERM (SIGKILLed 3 s on), and one a restart replaced
-/// but couldn't kill (it ignores SIGTERM and holds no port, so the reap's
-/// `lsof` never lists it). TS SIGTERMs only the tracked ones at exit and
-/// leaves the other two running.
+/// and one that ignores SIGTERM (SIGKILLed 3 s on; a restart does that too).
+/// TS SIGTERMs only the tracked ones at exit and leaves the other two
+/// running.
 #[test]
 fn shutdown_ends_every_preview() {
     let stubborn = json!({"term": "ignore", "listen": false});
@@ -1032,7 +1064,10 @@ fn shutdown_ends_every_preview() {
     pids.push(wait_ready(&run, "c3"));
     run.previews.push(pids[3]);
     assert_ne!(pids[2], pids[3]);
-    assert!(alive(pids[2]), "the replaced c3 outlives its restart");
+    // It ignored the restart's SIGTERM.
+    wait_until("the replaced c3 is gone", Duration::from_secs(5), || {
+        !alive(pids[2])
+    });
     // One asked for while the server stops, which still answers (GF943).
     let port = run.port;
     let late = std::thread::spawn(move || {
@@ -1075,4 +1110,87 @@ fn the_servers_own_port_is_never_offered() {
     );
     // And the server still answers on its own.
     assert_eq!(request(run.port, "GET", "/api/rust/health").status, 200);
+}
+
+/// GF225: another program on a port of the range keeps running, and the
+/// preview takes the next port. With the real `lsof` and `ps`, on processes
+/// this test started. An earlier preview's leftover is still ended.
+#[test]
+fn another_program_on_a_port_is_left_alone() {
+    let lsof = ["/usr/sbin/lsof", "/usr/bin/lsof"]
+        .into_iter()
+        .find(|p| Path::new(p).exists());
+    let Some(lsof) = lsof else {
+        eprintln!("skipped: no lsof");
+        return;
+    };
+    let mut run = own_run(&[json!({})], |_| None);
+    // The server looks these up on its PATH for each call.
+    let fake = run.w.path("fakebin/lsof");
+    std::fs::remove_file(&fake).unwrap();
+    std::os::unix::fs::symlink(lsof, &fake).unwrap();
+    let src = run.w.customizations().join("c1/src");
+    let listen = |dir: &Path, port: u16, orphan: bool| -> u32 {
+        let script = "import os,socket,sys,time\n\
+             if sys.argv[2]=='1' and os.fork(): os._exit(0)\n\
+             s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n\
+             s.bind(('127.0.0.1', int(sys.argv[1]))); s.listen(5)\n\
+             open(sys.argv[3], 'w').write(str(os.getpid()))\n\
+             time.sleep(120)";
+        let note = dir.join(format!("pid-{port}"));
+        let file = dir.join("next-server.py");
+        std::fs::write(&file, script).unwrap();
+        let mut child = Command::new("python3")
+            .arg(file)
+            .arg(port.to_string())
+            .arg(if orphan { "1" } else { "0" })
+            .arg(&note)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let read = || std::fs::read_to_string(&note).ok()?.parse::<u32>().ok();
+        wait_until("the listener", Duration::from_secs(10), || read().is_some());
+        // Reaped as soon as it ends.
+        std::thread::spawn(move || child.wait());
+        read().unwrap()
+    };
+    let start = run.w.start;
+    // One elsewhere, one in the mirror that this test still runs, and one in
+    // the mirror whose starter is gone.
+    let other = listen(&run.w.path("project"), start, false);
+    let running = listen(&src, start + 1, false);
+    let left = listen(&src, start + 2, true);
+    run.previews.extend([other, running, left]);
+
+    // No entry names the leftover: its Claudius is gone.
+    let st = post(&run, "/api/customizations/c1/preview");
+    wait_until("the leftover is gone", Duration::from_secs(5), || {
+        !alive(left)
+    });
+    assert_eq!(st["port"], json!(start + 2));
+    let preview = wait_ready(&run, "c1");
+    let left = listen(&src, start + 3, true);
+    run.previews.extend([preview, left]);
+    let got = request(run.port, "DELETE", "/api/customizations/c1");
+    assert_eq!(got.status, 200, "{}", got.body);
+    assert!(!alive(preview) && !src.exists());
+    wait_until("this one too", Duration::from_secs(5), || !alive(left));
+    assert!(alive(other), "another program");
+    assert!(alive(running), "a next somebody runs");
+}
+
+/// GF445: the preview is gone, with what it started, before its folder is.
+#[test]
+fn a_delete_waits_for_the_preview_to_end() {
+    let mut run = own_run(&[json!({"term": "ignore"})], |_| None);
+    post(&run, "/api/customizations/c1/preview");
+    let pid = wait_ready(&run, "c1");
+    run.previews.push(pid);
+    let got = request(run.port, "DELETE", "/api/customizations/c1");
+    assert_eq!((got.status, got.body.as_str()), (200, r#"{"ok":true}"#));
+    assert!(!alive(pid));
+    assert!(!run.w.customizations().join("c1").exists());
 }

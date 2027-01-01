@@ -6,8 +6,9 @@
 mod gate;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use claudius_app::chat::{ChatSync, LiveChat};
+use claudius_app::chat::{ChatSync, LiveChat, SlowOpen};
 use claudius_app::tab_store::TabPage;
 use claudius_app::targets::LiveComposer;
 use claudius_app::transcripts::LiveTranscripts;
@@ -578,4 +579,30 @@ fn messages_sent_while_a_tab_wakes_arrive_in_order() {
         page.transcripts.set_chat(None);
     }
     assert_eq!(swapped, 0, "of 200 runs, the second message overtook");
+}
+
+/// GF1106, the chat awake: a tab it switches to doesn't open, and "Try
+/// again" binds it while the first request is still out.
+#[test]
+fn a_switch_that_gets_no_answer_can_be_tried_again() {
+    let rt = runtime(4);
+    let server = Gated::new();
+    let page = resting(&rt, &server, A);
+    let _a = page.composer.call(A, message("a"));
+    until("the message", || server.inputs(A) == ["a"]);
+    let first = AtomicBool::new(true);
+    let stuck = server.hold(move |r| {
+        r.url == "/api/sessions" && r.body["resume"] == B && first.swap(false, Ordering::SeqCst)
+    });
+    page.chat.switch_to(B);
+    let slow = || page.chat.snapshot().slow_open;
+    until("the notice", || slow() == Some(SlowOpen { again: true }));
+    page.chat.open_again(B);
+    until("the chat on B", || {
+        page.chat.session_id().as_deref() == Some(B) && slow().is_none()
+    });
+    stuck.open();
+    a_moment();
+    assert_eq!(page.chat.session_id().as_deref(), Some(B));
+    page.transcripts.set_chat(None);
 }

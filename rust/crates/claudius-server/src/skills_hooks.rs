@@ -44,7 +44,7 @@ use claudius_core::claudemd::{self, ClaudeMdScope, WriteError};
 use claudius_core::hooks::{self, HOOK_EVENT_NAMES};
 use claudius_core::settings::Scope;
 use claudius_core::skills::{self, SkillScope, Thrown};
-use claudius_core::{db_agents, js_string, keybindings, log, paths, trusted_cwd};
+use claudius_core::{db_agents, js_string, keybindings, log, paths, save_guard, trusted_cwd};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -160,7 +160,10 @@ async fn skills_get(uri: Uri) -> Response {
                 Err(t) => threw(SKILLS, &t),
                 Ok(None) => err(StatusCode::NOT_FOUND, "not found"),
                 Ok(Some(file)) => match file.to_json() {
-                    Some(v) => ok(&v),
+                    Some(v) => {
+                        opened(&file);
+                        ok(&v)
+                    }
                     None => failed(SKILLS, CIRCULAR),
                 },
             };
@@ -181,8 +184,9 @@ async fn skills_get(uri: Uri) -> Response {
         }
         let mut out = Vec::new();
         for (scope, files) in scopes.iter().zip(lists) {
+            let files = files.unwrap_or_default();
+            files.iter().for_each(opened);
             let Some(files) = files
-                .unwrap_or_default()
                 .iter()
                 .map(skills::SkillFile::to_json)
                 .collect::<Option<Vec<_>>>()
@@ -194,6 +198,11 @@ async fn skills_get(uri: Uri) -> Response {
         ok(&json!({ "cwd": cwd, "scopes": out }))
     })
     .await
+}
+
+/// The page was answered with this file (see [`save_guard`]).
+fn opened(file: &skills::SkillFile) {
+    save_guard::opened(&skills::guard_key(&file.path), Some(&file.raw));
 }
 
 /// `PUT /api/skills {scope, cwd?, name, raw}`.
@@ -215,8 +224,15 @@ async fn skills_put(bytes: Bytes) -> Response {
         let Some(cwd) = trusted(str_field(&body, "cwd")) else {
             return bad("unknown cwd");
         };
-        match skills::write_skill(&home(), scope, &cwd, name, raw) {
-            Err(t) => bad(&t.message),
+        match skills::write_skill(
+            &home(),
+            scope,
+            &cwd,
+            name,
+            raw,
+            str_field(&body, "baseHash"),
+        ) {
+            Err(r) => crate::body::refused(&r),
             Ok(()) => ok(&json!({ "ok": true })),
         }
     })
@@ -451,12 +467,16 @@ async fn claudemd_get(uri: Uri) -> Response {
             };
             return match claudemd::read_scope(&home, scope, &cwd) {
                 Err(t) => threw(CLAUDEMD, &t),
-                Ok(file) => ok(&file.to_json()),
+                Ok(file) => {
+                    claudemd::opened(&home, &cwd, std::slice::from_ref(&file));
+                    ok(&file.to_json())
+                }
             };
         }
         match claudemd::read_all_scopes(&home, &cwd) {
             Err(t) => threw(CLAUDEMD, &t),
             Ok(files) => {
+                claudemd::opened(&home, &cwd, &files);
                 let profile = has_active_profile();
                 let stranded = if profile {
                     Vec::new()
@@ -504,12 +524,13 @@ async fn claudemd_put(bytes: Bytes) -> Response {
         {
             return err(StatusCode::CONFLICT, claudemd::TILDE_READ_ONLY_REASON);
         }
-        match claudemd::write_scope(&home, scope, &cwd, content) {
+        match claudemd::write_scope(&home, scope, &cwd, content, str_of("baseHash")) {
             // CC 2.1.335 — refuse to overwrite an unsupported encoding, leaving it untouched.
             Err(WriteError::UnsupportedEncoding { reason, .. }) => json_text(
                 StatusCode::CONFLICT,
                 js::stringify(&json!({ "error": reason, "encoding": "unsupported" })),
             ),
+            Err(WriteError::NotSaved(r)) => crate::body::refused(&r),
             // EACCES / EROFS / ...: caught, so the Memory page can keep the
             // draft and say why (CC 2.1.326).
             Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.describe()),

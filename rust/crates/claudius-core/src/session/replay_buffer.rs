@@ -17,7 +17,7 @@ use std::ops::Deref;
 
 use serde_json::Value;
 
-use crate::events::ev_type;
+use crate::events::{compute_replay_window, ev_type, order_sdk_events_chronologically};
 
 /// The replay buffer's cap (`BUFFER_CAP`), in events. The pieces of a reply
 /// that is still running aren't counted.
@@ -72,6 +72,44 @@ fn size_of(v: &Value) -> usize {
             Value::Object(o) => o.iter().map(|(k, v)| 32 + k.len() + size_of(v)).sum(),
             _ => 0,
         }
+}
+
+/// What a tab that connects is sent: `selectReplayWindow`, with the replies
+/// it cuts in two made whole. A tab that gets a reply from its middle can't
+/// tell that the pieces belong to the message that follows, and shows both
+/// (GF557). The TS sends the half.
+pub(super) fn window(buffer: &[Value], tail: Option<usize>) -> (Vec<Value>, usize, bool) {
+    let events = order_sdk_events_chronologically(buffer);
+    let (start, more) = compute_replay_window(&events, tail);
+    // The replies that run on past `start`, and where they begin.
+    let mut open: HashMap<&str, usize> = HashMap::new();
+    for (i, ev) in events[..start].iter().enumerate() {
+        match piece(ev) {
+            Some((of, "message_start")) => drop(open.insert(of, i)),
+            Some((of, "message_stop")) => drop(open.remove(of)),
+            None if ends_turn(ev) => drop(open.remove("")),
+            _ => {}
+        }
+    }
+    let mut out: Vec<Value> = events[..start]
+        .iter()
+        .enumerate()
+        .filter(|(i, ev)| piece(ev).is_some_and(|(of, _)| open.get(of).is_some_and(|at| i >= at)))
+        .map(|(_, ev)| ev.clone())
+        .collect();
+    let mut begun: HashSet<&str> = open.into_keys().collect();
+    for ev in &events[start..] {
+        if let Some((of, kind)) = piece(ev) {
+            if kind == "message_start" {
+                begun.insert(of);
+            } else if !begun.contains(of) {
+                // The buffer doesn't have its start any more.
+                continue;
+            }
+        }
+        out.push(ev.clone());
+    }
+    (out, start, more)
 }
 
 impl ReplayBuffer {
@@ -279,6 +317,39 @@ mod tests {
             json!({"type": "sdk", "message": {"type": "result", "uuid": "r"}}),
         );
         assert_eq!(held(&b), ["m2", "message_start", "m3", "m4", "r"]);
+    }
+
+    #[test]
+    fn a_window_has_whole_replies() {
+        let at = |mut ev: Value, i: usize| {
+            ev["at"] = json!(i);
+            ev
+        };
+        let prompt = |id: &str| {
+            json!({"type": "sdk", "message": {"type": "user", "uuid": id,
+                "message": {"content": id}}})
+        };
+        let mut all = vec![prompt("old"), message(0), part(None, "message_start")];
+        all.extend((0..1500).map(|_| part(None, "content_block_delta")));
+        // Sent while the reply runs, so the shortest window begins here.
+        all.push(prompt("new"));
+        all.push(part(None, "content_block_delta"));
+        let mut b = ReplayBuffer::default();
+        for (i, ev) in all.into_iter().enumerate() {
+            b.push(at(ev, i));
+        }
+        let (got, _, more) = window(&b, Some(1));
+        assert!(more);
+        assert_eq!(got.len(), 1503);
+        assert_eq!(got[0]["message"]["event"]["type"], "message_start");
+        assert_eq!(got[1501]["message"]["uuid"], "new");
+        // Whole already: nothing is added.
+        b.push(at(part(None, "message_stop"), 2000));
+        b.push(at(prompt("next"), 2001));
+        assert_eq!(window(&b, Some(1)).0.len(), 1);
+        // Its start is gone.
+        let cut = [at(part(None, "content_block_start"), 1), at(message(1), 2)];
+        assert_eq!(window(&cut, None).0, cut[1..]);
     }
 
     #[test]

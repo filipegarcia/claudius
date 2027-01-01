@@ -227,9 +227,10 @@ fn with_status_line(this: &Shell, chat: AnyElement) -> AnyElement {
 }
 
 /// Whether the live chat is mounted on the shown workspace
-/// ([`Shell::shown_live_chat`]), with a tab open.
+/// ([`Shell::shown_live_chat`]), with a session: a closed last tab's still
+/// runs, and the rail shows what (GF394).
 fn live_mounted(this: &Shell) -> bool {
-    this.shown_live_chat().is_some() && this.chat_tab().is_some()
+    this.shown_live_chat().is_some() && this.prompt_tab().is_some()
 }
 
 /// Whether the chat the rail and the goal row read is mounted: the live
@@ -401,6 +402,9 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 .as_ref()
                 .is_some_and(|l| !resting && l.session_id.is_none() && l.create_error.is_none());
         return centered()
+            .flex_col()
+            .gap(px(12.))
+            .children(slow_open(this, PaneId::Main, cx))
             .child(
                 div()
                     .debug_selector(|| "chat-empty".into())
@@ -608,7 +612,19 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 .text_color(c.muted)
                 .child("No transcript source holds this session yet."),
         );
-    centered().child(body).into_any_element()
+    centered()
+        .flex_col()
+        .gap(px(12.))
+        .children(slow_open(this, PaneId::Main, cx))
+        .child(body)
+        .into_any_element()
+}
+
+/// The notice of a session that doesn't open, where no transcript is drawn
+/// yet ([`crate::notice_host::notices`] has it over one).
+fn slow_open(this: &Shell, at: PaneId, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let pane = this.pane(at, cx)?;
+    crate::chat_notices::slow_open_el(&pane, &NoticeHost::of(this, &pane, cx))
 }
 
 /// The chat route's active tab in workspace `ws`, as [`chat`] shows it.
@@ -644,11 +660,14 @@ fn active_prompts(this: &Shell) -> Option<claudius_prompts::ChatPrompts> {
         return None;
     }
     let ws = state.chat_workspace()?;
-    let tab = active_tab(this, &ws.id)?;
-    if !draws_transcript(this, &tab.id) {
+    let tab = match active_tab(this, &ws.id) {
+        Some(tab) => tab.id,
+        None => this.prompt_tab()?,
+    };
+    if !draws_transcript(this, &tab) {
         return None;
     }
-    this.tab_prompts(&tab.id)
+    this.tab_prompts(&tab)
 }
 
 /// The chat's `z-40` resurrected ask layer (`AskUserQuestionPrompt.tsx:332`),
@@ -859,6 +878,9 @@ fn split_chat(
         .unwrap_or_else(|| "Loading session…".into());
     let Some(tab_id) = this.split_chat_tab() else {
         return centered()
+            .flex_col()
+            .gap(px(12.))
+            .children(slow_open(this, PaneId::Split, cx))
             .child(
                 div()
                     .debug_selector(|| "split-chat-loading".into())
@@ -916,6 +938,9 @@ fn split_chat(
             .into_any_element();
     }
     centered()
+        .flex_col()
+        .gap(px(12.))
+        .children(slow_open(this, PaneId::Split, cx))
         .child(
             div()
                 .debug_selector(|| "split-chat-booting".into())

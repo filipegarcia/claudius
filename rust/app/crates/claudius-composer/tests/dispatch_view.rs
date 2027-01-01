@@ -383,7 +383,8 @@ fn an_unknown_command_toasts_and_sends_nothing() {
         toast(&view, cx).as_deref(),
         Some("Unknown command: /foo \u{2014} type / to see what's available")
     );
-    assert_eq!(box_text(&view, cx), "");
+    // GF1076: it is still there to correct.
+    assert_eq!(box_text(&view, cx), "/foo");
 }
 
 #[test]

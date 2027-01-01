@@ -35,7 +35,6 @@ use std::sync::Arc;
 
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
-use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -115,19 +114,10 @@ pub(crate) fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_ki
 /// infinite`), as claudius-release-notes' spinner.
 pub(crate) fn spinner(size: f32, color: Hsla, id: &'static str) -> AnyElement {
     match icons::icon("Loader2") {
-        Some(i) => Icon::new(i)
-            .size(px(size))
-            .text_color(color)
-            .with_animation(
-                id,
-                gpui_kit::Animation::new(std::time::Duration::from_secs(1)).repeat(),
-                |icon, delta| {
-                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
-                        delta,
-                    )))
-                },
-            )
-            .into_any_element(),
+        Some(i) => {
+            claudius_gpui_theme::motion::spin(Icon::new(i).size(px(size)).text_color(color), id)
+                .into_any_element()
+        }
         None => div().size(px(size)).into_any_element(),
     }
 }

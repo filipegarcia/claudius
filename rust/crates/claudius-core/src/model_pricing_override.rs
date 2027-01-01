@@ -14,8 +14,8 @@
 //! - an `overrides` entry that is `null` throws (`r.input` on `null`), which
 //!   the Cost page's handler turns into Next's empty 500 — [`Thrown`];
 //! - a rate is matched by exact key first, then by the first entry whose
-//!   lower-cased key the lower-cased model id contains (`""` matches
-//!   everything), and the exact lookup sees `Object.prototype`'s properties
+//!   lower-cased key the lower-cased model id contains (a blank key is no
+//!   model's: in the TS it matches every one, GF1015), and the exact lookup sees `Object.prototype`'s properties
 //!   (`constructor`, `toString`, …), which carry no rates and so price 0;
 //! - the exact branch needs a *truthy* entry, while the substring loop
 //!   returns whatever it finds, and [`apply_model_pricing`] prices only a
@@ -112,6 +112,33 @@ fn prop(v: &Value, key: &str) -> Result<Option<Value>, Thrown> {
     }
 }
 
+/// A row without a model name, which the Settings page can save. It prices
+/// nothing (GF1015): the TS finds `""` in every model id.
+fn unnamed(key: &str) -> bool {
+    js::trim(key).is_empty()
+}
+
+/// Takes unnamed rows that say nothing out of a `modelPricing` value about to
+/// be saved; `Err` is the refusal of one that holds a price.
+pub fn drop_unnamed_rows(pricing: &mut Value) -> Result<(), &'static str> {
+    for key in ["overrides", "rates"] {
+        let Some(rows) = pricing.get_mut(key).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let priced = |row: &Value| match row {
+            Value::Object(m) => m.values().any(|v| !v.is_null()),
+            v => !v.is_null(),
+        };
+        if rows.iter().any(|(k, row)| unnamed(k) && priced(row)) {
+            return Err(
+                "A model rate has no model name, so it would have applied to every model. Nothing was saved. Name the model, or remove the row.",
+            );
+        }
+        rows.retain(|k, _| !unnamed(k));
+    }
+    Ok(())
+}
+
 /// `Object.entries(v)`: an object's own keys (array indices first, then
 /// insertion order), an array's indices, a string's code units.
 fn entries(v: &Value) -> Vec<(String, Value)> {
@@ -124,10 +151,10 @@ fn entries(v: &Value) -> Vec<(String, Value)> {
     }
 }
 
-/// `Object.keys(v).length`.
+/// `Object.keys(v).length`, unnamed rows left out.
 fn key_count(v: &Value) -> usize {
     match v {
-        Value::Object(m) => m.len(),
+        Value::Object(m) => m.keys().filter(|k| !unnamed(k)).count(),
         Value::Array(a) => a.len(),
         Value::String(s) => js_string::len16(s),
         _ => 0,
@@ -204,7 +231,7 @@ pub fn match_model_pricing_rate(model: &str, rates: Option<&Value>) -> Option<Ra
     // `rates[model]`: an own property (a falsy one shadows the prototype's),
     // else an inherited one, which carries no rate.
     let own = match rates {
-        Value::Object(m) => m.get(model).cloned(),
+        Value::Object(m) => m.get(model).filter(|_| !unnamed(model)).cloned(),
         other => entries(other)
             .into_iter()
             .find(|(k, _)| k == model)
@@ -234,6 +261,7 @@ pub fn match_model_pricing_rate(model: &str, rates: Option<&Value>) -> Option<Ra
     let lower = normalize_dotted_model_version(&model.to_lowercase()).into_owned();
     entries(rates)
         .into_iter()
+        .filter(|(key, _)| !unnamed(key))
         .find(|(key, _)| {
             js_string::contains16(&lower, &normalize_dotted_model_version(&key.to_lowercase()))
         })
@@ -363,6 +391,33 @@ mod tests {
             cache_write,
             cache_write_1h,
         }
+    }
+
+    /// GF1015.
+    #[test]
+    fn an_unnamed_row_prices_nothing() {
+        let tokens = OverrideTokens {
+            input: 1.0,
+            ..Default::default()
+        };
+        for pricing in [
+            json!({ "overrides": { "": {} } }),
+            json!({ "rates": { "": { "input": 9 } } }),
+            json!({ "overrides": { " ": { "input": 9 } } }),
+        ] {
+            let got = apply_model_pricing(5.0, "claude-opus-4-8", &tokens, Some(&pricing));
+            assert_eq!(got, Ok(5.0), "{pricing}");
+        }
+        // Nor does it hide the older list.
+        let both = json!({ "overrides": { "": {} }, "rates": { "opus": { "input": 2_000_000 } } });
+        let got = apply_model_pricing(5.0, "claude-opus-4-8", &tokens, Some(&both));
+        assert_eq!(got, Ok(2.0));
+
+        let mut empty = json!({ "overrides": { "": {}, "opus": { "input": 1 } } });
+        assert_eq!(drop_unnamed_rows(&mut empty), Ok(()));
+        assert_eq!(empty, json!({ "overrides": { "opus": { "input": 1 } } }));
+        let mut priced = json!({ "overrides": { "": { "input": 1 } } });
+        assert!(drop_unnamed_rows(&mut priced).is_err());
     }
 
     #[test]

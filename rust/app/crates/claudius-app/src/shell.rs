@@ -720,6 +720,21 @@ impl Shell {
         views.into_iter().find(|t| t.active).map(|t| t.id)
     }
 
+    /// The session whose prompts the chat page shows: the shown tab's, or
+    /// with every tab closed the one the live chat still runs. Its
+    /// permission, plan or MCP prompt waits for an answer all the same
+    /// (GF394; `paneOverlays` is outside ChatSurface's no-tabs branch).
+    pub(crate) fn prompt_tab(&self) -> Option<String> {
+        self.chat_tab().or_else(|| {
+            let chat = self
+                .shown_live_chat()
+                .filter(|c| self.state.on_chat() && !c.is_resting())?;
+            // In its own window it has its own prompts.
+            chat.shown_session()
+                .filter(|id| self.detached_chats.get(id).is_none())
+        })
+    }
+
     /// Whether the transcripts' source holds the session (else the chat
     /// route shows the live chat's state).
     pub fn has_transcript(&self, session_id: &str) -> bool {
@@ -763,7 +778,7 @@ impl Shell {
 
     /// Makes the bound tab's prompt cards (and keeps the recent ones).
     fn sync_chat_prompts(&mut self, cx: &mut Context<Self>) {
-        let (Some(tab), Some(source)) = (self.chat_tab(), self.prompt_source.clone()) else {
+        let (Some(tab), Some(source)) = (self.prompt_tab(), self.prompt_source.clone()) else {
             return;
         };
         let theme = self.theme;
@@ -833,7 +848,7 @@ impl Shell {
         }
         let prompts = match self.focused_pane() {
             crate::split_view::SplitPaneId::Primary => {
-                self.chat_tab().and_then(|t| self.tab_prompts(&t))
+                self.prompt_tab().and_then(|t| self.tab_prompts(&t))
             }
             crate::split_view::SplitPaneId::Split => self
                 .split_chat_tab()

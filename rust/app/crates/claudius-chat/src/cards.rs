@@ -1070,15 +1070,11 @@ fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str, math
     let prepared = crate::prepass::prepare(full, false, math);
     let (full, plain, math) = (prepared.text.as_str(), prepared.plain, prepared.math);
     let fold_key = format!("fold:{key}");
-    let fold = match text::fold_cut(full, opts.fold_bytes) {
+    let fold = match text::fold_head(full, opts.fold_bytes, plain) {
         None => Fold::Whole,
         Some(_) if toggled(opts, &fold_key) => Fold::Expanded,
-        Some(cut) => Fold::Folded {
-            shown: if plain {
-                b.text(format!("{key}/shown"), &full[..cut])
-            } else {
-                b.text(format!("{key}/shown"), &text::folded_markdown(full, cut))
-            },
+        Some((shown, cut)) => Fold::Folded {
+            shown: b.text(format!("{key}/shown"), &shown),
             hidden_bytes: full.len() - cut,
         },
     };

@@ -106,7 +106,8 @@ pub fn label(text: &str, selector: &'static str, c: &Colors) -> Div {
         )
 }
 
-/// The box `selector` names around `input`, in its line box (padded
+/// The box `selector` names around `input` (`name` to a screen reader, its
+/// `<label>`), in its line box (padded
 /// [`LINE_DESCENT`] below: a margin would collapse through a parent's
 /// bottom). The input draws no frame of its own (`appearance(false)`: no
 /// border, ring or background): the box paints them, and the input fills
@@ -116,6 +117,7 @@ pub fn label(text: &str, selector: &'static str, c: &Colors) -> Div {
 /// focuses the input too.
 pub fn textarea(
     input: &Entity<TextareaState>,
+    name: &'static str,
     selector: &'static str,
     c: &Colors,
     window: &Window,
@@ -136,6 +138,7 @@ pub fn textarea(
             .bg(h(c.panel_2))
             .child(
                 Textarea::new(input)
+                    .aria_label(name)
                     .appearance(false)
                     .text_size(px(TEXT))
                     .line_height(px(LEADING))

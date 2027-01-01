@@ -342,6 +342,19 @@ impl LoopTracker {
         *self = Self::default();
     }
 
+    /// The wake-up of ours that is still to come.
+    pub fn pending_wakeup(&self, now: i64) -> Option<SessionLoop> {
+        let to_come = |l: &&SessionLoop| {
+            l.kind == LoopKind::Wakeup
+                && !l.cancelled
+                && !l.inherited
+                && l.started_at <= now
+                && l.delay_seconds
+                    .is_some_and(|d| l.started_at as f64 + d * 1000.0 > now as f64)
+        };
+        self.loops.values().rfind(to_come).cloned()
+    }
+
     /// Ends the live wake-ups armed at or before `observed_at` (a stop, or
     /// a CronDelete that ended the loop). Returns how many entries flipped.
     pub fn cancel_wakeups_up_to(&mut self, observed_at: i64) -> usize {

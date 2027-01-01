@@ -332,7 +332,7 @@ async fn create(body: Bytes) -> Response {
         },
     };
     // The agent spawns here: only a registered directory.
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(b["cwd"].as_str()) else {
+    let Some(cwd) = trusted_cwd::trust(b["cwd"].as_str()).await else {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let now = js_num(now_ms() as f64);
@@ -427,7 +427,7 @@ async fn job_patch(Path(id): Path<String>, body: Bytes) -> Response {
     }
     if let Value::String(c) = &b["cwd"] {
         // Same rule as POST: the agent spawns here.
-        let Some(cwd) = trusted_cwd::resolve_trusted_cwd(Some(c)) else {
+        let Some(cwd) = trusted_cwd::trust(Some(c)).await else {
             return error(StatusCode::BAD_REQUEST, "unknown cwd");
         };
         patch.push(("cwd".into(), Some(json!(cwd))));

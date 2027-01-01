@@ -107,6 +107,7 @@ use accesskit::{Action, NodeId, TreeUpdate};
 use collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -283,6 +284,54 @@ impl A11y {
         self.nodes.set_controls(node_id, author_ids);
     }
 
+    /// Claudius GF934: where [`Self::roll_back`] returns to; `None` while
+    /// inactive.
+    pub(crate) fn checkpoint(&self) -> Option<A11yCheckpoint> {
+        self.is_active().then(|| A11yCheckpoint {
+            nodes: self.nodes.all_nodes.len(),
+            depth: self.nodes.nodes_stack.len(),
+            children: self
+                .nodes
+                .nodes_stack
+                .last()
+                .map_or(0, |node| node.children().len()),
+            focus: self.nodes.focus,
+            active_descendant: self.nodes.active_descendant,
+            controls: self.nodes.controls.len(),
+            #[cfg(any(test, feature = "test-support"))]
+            unread: self.nodes.unread.len(),
+        })
+    }
+
+    /// Claudius GF934: forgets the nodes made since `checkpoint`, as
+    /// [`Window::transact`] does with the hitboxes: they are made again.
+    pub(crate) fn roll_back(&mut self, checkpoint: A11yCheckpoint) {
+        debug_assert_eq!(self.nodes.nodes_stack.len(), checkpoint.depth);
+        let nodes = &mut self.nodes;
+        for (id, _) in nodes.all_nodes.drain(checkpoint.nodes..) {
+            nodes.seen_ids.remove(&id);
+            nodes.scrolled.remove(&id);
+            self.node_bounds.remove(&id);
+            self.focus_ids.remove(&id);
+            #[cfg(debug_assertions)]
+            nodes.node_info.remove(&id);
+        }
+        let seen = &nodes.seen_ids;
+        nodes.author_ids.retain(|_, id| seen.contains(id));
+        nodes.controls.truncate(checkpoint.controls);
+        #[cfg(any(test, feature = "test-support"))]
+        nodes.unread.truncate(checkpoint.unread);
+        nodes.focus = checkpoint.focus;
+        nodes.active_descendant = checkpoint.active_descendant;
+        if let Some(node) = nodes.nodes_stack.last_mut() {
+            let children = node.children();
+            if children.len() > checkpoint.children {
+                let children = children[..checkpoint.children].to_vec();
+                node.set_children(children);
+            }
+        }
+    }
+
     /// Clear per-frame state and push the root node to start a new frame.
     pub(crate) fn begin_frame(&mut self) {
         self.focus_ids.clear();
@@ -320,6 +369,26 @@ impl Window {
     pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
         self.a11y.debug.last_tree_update()
     }
+
+    /// Claudius GF924: the last frame's texts that a screen reader can't
+    /// read, in the order drawn (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn a11y_unread_texts(&self) -> &[UnreadText] {
+        &self.a11y.nodes.unread
+    }
+}
+
+/// Claudius GF934: a place in a frame's nodes ([`A11y::checkpoint`]).
+pub(crate) struct A11yCheckpoint {
+    nodes: usize,
+    depth: usize,
+    /// How many children the current node had.
+    children: usize,
+    focus: Option<NodeId>,
+    active_descendant: Option<NodeId>,
+    controls: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    unread: usize,
 }
 
 /// Builder API for synthetic children. See the docs for
@@ -391,7 +460,26 @@ impl<'a> A11ySubtreeBuilder<'a> {
     }
 }
 
+/// Claudius GF925: scrolls a target of a scroll area into its view, by the
+/// least, and returns the part of it that shows then.
+pub(crate) type A11yReveal = Rc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App) -> Bounds<Pixels>>;
+
+/// Claudius GF925: a scroll area, and the one around it.
+pub(crate) struct A11yScroller {
+    pub(crate) reveal: A11yReveal,
+    pub(crate) parent: Option<Rc<A11yScroller>>,
+}
+
 pub(crate) struct A11yNodeBuilder {
+    /// Claudius GF924: whether the texts drawn now have nodes, and the ones
+    /// drawn unread.
+    pub(crate) texts: TextNodes,
+    #[cfg(any(test, feature = "test-support"))]
+    unread: Vec<UnreadText>,
+    /// Claudius GF925: the innermost scroll area being prepainted, and this
+    /// frame's nodes in one with their bounds (in device pixels).
+    pub(crate) scroller: Option<Rc<A11yScroller>>,
+    pub(crate) scrolled: FxHashMap<NodeId, (accesskit::Rect, Rc<A11yScroller>)>,
     ids_stack: SmallVec<[NodeId; 16]>,
     nodes_stack: SmallVec<[accesskit::Node; 16]>,
     /// This is the exact type required by accesskit, so we can't just make it a
@@ -414,9 +502,137 @@ pub(crate) struct A11yNodeBuilder {
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
 }
 
+/// Claudius GF924: whether plain texts have nodes where they are drawn.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum TextNodes {
+    /// Nothing around them said.
+    #[default]
+    Unset,
+    On,
+    /// Off, also in a scope inside: a hidden subtree, a second copy.
+    Never,
+}
+
+/// Claudius GF924: a text drawn without a node of its own that says it (tests).
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnreadText {
+    /// The text.
+    pub text: SharedString,
+    /// The control around it that doesn't say it either; `None` when it isn't
+    /// in one.
+    pub lost_in: Option<accesskit::Role>,
+}
+
+/// A control whose name stands for the texts in it.
+fn speaks_for_its_texts(role: accesskit::Role) -> bool {
+    use accesskit::Role::*;
+    matches!(
+        role,
+        Button
+            | DefaultButton
+            | Link
+            | CheckBox
+            | RadioButton
+            | Switch
+            | Tab
+            | MenuItem
+            | MenuItemCheckBox
+            | MenuItemRadio
+            | MenuListOption
+            | ListBoxOption
+            | Label
+            | Heading
+            | Image
+            | Math
+            | TextInput
+            | MultilineTextInput
+            | SearchInput
+            | PasswordInput
+            | NumberInput
+            | UrlInput
+            | EmailInput
+            | ComboBox
+            | EditableComboBox
+            | Slider
+            | ProgressIndicator
+            | Splitter
+    )
+}
+
+/// `text` as it is compared: lower case, white space folded.
+#[cfg(any(test, feature = "test-support"))]
+fn folded(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
 impl A11yNodeBuilder {
+    /// Claudius GF924: a text element of the ids in `path` was placed at
+    /// `bounds`. It gets a static text's node where [`Self::texts`] is on,
+    /// unless the control it is in speaks for it.
+    pub(crate) fn place_text(&mut self, text: &str, bounds: accesskit::Rect, path: u64) {
+        let is_space = |c: char| c.is_ascii_whitespace() || c == '\u{a0}';
+        let text = text.trim_matches(is_space);
+        if text.is_empty() || self.texts == TextNodes::Never {
+            return;
+        }
+        let control = self
+            .nodes_stack
+            .iter()
+            .rev()
+            .find(|node| speaks_for_its_texts(node.role()));
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            let lost_in = control.map(|node| {
+                let said = [node.label(), node.value(), node.description()];
+                let text = folded(text);
+                let says = said
+                    .iter()
+                    .flatten()
+                    .any(|said| folded(said).contains(&text));
+                (node.role(), says)
+            });
+            let unread = match lost_in {
+                Some((_, says)) => !says,
+                None => self.texts != TextNodes::On,
+            };
+            if unread {
+                self.unread.push(UnreadText {
+                    text: text.to_owned().into(),
+                    lost_in: lost_in.map(|(role, _)| role),
+                });
+            }
+        }
+        if control.is_some() || self.texts != TextNodes::On {
+            return;
+        }
+        let mut n = 0u32;
+        let id = loop {
+            let mut hasher = std::hash::DefaultHasher::default();
+            (path, "a11y-text", text, n).hash(&mut hasher);
+            let id = NodeId(hasher.finish());
+            if !self.seen_ids.contains(&id) {
+                break id;
+            }
+            n += 1;
+        };
+        let mut node = accesskit::Node::new(accesskit::Role::Label);
+        node.set_value(text);
+        node.set_bounds(bounds);
+        // A text in a live region is read when a screen reader comes to it;
+        // the region's value is what is announced.
+        node.set_live(accesskit::Live::Off);
+        self.push_leaf(id, node);
+    }
+
     fn new() -> Self {
         Self {
+            texts: TextNodes::Unset,
+            #[cfg(any(test, feature = "test-support"))]
+            unread: Vec::new(),
+            scroller: None,
+            scrolled: FxHashMap::default(),
             ids_stack: SmallVec::new(),
             nodes_stack: SmallVec::new(),
             all_nodes: Vec::new(),
@@ -455,11 +671,12 @@ impl A11yNodeBuilder {
     /// top-of-stack node.
     ///
     /// Returns `true` if the node was successfully pushed.
-    pub(crate) fn push(&mut self, id: NodeId, node: accesskit::Node) -> bool {
+    pub(crate) fn push(&mut self, id: NodeId, mut node: accesskit::Node) -> bool {
         if !self.can_push(id) {
             return false;
         }
 
+        self.note_scroller(id, &mut node);
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
@@ -467,6 +684,25 @@ impl A11yNodeBuilder {
         self.ids_stack.push(id);
         self.nodes_stack.push(node);
         true
+    }
+
+    /// Claudius GF925: a client can ask for `node` to be scrolled into view,
+    /// when it is in a scroll area.
+    fn note_scroller(&mut self, id: NodeId, node: &mut accesskit::Node) {
+        let Some(scroller) = &self.scroller else {
+            return;
+        };
+        if node.role() == accesskit::Role::TextRun {
+            return;
+        }
+        // A node without its own bounds (a synthetic one) shows its parent's.
+        let bounds = node
+            .bounds()
+            .or_else(|| self.nodes_stack.last().and_then(|parent| parent.bounds()));
+        if let Some(bounds) = bounds {
+            node.add_action(Action::ScrollIntoView);
+            self.scrolled.insert(id, (bounds, scroller.clone()));
+        }
     }
 
     /// Claudius U22h3: remembers `node`'s author id, if it has one.
@@ -510,11 +746,12 @@ impl A11yNodeBuilder {
     /// followed by a [`Self::pop`].
     ///
     /// Returns `true` if the node was successfully pushed.
-    pub(crate) fn push_leaf(&mut self, id: NodeId, node: accesskit::Node) -> bool {
+    pub(crate) fn push_leaf(&mut self, id: NodeId, mut node: accesskit::Node) -> bool {
         if !self.can_push(id) {
             return false;
         }
 
+        self.note_scroller(id, &mut node);
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
@@ -556,6 +793,11 @@ impl A11yNodeBuilder {
         self.active_descendant = None;
         self.author_ids.clear();
         self.controls.clear();
+        self.scroller = None;
+        self.scrolled.clear();
+        self.texts = TextNodes::Unset;
+        #[cfg(any(test, feature = "test-support"))]
+        self.unread.clear();
     }
 
     /// Returns whether a node with the given ID has been pushed in this frame.

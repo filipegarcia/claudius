@@ -179,8 +179,9 @@ pub async fn serve(spec: PaneSpec, uri: String, cx: AsyncApp) -> wry::http::Resp
 
 /// A native web view the pane owns. Dropping it destroys the web view.
 pub trait NativePane: 'static {
-    /// Puts the page at `bounds` (window coordinates) and shows it, or hides it.
-    fn place(&mut self, bounds: Bounds<Pixels>, shown: bool);
+    /// Puts the page at `bounds` (the OS window's coordinates: the app's zoom is in
+    /// them), its content at `zoom`, and shows it, or hides it.
+    fn place(&mut self, bounds: Bounds<Pixels>, zoom: f32, shown: bool);
     /// Hands the keyboard back to the window (a mouse press outside the page).
     fn blur(&self);
     /// Whether the page has the window's keyboard.
@@ -247,6 +248,20 @@ pub fn presence(bounds: Bounds<Pixels>, clip: Bounds<Pixels>) -> Presence {
     }
 }
 
+/// How much larger than its GPUI bounds a page and its content are placed (GF581).
+///
+/// The app's zoom scales GPUI's own drawing; the OS places a native view in window
+/// points, which it leaves alone. On Linux the web view counts in device pixels by
+/// the window's scale when it was made (`made`, the zoom already in it): what is
+/// missing there is how far the scale moved since.
+fn page_zoom(zoom: f32, scale: f32, made: f32) -> f32 {
+    if cfg!(target_os = "linux") {
+        scale / made
+    } else {
+        zoom
+    }
+}
+
 fn area(b: Bounds<Pixels>) -> f32 {
     f32::from(b.size.width).max(0.) * f32::from(b.size.height).max(0.)
 }
@@ -299,9 +314,12 @@ struct Slot {
     page: Option<Page>,
     pending: bool,
     failed: bool,
-    /// Where the web view was last put: `(bounds, shown)`.
-    placed: Option<(Bounds<Pixels>, bool)>,
-    /// This frame's: its bounds, the visible part, the hitbox, and whether it shows.
+    /// The window's scale when the web view was made.
+    made_scale: f32,
+    /// Where the web view was last put: `(bounds, zoom, shown)`.
+    placed: Option<(Bounds<Pixels>, f32, bool)>,
+    /// This frame's: the page's zoom, its bounds, the visible part, the hitbox, and whether it shows.
+    zoom: f32,
     bounds: Bounds<Pixels>,
     visible: Bounds<Pixels>,
     hitbox: Option<Hitbox>,
@@ -317,11 +335,12 @@ impl Slot {
 
     /// Puts the web view where this frame wants it (only on a change).
     fn place(&mut self) {
-        let want = (self.bounds, self.shown());
+        let bounds = self.bounds.map(|v| v * self.zoom);
+        let want = (bounds, self.zoom, self.shown());
         if let Some(pane) = self.pane.as_mut()
             && self.placed != Some(want)
         {
-            pane.place(want.0, want.1);
+            pane.place(want.0, want.1, want.2);
             self.placed = Some(want);
         }
     }
@@ -416,6 +435,13 @@ impl Element for HtmlPane {
                 s.failed = false;
                 s.page = Some(page);
             }
+            let scale = window.scale_factor();
+            let made = if s.pane.is_some() {
+                s.made_scale
+            } else {
+                scale
+            };
+            s.zoom = page_zoom(window.zoom_factor(), scale, made);
             s.bounds = bounds;
             s.visible = bounds.intersect(&clip);
             s.presence = Some(now);
@@ -544,6 +570,7 @@ fn create_after_frame(
                     s.occluded = occluded(s.visible, |p| hitbox.is_hovered_at(p, window));
                 }
                 s.pane = Some(pane);
+                s.made_scale = window.scale_factor();
                 s.placed = None;
                 window.refresh();
             }

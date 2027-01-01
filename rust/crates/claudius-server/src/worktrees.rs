@@ -54,7 +54,7 @@ fn json_text(status: StatusCode, text: String) -> Response {
 
 async fn list(RawQuery(query): RawQuery) -> Response {
     let cwd = search_param(query.as_deref(), "cwd");
-    let Some(cwd) = trusted_cwd::resolve_trusted_cwd(cwd.as_deref()) else {
+    let Some(cwd) = trusted_cwd::trust(cwd.as_deref()).await else {
         return json_text(
             StatusCode::BAD_REQUEST,
             js::stringify(&json!({"error": "unknown cwd"})),
@@ -111,7 +111,7 @@ async fn fork(State(app): State<AppState>, body: Bytes) -> Response {
     let mut worktree_error = None;
     if js_truthy(field("worktree")) {
         if let Some(Value::String(cwd)) = field("cwd")
-            && let Some(source) = trusted_cwd::resolve_trusted_cwd(Some(cwd))
+            && let Some(source) = trusted_cwd::trust(Some(cwd)).await
         {
             // `.catch(() => null)`: a throw is no worktree and no reason.
             match create_fork_worktree(&source, &id).await {

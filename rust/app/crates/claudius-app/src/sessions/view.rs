@@ -9,12 +9,14 @@
 //! `list` (virtualized, as the chat's): its rows are the viewer's, its
 //! texts claudius-chat's markdown ([`MarkdownBlocks`]).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
@@ -124,6 +126,9 @@ pub struct SessionsScreen {
     /// The transcript's texts as `<Markdown>` gets them, by block.
     prose: HashMap<String, Arc<Prose>>,
     md: MarkdownBlocks,
+    /// The transcript rows whose last draw held a text still being parsed:
+    /// their heights don't count yet (GF622, as the chat's).
+    unparsed: Rc<RefCell<HashSet<usize>>>,
     /// The notifications center whose map badges the list's rows (U15a1),
     /// once the shell made it.
     notifications: CenterLink,
@@ -198,6 +203,12 @@ impl SessionsScreen {
                 }
             }
         });
+        let unparsed: Rc<RefCell<HashSet<usize>>> = Rc::default();
+        let transcript = ListState::new(0, ListAlignment::Top, px(TRANSCRIPT_OVERDRAW));
+        transcript.set_item_measurement_readiness({
+            let unparsed = unparsed.clone();
+            move |ix, _| !unparsed.borrow().contains(&ix)
+        });
         SessionsScreen {
             data,
             shell,
@@ -218,10 +229,11 @@ impl SessionsScreen {
             export_dir: None,
             open: HashSet::new(),
             theme: ThemeName::Dark,
-            transcript: ListState::new(0, ListAlignment::Top, px(TRANSCRIPT_OVERDRAW)),
+            transcript,
             transcript_for: None,
             prose: HashMap::new(),
             md: MarkdownBlocks::default(),
+            unparsed,
             notifications: CenterLink::default(),
             _tasks: vec![listen],
             _subscriptions: subscriptions,
@@ -983,8 +995,9 @@ impl Render for SessionsScreen {
             .map_or(ThemeName::Dark, |s| s.read(cx).theme());
         self.theme = theme;
         self.sync_transcript();
+        self.unparsed.borrow_mut().clear();
         // Last frame's rows drew their texts: the rest can go.
-        self.md.evict();
+        self.md.evict(cx);
         let confirm = match &self.page {
             Page::List(l) => l.delete_question(),
             Page::Detail(d) if d.confirming_delete() => {
@@ -1046,7 +1059,15 @@ impl Render for SessionsScreen {
                     }
                 }))
             })
-            .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.on_enter(cx)))
+            // A focused button or link takes its own Enter, as Space
+            // (GF346); the page's opens the selected row.
+            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.on_enter(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.on_dismiss(window, cx)))
             .on_action(
                 cx.listener(|this, _: &FindSession, window, cx| this.find_session(window, cx)),
@@ -1198,15 +1219,13 @@ impl SessionsScreen {
                 d.child(
                     div()
                         .id("sessions-action-error")
-                        .role(Role::Alert)
-                        .aria_value(e.to_owned())
+                        .a11y_message(Message::Alert, Live::Assertive, e.to_owned())
                         .debug_selector(|| "sessions-action-error".into())
                         .min_w_0()
                         .truncate()
                         .text_color(red)
                         .child(e.to_owned())
-                        .tooltip(tooltip(e.to_owned()))
-                        .a11y_live(Live::Assertive),
+                        .tooltip(tooltip(e.to_owned())),
                 )
             })
             .when_some(l.notice(), |d, n| {
@@ -1821,6 +1840,12 @@ impl SessionsScreen {
         let copying = copy_state == CopyState::Copying;
         let copy_failed = copy_state == CopyState::Failed;
         let copy_tooltip = d.copy_tooltip().into_owned();
+        // The button's new name, or why it failed.
+        let said = match copy_state {
+            CopyState::Copied => copy_label.to_owned(),
+            CopyState::Failed => copy_tooltip.clone(),
+            CopyState::Idle | CopyState::Copying => String::new(),
+        };
         let copy_icon = match copy_state {
             CopyState::Copied => icon(IconName::Check, 12., tw("emerald-400", 100.)),
             CopyState::Failed => icon(IconName::Copy, 12., tw("red-300", 100.)),
@@ -1858,7 +1883,6 @@ impl SessionsScreen {
                 .when(copy_failed, |b| {
                     b.border_color(tw("red-500", 30.))
                         .text_color(tw("red-300", 100.))
-                        .aria_value(copy_tooltip.clone())
                 })
                 .when(copying, |b| b.opacity(0.6))
                 .child(copy_icon)
@@ -1872,7 +1896,7 @@ impl SessionsScreen {
                     c.accent,
                     cx.listener(|this, _, _, cx| this.copy_conversation(cx)),
                 )
-                .a11y_live(Live::Polite),
+                .a11y_live(Live::Polite, said),
             )
             .child(
                 header_button("session-export", IconName::Download, "Export", c)
@@ -1954,14 +1978,12 @@ impl SessionsScreen {
                 h.child(
                     div()
                         .id("session-detail-error")
-                        .role(Role::Alert)
-                        .aria_value(e.to_owned())
+                        .a11y_message(Message::Alert, Live::Assertive, e.to_owned())
                         .debug_selector(|| "session-detail-error".into())
                         .min_w_0()
                         .truncate()
                         .text_color(red)
-                        .child(e.to_owned())
-                        .a11y_live(Live::Assertive),
+                        .child(e.to_owned()),
                 )
             })
             .when_some(d.notice(), |h, n| {
@@ -2009,8 +2031,7 @@ impl SessionsScreen {
             const MSG: &str = "Showing only the messages since the last compaction. The earlier ones couldn't be read.";
             div()
                 .id("session-history-partial")
-                .role(Role::Status)
-                .aria_value(MSG)
+                .a11y_message(Message::Status, Live::Polite, MSG)
                 .debug_selector(|| "session-history-partial".into())
                 .flex_none()
                 .px(px(16.))
@@ -2022,7 +2043,6 @@ impl SessionsScreen {
                 .text_color(tw("amber-300", 100.))
                 .child(MSG)
                 .tooltip(tooltip(e.to_owned()))
-                .a11y_live(Live::Polite)
         });
         let body = if d.show_raw() {
             div()
@@ -2143,6 +2163,7 @@ impl SessionsScreen {
             return div().into_any_element();
         };
         let c = Colors::of(self.theme);
+        self.unparsed.borrow_mut().remove(&ix);
         let el = self.transcript_row(ix, row, rewinding.as_deref(), &c, cx);
         div()
             .w_full()
@@ -2181,7 +2202,7 @@ impl SessionsScreen {
         let shown = fold(&prose, self.open.contains(&fold_key));
         let (md_key, md_text) = match &shown {
             Shown::Folded { text, .. } => (format!("fold:{key}"), text.clone()),
-            _ => (key, prose.text.clone()),
+            _ => (key.clone(), prose.text.clone()),
         };
         let md = if prose.too_deep {
             plain_fallback(&md_text, &prose.text, c)
@@ -2189,6 +2210,9 @@ impl SessionsScreen {
             let el = self
                 .md
                 .element(&md_key, &md_text, reply, self.theme, TEXT_PX, cx);
+            if self.md.unparsed(&md_key, cx) {
+                self.unparsed.borrow_mut().insert(ix);
+            }
             // I45: text markdown-rs panicked on shows as it is, with the note.
             if self.md.parse_failed(&md_key, cx) {
                 unformattable(el, c)
@@ -2235,6 +2259,9 @@ impl SessionsScreen {
                         .hover(move |s| s.text_color(foreground))
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
+                            if !less {
+                                this.md.takes_place_of(&key, &format!("fold:{key}"), cx);
+                            }
                             this.toggle_open(fold_key.clone(), ix, cx)
                         }))
                         .a11y(),

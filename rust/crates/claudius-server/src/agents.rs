@@ -18,7 +18,7 @@ use axum::routing::{delete, get};
 use claudius_agent::js;
 use claudius_core::agents::{self, AgentScope};
 use claudius_core::session_manager::SessionManager;
-use claudius_core::{db_agents, log, trusted_cwd};
+use claudius_core::{db_agents, log, save_guard, trusted_cwd};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -58,16 +58,16 @@ fn failed(route: &str, why: &str) -> Response {
 /// `resolveTrustedCwd(input)`, where "blank" is JS's `trim()` (which drops
 /// U+FEFF and keeps U+0085, unlike Rust's): `./` keeps a non-blank input
 /// non-blank to [`trusted_cwd::resolve_trusted_cwd`] without moving it.
-fn trusted(input: Option<&str>) -> Option<String> {
+async fn trusted(input: Option<&str>) -> Option<String> {
     match input {
         Some(s) if !js::trim(s).is_empty() => {
             if s.trim().is_empty() {
-                trusted_cwd::resolve_trusted_cwd(Some(&format!("./{s}")))
+                trusted_cwd::trust(Some(&format!("./{s}"))).await
             } else {
-                trusted_cwd::resolve_trusted_cwd(Some(s))
+                trusted_cwd::trust(Some(s)).await
             }
         }
-        _ => trusted_cwd::resolve_trusted_cwd(None),
+        _ => trusted_cwd::trust(None).await,
     }
 }
 
@@ -95,7 +95,7 @@ const ROUTE: &str = "api/agents";
 /// given), else both scopes' listings.
 async fn list_or_read(uri: Uri) -> Response {
     let q = uri.query();
-    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let scope = search_param(q, "scope").filter(|s| !s.is_empty());
@@ -108,7 +108,10 @@ async fn list_or_read(uri: Uri) -> Response {
             Err(e) => failed(ROUTE, &e.0),
             Ok(None) => err(StatusCode::NOT_FOUND, "not found"),
             Ok(Some(file)) => match file.to_json() {
-                Some(v) => json_text(StatusCode::OK, &v),
+                Some(v) => {
+                    opened(&file);
+                    json_text(StatusCode::OK, &v)
+                }
                 None => failed(ROUTE, "Converting circular structure to JSON"),
             },
         };
@@ -119,6 +122,7 @@ async fn list_or_read(uri: Uri) -> Response {
             Ok(f) => f,
             Err(e) => return failed(ROUTE, &e.0),
         };
+        files.iter().for_each(opened);
         let Some(files) = files
             .iter()
             .map(agents::AgentFile::to_json)
@@ -129,6 +133,11 @@ async fn list_or_read(uri: Uri) -> Response {
         scopes.push(json!({ "scope": scope.as_str(), "files": files }));
     }
     json_text(StatusCode::OK, &json!({ "cwd": cwd, "scopes": scopes }))
+}
+
+/// The page was answered with this file (see [`save_guard`]).
+fn opened(file: &agents::AgentFile) {
+    save_guard::opened(&agents::guard_key(&file.path), Some(&file.raw));
 }
 
 /// `PUT /api/agents {scope, cwd?, name, raw}`: write the file, then reload
@@ -151,11 +160,12 @@ async fn write(State(app): State<AppState>, bytes: Bytes) -> Response {
     let Some(raw) = field(&body, "raw").and_then(db_agents::as_str) else {
         return err(StatusCode::BAD_REQUEST, "raw content required");
     };
-    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)) else {
+    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
-    if let Err(msg) = agents::write_agent(scope, &cwd, name, raw) {
-        return err(StatusCode::BAD_REQUEST, &msg);
+    let base = field(&body, "baseHash").and_then(db_agents::as_str);
+    if let Err(r) = agents::write_agent(scope, &cwd, name, raw, base) {
+        return crate::body::refused(&r);
     }
     let reloaded = reload_for_cwd(&app.mgr, &cwd).await;
     json_text(
@@ -168,7 +178,7 @@ async fn write(State(app): State<AppState>, bytes: Bytes) -> Response {
 async fn remove(State(app): State<AppState>, Path(name): Path<String>, uri: Uri) -> Response {
     let q = uri.query();
     let scope = search_param(q, "scope");
-    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let Some(scope) = scope.as_deref().and_then(AgentScope::parse) else {
@@ -189,7 +199,7 @@ async fn remove(State(app): State<AppState>, Path(name): Path<String>, uri: Uri)
 
 /// `GET /api/agents/db?cwd`.
 async fn db_list(uri: Uri) -> Response {
-    let Some(cwd) = trusted(search_param(uri.query(), "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(uri.query(), "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let agents = db_agents::list_db_agents(&cwd);
@@ -204,7 +214,7 @@ async fn db_upsert(bytes: Bytes) -> Response {
     let Some(name) = field(&body, "name").filter(|n| js::truthy(n)) else {
         return err(StatusCode::BAD_REQUEST, "name required");
     };
-    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)) else {
+    let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     match db_agents::upsert_db_agent(&cwd, name, field(&body, "definition")) {
@@ -216,7 +226,7 @@ async fn db_upsert(bytes: Bytes) -> Response {
 /// `DELETE /api/agents/db?cwd&name`.
 async fn db_delete(uri: Uri) -> Response {
     let q = uri.query();
-    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()) else {
+    let Some(cwd) = trusted(search_param(q, "cwd").as_deref()).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let Some(name) = search_param(q, "name").filter(|n| !n.is_empty()) else {

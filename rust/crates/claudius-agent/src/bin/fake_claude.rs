@@ -42,6 +42,7 @@
 //! ```json
 //! {
 //!   "init":       { "...": "merged over the default system/init message" },
+//!                 (false: none, as a real CLI sends its own with a turn)
 //!   "initialize": { "...": "merged over the default initialize response" },
 //!                 (which adds `"mcp_servers_applied": true` when the request
 //!                 carries `mcpServers`)
@@ -221,6 +222,7 @@ impl Io {
 
 #[derive(Default)]
 struct Script {
+    no_init: bool,
     init: Map<String, Value>,
     initialize: Map<String, Value>,
     on_init: Vec<Value>,
@@ -247,6 +249,7 @@ impl Script {
         let obj = |k: &str| v[k].as_object().cloned().unwrap_or_default();
         let arr = |k: &str| v[k].as_array().cloned().unwrap_or_default();
         Script {
+            no_init: v["init"] == false,
             init: obj("init"),
             initialize: obj("initialize"),
             on_init: arr("on_init"),
@@ -748,7 +751,9 @@ impl Fake {
                     "apiKeySource": "none", "uuid": uuid::Uuid::new_v4().to_string(),
                 });
                 merge(&mut init, &self.script.init);
-                self.emit_message(init);
+                if !self.script.no_init {
+                    self.emit_message(init);
+                }
                 let mut resp = json!({"commands": commands, "models": [{"value": "fake-model"}],
                                       "agents": [], "account": {"email": "fake@example.com"}});
                 // A CLI that reads MCP servers from the request says so (SDK

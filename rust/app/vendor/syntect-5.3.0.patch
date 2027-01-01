@@ -1,0 +1,220 @@
+diff --color -ru c/Cargo.toml d/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -112,66 +112,6 @@
+ path = "src/lib.rs"
+ bench = false
+ 
+-[[example]]
+-name = "gendata"
+-path = "examples/gendata.rs"
+-
+-[[example]]
+-name = "latex-demo"
+-path = "examples/latex-demo.rs"
+-
+-[[example]]
+-name = "parsyncat"
+-path = "examples/parsyncat.rs"
+-
+-[[example]]
+-name = "syncat"
+-path = "examples/syncat.rs"
+-
+-[[example]]
+-name = "synhtml"
+-path = "examples/synhtml.rs"
+-
+-[[example]]
+-name = "synhtml-css-classes"
+-path = "examples/synhtml-css-classes.rs"
+-
+-[[example]]
+-name = "synstats"
+-path = "examples/synstats.rs"
+-
+-[[example]]
+-name = "syntest"
+-path = "examples/syntest.rs"
+-
+-[[test]]
+-name = "error_handling"
+-path = "tests/error_handling.rs"
+-
+-[[test]]
+-name = "public_api"
+-path = "tests/public_api.rs"
+-
+-[[bench]]
+-name = "highlighting"
+-path = "benches/highlighting.rs"
+-harness = false
+-
+-[[bench]]
+-name = "load_and_highlight"
+-path = "benches/load_and_highlight.rs"
+-harness = false
+-
+-[[bench]]
+-name = "loading"
+-path = "benches/loading.rs"
+-harness = false
+-
+-[[bench]]
+-name = "parsing"
+-path = "benches/parsing.rs"
+-harness = false
+-
+ [dependencies.bincode]
+ version = "1.0"
+ optional = true
+@@ -223,34 +163,6 @@
+ [dependencies.yaml-rust]
+ version = "0.4.5"
+ optional = true
+-
+-[dev-dependencies.criterion]
+-version = "0.3"
+-features = ["html_reports"]
+-
+-[dev-dependencies.getopts]
+-version = "0.2"
+-
+-[dev-dependencies.pretty_assertions]
+-version = "0.6"
+-
+-[dev-dependencies.public-api]
+-version = "0.50.1"
+-
+-[dev-dependencies.rayon]
+-version = "1.0.0"
+-
+-[dev-dependencies.regex]
+-version = "1.0"
+-
+-[dev-dependencies.rustdoc-json]
+-version = "0.9.7"
+-
+-[dev-dependencies.rustup-toolchain]
+-version = "0.1.5"
+-
+-[dev-dependencies.serde_json]
+-version = "1.0"
+ 
+ [profile.dev.package.aho-corasick]
+ opt-level = 2
+diff --color -ru c/src/parsing/parser.rs d/src/parsing/parser.rs
+--- a/src/parsing/parser.rs
++++ b/src/parsing/parser.rs
+@@ -16,8 +16,8 @@
+ use crate::parsing::syntax_definition::ContextId;
+ use crate::parsing::syntax_set::{SyntaxReference, SyntaxSet};
+ use fnv::FnvHasher;
+-use std::collections::HashMap;
+-use std::hash::BuildHasherDefault;
++use std::collections::{HashMap, HashSet};
++use std::hash::{BuildHasherDefault, Hash, Hasher};
+ 
+ /// Errors that can occur while parsing.
+ #[derive(Debug, thiserror::Error)]
+@@ -82,6 +82,45 @@
+ /// Maps the pattern to the start index, which is -1 if not found.
+ type SearchCache = HashMap<*const MatchPattern, Option<Region>, BuildHasherDefault<FnvHasher>>;
+ 
++/// Claudius GF921: the states of this line a match that takes no text was
++/// already taken from ([`state_hash`]).
++type EmptyStates = HashSet<u64, BuildHasherDefault<FnvHasher>>;
++
++/// Claudius GF921, after upstream's #706 (`set_state_hash`, there for `set`
++/// only): hashes what decides the next match at `start`. A prototype counts
++/// once per level: `set` with a `with_prototype` adds it again each time, and a
++/// copy never wins over the first. `captures` are left out (`Region` isn't
++/// `Hash`). States taken for one another only make the parser move on by a
++/// character.
++fn state_hash(start: usize, check_pop_loop: bool, stack: &[StateLevel]) -> u64 {
++    let mut hasher = FnvHasher::default();
++    (start, check_pop_loop).hash(&mut hasher);
++    for level in stack {
++        level.context.hash(&mut hasher);
++        let mut unique = 0;
++        for (i, prototype) in level.prototypes.iter().enumerate() {
++            if !level.prototypes[..i].contains(prototype) {
++                prototype.hash(&mut hasher);
++                unique += 1;
++            }
++        }
++        hasher.write_usize(unique);
++    }
++    hasher.finish()
++}
++
++/// Moves `start` past one character, as Sublime Text does; false at the end
++/// of the line.
++fn advance_one_char(line: &str, start: &mut usize) -> bool {
++    match line[*start..].char_indices().nth(1) {
++        Some((i, _)) => {
++            *start += i;
++            true
++        }
++        None => false,
++    }
++}
++
+ // To understand the implementation of this, here's an introduction to how
+ // Sublime Text syntax definitions work.
+ //
+@@ -234,6 +273,7 @@
+         let mut search_cache: SearchCache = HashMap::with_capacity_and_hasher(128, fnv);
+         // Used for detecting loops with push/pop, see long comment above.
+         let mut non_consuming_push_at = (0, 0);
++        let mut empty_states = EmptyStates::default();
+ 
+         while self.parse_next_token(
+             line,
+@@ -242,6 +282,7 @@
+             &mut search_cache,
+             &mut regions,
+             &mut non_consuming_push_at,
++            &mut empty_states,
+             &mut res,
+         )? {}
+ 
+@@ -257,6 +298,7 @@
+         search_cache: &mut SearchCache,
+         regions: &mut Region,
+         non_consuming_push_at: &mut (usize, usize),
++        empty_states: &mut EmptyStates,
+         ops: &mut Vec<(usize, ScopeStackOp)>,
+     ) -> Result<bool, ParsingError> {
+         let check_pop_loop = {
+@@ -295,23 +337,19 @@
+ 
+                 // println!("pop_would_loop for match {:?}, start {}", reg_match, *start);
+ 
+-                // nth(1) gets the next character if there is one. Need to do
+-                // this instead of just += 1 because we have byte indices and
+-                // unicode characters can be more than 1 byte.
+-                if let Some((i, _)) = line[*start..].char_indices().nth(1) {
+-                    *start += i;
+-                    return Ok(true);
+-                } else {
+-                    // End of line, no character to advance and no point trying
+-                    // any more patterns.
+-                    return Ok(false);
+-                }
++                return Ok(advance_one_char(line, start));
+             }
+ 
+             let match_end = reg_match.regions.pos(0).unwrap().1;
+ 
+             let consuming = match_end > *start;
+             if !consuming {
++                // Claudius GF921: from a state such a match was already taken
++                // from, the same matches would follow again.
++                if !empty_states.insert(state_hash(*start, check_pop_loop, &self.stack)) {
++                    return Ok(advance_one_char(line, start));
++                }
++
+                 // The match doesn't consume any characters. If this is a
+                 // "push", remember the position and stack size so that we can
+                 // check the next "pop" for loops. Otherwise leave the state,

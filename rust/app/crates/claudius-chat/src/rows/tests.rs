@@ -851,7 +851,7 @@ fn long_text_folds_behind_show_more_until_expanded() {
     else {
         panic!("folded: {fold:?}")
     };
-    assert!(shown.len() <= FOLD_BYTES + 4, "{}", shown.len());
+    assert!(shown.len() <= FOLD_BYTES, "{}", shown.len());
     assert!(shown.ends_with("\n```"), "the open fence closes");
     assert_eq!(*hidden_bytes, long.len() - (shown.len() - 4));
     let open = rows(&s, &toggled(&[Toggle::Fold("a".into(), 0)]));

@@ -372,6 +372,32 @@ fn the_keys_move_the_selection_and_open_it() {
     assert_eq!(ui.route(), Route::page(W1, WorkspacePage::Sessions));
 }
 
+/// GF346: a focused control takes Enter as a click; the page's own Enter
+/// opens the selected row.
+#[test]
+fn enter_on_a_focused_button_presses_it() {
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    ui.keys("down");
+    // Escape gives the focus back to the button that asked.
+    ui.click("session-delete-2");
+    ui.keys("escape");
+    assert!(!ui.drawn("sessions-confirm"));
+    press_key(&mut ui, "enter");
+    assert!(ui.drawn("sessions-confirm"), "Delete pressed again");
+    assert_eq!(ui.route(), Route::page(W1, WorkspacePage::Sessions));
+    ui.keys("escape");
+
+    // One session's page.
+    let mut app = self::app();
+    let mut ui = on_session(&mut app);
+    let raw = |ui: &mut Ui| ui.screen(|s| s.detail().unwrap().show_raw());
+    ui.click("session-raw");
+    assert!(raw(&mut ui));
+    press_key(&mut ui, "enter");
+    assert!(!raw(&mut ui), "Pretty pressed");
+}
+
 #[test]
 fn find_session_focuses_the_search_box() {
     let mut app = app();
@@ -1368,6 +1394,7 @@ fn copy_conversation_writes_clipboard_shows_confirmation_and_resets() {
         .update(|window, _| probe::find(window, "session-copy-conversation"))
         .expect("copying button a11y node");
     assert_eq!(copying_node.name(), Some("Copying…"));
+    assert_eq!(copying_node.value(), None);
     assert!(copying_node.disabled());
 
     // A second click while in flight does not send a duplicate export request.
@@ -1405,6 +1432,7 @@ fn copy_conversation_writes_clipboard_shows_confirmation_and_resets() {
         .update(|window, _| probe::find(window, "session-copy-conversation"))
         .expect("copied button a11y node");
     assert_eq!(copied_node.name(), Some("Copied"));
+    assert_eq!(copied_node.value(), Some("Copied"), "what macOS speaks");
     assert!(!copied_node.disabled());
 
     // Still "Copied" before the 1500 ms house-style timer elapses.

@@ -207,6 +207,7 @@ fn patch(set: Value, unset: &[&str]) -> SettingsPatch {
     SettingsPatch {
         set: set.as_object().cloned().unwrap_or_default(),
         unset: unset.iter().map(|k| (*k).to_owned()).collect(),
+        base: None,
     }
 }
 
@@ -216,6 +217,7 @@ fn patch(set: Value, unset: &[&str]) -> SettingsPatch {
 struct PerCwd {
     files: Mutex<HashMap<(Scope, String), Value>>,
     reads: Mutex<Vec<(Scope, String)>>,
+    /// Without their `base`.
     patches: Mutex<Vec<(Scope, String, SettingsPatch)>>,
     fail: AtomicBool,
     /// While set, saves fail this way (U21p13).
@@ -306,6 +308,10 @@ impl PerCwd {
         let key = (scope, cwd.to_owned());
         let current = files.get(&key).cloned().unwrap_or_else(|| json!({}));
         files.insert(key, Value::Object(apply_settings_patch(&current, &patch)));
+        let patch = SettingsPatch {
+            base: None,
+            ..patch
+        };
         self.patches
             .lock()
             .unwrap()
@@ -507,6 +513,13 @@ fn a_catalog_pick_saves_only_that_key() {
     ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-0");
     ui.click("save-draft");
+    // Each says what its keys were when they were read (GF984).
+    let bases = data.bases().into_iter().map(|b| b.map(Value::Object));
+    let want = [
+        json!({ "effortLevel": "low" }),
+        json!({ "effortLevel": "high" }),
+    ];
+    assert_eq!(bases.collect::<Vec<_>>(), want.map(Some));
     assert_eq!(
         data.patches()[1],
         (
@@ -1177,6 +1190,7 @@ impl Ui {
 /// good one reported (`scopes` changes only on a read that lands).
 #[test]
 fn a_failed_save_names_the_file_the_read_reported() {
+    probe::enable();
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     *data.paths.lock().unwrap() = vec![
@@ -1193,6 +1207,12 @@ fn a_failed_save_names_the_file_the_read_reported() {
         Some("Not saved: couldn't update /Users/me/.claude/settings.json (HTTP 500).")
     );
     assert!(ui.drawn("settings-save-error"));
+    // Spoken: macOS reads an alert's value (GF927).
+    let alert = ui
+        .cx
+        .update(|window, _| probe::find(window, "settings-save-error"))
+        .expect("the alert");
+    assert_eq!(alert.value().map(str::to_owned), ui.notice());
     assert!(ui.read(|s| s.draft(Scope::User).is_some()));
 
     *data.read_fail.lock().unwrap() = Some("Failed to fetch".to_owned());

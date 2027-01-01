@@ -520,6 +520,7 @@ impl Element for TabText {
         window: &mut Window,
         _cx: &mut App,
     ) {
+        window.place_a11y_text(&self.text, bounds);
         if let Some(laid) = self.layout.0.borrow_mut().as_mut() {
             laid.origin = Some(bounds.origin);
         }

@@ -1632,7 +1632,7 @@ fn settings_327_flow() {
         .update(|window, _| probe::find(window, "settings-save-error"))
         .expect("the strip's node");
     assert_eq!(strip.role(), Some(claudius_a11y::Role::Alert));
-    assert_eq!(strip.name(), Some(message.as_str()));
+    assert_eq!(strip.value(), Some(message.as_str()));
     assert_eq!(puts(&t), 1);
     // :88-92: the draft is kept and still dirty, so Save can be retried.
     std::thread::sleep(std::time::Duration::from_millis(300));

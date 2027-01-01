@@ -27,6 +27,7 @@ use claudius_prompts::arm::UNREAD_FIELD;
 use claudius_prompts::target::samples;
 use claudius_prompts::view::AskView;
 use claudius_prompts::{ChatPrompts, FixturePromptSource, FixturePrompts, PromptSource};
+use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use gpui::{
     AppContext as _, ClipboardItem, Entity, ExternalPaths, FileDropEvent, Focusable as _, Image,
     ImageFormat, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, Point, TestAppContext,
@@ -397,7 +398,8 @@ fn the_cards_keys_work_in_the_shell() {
     let mut p = open(&mut a, "");
     assert!(p.cx.simulate_a11y_activation());
     let v = p.reopen();
-    p.tab_to("In memory");
+    // An option is named with its description, as the TS button is.
+    p.tab_to("In memory Fast, gone on restart 2");
     assert_eq!(p.at(&v), (0, 1));
     assert!(p.picked(&v).is_empty());
     p.press("enter");
@@ -806,4 +808,47 @@ fn the_rail_s_review_focuses_the_docked_card_itself() {
     assert!(on);
     p.press("enter");
     assert_eq!(p.prompts.posts(), []);
+}
+
+/// GF637: the digits and arrows meant for a question that stands in for a
+/// `confirm()` don't answer the reopened one behind it, nor take the focus.
+#[test]
+fn a_reopened_question_leaves_the_keys_to_the_dialog_over_it() {
+    let mut a = app();
+    let mut p = open(&mut a, "");
+    p.shell.update(p.cx, |s, cx| {
+        s.set_workspaces_data(Arc::new(FixtureWorkspacesData::demo()), cx)
+    });
+    let ws = p.cx.read(|cx| {
+        let shell = p.shell.read(cx);
+        shell.state().active_workspace().unwrap().id.clone()
+    });
+    let v = p.reopen();
+    p.keys("2");
+    let answer = (p.picked(&v), p.at(&v));
+    assert_eq!(answer.0, ["In memory"]);
+    for (card, tile) in [("confirm-card", false), ("ws-menu-confirm", true)] {
+        if tile {
+            p.shell
+                .update(p.cx, |s, cx| s.open_workspace_menu(&ws, (28., 60.), cx));
+            settle(p.cx);
+            p.click("ws-menu-delete");
+        } else {
+            p.shell
+                .update(p.cx, |s, cx| s.update_state(cx, |s| s.close_all_tabs()));
+            settle(p.cx);
+        }
+        assert!(p.cx.debug_bounds(card).is_some(), "{card}");
+        let focus = p.cx.update(|window, cx| window.focused(cx));
+        assert!(focus.is_some() && !p.within(&v), "{card}");
+        for key in ["1", "down", "up"] {
+            p.keys(key);
+            assert_eq!((p.picked(&v), p.at(&v)), answer, "{card}: {key}");
+            let now = p.cx.update(|window, cx| window.focused(cx));
+            assert!(now == focus, "{card}: {key} moved the focus");
+        }
+        p.keys("escape");
+        assert!(p.cx.debug_bounds(card).is_none(), "{card} answered");
+        assert!(p.resurrected().is_some(), "{card}");
+    }
 }

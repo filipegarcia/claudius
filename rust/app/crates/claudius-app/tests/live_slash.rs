@@ -174,6 +174,15 @@ fn slash_commands_reach_the_live_session_as_the_ts_sends_them() {
         toast(&shell, cx).as_deref(),
         Some("Unknown command: /foo \u{2014} type / to see what's available")
     );
+    // … and stays in the box (GF1076)
+    let left = cx.read(|cx| {
+        let c = shell.read(cx).composer().unwrap();
+        c.read(cx).model().value().to_owned()
+    });
+    assert_eq!(left, "/foo");
+    cx.simulate_keystrokes("cmd-a backspace");
+    settle(cx);
+
     // ── a path is prose: it goes out as text, with its bubble
     send(&shell, cx, "/usr/bin/env ls");
     wait(cx, "the path's echo", |cx| {

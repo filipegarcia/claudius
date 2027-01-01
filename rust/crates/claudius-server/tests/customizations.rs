@@ -35,6 +35,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use claudius_core::customization_files::belongs;
 use claudius_core::{js_string, node_fs, now_ms};
 use claudius_server::workspaces::utc_string;
 use common::{Server, fake_bin, free_port, http, wait_until};
@@ -558,7 +559,10 @@ fn routes_match_the_ts_routes() {
             }
             _ => {}
         }
-        if rec.get("threw").is_some() {
+        if rec.get("threw").is_some() && text.contains("wasn't deleted completely") {
+            // A folder that can't be removed keeps its entry, and says so.
+            assert_eq!((got.status, method), (500, "DELETE"), "{ctx}");
+        } else if rec.get("threw").is_some() {
             assert_eq!(
                 (got.status, text.as_str(), got.all("content-type")),
                 (500, "", vec![]),
@@ -589,7 +593,8 @@ fn routes_match_the_ts_routes() {
                 let (want, have) = expires(want, have, clock, window);
                 assert_eq!(have, want, "{ctx}: cookie");
             }
-            let want = clocks.align(&w.real(str_of(&rec["body"])), &text, clock, window);
+            let body = without_private_files(str_of(&rec["body"]));
+            let want = clocks.align(&w.real(&body), &text, clock, window);
             assert_eq!(text, want, "{ctx}: body");
         }
         // The index and the tree, changed where the recording changed them.
@@ -610,6 +615,24 @@ fn routes_match_the_ts_routes() {
         last = now;
     }
     assert_eq!((reqs, differences), (176, 3));
+}
+
+/// A recorded diff without what doesn't belong to a customization
+/// (`claudius_core::customization_files::belongs`): the TS lists it as added.
+fn without_private_files(body: &str) -> String {
+    let Ok(mut v) = js_string::parse(body) else {
+        return body.to_owned();
+    };
+    let Some(files) = v.get_mut("files").and_then(Value::as_array_mut) else {
+        return body.to_owned();
+    };
+    let before = files.len();
+    files.retain(|f| belongs(str_of(&f["path"])));
+    let gone = before - files.len();
+    if gone > 0 {
+        v["addedFiles"] = json!(v["addedFiles"].as_u64().unwrap() - gone as u64);
+    }
+    js_string::stringify(&v)
 }
 
 /// The recorded tree after `step` (the one before when it didn't change).

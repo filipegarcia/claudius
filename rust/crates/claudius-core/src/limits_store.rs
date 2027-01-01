@@ -72,6 +72,71 @@ pub fn empty_state() -> Value {
     json!({"limits": {}, "overrides": {}, "audit": []})
 }
 
+/// The folder whose caps apply to work done in `cwd` (GF512). The TS reads
+/// them by the session's own folder, so a worktree had none. A workspace's
+/// own folder, and one with caps of its own, is itself. Else it is the
+/// workspace a fork's or git's worktree there was made from, or the one `cwd`
+/// lies in.
+pub fn caps_folder(home: &str, cwd: &str) -> String {
+    // By their text: no other workspace's folder is asked, as one on a disk
+    // that doesn't answer would hold this up (GF887).
+    let dir = node_path::resolve(&[cwd]);
+    let roots: Vec<String> = crate::workspaces::list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|w| node_path::resolve(&[&w.root_path]))
+        .collect();
+    let own = read_limits(home, cwd);
+    if roots.contains(&dir)
+        // A file that can't be read is its own to report.
+        || !own.is_ok_and(|s| s["limits"].as_object().is_some_and(serde_json::Map::is_empty))
+    {
+        return cwd.to_owned();
+    }
+    let str_at = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    // A fork's index names the repository its source was in, which for a fork
+    // of a fork is another worktree.
+    let forks = crate::fork_worktrees::read_index().unwrap_or_default();
+    let forked = |dir: &str| {
+        let mut entries = forks.as_object()?.values();
+        let entry = entries.find(|f| str_at(f, "cwd").is_some_and(|c| c == dir))?;
+        str_at(entry, "sourceCwd").filter(|source| source != dir)
+    };
+    // A worktree's `.git` is a file: `gitdir: <repository>/.git/worktrees/<name>`.
+    let linked = |dir: &str| {
+        let link = std::fs::read_to_string(format!("{dir}/.git")).ok()?;
+        let git = node_path::resolve(&[dir, link.trim().strip_prefix("gitdir:")?.trim()]);
+        let (repo, _) = git.rsplit_once("/.git/worktrees/")?;
+        Some(repo.to_owned())
+    };
+    let below = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}/"));
+    let holding = |dir: &str| {
+        let around = roots.iter().filter(|r| below(dir, r));
+        around.max_by_key(|r| r.len()).cloned()
+    };
+    let mut at = dir.clone();
+    for _ in 0..16 {
+        if roots.contains(&at) {
+            return at;
+        }
+        match forked(&at).or_else(|| linked(&at)) {
+            Some(source) => at = source,
+            None => break,
+        }
+    }
+    // The index and git name the repository; the workspace can be a folder of
+    // it, if there is only one.
+    let within = || {
+        let mut inside = roots.iter().filter(|r| below(r, &at));
+        let only = inside.next().filter(|_| inside.next().is_none());
+        only.filter(|_| at != dir).cloned()
+    };
+    holding(&at)
+        .or_else(within)
+        .or_else(|| holding(&dir))
+        .unwrap_or_else(|| cwd.to_owned())
+}
+
 const ESCAPES: &str = "limits path escapes base directory";
 
 /// `readLimits(cwd)`.

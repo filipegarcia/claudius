@@ -4,19 +4,29 @@
  // The lighter highlighter, used when tree-sitter is not enabled.
  #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
  mod syntect_backend;
-+// Claudius U05u: `highlight_code` is public, with test hooks for its kept
-+// parses.
++// Claudius U05u, GF921: `highlight_code` is public, with test hooks for its
++// kept parses and an editor's.
  #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
 -pub(crate) use syntect_backend::{highlight_code, input_highlighter_factory};
 +pub(crate) use syntect_backend::input_highlighter_factory;
 +#[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
-+pub use syntect_backend::{code_block_testing, highlight_code};
++pub use syntect_backend::{code_block_testing, editor_testing, highlight_code};
  
  #[cfg(not(any(feature = "tree-sitter", feature = "syntect")))]
  pub(crate) fn input_highlighter_factory() -> gpui_base::input::InputHighlighterFactory {
 --- a/src/highlighter/syntect_backend.rs
 +++ b/src/highlighter/syntect_backend.rs
-@@ -47,7 +47,16 @@
+@@ -30,7 +30,8 @@
+ /// on the first highlight, and is shared by every highlighter after that.
+ static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
+ 
+-/// Documents up to this size are reparsed on the keystroke; larger ones keep
++/// Documents up to this size are parsed on the keystroke, from the line that
++/// changed (Claudius GF921); larger ones keep
+ /// their shifted highlights until a background parse catches up.
+ const SYNC_PARSE_MAX_BYTES: usize = 64 * 1024;
+ const PARSE_DEBOUNCE: Duration = Duration::from_millis(150);
+@@ -47,7 +48,16 @@
  
  /// Styles for one code block of a text view, or nothing for a language
  /// syntect does not know.
@@ -34,7 +44,7 @@
      language: &str,
      code: &str,
      resolver: &dyn HighlightStyleResolver,
-@@ -55,9 +64,253 @@
+@@ -55,9 +65,260 @@
      let Some(syntax) = find_syntax(language) else {
          return Vec::new();
      };
@@ -46,8 +56,8 @@
 +        // Only if the resolver highlights a code block itself.
 +        Err(_) => resolve_styles(&parse(syntax, code), &(0..code.len()), resolver),
 +    })
- }
- 
++}
++
 +thread_local! {
 +    /// Claudius U05u: this thread's kept code block parses.
 +    static CODE_BLOCKS: RefCell<CodeBlockParses> = RefCell::default();
@@ -63,6 +73,10 @@
 +/// costs at most this many states and re-parses fewer unchanged lines than the
 +/// spacing before the one that changed.
 +const RESUMES_KEPT: usize = 1024;
++
++/// Claudius GF921: a parser state inside more scopes than this isn't kept, a
++/// limit on the size of a kept state. Parsing resumes from an earlier one.
++const KEPT_SCOPES_MAX: usize = 128;
 +
 +/// Claudius U05u: the last few code blocks a thread highlighted, most recent
 +/// first, with the scope names they looked up.
@@ -213,7 +227,10 @@
 +
 +    /// Keeps the state at the start of `line`, the next line to parse.
 +    fn keep(&mut self, line: usize) {
-+        if line % self.spacing != 0 || self.resumes.last().is_some_and(|last| last.line >= line) {
++        if line % self.spacing != 0
++            || self.resumes.last().is_some_and(|last| last.line >= line)
++            || self.parse.scopes.len() > KEPT_SCOPES_MAX
++        {
 +            return;
 +        }
 +        self.resumes.push(Resume::at(line, &self.parse));
@@ -223,8 +240,8 @@
 +            self.resumes.retain(|resume| resume.line % spacing == 0);
 +        }
 +    }
-+}
-+
+ }
+ 
 +impl Resume {
 +    fn at(line: usize, parse: &Parse) -> Self {
 +        Self {
@@ -289,7 +306,7 @@
  /// Highlight names for `text`, for presentations that resolve styles later.
  pub(crate) fn capture_names(language: &str, text: &str) -> Vec<(Range<usize>, SharedString)> {
      let Some(syntax) = find_syntax(language) else {
-@@ -93,54 +346,90 @@
+@@ -93,54 +354,99 @@
  
  /// Runs syntect over `text` and keeps the spans that map to a highlight name.
  fn parse(syntax: &SyntaxReference, text: &str) -> Highlights {
@@ -316,6 +333,10 @@
 +    parser: ParseState,
 +    scopes: ScopeStack,
 +    highlights: Highlights,
++    /// Claudius GF921: the highlights before this one are never joined to a
++    /// new one. A code block leaves it at 0; an editor sets it at each line,
++    /// so that no highlight crosses a line start.
++    floor: usize,
 +    offset: usize,
 +}
 +
@@ -325,6 +346,7 @@
 +            parser: ParseState::new(syntax),
 +            scopes: ScopeStack::new(),
 +            highlights: Highlights::new(),
++            floor: 0,
 +            offset: 0,
          }
 -        // The innermost scope that names something wins, so the quotes of a
@@ -364,6 +386,7 @@
 +                    &self.scopes,
 +                    names,
 +                    &mut self.highlights,
++                    self.floor,
 +                );
 +                let _ = self.scopes.apply(&operation);
                  cursor = index;
@@ -375,6 +398,7 @@
 +                &self.scopes,
 +                names,
 +                &mut self.highlights,
++                self.floor,
              );
          }
 -        offset += line.len();
@@ -384,12 +408,14 @@
 +}
 +
 +/// Adds `range` under the highlight name of `scopes`, joined to the last
-+/// highlight when that ends where it starts with the same name.
++/// highlight when that ends where it starts with the same name (and isn't
++/// one of the first `floor`).
 +fn push(
 +    range: Range<usize>,
 +    scopes: &ScopeStack,
 +    names: &mut HashMap<Scope, Option<&'static str>>,
 +    highlights: &mut Highlights,
++    floor: usize,
 +) {
 +    if range.is_empty() {
 +        return;
@@ -403,7 +429,7 @@
 +        .rev()
 +        .find_map(|scope| *names.entry(*scope).or_insert_with(|| semantic_name(*scope)));
 +    if let Some(name) = name {
-+        match highlights.last_mut() {
++        match highlights[floor..].last_mut() {
 +            Some((last, last_name)) if last.end == range.start && *last_name == name => {
 +                last.end = range.end;
 +            }
@@ -413,6 +439,385 @@
  }
  
  /// The theme's highlight name for a TextMate scope, or `None` to let an
+@@ -319,10 +625,269 @@
+         }
+     });
+ }
++
++/// Claudius GF921: how many parser states an editor's text keeps at least
++/// room for: one each `len / EDITOR_STATES` bytes, at a line start. Past twice
++/// as many (edits add some), every other one is dropped.
++const EDITOR_STATES: usize = 1024;
++
++/// Claudius GF921: an editor's parse, which goes on from an edit instead of
++/// starting over. Syntect parses line by line from a state that depends only
++/// on the text before the line, so an edit is parsed from the last state kept
++/// before it to the first one after it that comes out the same: from there on
++/// the text and the state are as they were, and so are the colors.
++///
++/// The highlights themselves are the caller's, moved by [`shift`]. None
++/// crosses a line start.
++struct EditorParse {
++    syntax: &'static SyntaxReference,
++    names: HashMap<Scope, Option<&'static str>>,
++    /// Kept states by offset, the first at 0; none before the first parse.
++    states: Vec<LineState>,
++    /// The text changed since the last [`Self::settle`], in the coordinates of
++    /// the text as it is now: ascending, apart from each other.
++    changed: Vec<Range<usize>>,
++    /// The length of the text the edits lead to.
++    len: usize,
++}
++
++/// Claudius GF921: syntect's state at the start of a line.
++struct LineState {
++    offset: usize,
++    parser: ParseState,
++    scopes: ScopeStack,
++}
++
++impl LineState {
++    /// The state of `parse`, or `None` when it is too large to keep.
++    fn at(parse: &Parse) -> Option<Self> {
++        (parse.scopes.len() <= KEPT_SCOPES_MAX).then(|| Self {
++            offset: parse.offset,
++            parser: parse.parser.clone(),
++            scopes: parse.scopes.clone(),
++        })
++    }
++
++    fn is(&self, parse: &Parse) -> bool {
++        self.offset == parse.offset && self.scopes == parse.scopes && self.parser == parse.parser
++    }
++}
++
++impl EditorParse {
++    fn new(syntax: &'static SyntaxReference) -> Self {
++        Self {
++            syntax,
++            names: HashMap::new(),
++            states: Vec::new(),
++            changed: Vec::new(),
++            len: 0,
++        }
++    }
++
++    /// Forgets the text: the next [`Self::settle`] parses all of it.
++    fn clear(&mut self) {
++        self.states.clear();
++        self.changed.clear();
++        self.len = 0;
++    }
++
++    /// Moves what is kept by `edit`, without parsing. The highlights are moved
++    /// by [`shift`].
++    fn edited(&mut self, edit: &InputEdit) {
++        let (start, old_end, new_end) = (edit.start_byte, edit.old_end_byte, edit.new_end_byte);
++        let moved = |at: usize| at - old_end + new_end;
++        self.len = (self.len + new_end).saturating_sub(old_end);
++        self.states.retain_mut(|state| {
++            if state.offset > old_end {
++                state.offset = moved(state.offset);
++                true
++            } else {
++                state.offset <= start
++            }
++        });
++        // An end inside the edit goes to the edit's own.
++        let mut all = start..new_end;
++        let mut changed = Vec::with_capacity(self.changed.len() + 1);
++        for range in self.changed.drain(..) {
++            if range.end < start {
++                changed.push(range);
++            } else if range.start > old_end {
++                changed.push(moved(range.start)..moved(range.end));
++            } else {
++                all.start = all.start.min(range.start);
++                if range.end > old_end {
++                    all.end = all.end.max(moved(range.end));
++                }
++            }
++        }
++        let at = changed.partition_point(|range| range.start < all.start);
++        changed.insert(at, all);
++        self.changed = changed;
++    }
+ 
++    /// Parses what changed in `text`, or all of it when nothing is kept, and
++    /// puts the colors in `highlights`. Returns the lines parsed.
++    fn settle(&mut self, text: &str, highlights: &mut Highlights) -> u64 {
++        if self.states.is_empty() || self.len != text.len() {
++            self.clear();
++            highlights.clear();
++            self.states.extend(LineState::at(&Parse::new(self.syntax)));
++            self.len = text.len();
++            self.changed.push(0..text.len());
++        }
++        let spacing = text.len() / EDITOR_STATES;
++        let mut lines_parsed = 0;
++        let changed = std::mem::take(&mut self.changed);
++        let mut changed = changed.into_iter().peekable();
++        while let Some(range) = changed.next() {
++            let mut reach = range.end;
++            // The first state is at 0, so there is always one.
++            let from = self
++                .states
++                .partition_point(|state| state.offset <= range.start)
++                - 1;
++            let resume = &self.states[from];
++            let start = resume.offset;
++            let mut parse = Parse::new(self.syntax);
++            parse.parser.clone_from(&resume.parser);
++            parse.scopes.clone_from(&resume.scopes);
++            parse.offset = start;
++
++            let mut fresh = Vec::new();
++            let mut kept_at = start;
++            // The next old state to meet.
++            let mut old = from + 1;
++            for line in LinesWithEndings::from(&text[start..]) {
++                parse.floor = parse.highlights.len();
++                parse.line(line, &mut self.names);
++                lines_parsed += 1;
++                let end = parse.offset;
++                while let Some(next) = changed.next_if(|next| next.start < end) {
++                    reach = reach.max(next.end);
++                }
++                while self.states.get(old).is_some_and(|state| state.offset < end) {
++                    old += 1;
++                }
++                if end >= reach && self.states.get(old).is_some_and(|state| state.is(&parse)) {
++                    break;
++                }
++                // Not at the end of a last line without its newline: text
++                // added there is still that line's.
++                if line.ends_with('\n')
++                    && end - kept_at >= spacing
++                    && let Some(state) = LineState::at(&parse)
++                {
++                    kept_at = end;
++                    fresh.push(state);
++                }
++            }
++
++            let end = parse.offset;
++            let first = highlights.partition_point(|(range, _)| range.start < start);
++            let last = highlights.partition_point(|(range, _)| range.start < end);
++            highlights.splice(first..last, std::mem::take(&mut parse.highlights));
++            // A state at `end` is the one that matched, or, at the end of the
++            // text, one that `fresh` holds or that isn't kept.
++            let matched = self.states.get(old).is_some_and(|state| state.is(&parse));
++            if matched && fresh.last().is_some_and(|state| state.offset == end) {
++                fresh.pop();
++            }
++            let until = if matched {
++                old
++            } else {
++                self.states.partition_point(|state| state.offset <= end)
++            };
++            self.states.splice(from + 1..until, fresh);
++        }
++        if self.states.len() > EDITOR_STATES * 2 {
++            let mut index = 0;
++            self.states.retain(|_| {
++                index += 1;
++                index % 2 == 1
++            });
++        }
++        EDITOR_LINES_PARSED.with(|lines| lines.set(lines.get() + lines_parsed));
++        lines_parsed
++    }
++}
++
++thread_local! {
++    /// Claudius GF921: the lines parsed for editors on this thread.
++    static EDITOR_LINES_PARSED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++}
++
++/// Claudius GF921: hooks for tests outside the crate, not a stable API.
++#[doc(hidden)]
++pub mod editor_testing {
++    use super::*;
++
++    /// The lines syntect has parsed for editors on this thread, in the
++    /// background ones' case none.
++    pub fn lines_parsed() -> u64 {
++        EDITOR_LINES_PARSED.with(std::cell::Cell::get)
++    }
++
++    /// An editor's parse without its window.
++    pub struct Editor {
++        parse: EditorParse,
++        text: String,
++        highlights: Highlights,
++    }
++
++    impl Editor {
++        pub fn new(language: &str, text: &str) -> Option<Self> {
++            let mut editor = Self {
++                parse: EditorParse::new(find_syntax(language)?),
++                text: text.to_owned(),
++                highlights: Highlights::new(),
++            };
++            editor.settle();
++            Some(editor)
++        }
++
++        /// Replaces `range` with `new`, without parsing.
++        pub fn edit(&mut self, range: Range<usize>, new: &str) {
++            let at = gpui_base::input::Point::new(0, 0);
++            let edit = InputEdit {
++                start_byte: range.start,
++                old_end_byte: range.end,
++                new_end_byte: range.start + new.len(),
++                start_position: at,
++                old_end_position: at,
++                new_end_position: at,
++            };
++            self.text.replace_range(range, new);
++            shift(&mut self.highlights, &edit);
++            self.parse.edited(&edit);
++        }
++
++        /// Parses what the edits changed. Returns the lines parsed.
++        pub fn settle(&mut self) -> u64 {
++            self.parse.settle(&self.text, &mut self.highlights)
++        }
++
++        pub fn text(&self) -> &str {
++            &self.text
++        }
++
++        pub fn highlights(&self) -> &[(Range<usize>, &'static str)] {
++            &self.highlights
++        }
++
++        pub fn kept_states(&self) -> usize {
++            self.parse.states.len()
++        }
++    }
++
++    /// The highlights of `text` parsed whole, joined across lines.
++    pub fn whole(language: &str, text: &str) -> Vec<(Range<usize>, &'static str)> {
++        find_syntax(language).map_or_else(Vec::new, |syntax| parse(syntax, text))
++    }
++}
++
+ struct SyntectInputHighlighter {
+     language: SharedString,
+-    syntax: &'static SyntaxReference,
++    parse: EditorParse,
+     highlights: Rc<RefCell<Highlights>>,
+     folds: Rc<RefCell<Vec<FoldRange>>>,
+     parse_task: Option<Task<()>>,
+@@ -332,7 +897,7 @@
+     fn new(language: &str, syntax: &'static SyntaxReference) -> Self {
+         Self {
+             language: language.to_owned().into(),
+-            syntax,
++            parse: EditorParse::new(syntax),
+             highlights: Rc::default(),
+             folds: Rc::default(),
+             parse_task: None,
+@@ -353,16 +918,62 @@
+         window: &mut gpui::Window,
+         cx: &mut gpui::Context<EditorState>,
+     ) {
+-        if let Some(edit) = edit {
+-            shift(&mut self.highlights.borrow_mut(), &edit);
++        match edit {
++            Some(edit) => self.edited(&edit),
++            None => self.parse.clear(),
+         }
++        self.settle(text, folding, window, cx);
++    }
++
++    /// Claudius GF921: one parse for all of them.
++    fn update_batch(
++        &mut self,
++        edits: &[(InputEdit, Rope)],
++        folding: bool,
++        window: &mut gpui::Window,
++        cx: &mut gpui::Context<EditorState>,
++    ) {
++        for (edit, _) in edits {
++            self.edited(edit);
++        }
++        if let Some((_, text)) = edits.last() {
++            self.settle(text, folding, window, cx);
++        }
++    }
++
++    fn styles(
++        &self,
++        range: &Range<usize>,
++        resolver: &dyn HighlightStyleResolver,
++    ) -> Vec<(Range<usize>, HighlightStyle)> {
++        resolve_styles(&self.highlights.borrow(), range, resolver)
++    }
+ 
++    fn fold_ranges(&self, _: &Rope) -> Vec<FoldRange> {
++        self.folds.borrow().clone()
++    }
++}
++
++impl SyntectInputHighlighter {
++    fn edited(&mut self, edit: &InputEdit) {
++        shift(&mut self.highlights.borrow_mut(), edit);
++        self.parse.edited(edit);
++    }
++
++    /// Colors `text`, which the edits led to.
++    fn settle(
++        &mut self,
++        text: &Rope,
++        folding: bool,
++        window: &mut gpui::Window,
++        cx: &mut gpui::Context<EditorState>,
++    ) {
+         if text.len() <= SYNC_PARSE_MAX_BYTES {
+-            // Syntect has no incremental mode: a small document is reparsed
+-            // whole, which is quicker than any bookkeeping to avoid it.
++            // Claudius GF921: from the last line that is as it was to the next
++            // one ([`EditorParse`]); the whole text only the first time.
+             self.parse_task = None;
+             let text = text.to_string();
+-            *self.highlights.borrow_mut() = parse(self.syntax, &text);
++            self.parse.settle(&text, &mut self.highlights.borrow_mut());
+             *self.folds.borrow_mut() = if folding {
+                 brace_fold_ranges(&text)
+             } else {
+@@ -371,7 +982,10 @@
+             return;
+         }
+ 
+-        let syntax = self.syntax;
++        // The background parse keeps no states: a text that shrinks below the
++        // limit again is parsed whole once.
++        self.parse.clear();
++        let syntax = self.parse.syntax;
+         let highlights = self.highlights.clone();
+         let folds = self.folds.clone();
+         let text = text.clone();
+@@ -398,18 +1012,6 @@
+             });
+         }));
+     }
+-
+-    fn styles(
+-        &self,
+-        range: &Range<usize>,
+-        resolver: &dyn HighlightStyleResolver,
+-    ) -> Vec<(Range<usize>, HighlightStyle)> {
+-        resolve_styles(&self.highlights.borrow(), range, resolver)
+-    }
+-
+-    fn fold_ranges(&self, _: &Rope) -> Vec<FoldRange> {
+-        self.folds.borrow().clone()
+-    }
+ }
+ 
+ /// Fold candidates from matching braces outside strings and line comments.
 --- a/src/text/mod.rs
 +++ b/src/text/mod.rs
 @@ -125,8 +125,9 @@
@@ -787,7 +1192,15 @@
      "dep:objc2-speech",
      "dep:objc2-avf-audio",
      "dep:objc2-av-foundation",
-@@ -556,7 +555,6 @@
+@@ -367,7 +366,6 @@
+ version = "5.3.0"
+ features = [
+     "parsing",
+-    "default-syntaxes",
+     "regex-fancy",
+ ]
+ optional = true
+@@ -556,7 +554,6 @@
  
  [target.'cfg(target_os = "macos")'.dependencies.block2]
  version = "0.6"
@@ -795,10 +1208,12 @@
  
  [target.'cfg(target_os = "macos")'.dependencies.core-text]
  version = "=21.0.0"
-@@ -597,6 +595,15 @@
+@@ -595,6 +592,15 @@
+     "AVAudioTypes",
+ ]
  optional = true
- default-features = false
- 
++default-features = false
++
 +[target.'cfg(target_os = "macos")'.dependencies.objc2-core-foundation]
 +version = "0.3"
 +features = [
@@ -806,11 +1221,9 @@
 +    "block2",
 +    "CFRunLoop",
 +]
-+default-features = false
-+
+ default-features = false
+ 
  [target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
- version = "0.3"
- features = [
 --- a/src/native_menu/mod.rs
 +++ b/src/native_menu/mod.rs
 @@ -30,7 +30,7 @@

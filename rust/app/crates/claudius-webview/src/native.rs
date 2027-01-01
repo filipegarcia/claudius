@@ -37,7 +37,13 @@ struct WryPane {
 }
 
 impl NativePane for WryPane {
-    fn place(&mut self, bounds: Bounds<Pixels>, shown: bool) {
+    fn place(&mut self, bounds: Bounds<Pixels>, zoom: f32, shown: bool) {
+        let zoom = f64::from(zoom);
+        if self.webview.zoom() != zoom
+            && let Err(e) = self.webview.set_zoom(zoom)
+        {
+            eprintln!("[webview] couldn't zoom the preview: {e:#}");
+        }
         let _ = self.webview.set_visible(shown);
         if shown && let Err(e) = self.webview.set_geometry(bounds, bounds) {
             eprintln!("[webview] couldn't place the preview: {e:#}");

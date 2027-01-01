@@ -29,6 +29,7 @@ use crate::{
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
 use crate::interactive::TouchEvent;
+use crate::live::{self, Motion};
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, FxHashSet};
 use derive_more::{Deref, DerefMut};
@@ -71,6 +72,8 @@ pub(crate) mod a11y;
 mod prompts;
 
 pub use a11y::A11ySubtreeBuilder;
+#[cfg(any(test, feature = "test-support"))]
+pub use a11y::UnreadText;
 
 use self::a11y::A11y;
 #[cfg(not(target_family = "wasm"))]
@@ -1309,6 +1312,14 @@ pub struct Window {
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
     hovered: Rc<Cell<bool>>,
     pub(crate) needs_present: Rc<Cell<bool>>,
+    /// Claudius GF836: the next change of what moves in the shown scene, and
+    /// where its beats are counted from.
+    live_task: Option<Task<()>>,
+    live_origin: Instant,
+    #[cfg(any(test, feature = "test-support"))]
+    frames_drawn: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    live_ticks: usize,
     /// Tracks recent input event timestamps to determine if input is arriving at a high rate.
     /// Used to selectively enable VRR optimization only when input rate exceeds 60fps.
     pub(crate) input_rate_tracker: Rc<RefCell<InputRateTracker>>,
@@ -2542,6 +2553,12 @@ impl Window {
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
             needs_present,
+            live_task: None,
+            live_origin: cx.background_executor().now(),
+            #[cfg(any(test, feature = "test-support"))]
+            frames_drawn: 0,
+            #[cfg(any(test, feature = "test-support"))]
+            live_ticks: 0,
             input_rate_tracker,
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
@@ -2645,6 +2662,7 @@ impl Window {
             self.visibility_observers
                 .clone()
                 .retain(|callback| callback(visibility, self, cx));
+            self.show_live(cx);
         }
         #[cfg(feature = "profiler")]
         if self.invalidator.is_dirty() || self.needs_present.get() {
@@ -2898,6 +2916,39 @@ impl Window {
         if let Some(sink) = self.text_sinks.last_mut() {
             sink.push(text.clone());
         }
+    }
+
+    /// Claudius GF924: a text element was placed at `bounds`. GPUI's own say
+    /// so in their `prepaint`, as a text element of an app's own does.
+    pub fn place_a11y_text(&mut self, text: &str, bounds: Bounds<Pixels>) {
+        if !self.a11y.is_active() {
+            return;
+        }
+        let path = self.element_id_stack.hash();
+        let scale = self.scale_factor();
+        let scaled = |v: Pixels| f64::from(v.0 * scale);
+        let bounds = accesskit::Rect {
+            x0: scaled(bounds.left()),
+            y0: scaled(bounds.top()),
+            x1: scaled(bounds.right()),
+            y1: scaled(bounds.bottom()),
+        };
+        self.a11y.nodes.place_text(text, bounds, path);
+    }
+
+    /// Claudius GF924: the plain texts drawn in `f` have accessibility nodes
+    /// (`true`), or have none whatever is asked for inside (`false`). Only
+    /// during prepaint.
+    pub fn with_a11y_texts<R>(&mut self, on: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+        use a11y::TextNodes;
+        let around = self.a11y.nodes.texts;
+        self.a11y.nodes.texts = match (around, on) {
+            (TextNodes::Never, _) | (_, false) => TextNodes::Never,
+            (_, true) => TextNodes::On,
+        };
+        let result = f(self);
+        self.a11y.nodes.texts = around;
+        result
     }
 
     /// Claudius T07b2d6b: the place the focus holds in the rendered frame's
@@ -4106,6 +4157,11 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.frames_drawn += 1;
+        }
+        self.show_live(cx);
         // Claudius T07b2d6b: before the frame that was drawn is cleared.
         self.focus_place = Self::next_focus_place(
             self.focus,
@@ -4184,6 +4240,69 @@ impl Window {
         // Exit the scope to obtain the arena-clear token this draw owes; the
         // scope's teardown itself happens in `ElementArenaScope::drop`.
         arena_scope.exit(&cx.element_arena)
+    }
+
+    /// Claudius GF836: what moves in the drawn scene, as it is now, and a
+    /// timer for its next beat. Nothing moves under reduced motion, and a
+    /// window that can't be seen has no timer.
+    fn show_live(&mut self, cx: &mut App) {
+        self.live_task = None;
+        if !self.rendered_frame.scene.has_live() || !self.is_visible() {
+            return;
+        }
+        let now = cx.background_executor().now();
+        let still = cx.reduce_motion();
+        self.rendered_frame.scene.show_live(now, still);
+        self.needs_present.set(true);
+        if still {
+            return;
+        }
+        let next = cx
+            .background_executor()
+            .timer(live::until_next_beat(self.live_origin, now));
+        self.live_task = Some(self.spawn(cx, async move |cx| {
+            next.await;
+            cx.update(|window, cx| window.live_beat(cx)).ok();
+        }));
+    }
+
+    fn live_beat(&mut self, cx: &mut App) {
+        if self.invalidator.is_dirty() {
+            // The draw that is due shows it.
+            return;
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.live_ticks += 1;
+        }
+        self.show_live(cx);
+        self.platform_window.schedule_frame();
+        self.invalidator.wake_platform();
+    }
+
+    /// Claudius GF836: what `f` paints keeps moving as `live` says, without a
+    /// draw, until the window's next one. Only during paint.
+    pub fn with_live<R>(&mut self, live: Motion, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.invalidator.debug_assert_paint();
+        let scale_factor = self.scale_factor();
+        self.next_frame
+            .scene
+            .push_live(live::SceneLive { live, scale_factor });
+        let result = f(self);
+        self.next_frame.scene.pop_live();
+        result
+    }
+
+    /// How often the window was drawn (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn frames_drawn(&self) -> usize {
+        self.frames_drawn
+    }
+
+    /// How often [`Self::with_live`]'s parts moved without a draw (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn live_ticks(&self) -> usize {
+        self.live_ticks
     }
 
     fn record_entities_accessed(&mut self, cx: &mut App) {
@@ -4856,8 +4975,12 @@ impl Window {
     pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
         self.invalidator.debug_assert_prepaint();
         let index = self.prepaint_index();
+        let nodes = self.a11y.checkpoint();
         let result = f(self);
         if result.is_err() {
+            if let Some(nodes) = nodes {
+                self.a11y.roll_back(nodes);
+            }
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
@@ -7767,6 +7890,43 @@ impl Window {
             .push((action, Box::new(listener)));
     }
 
+    /// Claudius GF925: the accessibility nodes made in `f` can be scrolled
+    /// into view by `reveal`. It is given a target in the window (what the
+    /// area inside this one shows of it), scrolls the least it can, and
+    /// returns the part of the target that shows then.
+    pub fn with_a11y_scroller<R>(
+        &mut self,
+        reveal: impl Fn(Bounds<Pixels>, &mut Window, &mut App) -> Bounds<Pixels> + 'static,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if !self.a11y.is_active() {
+            return f(self);
+        }
+        let parent = self.a11y.nodes.scroller.take();
+        self.a11y.nodes.scroller = Some(Rc::new(a11y::A11yScroller {
+            reveal: Rc::new(reveal),
+            parent: parent.clone(),
+        }));
+        let result = f(self);
+        self.a11y.nodes.scroller = parent;
+        result
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn reveal_a11y_node(&mut self, node_id: accesskit::NodeId, cx: &mut App) {
+        let Some((rect, scroller)) = self.a11y.nodes.scrolled.get(&node_id).cloned() else {
+            return;
+        };
+        let scale = self.scale_factor();
+        let at = |x: f64, y: f64| point(px(x as f32 / scale), px(y as f32 / scale));
+        let mut target = Bounds::from_corners(at(rect.x0, rect.y0), at(rect.x1, rect.y1));
+        let mut next = Some(scroller);
+        while let Some(scroller) = next {
+            target = (scroller.reveal)(target, self, cx);
+            next = scroller.parent.clone();
+        }
+    }
+
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
         // Take listeners out temporarily so the closures can borrow Window
@@ -7784,6 +7944,10 @@ impl Window {
                 .action_listeners
                 .insert(request.target_node, listeners);
             if matched {
+                // Claudius GF925: a text field takes the focus itself.
+                if request.action == accesskit::Action::Focus {
+                    self.reveal_a11y_node(request.target_node, cx);
+                }
                 return;
             }
         }
@@ -7795,7 +7959,11 @@ impl Window {
                     && let Some(handle) = FocusHandle::for_id(focus_id, &cx.focus_handles)
                 {
                     self.focus(&handle, cx);
+                    self.reveal_a11y_node(request.target_node, cx);
                 }
+            }
+            accesskit::Action::ScrollIntoView => {
+                self.reveal_a11y_node(request.target_node, cx);
             }
             accesskit::Action::Blur => {
                 self.blur(cx);

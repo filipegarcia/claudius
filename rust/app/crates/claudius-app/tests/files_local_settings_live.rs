@@ -121,11 +121,13 @@ fn cc_parity_2_1_350_a_folder_only_settings_local_json_lists_is_a_browsable_root
         .map(|r| (r.id.as_str(), r.abs_path.as_str(), r.source.as_str()))
         .collect();
     let extra_path = extra.display().to_string();
+    let id = claudius_core::workspace_roots::extra_id(&extra_path);
+    let id = id.as_str();
     assert_eq!(
         got,
         vec![
             ("primary", w.workspaces[0].root_path.as_str(), "primary"),
-            ("extra:0", extra_path.as_str(), "local-settings"),
+            (id, extra_path.as_str(), "local-settings"),
         ]
     );
 
@@ -142,39 +144,38 @@ fn cc_parity_2_1_350_a_folder_only_settings_local_json_lists_is_a_browsable_root
     let extras = page.extra_roots();
     assert_eq!(extras.len(), 1);
     let r = extras[0];
-    assert_eq!(r.id, "extra:0");
+    assert_eq!(r.id, id);
     assert_eq!(
         rules::root_label(&r.source, &r.abs_path),
         "team-shared-notes"
     );
     assert_eq!(rules::source_badge(&r.source), Some("settings.local.json"));
     assert_eq!(rules::source_badge("primary"), None);
-    assert!(!page.group_open("extra:0"));
-    assert!(
-        page.trees
-            .iter()
-            .all(|t| t.root.as_deref() != Some("extra:0"))
-    );
+    assert!(!page.group_open(id));
+    assert!(page.trees.iter().all(|t| t.root.as_deref() != Some(id)));
 
     // Clicking the group lists the folder's file; picking it opens it.
-    let fx = page.toggle_group("extra:0");
+    let fx = page.toggle_group(id);
     go(&mut page, data, &ws, fx);
-    assert!(page.group_open("extra:0"));
-    assert_eq!(rows(&page, "extra:0"), vec!["shared-notes.md"]);
+    assert!(page.group_open(id));
+    assert_eq!(rows(&page, id), vec!["shared-notes.md"]);
     let tree = page
         .trees
         .iter()
-        .find(|t| t.root.as_deref() == Some("extra:0"))
+        .find(|t| t.root.as_deref() == Some(id))
         .unwrap()
         .id;
     let fx = page.click_row(tree, "shared-notes.md");
     let urls = go(&mut page, data, &ws, fx);
     assert_eq!(
         urls,
-        vec![format!("/{ws}/files?path=shared-notes.md&root=extra%3A0")]
+        vec![format!(
+            "/{ws}/files?path=shared-notes.md&root={}",
+            id.replace(':', "%3A")
+        )]
     );
     let open = page.open.clone().expect("the file opened");
-    assert_eq!(open.root, "extra:0");
+    assert_eq!(open.root, id);
     assert_eq!(open.rel_path, "shared-notes.md");
     assert_eq!(open.content, "# notes kept outside the repo\n");
     assert_eq!(page.error, None);

@@ -184,6 +184,28 @@ impl Shell {
         self.mark_session_read(session_id, cx);
     }
 
+    /// Brings `session` forward where it is already shown beside the main
+    /// chat: its own window, or the split pane, which only takes the focus
+    /// (as `claudius:jump-to-session` does).
+    fn show_where_it_is(&mut self, ws: &str, session: &str, cx: &mut Context<Self>) -> bool {
+        if let Some(entry) = self.detached_chats.get(session).cloned()
+            && entry
+                .window
+                .update(cx, |_, w, _| w.activate_window())
+                .is_ok()
+        {
+            return true;
+        }
+        let here = self.state.on_chat()
+            && self.state.chat_workspace().is_some_and(|w| w.id == ws)
+            && self.split_open()
+            && self.split_session_id().as_deref() == Some(session);
+        if here {
+            self.focus_pane(crate::split_view::SplitPaneId::Split, cx);
+        }
+        here
+    }
+
     fn on_center_event(&mut self, ev: &CenterEvent, cx: &mut Context<Self>) {
         match ev {
             CenterEvent::Jump(jump) => {
@@ -195,11 +217,27 @@ impl Shell {
                 // moves the selection, which stops what the Workspace page
                 // left (U21p6b3) and renews the page; a session's is its
                 // chat (the TS's in-place event or `router.push`).
-                if let Some(route) = jump_route(jump, ws.as_deref()) {
-                    if matches!(jump, Jump::Path(_)) {
-                        self.document_load(cx);
-                    }
-                    self.navigate(route, cx);
+                let Some(route) = jump_route(jump, ws.as_deref()) else {
+                    return;
+                };
+                let session = match &route {
+                    Route::Workspace {
+                        id,
+                        page: WorkspacePage::Chat { session: Some(s) },
+                    } => Some((id.clone(), s.clone())),
+                    _ => None,
+                };
+                if let Some((ws, sid)) = &session
+                    && self.show_where_it_is(ws, sid, cx)
+                {
+                    return;
+                }
+                if matches!(jump, Jump::Path(_)) {
+                    self.document_load(cx);
+                }
+                self.navigate(route, cx);
+                if let Some((ws, sid)) = &session {
+                    crate::deep_links::switch_mounted(self, ws, sid, cx);
                 }
             }
             // The desktop is the bridge: there is no browser prompt.

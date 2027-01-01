@@ -207,6 +207,7 @@ impl Script {
 fn opts(retry_ms: u64) -> EventSourceOptions {
     EventSourceOptions {
         default_retry: Duration::from_millis(retry_ms),
+        idle_limit: None,
     }
 }
 
@@ -462,6 +463,49 @@ async fn a_body_that_breaks_off_reconnects() {
             FAILED
         ]
     );
+}
+
+/// GF452: a connection that goes silent with its socket open is opened
+/// again, from the last event on; pings alone keep it.
+#[tokio::test]
+async fn a_silent_connection_is_opened_again() {
+    let ping = || send(": ping\n\n");
+    let script = Script::new(vec![
+        sse(vec![send("id: 7\ndata: a\n\n"), ping()], End::Hold),
+        sse(
+            vec![
+                Step::Wait(600),
+                ping(),
+                Step::Wait(600),
+                ping(),
+                Step::Wait(600),
+                send("data: b\n\n"),
+            ],
+            End::Close,
+        ),
+    ]);
+    let t = script.serve().await;
+    assert_eq!(t.stream_idle_limit(), Some(Duration::from_secs(45)));
+    let opts = EventSourceOptions {
+        idle_limit: Some(Duration::from_millis(1000)),
+        ..opts(20)
+    };
+    let mut es = EventSource::open(t, "/es", opts);
+    assert_eq!(
+        events(&all(&mut es).await),
+        vec![
+            OPEN,
+            msg("a", "7"),
+            RETRYING,
+            OPEN,
+            msg("b", "7"),
+            RETRYING,
+            FAILED
+        ]
+    );
+    assert_eq!(script.header(1, "last-event-id").as_deref(), Some("7"));
+    // The dead connection was closed.
+    assert_eq!(script.dropped.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

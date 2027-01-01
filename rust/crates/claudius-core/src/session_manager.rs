@@ -14,7 +14,7 @@ use crate::permission_mode_record::{
     PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
 };
 use crate::session::{
-    EndIf, OnStarted, RuntimeOptions, SendOptions, Session, SessionError, SessionOptions,
+    EndIf, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions,
 };
 use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
 use crate::{log, paths, sessions_store, workspaces};
@@ -106,8 +106,8 @@ impl Drop for Hold {
     }
 }
 
-/// [`SessionManager::hold`] refused: the session is mid-turn or waiting on a
-/// prompt.
+/// [`SessionManager::hold`] refused: the session is mid-turn, waiting on a
+/// prompt or running background agents.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Busy;
 
@@ -122,8 +122,10 @@ struct StartTicket {
     done: watch::Sender<Option<StartResult>>,
     /// The old CLI to wait for.
     closing: Option<watch::Receiver<()>>,
-    /// The dead session this start replaces, bound again if it fails.
-    dead: Option<Arc<Session>>,
+    /// The session this start replaces, whose tabs are still on it.
+    replaced: Option<Arc<Session>>,
+    /// It was dead, so it is bound again if this start fails.
+    dead: bool,
     settled: bool,
 }
 
@@ -142,8 +144,8 @@ impl StartTicket {
         }
         // The old instance is finished: let its tabs reconnect and bind to
         // the new session.
-        if let Some(dead) = self.dead.take() {
-            dead.close_streams();
+        if let Some(old) = self.replaced.take() {
+            old.close_streams();
         }
         let _ = self.done.send(Some(Ok(self.session.clone())));
         Ok(())
@@ -151,6 +153,7 @@ impl StartTicket {
 
     fn fail(mut self, error: CreateError) {
         let mgr = self.mgr.clone();
+        let dead = self.replaced.take_if(|_| self.dead);
         {
             let mut inner = mgr.inner_unpoisoned();
             self.clear(&mut inner);
@@ -160,11 +163,16 @@ impl StartTicket {
             // the write routes report the failure. Its streams stay open,
             // because closing them would only reconnect into another doomed
             // restart.
-            if let Some(dead) = self.dead.take()
-                && !self.cancel.is_cancelled()
-            {
-                mgr.register_in(&mut inner, dead);
+            if let Some(dead) = dead {
+                if self.cancel.is_cancelled() {
+                    self.replaced = Some(dead);
+                } else {
+                    mgr.register_in(&mut inner, dead);
+                }
             }
+        }
+        if let Some(old) = self.replaced.take() {
+            old.replace_failed(&error);
         }
         let _ = self.done.send(Some(Err(error)));
     }
@@ -182,6 +190,9 @@ impl Drop for StartTicket {
     fn drop(&mut self) {
         if self.settled {
             return;
+        }
+        if let Some(old) = self.replaced.take() {
+            old.close_streams();
         }
         let mgr = self.mgr.clone();
         let session = self.session.clone();
@@ -416,10 +427,16 @@ async fn run_start(mut ticket: StartTicket, takeover: bool, mut on_started: Opti
     // U23a: own the session before its CLI spawns: a second `--resume` of a
     // transcript another process is writing would append to it.
     let me = ticket.mgr.lock_identity();
+    let (id, who) = (session.id.clone(), me.clone());
+    crate::off_workers(move || session_locks::end_left_cli(&id, &who)).await;
     if let Err(e) = session_locks::acquire_session_lock(&session.id, takeover, &me) {
         return ticket.fail(e.into());
     }
     session.start_with(&mut on_started, &ticket.cancel).await;
+    if let Some(pid) = session.cli_pid() {
+        let (id, who) = (session.id.clone(), me.clone());
+        tokio::task::spawn_blocking(move || session_locks::note_cli(&id, &who, pid));
+    }
     let (ticket, error) = match session.take_start_error() {
         // `start()` threw: end what it set up and fail the create, and every
         // create waiting on it.
@@ -494,7 +511,7 @@ impl SessionManager {
                 {
                     continue;
                 }
-                self.starting_in(&mut inner, session, None)?
+                self.starting_in(&mut inner, session, None, false)?
             };
             tokio::spawn(run_start(ticket, takeover, None));
             return settled(done).await;
@@ -523,7 +540,8 @@ impl SessionManager {
         self: &Arc<Self>,
         inner: &mut Inner,
         session: Arc<Session>,
-        dead: Option<Arc<Session>>,
+        replaced: Option<Arc<Session>>,
+        dead: bool,
     ) -> Result<(StartTicket, Started), CreateError> {
         if inner.stopping || inner.exiting {
             return Err(CreateError::Start("the server is shutting down".into()));
@@ -542,7 +560,7 @@ impl SessionManager {
                 done: done.clone(),
                 cancel: cancel.clone(),
                 session: session.clone(),
-                dead_restart: dead.is_some(),
+                dead_restart: dead,
             },
         );
         let ticket = StartTicket {
@@ -552,6 +570,7 @@ impl SessionManager {
             cancel,
             done: tx,
             closing,
+            replaced,
             dead,
             settled: false,
         };
@@ -810,7 +829,8 @@ impl SessionManager {
         true
     }
 
-    /// End `session` unless it's mid-turn or waiting on a prompt (then
+    /// End `session` unless it's mid-turn, waiting on a prompt or running
+    /// background agents (then
     /// false), without waiting for its CLI. True too when it's closed already.
     pub fn close_if_idle(self: &Arc<Self>, session: &Arc<Session>) -> bool {
         self.close(session, EndIf::Idle) || !self.is_bound(session)
@@ -884,6 +904,8 @@ impl SessionManager {
                 }
             };
             if let Some((session, guard)) = ended {
+                // Its tabs connect again, and wait for the hold's end.
+                session.close_streams();
                 self.finish_close(session, guard);
             }
             if let Some(start) = start {
@@ -958,11 +980,12 @@ impl SessionManager {
             let Some(closing) = self.unbind_in(&mut inner, old, EndIf::Always) else {
                 return Ok(None);
             };
-            match self.starting_in(&mut inner, session, dead.then(|| old.clone())) {
+            match self.starting_in(&mut inner, session, Some(old.clone()), dead) {
                 Ok((ticket, done)) => (closing, ticket, done),
                 Err(e) => {
                     drop(inner);
                     self.finish_close(old.clone(), closing);
+                    old.replace_failed(&e);
                     return Err(e);
                 }
             }
@@ -972,10 +995,10 @@ impl SessionManager {
         Ok(Some(done))
     }
 
-    /// `recoverInPlace(id, { resumeAt, replayPrompt, droppedToolUses })`: rebuild a
+    /// `recoverInPlace(id, { resumeAt, replay, droppedToolUses })`: rebuild a
     /// session wedged by the thinking-block replay 400 under the same id (so
     /// open tabs keep their URL and reconnect), resumed at `resume_at` so the
-    /// poisoned turn is dropped, then re-send `replay_prompt` (with a next-turn
+    /// poisoned turn is dropped, then send `replay` again (with a next-turn
     /// reminder listing the tool calls dropped by this and the previous
     /// attempts in a row, if any, CC 2.1.349).
     /// Capped at [`MAX_THINKING_RECOVERY_ATTEMPTS`] in a row, so a turn that
@@ -984,10 +1007,11 @@ impl SessionManager {
         self: &Arc<Self>,
         id: &str,
         resume_at: &str,
-        replay_prompt: &str,
+        replay: impl Into<Replay>,
         dropped_tool_uses: &[String],
     ) -> Result<(), RecoverError> {
-        let Some(old) = self.get(id) else {
+        // The CLI can refuse the prompt before its session is bound.
+        let Some(old) = self.bound(id).await else {
             return Err(RecoverError::Gone);
         };
         let dropped: Vec<String> = {
@@ -1011,12 +1035,12 @@ impl SessionManager {
         // before re-sending the prompt so send_input drains it onto the queued
         // content only (never the visible echo). Both before the session is
         // bound, so a message waiting for it comes after the prompt.
-        let prompt = replay_prompt.to_owned();
+        let replay = replay.into();
         let resend = move |session: &Session| {
             if let Some(body) = crate::thinking_replay::build_replayed_turn_reminder(&dropped) {
                 session.queue_reminder(&body);
             }
-            session.send_input(&prompt, &[], SendOptions::default());
+            session.send_again(replay);
         };
         let opts = SessionOptions {
             resume_session_at: Some(resume_at.to_owned()),

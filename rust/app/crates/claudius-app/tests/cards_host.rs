@@ -316,7 +316,7 @@ fn a_written_pages_preview_is_a_web_view_pane() {
 
     struct Pane;
     impl NativePane for Pane {
-        fn place(&mut self, _: gpui::Bounds<gpui::Pixels>, _: bool) {}
+        fn place(&mut self, _: gpui::Bounds<gpui::Pixels>, _: f32, _: bool) {}
         fn blur(&self) {}
     }
     struct Factory(Rc<RefCell<Vec<String>>>);
@@ -510,7 +510,7 @@ fn keys_in_a_preview_leave_the_message_box_alone() {
 
     struct Pane;
     impl NativePane for Pane {
-        fn place(&mut self, _: gpui::Bounds<gpui::Pixels>, _: bool) {}
+        fn place(&mut self, _: gpui::Bounds<gpui::Pixels>, _: f32, _: bool) {}
         fn blur(&self) {}
     }
     #[derive(Default)]

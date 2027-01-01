@@ -51,6 +51,11 @@ fn fixture() -> Value {
 /// a fix shows up here.
 const GAPS: &[(&str, &str, &str)] = &[
     (
+        "full-patch",
+        "outside edit",
+        "an entry added to a grouped setting by hand stays, where the TS drops it (GF984)",
+    ),
+    (
         "gaps",
         "nested past 128 levels / user",
         "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
@@ -542,6 +547,7 @@ fn settings_patch_of(text: &str) -> SettingsPatch {
             .iter()
             .map(|k| k.as_str().unwrap().to_owned())
             .collect(),
+        base: None,
     }
 }
 

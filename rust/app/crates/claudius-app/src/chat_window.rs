@@ -1118,11 +1118,14 @@ impl Render for DetachedChatWindow {
             div()
                 .debug_selector(|| "chat-window-loading".into())
                 .flex()
+                .flex_col()
+                .gap(px(12.))
                 .flex_1()
                 .items_center()
                 .justify_center()
                 .text_size(px(13.))
                 .text_color(c.muted)
+                .children(crate::chat_notices::slow_open_el(&pane, &host))
                 // A session that can't start says why.
                 .child(
                     self.live_chat()

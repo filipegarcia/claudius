@@ -10,9 +10,11 @@
 //! process cwd), then of the project `settings.json` and local
 //! `settings.local.json`'s `permissions.additionalDirectories` (relative
 //! entries resolved against `primary`), deduped (the first source wins),
-//! with ids `extra:<n>` by position. Replayed against the TS through the
-//! routes: `claudius-server/tests/workspace_roots.rs` (`roots` and `reveal`,
-//! D02) and `workspaces.rs` (D01's `roots` requests).
+//! with ids `extra:<hash of the path>`. The TS numbers them by position, so a
+//! page left open would save into another folder once an earlier one is
+//! removed (GF497); a position still resolves ([`find_root`]). Replayed
+//! against the TS through the routes: `claudius-server/tests/workspace_roots.rs`
+//! (`roots` and `reveal`, D02) and `workspaces.rs` (D01's `roots` requests).
 //!
 //! CC 2.1.352's repos (`listWorkspaceRepos`, behind `GET …/git/repos`,
 //! R14z3) and the `?repo=<id>` lookup on `git/status` / `git/diff`
@@ -53,7 +55,7 @@ impl RootSource {
     }
 }
 
-/// One `WorkspaceRoot`: `id` is `primary` or `extra:<n>`, `abs_path` the
+/// One `WorkspaceRoot`: `id` is `primary` or [`extra_id`], `abs_path` the
 /// resolved path (lone surrogates as [`js_string`] stand-ins).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceRoot {
@@ -67,6 +69,23 @@ impl WorkspaceRoot {
     pub fn to_json(&self) -> Value {
         json!({"id": self.id, "absPath": self.abs_path, "source": self.source.as_str()})
     }
+}
+
+/// An additional root's id, the same wherever it stands in the list.
+pub fn extra_id(abs_path: &str) -> String {
+    let hash = crate::save_guard::text_hash(abs_path);
+    format!("extra:{}", &hash[..12])
+}
+
+/// The root `id` names: by its id, or by the TS's `extra:<n>`, the n-th
+/// additional one (an address or a last-opened file from before).
+pub fn find_root(roots: Vec<WorkspaceRoot>, id: &str) -> Option<WorkspaceRoot> {
+    let at = roots.iter().position(|r| r.id == id).or_else(|| {
+        let n = id.strip_prefix("extra:")?;
+        let i: usize = n.parse().ok()?;
+        (i.to_string() == n).then_some(i.checked_add(1)?)
+    })?;
+    roots.into_iter().nth(at)
 }
 
 /// `listWorkspaceRoots(ws)`. A `rootPath` that isn't a string throws
@@ -110,7 +129,7 @@ pub fn list_workspace_roots(ws: &Value) -> anyhow::Result<Vec<WorkspaceRoot>> {
             return;
         }
         out.push(WorkspaceRoot {
-            id: format!("extra:{}", out.len() - 1),
+            id: extra_id(&abs),
             abs_path: abs,
             source,
         });
@@ -223,10 +242,7 @@ pub fn resolve_workspace_root(
         return Ok(None);
     };
     let roots = list_workspace_roots(&ws)?;
-    Ok(roots
-        .into_iter()
-        .find(|r| r.id == id)
-        .map(|root| ResolvedRoot { ws: Some(ws), root }))
+    Ok(find_root(roots, id).map(|root| ResolvedRoot { ws: Some(ws), root }))
 }
 
 // ─── CC 2.1.352: workspace git repos (`GET /api/workspaces/[id]/git/repos`) ──
@@ -313,13 +329,13 @@ fn nested_repo_dirs(parent: &str) -> impl Iterator<Item = String> + '_ {
         .take(MAX_NESTED_REPOS)
 }
 
-/// `repoIdForRoot`: `extra:<n>` → `root:<n>`, so an additional root's repo
-/// keeps the root's index.
-fn repo_id_for_root(root_id: &str) -> String {
-    root_id
-        .strip_prefix("extra:")
-        .map(|rest| format!("root:{rest}"))
-        .unwrap_or_else(|| root_id.to_owned())
+/// `repoIdForRoot`: the root at `index` of the list → `root:<n>`, so an
+/// additional root's repo keeps the root's index.
+fn repo_id_for_root(index: usize) -> String {
+    match index {
+        0 => "primary".to_owned(),
+        n => format!("root:{}", n - 1),
+    }
 }
 
 fn make_repo(id: String, source: RepoSource, top: &str) -> WorkspaceRepo {
@@ -368,11 +384,11 @@ pub async fn list_workspace_repos(ws: &Value) -> anyhow::Result<Vec<WorkspaceRep
         }
     }
 
-    for (root, top) in roots.iter().zip(tops.iter()).skip(1) {
+    for (i, (root, top)) in roots.iter().zip(tops.iter()).enumerate().skip(1) {
         let Some(top) = top.as_deref() else {
             continue;
         };
-        add(repo_id_for_root(&root.id), root.source.into(), top);
+        add(repo_id_for_root(i), root.source.into(), top);
     }
 
     // Disambiguate colliding labels by prefixing the parent folder name.
@@ -435,9 +451,11 @@ async fn resolve_repo_by_id(ws: &Value, id: &str) -> anyhow::Result<Option<Works
     if id.starts_with("root:") {
         // The request value is only ever compared, never parsed.
         let roots = list_workspace_roots(ws)?;
-        let Some(root) = roots
+        let Some((_, root)) = roots
             .iter()
-            .find(|r| r.id != "primary" && repo_id_for_root(&r.id) == id)
+            .enumerate()
+            .skip(1)
+            .find(|(i, _)| repo_id_for_root(*i) == id)
         else {
             return Ok(None);
         };
@@ -820,10 +838,26 @@ mod roots_tests {
             summary,
             [
                 ("primary", "primary", proj.to_str().unwrap()),
-                ("extra:0", "workspace", a.to_str().unwrap()),
-                ("extra:1", "settings", b.to_str().unwrap()),
-                ("extra:2", "local-settings", c.to_str().unwrap()),
-                ("extra:3", "local-settings", d.to_str().unwrap()),
+                (
+                    extra_id(a.to_str().unwrap()).as_str(),
+                    "workspace",
+                    a.to_str().unwrap()
+                ),
+                (
+                    extra_id(b.to_str().unwrap()).as_str(),
+                    "settings",
+                    b.to_str().unwrap()
+                ),
+                (
+                    extra_id(c.to_str().unwrap()).as_str(),
+                    "local-settings",
+                    c.to_str().unwrap()
+                ),
+                (
+                    extra_id(d.to_str().unwrap()).as_str(),
+                    "local-settings",
+                    d.to_str().unwrap()
+                ),
             ]
         );
     }
@@ -881,7 +915,7 @@ mod roots_tests {
         let roots = list_workspace_roots(&ws).unwrap();
         assert_eq!(roots.len(), 2);
         assert_eq!(roots[0].source, RootSource::Primary);
-        assert_eq!(roots[1].id, "extra:0");
+        assert_eq!(roots[1].id, extra_id(b.to_str().unwrap()));
         assert_eq!(roots[1].source, RootSource::LocalSettings);
         assert_eq!(roots[1].abs_path, b.to_str().unwrap());
     }

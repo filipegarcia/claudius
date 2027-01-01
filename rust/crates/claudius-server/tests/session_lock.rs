@@ -70,6 +70,10 @@ impl Ids {
         let pid = o.get("pid").and_then(Value::as_f64);
         let (ours, live) = (pid == Some(self.pid as f64), pid == Some(self.live as f64));
         for (k, x) in o {
+            // This server's own.
+            if k.starts_with("cliPid") {
+                continue;
+            }
             let f = x.as_f64();
             let out = match k.as_str() {
                 "pid" if ours => json!("$PID"),
@@ -289,8 +293,13 @@ fn two_servers_on_one_home() {
     let (st, body) = post(a.port, "/api/sessions", &resume);
     assert_eq!(st, 200, "{body}");
     let lock_file = lock_dir(&world).join(format!("{id}.json"));
-    let lock =
-        || serde_json::from_str::<Value>(&std::fs::read_to_string(&lock_file).unwrap()).unwrap();
+    // Without the CLI, which is noted a moment later.
+    let lock = || {
+        let text = std::fs::read_to_string(&lock_file).unwrap();
+        let mut lock = serde_json::from_str::<Map<String, Value>>(&text).unwrap();
+        lock.retain(|k, _| !k.starts_with("cliPid"));
+        Value::Object(lock)
+    };
     let a_lock = lock();
     assert_eq!(a_lock["pid"], json!(a.child.id()));
 
@@ -353,4 +362,54 @@ fn two_servers_on_one_home() {
     let (st, body) = post(a.port, "/api/sessions", &resume);
     assert_eq!(st, 200, "{body}");
     assert_eq!(lock()["pid"], json!(a.child.id()));
+}
+
+/// GF740: a CLI that goes on after its server was killed must be gone before
+/// another starts on the transcript.
+#[test]
+fn a_cli_left_by_a_crash_is_ended_first() {
+    let world = World::new();
+    let at = |name: &str| world.root.path().join(name).display().to_string();
+    // It ignores the end of its input, and SIGTERM.
+    let script = json!({"on_eof": [{"$delay_ms": 120_000}], "on_sigterm": "ignore"}).to_string();
+    let left = at("left.pid");
+    let mut crashed = Server::spawn(
+        &world,
+        &[("FAKE_CLAUDE_SCRIPT", &script), ("FAKE_CLAUDE_PID", &left)],
+    );
+    let id = "5e3c2a1b-0d9f-4e8a-b7c6-d5e4f3a2b1c1";
+    transcript(&world, id);
+    let resume = json!({"resume": id});
+    assert_eq!(post(crashed.port, "/api/sessions", &resume).0, 200);
+    let lock_file = lock_dir(&world).join(format!("{id}.json"));
+    let lock =
+        || serde_json::from_str::<Value>(&std::fs::read_to_string(&lock_file).unwrap()).unwrap();
+    let mut pid = 0_i64;
+    wait_until("the CLI's pid", Duration::from_secs(10), || {
+        let text = std::fs::read_to_string(&left).unwrap_or_default();
+        pid = text.trim().parse().unwrap_or(0);
+        pid > 0
+    });
+    wait_until("the lock names it", Duration::from_secs(10), || {
+        lock()["cliPid"] == json!(pid)
+    });
+    crashed.child.kill().unwrap();
+    crashed.child.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let runs = |pid: i64| claudius_core::scheduler::pid_alive(pid as f64);
+    assert!(runs(pid), "it goes on");
+
+    // A process with that pid but another start isn't ours.
+    let mut other = lock();
+    let started = other["cliPidStartedAt"].as_f64().unwrap();
+    other["cliPidStartedAt"] = json!(started - 1000.0);
+    let me = claudius_core::session_locks::self_identity();
+    assert!(claudius_core::paths::set_home_override(world.home.clone()));
+    std::fs::write(lock_dir(&world).join("other.json"), other.to_string()).unwrap();
+    claudius_core::session_locks::end_left_cli("other", &me);
+    assert!(runs(pid));
+
+    let next = Server::spawn(&world, &[("FAKE_CLAUDE_SCRIPT", "{}")]);
+    assert_eq!(post(next.port, "/api/sessions", &resume).0, 200);
+    assert!(!runs(pid), "two CLIs on one transcript");
 }

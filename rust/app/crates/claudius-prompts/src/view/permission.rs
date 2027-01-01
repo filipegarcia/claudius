@@ -18,7 +18,7 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable,
-    h, icon, inner_radius, panel, pill, plain_icon, said, step, tint, wrapping_button,
+    h, icon, inner_radius, panel, pill, plain_icon, said, step, tint, titled, wrapping_button,
 };
 use crate::permission::{
     AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, CLAUDE_LEAD, Decision, PermissionAction, PermissionCard,
@@ -506,13 +506,16 @@ impl PermissionView {
                 always_label.push_str(&card.always_rule_labels.join(", "));
             }
             actions = actions.child(
-                wrapping_button(
-                    "permission-nonblocking-always",
-                    always_label,
-                    Look::Secondary,
-                    &c,
+                titled(
+                    wrapping_button(
+                        "permission-nonblocking-always",
+                        always_label,
+                        Look::Secondary,
+                        &c,
+                    ),
+                    card.always_title(),
+                    &approves,
                 )
-                .aria_description(approves.clone())
                 .on_click(
                     cx.listener(|this, _, _, cx| this.resolve(Decision::AllowAlwaysSession, cx)),
                 ),
@@ -520,13 +523,17 @@ impl PermissionView {
         }
         actions = actions.child(
             div().ml_auto().child(
-                button(
-                    "permission-nonblocking-dismiss",
-                    "Dismiss",
-                    Look::Secondary,
-                    true,
-                    false,
-                    &c,
+                titled(
+                    button(
+                        "permission-nonblocking-dismiss",
+                        "Dismiss",
+                        Look::Secondary,
+                        true,
+                        false,
+                        &c,
+                    ),
+                    "Leave it blocked",
+                    "",
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.resolve(Decision::Deny(None), cx))),
             ),
@@ -538,6 +545,7 @@ impl PermissionView {
             .debug_selector(|| "permission-nonblocking".into())
             .role(Role::Region)
             .aria_label("Action auto mode blocked")
+            .a11y_texts()
             .w_full()
             .rounded(px(8.))
             .border_1()
@@ -985,43 +993,52 @@ impl Render for PermissionView {
             buttons =
                 buttons
                     .child(
-                        button(
-                            "permission-allow-session",
-                            "Always (session)",
-                            Look::Secondary,
-                            false,
-                            false,
-                            &c,
+                        titled(
+                            button(
+                                "permission-allow-session",
+                                "Always (session)",
+                                Look::Secondary,
+                                false,
+                                false,
+                                &c,
+                            ),
+                            "Allow this tool for the rest of this session",
+                            &approves,
                         )
-                        .aria_description(approves.clone())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.resolve(Decision::AllowAlwaysSession, cx)
                         })),
                     )
                     .child(
-                        button(
-                            "permission-allow-project",
-                            "Always (project)",
-                            Look::Secondary,
-                            false,
-                            false,
-                            &c,
+                        titled(
+                            button(
+                                "permission-allow-project",
+                                "Always (project)",
+                                Look::Secondary,
+                                false,
+                                false,
+                                &c,
+                            ),
+                            "Save an allow rule to .claude/settings.json",
+                            &approves,
                         )
-                        .aria_description(approves.clone())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.resolve(Decision::AllowAlwaysSave("projectSettings"), cx)
                         })),
                     )
                     .child(
-                        button(
-                            "permission-allow-user",
-                            "Always (user)",
-                            Look::Secondary,
-                            false,
-                            false,
-                            &c,
+                        titled(
+                            button(
+                                "permission-allow-user",
+                                "Always (user)",
+                                Look::Secondary,
+                                false,
+                                false,
+                                &c,
+                            ),
+                            "Save an allow rule to ~/.claude/settings.json",
+                            &approves,
                         )
-                        .aria_description(approves.clone())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.resolve(Decision::AllowAlwaysSave("userSettings"), cx)
                         })),
@@ -1069,6 +1086,7 @@ impl Render for PermissionView {
                     ))
                     .child(feedback::textarea(
                         &feedback,
+                        "Optional feedback for Claude",
                         "permission-deny-feedback",
                         &c,
                         window,
@@ -1123,7 +1141,7 @@ impl Render for PermissionView {
             );
         }
 
-        let root = root.child(footer);
+        let root = root.child(footer).a11y_texts();
 
         backdrop("permission-backdrop")
             .child(root)

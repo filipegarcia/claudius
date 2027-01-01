@@ -8,10 +8,10 @@
 //! the mirror must be a directory (`customization <id> has no src/ dir`),
 //! its `node_modules` is mirrored from the live tree
 //! ([`ensure_node_modules_mirror`]), the dev toolchain is completed with
-//! `bun install` when it is missing ([`ensure_mirror_deps`]), whatever still
-//! holds the old port is reaped ([`kill_squatters`]), the first free port of
-//! the range is taken ([`pick_free_port`]: `no free port in S-E`) and reaped
-//! too, and `<src>/node_modules/.bin/next dev -p <port> --hostname 127.0.0.1`
+//! `bun install` when it is missing ([`ensure_mirror_deps`]), what an
+//! earlier preview of it left running is ended ([`end_leftovers`]), the
+//! first free port of the range is taken ([`pick_free_port`]: `no free port
+//! in S-E`), and `<src>/node_modules/.bin/next dev -p <port> --hostname 127.0.0.1`
 //! is spawned with the scrubbed env of [`build_preview_env`]. The answer is
 //! the state right after the spawn: `starting`, the pid (`null` when the spawn
 //! failed with an errno Node reports after the fact; the `error` lands right
@@ -30,13 +30,20 @@
 //! is already gone (`child.killed` is set by any delivered signal), and
 //! Node's `kill()` on it does nothing, so there is no SIGKILL here: a child
 //! that ignores SIGTERM keeps running, as in TS. [`restart_preview`] stops a
-//! running one, waits 600 ms, reaps the old port, sweeps the whole range
-//! for listeners this process doesn't own ([`sweep_stale_listeners`]) and
-//! starts afresh. Squatters are found with `lsof` and killed with
-//! `process.kill` semantics: SIGTERM, then 800 ms later SIGKILL for any
-//! still listed.
+//! running one, waits 600 ms, ends what is left of it and of older previews
+//! in the whole range, and starts afresh.
 //!
 //! Differences, on purpose:
+//! * only a preview's own leftover is ended ([`is_leftover`]). TS asks `lsof`
+//!   for the pids on a port in a way that lists every program listening on
+//!   any TCP port, and kills them all (GF225). Another program on a port of
+//!   the range keeps it, and the preview takes the next one: the probe also
+//!   looks at the loopback addresses, which TS's misses on macOS;
+//! * a preview gets a `CLAUDIUS_LIVE_SOURCE` that names no folder
+//!   ([`LIVE_GUARD`]). It is a whole Claudius run in its own mirror, so
+//!   without that its live source is the mirror: a publish, revert or sync
+//!   in it would write over the customization (GF439, GF804);
+//! * a restart SIGKILLs a preview that ignored its SIGTERM;
 //! * starts and restarts run one at a time. TS can interleave two at their
 //!   `await`s and spawn twice for one customization (or on one port);
 //! * the port this server listens on ([`reserve_port`]) is never offered.
@@ -64,7 +71,6 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail};
-use claudius_agent::js;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::net::TcpSocket;
@@ -95,6 +101,9 @@ const RESTART_GRACE: Duration = Duration::from_millis(600);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 /// `lsof`'s `timeout`.
 const LSOF_TIMEOUT_MS: u64 = 3_000;
+/// The file in a customization's folder that its preview has for a live
+/// source: every read or write below it fails (`ENOTDIR`) and names it.
+pub const LIVE_GUARD: &str = "do-this-in-your-main-Claudius";
 
 /// `ensureMirrorDeps`'s answer without a `bun`.
 pub const NO_BUN: &str =
@@ -278,9 +287,10 @@ pub fn get_preview_state(customization_id: &str) -> Value {
 
 /// `isPortFree(port)`: `listen({port})` with no host. Node binds `::`
 /// (dual-stack) with `SO_REUSEADDR`, falls back to `0.0.0.0` when that bind
-/// fails, then listens (backlog 511); any error is "taken".
+/// fails, then listens (backlog 511); any error is "taken". On macOS that
+/// passes over a listener on a loopback address, so those are tried too.
 async fn is_port_free(port: u16) -> bool {
-    let bind = |addr: SocketAddr| -> std::io::Result<TcpSocket> {
+    let listen = |addr: SocketAddr| -> std::io::Result<()> {
         let s = if addr.is_ipv6() {
             TcpSocket::new_v6()?
         } else {
@@ -288,16 +298,17 @@ async fn is_port_free(port: u16) -> bool {
         };
         s.set_reuseaddr(true)?;
         s.bind(addr)?;
-        Ok(s)
+        s.listen(511).map(drop)
     };
-    let socket = match bind(SocketAddr::from((Ipv6Addr::UNSPECIFIED, port))) {
-        Ok(s) => s,
-        Err(_) => match bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, port))) {
-            Ok(s) => s,
-            Err(_) => return false,
-        },
-    };
-    socket.listen(511).is_ok()
+    if listen(SocketAddr::from((Ipv6Addr::UNSPECIFIED, port))).is_err()
+        && listen(SocketAddr::from((Ipv4Addr::UNSPECIFIED, port))).is_err()
+    {
+        return false;
+    }
+    listen(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).is_ok()
+        // A machine without IPv6 has no `::1`.
+        && listen(SocketAddr::from((Ipv6Addr::LOCALHOST, port)))
+            .map_or_else(|e| e.kind() != std::io::ErrorKind::AddrInUse, |()| true)
 }
 
 /// `pickFreePort()`: the first free port of the range.
@@ -312,30 +323,82 @@ async fn pick_free_port() -> anyhow::Result<u16> {
     bail!("no free port in {start}-{end}")
 }
 
-/// `pidsOnPort(port)`: `lsof -nP -iTCP -iTCP:<port> -sTCP:LISTEN -t` (3 s),
-/// each line through `Number(s.trim())`, the finite positive ones; any
-/// failure (no `lsof`, exit 1 for none) is none.
-async fn pids_on_port(port: u16) -> Vec<f64> {
-    let filter = format!("-iTCP:{port}");
+/// What a command prints; nothing when it fails.
+async fn output_of(file: &str, args: &[&str]) -> String {
     let opts = ExecFileOptions {
         timeout_ms: LSOF_TIMEOUT_MS,
         ..ExecFileOptions::default()
     };
-    match exec_file(
-        "lsof",
-        &["-nP", "-iTCP", &filter, "-sTCP:LISTEN", "-t"],
-        opts,
-    )
-    .await
-    {
-        Ok(out) => out
-            .stdout
-            .split('\n')
-            .map(|s| js::to_number(js::trim(s)))
-            .filter(|n| n.is_finite() && *n > 0.0)
-            .collect(),
-        Err(_) => Vec::new(),
+    exec_file(file, args, opts)
+        .await
+        .map_or_else(|_| String::new(), |out| out.stdout)
+}
+
+/// The pids that listen on a TCP port of `ports` (`3100` or `3100-3199`).
+/// Just one `-i`: `lsof` lists what matches any of them.
+async fn pids_on(ports: &str) -> Vec<u32> {
+    let filter = format!("-iTCP:{ports}");
+    output_of("lsof", &["-nP", &filter, "-sTCP:LISTEN", "-t"])
+        .await
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .filter(|pid| *pid > 1)
+        .collect()
+}
+
+/// Whether a command line is a `next`: `next-server (v16)`, or
+/// `node <src>/node_modules/.bin/next dev -p 3100`.
+fn runs_next(command: &str) -> bool {
+    command.split_whitespace().take(2).any(|word| {
+        let name = word.rsplit('/').next().unwrap_or(word);
+        !word.starts_with('-') && name.contains("next")
+    })
+}
+
+/// Whether `pid` is what a preview of a customization below `root` (of the
+/// one `id`, if given) left behind: a `next` that runs in such a mirror, and
+/// whose starter is gone. One that a Claudius or a shell still runs has a
+/// parent, and this Claudius's own are known: its pid may be 1.
+async fn is_leftover(root: &str, id: Option<&str>, pid: u32) -> bool {
+    let Ok(root) = std::fs::canonicalize(root) else {
+        return false;
+    };
+    let ours: Vec<u32> = guard(&SPAWNED)
+        .iter()
+        .map(|e| guard(e))
+        .filter(|e| e.status.running())
+        .filter_map(|e| e.pid)
+        .collect();
+    let mut pid = pid;
+    // `next dev` is a few processes deep.
+    for _ in 0..8 {
+        if ours.contains(&pid) {
+            return false;
+        }
+        let of = pid.to_string();
+        let cwd = output_of("lsof", &["-a", "-p", &of, "-d", "cwd", "-Fn"]).await;
+        let in_mirror = cwd.lines().any(|l| {
+            let at = l.strip_prefix('n').map(std::path::Path::new);
+            at.is_some_and(|p| {
+                let dir = p.parent();
+                p.file_name().is_some_and(|n| n == "src")
+                    && dir.and_then(std::path::Path::parent) == Some(&root)
+                    && id.is_none_or(|id| dir.and_then(|d| d.file_name()) == Some(id.as_ref()))
+            })
+        });
+        let ps = output_of("ps", &["-o", "ppid=,command=", "-p", &of]).await;
+        let line = ps.trim();
+        let (ppid, command) = line.split_once(' ').unwrap_or((line, ""));
+        if !in_mirror || !runs_next(command) {
+            return false;
+        }
+        match ppid.parse::<u32>() {
+            Ok(1) => return true,
+            Ok(parent) if parent > 1 => pid = parent,
+            _ => return false,
+        }
     }
+    false
 }
 
 /// `process.kill(pid, sig)` returning instead of throwing: a pid that isn't
@@ -364,63 +427,26 @@ const SIGTERM: i32 = 15;
 #[cfg(not(unix))]
 const SIGKILL: i32 = 9;
 
-/// `killSquatters(port)`: SIGTERM every pid `lsof` lists for the port (ours
-/// included); when any went, SIGKILL those still listed 800 ms later. The
-/// number SIGTERMed.
-async fn kill_squatters(port: u16) -> usize {
-    let mut killed = 0;
-    for pid in pids_on_port(port).await {
-        if kill_pid(pid, SIGTERM) {
-            killed += 1;
+/// End the previews' leftovers ([`is_leftover`]) in the port range: SIGTERM,
+/// and 800 ms later SIGKILL for any that still listens there.
+async fn end_leftovers(root: &str, id: Option<&str>) {
+    let (start, end) = port_range();
+    let ports = &format!("{start}-{end}");
+    let mut asked = Vec::new();
+    for pid in pids_on(ports).await {
+        if is_leftover(root, id, pid).await && kill_pid(f64::from(pid), SIGTERM) {
+            asked.push(pid);
         }
     }
-    if killed == 0 {
-        return 0;
+    if asked.is_empty() {
+        return;
     }
     tokio::time::sleep(SQUAT_GRACE).await;
-    for pid in pids_on_port(port).await {
-        kill_pid(pid, SIGKILL);
-    }
-    killed
-}
-
-/// `sweepStaleListeners()`: [`kill_squatters`] over the whole range, sparing
-/// every tracked preview's pid (exited ones too), this process and its
-/// parent.
-async fn sweep_stale_listeners() -> usize {
-    let mut owned: Vec<f64> = guard(&ENTRIES)
-        .values()
-        .filter_map(|e| guard(e).pid)
-        .map(f64::from)
-        .collect();
-    owned.push(f64::from(std::process::id()));
-    #[cfg(unix)]
-    {
-        let parent = std::os::unix::process::parent_id();
-        if parent > 0 {
-            owned.push(f64::from(parent));
+    for pid in pids_on(ports).await {
+        if asked.contains(&pid) && is_leftover(root, id, pid).await {
+            kill_pid(f64::from(pid), SIGKILL);
         }
     }
-    let (start, end) = port_range();
-    let mut killed = 0;
-    for p in start..=end {
-        for pid in pids_on_port(p).await {
-            if !owned.contains(&pid) && kill_pid(pid, SIGTERM) {
-                killed += 1;
-            }
-        }
-    }
-    if killed > 0 {
-        tokio::time::sleep(SQUAT_GRACE).await;
-        for p in start..=end {
-            for pid in pids_on_port(p).await {
-                if !owned.contains(&pid) {
-                    kill_pid(pid, SIGKILL);
-                }
-            }
-        }
-    }
-    killed
 }
 
 // ---- the child's runtime and env -------------------------------------------------
@@ -749,13 +775,11 @@ pub async fn start_preview(
 
 async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyhow::Result<Value> {
     let existing = guard(&ENTRIES).get(customization_id).cloned();
-    let mut old_port = None;
     if let Some(e) = &existing {
         let e = guard(e);
         if e.status.running() {
             return Ok(e.snapshot());
         }
-        old_port = Some(e.port);
     }
     // A tracked exited run is dropped, so a fresh log buffer starts clean.
     if existing.is_some() {
@@ -777,24 +801,37 @@ async fn start_locked(store: &Store, live: &str, customization_id: &str) -> anyh
         .map_err(|e| anyhow!("{e}"))?
         .map_err(|e| anyhow!(e.message))?;
     let dep_msgs = ensure_mirror_deps(store.root(), &src_dir).await?;
-    if let Some(p) = old_port {
-        kill_squatters(p).await;
-    }
+    // Also after a Claudius that crashed, which left no entry.
+    end_leftovers(store.root(), Some(customization_id)).await;
     let port = pick_free_port().await?;
-    // Something may have raced in between the probe and the spawn.
-    kill_squatters(port).await;
 
     let next_bin = node_path::join(&[&src_dir, "node_modules", ".bin", "next"]);
     if !node_path::resolve(&[&next_bin]).starts_with(&base) {
         bail!("path outside allowed root");
     }
+    let guard_file = node_path::join(&[&store.customization_dir(customization_id), LIVE_GUARD]);
+    if !node_path::resolve(&[&guard_file]).starts_with(&base) {
+        bail!("path outside allowed root");
+    }
+    // It has to be a file: below a missing path a publish makes the folders.
+    if !std::fs::metadata(&guard_file).is_ok_and(|m| m.is_file()) {
+        node_fs::write_file(
+            &guard_file,
+            "A preview's own publish, revert and sync stop at this file. Do them in your main Claudius.\n",
+            0o666,
+        )
+        .map_err(|e| anyhow!(e.message))?;
+    }
+    let mut env = build_preview_env(port);
+    env.retain(|(k, _)| k != "CLAUDIUS_LIVE_SOURCE");
+    env.push(("CLAUDIUS_LIVE_SOURCE".into(), guard_file.into()));
     let mut cmd = tokio::process::Command::new(&next_bin);
     // Loopback only: a preview is a full Claudius (filesystem + shell access) and
     // its link is `http://localhost:<port>`, which never needs another interface.
     cmd.args(["dev", "-p", &port.to_string(), "--hostname", "127.0.0.1"])
         .current_dir(&src)
         .env_clear()
-        .envs(build_preview_env(port))
+        .envs(env)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -932,8 +969,51 @@ pub async fn stop_preview(customization_id: &str) -> Value {
     state
 }
 
-/// `restartPreview(id)`: stop a running preview and give it 600 ms, reap
-/// its old port, sweep the range, then start afresh.
+/// Wait up to `grace` for the entry's child to exit, then SIGKILL it and
+/// wait a little more. Whether it is gone.
+async fn wait_ended(entry: &Shared, grace: Duration) -> bool {
+    let ended = async |for_: Duration| {
+        let end = tokio::time::Instant::now() + for_;
+        while guard(entry).status.running() {
+            if tokio::time::Instant::now() >= end {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        true
+    };
+    if ended(grace).await {
+        return true;
+    }
+    send_signal(entry, SIGKILL).await;
+    ended(Duration::from_secs(2)).await
+}
+
+/// While this is held no preview starts.
+pub struct Stopped(#[allow(dead_code)] tokio::sync::MutexGuard<'static, ()>);
+
+/// Stop the preview of a customization that is about to be deleted, and
+/// everything it started (GF445). `None` when it doesn't stop, or when a
+/// preview is being started right now.
+pub async fn stop_for_delete(store: &Store, customization_id: &str) -> Option<Stopped> {
+    let ops = tokio::time::timeout(SHUTDOWN_GRACE, OPS.lock())
+        .await
+        .ok()?;
+    let entry = guard(&ENTRIES).get(customization_id).cloned();
+    if let Some(entry) = entry
+        && guard(&entry).status.running()
+    {
+        send_signal(&entry, SIGTERM).await;
+        if !wait_ended(&entry, SHUTDOWN_GRACE).await {
+            return None;
+        }
+    }
+    end_leftovers(store.root(), Some(customization_id)).await;
+    Some(Stopped(ops))
+}
+
+/// `restartPreview(id)`: stop a running preview and give it 600 ms, end
+/// what previews left in the range, then start afresh.
 pub async fn restart_preview(
     store: &Store,
     live: &str,
@@ -941,21 +1021,14 @@ pub async fn restart_preview(
 ) -> anyhow::Result<Value> {
     let _ops = OPS.lock().await;
     let existing = guard(&ENTRIES).get(customization_id).cloned();
-    let (running, old_port) = match &existing {
-        Some(e) => {
-            let e = guard(e);
-            (e.status.running(), Some(e.port))
-        }
-        None => (false, None),
-    };
-    if running {
+    if let Some(e) = &existing
+        && guard(e).status.running()
+    {
         stop_preview(customization_id).await;
         tokio::time::sleep(RESTART_GRACE).await;
+        wait_ended(e, Duration::ZERO).await;
     }
-    if let Some(p) = old_port {
-        kill_squatters(p).await;
-    }
-    sweep_stale_listeners().await;
+    end_leftovers(store.root(), None).await;
     guard(&ENTRIES).remove(customization_id);
     start_locked(store, live, customization_id).await
 }
@@ -1012,6 +1085,7 @@ pub async fn shutdown() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use claudius_agent::js;
 
     /// `bun install`'s run: a script without a shebang runs through
     /// `/bin/sh`, as Node's `spawnSync` runs it off Apple
@@ -1144,6 +1218,24 @@ mod tests {
         e.status = Status::Error;
         e.push_log("ready");
         assert_eq!(e.status, Status::Error);
+    }
+
+    #[test]
+    fn only_a_next_is_a_next() {
+        for yes in [
+            "next-server (v16.0.0)",
+            "node /h/c1/src/node_modules/.bin/next dev -p 3100",
+            "/h/c1/src/node_modules/.bin/next dev",
+        ] {
+            assert!(runs_next(yes), "{yes}");
+        }
+        for no in [
+            "claudius --next http://127.0.0.1:3000",
+            "node server.js next",
+            "",
+        ] {
+            assert!(!runs_next(no), "{no}");
+        }
     }
 
     #[test]

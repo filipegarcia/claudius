@@ -585,7 +585,7 @@ fn call(home: &str, args: &[Value], now: i64) -> Result<Value, Thrown> {
         "writeRule" => {
             let overwrite = args.get(5).and_then(Value::as_bool).unwrap_or(false);
             outcome_json(
-                rules::write_rule(home, scope(), s(2), s(3), cwd_at(4), overwrite),
+                rules::write_rule(home, scope(), s(2), s(3), cwd_at(4), overwrite, None),
                 |w| json!({"name": w.name, "path": w.path}),
             )
         }
@@ -615,6 +615,31 @@ fn host_platform() -> &'static str {
     }
 }
 
+/// The memories a patch edits in place, where the TS rebuilds the whole front
+/// matter and loses the rest (GF364).
+const EDITED_IN_PLACE: &[&str] = &["extra.md", "bom.md", "quoted.md"];
+
+/// The patched `file` gets the text the TS left, on disk and in `got`, so the
+/// steps after it start from the same tree. Every other difference stays.
+fn take_ts_text(w: &World, file: &str, got: &mut Value, want: &Value) {
+    let at = |v: &Value| {
+        let rows = v.as_array().unwrap();
+        let named = |r: &Value| str_of(&r[0]).ends_with(&format!("/memory/{file}"));
+        rows.iter().position(named)
+    };
+    let (Some(g), Some(t)) = (at(got), at(want)) else {
+        return;
+    };
+    let text = &want[t][1]["text"];
+    if !text.is_string() || !got[g][1]["text"].is_string() {
+        return;
+    }
+    got[g][1]["text"] = text.clone();
+    let path =
+        w.ph.deep_abs(&json!(format!("$ROOT/{}", str_of(&got[g][0]))));
+    std::fs::write(str_of(&path), str_of(&w.ph.deep_abs(text))).unwrap();
+}
+
 #[test]
 fn module_scenarios_match_the_ts() {
     // The recorder ran under umask 022.
@@ -622,6 +647,7 @@ fn module_scenarios_match_the_ts() {
     let fx = fixture();
     let perm = perm_enforced();
     let (mut ran, mut calls) = (0, 0);
+    let mut edited = Vec::new();
     for sc in fx["modules"].as_array().unwrap() {
         let name = str_of(&sc["name"]);
         if sc["skipped"] == true {
@@ -648,11 +674,22 @@ fn module_scenarios_match_the_ts() {
             calls += 1;
             let args = w.ph.deep_abs(&step["call"]);
             let before = snapshot(&w);
-            let got = call(
-                &home,
-                args.as_array().unwrap(),
-                step["now"].as_i64().unwrap(),
-            );
+            let run = || {
+                let now = step["now"].as_i64().unwrap();
+                call(&home, args.as_array().unwrap(), now)
+            };
+            let mut got = run();
+            let gone = |v: &Value| {
+                v["error"]
+                    .as_str()
+                    .is_some_and(|e| e.starts_with("Workspace folder"))
+            };
+            if got.as_ref().is_ok_and(gone) {
+                // The TS makes a project folder that is gone again (GF896).
+                assert_eq!(args[0], "writeRule");
+                std::fs::create_dir_all(str_of(&args[4])).unwrap();
+                got = run();
+            }
             let got = match got {
                 Ok(v) => json!({"result": w.ph.deep_rel(&v)}),
                 Err(t) => json!({"threw": w.ph.deep_rel(&threw_json(&t))}),
@@ -662,9 +699,16 @@ fn module_scenarios_match_the_ts() {
                 None => json!({"result": step["result"]}),
             };
             assert_eq!(text(&got), text(&want), "{name} step {i}: {}", step["call"]);
+            let mut changed = changes(&before, &snapshot(&w));
+            if step["call"][0] == "patchMemoryFile" && changed != step["changes"] {
+                let file = str_of(&step["call"][2]["filename"]);
+                take_ts_text(&w, file, &mut changed, &step["changes"]);
+                if !edited.iter().any(|f| f == file) {
+                    edited.push(file.to_owned());
+                }
+            }
             assert_eq!(
-                changes(&before, &snapshot(&w)),
-                step["changes"],
+                changed, step["changes"],
                 "{name} step {i}: {} changed",
                 step["call"]
             );
@@ -680,6 +724,7 @@ fn module_scenarios_match_the_ts() {
     let skipped_perm = if perm { 0 } else { 2 };
     assert_eq!(ran, 14 - skipped_os - skipped_perm, "scenarios run");
     assert!(calls >= 200, "{calls} calls");
+    assert_eq!(edited, EDITED_IN_PLACE);
 }
 
 /// The recorder's `.claudius-save-$SAVE`: a safe save's temp name holds the

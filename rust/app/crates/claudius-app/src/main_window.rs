@@ -6,8 +6,8 @@
 //! alerts, the `claudius://` links, the updater and the pop-outs' way back
 //! belong to [`Shell`], so its window is hidden instead of closed and keeps
 //! them. Docking, an alert's click, a link, a second launch, Window → Main
-//! Window, and the Dock's icon when no window is on screen show it again. The app
-//! quits when its last window on screen closes, as before.
+//! Window, and the Dock's icon ([`dock`]) show it again. The app quits when its
+//! last window on screen closes, as before.
 //!
 //! GPUI hides no single window: macOS orders it out, elsewhere it is
 //! minimized.
@@ -114,6 +114,8 @@ fn hide_for_others(cx: &mut App) -> bool {
 fn set_closed(closed: bool, cx: &mut App) {
     if is_closed(cx) != closed {
         cx.global_mut::<MainWindow>().closed = closed;
+        #[cfg(target_os = "macos")]
+        dock::set_main_closed(closed);
         // Window → Main Window comes and goes.
         crate::menu_bar::refresh(cx);
     }
@@ -175,4 +177,63 @@ pub fn hide(window: &mut Window, cx: &mut App) {
 #[cfg(not(target_os = "macos"))]
 pub fn hide(window: &mut Window, _: &mut App) {
     window.minimize_window();
+}
+
+/// The Dock's icon while another window is on screen (GF1123): GPUI tells of
+/// a click on it only when no window is, so it is told that none is while the
+/// main one is closed.
+#[cfg(target_os = "macos")]
+pub mod dock {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    use objc2::sel;
+
+    /// `applicationShouldHandleReopen:hasVisibleWindows:`.
+    type Reopen =
+        unsafe extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject, has_visible: Bool) -> Bool;
+
+    static MAIN_CLOSED: AtomicBool = AtomicBool::new(false);
+    static GPUI: OnceLock<Reopen> = OnceLock::new();
+
+    pub fn set_main_closed(closed: bool) {
+        MAIN_CLOSED.store(closed, Relaxed);
+    }
+
+    /// Puts [`reopen`] before GPUI's own answer, once.
+    pub fn watch() {
+        if let Some(delegate) = AnyClass::get(c"GPUIApplicationDelegate") {
+            watch_class(delegate);
+        }
+    }
+
+    pub fn watch_class(delegate: &AnyClass) {
+        let selector = sel!(applicationShouldHandleReopen:hasVisibleWindows:);
+        let Some(method) = delegate.instance_method(selector) else {
+            return;
+        };
+        GPUI.get_or_init(|| {
+            // SAFETY: the selector's own signature, on both sides.
+            unsafe {
+                let before = method.implementation();
+                method.set_implementation(std::mem::transmute::<Reopen, Imp>(reopen));
+                std::mem::transmute::<Imp, Reopen>(before)
+            }
+        });
+    }
+
+    unsafe extern "C-unwind" fn reopen(
+        this: &AnyObject,
+        selector: Sel,
+        app: *mut AnyObject,
+        has_visible: Bool,
+    ) -> Bool {
+        let has_visible = Bool::new(has_visible.as_bool() && !MAIN_CLOSED.load(Relaxed));
+        match GPUI.get() {
+            // SAFETY: the arguments AppKit called with.
+            Some(gpui) => unsafe { gpui(this, selector, app, has_visible) },
+            None => Bool::YES,
+        }
+    }
 }

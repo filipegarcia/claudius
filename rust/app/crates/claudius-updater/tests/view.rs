@@ -139,7 +139,7 @@ impl Ui {
             probe::find(window, id).map(|s| {
                 (
                     s.role(),
-                    s.name().map(str::to_owned),
+                    s.name().or(s.value()).map(str::to_owned),
                     s.focusable(),
                     s.clickable(),
                 )
@@ -273,6 +273,11 @@ fn each_status_draws_its_icon_text_and_buttons() {
             .cx
             .update(|w, _| probe::find(w, "updater-status-text").and_then(|n| n.live()));
         assert_eq!(live, Some(Live::Polite), "{kind}");
+        // Its value: what macOS speaks (GF927).
+        let said = ui.cx.update(|w, _| {
+            probe::find(w, "updater-status-text").and_then(|n| n.value().map(str::to_owned))
+        });
+        assert_eq!(said, name, "{kind}");
         // Exactly the status's buttons, in the TSX's order, each a
         // pressable named as its label.
         let ids: Vec<&str> = model.buttons.iter().map(|b| b.id).collect();
@@ -491,7 +496,7 @@ fn without_an_updater_the_card_reads_idle_and_its_check_does_nothing() {
         window.draw(cx).clear(cx);
     });
     let name = cx.update(|window, _| {
-        probe::find(window, "updater-status-text").and_then(|s| s.name().map(str::to_owned))
+        probe::find(window, "updater-status-text").and_then(|s| s.value().map(str::to_owned))
     });
     assert_eq!(name.as_deref(), Some("Not checked yet."));
     let b = cx.debug_bounds("electron-update-check").expect("Check now");

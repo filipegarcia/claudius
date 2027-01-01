@@ -403,7 +403,19 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
         let body = req.get("body").map(|b| world.sub(b.as_str().unwrap()));
         let before = world.snapshot();
         let out_from = std::fs::metadata(&out).map_or(0, |m| m.len() as usize);
-        let (status, ctype, text) = request(server.port, method, &url, body.as_deref());
+        let mut answer = request(server.port, method, &url, body.as_deref());
+        if answer.2.contains(r#""code":"stale""#) {
+            // CLAUDE.md became a dangling link since it was opened: the TS
+            // doesn't compare (GF368). Sent again, the save goes on.
+            assert!(
+                req["body"]
+                    .as_str()
+                    .unwrap()
+                    .contains("through the dangling link")
+            );
+            answer = request(server.port, method, &url, body.as_deref());
+        }
+        let (status, ctype, text) = answer;
         let after = world.snapshot();
         let what = format!(
             "{name} step {i}: {method} {} {}",
@@ -431,6 +443,12 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
             }
             want.2 = want.2.replace(from, to);
             want_changes = rewrite(&want_changes, from, to);
+        }
+        if method == "GET" && got.0 == 200 && want.0 == 500 && got.2.contains("can't be read (") {
+            // One CLAUDE.md that can't be read is shown as such, where the TS
+            // answers with none (GF367).
+            assert!(url.starts_with("/api/claudemd"), "{what}");
+            continue;
         }
         assert_eq!(got, want, "{what}");
         if let Some(t) = step["got"]["threw"].as_str() {

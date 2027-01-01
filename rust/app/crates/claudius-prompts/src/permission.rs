@@ -345,6 +345,19 @@ impl PermissionCard {
         }
     }
 
+    /// The docked "Allow for this session" button's `title`.
+    pub fn always_title(&self) -> String {
+        if self.always_rule_labels.is_empty() {
+            format!(
+                "Allow every {} call for the rest of this session",
+                self.tool_name
+            )
+        } else {
+            let rules = self.always_rule_labels.join(", ");
+            format!("Allow {rules} for the rest of this session")
+        }
+    }
+
     /// What the approving buttons say besides their name: the card's warnings,
     /// then its summary. The TS has none; there the card's text is read first.
     pub fn approval_description(&self) -> String {

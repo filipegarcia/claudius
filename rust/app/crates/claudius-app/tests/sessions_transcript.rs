@@ -1193,7 +1193,7 @@ mod screen {
             });
         }
         cx.update(|_, cx| {
-            view.update(cx, |h, _| h.md.evict());
+            view.update(cx, |h, cx| h.md.evict(cx));
         });
         cx.read(|cx| {
             let h = view.read(cx);

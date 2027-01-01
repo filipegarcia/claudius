@@ -1537,6 +1537,61 @@ fn dictation_counts_as_typing_so_a_late_seed_does_not_overwrite_it() {
 }
 
 #[test]
+fn dictation_ends_with_the_chat_it_was_started_in() {
+    // GF411: the words said so far are A's draft; B's box and draft are its
+    // own, whatever the stream still brings.
+    let mut c = seeded_to("a", "typed");
+    dictating(&mut c);
+    c.voice_stream("v1", said("TranscriptText", "spoken"));
+    let outs = seed(&mut c, "b", "for b");
+    assert!(!c.voice().listening());
+    assert!(voice_outs(&outs).contains(&&voice::VoiceOut::ReleaseCapture));
+    let saved: Vec<_> = reqs(&outs)
+        .into_iter()
+        .filter(|r| r.method != "GET")
+        .collect();
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    assert!(saved[0].url.contains("/a/"));
+    assert!(saved[0].body.as_deref().unwrap().contains("typed spoken"));
+    let late = c.voice_stream("v1", said("TranscriptText", "more"));
+    assert!(late.is_empty(), "{late:?}");
+    assert_eq!(c.value(), "for b");
+    assert_eq!(c.dictation_base(), "");
+}
+
+#[test]
+fn a_mistyped_command_stays_in_the_box() {
+    // GF1076.
+    let view = SessionView {
+        ready: true,
+        ..SessionView::default()
+    };
+    for text in ["/compct keep the API notes", "/tmp is full, clean it"] {
+        let mut c = seeded();
+        typed(&mut c, text);
+        let outs = c.submit(&view);
+        assert_eq!(c.value(), text);
+        assert!(
+            calls(&outs).is_empty() && reqs(&outs).is_empty(),
+            "{outs:?}"
+        );
+        assert!(
+            outs.iter()
+                .any(|o| matches!(o, Out::Notice(n) if n.starts_with("Unknown command")))
+        );
+    }
+    // Another letter case names the one command there is.
+    let mut c = seeded();
+    typed(&mut c, "/Compact keep the API notes");
+    let outs = c.submit(&view);
+    assert_eq!(
+        sent_text(&outs).as_deref(),
+        Some("/compact keep the API notes")
+    );
+    assert_eq!(c.value(), "");
+}
+
+#[test]
 fn a_send_stops_dictation_and_keeps_trailing_words() {
     // CC 2.1.335: Send while dictating holds the send, stops the mic keeping
     // the stream open for trailing words, and dispatches once the stream closes.

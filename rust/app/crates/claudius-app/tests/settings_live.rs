@@ -232,7 +232,7 @@ fn a_project_save_sends_only_what_changed_and_follows_the_workspace() {
     );
     assert_eq!(
         patch.to_json(),
-        json!({ "set": { "effortLevel": "high" }, "unset": [] })
+        json!({ "set": { "effortLevel": "high" }, "unset": [], "base": { "effortLevel": "low" } })
     );
     assert_eq!(
         read_json(&file_one),

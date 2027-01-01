@@ -52,6 +52,12 @@ pub(super) fn uuid_or_new(uuid: Option<Value>) -> Value {
     }
 }
 
+/// `text` as the CLI gets it beside its pictures, which take their tokens'
+/// places.
+pub(super) fn without_image_tokens(text: &str) -> String {
+    IMAGE_TOKEN.replace_all(text, "").into_owned()
+}
+
 /// `[command, args]` of a slash send.
 pub(super) fn slash_parts(text: &str) -> (String, String) {
     let t = js::trim(text);

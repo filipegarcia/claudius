@@ -13,9 +13,11 @@
 //! Next's `ResponseCookies` sends them ([`crate::workspaces`]); a missing
 //! customization deletes the customization cookie.
 //!
-//! `DELETE` stops the customization's preview first
-//! ([`claudius_core::preview_server::stop_preview`], D15), while the record
-//! still exists.
+//! `DELETE` answers 409 while a chat works in the customization, another
+//! Claudius has a chat there, or its app is being built. Otherwise it ends
+//! the chats, waits for the preview to stop, removes the folder and then the
+//! entry, which stays if the folder can't be removed (GF445). The TS only
+//! signals the preview, and drops the entry in any case.
 //!
 //! Path safety: `DELETE` removes `<root>/<id>` and `diff` walks
 //! `<root>/<id>/src` only when that is strictly inside the customizations
@@ -27,17 +29,21 @@ use std::borrow::Cow;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::Path;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use claudius_agent::js;
-use claudius_core::customizations::{DiffError, Store};
-use claudius_core::{js_string, log, now_ms, preview_server, runtime_dir};
+use claudius_core::customization_build::get_build_state;
+use claudius_core::customizations::{RemoveError, Store};
+use claudius_core::{
+    customization_files, in_use, js_string, log, node_path, now_ms, preview_server, runtime_dir,
+};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
 use crate::body::{JsonBody, js_member, replace_overflowing_numbers, thrown};
+use crate::customization_actions::start_change;
 use crate::tri;
 use crate::workspaces::{
     COOKIE, COOKIE_CUST, MAX_AGE, deleted_cookie, in_next_order, json_text, utc_string,
@@ -150,11 +156,16 @@ async fn patch_one(Path(id): Path<String>, body: Bytes) -> Response {
     }
 }
 
-async fn delete_one(Path(id): Path<String>) -> Response {
+async fn delete_one(State(app): State<AppState>, Path(id): Path<String>) -> Response {
     let store = Store::from_env();
     if let Err(r) = existing(&store, &id, "/[id]") {
         return *r;
     }
+    let _job = crate::finish::job();
+    let _change = match start_change("delete") {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
     // Deleting would strand an active publish's snapshot (and its revert).
     let publishes = match store.list_publishes(Some(&id)) {
         Ok(p) => p,
@@ -171,11 +182,62 @@ async fn delete_one(Path(id): Path<String>) -> Response {
             &format!("cannot delete: {active} active publish{s}. Revert first."),
         );
     }
-    // `try { await stopPreview(id) } catch {}`: it never throws.
-    preview_server::stop_preview(&id).await;
-    let _job = crate::finish::job();
-    if let Err(e) = store.remove_customization_dir(&id) {
-        tracing::warn!(target: log::API, "[customizations] {e}");
+    // What still runs in the folder would lose its work, or write it anew.
+    let busy = |why: &str| error(StatusCode::CONFLICT, &format!("cannot delete: {why}"));
+    if get_build_state(&id).is_some_and(|b| b["status"] == "building") {
+        return busy("its app is still being built. Wait for the build to finish.");
+    }
+    let src = store.customization_src_dir(&id);
+    let chat = "a chat is still working in it. Wait for it to finish, or stop it.";
+    let live = app.mgr.sessions_by_cwd(&src);
+    if live.iter().any(in_use::is_working) {
+        return busy(chat);
+    }
+    let (at, me) = (src.clone(), app.mgr.lock_identity());
+    match tokio::task::spawn_blocking(move || in_use::folder(&at, &me)).await {
+        Ok(None) => {}
+        Ok(Some(other)) => {
+            return error(
+                StatusCode::CONFLICT,
+                &other.refusal("this customization can't be deleted"),
+            );
+        }
+        Err(e) => return failed("/[id]", e),
+    }
+    // Held to the end, so a tab that reconnects doesn't start one again.
+    let mut _holds = Vec::new();
+    loop {
+        let ids = app.mgr.ids_in_cwd(&src);
+        if ids.is_empty() {
+            break;
+        }
+        for chat_id in ids {
+            match app.mgr.hold(&chat_id).await {
+                Ok(hold) => _holds.push(hold),
+                Err(_) => return busy(chat),
+            }
+        }
+    }
+    let Some(_stopped) = preview_server::stop_for_delete(&store, &id).await else {
+        return busy("its preview is starting, or doesn't stop. Try again in a moment.");
+    };
+    // The entry goes last: without it nobody finds what is left.
+    let (at, of) = (store.clone(), id.clone());
+    match tokio::task::spawn_blocking(move || at.remove_customization_dir(&of)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e @ RemoveError::Outside(_))) => {
+            tracing::warn!(target: log::API, "[customizations] {e}");
+        }
+        Ok(Err(e)) => {
+            tracing::warn!(target: log::API, "[customizations] {e}");
+            return error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!(
+                    "The customization wasn't deleted completely, so it stays in the list: {e}"
+                ),
+            );
+        }
+        Err(e) => return failed("/[id]", e),
     }
     if let Err(e) = store.delete_customization_record(&id) {
         return failed("/[id]", e);
@@ -235,11 +297,16 @@ async fn diff(Path(id): Path<String>) -> Response {
         return *r;
     }
     let live = runtime_dir::live_source_dir();
-    let res = tokio::task::spawn_blocking(move || store.compute_diff(&id, &live)).await;
-    match res {
-        Ok(Ok(summary)) => json_text(StatusCode::OK, &summary),
-        Ok(Err(DiffError::Fs(e))) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.message),
-        Ok(Err(DiffError::Outside)) => error(StatusCode::FORBIDDEN, "path outside allowed root"),
+    // `computeDiff`, without the files that only the live source changed: the
+    // page shows this as what a publish will do (GF248).
+    let src = node_path::resolve(&[&store.customization_src_dir(&id)]);
+    if !src.starts_with(&format!("{}/", store.root())) {
+        return error(StatusCode::FORBIDDEN, "path outside allowed root");
+    }
+    let res = tokio::task::spawn_blocking(move || customization_files::plan(&store, &live, &id));
+    match res.await {
+        Ok(Ok(plan)) => json_text(StatusCode::OK, &plan.to_diff()),
+        Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e}")),
         Err(e) => failed("/[id]/diff", e),
     }
 }

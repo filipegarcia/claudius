@@ -23,7 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as A11yRole};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role as A11yRole};
 use claudius_client::effect::FetchOutcome;
 use claudius_core::peer_source::{OpenElsewhereInfo, open_elsewhere_notice, open_elsewhere_title};
 use claudius_gpui_theme::ThemeName;
@@ -61,8 +61,7 @@ pub fn open_elsewhere_el(
     Some(
         banner_row("open-elsewhere-notice", &amber)
             .id("open-elsewhere-notice")
-            .role(A11yRole::Status)
-            .aria_value(text.clone())
+            .a11y_message(Message::Status, Live::Polite, text.clone())
             .tooltip(tooltip(open_elsewhere_title(info)))
             .child(icon(IconName::MonitorSmartphone, 14., amber.text))
             .child(
@@ -78,7 +77,6 @@ pub fn open_elsewhere_el(
                     .on_click(on_dismiss)
                     .a11y(),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }
@@ -92,6 +90,39 @@ pub(crate) fn open_elsewhere_notice_el(p: &Pane, h: &NoticeHost) -> Option<AnyEl
         info.as_ref(),
         h.theme,
         h.on(|this, at, _, cx| this.dismiss_open_elsewhere_in(at, cx)),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// A session that doesn't open (GF1106; the TS shows nothing)
+
+pub const SLOW_OPEN_TEXT: &str = "This chat is taking a long time to open.";
+
+/// Over a pane whose session doesn't open: what happens, and "Try again"
+/// for a session that exists (a new one could be made twice).
+pub(crate) fn slow_open_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let slow = p.chat.as_ref()?.snapshot().slow_open?;
+    let amber = Amber::new();
+    let again = p.tab.clone().filter(|_| slow.again).map(|tab| {
+        banner_button("slow-open-again", &amber)
+            .ml_auto()
+            .pressable(A11yRole::Button, "Try again", h.theme)
+            .child("Try again")
+            .on_click(h.on(move |this, at, _, cx| {
+                if let Some(chat) = this.pane(at, cx).and_then(|p| p.chat) {
+                    chat.open_again(&tab);
+                }
+            }))
+            .a11y()
+    });
+    Some(
+        banner_row("slow-open", &amber)
+            .id("slow-open")
+            .a11y_message(Message::Status, Live::Polite, SLOW_OPEN_TEXT)
+            .child(icon(IconName::Clock, 14., amber.text))
+            .child(div().min_w_0().child(SLOW_OPEN_TEXT))
+            .children(again)
+            .into_any_element(),
     )
 }
 
@@ -237,8 +268,7 @@ pub fn memory_el(
     let text = format!("{MEMORY_LEAD} {reason}");
     banner_row("memory-index-limit-notice", &amber)
         .id("memory-index-limit-notice")
-        .role(A11yRole::Status)
-        .aria_value(text.clone())
+        .a11y_message(Message::Status, Live::Polite, text.clone())
         .child(icon(IconName::BookOpen, 14., amber.text))
         .child(
             div()
@@ -261,7 +291,6 @@ pub fn memory_el(
                 .on_click(on_dismiss)
                 .a11y(),
         )
-        .a11y_live(Live::Polite)
         .into_any_element()
 }
 

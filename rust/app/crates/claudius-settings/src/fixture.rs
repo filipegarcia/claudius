@@ -71,9 +71,18 @@ impl FixtureSettingsData {
         self
     }
 
-    /// The patches saved so far: `(scope, cwd, patch)`.
+    /// The patches saved so far: `(scope, cwd, patch)`, each without its
+    /// `base` ([`Self::bases`]).
     pub fn patches(&self) -> Vec<(Scope, String, SettingsPatch)> {
-        self.patches.lock().expect("fixture patches lock").clone()
+        let mut all = self.patches.lock().expect("fixture patches lock").clone();
+        all.iter_mut().for_each(|p| p.2.base = None);
+        all
+    }
+
+    /// The `base` of each patch saved so far.
+    pub fn bases(&self) -> Vec<Option<serde_json::Map<String, Value>>> {
+        let all = self.patches.lock().expect("fixture patches lock");
+        all.iter().map(|p| p.2.base.clone()).collect()
     }
 
     /// The resolves posted so far: `(import id, wsIndex, decision)`.
@@ -220,6 +229,7 @@ mod tests {
         let patch = SettingsPatch {
             set,
             unset: vec!["theme".into()],
+            base: None,
         };
         futures::executor::block_on(data.save_patch(Scope::User, "/x", patch.clone())).unwrap();
         assert_eq!(

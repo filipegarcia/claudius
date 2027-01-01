@@ -53,11 +53,20 @@ impl LockIdentity {
     }
 }
 
-/// A lock file's `{pid, pidStartedAt, host, takenAt}`.
+/// The CLI that a lock's owner runs for the session.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cli {
+    pub pid: i64,
+    pub started_at: f64,
+}
+
+/// A lock file's `{pid, pidStartedAt, host, takenAt}`, and this server's
+/// `{cliPid, cliPidStartedAt}`, which the TS doesn't write and skips.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionLock {
     pub who: LockIdentity,
     pub taken_at: f64,
+    pub cli: Option<Cli>,
 }
 
 /// What the 409 and `claim_lost` say about an owner: `{pid, host, takenAt}`.
@@ -228,6 +237,12 @@ fn parse_lock(text: &str) -> Option<SessionLock> {
     };
     let host = o.get("host")?.as_str()?.to_owned();
     let taken_at = o.get("takenAt")?.as_f64()?;
+    let cli = || {
+        Some(Cli {
+            pid: o.get("cliPid")?.as_i64().filter(|p| *p > 1)?,
+            started_at: o.get("cliPidStartedAt")?.as_f64()?,
+        })
+    };
     Some(SessionLock {
         who: LockIdentity {
             pid: pid as i64,
@@ -235,6 +250,7 @@ fn parse_lock(text: &str) -> Option<SessionLock> {
             host,
         },
         taken_at,
+        cli: cli(),
     })
 }
 
@@ -253,12 +269,16 @@ pub fn read_session_lock(id: &str) -> Option<SessionLock> {
 
 /// The lock file's text: `JSON.stringify(lock, null, 2)` and a newline.
 pub fn lock_text(lock: &SessionLock) -> String {
-    let v = json!({
+    let mut v = json!({
         "pid": lock.who.pid,
         "pidStartedAt": lock.who.pid_started_at.map_or(Value::Null, num),
         "host": lock.who.host,
         "takenAt": num(lock.taken_at),
     });
+    if let Some(cli) = lock.cli {
+        v["cliPid"] = json!(cli.pid);
+        v["cliPidStartedAt"] = num(cli.started_at);
+    }
     format!("{}\n", serde_json::to_string_pretty(&v).unwrap_or_default())
 }
 
@@ -316,11 +336,74 @@ pub fn acquire_session_lock(
     let lock = SessionLock {
         who: me.clone(),
         taken_at: next_taken_at(),
+        cli: None,
     };
     if write_session_lock(id, &lock) {
         held().insert(id.to_owned(), me.clone());
     }
     Ok(lock)
+}
+
+/// Notes in the lock that `me` holds on `<id>` which CLI runs the session,
+/// for [`end_left_cli`]. Blocking.
+pub fn note_cli(id: &str, me: &LockIdentity, pid: u32) {
+    let pid = i64::from(pid);
+    let Some(started_at) = pid_start_time(pid) else {
+        return;
+    };
+    // Not after its release, which takes it out of here before the file.
+    let held = held();
+    if held.get(id).is_some_and(|who| who.same_process(me))
+        && let Some(lock) = read_session_lock(id).filter(|l| l.who.same_process(me))
+    {
+        let cli = Some(Cli { pid, started_at });
+        write_session_lock(id, &SessionLock { cli, ..lock });
+    }
+}
+
+/// How long a CLI has to exit after SIGTERM.
+const LEFT_CLI_MS: u64 = 5_000;
+
+/// Ends the CLI that a Claudius left on `<id>` when it crashed: it can go on
+/// with its turn, and a second one on the transcript would both write to it.
+/// Only one that is proven to be that CLI, by its pid and start time, and
+/// only when the Claudius that ran it is gone. The TS starts the second one.
+/// Returns once it's gone, or after a few seconds. Blocking.
+pub fn end_left_cli(id: &str, me: &LockIdentity) {
+    let Some(lock) = read_session_lock(id).filter(|l| !l.who.same_process(me)) else {
+        return;
+    };
+    let Some(cli) = lock.cli else { return };
+    let runs = |pid, started| pid_start_time(pid) == Some(started);
+    let owner_gone = !crate::scheduler::pid_alive(lock.who.pid as f64)
+        || lock
+            .who
+            .pid_started_at
+            .is_some_and(|at| pid_start_time(lock.who.pid).is_some_and(|now| now != at));
+    if !owner_gone || !runs(cli.pid, cli.started_at) {
+        return;
+    }
+    tracing::warn!(target: crate::log::SESSION, id, pid = cli.pid, "ending the CLI that a stopped Claudius left on this chat");
+    #[cfg(unix)]
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        let Ok(pid) = libc::pid_t::try_from(cli.pid) else {
+            return;
+        };
+        if !runs(cli.pid, cli.started_at) {
+            return;
+        }
+        // SAFETY: plain kill(2).
+        unsafe {
+            libc::kill(pid, signal);
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(LEFT_CLI_MS);
+        while std::time::Instant::now() < end {
+            if !crate::scheduler::pid_alive(cli.pid as f64) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
 }
 
 /// `checkSessionLock(id, self)`: an owner's re-check. `None` while `<id>`'s
@@ -420,12 +503,21 @@ mod tests {
                 host: "h".into(),
             },
             taken_at: 1_767_225_600_000.0,
+            cli: None,
         };
         assert_eq!(
             lock_text(&lock),
             "{\n  \"pid\": 42,\n  \"pidStartedAt\": null,\n  \"host\": \"h\",\n  \"takenAt\": 1767225600000\n}\n"
         );
-        assert_eq!(parse_lock(&lock_text(&lock)), Some(lock));
+        assert_eq!(parse_lock(&lock_text(&lock)), Some(lock.clone()));
+        let with_cli = SessionLock {
+            cli: Some(Cli {
+                pid: 43,
+                started_at: 1_767_225_601_000.0,
+            }),
+            ..lock
+        };
+        assert_eq!(parse_lock(&lock_text(&with_cli)), Some(with_cli));
         assert_eq!(parse_lock("{\"pid\": \"1\", \"host\": \"h\"}"), None);
         assert_eq!(
             parse_lock("{\"pid\": 1.5, \"pidStartedAt\": null, \"host\": \"h\", \"takenAt\": 1}"),

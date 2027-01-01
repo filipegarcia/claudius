@@ -524,6 +524,12 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         if let Some(batch) = step.get("concurrent") {
             let batch = batch.as_array().unwrap();
             let before = world.snapshot();
+            for r in batch {
+                if r["request"]["method"] == "POST" {
+                    let body = r["request"]["body"].as_str();
+                    put_in_place(&world, &world.sub(body.unwrap()));
+                }
+            }
             let got = concurrently(&world, server.port, batch);
             let after = world.snapshot();
             let want: Vec<_> = batch.iter().map(|r| expected(&r["got"])).collect();
@@ -544,7 +550,32 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         let before = world.snapshot();
         let from = log_lines(&log).len();
         let out_from = std::fs::metadata(&out).map_or(0, |m| m.len() as usize);
-        let (status, ctype, text) = request(server.port, method, &url, body.as_deref());
+        let mut answer = request(server.port, method, &url, body.as_deref());
+        if answer.0 == 409 && step["got"]["status"] == 200 {
+            // "Add" over another server of that name: the TS replaces it
+            // (GF365). One that is there already goes through.
+            assert!(answer.2.contains("already exists"), "{}", answer.2);
+            assert_eq!(changes(&before, &world.snapshot()), json!([]));
+            assert!(put_in_place(&world, body.as_deref().unwrap()));
+            answer = request(server.port, method, &url, body.as_deref());
+        }
+        if step["got"]["status"] == 200 && answer.2.contains("Workspace folder `") {
+            // The TS makes a project folder that is gone again (GF896).
+            let b: Value = serde_json::from_str(body.as_deref().unwrap()).unwrap();
+            assert_eq!(changes(&before, &world.snapshot()), json!([]));
+            std::fs::create_dir(b["cwd"].as_str().unwrap()).unwrap();
+            answer = request(server.port, method, &url, body.as_deref());
+        }
+        if answer.2.contains("Workspace folder `") {
+            // Or fails to.
+            let want = &step["got"];
+            assert!(
+                want["body"].as_str().unwrap().contains(", mkdir '"),
+                "{want}"
+            );
+            answer.2 = world.sub(want["body"].as_str().unwrap());
+        }
+        let (status, ctype, text) = answer;
         let want_error = logged_error(&step["got"]).map(|t| world.sub(t));
         let logged = want_error.as_ref().map(|t| {
             let o = world.mask_temps(&output_since(&out, out_from));
@@ -616,6 +647,29 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         .into();
     assert_eq!(end, group["final"], "{name}: the watched paths at the end");
     tally
+}
+
+/// Gives the server that `body` adds its new config in the file, if one of
+/// that name is there: "Add" refuses to replace it (GF365), and lets one pass
+/// that is there as it is. Whether there was one.
+fn put_in_place(world: &World, body: &str) -> bool {
+    let b: Value = serde_json::from_str(body).unwrap();
+    let file = world.root.join(match b["scope"].as_str() {
+        Some("user") => "home/.claude/settings.json",
+        Some("project") => "project/.mcp.json",
+        _ => return false,
+    });
+    let name = claudius_core::db_agents::js_string(&b["name"]).unwrap();
+    let Ok(text) = std::fs::read_to_string(&file) else {
+        return false;
+    };
+    let mut v: Value = serde_json::from_str(&text).unwrap();
+    let Some(there) = v.pointer_mut("/mcpServers").and_then(|s| s.get_mut(&name)) else {
+        return false;
+    };
+    *there = b["config"].clone();
+    std::fs::write(&file, claudius_agent::js::stringify(&v)).unwrap();
+    true
 }
 
 #[test]

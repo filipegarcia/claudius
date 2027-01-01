@@ -139,6 +139,14 @@ pub enum McpConfigError {
         ".mcp.json lists its servers at the top level. Move them under \"mcpServers\" first, then add this server."
     )]
     JsonShape,
+    /// Adding a server under a name the file already has (GF365).
+    #[error(
+        "A server named \"{0}\" already exists in this scope. Pick another name, or remove it first."
+    )]
+    Exists(String),
+    /// The project's folder is gone (GF896).
+    #[error("{0}")]
+    NoFolder(String),
 }
 
 impl McpConfigError {
@@ -152,7 +160,9 @@ impl McpConfigError {
             }
             McpConfigError::Write(e) => e.to_string(),
             McpConfigError::PathInjection(m) => (*m).to_owned(),
-            McpConfigError::JsonShape => self.to_string(),
+            McpConfigError::JsonShape | McpConfigError::Exists(_) | McpConfigError::NoFolder(_) => {
+                self.to_string()
+            }
         }
     }
 
@@ -970,6 +980,35 @@ pub fn target_file(scope: Scope, cwd: &str) -> Result<PathBuf> {
 /// ([`settings::with_settings_file_lock`], CC 2.1.330).
 pub async fn upsert_server(scope: Scope, cwd: &str, name: &str, config: &Value) -> Result<()> {
     settings::with_settings_file_lock(target_file(scope, cwd)?, || {
+        upsert_server_unlocked(scope, cwd, name, config)
+    })
+}
+
+/// "Add" on the MCP page. Unlike the TS, which replaces it, an entry of the
+/// same name is refused (GF365), unless it is the same already; so is a
+/// project whose folder is gone (GF896).
+pub async fn add_server(scope: Scope, cwd: &str, name: &str, config: &Value) -> Result<()> {
+    settings::with_settings_file_lock(target_file(scope, cwd)?, || {
+        if scope != Scope::User
+            && let Some(gone) = crate::save_guard::folder_gone(cwd)
+        {
+            return Err(McpConfigError::NoFolder(gone));
+        }
+        let current = if scope == Scope::Project {
+            read_json(cwd, ".mcp.json")?.unwrap_or_default()
+        } else {
+            read_settings_value(scope, cwd)?
+        };
+        // Own entries only: what isn't a plain object goes on to the TS's
+        // own errors.
+        if let Some(there) = current
+            .get("mcpServers")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get(name))
+            && there != config
+        {
+            return Err(McpConfigError::Exists(name.to_owned()));
+        }
         upsert_server_unlocked(scope, cwd, name, config)
     })
 }
