@@ -967,6 +967,7 @@ fn p_listing(p: &PluginsPage) -> Listing {
         installed_live: p.installed_live,
         installed_error: p.installed_error.clone(),
         plugin_errors: p.plugin_errors.clone(),
+        managed_not_read: None,
     }
 }
 

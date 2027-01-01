@@ -812,6 +812,25 @@ pub fn matcher_text(group: &Value) -> String {
     }
 }
 
+/// What is wrong with a saved group's matcher on `event`, and why.
+pub fn matcher_problem(event: &str, group: &Value) -> Option<(&'static str, String)> {
+    let matcher = group.get("matcher").and_then(Value::as_str)?;
+    if matcher.is_empty() || matcher == "*" {
+        return None;
+    }
+    if !claudius_core::hooks::matcher_allowed(event) {
+        return Some((
+            "ignored",
+            format!("{event} has no matcher: these hooks run every time"),
+        ));
+    }
+    let server = claudius_core::hooks::server_only_matcher(event, matcher)?;
+    Some((
+        "matches no tool",
+        format!("{server} is no tool's name. For every tool of that server: {server}__.*"),
+    ))
+}
+
 /// A group's handlers (`g.hooks`): an array's items, else none.
 pub fn group_handlers(group: &Value) -> &[Value] {
     match group.get("hooks") {
@@ -1038,6 +1057,15 @@ pub fn handler_pieces(event: &str, h: &Value) -> Vec<Piece> {
             PieceKind::Muted,
             format!("if={}", react_text(h.get("if"))),
         ));
+        if !claudius_core::hooks::if_allowed(event) {
+            out.push(
+                Piece::new(PieceKind::Warn, "never runs")
+                    .title(format!(
+                        "Claude Code doesn't run a hook with an \"if\" on {event}. Remove it and add it again without one."
+                    ))
+                    .test_id("hook-if-never-runs"),
+            );
+        }
     }
     out
 }

@@ -183,6 +183,36 @@ pub fn assert_valid_agent_name(name: &Value) -> Result<(), String> {
     Ok(())
 }
 
+const PERMISSION_MODES: [&str; 6] = [
+    "default",
+    "acceptEdits",
+    "bypassPermissions",
+    "plan",
+    "dontAsk",
+    "auto",
+];
+
+/// The first field of a sent definition that limits the agent and wouldn't
+/// be kept, and what it must be.
+pub fn lost_limit(input: Option<&Value>) -> Option<String> {
+    let o = input?.as_object()?;
+    let field = |k: &str| o.get(k).filter(|v| !v.is_null());
+    for k in ["tools", "disallowedTools"] {
+        let names = |v: &Value| v.as_array().is_some_and(|a| a.iter().all(is_string));
+        if field(k).is_some_and(|v| !names(v)) {
+            return Some(format!("{k} must be a list of tool names"));
+        }
+    }
+    let mode = |v: &Value| as_str(v).is_some_and(|m| PERMISSION_MODES.contains(&m));
+    if field("permissionMode").is_some_and(|v| !mode(v)) {
+        return Some(format!(
+            "permissionMode must be one of {}",
+            PERMISSION_MODES.join(", ")
+        ));
+    }
+    field("mcpServers").map(|_| "mcpServers can't be saved for an agent here".to_owned())
+}
+
 /// `coerceAgentDefinition(input)`: the SDK fields of `input`, in this order,
 /// or `None` without a description and a prompt (both non-blank).
 pub fn coerce_agent_definition(input: Option<&Value>) -> Option<Value> {
@@ -249,15 +279,7 @@ pub fn coerce_agent_definition(input: Option<&Value>) -> Option<Value> {
     if let Some(v) = effort {
         def.insert("effort".into(), v);
     }
-    let modes = [
-        "default",
-        "acceptEdits",
-        "bypassPermissions",
-        "plan",
-        "dontAsk",
-        "auto",
-    ];
-    if let Some(v) = one_of("permissionMode", &modes) {
+    if let Some(v) = one_of("permissionMode", &PERMISSION_MODES) {
         def.insert("permissionMode".into(), v);
     }
     Some(Value::Object(def))

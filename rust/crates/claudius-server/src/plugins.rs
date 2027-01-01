@@ -115,18 +115,19 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
             Err(e) => installed_error = Value::String(e),
         }
     }
-    json_text(
-        StatusCode::OK,
-        &json!({
-            "cwd": cwd,
-            "scopes": scopes,
-            "managedPlugins": managed_plugins,
-            "installed": installed,
-            "installedLive": installed_live,
-            "installedError": installed_error,
-            "pluginErrors": plugin_errors,
-        }),
-    )
+    let mut answer = json!({
+        "cwd": cwd,
+        "scopes": scopes,
+        "managedPlugins": managed_plugins,
+        "installed": installed,
+        "installedLive": installed_live,
+        "installedError": installed_error,
+        "pluginErrors": plugin_errors,
+    });
+    if let Some(note) = claudius_core::managed_settings::resolve_not_read_note() {
+        answer["managedNotRead"] = Value::String(note);
+    }
+    json_text(StatusCode::OK, &answer)
 }
 
 /// `POST /api/plugins`.

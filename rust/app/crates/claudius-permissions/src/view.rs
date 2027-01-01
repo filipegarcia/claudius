@@ -695,6 +695,12 @@ impl Render for PermissionsScreen {
                     .map(|e| save_banner("permissions-save-error", e)),
             )
             .children(
+                p.rules
+                    .managed_not_read
+                    .clone()
+                    .map(|e| save_banner("permissions-managed-not-read", e)),
+            )
+            .children(
                 p.auto_mode_save_error
                     .clone()
                     .map(|e| save_banner("auto-mode-save-error", e)),

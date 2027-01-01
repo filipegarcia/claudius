@@ -614,6 +614,7 @@ impl PluginsData for FixturePluginsData {
                     } else {
                         Vec::new()
                     },
+                    managed_not_read: None,
                 })
             })
         }

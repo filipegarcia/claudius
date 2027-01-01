@@ -124,6 +124,63 @@ fn a_hook_claude_code_would_not_read_is_refused() {
 }
 
 #[test]
+fn an_if_is_for_the_events_that_read_it() {
+    let f = Fixture::new(&[]);
+    let group = hook(json!({"if": "Bash(git *)"}));
+    for event in ["Stop", "UserPromptSubmit", "ConfigChange"] {
+        let (status, text) = f.send(
+            "POST",
+            "/api/hooks",
+            json!({"event": event, "group": group}),
+        );
+        assert_eq!(status, 400, "{event}: {text}");
+        assert!(text.contains("never runs on"), "{text}");
+        assert!(!f.local.exists());
+    }
+    for event in ["PreToolUse", "PreSkillShellCommand"] {
+        let (status, text) = f.send(
+            "POST",
+            "/api/hooks",
+            json!({"event": event, "group": group}),
+        );
+        assert_eq!(status, 200, "{event}: {text}");
+    }
+    f.stop();
+}
+
+#[test]
+fn an_agents_limits_are_kept_or_refused() {
+    let f = Fixture::new(&[]);
+    let put = |extra: Value| {
+        let mut def = json!({"description": "d", "prompt": "p"});
+        for (k, v) in extra.as_object().unwrap() {
+            def[k] = v.clone();
+        }
+        f.send(
+            "PUT",
+            "/api/agents/db",
+            json!({"name": "a", "definition": def}),
+        )
+    };
+    for (field, value) in [
+        ("tools", json!("Read")),
+        ("tools", json!([1])),
+        ("disallowedTools", json!("Bash")),
+        ("permissionMode", json!("careful")),
+        ("mcpServers", json!(["x"])),
+    ] {
+        let (status, text) = put(json!({field: value}));
+        assert_eq!(status, 400, "{field}: {text}");
+        assert!(text.contains(field), "{text}");
+    }
+    let good = json!({"tools": ["Read"], "disallowedTools": [], "permissionMode": "plan"});
+    let (status, text) = put(good);
+    assert_eq!(status, 200, "{text}");
+    assert!(text.contains(r#""tools":["Read"]"#), "{text}");
+    f.stop();
+}
+
+#[test]
 fn a_removal_is_for_the_hook_it_names() {
     let f = Fixture::new(&[]);
     let (a, b) = (hook(json!({"command": "a"})), hook(json!({"command": "b"})));

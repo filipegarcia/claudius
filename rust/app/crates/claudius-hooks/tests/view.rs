@@ -371,7 +371,8 @@ fn the_add_form_checks_then_posts_the_group() {
     assert!(!ui.drawn("hook-onfailure-event-hint"));
     ui.fill(Field::Command, " ./notify.sh ");
     ui.fill(Field::Timeout, "15");
-    ui.fill(Field::If, "Bash(git *)");
+    // `Stop` reads neither.
+    assert!(!ui.drawn("hook-form-if") && !ui.drawn("hook-form-matcher"));
     ui.click("hook-form-save");
     assert_eq!(
         ui.data.calls()[1],
@@ -380,7 +381,7 @@ fn the_add_form_checks_then_posts_the_group() {
             cwd: DEMO_CWD.into(),
             event: "Stop".into(),
             group: json!({"hooks": [{"type": "command", "command": "./notify.sh", "timeout": 15,
-                "async": true, "onFailure": "block", "if": "Bash(git *)"}]}),
+                "async": true, "onFailure": "block"}]}),
         }
     );
     // Ok: the form closes and the list is read again.

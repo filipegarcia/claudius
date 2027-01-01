@@ -150,6 +150,8 @@ pub struct Listing {
     /// CC 2.1.349 — true only when `installed` came from a live session's reload.
     pub installed_live: bool,
     pub installed_error: Option<String>,
+    /// Why the organization's decisions may be missing.
+    pub managed_not_read: Option<String>,
     pub plugin_errors: Vec<PluginLoadError>,
 }
 
@@ -331,6 +333,10 @@ pub fn listing_from_json(v: &Value) -> Listing {
             None | Some(Value::Null) => None,
             e => Some(js::to_string(e)),
         },
+        managed_not_read: v
+            .get("managedNotRead")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         plugin_errors: v
             .get("pluginErrors")
             .and_then(Value::as_array)

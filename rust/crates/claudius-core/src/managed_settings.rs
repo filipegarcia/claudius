@@ -1873,6 +1873,32 @@ pub fn resolve_machine_policy(_cwd: &str) -> Vec<&'static str> {
     machine_policy(&os, &file_tier(&os, &managed_dir(), wsl_windows_dir()))
 }
 
+/// What a page says when a source of the managed settings
+/// ([`machine_policy`]'s kinds) couldn't be read.
+pub fn not_read_note(kinds: &[&str]) -> Option<String> {
+    if kinds.is_empty() {
+        return None;
+    }
+    let what: Vec<&str> = kinds
+        .iter()
+        .map(|kind| match *kind {
+            "profile" => "the configuration profile",
+            "registry" => "the registry policy",
+            _ => "the managed settings file",
+        })
+        .collect();
+    Some(format!(
+        "Your organization's managed settings couldn't be read in full ({}). What they allow, \
+         block or decide may be missing here.",
+        what.join(", ")
+    ))
+}
+
+/// [`not_read_note`] for this computer.
+pub fn resolve_not_read_note() -> Option<String> {
+    not_read_note(&resolve_machine_policy(""))
+}
+
 /// `ManagedModelPolicy` (managed-model-policy.ts).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManagedModelPolicy {
@@ -2895,5 +2921,15 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(tag(&source.current()), Some("new".into()));
+    }
+
+    #[test]
+    fn a_source_that_didnt_load_is_named() {
+        assert_eq!(not_read_note(&[]), None);
+        let note = not_read_note(&["profile", "file"]).unwrap();
+        assert!(
+            note.contains("(the configuration profile, the managed settings file)"),
+            "{note}"
+        );
     }
 }

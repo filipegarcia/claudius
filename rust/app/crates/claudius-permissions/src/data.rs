@@ -115,8 +115,7 @@ pub enum SaveReply {
     Ok(Option<Value>),
     /// Not ok: the status and `await res.json().catch(() => null)`.
     Failed { status: u16, body: Option<Value> },
-    /// The fetch rejected: the TS doesn't catch it (the optimistic change
-    /// stays). Its message.
+    /// The fetch rejected: its message.
     Rejected(String),
 }
 

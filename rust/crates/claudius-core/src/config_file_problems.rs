@@ -25,6 +25,8 @@ use crate::telemetry_env;
 pub enum ConfigFileKind {
     Agent,
     Skill,
+    /// A command file whose limits don't count.
+    Command,
     Keybindings,
     Telemetry,
     Memory,
@@ -37,6 +39,7 @@ impl ConfigFileKind {
         match self {
             ConfigFileKind::Agent => "agent",
             ConfigFileKind::Skill => "skill",
+            ConfigFileKind::Command => "command",
             ConfigFileKind::Keybindings => "keybindings",
             ConfigFileKind::Telemetry => "telemetry",
             ConfigFileKind::Memory => "memory",
@@ -233,7 +236,8 @@ pub fn scope_file_problems(
     };
     if let Ok(skills) = skills::list_skills(home, skill_scope, project_cwd) {
         for s in skills {
-            if let Some(reason) = problem_of(&s.raw) {
+            let reason = skills::lost_user_only(&s.raw).or_else(|| problem_of(&s.raw));
+            if let Some(reason) = reason {
                 out.push(ConfigFileProblem {
                     kind: ConfigFileKind::Skill,
                     scope,
@@ -247,6 +251,68 @@ pub fn scope_file_problems(
         }
     }
 
+    let root = match scope {
+        ConfigFileScope::User => home,
+        ConfigFileScope::Project => project_cwd,
+    };
+    for (name, path, raw) in command_files(root) {
+        if let Some(reason) = skills::lost_user_only(&raw) {
+            out.push(ConfigFileProblem {
+                kind: ConfigFileKind::Command,
+                scope,
+                name,
+                path,
+                reason,
+                workspace: workspace.clone(),
+                project_root: None,
+            });
+        }
+    }
+
+    out
+}
+
+/// The command files under `<root>/.claude/commands`, its folders included:
+/// each one's name, path and text.
+fn command_files(root: &str) -> Vec<(String, String, String)> {
+    const DEPTH: usize = 8;
+    const MOST: usize = 2000;
+    let mut out = Vec::new();
+    let mut folders = vec![(crate::node_path::join(&[root, ".claude", "commands"]), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= MOST {
+                return out;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() && depth < DEPTH {
+                folders.push((path.to_string_lossy().into_owned(), depth + 1));
+                continue;
+            }
+            let md = path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"));
+            // A linked file counts; a pipe would never end.
+            if !md || !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+                continue;
+            }
+            if let Ok(bytes) = std::fs::read(&path) {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                out.push((
+                    format!("/{name}"),
+                    path.to_string_lossy().into_owned(),
+                    String::from_utf8_lossy(&bytes).into_owned(),
+                ));
+            }
+        }
+    }
+    out.sort();
     out
 }
 
@@ -400,11 +466,20 @@ pub fn list_config_file_problems(
 
     let mut seen = HashSet::new();
     all.retain(|p| seen.insert(p.path.clone()));
+    // What Claude can run by itself comes first.
+    all.sort_by_key(|p| !p.reason.starts_with(skills::CLAUDE_CAN_RUN));
     all
 }
 
 fn problem_link(p: &ConfigFileProblem) -> CheckLink {
     match p.kind {
+        ConfigFileKind::Command => CheckLink {
+            href: match &p.workspace {
+                Some(ws) => format!("/{}/files", ws.id),
+                None => "/files".into(),
+            },
+            label: "Open Files".into(),
+        },
         ConfigFileKind::Keybindings => CheckLink {
             href: "/keybindings".into(),
             label: "Open Keybindings".into(),
@@ -502,6 +577,7 @@ pub fn config_file_checks(problems: &[ConfigFileProblem]) -> Vec<ConfigFileCheck
             let what = match p.kind {
                 ConfigFileKind::Agent => "Broken agent",
                 ConfigFileKind::Skill => "Broken skill",
+                ConfigFileKind::Command => "Broken command",
                 ConfigFileKind::Keybindings => "Broken keybindings.json",
                 ConfigFileKind::Telemetry | ConfigFileKind::Memory | ConfigFileKind::Settings => {
                     unreachable!()
@@ -518,7 +594,9 @@ pub fn config_file_checks(problems: &[ConfigFileProblem]) -> Vec<ConfigFileCheck
                 label,
                 status: "warn",
                 detail: format!("{} \u{2014} {}", p.path, p.reason),
-                link: Some(problem_link(p)),
+                // No page shows the user's own commands.
+                link: (p.kind != ConfigFileKind::Command || p.workspace.is_some())
+                    .then(|| problem_link(p)),
                 category: "config-files",
             }
         })
@@ -724,5 +802,38 @@ mod tests {
         let problems = list_config_file_problems(home, &[ws], None, ProblemSet::All);
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].scope, ConfigFileScope::User);
+    }
+
+    #[test]
+    fn a_lost_user_only_mark_is_the_first_row() {
+        let home = tempfile::tempdir().unwrap();
+        let claude = home.path().join(".claude");
+        let write = |rel: &str, text: &str| {
+            let path = claude.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let marked = |first: &str, rest: &str| {
+            format!("{first}---\nname: x\ndisable-model-invocation: true\n{rest}---\nGo.\n")
+        };
+        write("agents/a.md", "---\n- x\n  y: [\n---\nx\n");
+        write("skills/blank/SKILL.md", &marked("\n", ""));
+        write("skills/broken/SKILL.md", &marked("", "- x\n  y: [\n"));
+        write("skills/fine/SKILL.md", &marked("", ""));
+        write("commands/ops/deploy.md", &marked("", "- x\n  y: [\n"));
+        write("commands/fine.md", &marked("", ""));
+        write("commands/other.md", "---\n- x\n  y: [\n---\nx\n");
+        let home = home.path().to_str().unwrap();
+        let env = HashMap::new();
+        let found = list_config_file_problems(home, &[], Some(&env), ProblemSet::All);
+        let names: Vec<&str> = found.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["blank", "broken", "/deploy", "a"]);
+        for check in &config_file_checks(&found)[..3] {
+            assert!(
+                check.detail.contains(skills::CLAUDE_CAN_RUN),
+                "{}",
+                check.detail
+            );
+        }
     }
 }

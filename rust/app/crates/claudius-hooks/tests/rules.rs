@@ -1901,3 +1901,63 @@ fn the_model_switch_events_read_as_the_ts_and_a_search_shows_their_section() {
     assert_eq!(cats.len(), 1);
     assert_eq!(cats[0].visible.len(), 2);
 }
+
+/// `if` and the matcher on the events that read them.
+#[test]
+fn fields_an_event_doesnt_read_arent_sent() {
+    let texts = Texts {
+        command: "c".into(),
+        matcher: "x".into(),
+        if_rule: "Bash(git *)".into(),
+        ..Texts::default()
+    };
+    let group = |event: &'static str, t: &Texts| {
+        let mut f = AddForm::new(1);
+        f.set_event(event);
+        f.validate(t).map(|(_, g)| g)
+    };
+    let plain = json!([{"type": "command", "command": "c"}]);
+    assert_eq!(group("Stop", &texts).unwrap(), json!({"hooks": plain}));
+    assert_eq!(
+        group("SessionStart", &texts).unwrap(),
+        json!({"matcher": "x", "hooks": plain})
+    );
+    let g = group("PreToolUse", &texts).unwrap();
+    assert_eq!(g["hooks"][0]["if"], "Bash(git *)");
+    // A server's name alone is no tool.
+    for (matcher, ok) in [
+        ("mcp__memory", false),
+        ("Bash|mcp__memory", false),
+        ("mcp__memory__", false),
+        ("mcp__memory__.*", true),
+        ("mcp__memory__search", true),
+        ("mcp__.*", true),
+    ] {
+        let t = Texts {
+            matcher: matcher.into(),
+            ..texts.clone()
+        };
+        assert_eq!(group("PreToolUse", &t).is_ok(), ok, "{matcher}");
+    }
+}
+
+#[test]
+fn saved_hooks_that_never_run_say_so() {
+    let h = json!({"type": "command", "command": "c", "if": "Bash(git *)"});
+    let marked = |event: &str| {
+        types::handler_pieces(event, &h)
+            .iter()
+            .any(|p| p.text == "never runs")
+    };
+    assert!(marked("Stop") && marked("ConfigChange"));
+    assert!(!marked("PreToolUse") && !marked("PreSkillShellCommand"));
+    let problem =
+        |event: &str, m: &str| types::matcher_problem(event, &json!({"matcher": m})).map(|p| p.0);
+    assert_eq!(problem("Stop", "Bash"), Some("ignored"));
+    assert_eq!(problem("Stop", "*"), None);
+    assert_eq!(
+        problem("PreToolUse", "mcp__memory"),
+        Some("matches no tool")
+    );
+    assert_eq!(problem("PreToolUse", "Bash"), None);
+}
