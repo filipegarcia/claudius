@@ -337,7 +337,10 @@ mod tests {
     /// A server with one draft: `status` is what its writes answer (a read
     /// fails with a 500 then).
     #[derive(Clone)]
-    struct Server(Arc<Mutex<(u16, Option<String>, Vec<String>)>>);
+    struct Server(Arc<Mutex<State>>);
+
+    /// The status, the draft's body and the methods asked.
+    type State = (u16, Option<String>, Vec<String>);
 
     impl Server {
         fn new(status: u16, draft: Option<&str>) -> Arc<Server> {
