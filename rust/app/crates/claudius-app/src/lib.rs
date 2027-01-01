@@ -60,6 +60,7 @@ pub mod route;
 mod row_host;
 mod schedule;
 mod screens;
+pub mod secure_entry;
 pub mod sessions;
 pub mod settings;
 pub mod shell;
