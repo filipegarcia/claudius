@@ -688,7 +688,7 @@ fn cc_parity_2_1_269_output_style_arg_switches_directly_and_reports_failure() {
         .expect("PATCH /output-style sent");
     assert_eq!(
         serde_json::from_str::<Value>(patch.2.as_deref().unwrap()).unwrap(),
-        json!({ "outputStyle": "Concise" })
+        json!({ "outputStyle": "concise" })
     );
     assert_eq!(
         toast(&h.shell, cx).as_deref(),

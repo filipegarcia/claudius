@@ -338,7 +338,7 @@ mod tests {
         let Body::Rows(rows) = m.body() else {
             panic!("rows")
         };
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), STATIC_OUTPUT_STYLES.len());
         assert_eq!(
             rows.iter()
                 .filter(|r| r.current)
