@@ -371,7 +371,7 @@ fn file_picture(loaded: Loaded, file_name: &str, c: &Colors) -> AnyElement {
                 .with_fallback(broken)
                 .into_any_element()
         }
-        Loaded::Loading => div().into_any_element(),
+        Loaded::Loading | Loaded::Resting(..) => div().into_any_element(),
         Loaded::Failed => broken(),
     }
 }

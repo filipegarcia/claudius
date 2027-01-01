@@ -11,9 +11,10 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::js;
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla};
 use claudius_theme::{Theme as Tokens, color};
 use gpui_kit::base::text::CodeBlock;
@@ -22,9 +23,9 @@ use gpui_kit::component::text::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, HighlightStyle,
-    IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, Window, div, px,
-    relative,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, HighlightStyle, Image,
+    ImageCacheError, ImageSource, IntoElement as _, ParentElement as _, PictureFit, Pixels,
+    RenderImage, SharedString, SharedUri, Styled as _, Window, div, px, relative,
 };
 use serde_json::Value;
 
@@ -34,6 +35,7 @@ use crate::markdown_a11y::{self, Plan};
 use crate::text_a11y::{self, TextShape};
 use crate::view::inline_code_view::{self, InlineCodeLinks, InlineLinks};
 use crate::view::math_view::{self, MathImages};
+use crate::view::preview_view::{data_url, image_format};
 
 /// The note under a message that nests too deeply to format
 /// (`Markdown.tsx:534`).
@@ -64,6 +66,7 @@ struct Entry {
     state: Entity<TextViewState>,
     text: Arc<str>,
     used: u64,
+    pictures: DocumentPictures,
     highlights: Option<AppliedHighlights>,
     /// What it rendered before a full text was given to the background
     /// parser: until that lands, its height is not the text's.
@@ -84,6 +87,59 @@ impl Entry {
             .as_ref()
             .is_some_and(|was| *was == self.state.read(cx).rendered_text())
     }
+}
+
+/// The pictures a markdown text carries in its `data:` URLs, decoded while
+/// something holds this (GF1122); GPUI would keep them until the app quits.
+#[derive(Clone, Default)]
+pub struct DocumentPictures(Arc<Mutex<HashMap<SharedUri, Option<Picture>>>>);
+
+impl DocumentPictures {
+    fn lock(&self) -> MutexGuard<'_, HashMap<SharedUri, Option<Picture>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Lets go of them; the ones drawn again are decoded again.
+    pub fn free(&self) {
+        self.lock().clear();
+    }
+
+    /// What was drawn of them (for the tests).
+    pub fn drawn(&self) -> Vec<Arc<RenderImage>> {
+        let pictures = self.lock();
+        pictures
+            .values()
+            .flatten()
+            .filter_map(Picture::drawn)
+            .collect()
+    }
+
+    /// For [`TextView::image_source`].
+    pub fn source(&self, url: &SharedUri) -> ImageSource {
+        if !url.starts_with("data:") {
+            return url.clone().into();
+        }
+        let (pictures, url) = (self.clone(), url.clone());
+        ImageSource::Custom(Arc::new(move |window, cx| {
+            let known = pictures.lock().get(&url).cloned();
+            let picture = known.unwrap_or_else(|| {
+                let image = embedded_image(&url);
+                let picture = image.map(|i| Picture::open(Arc::new(i), PictureFit::FULL, cx));
+                pictures.lock().insert(url.clone(), picture.clone());
+                picture
+            });
+            match picture {
+                Some(picture) => picture.load(window, cx),
+                None => Some(Err(ImageCacheError::Asset("not an image".into()))),
+            }
+        }))
+    }
+}
+
+fn embedded_image(url: &str) -> Option<Image> {
+    let data = data_url(url)?;
+    let format = image_format(data.content_type.as_deref(), &data.body)?;
+    Some(Image::from_bytes(format, data.body))
 }
 
 /// What the cache did, for the tests and the bench.
@@ -156,6 +212,11 @@ impl MarkdownCache {
 
     pub fn contains(&self, key: &str) -> bool {
         self.entries.contains_key(key)
+    }
+
+    fn pictures(&self, key: &str) -> DocumentPictures {
+        let entry = self.entries.get(key);
+        entry.map(|e| e.pictures.clone()).unwrap_or_default()
     }
 
     /// Block `key`'s live state, if any (for the tests).
@@ -253,6 +314,7 @@ impl MarkdownCache {
             state: state.clone(),
             text: text.clone(),
             used: tick,
+            pictures: DocumentPictures::default(),
             highlights: None,
             unparsed: None,
         };
@@ -323,6 +385,14 @@ impl MarkdownCache {
             .get(key)
             .and_then(|e| e.highlights.as_ref())
             .map(|h| h.ranges.as_slice())
+    }
+
+    /// Lets go of every block's decoded pictures; a block drawn again
+    /// decodes its own.
+    fn free_pictures(&mut self) {
+        for e in self.entries.values() {
+            e.pictures.free();
+        }
     }
 
     /// Drops the least recently used states past capacity. Called once a
@@ -706,8 +776,10 @@ impl MarkdownBlocks {
             .unparsed(key, cx)
             .then(|| self.cache.heights.get(key).copied())
             .flatten();
+        let pictures = self.cache.pictures(key);
         let view = TextView::new(&state)
             .selectable(true)
+            .image_source(move |url| pictures.source(url))
             .on_link_click(on_link_click)
             .style(self.style(theme, text_px))
             .markdown_extensions(ext)
@@ -754,6 +826,16 @@ impl MarkdownBlocks {
     /// (once a frame, after the rows drew).
     pub fn evict(&mut self, cx: &App) {
         self.cache.evict(cx);
+    }
+
+    /// Block `key`'s pictures (for the tests).
+    pub fn pictures(&self, key: &str) -> DocumentPictures {
+        self.cache.pictures(key)
+    }
+
+    /// The view isn't shown: lets go of the decoded pictures.
+    pub fn free_pictures(&mut self) {
+        self.cache.free_pictures();
     }
 
     /// Clears all live parsed states.

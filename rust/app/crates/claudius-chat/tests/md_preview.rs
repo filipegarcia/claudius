@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use claudius_chat::TranscriptView;
 use claudius_chat::cards::FileLink;
 use claudius_chat::fixture::{CARDS_ROOT, DEMO_START_MS, EventLine, FixtureTranscripts};
+use claudius_chat::markdown::MarkdownBlocks;
 use claudius_chat::rows::Row;
 use claudius_chat::script;
 use claudius_chat::view::{CardAction, Fetched, ImageLoader};
@@ -345,4 +346,139 @@ fn images_alone_stack_full_width_and_one_in_a_line_stays_in_it() {
     );
     assert!(chart.size.width < text.size.width / 2., "{chart:?}");
     assert!(drawn(cx, "md-preview-image:chart.png"));
+}
+
+/// A loader that answers each URL with a 400 x 300 picture of its own.
+fn svg_loader() -> (ImageLoader, Arc<Mutex<usize>>) {
+    let fetches = Arc::new(Mutex::new(0));
+    let count = fetches.clone();
+    let loader: ImageLoader = Arc::new(move |url: &str| {
+        *count.lock().unwrap() += 1;
+        let (tx, rx) = oneshot::channel();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><desc>{url}</desc></svg>"#
+        );
+        let _ = tx.send(Some(Fetched {
+            content_type: Some("image/svg+xml".into()),
+            body: svg.into_bytes(),
+        }));
+        rx
+    });
+    (loader, fetches)
+}
+
+/// GF1122: the decoded pictures of a chat that isn't shown are freed, and
+/// come back without another fetch.
+#[test]
+fn a_hidden_chat_frees_its_decoded_pictures() {
+    let mut app = app();
+    let reply: Vec<String> = (0..50).map(|i| format!("![p{i}](/tmp/p{i}.svg)")).collect();
+    let (view, cx) = open(&mut app, &reply.join("\n\n"));
+    let (loader, fetches) = svg_loader();
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    settle(cx);
+    let pictures = read(&view, cx, |v| v.decoded_pictures());
+    assert_eq!(pictures.len(), 50);
+    let held = |cx: &mut VisualTestContext| -> usize {
+        cx.update(|window, _| {
+            let held = pictures.iter().filter(|p| window.has_image_atlas_entry(p));
+            held.map(|p| p.as_bytes(0).unwrap().len()).sum()
+        })
+    };
+    let before = held(cx);
+    assert!(before >= 50 * 400 * 300 * 4, "{before}");
+
+    // Another chat takes the window, in the frame that hides this one.
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| v.set_shown(false, cx));
+        window.replace_root(cx, |window, cx| {
+            gpui_kit::base::Root::new(gpui::AppContext::new(cx, |_| gpui::Empty), window, cx)
+        });
+    });
+    settle(cx);
+    assert_eq!(held(cx), 0, "of {before} bytes");
+    assert!(read(&view, cx, |v| v.decoded_pictures()).is_empty());
+
+    let asked = *fetches.lock().unwrap();
+    update(&view, cx, |v, cx| v.set_shown(true, cx));
+    let again = view.clone();
+    cx.update(|window, cx| {
+        window.replace_root(cx, |window, cx| {
+            gpui_kit::base::Root::new(again, window, cx)
+        });
+    });
+    settle(cx);
+    assert_eq!(read(&view, cx, |v| v.decoded_pictures()).len(), 50);
+    assert_eq!(*fetches.lock().unwrap(), asked);
+}
+
+/// GF1122: past a chat's limit the pictures scrolled away are freed, and the
+/// ones on screen stay.
+#[test]
+fn a_chat_s_pictures_keep_to_its_limit() {
+    let mut app = app();
+    let mut s = script::Script::new("one", DEMO_START_MS);
+    s.ready().replay_done();
+    for i in 0..40 {
+        s.user("Show me").running(true);
+        s.text(&format!("msg_{i}"), &format!("![p{i}](/tmp/p{i}.svg)"));
+        s.result().running(false);
+    }
+    let src = source(&s.lines());
+    let (view, cx) = app.add_window_view(|_, cx| {
+        let mut v = TranscriptView::new(src, "one", ThemeName::Light, cx);
+        v.set_picture_bytes(5 * 400 * 300 * 4);
+        v
+    });
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    settle(cx);
+    let (loader, _) = svg_loader();
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    let mut most = 0;
+    for _ in 0..60 {
+        update(&view, cx, |v, cx| {
+            v.list_state().scroll_by(px(-300.));
+            cx.notify();
+        });
+        most = most.max(read(&view, cx, |v| v.decoded_pictures()).len());
+    }
+    assert!((1..=10).contains(&most), "{most} held at once");
+}
+
+struct Document(MarkdownBlocks, Arc<str>);
+
+impl gpui::Render for Document {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let text = self.1.clone();
+        self.0
+            .element("doc", &text, false, ThemeName::Light, 14., cx)
+    }
+}
+
+/// GF1122: a picture in plain markdown is freed with its text.
+#[test]
+fn a_document_s_pictures_go_with_it() {
+    let mut app = app();
+    let text = "![p](data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2240%22%20height=%2230%22/%3E)";
+    let (doc, cx) =
+        app.add_window_view(|_, _| Document(MarkdownBlocks::with_capacity(4), text.into()));
+    settle(cx);
+    let pictures = cx.read(|cx| doc.read(cx).0.pictures("doc"));
+    let drawn = pictures.drawn();
+    assert_eq!(drawn.len(), 1);
+    let held =
+        |cx: &mut VisualTestContext| cx.update(|window, _| window.has_image_atlas_entry(&drawn[0]));
+    assert!(held(cx));
+    drop(pictures);
+    doc.update(cx, |d, cx| {
+        d.0.clear();
+        d.1 = "gone".into();
+        cx.notify();
+    });
+    settle(cx);
+    assert!(!held(cx));
 }

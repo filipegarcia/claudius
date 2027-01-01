@@ -5,17 +5,16 @@
 //! Workspace settings page (U25) draws the same section.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, scroll};
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{fonts, inner_radius};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, Entity, FontWeight, Image, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
-    div, img, px,
+    App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px,
 };
 
 use super::{Colors, h, hex, hit, icon, input_frame, label, step, tag, tooltip};
@@ -41,8 +40,8 @@ pub type OnIcon = Rc<dyn Fn(IconAction, &mut Window, &mut App)>;
 pub fn icon_section(
     p: &IconPicker,
     letter: Option<&Entity<InputState>>,
-    pending: Option<Arc<Image>>,
-    current: Option<Arc<Image>>,
+    pending: Option<Picture>,
+    current: Option<Picture>,
     c: &Colors,
     on: OnIcon,
 ) -> Div {
@@ -65,8 +64,8 @@ pub fn icon_section(
 pub fn icon_section_with(
     p: &IconPicker,
     letter: Option<&Entity<InputState>>,
-    pending: Option<Arc<Image>>,
-    current: Option<Arc<Image>>,
+    pending: Option<Picture>,
+    current: Option<Picture>,
     c: &Colors,
     on: OnIcon,
     title: Div,
@@ -214,7 +213,8 @@ pub fn icon_section_with(
                         .relative()
                         .child(
                             frame(div()).child(
-                                img(image)
+                                image
+                                    .img()
                                     .size_full()
                                     .rounded(frame_inner)
                                     .object_fit(gpui_kit::ObjectFit::Cover)
@@ -247,7 +247,8 @@ pub fn icon_section_with(
                         )
                 }
                 (None, _, Some(image)) => tag(frame(div()), "icon-current").child(
-                    img(image)
+                    image
+                        .img()
                         .size_full()
                         .rounded(frame_inner)
                         .object_fit(gpui_kit::ObjectFit::Cover)

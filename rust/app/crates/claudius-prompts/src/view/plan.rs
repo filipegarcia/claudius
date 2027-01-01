@@ -56,6 +56,7 @@ pub struct PlanView {
     feedback: Option<Entity<TextareaState>>,
     /// Focus stop for the markdown preview region (Shift-F10 / VO-Shift-M, U22h2).
     preview_focus: Option<FocusHandle>,
+    preview_pictures: claudius_chat::markdown::DocumentPictures,
     /// The preview's parsed draft (made on first render). Held here, not
     /// keyed in the window as `TextView::markdown` keeps it, so the view
     /// reads whether markdown-rs failed on the draft (I45b).
@@ -146,6 +147,7 @@ impl PlanView {
             editor: None,
             feedback: None,
             preview_focus: None,
+            preview_pictures: Default::default(),
             preview_text: None,
             prepared: None,
             editor_height: None,
@@ -667,8 +669,10 @@ impl Render for PlanView {
                 } else {
                     let state = self.preview_state(&prepared.text, cx);
                     let failed = state.read(cx).parse_failed();
+                    let pictures = self.preview_pictures.clone();
                     let text = TextView::new(&state)
                         .selectable(true)
+                        .image_source(move |url| pictures.source(url))
                         .style(TextViewStyle {
                             is_dark: c.dark,
                             ..Default::default()

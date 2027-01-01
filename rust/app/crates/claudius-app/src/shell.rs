@@ -57,6 +57,7 @@ use claudius_composer::view::focus_where;
 use claudius_composer::{ComposerTarget, ComposerView};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_prompts::{ChatPrompts, PromptSource};
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{
@@ -108,7 +109,7 @@ pub(crate) struct ChatSlot {
 /// A workspace's uploaded icon: which upload, and its image once read.
 struct IconEntry {
     key: String,
-    image: Option<Arc<Image>>,
+    image: Option<Picture>,
 }
 
 /// The image format for an icon's `Content-Type` (the route's
@@ -825,6 +826,27 @@ impl Shell {
         view.update(cx, |v, cx| v.set_tail(inline, cx));
     }
 
+    /// The views of closed tabs go, and one that isn't shown rests: no
+    /// timer, no decoded pictures (GF647, GF1122).
+    fn sync_kept_views(&mut self, cx: &mut Context<Self>) {
+        let main = self.prompt_tab();
+        let split = self.split_chat_tab().filter(|_| self.split_open());
+        let state = &self.state;
+        let lists = [
+            (&main, &mut self.chat_views, &mut self.prompts),
+            (&split, &mut self.split.chat_views, &mut self.split.prompts),
+        ];
+        for (shown, views, prompts) in lists {
+            let keep = |id: &String| shown.as_ref() == Some(id) || state.is_open_tab(id);
+            views.retain(|(id, _)| keep(id));
+            prompts.retain(|(id, _)| keep(id));
+            for (id, view) in views {
+                let shown = shown.as_ref() == Some(id);
+                view.update(cx, |v, cx| v.set_shown(shown, cx));
+            }
+        }
+    }
+
     /// A key the window saw: the shown chat's prompt cards answer Escape
     /// (and the resurrected ask its shortcuts), as their `window` listeners.
     fn prompt_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1339,7 +1361,7 @@ impl Shell {
     }
 
     /// The decoded icon of a workspace with an uploaded one.
-    pub fn icon_image(&self, workspace: &str) -> Option<Arc<Image>> {
+    pub fn icon_image(&self, workspace: &str) -> Option<Picture> {
         self.icons.get(workspace).and_then(|e| e.image.clone())
     }
 
@@ -1714,6 +1736,7 @@ impl Shell {
                 };
                 let image = Arc::new(Image::from_bytes(format, icon.bytes));
                 this.update(cx, |this, cx| {
+                    let image = Picture::open(image, CHIP, cx);
                     if let Some(e) = this.icons.get_mut(&id).filter(|e| e.key == key) {
                         e.image = Some(image);
                         cx.notify();
@@ -2973,6 +2996,7 @@ impl Render for Shell {
         self.sync_chat_tail(cx);
         self.sync_split_views(window, cx);
         self.sync_prompt_visibility(cx);
+        self.sync_kept_views(cx);
         crate::chrome::sync(self, window, cx);
         crate::close_all::sync(self, window, cx);
         crate::a11y_dump::sync(self, window, cx);

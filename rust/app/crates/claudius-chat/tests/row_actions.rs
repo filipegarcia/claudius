@@ -1089,3 +1089,47 @@ fn a_disabled_rewind_here_leaves_the_tab_order_and_keeps_its_place() {
     assert_eq!(tab_from(cx, &restore), Some(rewind));
     assert_eq!(src.requests().len(), 1, "one fork");
 }
+
+/// GF647: a view that isn't shown has no timer and records no tip, and its
+/// first frame back is current.
+#[test]
+fn a_view_that_is_not_shown_rests() {
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    let (view, cx) = open(&mut app, &src, vec![]);
+    view.update(cx, |v, cx| v.set_tip_context(ctx(7.0), cx));
+    view.update(cx, |v, cx| v.set_shown(false, cx));
+    src.set(|s| {
+        s.tips = Some(json!([
+            {"id": "custom:c", "text": "Cooling", "cooldownSessions": 2},
+            {"id": "custom:d", "text": "Plain"},
+            {"id": "custom:e", "text": "Other"},
+        ]));
+        s.pending = true;
+        s.messages.push(reply("a2", "more"));
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(30));
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(!v.tip_rotating() && !v.ticking());
+        assert_eq!((v.tip_rotations(), v.ticks()), (0, 0));
+        assert_eq!(v.actions().len(), 0);
+    });
+    assert_eq!(actions(&view, cx), []);
+    view.update(cx, |v, cx| v.set_shown(true, cx));
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.tip_rotating());
+        assert_eq!(v.transcript().rows.len(), 4, "before any frame");
+    });
+    settle(cx);
+    assert_eq!(
+        actions(&view, cx),
+        [RowAction::TipShown {
+            id: "custom:c".into(),
+            startup_count: 7.0,
+        }]
+    );
+}

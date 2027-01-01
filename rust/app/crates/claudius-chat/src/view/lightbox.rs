@@ -394,9 +394,10 @@ impl TranscriptView {
                 file_name: label,
                 ..
             }
-            | Zoom::Markdown { url, label, .. } => {
-                (super::preview_view::lock(&self.previews).image(&url), label)
-            }
+            | Zoom::Markdown { url, label, .. } => (
+                super::preview_view::lock(&self.previews).image(&url, cx),
+                label,
+            ),
         };
         self.lightbox_picture = image.map(|p| p.full(cx));
         let image = self.lightbox_picture.clone();

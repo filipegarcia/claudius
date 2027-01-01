@@ -634,3 +634,35 @@ fn going_to_a_tab_announces_its_waiting_prompt() {
         assert_eq!(go(&mut cx, &here), "");
     }
 }
+
+/// GF647: a closed tab's view and prompts go with it, another tab's stay.
+#[test]
+fn closing_a_tab_drops_its_view_and_prompts() {
+    let mut app = app();
+    let (shell, _main, mut cx) = open(&mut app);
+    let source = FixturePromptSource::new();
+    let ids = tabs(&shell, &mut cx);
+    let here = primary_tab(&shell, &mut cx).unwrap();
+    let there = ids.iter().find(|id| **id != here).unwrap().clone();
+    source.session(&there);
+    source.session(&here);
+    shell.update(&mut cx, |s, cx| s.set_prompt_source(source, cx));
+    cx.settle();
+    for id in [&there, &here] {
+        shell.update(&mut cx, |s, cx| s.select_tab_routed(id, cx));
+        cx.settle();
+    }
+    let kept = |cx: &VisualTestContext, id: &str| {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            (s.chat_view(id).is_some(), s.chat_prompts(id).is_some())
+        })
+    };
+    assert_eq!(kept(&cx, &there), (true, true));
+    let view = cx.read(|cx| shell.read(cx).chat_view(&there).unwrap().downgrade());
+    shell.update(&mut cx, |s, cx| s.close_tab_routed(&there, cx));
+    cx.settle();
+    assert_eq!(kept(&cx, &there), (false, false));
+    assert!(view.upgrade().is_none());
+    assert_eq!(kept(&cx, &here), (true, true));
+}

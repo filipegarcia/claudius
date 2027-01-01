@@ -228,7 +228,7 @@ impl TranscriptView {
     /// return`; a new list or new dismissals restart it).
     fn sync_tip_timer(&mut self, cx: &mut Context<Self>) {
         let spin = &mut self.spin;
-        if spin.tip.is_none() || !SpinnerTip::rotates(&spin.list) {
+        if !self.shown || spin.tip.is_none() || !SpinnerTip::rotates(&spin.list) {
             spin.timer = None;
             spin.timer_for = None;
             return;
@@ -248,6 +248,15 @@ impl TranscriptView {
                 }
             }
         }));
+    }
+
+    /// The view came on screen or left it ([`Self::set_shown`]).
+    pub(super) fn spinner_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if !shown {
+            self.spin.shown.clear();
+        }
+        self.sync_tip_timer(cx);
+        self.note_shown();
     }
 
     /// One interval tick.
@@ -292,6 +301,9 @@ impl TranscriptView {
 
     /// The tip on screen carries a cooldown not yet recorded at this launch.
     fn note_shown(&mut self) {
+        if !self.shown {
+            return;
+        }
         let spin = &mut self.spin;
         let Some(shown) = spin.tip.as_ref().and_then(|t| t.shown(&spin.list)) else {
             return;

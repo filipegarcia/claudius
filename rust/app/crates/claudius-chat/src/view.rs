@@ -641,6 +641,10 @@ pub struct TranscriptView {
     tab_slot: TabSlot,
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
+    /// On screen ([`Self::set_shown`]).
+    shown: bool,
+    /// [`preview_view::DECODED_BYTES`], but in the tests.
+    picture_bytes: usize,
     ticks: usize,
     /// The animations' one frame timer (U27a1).
     frames: frames::Frames,
@@ -813,6 +817,8 @@ impl TranscriptView {
             pin_focus_for: None,
             tab_slot: TabSlot::default(),
             ticker: None,
+            shown: true,
+            picture_bytes: preview_view::DECODED_BYTES,
             ticks: 0,
             lightbox: None,
             lightbox_picture: None,
@@ -1234,6 +1240,21 @@ impl TranscriptView {
         self.image_loader.clone()
     }
 
+    /// Another limit for the decoded pictures (for the tests).
+    pub fn set_picture_bytes(&mut self, bytes: usize) {
+        self.picture_bytes = bytes;
+    }
+
+    /// The decoded pictures the view holds (for the tests).
+    pub fn decoded_pictures(&self) -> Vec<Arc<gpui_kit::RenderImage>> {
+        let store = preview_view::lock(&self.previews);
+        let thumbs = self.thumbs.iter().map(|(_, p)| p);
+        let held = thumbs.chain(store.pictures());
+        held.chain(&self.lightbox_picture)
+            .filter_map(Picture::drawn)
+            .collect()
+    }
+
     /// Whether a reply image's preview URL was fetched and decoded
     /// (`Some(true)`), failed (`Some(false)`), or is not settled (for the
     /// tests).
@@ -1527,6 +1548,26 @@ impl TranscriptView {
         &self.actions
     }
 
+    /// Whether the host shows the view (GF647). One kept for its tab's
+    /// return has no timer, records no tip and lets go of its decoded
+    /// pictures; it still reads its session, so its first frame back is
+    /// current.
+    pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.shown == shown {
+            return;
+        }
+        self.shown = shown;
+        if !shown {
+            preview_view::lock(&self.previews).rest();
+            self.md.free_pictures();
+            self.thumbs.clear();
+            self.lightbox_picture = None;
+        }
+        self.sync_ticker(cx);
+        self.spinner_shown(shown, cx);
+        cx.notify();
+    }
+
     /// Whether the one-second tick runs (a running timer shows).
     pub fn ticking(&self) -> bool {
         self.ticker.is_some()
@@ -1547,7 +1588,7 @@ impl TranscriptView {
     /// Starts or stops the tick to match the rows (each tick asks again:
     /// a countdown that reached its reset needs no more).
     fn sync_ticker(&mut self, cx: &mut Context<Self>) {
-        let needs = self.needs_tick();
+        let needs = self.shown && self.needs_tick();
         if needs == self.ticker.is_some() {
             return;
         }
@@ -4778,6 +4819,7 @@ impl Render for TranscriptView {
             .size_full()
             .bg(h(c.background))
             .text_color(h(c.foreground));
+        preview_view::lock(&self.previews).start_frame(self.picture_bytes);
         if self.transcript.placeholder != Placeholder::List {
             self.md.evict(cx);
             return root.child(self.placeholder(&c, window, cx)).a11y();

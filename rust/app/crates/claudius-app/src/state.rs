@@ -459,6 +459,13 @@ impl ShellState {
         )
     }
 
+    /// Whether any workspace's strip has the tab.
+    pub(crate) fn is_open_tab(&self, id: &str) -> bool {
+        self.data
+            .values()
+            .any(|d| d.strip.tabs().iter().any(|t| t == id))
+    }
+
     pub fn strip(&self, workspace: &str) -> Option<&TabStrip> {
         self.data.get(workspace).map(|d| &d.strip)
     }
