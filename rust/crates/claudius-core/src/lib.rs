@@ -95,6 +95,8 @@ pub mod keybindings;
 pub mod limits_store;
 pub mod litellm_pricing;
 pub mod log;
+#[cfg(unix)]
+pub mod login_path;
 pub mod loop_keepalive;
 pub mod loop_ticks_db;
 pub mod managed_permission_policy;

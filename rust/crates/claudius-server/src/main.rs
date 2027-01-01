@@ -191,6 +191,11 @@ const JOBS_LIMIT: std::time::Duration = std::time::Duration::from_millis(6500);
 const LEFT_THREADS: std::time::Duration = std::time::Duration::from_millis(300);
 
 fn main() -> anyhow::Result<()> {
+    // SAFETY: nothing else runs yet.
+    #[cfg(unix)]
+    unsafe {
+        claudius_core::login_path::adopt()
+    };
     let open_files = claudius_agent::fd_limit::raise();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -226,6 +231,10 @@ fn drive_exit(asked: std::time::Instant) {
 
 async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
     claudius_server::logging::init();
+    #[cfg(unix)]
+    if let Some(path) = claudius_core::login_path::outcome() {
+        tracing::info!("{path}");
+    }
     let args = parse_args()?;
     if let Some((before, after)) = open_files.filter(|(before, after)| before != after) {
         tracing::info!("open files: {before} -> {after}");

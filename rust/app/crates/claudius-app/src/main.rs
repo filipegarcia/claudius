@@ -158,6 +158,11 @@ fn main() -> anyhow::Result<()> {
         );
         return Ok(());
     }
+    // SAFETY: nothing else runs yet.
+    #[cfg(unix)]
+    unsafe {
+        claudius_core::login_path::adopt()
+    };
     // Before any thread or child: the engine's chats run in this process.
     claudius_agent::fd_limit::raise();
     // `--smoke` (U21c2w2c): CI's launch check, over the fixture; never on
