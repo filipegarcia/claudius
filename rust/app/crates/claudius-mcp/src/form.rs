@@ -48,6 +48,8 @@ pub struct AddForm {
     pub bare_elicitation: bool,
     pub submitting: bool,
     pub error: Option<String>,
+    /// The scope and name [`Self::error`] last warned about.
+    pub warned: Option<(Scope, String)>,
 }
 
 impl Default for AddForm {
@@ -60,6 +62,7 @@ impl Default for AddForm {
             bare_elicitation: false,
             submitting: false,
             error: None,
+            warned: None,
         }
     }
 }

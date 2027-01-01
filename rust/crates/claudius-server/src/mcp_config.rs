@@ -124,6 +124,12 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
     }
     let configured_json = Value::Array(listed.servers.iter().map(|s| s.to_json()).collect());
     let file_errors_json = Value::Array(listed.file_errors.iter().map(|e| e.to_json()).collect());
+    // The `~/.claude.json` servers left out of `configured`, which another
+    // scope has the name of.
+    let same_name: Vec<Value> = mcp_config::cli_servers_not_in(&listed.servers, &cwd)
+        .iter()
+        .map(|s| s.to_json())
+        .collect();
     let mut body = Map::new();
     body.insert("cwd".into(), Value::String(cwd));
     // CC 2.1.346 — redact header and env values in both `configured` and `status`.
@@ -131,6 +137,12 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
         "configured".into(),
         mcp_config::redact_mcp_server_list(&configured_json),
     );
+    if !same_name.is_empty() {
+        body.insert(
+            "sameName".into(),
+            mcp_config::redact_mcp_server_list(&Value::Array(same_name)),
+        );
+    }
     // CC 2.1.349 — config files that didn't parse; their servers are missing.
     body.insert("configFileErrors".into(), file_errors_json);
     if let Some(status) = status {
