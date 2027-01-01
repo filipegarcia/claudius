@@ -4440,6 +4440,7 @@ impl Session {
             let input = recovery::TurnInput {
                 row: row.clone(),
                 inline_pastes: opts.inline_pastes.clone(),
+                bash: vec![],
             };
             let was_mid_turn = st.turn_in_flight;
             if was_mid_turn {
@@ -4539,6 +4540,7 @@ impl Session {
             // `!` output first (past turns the user already saw), then the
             // goal and the reminders, closest to "now".
             let (bash, output) = st.take_bash_output();
+            input.bash.clone_from(&bash);
             let prefix = format!("{output}{}{}", st.take_goal_reminder(), st.take_reminders());
             let content = match (model_content, prefix.is_empty()) {
                 (None, true) => json!(text),

@@ -10,6 +10,7 @@
 use claudius_agent::js;
 use serde_json::{Value, json};
 
+use super::untaken::BashOutput;
 use super::{Ordered, SendOptions, Session, State, input};
 use crate::queue_db::{self, QueuedRow};
 use crate::session_consume::queued_turns;
@@ -22,6 +23,8 @@ use crate::{account_pinning, log, now_ms, sessions_store, thinking_replay};
 pub(super) struct TurnInput {
     pub row: QueuedRow,
     pub inline_pastes: Vec<String>,
+    /// The `!` output in front of it.
+    pub bash: Vec<BashOutput>,
 }
 
 /// What a rebuilt chat gets first: the message that opened the failed turn,
@@ -49,6 +52,7 @@ impl From<&str> for Replay {
         let first = TurnInput {
             row,
             inline_pastes: vec![],
+            bash: vec![],
         };
         Replay {
             first,
@@ -172,6 +176,8 @@ impl Session {
             let again = std::mem::replace(&mut st.thinking_replay_recovery_scheduled, true);
             (!again).then(|| {
                 st.recovering = true;
+                // Sent again from here, so not from there too.
+                st.untaken.iter_mut().for_each(|u| u.refused = true);
                 std::mem::take(&mut st.turn_inputs)
             })
         });
@@ -197,6 +203,7 @@ impl Session {
         let Some(plan) = plan else {
             return self.recovery_failed("Could not auto-recover from the thinking-block error (no safe rewind point). Start a new session, or fork before the failing turn.");
         };
+        let later = plan.replay.later.clone();
         let rebuilt = self
             .manager()
             .recover_in_place(
@@ -210,7 +217,11 @@ impl Session {
             Ok(()) => {}
             Err(RecoverError::MaxAttempts) => self.recovery_failed("Auto-recovery gave up after repeated thinking-block failures on the same turn \u{2014} please start a new session."),
             Err(RecoverError::Gone) => self.recovery_failed("Auto-recovery could not rebuild the session (gone)."),
-            Err(RecoverError::Create(e)) => self.recovery_failed(&format!("Auto-recovery failed: {e}")),
+            Err(RecoverError::Create(e)) => {
+                // Its process is gone, and with it what waited there.
+                self.queue_again(&self.ordered(), later, true);
+                self.recovery_failed(&format!("Auto-recovery failed: {e}"));
+            }
         }
     }
 
@@ -236,6 +247,17 @@ impl Session {
     pub(crate) fn send_again(&self, replay: Replay) {
         let order = self.ordered();
         let Replay { first, later } = replay;
+        self.with(|st| {
+            // What the CLI hadn't taken is back already.
+            let waits = std::mem::take(&mut st.bash_output);
+            for out in first.bash.iter().chain(later.iter().flat_map(|l| &l.bash)) {
+                if !waits.contains(out) {
+                    st.broadcast(out.event(&self.id));
+                    st.bash_output.push(out.clone());
+                }
+            }
+            st.bash_output.extend(waits);
+        });
         let images = first.row.images.clone().map(Value::Array);
         let opts = SendOptions {
             slash: first.row.slash,
@@ -245,13 +267,22 @@ impl Session {
         let sent = self.send_ordered(&order, &first.row.text, images.as_ref(), opts);
         // Its CLI didn't come up: the message waits for the next one.
         let unsent = (sent != Ok(true)).then_some(first);
-        let rows: Vec<QueuedRow> = unsent
+        self.queue_again(&order, unsent.into_iter().chain(later), false);
+    }
+
+    /// Puts `inputs` before what waits in the queue.
+    fn queue_again(
+        &self,
+        order: &Ordered,
+        inputs: impl IntoIterator<Item = TurnInput>,
+        held: bool,
+    ) {
+        let rows: Vec<QueuedRow> = inputs
             .into_iter()
-            .chain(later)
             .map(|i| QueuedRow {
                 uuid: input::uuid_or_new(None),
                 session_id: self.id.clone(),
-                held_by_stop: false,
+                held_by_stop: held,
                 ..i.row
             })
             .collect();
@@ -262,7 +293,7 @@ impl Session {
             tracing::error!(target: log::API, id = %self.id, "[queue] keep what a failed turn had: {e}");
             return;
         }
-        self.refresh_queue(&order);
+        self.refresh_queue(order);
         self.broadcast_queue();
     }
 

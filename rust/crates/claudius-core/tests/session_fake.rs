@@ -3863,6 +3863,9 @@ async fn a_recovery_sends_the_failed_turn_again_whole() {
     let s = f.mgr.get_or_resume(id).await.expect("resumed");
     let mut sub = s.subscribe(None, None);
     let image = json!([{"data": "QUJD", "mediaType": "image/png", "ordinal": 1}]);
+    s.run_bash_command("echo from-the-shell", None, json!("b1"))
+        .await
+        .unwrap();
     s.send_input_value(&json!("[Image #1]"), Some(&image), SendOptions::default())
         .unwrap();
     until(&mut sub, |e| assistant_text(e) == Some("looking")).await;
@@ -3883,10 +3886,24 @@ async fn a_recovery_sends_the_failed_turn_again_whole() {
         again > Some(0) && texts.last().is_some_and(|t| t.contains("and this"))
     })
     .await;
+    let rebuilt = f.mgr.get(id).unwrap();
+    eventually(20, "its end", || {
+        rebuilt.status() == TurnStatus::Idle && rebuilt.queue_length() == 0
+    })
+    .await;
+    // Nothing more comes.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let texts = texts();
     let pictures: Vec<_> = texts.iter().filter(|t| t.contains("QUJD")).collect();
     assert_eq!(pictures.len(), 2, "{texts:?}");
+    for t in pictures {
+        assert_eq!(t.matches("<bash-stdout>from-the-shell").count(), 1, "{t}");
+    }
     assert!(texts.last().unwrap().contains("and this"), "{texts:?}");
+    // Once to the first CLI at most, then once to the new one.
+    let resent = texts.iter().rposition(|t| t.contains("QUJD")).unwrap();
+    let later = texts[resent..].iter().filter(|t| t.contains("and this"));
+    assert_eq!(later.count(), 1, "{texts:?}");
     assert!(
         !texts.iter().any(|t| t.contains("first prompt")),
         "{texts:?}"
