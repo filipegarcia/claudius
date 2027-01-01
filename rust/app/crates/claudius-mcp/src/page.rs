@@ -119,12 +119,13 @@ pub struct McpPage {
     /// new one alone).
     form_generation: u64,
     pub reconnecting_all: bool,
-    /// The expanded rows, by name.
+    /// The expanded rows, by [`Row::key`].
     open: HashSet<String>,
     /// The rows whose "Raw config" `<details>` is open.
     raw_open: HashSet<String>,
-    /// The last failed Remove per server, shown on its row (CC 2.1.330).
-    remove_errors: HashMap<String, String>,
+    /// The last failed Remove per scope and name, shown on its row (CC
+    /// 2.1.330).
+    remove_errors: HashMap<(String, String), String>,
     /// Pending / settled Reconnect attempts per server (CC 2.1.330).
     reconnects: HashMap<String, ReconnectAttempt>,
     pub confirm: Option<Confirm>,
@@ -207,9 +208,12 @@ impl McpPage {
         self.session_id.is_some() && self.status_session_id == self.session_id
     }
 
-    /// The last failed Remove error for `name`, if any (CC 2.1.330).
-    pub fn remove_error(&self, name: &str) -> Option<&str> {
-        self.remove_errors.get(name).map(String::as_str)
+    /// The last failed Remove error for `name` in `scope`, if any (CC
+    /// 2.1.330).
+    pub fn remove_error(&self, scope: &str, name: &str) -> Option<&str> {
+        self.remove_errors
+            .get(&(scope.to_owned(), name.to_owned()))
+            .map(String::as_str)
     }
 
     /// The recorded Reconnect attempt for `name`, if any (CC 2.1.330).
@@ -229,6 +233,13 @@ impl McpPage {
     /// `merged`: the rows in their order.
     pub fn rows(&self) -> Vec<Row> {
         types::merge(&self.configured, &self.status)
+    }
+
+    /// Whether more than one place has a server named `name`.
+    pub fn has_same_name(&self, name: &str) -> bool {
+        self.rows()
+            .iter()
+            .any(|r| r.not_used.is_some() && r.server.name == name)
     }
 
     /// `needsReconnectCount`.
@@ -304,7 +315,7 @@ impl McpPage {
         }
         self.loading = false;
         // A row that left the list loses its open state (React's key).
-        let names: HashSet<String> = self.rows().into_iter().map(|r| r.server.name).collect();
+        let names: HashSet<String> = self.rows().iter().map(Row::key).collect();
         self.open.retain(|n| names.contains(n));
         self.raw_open.retain(|n| names.contains(n));
     }
@@ -384,6 +395,14 @@ impl McpPage {
                 Vec::new()
             }
             Ok(s) => {
+                if let Some(warning) = self.taken(s.scope, &s.name) {
+                    let asked = Some((s.scope, s.name.clone()));
+                    if self.form.warned != asked {
+                        self.form.warned = asked;
+                        self.form.error = Some(warning);
+                        return Vec::new();
+                    }
+                }
                 self.form.submitting = true;
                 vec![Out::Upsert {
                     form: self.form_generation,
@@ -394,6 +413,33 @@ impl McpPage {
                 }]
             }
         }
+    }
+
+    /// Another place has a server of this name: which of the two chats will
+    /// use. Said before the first Save of it; the next one adds it.
+    fn taken(&self, scope: Scope, name: &str) -> Option<String> {
+        let new = types::ConfiguredServer::new(scope.as_str(), name, Value::Null);
+        // The same place: the server answers that.
+        let here = |s: &types::ConfiguredServer| s.name == name && s.place() == new.place();
+        if self.configured.iter().any(here) {
+            return None;
+        }
+        let other = self
+            .rows()
+            .into_iter()
+            .find(|r| r.server.name == name && self.configured.iter().any(|s| s.name == name))?;
+        let other = other.server;
+        let rows = types::merge(&[new, other.clone()], &[]);
+        let used = rows
+            .iter()
+            .find(|r| r.not_used.is_none())?
+            .server
+            .place()
+            .to_owned();
+        Some(format!(
+            "There is a server named \"{name}\" in {} already. Chats will use the one in {used}. Save again to add it anyway.",
+            other.place()
+        ))
     }
 
     /// The save answered (`Ok(())` on success, `Err(msg)` on failure — e.g.
@@ -567,14 +613,20 @@ impl McpPage {
         }]
     }
 
-    pub fn remove_settled(&mut self, name: &str, reply: Result<(), String>) -> Vec<Out> {
+    pub fn remove_settled(
+        &mut self,
+        scope: &str,
+        name: &str,
+        reply: Result<(), String>,
+    ) -> Vec<Out> {
+        let row = (scope.to_owned(), name.to_owned());
         match reply {
             Ok(()) => {
-                self.remove_errors.remove(name);
+                self.remove_errors.remove(&row);
                 self.refresh()
             }
             Err(e) => {
-                self.remove_errors.insert(name.to_owned(), e);
+                self.remove_errors.insert(row, e);
                 Vec::new()
             }
         }

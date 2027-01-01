@@ -91,6 +91,56 @@ pub fn handler_type_allowed(handler_type: &str, event: &str) -> bool {
     }
 }
 
+/// The events a handler's `if` is evaluated on; on another, Claude Code
+/// doesn't run a handler that has one (docs: hooks, "Common fields").
+pub const IF_EVENTS: [&str; 6] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+    "PermissionDenied",
+    "PreSkillShellCommand",
+];
+
+/// The events without matcher support: a group's hooks always run (docs:
+/// hooks, "Matcher patterns").
+pub const NO_MATCHER_EVENTS: [&str; 10] = [
+    "UserPromptSubmit",
+    "PostToolBatch",
+    "Stop",
+    "TeammateIdle",
+    "TaskCreated",
+    "TaskCompleted",
+    "WorktreeCreate",
+    "WorktreeRemove",
+    "MessageDisplay",
+    "CwdChanged",
+];
+
+/// Whether a handler with an `if` runs on `event`.
+pub fn if_allowed(event: &str) -> bool {
+    IF_EVENTS.contains(&event)
+}
+
+/// Whether `event` reads its groups' `matcher`.
+pub fn matcher_allowed(event: &str) -> bool {
+    !NO_MATCHER_EVENTS.contains(&event)
+}
+
+/// A part of a tool event's `matcher` that names an MCP server and no tool,
+/// such as `mcp__memory`: letters, digits, `_`, `-`, spaces, `,` and `|`
+/// alone are compared as whole names, so it matches nothing.
+pub fn server_only_matcher<'a>(event: &str, matcher: &'a str) -> Option<&'a str> {
+    let exact = |c: char| c.is_ascii_alphanumeric() || "_- ,|".contains(c);
+    if !if_allowed(event) || !matcher.chars().all(exact) {
+        return None;
+    }
+    matcher.split(['|', ',']).map(str::trim).find(|name| {
+        name.strip_prefix("mcp__")
+            .is_some_and(|rest| !rest.trim_end_matches('_').contains("__"))
+    })
+}
+
 /// `isLegacyAgentHook(h)` (CC 2.1.300): an agent hook saved in the old
 /// `{type:"agent", agent:"<name>"}` shape, which the engine's schema skips
 /// at load because it has no `prompt`. Only a missing or non-string

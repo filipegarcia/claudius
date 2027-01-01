@@ -72,6 +72,27 @@ const KNOWN: &[(&str, &str, &str, &str, &str, &str)] = &[
         "\u{fffd}",
         "as above",
     ),
+    (
+        "files",
+        "a BOM",
+        "export",
+        "cc-merge",
+        "ff-only",
+        "the mark is dropped, and the file read",
+    ),
+];
+
+/// The files whose mode can't be read: no update runs by itself, and the
+/// file stays as it is until a setting is picked (`updater_settings_io.rs`).
+const HELD: [&str; 8] = [
+    "odd types",
+    "prototype names",
+    "not JSON",
+    "truncated",
+    "empty",
+    "null",
+    "an array",
+    "a string",
 ];
 
 /// The TS `text` as Rust gives it: `KNOWN`'s replacements for this field
@@ -289,7 +310,9 @@ fn the_export_and_import_match_the_ts_over_each_file() {
     for case in files {
         let label = case["label"].as_str().unwrap();
         w.set_up(&case["setup"]);
+        let held = HELD.contains(&label);
         let want = match &case["export"] {
+            Value::String(s) if held => json!(s.replace("cc-merge", "notify-only")),
             Value::String(s) => json!(expected("files", label, "export", s)),
             v => v.clone(),
         };
@@ -308,9 +331,19 @@ fn the_export_and_import_match_the_ts_over_each_file() {
                 &imp["got"],
                 format!("import {i} over the file with {label}"),
             );
+            let mut want = expected_after("files", label, &imp["after"]);
+            // The import that picks nothing.
+            if held && i == 1 {
+                let write = case["setup"].as_array().unwrap().last().unwrap();
+                want["text"] = write.as_array().unwrap().last().unwrap().clone();
+            }
+            if label == "a BOM" && i == 1 {
+                let text = want["text"].as_str().unwrap();
+                want["text"] = json!(text.replace("cc-merge", "ff-only"));
+            }
             diffs.check(
                 &after,
-                &expected_after("files", label, &imp["after"]),
+                &want,
                 format!("updater.json after import {i} over the file with {label}"),
             );
         }

@@ -1276,7 +1276,7 @@ impl WorkspaceScreen {
             )
             .child(
                 hint(
-                    "Other defaults \u{2014} MCP servers, auto-memory, additional directories \u{2014} round-trip in the workspace JSON but are not yet applied at session-creation time.",
+                    "New chats can also read and write this workspace's additional directories. Its MCP servers and auto-memory settings are kept in the workspace JSON but aren't applied to new chats.",
                     c,
                 )
                 .mt(px(8.)),

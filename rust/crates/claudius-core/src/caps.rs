@@ -63,6 +63,12 @@ pub fn stored(v: Option<&Value>) -> Result<Option<f64>, NotAnAmount> {
     }
 }
 
+/// Whether `v` is a list of texts.
+pub fn is_texts(v: &Value) -> bool {
+    v.as_array()
+        .is_some_and(|a| a.iter().all(db_agents::is_string))
+}
+
 /// What a save of a workspace's `defaults` brings in that wouldn't be used
 /// as it reads: `(key, reason)`. What `current` already has is left alone.
 pub fn defaults_problems(
@@ -96,11 +102,7 @@ pub fn defaults_problems(
         }
     }
     let key = "sandboxNetworkAllowedDomains";
-    let texts = |v: &Value| {
-        v.as_array()
-            .is_some_and(|a| a.iter().all(db_agents::is_string))
-    };
-    if new(key).is_some_and(|v| !texts(v)) {
+    if new(key).is_some_and(|v| !is_texts(v)) {
         out.push((
             key,
             format!("The network allow-list ({key}) must be a list of texts"),

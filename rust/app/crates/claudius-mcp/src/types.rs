@@ -231,6 +231,11 @@ pub struct ConfiguredServer {
 }
 
 impl ConfiguredServer {
+    /// Where the server is kept, as its row says it.
+    pub fn place(&self) -> &str {
+        row_scope_label(&self.name, &self.scope, self.source.as_deref())
+    }
+
     /// A basic configured server with no warnings, errors, or flags.
     pub fn new(scope: impl Into<String>, name: impl Into<String>, config: Value) -> Self {
         ConfiguredServer {
@@ -552,6 +557,7 @@ impl McpList {
         McpList {
             configured: list("configured")
                 .iter()
+                .chain(&list("sameName"))
                 .map(ConfiguredServer::from_json)
                 .collect(),
             config_file_errors: list("configFileErrors")
@@ -578,28 +584,62 @@ pub struct Row {
     /// Whether the server is in a file Claudius edits (`configured` minus
     /// `source == "claude-json"`, CC 2.1.330).
     pub editable: bool,
+    /// Chats use another server of this name: where that one is kept.
+    pub not_used: Option<String>,
 }
 
-/// The page's `merged` (page.tsx:123): the configured servers by name (a
-/// later one of the same name replaces the earlier), each given its live
-/// status; a status with no configured server becomes a row of its own;
-/// sorted by `localeCompare` of the name (stable).
+impl Row {
+    /// What the page keeps the row's state under: the name for the server
+    /// in use, the name and where it is kept for another of that name.
+    pub fn key(&self) -> String {
+        match &self.not_used {
+            None => self.server.name.clone(),
+            Some(_) => format!("{}\u{0}{}", self.server.name, self.server.place()),
+        }
+    }
+}
+
+/// Which of the servers of one name a chat uses, lowest first: what Claude
+/// Code loads itself (`~/.claude.json` for the folder, `.mcp.json`,
+/// `~/.claude.json`), then what Claudius hands it
+/// (`bridged_mcp_servers_in`).
+fn rank(s: &ConfiguredServer) -> u8 {
+    match (s.source.as_deref(), s.scope.as_str()) {
+        (Some("claude-json"), "local") => 0,
+        (_, "project") => 1,
+        (Some("claude-json"), _) => 2,
+        (_, "local") => 3,
+        _ => 4,
+    }
+}
+
+/// The list's rows: one per configured server, those of one name together
+/// with the one in use first and the others saying which that is. The live
+/// status is the used one's; a status with no configured server becomes a
+/// row of its own; sorted by `localeCompare` of the name (stable).
 pub fn merge(configured: &[ConfiguredServer], status: &[LiveStatus]) -> Vec<Row> {
+    let mut servers: Vec<&ConfiguredServer> = Vec::new();
+    for s in configured {
+        let same = |o: &&ConfiguredServer| o.name == s.name && o.place() == s.place();
+        match servers.iter().position(same) {
+            Some(i) => servers[i] = s,
+            None => servers.push(s),
+        }
+    }
+    servers.sort_by_key(|s| rank(s));
     let mut rows: Vec<Row> = Vec::new();
     let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for s in configured {
-        let row = Row {
+    for s in servers {
+        let used = index.get(&s.name).map(|&i| rows[i].server.place());
+        if used.is_none() {
+            index.insert(s.name.clone(), rows.len());
+        }
+        rows.push(Row {
             editable: s.source.as_deref() != Some("claude-json"),
             server: s.clone(),
             status: None,
-        };
-        match index.get(&s.name) {
-            Some(&i) => rows[i] = row,
-            None => {
-                index.insert(s.name.clone(), rows.len());
-                rows.push(row);
-            }
-        }
+            not_used: used.map(str::to_owned),
+        });
     }
     for st in status {
         match index.get(&st.name) {
@@ -619,6 +659,7 @@ pub fn merge(configured: &[ConfiguredServer], status: &[LiveStatus]) -> Vec<Row>
                     ),
                     status: Some(st.clone()),
                     editable: false,
+                    not_used: None,
                 });
             }
         }

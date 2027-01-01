@@ -145,18 +145,52 @@ fn no_patch_writes_over_a_file_it_could_not_read() {
 }
 
 #[test]
-fn a_file_that_reads_but_does_not_parse_keeps_the_defaults_fallback() {
+fn a_file_that_cant_be_used_only_notifies_until_the_user_chooses() {
     let _home = fresh_home();
-    seed(r#"{"mode": "disabled", "#);
-    let file = settings::read_updater_file().unwrap();
-    assert_eq!(file.settings.mode, "cc-merge");
-    // So the Updater UI can save over it.
-    let saved = settings::patch_updater_settings(&SettingsPatch {
-        mode: Some("disabled".into()),
-        ..Default::default()
-    })
-    .unwrap();
-    assert_eq!(saved.mode, "disabled");
+    for text in [
+        r#"{"mode": "disabled", "#,
+        "{\"mode\": \"disabled\" // off\n}",
+        r#"{"mode": "Disabled", "branch": "dev"}"#,
+        r#"{"mode": 5}"#,
+        "",
+    ] {
+        let path = seed(text);
+        assert_eq!(
+            settings::get_updater_settings().unwrap().mode,
+            "notify-only"
+        );
+        let problem = settings::get_updater_state().unwrap().last_error.unwrap();
+        assert!(problem.contains("updater.json can't be used"), "{problem}");
+        settings::patch_updater_state(&StatePatch {
+            last_check_at: Some(Some(5.0)),
+            last_error: Some(None),
+            ..Default::default()
+        })
+        .unwrap();
+        settings::patch_updater_settings(&SettingsPatch::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        let state = settings::get_updater_state().unwrap();
+        assert_eq!(state.last_check_at, Some(5.0));
+        assert_eq!(state.last_error, Some(problem));
+        // The Updater page saves over it.
+        let saved = settings::patch_updater_settings(&SettingsPatch {
+            mode: Some("disabled".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(saved.mode, "disabled");
+        let file = settings::read_updater_file().unwrap();
+        assert_eq!(file.settings.mode, "disabled");
+        assert_eq!(file.state.last_error, None);
+    }
+}
+
+#[test]
+fn a_byte_order_mark_doesnt_hide_the_settings() {
+    let _home = fresh_home();
+    seed("\u{feff}{\"mode\": \"disabled\", \"branch\": \"dev\"}");
+    let s = settings::get_updater_settings().unwrap();
+    assert_eq!((s.mode.as_str(), s.branch.as_str()), ("disabled", "dev"));
 }
 
 #[test]

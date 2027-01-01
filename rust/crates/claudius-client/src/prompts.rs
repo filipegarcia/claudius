@@ -11,8 +11,8 @@
 //! Actions: `resolvePermission`, `resolveElicitation`, `submitAskAnswer`,
 //! `resolvePlan` and `setPermissionMode`. Each changes the state first
 //! (drop the prompt and remember it left, close the plan, show the new
-//! mode), then POSTs. Nothing reads the reply: a failed POST leaves the
-//! change in place (no rollback). Only `resolvePermission` has no
+//! mode), then POSTs. Nothing reads an answer's reply: a failed POST leaves
+//! the change in place (no rollback); a mode's is read. Only `resolvePermission` has no
 //! `.catch`, so its fetch failing is an [`Effect::UnhandledRejection`].
 //!
 //! The queues key on `requestId` through U01b's [`prompt_queue`]
@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ClientEnv;
 use crate::apply::Cx;
-use crate::effect::{Effect, FetchOutcome};
+use crate::effect::{Action, Effect, FetchOutcome};
 use crate::event::{Field, JsObject, PlanApprovalRequestEvent, PromptSettledEvent};
 use crate::prompt_queue::{Keyed, drop_prompt, enqueue_prompt};
 use crate::state::{ChatState, Prompt, Then};
@@ -53,6 +53,16 @@ fn key(id: Option<&Value>) -> &str {
 /// same way as [`key`]).
 fn queued(ev: Value) -> Prompt {
     Prompt(ev)
+}
+
+fn entered_plan(error: Option<String>) -> Effect {
+    Effect::ActionResolved {
+        action: Action::EnterPlan,
+        outcome: match error {
+            None => json!({ "ok": true }),
+            Some(e) => json!({ "ok": false, "error": e }),
+        },
+    }
 }
 
 /// `{ requestId, <key>: value }` as `JSON.stringify` writes it.
@@ -104,10 +114,17 @@ impl ChatState {
     }
 
     /// `prompt_settled`: answered in another tab, aborted, or drained.
-    /// A `kind` other than `"permission"` or `"ask"` is an elicitation.
+    /// `"plan"` closes the plan with that id; any other `kind` than
+    /// `"permission"` or `"ask"` is an elicitation.
     pub(crate) fn on_prompt_settled(&mut self, e: PromptSettledEvent) {
         let id = key(e.request_id.as_ref());
         self.mark_prompt_gone(id);
+        if e.kind.as_ref().and_then(Value::as_str) == Some("plan") {
+            if self.pending_plan_id() == Some(id) {
+                self.pending_plan = Value::Null;
+            }
+            return;
+        }
         let kind = match e.kind.as_ref().and_then(Value::as_str) {
             Some("permission") => PromptKind::Permission,
             Some("ask") => PromptKind::Ask,
@@ -118,8 +135,12 @@ impl ChatState {
 
     /// `plan_approval_request`: `{ requestId, toolUseId, plan }` as sent
     /// (a missing one left out), plus `raw` when truthy, replacing any plan
-    /// shown.
+    /// shown. One that was settled already isn't brought back.
     pub(crate) fn on_plan_request(&mut self, e: PlanApprovalRequestEvent) {
+        let id = key(e.request_id.as_ref());
+        if !id.is_empty() && self.prompt_is_gone(id) {
+            return;
+        }
         let mut next = Map::new();
         for (k, v) in [
             ("requestId", e.request_id),
@@ -134,6 +155,26 @@ impl ChatState {
             next.insert("raw".into(), raw);
         }
         self.pending_plan = Value::Object(next);
+    }
+
+    /// The `requestId` of the plan shown.
+    pub fn pending_plan_id(&self) -> Option<&str> {
+        self.pending_plan
+            .as_object()
+            .map(|p| key(p.get("requestId")))
+    }
+
+    /// `/pending-prompts`' `plans`: the plan shown when it was asked for
+    /// (`asked`) closes when the server no longer waits for it.
+    pub(crate) fn merge_pending_plans(&mut self, plans: &[Value], asked: Option<&str>) {
+        let waits = |id: &str| plans.iter().any(|p| key(p.get("requestId")) == id);
+        if let Some(asked) = asked
+            && self.pending_plan_id() == Some(asked)
+            && !waits(asked)
+        {
+            self.mark_prompt_gone(asked);
+            self.pending_plan = Value::Null;
+        }
     }
 
     // ---------------------------------------------------------- actions
@@ -228,9 +269,57 @@ impl ChatState {
         cx.out
     }
 
+    /// [`Self::resolve_plan`] for the plan whose card was answered. Nothing
+    /// when another plan, or none, is up by now.
+    pub fn resolve_plan_request(
+        &mut self,
+        request_id: &str,
+        decision: &Value,
+        env: &mut dyn ClientEnv,
+    ) -> Vec<Effect> {
+        if self.pending_plan_id() != Some(request_id) {
+            return Vec::new();
+        }
+        self.resolve_plan(decision, env)
+    }
+
+    /// A permission card's "switch to auto mode": the mode, then, once that
+    /// has settled either way, the request allowed once. The card closes at
+    /// once. The mode changes only while the request still waits, here and
+    /// on the server (`ifPending`).
+    pub fn allow_in_auto_mode(&mut self, request_id: &str, env: &mut dyn ClientEnv) -> Vec<Effect> {
+        let waits = |p: &Prompt| p.request_id() == request_id;
+        let Some(id) = self.bound_session() else {
+            return Vec::new();
+        };
+        if !self.pending_permissions.iter().any(waits) {
+            return Vec::new();
+        }
+        self.mark_prompt_gone(request_id);
+        drop_prompt(self.prompt_queue(PromptKind::Permission), request_id);
+        let mut cx = Cx::new(env);
+        self.post_mode(id, "auto", Some(request_id), false, &mut cx);
+        cx.out
+    }
+
+    /// Allows `request_id` of the session `id` once, whichever is bound now.
+    pub(crate) fn allow_once(&mut self, id: &str, request_id: String, cx: &mut Cx<'_>) {
+        let decision = json!({ "kind": "allow_once" });
+        let body = body(Some(Value::String(request_id)), "decision", &decision);
+        self.post_answer(cx, format!("/api/sessions/{id}/permission"), body, true);
+    }
+
+    /// Whether a card's answer still waits for its mode: an unmounted
+    /// machine is kept until it is sent.
+    pub fn owes_answer(&self) -> bool {
+        self.in_flight
+            .values()
+            .any(|t| matches!(t, Then::Mode { allow: Some(_), .. }))
+    }
+
     /// `setPermissionMode(mode)`: show the mode now, drop a refusal notice
-    /// and POST `/mode`. A failed POST keeps it; the server's
-    /// `mode_changed` is what corrects it. A refused switch (409, CC
+    /// and POST `/mode`. A POST that fails brings the mode before it back,
+    /// with a notice, unless the server said the mode since. A refused switch (409, CC
     /// 2.1.314) shows the mode the session stayed in, with a notice.
     pub fn set_permission_mode(&mut self, mode: &str, env: &mut dyn ClientEnv) -> Vec<Effect> {
         let mut cx = Cx::new(env);
@@ -246,14 +335,54 @@ impl ChatState {
         cx.out
     }
 
+    /// Turns plan mode on for a message that must run in it. Resolves as
+    /// [`Action::EnterPlan`]: `{ ok: true }` once the session is in plan
+    /// mode, else `{ ok: false, error }`.
+    pub fn enter_plan_mode(&mut self, env: &mut dyn ClientEnv) -> Vec<Effect> {
+        let mut cx = Cx::new(env);
+        if let Some(id) = self.bound_session() {
+            self.enter_plan_mode_on(id, &mut cx);
+        } else if !self.wake(crate::lifecycle::WakeThen::EnterPlan, &mut cx) {
+            cx.out.push(entered_plan(Some("no session".into())));
+        }
+        cx.out
+    }
+
+    pub(crate) fn enter_plan_mode_on(&mut self, id: String, cx: &mut Cx<'_>) {
+        self.post_mode(id, "plan", None, true, cx);
+    }
+
     /// `setPermissionMode`'s body once it has its session `id`.
     pub(crate) fn set_permission_mode_to(&mut self, id: String, mode: &str, cx: &mut Cx<'_>) {
+        self.post_mode(id, mode, None, false, cx);
+    }
+
+    fn post_mode(
+        &mut self,
+        id: String,
+        mode: &str,
+        if_pending: Option<&str>,
+        for_plan: bool,
+        cx: &mut Cx<'_>,
+    ) {
         self.permission_mode_req += 1;
         let req = self.permission_mode_req;
         let mode_v = Value::String(mode.to_owned());
+        // The last mode known to be the session's.
+        let before = match self.permission_mode_before.take() {
+            Some((_, before)) => before,
+            None => self.permission_mode.clone(),
+        };
+        self.permission_mode_before = Some((req, before));
         self.permission_mode = Some(mode_v.clone());
         self.mode_change_refused_notice = Value::Null;
-        let body = body(None, "mode", &mode_v);
+        let body = match if_pending {
+            None => body(None, "mode", &mode_v),
+            Some(id) => {
+                let b = json!({ "mode": mode, "ifPending": id });
+                claudius_core::js_string::stringify(&b)
+            }
+        };
         self.fetch(
             cx,
             "POST",
@@ -264,8 +393,74 @@ impl ChatState {
                 req,
                 id: id.clone(),
                 mode: mode.to_owned(),
+                for_plan,
+                allow: if_pending.map(str::to_owned),
             },
         );
+    }
+
+    /// The server said the session's mode: a pick that fails later doesn't
+    /// bring an earlier one back.
+    pub(crate) fn mode_is(&mut self, mode: Field) {
+        self.permission_mode = mode;
+        self.permission_mode_before = None;
+    }
+
+    /// [`Self::mode_settled`], then the answer [`Self::enter_plan_mode`]'s
+    /// caller waits for.
+    pub(crate) fn mode_answered(
+        &mut self,
+        (req, id, mode, for_plan): (u64, String, String, bool),
+        outcome: &FetchOutcome,
+        cx: &mut Cx<'_>,
+    ) {
+        let here = self.session_ref().as_deref() == Some(id.as_str());
+        let error = match outcome {
+            FetchOutcome::Failed(e) => Some(format!("couldn't reach Claudius ({e})")),
+            FetchOutcome::Response { status, .. } if outcome.ok() => {
+                let body = outcome.json();
+                let now = prop(body.as_ref(), "mode").and_then(Value::as_str);
+                let other = now.filter(|now| *now != mode);
+                other.map(|now| format!("the session is in {now} mode (HTTP {status})"))
+            }
+            FetchOutcome::Response { status, .. } => {
+                let body = outcome.json();
+                let reason = prop(prop(body.as_ref(), "refused"), "reason");
+                let reason = reason.and_then(Value::as_str).filter(|r| !r.is_empty());
+                Some(reason.map_or_else(|| format!("HTTP {status}"), str::to_owned))
+            }
+        };
+        let latest = self.permission_mode_before.as_ref().map(|(r, _)| *r) == Some(req);
+        let refused = matches!(outcome, FetchOutcome::Response { status: 409, .. });
+        if here
+            && latest
+            && let Some((_, before)) = self.permission_mode_before.take()
+            && !outcome.ok()
+            && !refused
+        {
+            self.mode_change_refused_notice = json!({
+                "uuid": cx.env.random_uuid(),
+                "requested": mode,
+                "mode": before.clone().unwrap_or(Value::Null),
+                "reason": error.clone().unwrap_or_default(),
+            });
+            self.permission_mode = before;
+        }
+        if here
+            && !latest
+            && outcome.ok()
+            && let Some((_, before)) = self.permission_mode_before.as_mut()
+        {
+            *before = Some(json!(mode));
+        }
+        self.mode_settled((req, id, mode), outcome, cx);
+        if for_plan {
+            let error = match here {
+                true => error,
+                false => Some("no session".into()),
+            };
+            cx.out.push(entered_plan(error));
+        }
     }
 
     /// `setPermissionMode`'s POST settled (use-session.ts:6706-6727): a
@@ -438,6 +633,65 @@ mod tests {
         assert!(fx.is_empty());
     }
 
+    fn mode_ok(mode: &str) -> FetchOutcome {
+        FetchOutcome::Response {
+            status: 200,
+            body: format!(r#"{{"ok":true,"mode":"{mode}"}}"#),
+        }
+    }
+
+    #[test]
+    fn a_mode_that_didnt_get_through_isnt_shown() {
+        let lost = || FetchOutcome::Failed("offline".into());
+        let mut env = FixedEnv::new(1.0);
+        let mut s = bound();
+        let first = only_fetch(&s.set_permission_mode("plan", &mut env)).id;
+        let second = only_fetch(&s.set_permission_mode("auto", &mut env)).id;
+        s.fetch_settled(first, lost(), &mut env);
+        assert_eq!(s.permission_mode, Some(json!("auto")));
+        s.fetch_settled(second, lost(), &mut env);
+        assert_eq!(s.permission_mode, Some(json!("default")));
+        assert_eq!(s.mode_change_refused_notice["requested"], json!("auto"));
+        // The first one got through.
+        let first = only_fetch(&s.set_permission_mode("plan", &mut env)).id;
+        let second = only_fetch(&s.set_permission_mode("auto", &mut env)).id;
+        s.fetch_settled(first, mode_ok("plan"), &mut env);
+        s.fetch_settled(second, lost(), &mut env);
+        assert_eq!(s.permission_mode, Some(json!("plan")));
+        // The answer was lost, but the server said the mode.
+        let id = only_fetch(&s.set_permission_mode("auto", &mut env)).id;
+        s.on_message(r#"{"type":"mode_changed","mode":"auto"}"#, &mut env);
+        s.fetch_settled(id, lost(), &mut env);
+        assert_eq!(s.permission_mode, Some(json!("auto")));
+    }
+
+    #[test]
+    fn plan_mode_for_a_message_says_whether_it_is_on() {
+        let mut env = FixedEnv::new(1.0);
+        let refused = FetchOutcome::Response {
+            status: 409,
+            body: r#"{"ok":false,"mode":"default","refused":{"reason":"no"}}"#.into(),
+        };
+        for (outcome, ok) in [
+            (mode_ok("plan"), true),
+            (mode_ok("default"), false),
+            (refused, false),
+            (FetchOutcome::Failed("offline".into()), false),
+        ] {
+            let mut s = bound();
+            let id = only_fetch(&s.enter_plan_mode(&mut env)).id;
+            let fx = s.fetch_settled(id, outcome, &mut env);
+            let [Effect::ActionResolved { action, outcome }] = fx.as_slice() else {
+                panic!("{fx:?}");
+            };
+            assert_eq!(action, &Action::EnterPlan);
+            assert_eq!(outcome["ok"], json!(ok), "{outcome}");
+        }
+        // No session to turn it on in.
+        let fx = ChatState::new("tab-1").enter_plan_mode(&mut env);
+        assert!(matches!(fx.as_slice(), [Effect::ActionResolved { .. }]));
+    }
+
     #[test]
     fn an_answer_drops_only_its_prompt_and_keeps_it_gone() {
         let mut s = bound();
@@ -555,5 +809,120 @@ mod tests {
         );
         assert_eq!(s.pending_plan, Value::Null);
         assert!(s.resolve_plan(&json!({}), &mut env).is_empty());
+    }
+
+    fn plan(id: &str) -> PlanApprovalRequestEvent {
+        PlanApprovalRequestEvent {
+            request_id: Some(json!(id)),
+            plan: Some(json!(format!("text of {id}"))),
+            ..Default::default()
+        }
+    }
+
+    fn plan_settled(id: &str) -> PromptSettledEvent {
+        PromptSettledEvent {
+            kind: Some(json!("plan")),
+            request_id: Some(json!(id)),
+        }
+    }
+
+    #[test]
+    fn a_plan_settled_elsewhere_closes_and_stays_closed() {
+        let mut s = bound();
+        s.on_plan_request(plan("p1"));
+        s.on_prompt_settled(plan_settled("p0"));
+        assert_eq!(s.pending_plan_id(), Some("p1"));
+        s.on_prompt_settled(plan_settled("p1"));
+        assert_eq!(s.pending_plan, Value::Null);
+        s.on_plan_request(plan("p1"));
+        assert_eq!(s.pending_plan, Value::Null);
+        s.on_plan_request(plan("p2"));
+        assert_eq!(s.pending_plan_id(), Some("p2"));
+        // Asked while `p2` was up: it still waits, then it doesn't.
+        s.merge_pending_plans(&[json!({"requestId": "p2"})], Some("p2"));
+        assert_eq!(s.pending_plan_id(), Some("p2"));
+        // `p3` came after the question.
+        s.on_plan_request(plan("p3"));
+        s.merge_pending_plans(&[json!({"requestId": "p2"})], Some("p2"));
+        assert_eq!(s.pending_plan_id(), Some("p3"));
+        s.merge_pending_plans(&[], Some("p3"));
+        assert_eq!(s.pending_plan, Value::Null);
+    }
+
+    #[test]
+    fn an_answer_goes_to_the_plan_it_was_given_for() {
+        let mut env = FixedEnv::new(1.0);
+        let mut s = bound();
+        s.on_plan_request(plan("p2"));
+        let accept = json!({ "kind": "accept" });
+        assert!(s.resolve_plan_request("p1", &accept, &mut env).is_empty());
+        assert_eq!(s.pending_plan_id(), Some("p2"));
+        let fx = s.resolve_plan_request("p2", &accept, &mut env);
+        assert_eq!(
+            only_fetch(&fx).body.as_deref(),
+            Some(r#"{"requestId":"p2","decision":{"kind":"accept"}}"#)
+        );
+        assert_eq!(s.pending_plan, Value::Null);
+    }
+
+    #[test]
+    fn auto_mode_from_a_card_needs_its_request() {
+        let mut env = FixedEnv::new(1.0);
+        let mut s = bound();
+        assert!(s.allow_in_auto_mode("r1", &mut env).is_empty());
+        assert_eq!(s.permission_mode, Some(json!("default")));
+        s.on_prompt(
+            PromptKind::Permission,
+            obj(json!({ "requestId": "r1", "toolName": "Bash" })),
+        );
+        let fx = s.allow_in_auto_mode("r1", &mut env);
+        let mode = only_fetch(&fx);
+        assert_eq!(mode.url, "/api/sessions/s1/mode");
+        assert_eq!(
+            mode.body.as_deref(),
+            Some(r#"{"mode":"auto","ifPending":"r1"}"#)
+        );
+        // The card is closed already.
+        assert!(s.pending_permissions.is_empty());
+    }
+
+    /// The answer goes out once the mode has settled, whatever came of it,
+    /// to the session it was given for.
+    #[test]
+    fn an_answer_waits_for_its_mode() {
+        let reply = |status, body: Value| FetchOutcome::Response {
+            status,
+            body: body.to_string(),
+        };
+        let refused = json!({"ok": false, "mode": "default", "refused": {"reason": "no"}});
+        for (outcome, mode) in [
+            (reply(200, json!({"ok": true, "mode": "auto"})), "auto"),
+            (reply(409, refused), "default"),
+            (reply(500, json!({})), "default"),
+            (FetchOutcome::Failed("TypeError: x".into()), "default"),
+        ] {
+            for now in [Some("s1"), Some("s2"), None] {
+                let mut env = FixedEnv::new(1.0);
+                let mut s = bound();
+                s.on_prompt(
+                    PromptKind::Permission,
+                    obj(json!({ "requestId": "r1", "toolName": "Bash" })),
+                );
+                let id = only_fetch(&s.allow_in_auto_mode("r1", &mut env)).id;
+                assert!(s.owes_answer());
+                s.session_id = now.map(str::to_owned);
+                let fx = s.fetch_settled(id, outcome.clone(), &mut env);
+                let answer = only_fetch(&fx);
+                assert_eq!(answer.url, "/api/sessions/s1/permission");
+                assert_eq!(
+                    answer.body.as_deref(),
+                    Some(r#"{"requestId":"r1","decision":{"kind":"allow_once"}}"#)
+                );
+                assert!(!s.owes_answer());
+                if now == Some("s1") {
+                    assert_eq!(s.permission_mode, Some(json!(mode)));
+                }
+            }
+        }
     }
 }

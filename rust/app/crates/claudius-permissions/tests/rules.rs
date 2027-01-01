@@ -911,14 +911,30 @@ fn a_failed_save_keeps_its_message_through_the_rollback_read() {
         p.save_settled(save, SaveReply::Failed { status: 422, body });
         assert_eq!(p.save_error.as_deref(), Some("save failed: 422"));
     }
-    // A rejected fetch changes nothing (the optimistic rule stays).
-    p.add(RuleKind::Deny, "Q");
-    let before = p.clone();
-    assert_eq!(
-        p.save_settled(save, SaveReply::Rejected("Failed to fetch".into())),
-        []
-    );
-    assert_eq!(p, before);
+    // One that never arrived is taken back: a rule, with its text in the
+    // box, a removal and a switch.
+    let rejected = || SaveReply::Rejected("Failed to fetch".into());
+    let before = p.list(RuleKind::Deny).clone();
+    p.set_draft(RuleKind::Deny, "WebFetch");
+    let [Out::Save(add)] = &p.submit(RuleKind::Deny)[..] else {
+        panic!("a save")
+    };
+    assert!(p.list(RuleKind::Deny).contains(&"WebFetch".to_owned()));
+    let outs = p.save_settled(add, rejected());
+    let [Out::Rules { ticket, .. }] = outs[..] else {
+        panic!("{outs:?}")
+    };
+    assert_eq!(p.list(RuleKind::Deny), &before);
+    assert_eq!(p.draft(RuleKind::Deny), "WebFetch");
+    assert!(p.save_error.as_deref().unwrap().starts_with("Not saved: "));
+    p.rules_settled(ticket, Err("Failed to fetch".into()));
+    assert_eq!(p.list(RuleKind::Deny), &before);
+    let on = p.flag(Flag::BlockWrites);
+    let [Out::Save(flip)] = &p.set_flag(Flag::BlockWrites, !on)[..] else {
+        panic!("a save")
+    };
+    p.save_settled(flip, rejected());
+    assert_eq!(p.flag(Flag::BlockWrites), on);
     // The next landed save clears it.
     p.save_settled(save, SaveReply::Ok(None));
     assert_eq!(p.save_error, None);

@@ -1303,10 +1303,15 @@ impl Machine {
     }
 
     /// The page is gone: keeps the unmounted machine until its callers have
-    /// their results and its `?prompt=` seed is with its session.
+    /// their results, and its `?prompt=` seed and a card's answer are with
+    /// their session.
     async fn finish(mut self) {
         self.settle();
-        while (!self.owed.is_empty() || self.driver.state.owes_seed()) && self.driver.step().await {
+        while (!self.owed.is_empty()
+            || self.driver.state.owes_seed()
+            || self.driver.state.owes_answer())
+            && self.driver.step().await
+        {
             self.settle();
         }
     }

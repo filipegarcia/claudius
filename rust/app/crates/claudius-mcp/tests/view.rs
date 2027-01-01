@@ -721,7 +721,7 @@ fn leaving_the_route_unmounts_and_drops_late_answers() {
 }
 
 #[test]
-fn a_configured_server_list_with_duplicates_shows_one_row_per_name() {
+fn servers_of_one_name_each_have_their_row() {
     let mut app = app();
     let data = FixtureMcpData::empty();
     let s = |scope: &str| ConfiguredServer::new(scope, "same", json!({"command": scope}));
@@ -729,8 +729,20 @@ fn a_configured_server_list_with_duplicates_shows_one_row_per_name() {
     let mut ui = open(&mut app, data);
     assert!(ui.drawn("mcp-row-same"));
     let rows = ui.page(|p| p.rows());
-    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].server.scope, "project");
+    assert!(ui.drawn("mcp-used-same"));
+    let other = rows[1].key();
+    assert!(ui.drawn(&format!("mcp-not-used-{other}")));
+    // Each opens and is removed on its own.
+    ui.click(&format!("mcp-row-{other}"));
+    assert!(ui.page(|p| p.is_open(&other) && !p.is_open("same")));
+    ui.click(&format!("mcp-remove-{other}"));
+    let confirm = ui.page(|p| p.confirm.clone()).unwrap();
+    assert_eq!(
+        (confirm.scope.as_str(), confirm.name.as_str()),
+        ("user", "same")
+    );
 }
 
 #[test]

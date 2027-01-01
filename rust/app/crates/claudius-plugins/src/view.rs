@@ -1622,6 +1622,17 @@ impl PluginsScreen {
                         .child(format!("live status: {e}")),
                 )
             })
+            .when_some(p.managed_not_read.clone(), |d, why| {
+                d.child(
+                    tag("plugins-managed-not-read")
+                        .id("plugins-managed-not-read")
+                        .min_w_0()
+                        .truncate()
+                        .text_color(h(step("amber-400")))
+                        .tooltip(tooltip(why.clone()))
+                        .child(why),
+                )
+            })
             .child(div().flex_1())
             .child(
                 outline_button("plugins-refresh", "Refresh", c, 12.)

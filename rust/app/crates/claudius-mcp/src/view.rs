@@ -375,7 +375,9 @@ impl McpScreen {
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await;
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, |p| p.remove_settled(&name, reply))
+                            back(this, generation, cx, |p| {
+                                p.remove_settled(&scope, &name, reply)
+                            })
                         })
                         .ok();
                     })
@@ -1126,14 +1128,15 @@ impl McpScreen {
         let server = &row.server;
         let status = row.status.as_ref();
         let name = server.name.clone();
-        let open = p.is_open(&name);
+        let key = row.key();
+        let open = p.is_open(&key);
         let muted = h(c.muted);
         let has_session = p.session_id().is_some();
         let transport = types::transport_tag(&server.config);
 
         // The button's name is its text content, in order (page.tsx:236-272).
         let mut said = vec![name.clone(), format!("[{transport}]")];
-        let mut toggle = hit(format!("mcp-row-{name}"))
+        let mut toggle = hit(format!("mcp-row-{key}"))
             .flex()
             .flex_1()
             .min_w_0()
@@ -1156,7 +1159,7 @@ impl McpScreen {
             );
         if !server.config_errors.is_empty() {
             said.push("config error".into());
-            let sel = format!("mcp-config-error-badge-{name}");
+            let sel = format!("mcp-config-error-badge-{key}");
             let title = server.config_errors.join("; ");
             toggle = toggle.child(
                 div()
@@ -1188,7 +1191,7 @@ impl McpScreen {
                 None => (h(c.border), gpui_kit::transparent_black(), h(c.foreground)),
             };
             said.push(types::react_text(&st.status));
-            let sel = format!("mcp-status-badge-{name}");
+            let sel = format!("mcp-status-badge-{key}");
             toggle = toggle.child(
                 div()
                     .debug_selector(move || sel.clone())
@@ -1223,10 +1226,10 @@ impl McpScreen {
                 (h(c.border), h(c.panel_2), muted)
             };
             said.push(source.clone());
-            let sel = format!("mcp-source-badge-{name}");
+            let sel = format!("mcp-source-badge-{key}");
             toggle = toggle.child(
                 div()
-                    .id(SharedString::from(format!("mcp-source-{name}")))
+                    .id(SharedString::from(format!("mcp-source-{key}")))
                     .debug_selector(move || sel.clone())
                     .ml(px(4.))
                     .rounded(px(6.))
@@ -1253,7 +1256,7 @@ impl McpScreen {
                     .child(format!("· {} tools", tools.len())),
             );
         }
-        let toggle_name = name.clone();
+        let toggle_name = key.clone();
         // `aria-expanded` is the native page's own: the TS button has none.
         let toggle = toggle
             .pressable(Role::Button, said.join(" "), c.accent)
@@ -1275,7 +1278,7 @@ impl McpScreen {
             if !st.is_disabled() {
                 let n = name.clone();
                 buttons = buttons.child(
-                    chip_button(format!("mcp-reconnect-{name}"), c)
+                    chip_button(format!("mcp-reconnect-{key}"), c)
                         .text_size(px(11.))
                         .tooltip(tooltip("Reconnect".into()))
                         .child(icon("RefreshCw", 12., h(c.foreground)))
@@ -1294,7 +1297,7 @@ impl McpScreen {
             let n = name.clone();
             let (panel, panel_2) = (h(c.panel), h(c.panel_2));
             let amber = step("amber-500");
-            let toggle_button = hit(format!("mcp-toggle-{name}"))
+            let toggle_button = hit(format!("mcp-toggle-{key}"))
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1335,7 +1338,7 @@ impl McpScreen {
             let red = step("red-500");
             let (scope, n) = (server.scope.clone(), name.clone());
             buttons = buttons.child(
-                hit(format!("mcp-remove-{name}"))
+                hit(format!("mcp-remove-{key}"))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1361,7 +1364,7 @@ impl McpScreen {
             // CC 2.1.330 — not in a file Claudius edits: say where it's
             // managed instead of a Remove that does nothing.
             let hint = types::mcp_remove_hint(&server.name, &server.scope);
-            let sel = format!("mcp-remove-hint-{name}");
+            let sel = format!("mcp-remove-hint-{key}");
             let fg = h(c.foreground);
             if let Some(href) = hint.href {
                 buttons = buttons.child(
@@ -1397,7 +1400,7 @@ impl McpScreen {
 
         let mut item = div()
             .debug_selector({
-                let sel = format!("mcp-item-{name}");
+                let sel = format!("mcp-item-{key}");
                 move || sel.clone()
             })
             .rounded(px(8.))
@@ -1415,8 +1418,8 @@ impl McpScreen {
                     .child(toggle)
                     .child(buttons),
             );
-        if let Some(err) = p.remove_error(&name) {
-            let sel = format!("mcp-remove-error-{name}");
+        if let Some(err) = p.remove_error(&server.scope, &name) {
+            let sel = format!("mcp-remove-error-{key}");
             item = item.child(
                 div()
                     .debug_selector(move || sel.clone())
@@ -1447,9 +1450,29 @@ impl McpScreen {
                 )
                 .a11y()
         };
+        let hint = |sel: String| {
+            div()
+                .debug_selector(move || sel.clone())
+                .mt(px(-4.))
+                .pr(px(12.))
+                .pb(px(8.))
+                .pl(px(56.))
+                .text_size(px(11.))
+                .text_color(muted)
+        };
+        if let Some(used) = &row.not_used {
+            item = item.child(hint(format!("mcp-not-used-{key}")).child(format!(
+                "Not used: chats use the server of the same name in {used}."
+            )));
+        } else if p.has_same_name(&name) {
+            item = item.child(
+                hint(format!("mcp-used-{key}"))
+                    .child("Used in chats, of the servers with this name."),
+            );
+        }
         if server.rejected && status.is_none() {
             // CC 2.1.327 / 2.1.352 — project server in `disabledMcpjsonServers`.
-            let sel = format!("mcp-rejected-hint-{name}");
+            let sel = format!("mcp-rejected-hint-{key}");
             item = item.child(
                 div()
                     .debug_selector(move || sel.clone())
@@ -1464,13 +1487,13 @@ impl McpScreen {
                     .text_size(px(11.))
                     .text_color(muted)
                     .child("Rejected in")
-                    .child(settings_link(format!("mcp-rejected-settings-{name}"), cx))
+                    .child(settings_link(format!("mcp-rejected-settings-{key}"), cx))
                     .child("(disabledMcpjsonServers). To use it, remove its name from that list, then start a new chat."),
             );
         } else if !server.config_errors.is_empty() && status.is_none() {
             // CC 2.1.349 — malformed entry skipped by engine; do not also show
             // "start a new chat to connect it" (d6a76b0e).
-            let sel = format!("mcp-config-error-hint-{name}");
+            let sel = format!("mcp-config-error-hint-{key}");
             item = item.child(
                 div()
                     .debug_selector(move || sel.clone())
@@ -1482,9 +1505,9 @@ impl McpScreen {
                     .text_color(h(step("red-300")))
                     .child(format!("Not loaded — {}.", server.config_errors.join("; "))),
             );
-        } else if p.status_loaded() && status.is_none() {
+        } else if p.status_loaded() && status.is_none() && row.not_used.is_none() {
             // CC 2.1.327 / 2.1.352 — configured server missing from live session.
-            let sel = format!("mcp-not-loaded-hint-{name}");
+            let sel = format!("mcp-not-loaded-hint-{key}");
             let mut hint_row = div()
                 .debug_selector(move || sel.clone())
                 .flex()
@@ -1498,7 +1521,7 @@ impl McpScreen {
                 .text_size(px(11.))
                 .text_color(muted);
             if server.pending_approval {
-                let pending_sel = format!("mcp-pending-hint-{name}");
+                let pending_sel = format!("mcp-pending-hint-{key}");
                 hint_row = hint_row.child(
                     div()
                         .debug_selector(move || pending_sel.clone())
@@ -1507,7 +1530,7 @@ impl McpScreen {
                         .items_center()
                         .gap_x(px(3.))
                         .child("Not approved in the settings. Chats in Claudius start a project's .mcp.json servers without asking; to keep this one off, add it to disabledMcpjsonServers under MCP in")
-                        .child(settings_link(format!("mcp-pending-settings-{name}"), cx))
+                        .child(settings_link(format!("mcp-pending-settings-{key}"), cx))
                         .child(", then start a new chat."),
                 );
             } else {
@@ -1516,7 +1539,7 @@ impl McpScreen {
                 if server.scope == "project" {
                     hint_row = hint_row
                         .child("If it still doesn't load, approve it under MCP in")
-                        .child(settings_link(format!("mcp-not-loaded-settings-{name}"), cx))
+                        .child(settings_link(format!("mcp-not-loaded-settings-{key}"), cx))
                         .child(".");
                 }
             }
@@ -1532,12 +1555,12 @@ impl McpScreen {
     fn details(&self, p: &McpPage, row: &Row, c: &Colors, cx: &mut Context<Self>) -> Div {
         let server = &row.server;
         let status = row.status.as_ref();
-        let name = server.name.clone();
+        let key = row.key();
         let muted = h(c.muted);
         let target = types::target_line(&server.config);
         let mut d = div()
             .debug_selector({
-                let sel = format!("mcp-details-{name}");
+                let sel = format!("mcp-details-{key}");
                 move || sel.clone()
             })
             .border_t_1()
@@ -1549,7 +1572,7 @@ impl McpScreen {
             d = d.child(
                 div()
                     .debug_selector({
-                        let sel = format!("mcp-target-{name}");
+                        let sel = format!("mcp-target-{key}");
                         move || sel.clone()
                     })
                     .mb(px(8.))
@@ -1559,9 +1582,9 @@ impl McpScreen {
                     .child(types::collapse_whitespace(&target)),
             );
         }
-        if let Some(err) = p.reconnect_attempt(&name).and_then(|r| r.error.as_deref()) {
+        if let Some(err) = p.reconnect_attempt(&key).and_then(|r| r.error.as_deref()) {
             d = d.child(tone_box(
-                format!("mcp-reconnect-error-{name}"),
+                format!("mcp-reconnect-error-{key}"),
                 "red",
                 format!("Reconnect failed: {err}"),
             ));
@@ -1570,11 +1593,11 @@ impl McpScreen {
         if let Some(e) = &status_error {
             d = d.child(tone_box("mcp-server-error", "red", e.clone()));
         }
-        let outcome = p.reconnect_outcome(&name, status);
+        let outcome = p.reconnect_outcome(&key, status);
         if outcome.still_failing && status_error.is_none() {
             let needs_auth = status.and_then(|s| s.status_str()) == Some("needs-auth");
             d = d.child(tone_box(
-                format!("mcp-reconnect-still-failing-{name}"),
+                format!("mcp-reconnect-still-failing-{key}"),
                 if needs_auth { "amber" } else { "red" },
                 if needs_auth {
                     "Still needs sign-in — this server won't connect until you authenticate it."
@@ -1603,10 +1626,10 @@ impl McpScreen {
                     .child(format!(" v{version}")),
             );
         }
-        let raw_open = p.is_raw_open(&name);
-        let n = name.clone();
+        let raw_open = p.is_raw_open(&key);
+        let n = key.clone();
         d = d.child(
-            hit(format!("mcp-raw-{name}"))
+            hit(format!("mcp-raw-{key}"))
                 .flex()
                 .items_center()
                 .gap(px(4.))
@@ -1635,7 +1658,7 @@ impl McpScreen {
             d = d.child(
                 div()
                     .debug_selector({
-                        let sel = format!("mcp-raw-config-{name}");
+                        let sel = format!("mcp-raw-config-{key}");
                         move || sel.clone()
                     })
                     .mt(px(4.))
@@ -1713,7 +1736,7 @@ impl McpScreen {
             d = d.child(
                 div()
                     .debug_selector({
-                        let sel = format!("mcp-tools-{name}");
+                        let sel = format!("mcp-tools-{key}");
                         move || sel.clone()
                     })
                     .mt(px(8.))

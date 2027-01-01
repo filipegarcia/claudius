@@ -202,6 +202,8 @@ pub struct ScopedRules {
     pub user: ScopeRules,
     pub project: ScopeRules,
     pub local: ScopeRules,
+    /// Why managed rules may be missing.
+    pub managed_not_read: Option<String>,
 }
 
 impl ScopedRules {
@@ -264,6 +266,10 @@ pub fn scoped_rules_from_json(data: &Value) -> Result<ScopedRules, String> {
         user: one("user"),
         project: one("project"),
         local: one("local"),
+        managed_not_read: data
+            .get("managedNotRead")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     })
 }
 

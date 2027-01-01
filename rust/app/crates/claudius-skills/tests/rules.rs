@@ -1020,3 +1020,15 @@ fn a_new_root_clears_the_selection_and_reads_again() {
         }]
     );
 }
+
+/// `disable-model-invocation` in a header that can't be read.
+#[test]
+fn a_lost_user_only_mark_is_saved_on_the_second_press() {
+    let mut p = loaded(scopes(&[], &["p1"]));
+    p.edit("\n---\nname: p1\ndisable-model-invocation: true\n---\nGo.\n");
+    assert!(p.save().is_empty());
+    let said = p.error.clone().unwrap();
+    assert!(said.contains("Claude can run this by itself"), "{said}");
+    assert_eq!(p.save().len(), 1);
+    assert_eq!(p.error, None);
+}

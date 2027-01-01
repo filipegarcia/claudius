@@ -581,7 +581,10 @@ async fn callbacks_match_ts() {
     let mut diffs: Vec<(String, String, String)> = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let name = case["name"].as_str().unwrap();
-        let got = run(i, case).await;
+        let mut got = run(i, case).await;
+        // Every window hears that a plan was answered (`session_fake.rs`).
+        let live = got["live"].as_array_mut().unwrap();
+        live.retain(|e| e["type"] != "prompt_settled" || e["kind"] != "plan");
         for field in FIELDS {
             // `JSON.stringify` text on both sides; `controls` are the raw
             // lines, compared as strings.

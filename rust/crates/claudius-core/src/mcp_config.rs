@@ -973,6 +973,35 @@ pub fn list_configured_with_errors(cwd: &str) -> Result<ConfiguredServersWithErr
     list_configured_with_errors_in(&claude_home(), Path::new(&cli_path), cwd)
 }
 
+/// The `~/.claude.json` servers `listed` leaves out because another scope
+/// has their name.
+pub fn cli_servers_not_in(listed: &[ConfiguredServer], cwd: &str) -> Vec<ConfiguredServer> {
+    let path = claude_global_config::claude_global_config_path();
+    let cli = read_cli_mcp_servers(Path::new(&path), cwd);
+    let mut out = Vec::new();
+    for (scope, servers) in [(Scope::User, cli.user), (Scope::Local, cli.local)] {
+        for (name, config) in servers {
+            if listed
+                .iter()
+                .any(|s| s.source.is_some() && s.scope == scope && s.name == name)
+            {
+                continue;
+            }
+            out.push(ConfiguredServer {
+                scope,
+                config_errors: find_config_shape_errors(&config),
+                name,
+                config,
+                warnings: Vec::new(),
+                rejected: false,
+                pending_approval: false,
+                source: Some("claude-json".to_owned()),
+            });
+        }
+    }
+    out
+}
+
 /// `listConfigured(cwd)`: the configured servers across user, project, local,
 /// and `~/.claude.json`.
 pub fn list_configured(cwd: &str) -> Result<Vec<ConfiguredServer>> {

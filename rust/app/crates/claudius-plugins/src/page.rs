@@ -288,6 +288,7 @@ pub struct PluginsPage {
     /// CC 2.1.349 — `installed` came from a live session's reload.
     pub installed_live: bool,
     pub installed_error: Option<String>,
+    pub managed_not_read: Option<String>,
     pub plugin_errors: Vec<PluginLoadError>,
     pub available: Vec<AvailablePlugin>,
     pub available_loading: bool,
@@ -336,6 +337,7 @@ impl PluginsPage {
             installed: Vec::new(),
             installed_live: false,
             installed_error: None,
+            managed_not_read: None,
             plugin_errors: Vec::new(),
             available: Vec::new(),
             available_loading: true,
@@ -519,6 +521,7 @@ impl PluginsPage {
                 self.installed = l.installed;
                 self.installed_live = l.installed_live;
                 self.installed_error = l.installed_error;
+                self.managed_not_read = l.managed_not_read;
                 self.plugin_errors = l.plugin_errors;
                 // A row that left the list unmounts (page.tsx:244-246),
                 // dropping its `open` state and its options form.

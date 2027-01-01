@@ -1693,6 +1693,7 @@ impl State {
         for (id, p) in std::mem::take(&mut self.pending_plans) {
             self.bus.mark_read(&id);
             let _ = p.tx.send(PermissionResult::deny(reason));
+            self.prompt_settled("plan", &id);
         }
     }
 }
@@ -2784,6 +2785,11 @@ impl Session {
         // them, so `create` answers 500 with the error's name (S27d).
         if let Some(e) = self.opts.odd.start_error.clone() {
             self.with(|st| st.start_error = Some(e));
+            return;
+        }
+        // Claude Code drops the whole sandbox over a value it can't read.
+        if let Some(why) = create_options::sandbox_problem(&self.opts) {
+            self.with(|st| st.start_error = Some(("Error", why)));
             return;
         }
         let mut options = self.build_options(&user_settings, config_root);
@@ -5515,15 +5521,13 @@ impl Session {
             _ = ctx.cancel.cancelled() => {
                 self.with(|st| {
                     let removed = match kind {
-                        Kind::Plan => st.pending_plans.shift_remove(&request_id).map(|_| None),
-                        Kind::Ask => st.pending_asks.shift_remove(&request_id).map(|_| Some("ask")),
-                        Kind::Perm => st.pending_permissions.shift_remove(&request_id).map(|_| Some("permission")),
+                        Kind::Plan => st.pending_plans.shift_remove(&request_id).map(|_| "plan"),
+                        Kind::Ask => st.pending_asks.shift_remove(&request_id).map(|_| "ask"),
+                        Kind::Perm => st.pending_permissions.shift_remove(&request_id).map(|_| "permission"),
                     };
-                    if let Some(settle) = removed {
+                    if let Some(kind) = removed {
                         st.bus.mark_read(&request_id);
-                        if let Some(k) = settle {
-                            st.prompt_settled(k, &request_id);
-                        }
+                        st.prompt_settled(kind, &request_id);
                         st.broadcast_turn_status_if_changed();
                     }
                 });
@@ -5628,7 +5632,10 @@ impl Session {
         let Some(p) = self.with(|st| st.pending_plans.shift_remove(request_id)) else {
             return false;
         };
-        self.with(|st| st.bus.mark_read(request_id));
+        self.with(|st| {
+            st.bus.mark_read(request_id);
+            st.prompt_settled("plan", request_id);
+        });
         match decision {
             PlanDecision::Reject { message } => {
                 let deny = PermissionResult::deny(
@@ -6672,6 +6679,20 @@ impl Session {
                 .collect();
             (asks, perms, elic)
         })
+    }
+
+    /// The plans waiting for an answer, as `plan_approval_request` sends them.
+    pub fn pending_plans(&self) -> Vec<Value> {
+        self.with(|st| {
+            let all = st.pending_prompt_events().into_iter();
+            all.filter(|e| events::ev_type(e) == "plan_approval_request")
+                .collect()
+        })
+    }
+
+    /// Whether the permission request `request_id` still waits for an answer.
+    pub fn permission_is_pending(&self, request_id: &str) -> bool {
+        self.with(|st| st.pending_permissions.contains_key(request_id))
     }
 
     pub async fn stop_task(&self, task_id: &str) -> Result<(), String> {

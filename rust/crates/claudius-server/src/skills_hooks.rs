@@ -235,7 +235,10 @@ async fn skills_put(bytes: Bytes) -> Response {
             str_field(&body, "baseHash"),
         ) {
             Err(r) => crate::body::refused(&r),
-            Ok(()) => ok(&json!({ "ok": true })),
+            Ok(()) => match skills::lost_user_only(raw) {
+                Some(why) => ok(&json!({ "ok": true, "warning": why })),
+                None => ok(&json!({ "ok": true })),
+            },
         }
     })
     .await
@@ -342,6 +345,12 @@ async fn hooks_post(bytes: Bytes) -> Response {
         }) {
             return bad(&format!(
                 "{bad_type} hooks don't run on {event} — use command or http"
+            ));
+        }
+        let has_if = |h: &Value| field(h, "if").is_some_and(js::truthy);
+        if !hooks::if_allowed(event) && hook_items.iter().any(has_if) {
+            return bad(&format!(
+                "Not saved: a hook with an `if` never runs on {event}. Leave the `if` out."
             ));
         }
         let plain = js_string::parse(&JsonBody::text(&bytes)).unwrap_or_default();

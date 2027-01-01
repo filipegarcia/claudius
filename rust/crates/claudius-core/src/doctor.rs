@@ -629,6 +629,14 @@ fn config_files_checks(home: &str) -> Vec<Map<String, Value>> {
 /// files Claude Code leaves out (GF1086). Nothing when all is well.
 fn unseen_loss_checks(home: &str) -> Vec<Map<String, Value>> {
     let mut checks = Vec::new();
+    if let Some(note) = crate::managed_settings::resolve_not_read_note() {
+        checks.push(check(
+            "managed-settings".into(),
+            "Managed settings",
+            "warn",
+            json!(note),
+        ));
+    }
     for ws in workspaces::list().unwrap_or_default() {
         if let Some(problem) = crate::damaged_db::problem(&ws.root_path) {
             let label = format!("Saved state \u{2014} {}", ws.name);

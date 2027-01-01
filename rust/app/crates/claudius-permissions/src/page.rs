@@ -567,7 +567,48 @@ impl PermissionsPage {
                 self.save_error = Some(error.unwrap_or_else(|| format!("save failed: {status}")));
                 self.refresh()
             }
-            SaveReply::Rejected(_) => Vec::new(),
+            SaveReply::Rejected(detail) => {
+                self.save_error = Some(format!(
+                    "Not saved: couldn't reach Claudius to update the {} permissions ({detail}).",
+                    save.scope().as_str()
+                ));
+                if moved {
+                    return self.refresh();
+                }
+                self.undo(save);
+                self.refresh()
+            }
+        }
+    }
+
+    /// Takes back what a save that never arrived showed: a read that fails
+    /// too would leave it. A rule's text goes back in its empty box.
+    fn undo(&mut self, save: &Save) {
+        match save {
+            Save::Rule {
+                scope, kind, delta, ..
+            } => {
+                let list = self.rules.get_mut(*scope).list_mut(*kind);
+                match delta {
+                    Delta::Add(v) => {
+                        list.retain(|r| r != v);
+                        let draft = &mut self.drafts[kind_index(*kind)];
+                        if draft.is_empty() {
+                            draft.clone_from(v);
+                        }
+                    }
+                    Delta::Remove(v) if !list.contains(v) => list.push(v.clone()),
+                    Delta::Remove(_) => {}
+                }
+            }
+            Save::Flag {
+                scope, flag, on, ..
+            } => {
+                let rules = self.rules.get_mut(*scope);
+                if rules.flag(*flag) == *on {
+                    rules.set_flag(*flag, !on);
+                }
+            }
         }
     }
 

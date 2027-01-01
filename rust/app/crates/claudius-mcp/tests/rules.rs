@@ -229,7 +229,7 @@ fn merge_attaches_statuses_and_sorts_by_locale_compare() {
     let configured = vec![
         server("user", "beta", json!({"command": "b"})),
         server("project", "Alpha", json!({"command": "a"})),
-        // The same name again: the later one replaces it.
+        // The same name again: the one a chat uses is first.
         server("local", "beta", json!({"url": "u"})),
         server("user", "_tools", json!({"command": "t"})),
     ];
@@ -242,17 +242,71 @@ fn merge_attaches_statuses_and_sorts_by_locale_compare() {
     ];
     let rows = merge(&configured, &st);
     let names: Vec<_> = rows.iter().map(|r| r.server.name.as_str()).collect();
-    assert_eq!(names, ["_tools", "Alpha", "beta", "delta", "eps", "gamma"]);
+    assert_eq!(
+        names,
+        ["_tools", "Alpha", "beta", "beta", "delta", "eps", "gamma"]
+    );
     let beta = &rows[2];
-    assert_eq!(beta.server.scope, "local");
+    assert_eq!(
+        (beta.server.scope.as_str(), &beta.not_used),
+        ("local", &None)
+    );
     assert_eq!(beta.status.as_ref().unwrap().status, json!("connected"));
+    let other = &rows[3];
+    assert_eq!(other.server.scope, "user");
+    assert_eq!(
+        other.not_used.as_deref(),
+        Some("Local (.claude/settings.local.json)")
+    );
+    assert!(other.status.is_none() && other.editable);
+    assert_ne!(other.key(), beta.key());
     assert!(rows[1].status.is_none());
     // A live-only server: its own scope, else "user"; `{command: ""}`.
-    assert_eq!(rows[5].server.scope, "dynamic");
-    assert_eq!(rows[3].server.scope, "user");
+    assert_eq!(rows[6].server.scope, "dynamic");
     assert_eq!(rows[4].server.scope, "user");
-    assert_eq!(rows[3].server.config, json!({"command": ""}));
+    assert_eq!(rows[5].server.scope, "user");
+    assert_eq!(rows[4].server.config, json!({"command": ""}));
     assert_eq!(needs_reconnect_count(&st), 1);
+}
+
+/// The order `bridged_mcp_servers_in` and Claude Code use.
+#[test]
+fn of_one_name_the_row_in_use_is_the_one_chats_start() {
+    let cli = |scope: &str| {
+        let mut s = server(scope, "db", json!({"command": "cli"}));
+        s.source = Some("claude-json".into());
+        s
+    };
+    let mut project = server("project", "db", json!({"command": "p"}));
+    project.pending_approval = true;
+    let mut all = vec![
+        server("user", "db", json!({"command": "u"})),
+        cli("user"),
+        server("local", "db", json!({"command": "l"})),
+        project,
+        cli("local"),
+    ];
+    for used in [
+        "Local (~/.claude.json)",
+        "Project (.mcp.json)",
+        "User (~/.claude.json)",
+        "Local (.claude/settings.local.json)",
+        "User (~/.claude)",
+    ] {
+        let rows = merge(&all, &[]);
+        assert_eq!(rows.len(), all.len());
+        assert_eq!(rows[0].server.place(), used);
+        assert_eq!(rows[0].not_used, None);
+        assert!(
+            rows[1..]
+                .iter()
+                .all(|r| r.not_used.as_deref() == Some(used))
+        );
+        let project = rows.iter().find(|r| r.server.scope == "project");
+        assert!(project.is_none_or(|r| r.server.pending_approval));
+        all.retain(|s| s.place() != used);
+    }
+    assert!(all.is_empty());
 }
 
 #[test]
@@ -899,12 +953,37 @@ fn remove_asks_then_deletes_then_refreshes_or_records_error() {
     );
     assert!(p.answer_remove(true).is_empty());
     assert!(
-        p.remove_settled("a", Err("permission denied".into()))
+        p.remove_settled("project", "a", Err("permission denied".into()))
             .is_empty()
     );
-    assert_eq!(p.remove_error("a"), Some("permission denied"));
-    assert!(matches!(p.remove_settled("a", Ok(()))[0], Out::List { .. }));
-    assert_eq!(p.remove_error("a"), None);
+    assert_eq!(p.remove_error("project", "a"), Some("permission denied"));
+    assert_eq!(p.remove_error("user", "a"), None);
+    assert!(matches!(
+        p.remove_settled("project", "a", Ok(()))[0],
+        Out::List { .. }
+    ));
+    assert_eq!(p.remove_error("project", "a"), None);
+}
+
+#[test]
+fn a_taken_name_is_added_on_the_second_save() {
+    let mut p = live_page(&[]);
+    p.configured = vec![server("project", "db", json!({"command": "p"}))];
+    p.toggle_add();
+    p.set_scope(Scope::Local);
+    let texts = Texts {
+        name: "db".into(),
+        command: "mine".into(),
+        ..Texts::default()
+    };
+    assert!(p.submit(&texts).is_empty());
+    let warning = p.form.error.clone().unwrap();
+    assert!(
+        warning.contains("Chats will use the one in Project (.mcp.json)"),
+        "{warning}"
+    );
+    assert!(matches!(p.submit(&texts)[..], [Out::Upsert { .. }]));
+    assert_eq!(p.form.error, None);
 }
 
 #[test]

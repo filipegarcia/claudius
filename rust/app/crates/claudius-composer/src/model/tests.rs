@@ -1101,26 +1101,55 @@ fn session_view_reads_the_chat_state() {
     assert_eq!(v.suggestions, vec!["next?".to_owned()]);
 }
 
-/// `/plan <text>` switches to plan mode and sends the text, but
-/// `handleSend` returns `undefined` (`runNative` handled it): the send has
-/// no `delivered` promise, so a failed one isn't put back in the box.
+/// `/plan <text>` sends the text once the session is in plan mode; else it
+/// is back in the box, and after a tab switch in its session's draft.
 #[test]
-fn plan_with_text_sends_it_without_the_delivered_promise() {
+fn plan_with_text_sends_it_once_the_mode_is_on() {
+    const TYPED: &str = "/plan write the tests first";
+    let ask = |c: &mut Composer| {
+        typed(c, TYPED);
+        let outs = c.submit(&view(false));
+        assert_eq!(calls(&outs), [&SessionCall::EnterPlan]);
+        assert_eq!(c.value(), "");
+        outs.iter()
+            .find_map(|o| match o {
+                Out::Call { token, .. } => *token,
+                _ => None,
+            })
+            .expect("it waits for the answer")
+    };
     let mut c = seeded();
-    typed(&mut c, "/plan write the tests first");
-    let outs = c.submit(&view(false));
-    let send = outs.iter().find_map(|o| match o {
-        Out::Call {
-            token,
-            call: SessionCall::Send { text, opts, .. },
-        } => Some((*token, text.clone(), opts.as_slash_command)),
-        _ => None,
-    });
-    assert_eq!(send, Some((None, "write the tests first".into(), false)));
-    assert!(calls(&outs).contains(&&SessionCall::SetPermissionMode {
-        mode: "plan".into()
-    }));
-    assert_eq!(c.value(), "");
+    let token = ask(&mut c);
+    let outs = c.call_resolved(token, Some(json!({ "ok": true })), 0.0);
+    assert!(matches!(
+        calls(&outs)[..],
+        [SessionCall::Send { text, .. }] if text == "write the tests first"
+    ));
+    let mut c = seeded();
+    let token = ask(&mut c);
+    let no = json!({ "ok": false, "error": "offline" });
+    let outs = c.call_resolved(token, Some(no), 0.0);
+    assert!(calls(&outs).is_empty());
+    assert_eq!(c.value(), TYPED);
+    // At a quit it isn't sent, whatever the answer.
+    let mut c = seeded();
+    let token = ask(&mut c);
+    for answer in [
+        None,
+        Some(json!({ "ok": true })),
+        Some(json!({ "ok": false })),
+    ] {
+        let (_, what) = c.outgoing(token).unwrap();
+        let (text, _) = what.to_save(answer.as_ref()).expect("kept");
+        assert_eq!(text, TYPED);
+    }
+    c.remount();
+    let outs = c.call_resolved(token, Some(json!({ "ok": true })), 0.0);
+    assert!(calls(&outs).is_empty());
+    assert!(
+        outs.iter().any(|o| matches!(o, Out::SaveToDraft { .. })),
+        "{outs:?}"
+    );
 }
 
 // ------------------------------------------------------------ U07c

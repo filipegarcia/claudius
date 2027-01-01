@@ -319,6 +319,9 @@ async fn get_permissions(RawQuery(query): RawQuery) -> Response {
             Err(e) => return update_failed(ROUTE, &e),
         };
     }
+    if let Some(note) = claudius_core::managed_settings::resolve_not_read_note() {
+        out.insert("managedNotRead".into(), Value::String(note));
+    }
     ok(&Value::Object(out))
 }
 

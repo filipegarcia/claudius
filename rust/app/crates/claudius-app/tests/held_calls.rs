@@ -534,6 +534,20 @@ fn a_plan_message_goes_out_after_its_mode() {
     assert_eq!(server.inputs(A), ["plan this"]);
 }
 
+/// GF769: `/plan <text>` on a waking tab is told once the mode is set, or
+/// that it isn't.
+#[test]
+fn a_waking_tab_says_whether_plan_mode_is_on() {
+    let rt = runtime(4);
+    let server = Gated::new();
+    let wake = server.hold_wake(A);
+    let page = resting(&rt, &server, A);
+    let on = page.composer.call(A, SessionCall::EnterPlan);
+    wake.open();
+    assert_eq!(result("plan mode", on), Some(json!({"ok": true})));
+    assert_eq!(server.seen("POST", "/mode").len(), 1);
+}
+
 /// GF309: a `!` command after the message that started the wake waits for
 /// it too, and runs once, after the bind and the message.
 #[test]

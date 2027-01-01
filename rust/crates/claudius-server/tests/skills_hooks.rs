@@ -440,6 +440,16 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
             }
             continue;
         }
+        if answer.2.contains("with an `if` never runs on") {
+            // Refused (`settings_checks.rs`). The steps after it read the
+            // file as recorded.
+            assert_eq!(changes(&before, &world.snapshot()), json!([]));
+            let saved = &step["changes"][0];
+            let text = world.sub(saved[1]["text"].as_str().unwrap());
+            std::fs::write(world.path(saved[0].as_str().unwrap()), text).unwrap();
+            assert_eq!(changes(&before, &world.snapshot()), step["changes"]);
+            continue;
+        }
         let (status, ctype, text) = answer;
         let after = world.snapshot();
         let what = format!(

@@ -137,8 +137,8 @@ impl ChatState {
         let mut cx = Cx::new(env);
         if let Some(pending) = self.in_flight.shift_remove(&id) {
             match pending {
-                Then::PendingPrompts { session_id } => {
-                    self.merge_pending_prompts(&session_id, &outcome);
+                Then::PendingPrompts { session_id, plan } => {
+                    self.merge_pending_prompts(&session_id, plan.as_deref(), &outcome);
                 }
                 Then::Recap => {
                     // `if (!res.ok)` and the `catch` both drop back to idle.
@@ -148,8 +148,18 @@ impl ChatState {
                 }
                 Then::Sessions { op, disk } => self.refresh_half(op, disk, outcome, &mut cx),
                 Then::Answer { uncaught } => self.answer_settled(uncaught, &outcome, &mut cx),
-                Then::Mode { req, id, mode } => {
-                    self.mode_settled((req, id, mode), &outcome, &mut cx);
+                Then::Mode {
+                    req,
+                    id,
+                    mode,
+                    for_plan,
+                    allow,
+                } => {
+                    let to = id.clone();
+                    self.mode_answered((req, id, mode, for_plan), &outcome, &mut cx);
+                    if let Some(request_id) = allow {
+                        self.allow_once(&to, request_id, &mut cx);
+                    }
                 }
                 Then::Status(then) => self.status_settled(then, &outcome, &mut cx),
                 Then::Older(jump) => self.older_settled(jump, &outcome, &mut cx),
@@ -364,7 +374,7 @@ impl ChatState {
                 };
             }
             ServerEvent::SessionRecapError(e) => self.on_recap_error(e),
-            ServerEvent::ModeChanged(e) => self.permission_mode = e.mode,
+            ServerEvent::ModeChanged(e) => self.mode_is(e.mode),
             ServerEvent::AccountChanged(e) => self.account = e.account,
             ServerEvent::AgentChanged(e) => self.main_agent = e.agent,
             ServerEvent::SessionTitle(e) => self.session_title = or_null(e.title),
@@ -403,13 +413,17 @@ impl ChatState {
                 self.clear_streaming_messages();
                 self.set_pending_tracked(false, cx);
                 if let Some(id) = self.session_ref() {
+                    let plan = self.pending_plan_id().map(str::to_owned);
                     self.fetch(
                         cx,
                         "GET",
                         format!("/api/sessions/{id}/pending-prompts"),
                         Vec::new(),
                         None,
-                        Then::PendingPrompts { session_id: id },
+                        Then::PendingPrompts {
+                            session_id: id,
+                            plan,
+                        },
                     );
                 }
             }
@@ -556,7 +570,12 @@ impl ChatState {
 
     /// `replay_done`'s `/pending-prompts` reply: merge each list the server
     /// sent into its queue, unless the user switched away meanwhile.
-    fn merge_pending_prompts(&mut self, session_id: &str, outcome: &FetchOutcome) {
+    fn merge_pending_prompts(
+        &mut self,
+        session_id: &str,
+        plan: Option<&str>,
+        outcome: &FetchOutcome,
+    ) {
         if !outcome.ok() {
             return;
         }
@@ -577,6 +596,9 @@ impl ChatState {
                 let server: Vec<Prompt> = server.iter().cloned().map(Prompt).collect();
                 merge_server_prompts(queue, &server, gone);
             }
+        }
+        if let Some(Value::Array(plans)) = prop(Some(&body), "plans") {
+            self.merge_pending_plans(plans, plan);
         }
     }
 }

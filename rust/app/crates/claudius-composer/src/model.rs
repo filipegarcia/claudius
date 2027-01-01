@@ -1245,6 +1245,11 @@ impl Composer {
             .into_iter()
             .filter_map(|(token, then)| match then {
                 CallThen::Send { .. } | CallThen::Lift { .. } => Some((token, then)),
+                // Its message goes out, or into the draft, when it is told.
+                CallThen::Goal {
+                    then: Then::PlanSend { .. },
+                    ..
+                } => Some((token, then)),
                 CallThen::Goal { delivered, .. } => delivered.map(|d| (token, *d)),
                 CallThen::Pick | CallThen::Native(_) => None,
             })
@@ -2255,6 +2260,12 @@ impl Composer {
                                 },
                                 then,
                             },
+                            // Not sent, `/plan <text>` goes back in the box.
+                            dispatch::Then::PlanSend { .. } => CallThen::Goal {
+                                images: Vec::new(),
+                                delivered: delivered.take().map(Box::new),
+                                then,
+                            },
                             _ => CallThen::Native(then),
                         };
                         self.calls.insert(t, entry);
@@ -2814,6 +2825,18 @@ impl Composer {
         out
     }
 
+    /// Call `token` is the plan mode a message waits for: the message itself
+    /// isn't sent yet.
+    fn waits_for_plan_mode(&self, token: u64) -> bool {
+        matches!(
+            self.calls.get(&token),
+            Some(CallThen::Goal {
+                then: Then::PlanSend { .. },
+                ..
+            })
+        )
+    }
+
     /// The typed prompt behind call `token`, for the draft of the session it
     /// was sent on, should the composer be gone when the call settles.
     pub fn sent_with(&self, token: u64) -> Option<(String, String, Vec<AttachedImage>)> {
@@ -2836,7 +2859,11 @@ impl Composer {
             return Some((session_id.clone()?, Outgoing::Lifted));
         }
         let (session, text, images) = self.sent_with(token)?;
-        Some((session, Outgoing::Message { text, images }))
+        let what = match self.waits_for_plan_mode(token) {
+            true => Outgoing::Waiting { text, images },
+            false => Outgoing::Message { text, images },
+        };
+        Some((session, what))
     }
 
     /// One of the composer's requests settled.

@@ -277,6 +277,21 @@ pub(super) fn sandbox(o: &SessionOptions) -> Option<Value> {
     Some(sb)
 }
 
+/// Why a chat can't start in its sandbox: an allow-list that isn't a list of
+/// texts.
+pub(super) fn sandbox_problem(o: &SessionOptions) -> Option<String> {
+    let domains = o
+        .sandbox_network_allowed_domains
+        .as_ref()
+        .filter(|_| o.sandbox_enabled == Some(true))?;
+    (!crate::caps::is_texts(domains)).then(|| {
+        "The chat wasn't started: its sandbox's network allow-list \
+         (sandboxNetworkAllowedDomains) must be a list of domain names. Correct it in the \
+         workspace's settings."
+            .to_owned()
+    })
+}
+
 /// `sb` with what the user's own settings files for `cwd` say more strictly:
 /// sandboxed commands that ask, and no commands where the sandbox can't
 /// start.
@@ -429,6 +444,23 @@ mod tests {
                 None,
                 "{v}"
             );
+        }
+    }
+
+    #[test]
+    fn a_sandbox_needs_a_list_of_domains() {
+        let problem = |domains: Value, on: bool| {
+            sandbox_problem(&opts(json!({
+                "sandboxEnabled": on,
+                "sandboxNetworkAllowedDomains": domains,
+            })))
+        };
+        for bad in [json!("abc"), json!([1]), json!({"0": "a"}), json!("")] {
+            assert!(problem(bad.clone(), true).is_some(), "{bad}");
+            assert_eq!(problem(bad, false), None);
+        }
+        for good in [json!([]), json!(["example.com"]), Value::Null] {
+            assert_eq!(problem(good, true), None);
         }
     }
 

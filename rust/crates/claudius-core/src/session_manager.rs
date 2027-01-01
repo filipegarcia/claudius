@@ -1443,9 +1443,11 @@ impl SessionManager {
         let (cwd, source) = fork.unwrap_or_else(|| (home.clone(), None));
         tracing::debug!(target: log::SESS_LOAD, id, cwd = %cwd, "[sess-load] getOrResumeSession: resuming from disk");
         let (dir, customized) = (cwd.clone(), trusted_cwd::is_customization_cwd(&cwd));
+        let sid = id.to_owned();
         let find = move || match customized {
             true => Ok(None),
-            false => workspace_start::workspace_of(&dir, source.as_deref(), Some(&home)),
+            false => workspace_start::workspace_of(&dir, source.as_deref(), Some(&home))
+                .map(|w| w.map(|w| workspace_start::one_of_folder(w, Some((&sid, &dir)), &[]))),
         };
         let found = crate::off_workers(find).await.map_err(CreateError::Start)?;
         let defaults = found.and_then(|w| w.defaults).unwrap_or_default();

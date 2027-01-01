@@ -254,6 +254,9 @@ fn call(server: &Server, pl: &Places, step: &Value, from: u64) -> (u64, String) 
     (u64::from(status), nowed(&pl.place(&body), from))
 }
 
+const TOOLS_SENT: &str = r#""tools":["Read",5,null,"Grep",["x"]]"#;
+const TOOLS_KEPT: &str = r#""tools":["Read","Grep"]"#;
+
 #[test]
 fn agents_routes_answer_like_ts() {
     let fx = &fixture()["routes"];
@@ -264,6 +267,18 @@ fn agents_routes_answer_like_ts() {
     let steps = fx["steps"].as_array().unwrap();
     assert!(steps.len() > 130, "{} steps", steps.len());
     for (i, step) in steps.iter().enumerate() {
+        let mut step = step.clone();
+        // Tools that aren't names are refused (`settings_checks.rs`), so the
+        // ones that are kept are sent.
+        if let Some(sent) = step["request"].as_str()
+            && sent.contains(TOOLS_SENT)
+        {
+            let (status, body) = call(&server, &pl, &step, from);
+            assert_eq!(status, 400, "{body}");
+            let kept = sent.replace(TOOLS_SENT, TOOLS_KEPT);
+            step["request"] = json!(kept.replace(r#""disallowedTools":"Bash","#, ""));
+        }
+        let step = &step;
         if let Some(actions) = step["fs"].as_array() {
             actions.iter().for_each(|a| fs_action(&pl, a));
             continue;

@@ -232,6 +232,9 @@ async fn db_upsert(bytes: Bytes) -> Response {
     let Some(cwd) = trusted(field(&body, "cwd").and_then(db_agents::as_str)).await else {
         return err(StatusCode::BAD_REQUEST, "unknown cwd");
     };
+    if let Some(why) = db_agents::lost_limit(field(&body, "definition")) {
+        return err(StatusCode::BAD_REQUEST, &why);
+    }
     match db_agents::upsert_db_agent(&cwd, name, field(&body, "definition")) {
         Ok(row) => kept(&json!({ "ok": true, "agent": row })),
         Err(msg) => err(StatusCode::BAD_REQUEST, &msg),

@@ -4,6 +4,7 @@
 //! timeout field that runs before `onSubmit` does.
 
 use claudius_agent::js;
+use claudius_core::hooks;
 use serde_json::{Map, Value};
 
 use crate::types::{self, HandlerType, HookOnFailure, OnFailureIgnored};
@@ -316,7 +317,22 @@ impl AddForm {
             // `mcp_tool` never reads it.
             None
         };
-        let if_rule = js::trim(&t.if_rule);
+        // A field the event doesn't show isn't sent.
+        let if_rule = if hooks::if_allowed(self.event) {
+            js::trim(&t.if_rule)
+        } else {
+            ""
+        };
+        let matcher = if hooks::matcher_allowed(self.event) {
+            t.matcher.as_str()
+        } else {
+            ""
+        };
+        if let Some(server) = hooks::server_only_matcher(self.event, matcher) {
+            return Err(Stop::Error(format!(
+                "the matcher {server} matches no tool \u{2014} for every tool of that server, write {server}__.*"
+            )));
+        }
         let mut h = Map::new();
         let put = |h: &mut Map<String, Value>, k: &str, v: Value| {
             h.insert(k.to_owned(), v);
@@ -421,8 +437,8 @@ impl AddForm {
         }
         let mut group = Map::new();
         // The matcher as typed, when not empty.
-        if !t.matcher.is_empty() {
-            group.insert("matcher".into(), t.matcher.clone().into());
+        if !matcher.is_empty() {
+            group.insert("matcher".into(), matcher.into());
         }
         group.insert("hooks".into(), Value::Array(vec![h]));
         Ok((self.event, Value::Object(group)))

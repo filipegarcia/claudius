@@ -206,6 +206,39 @@ fn nul_path_error(path: &str) -> Thrown {
     ))
 }
 
+/// What it means that a skill or command marked as the user's alone has a
+/// header Claude Code can't read ([`lost_user_only`]).
+pub const CLAUDE_CAN_RUN: &str = "Claude can run this by itself";
+
+/// Why `disable-model-invocation: true` in a skill or command file has no
+/// effect, when it has none.
+pub fn lost_user_only(raw: &str) -> Option<String> {
+    let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let mut lines = text.lines().skip_while(|l| l.trim().is_empty());
+    if lines.next()?.trim_end() != "---" {
+        return None;
+    }
+    let asked = lines.take_while(|l| l.trim_end() != "---").any(|l| {
+        let value = l.trim().strip_prefix("disable-model-invocation");
+        let value = value.and_then(|v| v.trim_start().strip_prefix(':'));
+        value.is_some_and(|v| {
+            let v = v.split(" #").next().unwrap_or_default().trim();
+            v.trim_matches(['"', '\'']).eq_ignore_ascii_case("true")
+        })
+    });
+    if !asked {
+        return None;
+    }
+    let why = if text.starts_with("---") {
+        crate::agents::frontmatter_error(raw)?
+    } else {
+        "the file must start with the --- line".to_owned()
+    };
+    Some(format!(
+        "{CLAUDE_CAN_RUN}: disable-model-invocation has no effect, because the header can't be read ({why})"
+    ))
+}
+
 /// `listSkills(scope, projectCwd)`: the scope's skill folders (none when
 /// the folder is missing), sorted by `localeCompare` of their names. `Err`
 /// is what `readdir` threw otherwise.

@@ -40,7 +40,14 @@ fn call(port: u16, method: &str, path: &str, body: &Value) -> Value {
 
 /// A saved chat of `cwd`.
 fn chat(world: &World, n: u8, cwd: &Path) -> String {
-    let id = format!("11111111-1111-4111-8111-1111111111{n:02}");
+    chat_with_id(
+        world,
+        &format!("11111111-1111-4111-8111-1111111111{n:02}"),
+        cwd,
+    )
+}
+
+fn chat_with_id(world: &World, id: &str, cwd: &Path) -> String {
     let cwd = cwd.to_str().unwrap();
     let name: String = cwd
         .chars()
@@ -49,13 +56,13 @@ fn chat(world: &World, n: u8, cwd: &Path) -> String {
     let dir = world.config.join("projects").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let line = json!({
-        "type": "user", "uuid": format!("22222222-2222-4222-8222-2222222222{n:02}"),
+        "type": "user", "uuid": "22222222-2222-4222-8222-222222222222",
         "parentUuid": null, "sessionId": id, "cwd": cwd,
         "timestamp": "2026-01-01T00:00:00.000Z",
         "message": {"role": "user", "content": "hi"},
     });
     std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
-    id
+    id.to_owned()
 }
 
 struct Fixture {
@@ -201,6 +208,50 @@ fn a_fork_has_the_limits_of_a_workspace_inside_its_repository_and_of_a_moved_one
     f.server.stop(Duration::from_secs(20));
 }
 
+/// Two workspaces have the folder, the second through a link.
+#[test]
+fn a_chat_has_the_limits_of_its_own_workspace_on_a_shared_folder() {
+    let f = Fixture::new();
+    let root = f.world.project.clone();
+    let link = f.world.root.path().canonicalize().unwrap().join("link");
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    let port = f.server.port;
+    let body = json!({"name": "open", "rootPath": root});
+    let open = call(port, "POST", "/api/workspaces", &body);
+    let open = open["id"].as_str().unwrap().to_owned();
+    let limited = f.workspace(&link);
+    let body = json!({"defaults": {
+        "restrictedMode": true, "sandboxEnabled": true, "maxTurns": 7, "maxBudgetUsd": 3,
+        "permissionMode": "plan",
+    }});
+    call(port, "PATCH", &format!("/api/workspaces/{limited}"), &body);
+    // Started in the second, it goes on with its limits.
+    let made = json!({ "workspaceId": limited });
+    let made = call(port, "POST", "/api/sessions", &made);
+    let id = made["id"].as_str().unwrap();
+    http(port, "POST", &format!("/api/sessions/{id}/dev-reap"), "{}");
+    let kept = chat_with_id(&f.world, id, &root);
+    let (_, shown) = http(
+        port,
+        "GET",
+        &format!("/api/sessions/{kept}/mode?resume=1"),
+        "",
+    );
+    assert!(shown.contains(r#""mode":"plan""#), "{shown}");
+    f.has_its_limits(&kept, "started in it");
+    // One without a record: the request says which, else the limits hold.
+    let old = chat(&f.world, 1, &root);
+    f.has_its_limits(&old, "unknown");
+    let _ = std::fs::remove_file(&f.env);
+    let body = json!({ "resume": old, "workspaceId": open });
+    call(port, "POST", "/api/sessions", &body);
+    let env = || std::fs::read_to_string(&f.env).unwrap_or_default();
+    wait_until("the CLI", Duration::from_secs(20), || !env().is_empty());
+    let restricted = env().contains(r#""CLAUDE_CODE_RESTRICTED":"1""#);
+    assert!(!restricted, "the request names the other workspace");
+    f.server.stop(Duration::from_secs(20));
+}
+
 #[test]
 fn unreadable_workspace_settings_start_nothing() {
     let f = Fixture::new();
@@ -214,6 +265,12 @@ fn unreadable_workspace_settings_start_nothing() {
     let (status, text) = http(f.server.port, "POST", "/api/sessions", &body);
     assert_eq!(status, 500, "{text}");
     assert!(text.contains("can't be read"), "{text}");
+    // A new chat, for the workspace the window names or the last one.
+    for body in ["{}", r#"{"workspaceId":"wks_1"}"#] {
+        let (status, text) = http(f.server.port, "POST", "/api/sessions", body);
+        assert_eq!(status, 500, "{text}");
+        assert!(text.contains("can't be read"), "{text}");
+    }
     http(
         f.server.port,
         "GET",

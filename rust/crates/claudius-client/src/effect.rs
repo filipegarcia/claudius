@@ -196,6 +196,8 @@ pub enum Effect {
 /// shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
+    /// `enter_plan_mode`: `{ ok: true }`, or `{ ok: false, error }`.
+    EnterPlan,
     /// `updateTodoItem(itemId, action)` (U01g): `{ ok: true }`, or `{ ok:
     /// false, error }` with the `error` as the hook built it (the server's
     /// `error` as sent, `HTTP <status>`, or the thrown message).

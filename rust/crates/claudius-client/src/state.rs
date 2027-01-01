@@ -183,15 +183,27 @@ pub enum TimerFn {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Then {
     /// `replay_done`'s `/pending-prompts` merge, for the session bound then.
-    PendingPrompts { session_id: String },
+    PendingPrompts {
+        session_id: String,
+        /// The plan shown when it was asked for.
+        plan: Option<String>,
+    },
     /// `requestRecap`'s POST.
     Recap,
     /// A prompt answer's POST (U01f, `prompts.rs`); `uncaught`: the hook
     /// has no `.catch` on it.
     Answer { uncaught: bool },
     /// `setPermissionMode`'s POST (U01q, `prompts.rs`): the pick's number,
-    /// the session it went to and the mode asked for.
-    Mode { req: u64, id: String, mode: String },
+    /// the session it went to and the mode asked for; `for_plan`:
+    /// `enter_plan_mode`'s caller waits for it; `allow`: the request to
+    /// allow once it has settled.
+    Mode {
+        req: u64,
+        id: String,
+        mode: String,
+        for_plan: bool,
+        allow: Option<String>,
+    },
     /// One half of a `refreshSessions` (`disk` is `/api/sessions/all`).
     Sessions { op: u64, disk: bool },
     /// A status action's POST (U01i, `status.rs`).
@@ -488,6 +500,8 @@ pub struct ChatState {
     /// `permissionModeReqRef` (CC 2.1.314): counts `setPermissionMode`
     /// calls, so only the newest one's 409 shows. Never reset.
     pub permission_mode_req: u64,
+    /// The latest pick without an answer, and the mode known before it.
+    pub(crate) permission_mode_before: Option<(u64, Field)>,
     pub pending_compact: bool,
     pub seen_compact_slash_uuids: IndexSet<String>,
     pub applied_wakeup_stops: IndexSet<String>,
@@ -646,6 +660,7 @@ impl ChatState {
             handled_fast_credits_notice_uuids: IndexSet::new(),
             handled_unknown_model_warning_ids: IndexSet::new(),
             permission_mode_req: 0,
+            permission_mode_before: None,
             pending_compact: false,
             seen_compact_slash_uuids: IndexSet::new(),
             applied_wakeup_stops: IndexSet::new(),

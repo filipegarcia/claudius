@@ -38,6 +38,11 @@ pub enum Outgoing {
         text: String,
         images: Vec<AttachedImage>,
     },
+    /// A message that waits for its mode: not sent, whatever the answer.
+    Waiting {
+        text: String,
+        images: Vec<AttachedImage>,
+    },
     /// A queued message's Edit: its answer is the row, which has left the
     /// queue for the box (GF945).
     Lifted,
@@ -51,6 +56,7 @@ impl Outgoing {
                 .map_or_else(crate::rules::undelivered, crate::rules::send_delivery)
                 .is_err()
                 .then_some((text, images)),
+            Outgoing::Waiting { text, images } => Some((text, images)),
             Outgoing::Lifted => answer
                 .filter(|v| !v.is_null())
                 .map(crate::model::lifted_row),
@@ -96,6 +102,9 @@ pub enum SessionCall {
     SetModel { model: String, source: String },
     /// `setPermissionMode(mode)`.
     SetPermissionMode { mode: String },
+    /// Plan mode for the message after it (`/plan <text>`): resolves with
+    /// `{ ok, error? }`.
+    EnterPlan,
     /// `setEffort(level, { sessionOnly })`.
     SetEffort { level: String, session_only: bool },
     /// `setUltracode(on)`.
@@ -141,6 +150,7 @@ impl SessionCall {
                 state.set_model(Some(model), Some(source), env)
             }
             SessionCall::SetPermissionMode { mode } => state.set_permission_mode(mode, env),
+            SessionCall::EnterPlan => state.enter_plan_mode(env),
             SessionCall::SetEffort {
                 level,
                 session_only,
@@ -157,7 +167,9 @@ impl SessionCall {
     /// answers without a session (`null` for a `void` action).
     pub fn unsent(&self) -> Value {
         match self {
-            SessionCall::Send { .. } => json!({"ok": false, "error": "no session"}),
+            SessionCall::Send { .. } | SessionCall::EnterPlan => {
+                json!({"ok": false, "error": "no session"})
+            }
             SessionCall::RenameTitle { .. }
             | SessionCall::SetGoal { .. }
             | SessionCall::ClearGoal => json!({"ok": false, "error": "no active session"}),
@@ -175,6 +187,7 @@ impl SessionCall {
             SessionCall::RenameTitle { .. } => Some(Action::RenameTitle),
             SessionCall::SetGoal { .. } => Some(Action::SetGoal),
             SessionCall::ClearGoal => Some(Action::ClearGoal),
+            SessionCall::EnterPlan => Some(Action::EnterPlan),
             _ => None,
         }
     }

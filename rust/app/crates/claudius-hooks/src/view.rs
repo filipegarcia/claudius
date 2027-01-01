@@ -34,6 +34,7 @@
 
 use std::sync::Arc;
 
+use claudius_core::hooks;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
@@ -1622,6 +1623,10 @@ impl HooksScreen {
                             .font_family(fonts::MONO)
                             .child(types::matcher_text(g)),
                     )
+                    .when_some(types::matcher_problem(event, g), |d, (text, why)| {
+                        let id = format!("hook-matcher-problem-{event}-{index}");
+                        d.child(hit(id).tooltip(tooltip(why)).child(warn_badge(text.into())))
+                    })
                     .child(
                         hit(format!("hook-remove-{event}-{index}"))
                             // page.tsx:276-284: an icon button, named by
@@ -1791,16 +1796,18 @@ impl HooksScreen {
             .gap(px(8.))
             // The Event select (page.tsx:542).
             .child(field("Event", self.select(Select::Event, cx), c))
-            .child(field(
-                "Matcher (string, pipe-list, or regex)",
-                line(
-                    "matcher",
-                    &i.matcher,
-                    true,
+            .when(hooks::matcher_allowed(f.event), |d| {
+                d.child(field(
                     "Matcher (string, pipe-list, or regex)",
-                ),
-                c,
-            ))
+                    line(
+                        "matcher",
+                        &i.matcher,
+                        true,
+                        "Matcher (string, pipe-list, or regex)",
+                    ),
+                    c,
+                ))
+            })
             .child(field("Handler type", type_field, c));
         let specific = match f.handler {
             HandlerType::Command => div().mt(px(8.)).child(field(
@@ -2075,11 +2082,13 @@ impl HooksScreen {
             .child(top)
             .child(specific)
             .children(options)
-            .child(div().mt(px(12.)).child(field(
-                IF_LABEL,
-                line("if", &i.if_rule, true, IF_LABEL),
-                c,
-            )))
+            .when(hooks::if_allowed(f.event), |d| {
+                d.child(div().mt(px(12.)).child(field(
+                    IF_LABEL,
+                    line("if", &i.if_rule, true, IF_LABEL),
+                    c,
+                )))
+            })
             .when_some(f.validity.clone(), |d, v| {
                 d.child(
                     div()

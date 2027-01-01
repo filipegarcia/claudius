@@ -150,6 +150,8 @@ pub struct SkillsPage {
     pub query: String,
     pub editor: Option<Editor>,
     editor_generation: u64,
+    /// The draft Save last warned about.
+    warned: Option<String>,
     pub dialog: Option<Dialog>,
 }
 
@@ -167,6 +169,7 @@ impl SkillsPage {
             query: String::new(),
             editor: None,
             editor_generation: 0,
+            warned: None,
             dialog: None,
         };
         let outs = page.refresh();
@@ -381,6 +384,13 @@ impl SkillsPage {
         };
         if cwd.is_empty() {
             // `if (!cwd) return false`: Saving… flashes, dirty stays.
+            return Vec::new();
+        }
+        if let Some(why) = claudius_core::skills::lost_user_only(&e.draft)
+            && self.warned.as_ref() != Some(&e.draft)
+        {
+            self.warned = Some(e.draft.clone());
+            self.error = Some(format!("Not saved yet. {why}. Save again to keep it so."));
             return Vec::new();
         }
         e.saving = true;

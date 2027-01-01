@@ -9,6 +9,8 @@ use serde_json::{Map, Value, json};
 /// as `on_plan_request` stored it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingPlan {
+    /// The request an answer goes to.
+    pub request_id: String,
     pub tool_use_id: String,
     pub plan: String,
 }
@@ -18,6 +20,7 @@ impl PendingPlan {
     pub fn from_state(pending: &Value) -> Option<PendingPlan> {
         let o = pending.as_object()?;
         Some(PendingPlan {
+            request_id: js::to_string(o.get("requestId").or(Some(&json!("")))),
             tool_use_id: js::to_string(o.get("toolUseId")),
             plan: o
                 .get("plan")
@@ -28,9 +31,11 @@ impl PendingPlan {
     }
 }
 
-/// The overlay's state (PlanOverlay.tsx:41-44). ChatSurface doesn't key
-/// it, so it lives while a plan is pending: a plan that replaces the shown
-/// one keeps the draft (and so the preview) of the first, as the TS does.
+/// The toast for an answer to a plan that isn't waiting any more.
+pub const PLAN_SETTLED: &str = "That plan was already settled \u{2014} nothing was sent";
+
+/// The overlay's state (PlanOverlay.tsx:41-44), one plan's: the next plan
+/// starts with its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanForm {
     /// `plan.plan` when the overlay mounted.
@@ -226,6 +231,7 @@ mod tests {
 
     fn plan(text: &str) -> PendingPlan {
         PendingPlan {
+            request_id: "plan-1".into(),
             tool_use_id: "toolu_1".into(),
             plan: text.into(),
         }
@@ -240,6 +246,7 @@ mod tests {
         assert_eq!(
             p,
             PendingPlan {
+                request_id: "r".into(),
                 tool_use_id: "t".into(),
                 plan: "# P".into()
             }

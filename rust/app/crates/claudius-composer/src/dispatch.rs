@@ -213,6 +213,11 @@ pub enum Then {
     /// `startGoal`'s `await session.setGoal(goalText)` (`/goal <text>`, and
     /// `/goal <text>` sent with images, CC 2.1.354): then the send.
     GoalStart(GoalStart),
+    /// `/plan <text>`'s mode: the text goes once it is on.
+    PlanSend {
+        text: String,
+        started_on: Option<String>,
+    },
     /// `/fork`'s POST (`title`: the fork's).
     Forked { title: Option<String> },
     /// `/reload-plugins`' POST.
@@ -596,6 +601,8 @@ pub fn start_goal(out: &mut Vec<Action>, f: &SendFacts, goal_text: &str, mut sta
     );
 }
 
+const PLAN_MODE_ON: &str = "Plan mode \u{2014} Claude will produce a plan before executing";
+
 fn no_session(out: &mut Vec<Action>) {
     toast(out, "No active session");
 }
@@ -895,6 +902,14 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
             });
         }
         // :1554.
+        "plan" if !targs.is_empty() => call(
+            out,
+            SessionCall::EnterPlan,
+            Some(Then::PlanSend {
+                text: targs.into(),
+                started_on: f.session_id.clone(),
+            }),
+        ),
         "plan" => {
             call(
                 out,
@@ -903,19 +918,7 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
                 },
                 None,
             );
-            toast(
-                out,
-                "Plan mode \u{2014} Claude will produce a plan before executing",
-            );
-            if !targs.is_empty() {
-                out.push(Action::Send {
-                    text: targs.into(),
-                    images: false,
-                    opts: None,
-                    expect_session: None,
-                    delivered: false,
-                });
-            }
+            toast(out, PLAN_MODE_ON);
         }
         // :1560.
         "worktrees" => host(out, Host::Overlay("worktrees")),
@@ -1282,6 +1285,25 @@ pub fn settle(then: &Then, settled: Settled<'_>) -> Vec<Action> {
                 }),
                 expect_session: Some(g.started_on.clone()),
                 delivered: g.delivered,
+            });
+        }
+        (Then::PlanSend { text, started_on }, Settled::Call(v)) => {
+            if !result_ok(v) {
+                let why = v.map_or_else(|| "unknown".into(), |_| result_error(v));
+                warn(
+                    &mut out,
+                    format!("Plan mode isn't on, so the message wasn't sent: {why}"),
+                );
+                out.push(Action::Undelivered { error: "unknown" });
+                return out;
+            }
+            toast(&mut out, PLAN_MODE_ON);
+            out.push(Action::Send {
+                text: text.clone(),
+                images: false,
+                opts: None,
+                expect_session: started_on.clone(),
+                delivered: true,
             });
         }
         // :1287, `r.json()` with no `r.ok` check; a throw is "Fork failed".

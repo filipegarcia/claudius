@@ -572,7 +572,8 @@ impl FixtureComposer {
                 SessionCall::CreateNewSession => Some(Value::Null),
                 SessionCall::RenameTitle { .. }
                 | SessionCall::SetGoal { .. }
-                | SessionCall::ClearGoal => Some(json!({"ok": true})),
+                | SessionCall::ClearGoal
+                | SessionCall::EnterPlan => Some(json!({"ok": true})),
                 SessionCall::SubmitAskAnswer { .. }
                 | SessionCall::SetModel { .. }
                 | SessionCall::SetPermissionMode { .. }
