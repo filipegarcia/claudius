@@ -89,7 +89,7 @@ use crate::diff::{DiffView, Line, ParsedDiff, diff_rows_view, page_diff_rows, pa
 use crate::editor::{self as file_editor, shows_split};
 use crate::menu::{self as change_menu, MenuItem};
 use crate::motion;
-use crate::page::{self, GitPage, MenuKey, Out, Reply, Req, Scope};
+use crate::page::{self, GitPage, MenuKey, Out, Reply, Req, Scope, Unsaved};
 use crate::pr_badge::{self, BadgeTone};
 use crate::resize::{self, Button, Buttons, Drag, Strip};
 use crate::selectable_tab_text::SelectableTabText;
@@ -248,6 +248,8 @@ pub enum GitEvent {
     },
     /// `localStorage.setItem(key, value)` (U12f): the host keeps it.
     Store { key: String, value: String },
+    /// A file window's unsaved text may go: the window closes.
+    CloseWindow,
 }
 
 /// The page's palette colors and the Tailwind steps it uses.
@@ -631,6 +633,9 @@ struct FileWindow {
 pub struct GitScreen {
     data: Arc<dyn GitData>,
     mounted: Option<Mounted>,
+    /// The editors with unsaved text of the workspaces whose page isn't
+    /// shown (GF369).
+    kept: HashMap<String, Unsaved>,
     /// The toggles as last read or written (U12f).
     prefs: Prefs,
     /// One file's page: a file window, or the `/git/file` route (U31).
@@ -832,6 +837,7 @@ impl GitScreen {
         GitScreen {
             data,
             mounted: None,
+            kept: HashMap::new(),
             prefs: Prefs::default(),
             file_view: false,
             windows: Vec::new(),
@@ -929,8 +935,11 @@ impl GitScreen {
                 self.unmount();
                 self.start_over();
                 self.generation += 1;
-                let (mut page, outs) = GitPage::new(s);
+                let (mut page, mut outs) = GitPage::new(s);
                 self.apply_prefs(&mut page);
+                if let Some(kept) = self.kept.remove(&page.scope().id) {
+                    outs.extend(page.restore(kept));
+                }
                 self.focus_arrival = true;
                 // The new page's changes list and console start at the top
                 // (U21p6f).
@@ -970,6 +979,9 @@ impl GitScreen {
         let Some(mut m) = self.mounted.take() else {
             return;
         };
+        if let Some(kept) = m.page.take_unsaved() {
+            self.kept.insert(m.page.scope().id.clone(), kept);
+        }
         m.page.dispose();
         self.poll_timer = None;
         self.pr_poll_timer = None;
@@ -1525,6 +1537,35 @@ impl GitScreen {
         self.closing.push((screen, ended));
     }
 
+    /// The window is about to close: whether it has to wait for an answer.
+    fn ask_close(&mut self, cx: &mut Context<Self>) -> bool {
+        let asks = self.mounted.as_mut().is_some_and(|m| m.page.ask_close());
+        cx.notify();
+        asks
+    }
+
+    /// The editor's unsaved text, taken from a file page that goes.
+    pub fn take_unsaved(&mut self) -> Option<Unsaved> {
+        self.mounted.as_mut()?.page.take_unsaved()
+    }
+
+    /// Puts it back ([`Self::take_unsaved`]) on a new page of that file.
+    pub fn restore(&mut self, kept: Unsaved, cx: &mut Context<Self>) {
+        self.act(|p| p.restore(kept), cx);
+    }
+
+    /// The files with unsaved text: this page's, those of the pages left,
+    /// and its file windows'.
+    pub fn unsaved_files(&self, cx: &App) -> Vec<String> {
+        let shown = self.page().and_then(GitPage::unsaved_file);
+        let left = self.kept.values().map(Unsaved::path);
+        let mut files: Vec<String> = shown.into_iter().chain(left).map(str::to_owned).collect();
+        for w in &self.windows {
+            files.extend(w.screen.read(cx).unsaved_files(cx));
+        }
+        files
+    }
+
     fn operating(&self) -> bool {
         self.page().is_some_and(|p| p.busy.is_some())
     }
@@ -1552,26 +1593,37 @@ impl GitScreen {
             }),
             ..Default::default()
         };
-        let opened = gpui_kit::open_window(options, cx, move |_window, cx| {
-            cx.new(|cx| GitScreen::file_window(data, scope, sel, theme, prefs, cx))
+        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+            let screen = cx.new(|cx| GitScreen::file_window(data, scope, sel, theme, prefs, cx));
+            let asks = screen.downgrade();
+            window.on_window_should_close(cx, move |_, cx| {
+                !asks.update(cx, |s, cx| s.ask_close(cx)).unwrap_or_default()
+            });
+            screen
         });
         let Ok((handle, child)) = opened else {
             return;
         };
-        let sub = cx.subscribe(&child, |this: &mut Self, _, ev: &GitEvent, cx| match ev {
-            GitEvent::Store { key, value } => {
-                if key == SPLIT_MODE_KEY {
-                    this.prefs.split_mode = value == "1";
-                    if let Some(m) = this.mounted.as_mut() {
-                        let outs = m.page.set_split_mode(value == "1");
-                        this.run(outs, cx);
+        let sub = cx.subscribe(
+            &child,
+            move |this: &mut Self, _, ev: &GitEvent, cx| match ev {
+                GitEvent::Store { key, value } => {
+                    if key == SPLIT_MODE_KEY {
+                        this.prefs.split_mode = value == "1";
+                        if let Some(m) = this.mounted.as_mut() {
+                            let outs = m.page.set_split_mode(value == "1");
+                            this.run(outs, cx);
+                        }
                     }
+                    cx.emit(ev.clone());
                 }
-                cx.emit(ev.clone());
-            }
-            GitEvent::Navigate(_) => cx.emit(ev.clone()),
-            _ => {}
-        });
+                GitEvent::Navigate(_) => cx.emit(ev.clone()),
+                GitEvent::CloseWindow => cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                }),
+                _ => {}
+            },
+        );
         self.windows.push(FileWindow {
             window: handle,
             screen: child,
@@ -1705,6 +1757,7 @@ impl GitScreen {
                 }
                 Out::OpenWindow(sel) => self.open_file_window(sel, cx),
                 Out::FocusCommit => self.focus_commit = true,
+                Out::CloseWindow => cx.emit(GitEvent::CloseWindow),
             }
         }
         self.persist(cx);
@@ -3315,7 +3368,9 @@ impl GitScreen {
         self.act(
             |p| {
                 let out = p.select_change(Some(s.clone()));
-                p.open_menu(&s.path, s.mode, x, y, vw, vh);
+                if p.question.is_none() {
+                    p.open_menu(&s.path, s.mode, x, y, vw, vh);
+                }
                 out
             },
             cx,
@@ -3771,7 +3826,7 @@ impl GitScreen {
                         .a11y(),
                 )
             });
-        if p.can_edit() {
+        if p.can_edit() || p.editor_left() {
             return div()
                 .debug_selector(|| "diff-pane".into())
                 .flex()
@@ -5136,10 +5191,7 @@ impl GitScreen {
                             .aria_description("Revert in-editor changes (does not touch the file)")
                             .when(can_discard, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(m) = this.mounted.as_mut() {
-                                        m.page.editor_discard();
-                                    }
-                                    cx.notify();
+                                    this.act(GitPage::editor_discard, cx);
                                 }))
                             })
                             .tooltip(tooltip(
@@ -5214,15 +5266,23 @@ impl GitScreen {
                 .child(div().truncate().font_family(fonts::MONO).child(err))
         });
         let amber = h(step("amber-200"));
+        let left = p.editor_left().then(|| {
+            (
+                "git-file-editor-left",
+                file_editor::LEFT_THE_LIST.to_owned(),
+            )
+        });
         let notice = e
             .read_only_reason
             .clone()
             .filter(|_| e.binary_size.is_none())
-            .map(|r| {
+            .map(|r| ("git-file-editor-encoding-readonly", r))
+            .or(left)
+            .map(|(id, r)| {
                 div()
-                    .id("git-file-editor-encoding-readonly")
+                    .id(id)
                     .a11y_message(Message::Status, Live::Polite, r.clone())
-                    .debug_selector(|| "git-file-editor-encoding-readonly".into())
+                    .debug_selector(move || id.into())
                     .flex()
                     .flex_none()
                     .items_center()
@@ -6316,7 +6376,7 @@ impl GitScreen {
                 "git-window-not-repo",
                 "This workspace isn't a git repository.",
             ))
-        } else if p.window_target().is_none() || p.selected.is_none() {
+        } else if (p.window_target().is_none() || p.selected.is_none()) && !p.editor_left() {
             notice(
                 div()
                     .debug_selector(|| "git-window-no-changes".into())

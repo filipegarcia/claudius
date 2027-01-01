@@ -57,6 +57,7 @@ use claudius_composer::view::focus_where;
 use claudius_composer::{ComposerTarget, ComposerView};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_prompts::{ChatPrompts, PromptSource};
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{
@@ -108,7 +109,7 @@ pub(crate) struct ChatSlot {
 /// A workspace's uploaded icon: which upload, and its image once read.
 struct IconEntry {
     key: String,
-    image: Option<Arc<Image>>,
+    image: Option<Picture>,
 }
 
 /// The image format for an icon's `Content-Type` (the route's
@@ -204,6 +205,8 @@ impl Appearance {
 pub struct Confirm {
     pub workspace: String,
     pub message: String,
+    /// It is about unsaved text instead (`unsaved.rs`): what a yes does.
+    pub leaving: Option<crate::unsaved::Leaving>,
 }
 
 /// Transcript views kept for recently shown tabs (each keeps its scroll
@@ -232,13 +235,13 @@ pub struct Shell {
     /// its view once the chat route showed it.
     live_status: Option<LiveStatus>,
     /// Without a live chat, the status line's target (U09e: the fixture's).
-    status_target: Option<Arc<dyn claudius_status::StatusTarget>>,
+    pub(crate) status_target: Option<Arc<dyn claudius_status::StatusTarget>>,
     status_view: Option<Entity<claudius_status::StatusLineView>>,
     /// Over a live chat, the rail's and the goal banner's target (U09b),
     /// and their views, made with the status line's.
     live_rail: Option<Arc<LiveRail>>,
     /// Without a live chat, their target (T07b2a: the fixture's).
-    rail_target: Option<Arc<dyn claudius_panels::RailTarget>>,
+    pub(crate) rail_target: Option<Arc<dyn claudius_panels::RailTarget>>,
     rail_view: Option<Entity<claudius_panels::RailPanel>>,
     goal_view: Option<Entity<claudius_panels::GoalBannerView>>,
     _rail_subs: Vec<gpui_kit::Subscription>,
@@ -248,7 +251,7 @@ pub struct Shell {
     composer: Option<Entity<ComposerView>>,
     /// The chats' prompt cards (U08a), when a source is set.
     pub(crate) prompt_source: Option<Arc<dyn PromptSource>>,
-    prompts: Vec<(String, ChatPrompts)>,
+    pub(crate) prompts: Vec<(String, ChatPrompts)>,
     pub(crate) focus: FocusHandle,
     pub(crate) appearance: Appearance,
     pub(crate) theme: ThemeName,
@@ -541,6 +544,9 @@ impl Shell {
         .detach();
         let mut state = ShellState::new();
         state.set_live_chat(data.has_live_chat());
+        crate::unsaved::watch(cx);
+        let tab = WindowTab::new();
+        crate::quit::watch(tab.lanes(), cx);
         // Over a live chat, the transcripts are the mounted chat's (U04h).
         let live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
         let live_status = data.has_live_chat().then(LiveStatus::new);
@@ -552,7 +558,7 @@ impl Shell {
         // (U08c).
         let live_composer = live_transcripts
             .clone()
-            .map(|l| Arc::new(LiveComposer::new(l)));
+            .map(|l| Arc::new(LiveComposer::new(l).with_lanes(tab.lanes())));
         let live_rail = live_status
             .clone()
             .map(|s| Arc::new(LiveRail::new(s, live_composer.clone())));
@@ -563,7 +569,7 @@ impl Shell {
         let split_live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
         let split_live_composer = split_live_transcripts
             .clone()
-            .map(|l| Arc::new(LiveComposer::new(l)));
+            .map(|l| Arc::new(LiveComposer::new(l).with_lanes(tab.lanes())));
         let split_live_prompts = split_live_transcripts
             .clone()
             .zip(split_live_composer.clone())
@@ -665,11 +671,7 @@ impl Shell {
             main_window: window.window_handle(),
             detached_chats: Default::default(),
             claim: None,
-            tab: {
-                let tab = WindowTab::new();
-                crate::quit::watch(tab.lanes(), cx);
-                tab
-            },
+            tab,
             icons: HashMap::new(),
             store,
             window_hidden: false,
@@ -822,6 +824,29 @@ impl Shell {
         };
         let inline = self.chat_prompts(&tab).map(|p| p.inline);
         view.update(cx, |v, cx| v.set_tail(inline, cx));
+    }
+
+    /// The views of closed tabs go, and one that isn't shown rests: no
+    /// timer, no decoded pictures (GF647, GF1122).
+    fn sync_kept_views(&mut self, cx: &mut Context<Self>) {
+        // With every tab closed, the live chat's prompts stay (GF394).
+        let (tab, prompt_tab) = (self.chat_tab(), self.prompt_tab());
+        let split = self.split_chat_tab();
+        let state = &self.state;
+        self.prompts
+            .retain(|(id, _)| prompt_tab.as_ref() == Some(id) || state.is_open_tab(id));
+        self.split.prompts.retain(|(id, _)| state.is_open_tab(id));
+        let lists = [
+            (tab, &mut self.chat_views),
+            (split, &mut self.split.chat_views),
+        ];
+        for (tab, views) in lists {
+            views.retain(|(id, _)| tab.as_ref() == Some(id) || state.is_open_tab(id));
+            for (id, view) in views {
+                let shown = tab.as_ref() == Some(id);
+                view.update(cx, |v, cx| v.set_shown(shown, cx));
+            }
+        }
     }
 
     /// A key the window saw: the shown chat's prompt cards answer Escape
@@ -1338,7 +1363,7 @@ impl Shell {
     }
 
     /// The decoded icon of a workspace with an uploaded one.
-    pub fn icon_image(&self, workspace: &str) -> Option<Arc<Image>> {
+    pub fn icon_image(&self, workspace: &str) -> Option<Picture> {
         self.icons.get(workspace).and_then(|e| e.image.clone())
     }
 
@@ -1713,6 +1738,7 @@ impl Shell {
                 };
                 let image = Arc::new(Image::from_bytes(format, icon.bytes));
                 this.update(cx, |this, cx| {
+                    let image = Picture::open(image, CHIP, cx);
                     if let Some(e) = this.icons.get_mut(&id).filter(|e| e.key == key) {
                         e.image = Some(image);
                         cx.notify();
@@ -1899,7 +1925,11 @@ impl Shell {
                     .detach();
                 }
                 Effect::ConfirmCloseAll { workspace, message } => {
-                    self.confirm = Some(Confirm { workspace, message });
+                    self.confirm = Some(Confirm {
+                        workspace,
+                        message,
+                        leaving: None,
+                    });
                 }
                 Effect::CheckWorkspace { id, ask } => {
                     let fut = self.data.workspace_status(&id);
@@ -2084,6 +2114,9 @@ impl Shell {
         self.store.set_activity_panel_collapsed(collapsed);
         if let Some(rail) = self.rail_view() {
             rail.update(cx, |r, cx| r.set_collapsed(collapsed, cx));
+        }
+        for window in self.detached_chats.values().map(|e| e.window) {
+            self.tell_pop_out(window, cx);
         }
         self.sync_settings(cx);
         cx.notify();
@@ -2582,6 +2615,7 @@ impl Shell {
         if let Some(slot) = &self.split.chat {
             slot.chat.set_hidden(hidden);
         }
+        self.sync_prompt_visibility(cx);
         self.away_recap_visibility(hidden, cx);
         crate::notifications::sync(self, cx);
         cx.notify();
@@ -2592,8 +2626,13 @@ impl Shell {
         if let Some(c) = self.confirm.take()
             && yes
         {
-            let effects = self.state.close_all_confirmed(&c.workspace);
-            self.run(effects, cx);
+            match c.leaving {
+                Some(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
+                None => {
+                    let effects = self.state.close_all_confirmed(&c.workspace);
+                    self.run(effects, cx);
+                }
+            }
         }
         cx.notify();
     }
@@ -2958,6 +2997,8 @@ impl Render for Shell {
         self.sync_chat_prompts(cx);
         self.sync_chat_tail(cx);
         self.sync_split_views(window, cx);
+        self.sync_prompt_visibility(cx);
+        self.sync_kept_views(cx);
         crate::chrome::sync(self, window, cx);
         crate::close_all::sync(self, window, cx);
         crate::a11y_dump::sync(self, window, cx);

@@ -1768,7 +1768,11 @@ async fn prompt_draft_delete(State(app): State<AppState>, Path(id): Path<String>
         return not_found();
     };
     if sessions_db::may_replace_prompt_draft(&cwd, &id) {
-        sessions_db::clear_prompt_draft(&cwd, &id);
+        // A draft still there would be a sent message come back; the TS says
+        // it worked (GF969).
+        if let Err(e) = sessions_db::try_clear_prompt_draft(&cwd, &id) {
+            return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+        }
     }
     ok(json!({"ok": true}))
 }

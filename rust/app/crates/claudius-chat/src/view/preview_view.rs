@@ -110,6 +110,8 @@ pub(super) enum Loaded {
     Loading,
     /// Decoded, with its intrinsic size.
     Ready(Picture, (f32, f32)),
+    /// As fetched, while it isn't on screen.
+    Resting(Arc<Image>, (f32, f32)),
     Failed,
 }
 
@@ -126,6 +128,8 @@ pub(super) struct PreviewStore {
     pub(super) page_drawn: bool,
     /// The fetches sent so far.
     fetches: u64,
+    /// The frames drawn so far.
+    frame: u64,
 }
 
 /// A preview URL's image and who asked for it. A file of the server's can
@@ -137,7 +141,33 @@ struct Entry {
     cards: HashSet<String>,
     /// The latest fetch (of [`PreviewStore::fetches`]) that answered.
     landed: u64,
+    /// The frame that drew it last.
+    used: u64,
 }
+
+impl Entry {
+    fn decoded_bytes(&self) -> usize {
+        let Loaded::Ready(picture, _) = &self.loaded else {
+            return 0;
+        };
+        picture.drawn().map_or(0, |drawn| {
+            (0..drawn.frame_count())
+                .filter_map(|frame| drawn.as_bytes(frame))
+                .map(<[u8]>::len)
+                .sum()
+        })
+    }
+
+    fn rest(&mut self) {
+        if let Loaded::Ready(picture, size) = &self.loaded {
+            self.loaded = Loaded::Resting(picture.image().clone(), *size);
+        }
+    }
+}
+
+/// How much a chat's decoded pictures may take before those scrolled away
+/// rest (GF1122): about nine screens of a 5K display.
+pub(super) const DECODED_BYTES: usize = 512 << 20;
 
 pub(super) type Store = Arc<Mutex<PreviewStore>>;
 
@@ -147,9 +177,9 @@ pub(super) fn lock(store: &Store) -> MutexGuard<'_, PreviewStore> {
 
 impl PreviewStore {
     /// The decoded image of `url`, if it is ready.
-    pub(super) fn image(&self, url: &str) -> Option<Picture> {
-        match self.images.get(url).map(|p| &p.loaded) {
-            Some(Loaded::Ready(image, _)) => Some(image.clone()),
+    pub(super) fn image(&mut self, url: &str, cx: &mut App) -> Option<Picture> {
+        match self.show(url, cx) {
+            Some(Loaded::Ready(image, _)) => Some(image),
             _ => None,
         }
     }
@@ -158,8 +188,53 @@ impl PreviewStore {
     pub(super) fn settled(&self, url: &str) -> Option<bool> {
         match self.images.get(url)?.loaded {
             Loaded::Loading => None,
-            Loaded::Ready(..) => Some(true),
+            Loaded::Ready(..) | Loaded::Resting(..) => Some(true),
             Loaded::Failed => Some(false),
+        }
+    }
+
+    pub(super) fn pictures(&self) -> impl Iterator<Item = &Picture> {
+        self.images.values().filter_map(|e| match &e.loaded {
+            Loaded::Ready(picture, _) => Some(picture),
+            _ => None,
+        })
+    }
+
+    /// Keeps the files and lets go of the decoded pictures.
+    pub(super) fn rest(&mut self) {
+        for entry in self.images.values_mut() {
+            entry.rest();
+        }
+    }
+
+    /// `url`'s image to draw in this frame, opened again if it rested.
+    fn show(&mut self, url: &str, cx: &mut App) -> Option<Loaded> {
+        let entry = self.images.get_mut(url)?;
+        entry.used = self.frame;
+        if let Loaded::Resting(image, size) = &entry.loaded {
+            let picture = Picture::open(image.clone(), PictureFit::FULL, cx);
+            entry.loaded = Loaded::Ready(picture, *size);
+        }
+        Some(entry.loaded.clone())
+    }
+
+    /// Starts a frame: past `limit` bytes of decoded pictures, those drawn
+    /// longest ago rest. The last frame's stay, whatever they take.
+    pub(super) fn start_frame(&mut self, limit: usize) {
+        let last = self.frame;
+        self.frame += 1;
+        let mut total: usize = self.images.values().map(Entry::decoded_bytes).sum();
+        if total <= limit {
+            return;
+        }
+        let mut held: Vec<&mut Entry> = self.images.values_mut().collect();
+        held.sort_unstable_by_key(|entry| entry.used);
+        for entry in held {
+            if total <= limit || entry.used == last {
+                break;
+            }
+            total -= entry.decoded_bytes();
+            entry.rest();
         }
     }
 
@@ -382,7 +457,7 @@ pub(super) fn want(
     if let Some(p) = s.images.get(url)
         && (p.cards.contains(card) || !url.starts_with("/api/"))
     {
-        return p.loaded.clone();
+        return s.show(url, cx).unwrap_or(Loaded::Failed);
     }
     // The image a `data:` URL carries needs no fetch.
     if let Some(fetched) = data_url(url) {
@@ -391,26 +466,26 @@ pub(super) fn want(
             loaded: loaded.clone(),
             cards: HashSet::new(),
             landed: 0,
+            used: s.frame,
         };
         s.images.insert(url.to_owned(), picture);
         return loaded;
     }
     // No loader yet (the host gives one with the chat): try again later.
     let Some(loader) = loader else {
-        return s
-            .images
-            .get(url)
-            .map_or(Loaded::Failed, |p| p.loaded.clone());
+        return s.show(url, cx).unwrap_or(Loaded::Failed);
     };
     s.fetches += 1;
     let fetch = s.fetches;
+    let used = s.frame;
     let picture = s.images.entry(url.to_owned()).or_insert_with(|| Entry {
         loaded: Loaded::Loading,
         cards: HashSet::new(),
         landed: 0,
+        used,
     });
     picture.cards.insert(card.to_owned());
-    let shown = picture.loaded.clone();
+    let shown = s.show(url, cx).unwrap_or(Loaded::Failed);
     drop(s);
     let rx = loader(url);
     let (store, view, url) = (store.clone(), view.clone(), url.to_owned());
@@ -715,7 +790,7 @@ fn body(
                         )
                         .into_any_element()
                 }
-                Loaded::Loading => div().into_any_element(),
+                Loaded::Loading | Loaded::Resting(..) => div().into_any_element(),
                 Loaded::Failed => broken(),
             };
             let selector = sel("zoom");

@@ -25,13 +25,17 @@ use claudius_client::event::{JsObject, ServerEvent};
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_composer::ComposerView;
 use claudius_composer::model::Incoming;
+use claudius_composer::view::FakeAudio;
 use claudius_git::data::TransportGitData;
 use claudius_notifications::fixture::{FixtureNotificationsData, row as note};
 use claudius_overlays::{OverlaySources, TransportOverlayData};
 use claudius_prompts::target::samples;
 use claudius_settings::TransportSettingsData;
 use claudius_status::view::Popup;
-use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext, WindowVisibility};
+use gpui::{
+    Entity, ExternalPaths, FileDropEvent, Focusable as _, TestAppContext, VisualTestContext,
+    WindowVisibility,
+};
 use resting_shell::gate::{Gated, Seen};
 use resting_shell::*;
 use serde_json::{Value, json};
@@ -201,14 +205,21 @@ fn hosts_act_on_their_pane(
     shell.update_in(cx, |s, window, cx| s.close_overlay(window, cx));
     settle(cx);
 
-    // What needs the main pane's header says so in its own pane.
+    // What needs a rail says so in the split pane, which has none; a
+    // pop-out's own rail opens its picker (GF44).
     say(shell, cx, at, "/advisor");
-    wait(cx, "the toast", |cx| toast(shell, cx, at).is_some());
-    let what = match at {
-        PaneId::Split => "In the split pane, use /advisor <model> or /advisor off",
-        _ => "In this window, use /advisor <model> or /advisor off",
-    };
-    assert_eq!(toast(shell, cx, at).as_deref(), Some(what));
+    if at == PaneId::Split {
+        wait(cx, "the toast", |cx| toast(shell, cx, at).is_some());
+        let what = "In the split pane, use /advisor <model> or /advisor off";
+        assert_eq!(toast(shell, cx, at).as_deref(), Some(what));
+    } else {
+        wait(cx, "the picker", |cx| {
+            cx.debug_bounds("model-picker-panel").is_some()
+        });
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert!(cx.debug_bounds("model-picker-panel").is_none());
+    }
     assert_eq!(toast(shell, cx, PaneId::Main), None);
 
     // Shift+Tab.
@@ -1223,4 +1234,167 @@ fn a_pop_out_shows_its_own_notices() {
     let (own, mut own_cx) = pop_out(&shell, cx, B);
     wake(&shell, &mut own_cx, own, B);
     shows_its_own_notices(&server, &shell, &mut own_cx, own);
+}
+
+/// Files dropped on `at`'s transcript, and its dictation, land in its own
+/// box (GF49). `cx` is its window's.
+fn takes_drops_and_speech(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    at: PaneId,
+    transcript: &'static str,
+    audio: &FakeAudio,
+) {
+    let center = cx.debug_bounds(transcript).expect("the pane").center();
+    cx.simulate_event(FileDropEvent::Entered {
+        position: center,
+        paths: ExternalPaths(vec!["/tmp/notes.md".into()].into()),
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("prompt-wide-drop-overlay").is_some());
+    cx.simulate_event(FileDropEvent::Submit { position: center });
+    settle(cx);
+    assert!(cx.debug_bounds("prompt-wide-drop-overlay").is_none());
+    assert_eq!(text(shell, cx, at), "@/tmp/notes.md ");
+
+    let starts = audio.starts();
+    let c = composer(shell, cx, at);
+    c.update_in(cx, |c, window, cx| c.toggle_voice(window, cx));
+    wait(cx, "the words", |cx| {
+        let text = text(shell, cx, at);
+        text.ends_with("spoken")
+    });
+    assert_eq!(audio.starts(), starts + 1);
+    c.update_in(cx, |c, window, cx| c.toggle_voice(window, cx));
+    settle(cx);
+    assert_eq!(text(shell, cx, PaneId::Main), "");
+}
+
+#[test]
+fn drops_and_dictation_go_to_their_own_pane() {
+    let server = Gated::new();
+    server.answer(|r| {
+        r.url.starts_with("/api/voice/stream").then(|| {
+            (
+                200,
+                json!([{"type": "TranscriptInterim", "data": "spoken"}]),
+            )
+        })
+    });
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let audio = FakeAudio::new();
+    let source = Arc::new(audio.clone());
+    shell.update(cx, |s, cx| s.set_audio_source(source, cx));
+    settle(cx);
+    takes_drops_and_speech(&shell, cx, PaneId::Split, "split-chat-session", &audio);
+
+    let c = composer(&shell, cx, PaneId::Split);
+    c.update_in(cx, |c, window, cx| c.inject("", window, cx));
+    settle(cx);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    takes_drops_and_speech(&shell, &mut own_cx, own, "chat-window-body", &audio);
+}
+
+const WAITING: &str = "Claude is waiting for your permission to use Bash.";
+
+/// How often `at` announces its waiting prompt now; then the line is empty again.
+fn announced(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId) -> usize {
+    let (mut times, mut last) = (0, false);
+    for ms in [1, 50, 100, 200, 400, 6_000] {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        settle(cx);
+        let now = cx.read(|cx| {
+            let pane = shell.read(cx).pane(at, cx)?;
+            let overlays = pane.prompts?.overlays.read(cx).announcer().clone();
+            Some(overlays.read(cx).message() == WAITING)
+        });
+        let now = now.unwrap_or(false);
+        times += usize::from(now && !last);
+        last = now;
+    }
+    times
+}
+
+#[test]
+fn each_visit_announces_a_panes_waiting_prompt_once() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let ask = |cx: &mut VisualTestContext, at: PaneId| {
+        let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+        let event = ServerEvent::from_value(samples::permission_bash("p1"));
+        chat.observe(move |s, env| s.apply(event, env));
+        settle(cx);
+    };
+    ask(cx, PaneId::Main);
+    ask(cx, PaneId::Split);
+    assert_eq!(announced(&shell, cx, PaneId::Main), 1);
+    assert_eq!(announced(&shell, cx, PaneId::Split), 0, "read already");
+    for at in [PaneId::Main, PaneId::Split] {
+        cx.simulate_visibility_change(WindowVisibility::Hidden);
+        assert_eq!(announced(&shell, cx, at), 0);
+        cx.simulate_visibility_change(WindowVisibility::Visible);
+        assert_eq!(announced(&shell, cx, at), 1);
+        assert_eq!(announced(&shell, cx, at), 0);
+    }
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    own_cx.simulate_visibility_change(WindowVisibility::Hidden);
+    ask(&mut own_cx, own);
+    assert_eq!(announced(&shell, &mut own_cx, own), 0, "nobody looks");
+    own_cx.simulate_visibility_change(WindowVisibility::Visible);
+    assert_eq!(announced(&shell, &mut own_cx, own), 1);
+}
+
+/// GF44: a pop-out's rail shows its own session, and focus mode hides it.
+#[test]
+fn a_pop_out_has_its_sessions_rail() {
+    let server = Gated::new();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    wake(&shell, cx, PaneId::Main, A);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    let chat = own_cx.read(|cx| shell.read(cx).pane(own, cx).unwrap().chat.unwrap());
+    chat.act(|s, _| {
+        s.latest_todos = vec![AgentTodo {
+            id: "1".into(),
+            content: "Write the tests".into(),
+            status: "pending".into(),
+            active_form: None,
+        }];
+        Vec::new()
+    });
+    let window = own_cx.read(|cx| shell.read(cx).detached_window(B).unwrap().view.clone());
+    let todos = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let rail = window.read(cx).rail_view(cx)?;
+            Some(format!("{:?}", rail.read(cx).model()?.todos))
+        })
+    };
+    wait(&mut own_cx, "the rail's to-dos", |cx| {
+        todos(cx).is_some_and(|t| t.contains("Write the tests"))
+    });
+    assert!(own_cx.debug_bounds("right-rail").is_some());
+    let main = cx.read(|cx| {
+        let rail = shell.read(cx).rail_view().unwrap();
+        format!("{:?}", rail.read(cx).model().unwrap().todos)
+    });
+    assert!(!main.contains("Write the tests"));
+
+    // The card's picker is the window's own.
+    say(&shell, &mut own_cx, own, "/model");
+    wait(&mut own_cx, "the picker", |cx| {
+        cx.debug_bounds("model-picker-panel").is_some()
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("model-picker-panel").is_none());
+
+    own_cx.simulate_keystrokes("escape");
+    say(&shell, &mut own_cx, own, "/focus");
+    wait(&mut own_cx, "no rail in focus mode", |cx| {
+        cx.debug_bounds("right-rail").is_none()
+    });
 }

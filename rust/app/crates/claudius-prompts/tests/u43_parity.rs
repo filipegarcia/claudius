@@ -506,8 +506,15 @@ fn waiting_prompt_announces_on_arrival_and_on_return() {
 
     cx.update(|_, cx| {
         let p = host.read(cx).prompts.clone();
-        p.announce_waiting_on_return(cx);
+        p.set_visible(false, cx);
     });
+    // One that arrives while nobody looks waits for the return (GA02).
+    t.event(samples::permission_bash("p2"));
+    settle(cx);
+    cx.executor().advance_clock(SETTLE);
+    settle(cx);
+    assert_eq!(cx.read(|cx| announcer.read(cx).message().to_owned()), "");
+    cx.update(|_, cx| host.read(cx).prompts.clone().set_visible(true, cx));
     settle(cx);
     cx.executor().advance_clock(SETTLE);
     settle(cx);

@@ -239,6 +239,14 @@ impl Answer {
     }
 }
 
+/// What an editor asks before its unsaved text goes (GF294, GF369): another
+/// file, or its window or the app closing. The one question of the Files page,
+/// the Git page and the shell.
+pub fn discard_question<S: AsRef<str>>(files: &[S]) -> String {
+    let names: Vec<&str> = files.iter().map(AsRef::as_ref).collect();
+    format!("Discard unsaved changes to {}?", names.join(", "))
+}
+
 /// The test selectors (and element ids) of a dialog's parts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ids {

@@ -952,7 +952,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
 pub(crate) fn workspace_icon(
     w: &crate::data::Workspace,
     size: f32,
-    image: Option<std::sync::Arc<gpui_kit::Image>>,
+    image: Option<claudius_gpui_theme::picture::Picture>,
 ) -> Div {
     let radius = (size * 0.22).round();
     if !w.is_customization()
@@ -961,7 +961,8 @@ pub(crate) fn workspace_icon(
     {
         use gpui_kit::StyledImage as _;
         return div().flex_none().size(px(size)).child(
-            gpui_kit::img(image)
+            image
+                .img()
                 .debug_selector(|| "ws-icon-image".into())
                 .size(px(size))
                 .rounded(px(radius))

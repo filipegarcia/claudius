@@ -1827,3 +1827,60 @@ fn a_link_to_a_folder_shows_it_in_the_tree_and_opens_nothing_page_tsx_205() {
             .folder
     );
 }
+
+// ---- unsaved text (GF294) ------------------------------------------------------
+
+/// `README.md` open with unsaved text.
+fn unsaved() -> Run {
+    let mut r = Run::mounted(demo());
+    r.click("README.md");
+    r.act(|p| p.edit("mine"));
+    r
+}
+
+fn open_text(r: &Run) -> (&str, &str) {
+    let open = r.page.open.as_ref().expect("a file");
+    (&open.rel_path, &r.page.draft)
+}
+
+#[test]
+fn another_file_asks_before_it_replaces_unsaved_text() {
+    let mut r = unsaved();
+    let reads = r.requests().len();
+    r.click("notes.txt");
+    assert!(
+        matches!(&r.page.dialog, Some(Dialog::Discard { question, .. })
+            if question == "Discard unsaved changes to README.md?")
+    );
+    assert_eq!(r.requests().len(), reads, "nothing is read yet");
+    r.act(FilesPage::cancel_dialog);
+    assert_eq!(open_text(&r), ("README.md", "mine"));
+    assert_eq!(r.page.trees[0].selected.as_deref(), Some("README.md"));
+    assert!(r.page.dirty);
+    // The file itself is no other file: its text stays, unasked.
+    r.click("README.md");
+    assert!(r.page.dialog.is_none());
+    assert_eq!(open_text(&r), ("README.md", "mine"));
+    r.click("notes.txt");
+    r.act(|p| p.confirm_dialog(""));
+    assert_eq!(open_text(&r), ("notes.txt", "Hello hello HELLO\n"));
+    assert!(!r.page.dirty && r.page.dialog.is_none());
+}
+
+#[test]
+fn text_typed_while_the_next_file_is_read_asks_too() {
+    let mut r = Run::mounted(demo());
+    r.click("README.md");
+    r.hold = true;
+    r.click("notes.txt");
+    r.act(|p| p.edit("mine"));
+    r.hold = false;
+    let held = std::mem::take(&mut r.held);
+    for (call, req) in held {
+        let a = answer(&r.data, req);
+        let fx = r.page.answered(call, a);
+        r.go(fx);
+    }
+    assert!(matches!(r.page.dialog, Some(Dialog::Discard { .. })));
+    assert_eq!(open_text(&r), ("README.md", "mine"));
+}

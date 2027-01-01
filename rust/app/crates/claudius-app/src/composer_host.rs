@@ -107,13 +107,10 @@ pub(crate) struct SlashHost {
     seams: Vec<Seam>,
     /// The composer, for the cards' [`field_probe`].
     composer: Rc<RefCell<Option<WeakEntity<ComposerView>>>>,
-    /// Dictation's voice routes, over the mounted chat (U07c3).
-    voice: LiveVoice,
-    /// The microphone [`Shell::set_audio_source`] gave, its revision, and
-    /// the revision the composer was given (`None`: not yet).
-    audio: Option<Arc<dyn AudioSource>>,
-    audio_rev: u64,
-    wired: Option<u64>,
+    /// The main pane's dictation (U07c3).
+    voice: PaneVoice,
+    /// The microphone, once looked up.
+    audio: Option<Microphone>,
     /// The page went away since the composer's last sync (U07o,
     /// [`Shell::page_gone`]).
     page_gone: bool,
@@ -128,6 +125,22 @@ pub(crate) struct SlashHost {
 struct CardsClosed {
     pane: SplitPaneId,
     drawn: bool,
+}
+
+/// The microphone every pane's dictation uses ([`Shell::set_audio_source`],
+/// else the platform's), and its revision.
+#[derive(Clone, Default)]
+pub(crate) struct Microphone {
+    source: Option<Arc<dyn AudioSource>>,
+    rev: u64,
+}
+
+/// One pane's dictation (GF49): the voice routes over its own chat, and the
+/// revision of the microphone its composer was given (`None`: not yet).
+#[derive(Default)]
+pub(crate) struct PaneVoice {
+    link: LiveVoice,
+    wired: Option<u64>,
 }
 
 /// The voice routes over the mounted chat's transport, on its runtime, as
@@ -217,34 +230,44 @@ fn language() -> String {
         .unwrap_or_else(|| posix_language(std::env::var("LANG").ok().as_deref(), DEFAULT_LANGUAGE))
 }
 
-/// The composer's host wiring, each render (shell.rs `sync_composer`):
-/// the chat container takes the file drops (U07c4, `wideDropTarget`), and
-/// dictation follows the mounted chat with the host's microphone (U07c3).
+/// The main composer's host wiring, each render (shell.rs `sync_composer`).
 pub(crate) fn sync_composer_host(
     this: &mut Shell,
     composer: &Entity<ComposerView>,
     cx: &mut Context<Shell>,
 ) {
-    let host = &mut this.slash;
-    host.voice
-        .set_chat(this.chat.as_ref().map(|c| c.chat.clone()));
-    if host.audio.is_none() && host.wired.is_none() {
-        host.audio = platform_audio();
+    let mic = this.microphone();
+    let chat = this.chat.as_ref().map(|c| c.chat.clone());
+    this.slash.voice.sync(composer, chat, &mic, cx);
+}
+
+impl PaneVoice {
+    /// A pane's composer's host wiring, each render: the pane takes the file
+    /// drops (U07c4, `wideDropTarget`; [`drop_zone`]), and dictation follows
+    /// the pane's own chat (U07c3).
+    pub(crate) fn sync(
+        &mut self,
+        composer: &Entity<ComposerView>,
+        chat: Option<LiveChat>,
+        mic: &Microphone,
+        cx: &mut App,
+    ) {
+        self.link.set_chat(chat);
+        let wire = match &mic.source {
+            Some(a) if self.wired != Some(mic.rev) => {
+                self.wired = Some(mic.rev);
+                let link: Arc<dyn VoiceLink> = Arc::new(self.link.clone());
+                Some((link, a.clone()))
+            }
+            _ => None,
+        };
+        composer.update(cx, |v, cx| {
+            v.set_wide_drop_target(true);
+            if let Some((link, audio)) = wire {
+                v.set_voice(link, audio, &language(), cx);
+            }
+        });
     }
-    let wire = match &host.audio {
-        Some(a) if host.wired != Some(host.audio_rev) => {
-            host.wired = Some(host.audio_rev);
-            let link: Arc<dyn VoiceLink> = Arc::new(host.voice.clone());
-            Some((link, a.clone()))
-        }
-        _ => None,
-    };
-    composer.update(cx, |v, cx| {
-        v.set_wide_drop_target(true);
-        if let Some((link, audio)) = wire {
-            v.set_voice(link, audio, &language(), cx);
-        }
-    });
 }
 
 /// The composer's focus frame asks the page (U07f): is a permission card
@@ -426,8 +449,8 @@ fn sudo_text(composer: &Entity<ComposerView>, window: &Window, cx: &App) -> Opti
 }
 
 /// ChatSurface's `<main data-pane-name="chat-area">` as PromptInput's
-/// whole-chat drop zone (U07c4, PromptInput.tsx:1759): `el` (the chat
-/// container, `relative`) hands the composer its file drags and drops and
+/// whole-chat drop zone (U07c4, PromptInput.tsx:1759), in each pane (GF49):
+/// `el` (the chat container, `relative`) hands the pane's `composer` its file drags and drops and
 /// carries the composer's overlay on top ([`ComposerView::drop_overlay`]).
 /// A drag's move asks the container's hit test whether the pointer is over
 /// it (see `claudius_composer::wide_drop`): the capture listener starts
@@ -436,8 +459,8 @@ fn sudo_text(composer: &Entity<ComposerView>, window: &Window, cx: &App) -> Opti
 /// backdrop) says "over", and the move's end settles the overlay. GPUI's
 /// drop listeners run innermost first and the first one takes the drop:
 /// the resurrected ask's backdrop gets its own.
-pub(crate) fn drop_zone(this: &Shell, el: Div, cx: &mut Context<Shell>) -> Div {
-    let Some(composer) = this.composer() else {
+pub(crate) fn drop_zone(composer: Option<Entity<ComposerView>>, el: Div, cx: &mut App) -> Div {
+    let Some(composer) = composer else {
         return el;
     };
     let overlay = composer.read(cx).drop_overlay(cx.has_active_drag());
@@ -481,9 +504,41 @@ impl Shell {
     /// Dictation's microphone (U07c3): the composer's mic button shows and
     /// captures from `audio` (tests and the shots give the fake one).
     pub fn set_audio_source(&mut self, audio: Arc<dyn AudioSource>, cx: &mut Context<Self>) {
-        self.slash.audio = Some(audio);
-        self.slash.audio_rev += 1;
+        let rev = self.microphone().rev + 1;
+        self.slash.audio = Some(Microphone {
+            source: Some(audio),
+            rev,
+        });
+        let mic = self.microphone();
+        for entry in self.detached_chats.values() {
+            let mic = mic.clone();
+            entry.view.update(cx, |v, cx| v.set_microphone(mic, cx));
+        }
         cx.notify();
+    }
+
+    pub(crate) fn microphone(&mut self) -> Microphone {
+        self.slash
+            .audio
+            .get_or_insert_with(|| Microphone {
+                source: platform_audio(),
+                rev: 0,
+            })
+            .clone()
+    }
+
+    /// Which sessions' prompts the user can see (GF49): the one each pane
+    /// shows, while the window isn't hidden.
+    pub(crate) fn sync_prompt_visibility(&self, cx: &mut App) {
+        let main = self.prompt_tab().filter(|_| !self.window_hidden);
+        let split = self
+            .split_chat_tab()
+            .filter(|_| !self.window_hidden && self.split_open());
+        for (shown, prompts) in [(main, &self.prompts), (split, &self.split.prompts)] {
+            for (id, p) in prompts {
+                p.set_visible(shown.as_deref() == Some(id), cx);
+            }
+        }
     }
 
     /// The page itself went away (U07o): a document load (the chat's
@@ -581,18 +636,10 @@ impl Shell {
     ///
     /// The card is mounted with the right rail (`!isFocus &&
     /// <BackgroundTasksPanel>`, ChatSurface.tsx:2940; here `screens.rs`'s
-    /// `with_rail`), and its picker is the status line's popover (U09b). It
-    /// is the main pane's: the split pane has none (`openRailModelPicker`),
-    /// nor has a pop-out while it has no rail.
+    /// `with_rail`), and its picker is the status line's popover (U09b). The
+    /// split pane has none (`openRailModelPicker`).
     pub(crate) fn composer_host_facts(&self, pane: PaneId, cx: &gpui_kit::App) -> HostFacts {
-        let card = pane == PaneId::Main && self.card_mounted(cx);
-        let picker = match self.status_view().filter(|_| card) {
-            Some(v) => PickerClaim {
-                open: true,
-                fast: claims_fast(v.read(cx)),
-            },
-            None => PickerClaim::default(),
-        };
+        let picker = picker_claim(self.card_status(pane, cx).as_ref(), cx);
         HostFacts {
             picker,
             workspace_id: match pane {
@@ -600,6 +647,20 @@ impl Shell {
                 _ => self.state.route().workspace().map(str::to_owned),
             },
             is_zen: self.state.focus() == FocusLevel::Zen,
+        }
+    }
+
+    /// The status line whose picker `pane`'s SessionCard opens, while the
+    /// card is mounted.
+    fn card_status(
+        &self,
+        pane: PaneId,
+        cx: &gpui_kit::App,
+    ) -> Option<Entity<claudius_status::StatusLineView>> {
+        match pane {
+            PaneId::Main => self.status_view().filter(|_| self.card_mounted(cx)),
+            PaneId::Split => None,
+            PaneId::Window(_) => self.window_card_status(pane, cx),
         }
     }
 
@@ -662,8 +723,11 @@ impl Shell {
             // `requestOpenModelPicker()`: opens the model picker, or keeps
             // it open.
             Host::ModelPicker { .. } => {
-                if pane == PaneId::Main
-                    && let Some(v) = self.status_view()
+                let status = match pane {
+                    PaneId::Main => self.status_view(),
+                    _ => self.card_status(pane, cx),
+                };
+                if let Some(v) = status
                     && v.read(cx).open() != Some(Popup::Model)
                 {
                     v.update(cx, |v, cx| v.toggle(Popup::Model, cx));
@@ -704,7 +768,7 @@ impl Shell {
             // mounted card opens its picker (`setPickerOpen(true)`), whose
             // advisor section is the `/advisor` dialog; no card, no one
             // listens.
-            Host::AdvisorPicker if pane != PaneId::Main => {
+            Host::AdvisorPicker if pane != PaneId::Main && self.card_status(pane, cx).is_none() => {
                 let text = match pane {
                     PaneId::Window(_) => WINDOW_ADVISOR,
                     _ => SPLIT_ADVISOR,
@@ -712,8 +776,7 @@ impl Shell {
                 self.pane_toast(pane, text.into(), None, cx);
             }
             Host::AdvisorPicker => {
-                if self.card_mounted(cx)
-                    && let Some(v) = self.status_view()
+                if let Some(v) = self.card_status(pane, cx)
                     && v.read(cx).open() != Some(Popup::Model)
                 {
                     v.update(cx, |v, cx| v.toggle(Popup::Model, cx));
@@ -747,8 +810,14 @@ fn leaves_for_the_root(url: &str) -> bool {
 /// status line remembers the last model list that loaded and its session
 /// (`fastModelsRef`, U09g). `onChangeFast` is always wired
 /// (`session.setFast`).
-fn claims_fast(v: &claudius_status::StatusLineView) -> bool {
-    v.claims_fast()
+pub(crate) fn picker_claim(
+    card: Option<&Entity<claudius_status::StatusLineView>>,
+    cx: &gpui_kit::App,
+) -> PickerClaim {
+    card.map_or_else(PickerClaim::default, |v| PickerClaim {
+        open: true,
+        fast: v.read(cx).claims_fast(),
+    })
 }
 
 #[cfg(test)]

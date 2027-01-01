@@ -12,6 +12,7 @@ use std::sync::Arc;
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_core::js_string;
 use claudius_core::model_id::is_repick_of_current_model;
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::{ThemeName, fonts};
@@ -22,8 +23,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, Entity, EventEmitter,
-    FocusHandle, FontWeight, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement as _, PathPromptOptions, Pixels, Point, Render,
+    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, ParentElement as _, PathPromptOptions, Pixels, Point, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, deferred, div, px,
 };
 use serde_json::Value;
@@ -115,8 +116,8 @@ pub struct WorkspaceForm {
     /// Position of the mouse-down outside that just closed the model picker:
     /// if the trigger's click finishes at the same point, don't re-open it.
     model_picker_closed_at: Option<Point<Pixels>>,
-    pending_image: Option<Arc<Image>>,
-    current_image: Option<Arc<Image>>,
+    pending_image: Option<Picture>,
+    current_image: Option<Picture>,
     /// The name changed: the letter field shows the re-derived letter on
     /// the next frame.
     letter_stale: bool,
@@ -307,7 +308,7 @@ impl WorkspaceForm {
     }
 
     /// The workspace's uploaded icon (edit), for the Image preview.
-    pub fn set_current_image(&mut self, image: Option<Arc<Image>>, cx: &mut Context<Self>) {
+    pub fn set_current_image(&mut self, image: Option<Picture>, cx: &mut Context<Self>) {
         self.current_image = image;
         cx.notify();
     }
@@ -418,7 +419,7 @@ impl WorkspaceForm {
 
     /// An image picked (the file dialog's, or a test's).
     pub fn pick_image(&mut self, bytes: Vec<u8>, name: &str, cx: &mut Context<Self>) {
-        self.pending_image = image_of(&bytes);
+        self.pending_image = image_of(&bytes, cx);
         let img = PendingImage {
             bytes,
             name: name.to_owned(),

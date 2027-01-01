@@ -39,8 +39,8 @@ use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input;
 use gpui_kit::{
-    AnyElement, AnyView, AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
+    FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
     TitlebarOptions, WeakEntity, Window, WindowBounds, WindowControlArea, WindowId, WindowOptions,
     WindowVisibility, div, point, px, size,
@@ -48,6 +48,7 @@ use gpui_kit::{
 
 use crate::chat::{ChatPage, ChatSync, LiveChat};
 use crate::chat_surface_banners::SurfaceBannerAct;
+use crate::composer_host::{Microphone, PaneVoice};
 use crate::data::ShellData;
 use crate::limits::CapFacts;
 use crate::menu_bar::{
@@ -64,6 +65,7 @@ use crate::tab_store::{TabPage, TabStore};
 use crate::targets::{LiveComposer, LivePromptSource};
 use crate::transcripts::LiveTranscripts;
 use crate::ui::{Colors, TITLE_BAR_PX};
+use crate::window_rail::WindowRail;
 
 /// Default size of a detached chat window (`CHAT_WINDOW_SIZE` in
 /// `electron/ipc/chat-window.ts`).
@@ -209,6 +211,7 @@ pub(crate) struct DetachedChatInit {
     pub main_window: AnyWindowHandle,
     /// The main window's write lanes (GF520).
     pub lanes: Lanes,
+    pub(crate) mic: Microphone,
 }
 
 /// Standalone native GPUI window hosting a single detached chat session.
@@ -249,6 +252,11 @@ pub struct DetachedChatWindow {
     composer_target: Option<Arc<dyn ComposerTarget>>,
     composer: Option<Entity<ComposerView>>,
     _composer_sub: Option<Subscription>,
+    /// The window's own dictation, and the app's microphone (GF49).
+    voice: PaneVoice,
+    mic: Microphone,
+    /// Its own Activity rail (GF44).
+    pub(crate) rail: WindowRail,
     prompt_source: Option<Arc<dyn PromptSource>>,
     prompts: Option<ChatPrompts>,
     transcript: Option<Entity<TranscriptView>>,
@@ -270,7 +278,7 @@ impl DetachedChatWindow {
         let live_transcripts = init.live_chat.then(LiveTranscripts::new);
         let live_composer = live_transcripts
             .as_ref()
-            .map(|t| Arc::new(LiveComposer::new(t.clone())));
+            .map(|t| Arc::new(LiveComposer::new(t.clone()).with_lanes(init.lanes.clone())));
         let live_prompts: Option<Arc<dyn PromptSource>> = live_transcripts
             .clone()
             .zip(live_composer.clone())
@@ -315,6 +323,9 @@ impl DetachedChatWindow {
             composer_target: init.composer_target,
             composer: None,
             _composer_sub: None,
+            voice: PaneVoice::default(),
+            mic: init.mic,
+            rail: WindowRail::default(),
             prompt_source: live_prompts.or(init.prompt_source),
             prompts: None,
             transcript: None,
@@ -392,7 +403,7 @@ impl DetachedChatWindow {
 
     /// Runs `f` on the shell once this window's update is over: the shell
     /// reads the window back.
-    fn ask_shell(
+    pub(crate) fn ask_shell(
         &self,
         f: impl FnOnce(&mut Shell, PaneId, &mut Window, &mut Context<Shell>) + 'static,
         cx: &mut Context<Self>,
@@ -414,7 +425,7 @@ impl DetachedChatWindow {
         if focus_where(window, cx, None) == FocusAt::Page {
             return;
         }
-        if self.overlay.is_none() {
+        if self.overlay.is_none() && self.rail.bash().is_none() {
             if self
                 .prompts
                 .clone()
@@ -458,6 +469,11 @@ impl DetachedChatWindow {
         }
     }
 
+    pub(crate) fn set_microphone(&mut self, mic: Microphone, cx: &mut Context<Self>) {
+        self.mic = mic;
+        cx.notify();
+    }
+
     pub(crate) fn set_zen(&mut self, zen: bool, cx: &mut Context<Self>) {
         if self.zen != zen {
             self.zen = zen;
@@ -479,6 +495,9 @@ impl DetachedChatWindow {
         self.hidden = hidden;
         if let Some(chat) = self.live_chat() {
             chat.set_hidden(hidden);
+        }
+        if let Some(p) = &self.prompts {
+            p.set_visible(!hidden, cx);
         }
         self.tell_shell(cx);
     }
@@ -522,6 +541,7 @@ impl DetachedChatWindow {
             return;
         }
         self.session_id = id.to_owned();
+        self.rail.session_changed();
         self.set_title(crate::tabs::short_id(id), cx);
         self.transcript = None;
         self.prompts = None;
@@ -598,6 +618,19 @@ impl DetachedChatWindow {
         self.chat.as_ref().map(|c| &c.chat)
     }
 
+    pub(crate) fn live_composer(&self) -> Option<Arc<LiveComposer>> {
+        self.live_composer.clone()
+    }
+
+    pub(crate) fn prompts(&self) -> Option<&ChatPrompts> {
+        self.prompts.as_ref()
+    }
+
+    /// The Activity rail, while it is on screen.
+    pub fn rail_view(&self, cx: &App) -> Option<Entity<claudius_panels::RailPanel>> {
+        self.rail.view(cx)
+    }
+
     pub fn composer(&self) -> Option<Entity<ComposerView>> {
         self.composer.clone()
     }
@@ -649,6 +682,7 @@ impl DetachedChatWindow {
         if let Some(l) = &self.live_transcripts {
             l.set_chat(None);
         }
+        self.rail_follows_chat();
     }
 
     fn mount_live_chat(&mut self, cx: &mut Context<Self>) {
@@ -692,6 +726,7 @@ impl DetachedChatWindow {
             sync: ChatSync::new(Some(self.session_id.clone())),
             _task: task,
         });
+        self.rail_follows_chat();
     }
 
     /// `useProseMaxWidth(session.cwd)` (CC 2.1.282), once per cwd.
@@ -751,6 +786,7 @@ impl DetachedChatWindow {
                 if let Some(l) = &self.live_transcripts {
                     l.changed();
                 }
+                self.rail.changed();
                 self.tell_shell(cx);
                 cx.notify();
             }
@@ -840,6 +876,7 @@ impl DetachedChatWindow {
                             HostFocus {
                                 permission_up: permission,
                                 overlay_open: w.overlay.is_some()
+                                    || w.rail.bash().is_some()
                                     || w.transcript
                                         .as_ref()
                                         .is_some_and(|t| t.read(cx).restore_dialog_open()),
@@ -879,10 +916,12 @@ impl DetachedChatWindow {
             }
         }
         if let Some(composer) = self.composer.clone() {
+            let chat = self.live_chat().cloned();
+            self.voice.sync(&composer, chat, &self.mic, cx);
             let host = HostFacts {
+                picker: crate::composer_host::picker_claim(self.rail.card_status(cx).as_ref(), cx),
                 workspace_id: Some(self.workspace_id.clone()),
                 is_zen: self.zen,
-                ..HostFacts::default()
             };
             let paused = self.cap.as_ref().is_some_and(|c| c.breached);
             composer.update(cx, |v, cx| {
@@ -909,6 +948,7 @@ impl DetachedChatWindow {
                     v.set_field_probe(probe);
                 }
             });
+            prompts.set_visible(!self.hidden, cx);
             self.prompts = Some(prompts);
         }
         // The live ask after the transcript's rows (T07b2b).
@@ -947,6 +987,7 @@ impl DetachedChatWindow {
 impl Render for DetachedChatWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_views(window, cx);
+        self.rail.frame(window, cx);
         if let Some(find) = &self.search {
             let theme = self.theme;
             find.update(cx, |v, cx| v.set_theme(theme, cx));
@@ -1086,7 +1127,7 @@ impl Render for DetachedChatWindow {
                     .debug_selector(|| "chat-window-composer".into())
                     .child(comp)
             });
-            div()
+            let chat = div()
                 .debug_selector(|| "chat-window-body".into())
                 .relative()
                 .flex()
@@ -1114,8 +1155,8 @@ impl Render for DetachedChatWindow {
                 .children(composer)
                 .children(prompts.map(|p| p.ask_overlay.clone()))
                 .children(self.overlay.clone())
-                .children(prompts.map(|p| p.overlays.clone()))
-                .into_any_element()
+                .children(prompts.map(|p| p.overlays.clone()));
+            crate::composer_host::drop_zone(self.composer.clone(), chat, cx).into_any_element()
         } else {
             div()
                 .debug_selector(|| "chat-window-loading".into())
@@ -1201,7 +1242,8 @@ impl Render for DetachedChatWindow {
             ))
             .child(titlebar)
             .child(pane_header)
-            .child(body)
+            .child(self.rail.beside(body, cx))
+            .children(self.rail.bash())
     }
 }
 
@@ -1296,6 +1338,7 @@ impl Shell {
             main_shell: cx.entity().downgrade(),
             main_window: self.main_window,
             lanes: self.tab.lanes(),
+            mic: self.microphone(),
         };
 
         let bounds = Some(WindowBounds::Windowed(Bounds::centered(
@@ -1408,6 +1451,7 @@ impl Shell {
                 v.set_chat_size(size, cx);
             });
         }
+        crate::window_rail::sync(self, &pane, window, cx);
     }
 
     /// Propagate theme updates from the main shell to any open detached windows.

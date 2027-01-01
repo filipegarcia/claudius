@@ -202,11 +202,24 @@ pub fn workspace_entry(w: &Workspace) -> WorkspaceEntry {
 /// wired), the notification permission (the desktop's: granted), the
 /// cached verbosity and the shown tab.
 pub fn host(shell: &Shell) -> StatusHost {
+    host_of(
+        shell,
+        shell.state().route().workspace(),
+        shell.chat_tab(),
+        card_shown(shell),
+    )
+}
+
+/// [`host`] for a chat of `workspace` showing `tab`, whose rail's card is
+/// on screen or not.
+pub(crate) fn host_of(
+    shell: &Shell,
+    workspace: Option<&str>,
+    tab: Option<String>,
+    card_shown: bool,
+) -> StatusHost {
     let state = shell.state();
-    let ws = state
-        .route()
-        .workspace()
-        .and_then(|id| state.workspaces().iter().find(|w| w.id == id));
+    let ws = workspace.and_then(|id| state.workspaces().iter().find(|w| w.id == id));
     let icons = state
         .workspaces()
         .iter()
@@ -230,8 +243,8 @@ pub fn host(shell: &Shell) -> StatusHost {
                 .get(&claudius_status::verbose::cache_key(&w.id))
                 .map(str::to_owned)
         }),
-        tab: shell.chat_tab(),
-        card_shown: card_shown(shell),
+        tab,
+        card_shown,
     }
 }
 
@@ -315,7 +328,7 @@ impl Shell {
     /// Brings the pop-out in `window` in step, in an update of its own
     /// window: GPUI takes a view updated in this one's frame for this
     /// window's.
-    fn tell_pop_out(&self, window: AnyWindowHandle, cx: &mut Context<Self>) {
+    pub(crate) fn tell_pop_out(&self, window: AnyWindowHandle, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, window, cx| {

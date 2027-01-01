@@ -192,6 +192,19 @@ pub enum Reply {
     Shell(Result<ShellOut, String>),
 }
 
+/// A file's editor with unsaved text, kept while its page isn't shown.
+#[derive(Clone, Debug)]
+pub struct Unsaved {
+    sel: DiffSelection,
+    editor: FileEditor,
+}
+
+impl Unsaved {
+    pub fn path(&self) -> &str {
+        &self.sel.path
+    }
+}
+
 /// A TS `confirm(…)`: the question, and what a yes does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
@@ -214,6 +227,11 @@ pub enum Then {
         untracked: bool,
     },
     Rollback(String),
+    /// The editor's unsaved text goes: for another selection, for another
+    /// `?path=` of the file page, or with its window (GF369).
+    Select(Option<DiffSelection>),
+    ShowPath(String),
+    CloseWindow,
     /// A new chat that resolves these.
     Resolve(Conflicts),
     DeleteLocal(String),
@@ -264,6 +282,8 @@ pub enum Out {
     SavePatch { file_name: String, text: String },
     /// `openGitFileWindow(wsId, sel)`.
     OpenWindow(DiffSelection),
+    /// The file window may close now.
+    CloseWindow,
     /// Commit File…'s focus on the commit message.
     FocusCommit,
 }
@@ -328,6 +348,7 @@ enum Purpose {
     File(u64),
     Old(u64),
     Save {
+        path: String,
         text: String,
     },
     Console {
@@ -551,6 +572,8 @@ pub struct GitPage {
     pub commit_box_height: Option<f64>,
     /// The pop-out window's pick, when this page is a file window.
     pub window: Option<WindowPick>,
+    /// The `?path=` the user kept the editor's text from.
+    declined_path: Option<String>,
     /// `isMac()` (the menu's shortcut hints).
     pub mac: bool,
     editor_seq: u64,
@@ -781,6 +804,7 @@ impl GitPage {
             panel_width: crate::resize::PANEL_DEFAULT,
             commit_box_height: None,
             window: None,
+            declined_path: None,
             mac: cfg!(target_os = "macos"),
             editor_seq: 0,
             next_ticket: 0,
@@ -858,14 +882,24 @@ impl GitPage {
     /// starts again with one (the hook's effect, keyed on `path ? wsId :
     /// null`); the shown file follows the status already loaded.
     pub fn set_window_path(&mut self, path: &str) -> Vec<Out> {
-        let Some(pick) = self.window.as_mut() else {
+        let Some(pick) = self.window.as_ref() else {
             return Vec::new();
         };
         if pick.path == path {
+            self.declined_path = None;
             return Vec::new();
         }
+        if self.declined_path.as_deref() == Some(path) {
+            return Vec::new();
+        }
+        if let Some(question) = self.discard_question(Some(path)) {
+            return self.ask(question, Then::ShowPath(path.into()));
+        }
+        self.declined_path = None;
         let was_idle = pick.path.is_empty();
-        pick.path = path.into();
+        if let Some(pick) = self.window.as_mut() {
+            pick.path = path.into();
+        }
         let mut out = Vec::new();
         if path.is_empty() {
             self.poll.stop();
@@ -1101,7 +1135,7 @@ impl GitPage {
             let sel = self
                 .window_target()
                 .map(|(f, mode)| DiffSelection::new(&f.path, mode));
-            if sel != self.selected {
+            if sel != self.selected && !(sel.is_none() && self.unsaved_file().is_some()) {
                 self.select(sel, out);
             }
             self.sync_editor(out);
@@ -1118,7 +1152,7 @@ impl GitPage {
             .as_ref()
             .is_some_and(|s| !present.contains(&s.path))
         {
-            self.select(None, out);
+            self.deselect(out);
         }
         self.sync_pr_status(out);
         self.sync_commit_box();
@@ -1181,9 +1215,71 @@ impl GitPage {
     // ---- selection and checks ---------------------------------------------
 
     /// `setSelected`: a new key resets and refetches the diff.
+    /// With unsaved text of another file in the editor, it asks first.
     pub fn select_change(&mut self, sel: Option<DiffSelection>) -> Vec<Out> {
+        if let Some(question) = self.discard_question(sel.as_ref().map(|s| s.path.as_str())) {
+            return self.ask(question, Then::Select(sel));
+        }
         let mut out = Vec::new();
         self.select(sel, &mut out);
+        out
+    }
+
+    /// The file with unsaved text in the editor.
+    pub fn unsaved_file(&self) -> Option<&str> {
+        let e = self.editor.as_ref().filter(|e| e.dirty())?;
+        Some(&e.path)
+    }
+
+    /// What to ask before the editor shows `path` (or nothing) instead.
+    fn discard_question(&self, path: Option<&str>) -> Option<String> {
+        let file = self.unsaved_file().filter(|f| Some(*f) != path)?;
+        Some(claudius_dialog::discard_question(&[file]))
+    }
+
+    /// The file window is about to close: whether it has to wait for an
+    /// answer.
+    pub fn ask_close(&mut self) -> bool {
+        let Some(question) = self.discard_question(None) else {
+            return false;
+        };
+        self.ask(question, Then::CloseWindow);
+        true
+    }
+
+    /// No file selected any more, unless its unsaved text would go (GF366):
+    /// [`Self::editor_left`] says so then.
+    fn deselect(&mut self, out: &mut Vec<Out>) {
+        if self.unsaved_file().is_none() {
+            self.select(None, out);
+        }
+    }
+
+    /// The editor holds unsaved text of a file that left the change list (the
+    /// TS closes it).
+    pub fn editor_left(&self) -> bool {
+        self.data.is_some() && self.unsaved_file().is_some() && !self.can_edit()
+    }
+
+    /// The selection and its editor, when it has unsaved text, to keep while
+    /// the page isn't shown.
+    pub fn take_unsaved(&mut self) -> Option<Unsaved> {
+        self.unsaved_file()?;
+        Some(Unsaved {
+            sel: self.selected.clone()?,
+            editor: self.editor.take()?,
+        })
+    }
+
+    /// What [`Self::take_unsaved`] kept, on a page just made.
+    pub fn restore(&mut self, kept: Unsaved) -> Vec<Out> {
+        let mut e = kept.editor;
+        e.saving = false;
+        e.saved_flash = false;
+        self.editor_seq = self.editor_seq.max(e.file_generation).max(e.old_generation);
+        self.editor = Some(e);
+        let mut out = Vec::new();
+        self.select(Some(kept.sel), &mut out);
         out
     }
 
@@ -1382,9 +1478,24 @@ impl GitPage {
             if let Then::ForceDelete { error, .. } = &q.then {
                 self.branches.force_declined(error);
             }
+            if let Then::ShowPath(path) = q.then {
+                self.declined_path = Some(path);
+            }
             return Vec::new();
         }
         match q.then {
+            Then::Select(sel) => {
+                self.drop_edit();
+                self.select_change(sel)
+            }
+            Then::ShowPath(path) => {
+                self.drop_edit();
+                self.set_window_path(&path)
+            }
+            Then::CloseWindow => {
+                self.drop_edit();
+                vec![Out::CloseWindow]
+            }
             Then::Discard(paths) => self.stage_now(StageOp::Discard, paths),
             Then::Remote(op) => self.remote_now(op),
             Then::PullWithClaude => self.pull_merge_now(),
@@ -2001,7 +2112,7 @@ impl GitPage {
         );
         self.checked.clear();
         let mut out = Vec::new();
-        self.select(None, &mut out);
+        self.deselect(&mut out);
         out.extend(self.refresh());
         let kind = if rebase { "rebase" } else { "merge" };
         let n = conflicts.len();
@@ -2375,8 +2486,9 @@ impl GitPage {
     /// The editor follows the selection: mounted for an editable file,
     /// reset on a new file, its old side reloaded on a new layout or base.
     fn sync_editor(&mut self, out: &mut Vec<Out>) {
+        let mine = |s: &DiffSelection| self.unsaved_file() == Some(s.path.as_str());
         let want = match (&self.selected, self.can_edit()) {
-            (Some(s), true) => Some((s.path.clone(), s.mode)),
+            (Some(s), edit) if edit || mine(s) => Some((s.path.clone(), s.mode)),
             _ => None,
         };
         let Some((path, mode)) = want else {
@@ -2440,15 +2552,28 @@ impl GitPage {
         let path = e.path.clone();
         match e.begin_save() {
             Some(text) => vec![self.send(
-                Purpose::Save { text: text.clone() },
+                Purpose::Save {
+                    path: path.clone(),
+                    text: text.clone(),
+                },
                 Req::SaveFile { path, text },
             )],
             None => Vec::new(),
         }
     }
 
-    /// Discard edits.
-    pub fn editor_discard(&mut self) {
+    /// Discard edits; a file that left the change list goes with them.
+    pub fn editor_discard(&mut self) -> Vec<Out> {
+        let left = self.editor_left();
+        self.drop_edit();
+        let mut out = Vec::new();
+        if left {
+            self.data_changed(&mut out);
+        }
+        out
+    }
+
+    fn drop_edit(&mut self) {
         if let Some(e) = self.editor.as_mut() {
             e.discard();
         }
@@ -2776,7 +2901,7 @@ impl GitPage {
                 let mut out = Vec::new();
                 if result.is_ok() {
                     self.checked.clear();
-                    self.select(None, &mut out);
+                    self.deselect(&mut out);
                     out.extend(self.refresh());
                 }
                 match (combo, result) {
@@ -2849,7 +2974,7 @@ impl GitPage {
                         self.console.push(command, ConsoleStatus::Ok, &line);
                         self.checked.clear();
                         let mut out = Vec::new();
-                        self.select(None, &mut out);
+                        self.deselect(&mut out);
                         out.extend(self.refresh());
                         out.extend(self.branch_result(Ok(())));
                         out
@@ -2875,8 +3000,12 @@ impl GitPage {
                 }
                 Vec::new()
             }
-            (Purpose::Save { text }, Reply::Done(r)) => {
-                let Some(e) = self.editor.as_mut() else {
+            (Purpose::Save { path, text }, Reply::Done(r)) => {
+                // Another file's editor has its own text.
+                let Some(e) = self.editor.as_mut().filter(|e| e.path == path) else {
+                    if let Err(e) = r {
+                        self.op_error = Some(format!("{path}: {e}"));
+                    }
                     return Vec::new();
                 };
                 if !e.saved(text, r) {
@@ -2958,7 +3087,7 @@ impl GitPage {
                         let mut out = Vec::new();
                         if rebase {
                             self.checked.clear();
-                            self.select(None, &mut out);
+                            self.deselect(&mut out);
                         }
                         out.extend(self.refresh());
                         out.extend(self.branch_result(Ok(())));

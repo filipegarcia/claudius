@@ -105,6 +105,8 @@ pub struct PromptOverlays {
     /// CC 2.1.337 — screen-reader live region announcing waiting prompts on
     /// arrival and on return to the session.
     waiting_tracker: WaitingPromptTracker,
+    /// [`Self::set_visible`].
+    visible: bool,
     announcer: Entity<Announcer>,
     epoch: Instant,
     /// A `defaultToNo` permission card waiting to take focus.
@@ -166,6 +168,7 @@ impl PromptOverlays {
             armed: Vec::new(),
             arm_tracker: PromptArmTracker::new(),
             waiting_tracker: WaitingPromptTracker::new(),
+            visible: true,
             announcer,
             epoch: cx.background_executor().now(),
             focus_decline: false,
@@ -329,11 +332,28 @@ impl PromptOverlays {
         &self.announcer
     }
 
-    /// Re-announces the session's waiting prompt when returning to the session
-    /// or window (`ChatSurface.tsx:2449-2475`, CC 2.1.337).
-    pub fn announce_waiting_on_return(&mut self, cx: &mut Context<Self>) {
+    pub fn visible(&self) -> bool {
+        self.visible
+    }
+
+    /// The session came on screen or left it (`visibilitychange`, and the
+    /// `sessionId` of the announcing effect, ChatSurface.tsx:2510-2545):
+    /// each visit reads its waiting prompt once.
+    pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible == visible {
+            return;
+        }
+        self.visible = visible;
         self.waiting_tracker.reset();
-        if let Some(ann) = self.waiting_tracker.check(&self.state) {
+        let state = PromptState::read(&*self.target);
+        self.announce_waiting(&state, cx);
+    }
+
+    /// Nobody reads a hidden session's live region: it waits for the visit.
+    fn announce_waiting(&mut self, state: &PromptState, cx: &mut Context<Self>) {
+        if self.visible
+            && let Some(ann) = self.waiting_tracker.check(state)
+        {
             self.announcer
                 .update(cx, |a, cx| a.announce(ann.message, cx));
         }
@@ -494,10 +514,7 @@ impl PromptOverlays {
         self.armed.retain(|(id, _)| live.contains(id));
 
         // CC 2.1.337 — announce a waiting prompt on arrival or session change.
-        if let Some(ann) = self.waiting_tracker.check(&state) {
-            self.announcer
-                .update(cx, |a, cx| a.announce(ann.message, cx));
-        }
+        self.announce_waiting(&state, cx);
 
         self.state = state;
         self.sync_resurrected(cx);

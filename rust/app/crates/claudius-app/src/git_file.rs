@@ -15,8 +15,10 @@
 //! Git page's data, and its toggles from the shell's store; its Unified /
 //! Split choice goes back to the store and to the Git page.
 
+use std::collections::HashMap;
+
 use claudius_git::changes::DiffMode;
-use claudius_git::page::Scope;
+use claudius_git::page::{Scope, Unsaved};
 use claudius_git::types::CommitPrefixConfig;
 use claudius_git::view::{GitEvent, GitScreen, Prefs};
 use gpui_kit::{
@@ -32,6 +34,19 @@ use crate::shell::Shell;
 #[derive(Default)]
 pub(crate) struct GitFileSlot {
     screen: Option<(String, Entity<GitScreen>, Subscription)>,
+    /// The unsaved text of the pages left, by workspace (GF369).
+    pub(crate) kept: HashMap<String, Unsaved>,
+}
+
+impl GitFileSlot {
+    /// The page goes; its unsaved text stays.
+    fn leave(&mut self, cx: &mut Context<Shell>) {
+        if let Some((id, screen, _)) = self.screen.take()
+            && let Some(kept) = screen.update(cx, |s, _| s.take_unsaved())
+        {
+            self.kept.insert(id, kept);
+        }
+    }
 }
 
 impl Shell {
@@ -81,7 +96,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         return;
     };
     let Some((scope, path, mode)) = wanted(shell) else {
-        shell.git_file.screen = None;
+        shell.git_file.leave(cx);
         return;
     };
     let theme = shell.theme;
@@ -92,10 +107,20 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         screen.update(cx, |s, cx| s.sync_file(scope, &path, theme, cx));
         return;
     }
+    shell.git_file.leave(cx);
     let data = git.read(cx).data();
     let prefs = Prefs::read(|k| shell.store.get(k).map(str::to_owned));
     let id = scope.id.clone();
     let screen = cx.new(|cx| GitScreen::file_page(data, scope, &path, mode, theme, prefs, cx));
+    if shell
+        .git_file
+        .kept
+        .get(&id)
+        .is_some_and(|k| k.path() == path)
+        && let Some(kept) = shell.git_file.kept.remove(&id)
+    {
+        screen.update(cx, |s, cx| s.restore(kept, cx));
+    }
     // Its one ask is the Unified / Split choice: the file view has no
     // context menu and no keys, so none of the page's links.
     let sub = cx.subscribe(&screen, |this: &mut Shell, _, ev: &GitEvent, cx| {

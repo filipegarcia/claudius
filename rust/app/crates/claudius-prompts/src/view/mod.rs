@@ -88,11 +88,13 @@ impl ChatPrompts {
         self.overlays.update(cx, |v, cx| v.set_chat_size(size, cx));
     }
 
-    /// Re-announces the session's waiting prompt for screen readers when
-    /// returning to this session or window (CC 2.1.337).
-    pub fn announce_waiting_on_return(&self, cx: &mut App) {
-        self.overlays
-            .update(cx, |v, cx| v.announce_waiting_on_return(cx));
+    /// Whether the user can see this session: its pane shows it and its
+    /// window isn't hidden. Coming back to it announces its waiting prompt
+    /// to screen readers (CC 2.1.337, GF49).
+    pub fn set_visible(&self, visible: bool, cx: &mut App) {
+        if self.overlays.read(cx).visible() != visible {
+            self.overlays.update(cx, |v, cx| v.set_visible(visible, cx));
+        }
     }
 
     /// A key the window saw; `true` when a card took it (stop it there).

@@ -42,6 +42,10 @@ impl InputLine {
             content: Content::Inline(fragments),
         }
     }
+    /// Claudius GP34: a row out of view, which keeps its text's place only.
+    pub(crate) fn unshaped(text: SharedString) -> Self {
+        Self::inline(text, Vec::new())
+    }
     /// Claudius U18c1b: the font ascent and descent the row's text paints
     /// with (a token row's first shaped fragment's), for its baseline.
     pub(crate) fn ascent_descent(&self) -> (Pixels, Pixels) {

@@ -13,7 +13,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
     App, Asset, AssetLogger, Global, Image, ImageCacheError, ImageSource, Img, PictureFit,
-    RenderImage, img,
+    RenderImage, Window, img,
 };
 
 /// For a small box a picture is cropped to: a chip, a prompt's thumbnail.
@@ -60,6 +60,18 @@ impl Drop for Shown {
     }
 }
 
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.load.key == other.0.load.key
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Picture").field(&self.0.load.key.0).finish()
+    }
+}
+
 impl Picture {
     /// `image`, decoded for `fit` when first drawn.
     pub fn open(image: Arc<Image>, fit: PictureFit, cx: &mut App) -> Self {
@@ -100,14 +112,23 @@ impl Picture {
 
     /// The element that draws it, keeping it meanwhile.
     pub fn img(&self) -> Img {
-        let shown = self.0.clone();
+        let picture = self.clone();
         img(ImageSource::Custom(Arc::new(move |window, cx| {
-            let got = window.use_asset::<AssetLogger<Decode>>(&shown.load, cx);
-            if let Some(Ok(drawn)) = &got {
-                *shown.lock() = Some(drawn.clone());
-            }
-            got
+            picture.load(window, cx)
         })))
+    }
+
+    /// What to draw, once decoded: an [`ImageSource::Custom`]'s answer.
+    pub fn load(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+        let got = window.use_asset::<AssetLogger<Decode>>(&self.0.load, cx);
+        if let Some(Ok(drawn)) = &got {
+            *self.0.lock() = Some(drawn.clone());
+        }
+        got
     }
 }
 

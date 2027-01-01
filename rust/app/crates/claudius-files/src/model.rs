@@ -228,6 +228,24 @@ pub enum Dialog {
     },
     /// page.tsx:284 the delete's confirm.
     Delete { target: Target, question: String },
+    /// Another file is about to replace unsaved text (GF294; page.tsx drops
+    /// it).
+    Discard { next: NextFile, question: String },
+}
+
+/// The file a pick is about, and where it lands in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextFile {
+    pub target: Target,
+    line: Option<u32>,
+    highlight: Option<u32>,
+}
+
+/// An open file and its unsaved text, kept while its page isn't shown.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unsaved {
+    pub file: FileContent,
+    pub draft: String,
 }
 
 /// A right-clicked row's menu (FileTree.tsx:63).
@@ -532,6 +550,8 @@ pub struct FilesPage {
     pub open: Option<FileContent>,
     pub draft: String,
     pub dirty: bool,
+    /// The text the user agreed to drop for the file being read.
+    dropped: Option<String>,
     pub busy: Option<Busy>,
     pub error: Option<String>,
     pub refresh_key: u64,
@@ -585,6 +605,7 @@ impl FilesPage {
             open: None,
             draft: String::new(),
             dirty: false,
+            dropped: None,
             busy: None,
             error: None,
             refresh_key: 0,
@@ -623,6 +644,23 @@ impl FilesPage {
         self.roots_ticket = roots_ticket;
     }
 
+    /// The open file's unsaved text, to keep while the page isn't shown.
+    pub fn unsaved(&self) -> Option<Unsaved> {
+        let file = self.open.clone().filter(|_| self.dirty)?;
+        let draft = self.draft.clone();
+        Some(Unsaved { file, draft })
+    }
+
+    /// What [`Self::unsaved`] kept, back in the editor of a page just
+    /// mounted. Call it before the page's first answers: a deep link to
+    /// another file asks first then.
+    fn restore(&mut self, kept: Unsaved) {
+        self.open = Some(kept.file);
+        self.draft = kept.draft;
+        self.dirty = true;
+        self.open_seq += 1;
+    }
+
     /// The roots effect's run (files/page.tsx:110-131): a `/roots` read
     /// that supersedes any still out (U21p6b13).
     fn read_roots(&mut self) -> Effect {
@@ -646,11 +684,12 @@ impl FilesPage {
         url_path: Option<String>,
         stored_last_open: Option<&str>,
     ) -> Vec<Effect> {
-        self.mount_with_line(workspace, url_root, url_path, None, stored_last_open)
+        self.mount_with_line(workspace, url_root, url_path, None, stored_last_open, None)
     }
 
     /// Mounts the page like [`Self::mount`], carrying an optional 1-based
-    /// `?line=` deep link (CC 2.1.335).
+    /// `?line=` deep link (CC 2.1.335), and the unsaved text the page was left
+    /// with.
     pub fn mount_with_line(
         &mut self,
         workspace: Option<(String, String)>,
@@ -658,6 +697,7 @@ impl FilesPage {
         url_path: Option<String>,
         url_line: Option<u32>,
         stored_last_open: Option<&str>,
+        kept: Option<Unsaved>,
     ) -> Vec<Effect> {
         let mount = self.mount + 1;
         self.unmount();
@@ -672,6 +712,9 @@ impl FilesPage {
         self.linked_dir = None;
         self.url_line = url_line.filter(|&l| (1..=rules::MAX_LINE).contains(&l));
         self.last_open = stored_last_open.and_then(|s| last_open::parse(Some(s)));
+        if let Some(kept) = kept {
+            self.restore(kept);
+        }
         let mut fx = Vec::new();
         if self.workspace.is_some() {
             fx.push(self.read_roots());
@@ -1025,8 +1068,11 @@ impl FilesPage {
         if entry.is_dir {
             return self.toggle_dir(i, &entry.rel_path);
         }
-        self.trees[i].selected = Some(rel.to_owned());
         let root = self.trees[i].root_id().to_owned();
+        if self.ask_discard(&root, &entry.rel_path, None, None) {
+            return Vec::new();
+        }
+        self.trees[i].selected = Some(rel.to_owned());
         self.pick(&root, &entry)
     }
 
@@ -1044,8 +1090,13 @@ impl FilesPage {
         else {
             return Vec::new();
         };
-        t.selected = Some(rel.to_owned());
-        let root = t.root_id().to_owned();
+        let (tree, root) = (t.id, t.root_id().to_owned());
+        if !entry.is_dir && self.ask_discard(&root, &entry.rel_path, None, None) {
+            return Vec::new();
+        }
+        if let Some(t) = self.trees.iter_mut().find(|t| t.id == tree) {
+            t.selected = Some(rel.to_owned());
+        }
         self.pick(&root, &entry)
     }
 
@@ -1088,10 +1139,20 @@ impl FilesPage {
         line: Option<u32>,
         highlight: Option<u32>,
     ) -> Vec<Effect> {
-        if self.workspace.is_none() {
+        if self.workspace.is_none() || self.ask_discard(root, rel, line, highlight) {
             return Vec::new();
         }
         self.error = None;
+        if let Some(open) = self.open.as_ref().filter(|o| {
+            // Read again, it would lose the text.
+            self.dirty && o.root == root && o.rel_path == rel
+        }) {
+            let (root, rel) = (open.root.clone(), open.rel_path.clone());
+            self.pending_line = line.or(highlight);
+            self.linked_line = None;
+            let url = rules::page_url(&self.pathname, &rel, &root);
+            return vec![Effect::ReplaceUrl(url)];
+        }
         vec![Effect::Send(
             Call::Pick {
                 mount: self.mount,
@@ -1106,12 +1167,56 @@ impl FilesPage {
         )]
     }
 
+    /// Whether `rel` has to wait for an answer: it would replace unsaved
+    /// text the user didn't agree to drop.
+    fn ask_discard(
+        &mut self,
+        root: &str,
+        rel: &str,
+        line: Option<u32>,
+        highlight: Option<u32>,
+    ) -> bool {
+        let Some(open) = self.open.as_ref().filter(|_| self.dirty) else {
+            return false;
+        };
+        if (open.root == root && open.rel_path == rel) || self.dropped.as_ref() == Some(&self.draft)
+        {
+            return false;
+        }
+        // The open dialog is about something else: it is answered first.
+        if self.dialog.is_none() {
+            self.dialog = Some(Dialog::Discard {
+                question: claudius_dialog::discard_question(&[&open.rel_path]),
+                next: NextFile {
+                    target: Target {
+                        root: root.to_owned(),
+                        rel: rel.to_owned(),
+                    },
+                    line,
+                    highlight,
+                },
+            });
+        }
+        true
+    }
+
     fn picked(
         &mut self,
         file: FilesResult<FileContent>,
         line: Option<u32>,
         highlight: Option<u32>,
     ) -> Vec<Effect> {
+        // What was typed while the file was read counts too.
+        if let Ok(f) = &file
+            && !f.folder
+            && self.dirty
+            && (self.open.as_ref().is_some_and(|o| Target::of(f).is(o))
+                || self.ask_discard(&f.root, &f.rel_path, line, highlight))
+        {
+            self.dropped = None;
+            return Vec::new();
+        }
+        self.dropped = None;
         match file {
             Err(e) => {
                 self.error = Some(e);
@@ -1318,8 +1423,14 @@ impl FilesPage {
     }
 
     /// The dialog's Cancel (`prompt` → `null`, `confirm` → `false`).
-    pub fn cancel_dialog(&mut self) {
-        self.dialog = None;
+    pub fn cancel_dialog(&mut self) -> Vec<Effect> {
+        match (self.dialog.take(), &self.open) {
+            // The URL may name the other file already.
+            (Some(Dialog::Discard { .. }), Some(open)) => vec![Effect::ReplaceUrl(
+                rules::page_url(&self.pathname, &open.rel_path, &open.root),
+            )],
+            _ => Vec::new(),
+        }
     }
 
     /// The target, when it isn't the open file.
@@ -1346,6 +1457,19 @@ impl FilesPage {
         };
         let mount = self.mount;
         match dialog {
+            Dialog::Discard { next, .. } => {
+                self.dropped = Some(self.draft.clone());
+                let NextFile {
+                    target,
+                    line,
+                    highlight,
+                } = next;
+                let tree = self.trees.iter_mut().find(|t| t.root_id() == target.root);
+                if let Some(t) = tree {
+                    t.selected = Some(target.rel.clone());
+                }
+                self.pick_path_with_highlight(&target.root, &target.rel, line, highlight)
+            }
             Dialog::Delete { target, .. } => {
                 let behind = self.behind(&target);
                 self.busy = Some(Busy::Delete);

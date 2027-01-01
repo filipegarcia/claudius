@@ -20,14 +20,15 @@
 
 use std::sync::Arc;
 
+use claudius_gpui_theme::picture::Picture;
 use claudius_workspaces_ui::menu::reorder;
 use claudius_workspaces_ui::types::{TCC_ACK_STORAGE_KEY, WorkspaceInfo, acked_json, read_acked};
 use claudius_workspaces_ui::{
     FormEvent, MenuEvent, WelcomeEvent, WelcomeScreen, WorkspaceForm, WorkspaceMenu, WorkspacesData,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Image, IntoElement, ParentElement as _,
-    Pixels, Point, Render, Styled as _, Subscription, Window, deferred, div,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels,
+    Point, Render, Styled as _, Subscription, Window, deferred, div,
 };
 use serde_json::Value;
 
@@ -209,11 +210,11 @@ impl Shell {
 pub(crate) struct DraggedWorkspace {
     pub(crate) id: String,
     workspace: Workspace,
-    image: Option<Arc<Image>>,
+    image: Option<Picture>,
 }
 
 impl DraggedWorkspace {
-    pub(crate) fn new(w: &Workspace, image: Option<Arc<Image>>) -> Self {
+    pub(crate) fn new(w: &Workspace, image: Option<Picture>) -> Self {
         DraggedWorkspace {
             id: w.id.clone(),
             workspace: w.clone(),

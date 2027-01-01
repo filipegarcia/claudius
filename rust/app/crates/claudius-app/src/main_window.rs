@@ -17,6 +17,7 @@ use std::rc::Rc;
 use gpui_kit::{AnyWindowHandle, App, Entity, Global, Window};
 
 use crate::shell::Shell;
+use crate::unsaved::{self, Leaving};
 
 type Hide = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -44,7 +45,9 @@ pub fn keep(
         closed: false,
     });
     let _ = window.update(cx, |_, window, cx| {
-        window.on_window_should_close(cx, |_, cx| !hide_for_others(cx));
+        window.on_window_should_close(cx, |_, cx| {
+            !hide_for_others(cx) && !unsaved::ask(Leaving::CloseWindow, cx)
+        });
         shell.update(cx, |_, cx| {
             // Shown some other way (the taskbar's button of a minimized one).
             cx.observe_window_activation(window, |_, window, cx| {
@@ -75,7 +78,9 @@ pub fn is_closed(cx: &App) -> bool {
 /// Close Window on the main window.
 pub(crate) fn close(window: &mut Window, cx: &mut App) {
     let main = cx.try_global::<MainWindow>().map(|m| m.window);
-    if main != Some(window.window_handle()) || !hide_for_others(cx) {
+    if main != Some(window.window_handle())
+        || (!hide_for_others(cx) && !unsaved::ask(Leaving::CloseWindow, cx))
+    {
         window.remove_window();
     }
 }

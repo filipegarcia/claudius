@@ -821,9 +821,8 @@ pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(
         cx.listener(|_: &mut Shell, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()),
     )
-    .on_action(cx.listener(|_: &mut Shell, _: &CloseWindow, window, cx| {
-        crate::main_window::close(window, cx)
-    }))
+    // Not the shell's own listener: the close reads the shell.
+    .on_action(|_: &CloseWindow, window, cx| crate::main_window::close(window, cx))
     // Plain text has no style to match: the focused field pastes.
     .on_action(
         cx.listener(|_: &mut Shell, _: &PasteAndMatchStyle, window, cx| {
@@ -975,14 +974,21 @@ struct QuitState {
 
 impl Global for QuitState {}
 
+/// The quit the chord asked for, with nothing unsaved left to ask about.
+pub(crate) fn quit(cx: &mut App) {
+    cx.default_global::<QuitState>().quits += 1;
+    cx.quit();
+}
+
 fn quit_pressed(cx: &mut App) {
     let now = cx.background_executor().now();
     let state = cx.default_global::<QuitState>();
     match state.chord.press(now) {
         QuitStep::Quit => {
-            state.quits += 1;
             state.hud = None;
-            cx.quit();
+            if !crate::unsaved::ask(crate::unsaved::Leaving::Quit, cx) {
+                quit(cx);
+            }
         }
         QuitStep::Warn => {
             state.warnings += 1;

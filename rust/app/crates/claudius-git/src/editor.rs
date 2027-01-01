@@ -607,6 +607,9 @@ impl FileEditor {
     }
 }
 
+/// Over unsaved text whose file left the change list (GF366).
+pub const LEFT_THE_LIST: &str = "This file is no longer in the change list: it was committed, reverted or moved. Your unsaved text is still here; Save writes it to the file.";
+
 /// `split && mode !== "untracked"`: the side-by-side view is on.
 pub fn shows_split(split: bool, mode: DiffMode) -> bool {
     split && mode != DiffMode::Untracked

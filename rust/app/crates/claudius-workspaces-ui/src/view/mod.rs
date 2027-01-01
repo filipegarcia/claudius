@@ -33,6 +33,7 @@ pub mod welcome;
 
 use std::sync::Arc;
 
+use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -235,8 +236,9 @@ pub fn sniff_format(bytes: &[u8]) -> Option<ImageFormat> {
 }
 
 /// The bytes as a GPUI image (`None`: not PNG / JPEG / WebP).
-pub fn image_of(bytes: &[u8]) -> Option<Arc<Image>> {
-    sniff_format(bytes).map(|f| Arc::new(Image::from_bytes(f, bytes.to_vec())))
+pub fn image_of(bytes: &[u8], cx: &mut App) -> Option<Picture> {
+    let image = Image::from_bytes(sniff_format(bytes)?, bytes.to_vec());
+    Some(Picture::open(Arc::new(image), CHIP, cx))
 }
 
 /// The full-window layer the host draws a dialog in.

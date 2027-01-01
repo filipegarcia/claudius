@@ -21,6 +21,7 @@
 //! `serve=1`, as the chat's previews) where the TS shows the placeholder.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,7 +55,7 @@ use claudius_dialog::{Ids, Look, PageDialog, Spec};
 
 use crate::data::{FilesData, NewKind};
 use crate::model::{
-    Answer, Busy, Call, Dialog, Effect, FilesPage, Pane, Request, TreeBody, TreeRow,
+    Answer, Busy, Call, Dialog, Effect, FilesPage, Pane, Request, TreeBody, TreeRow, Unsaved,
 };
 use crate::rules::{self, KeyEvent};
 
@@ -313,6 +314,8 @@ pub struct FilesScreen {
     data: Arc<dyn FilesData>,
     page: FilesPage,
     mounted: bool,
+    /// The unsaved text of the workspaces whose page isn't shown (GF294).
+    kept: HashMap<String, Unsaved>,
     /// The route's workspace the page was mounted under (its key).
     route: Option<String>,
     /// The workspace list's stamp the page last saw ([`RouteInfo::list`]).
@@ -394,6 +397,7 @@ impl FilesScreen {
             data,
             page: FilesPage::new(),
             mounted: false,
+            kept: HashMap::new(),
             route: None,
             list: 0,
             theme: ThemeName::Dark,
@@ -434,6 +438,13 @@ impl FilesScreen {
     /// The editor, while a text file shows.
     pub fn editor(&self) -> Option<&Entity<EditorState>> {
         self.editor.as_ref()
+    }
+
+    /// The files with unsaved text, on the page shown and on those left.
+    pub fn unsaved_files(&self) -> Vec<String> {
+        let shown = self.page.unsaved();
+        let all = shown.iter().chain(self.kept.values());
+        all.map(|u| u.file.rel_path.clone()).collect()
     }
 
     /// Runs a handler of the page and its effects (tests, screenshots).
@@ -477,6 +488,12 @@ impl FilesScreen {
             self.theme = info.theme;
             cx.notify();
         }
+        if self.mounted
+            && (!info.on_files || self.route != route)
+            && let (Some(ws), Some(unsaved)) = (self.page.ws(), self.page.unsaved())
+        {
+            self.kept.insert(ws.to_owned(), unsaved);
+        }
         if !info.on_files {
             if self.mounted {
                 self.mounted = false;
@@ -505,12 +522,17 @@ impl FilesScreen {
             *self.highlight_scrolled.borrow_mut() = None;
             self.highlight_band.set(None);
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
+            let kept = info
+                .workspace
+                .as_ref()
+                .and_then(|(id, _)| self.kept.remove(id));
             let fx = self.page.mount_with_line(
                 info.workspace,
                 info.root,
                 info.path,
                 info.line,
                 info.last_open.as_deref(),
+                kept,
             );
             // `usePathname()`: the route's, whichever workspace is active
             // (no effect of the mount carries it yet).
@@ -823,7 +845,8 @@ impl FilesScreen {
             }
             self.page.close_menu();
         } else if self.page.dialog.is_some() {
-            self.page.cancel_dialog();
+            let fx = self.page.cancel_dialog();
+            self.run(fx, cx);
         } else if self.page.find.is_some() {
             self.page.close_find();
         } else if self.page.folder_find.is_some() {
@@ -2423,7 +2446,8 @@ impl FilesScreen {
                 let fx = this.page.confirm_dialog(&text);
                 this.run(fx, cx);
             } else {
-                this.page.cancel_dialog();
+                let fx = this.page.cancel_dialog();
+                this.run(fx, cx);
                 cx.notify();
             }
         }))
@@ -2489,7 +2513,9 @@ fn dialog_spec(d: &Dialog) -> Spec {
         Dialog::Create {
             message, default, ..
         } => Spec::prompt(*message, default.clone(), ids),
-        Dialog::Delete { question, .. } => Spec::confirm(question.clone(), ids),
+        Dialog::Delete { question, .. } | Dialog::Discard { question, .. } => {
+            Spec::confirm(question.clone(), ids)
+        }
     };
     spec.look(Look {
         priority: None,

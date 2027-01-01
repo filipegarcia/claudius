@@ -30,13 +30,14 @@ use serde_json::Value;
 use tokio::sync::{oneshot, watch};
 
 use crate::Transport;
+use crate::drafts::{Drafts, draft_of};
 
 /// How long a message, or the start of the session it goes to, keeps the
 /// ones after it waiting.
 const MESSAGE_HOLD: Duration = Duration::from_secs(60);
 
 /// The same for a setting (some wait on the CLI) and a draft.
-const SETTING_HOLD: Duration = Duration::from_secs(10);
+pub(crate) const SETTING_HOLD: Duration = Duration::from_secs(10);
 
 /// A lane's last place: its number, what resolves once it is given up, and
 /// whether a session's start has it.
@@ -52,7 +53,12 @@ struct Inner {
 /// the driver: a page's last writes still go out in order, before the next
 /// page's.
 #[derive(Clone, Default)]
-pub struct Lanes(Arc<Mutex<Inner>>, Arc<Quit>);
+pub struct Lanes(
+    Arc<Mutex<Inner>>,
+    Arc<Quit>,
+    /// The drafts not saved yet (`drafts.rs`).
+    pub(crate) Arc<Mutex<Drafts>>,
+);
 
 /// What a quit asks of the lanes, and what it waits for.
 #[derive(Default)]
@@ -131,8 +137,17 @@ impl Lanes {
         let message = req.method == "POST" && matches!(route, "input" | "bash");
         let saving = (req.method != "GET" && route == "prompt-draft").then(|| self.saving());
         let quitting = self.quitting();
+        let draft = draft_of(&req.url)
+            .is_some()
+            .then(|| self.fetch_draft(transport.clone(), req.clone()));
         async move {
             let _saving = saving;
+            if let Some(draft) = draft {
+                return match turn {
+                    Some((turn, hold)) => turn.run(hold, draft).await,
+                    None => draft.await,
+                };
+            }
             match turn {
                 Some((mut turn, hold)) => {
                     if message {
@@ -155,9 +170,11 @@ impl Lanes {
         }
     }
 
-    /// The app quits: a message that hasn't left yet stays here.
+    /// The app quits: a message that hasn't left yet stays here, and a draft
+    /// that couldn't be saved is tried once more.
     pub fn begin_quit(&self) {
         self.1.begun.send_replace(true);
+        self.drafts_quit();
     }
 
     /// Resolves once the quit has begun.
@@ -410,6 +427,8 @@ mod tests {
         assert_ne!(first.await.unwrap(), refused);
         mode.await.unwrap();
         draft.await.unwrap();
+        // The draft's last try (GF969).
+        tokio::time::sleep(Duration::from_secs(6)).await;
         assert!(lanes.wait_saved(Duration::ZERO));
         let went = net.0.lock().unwrap().clone();
         let ends = |s: &str| went.iter().filter(|u| u.ends_with(s)).count();

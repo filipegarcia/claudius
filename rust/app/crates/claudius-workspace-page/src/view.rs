@@ -49,6 +49,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, icons};
 use claudius_status::modes::MODE_META;
@@ -65,9 +66,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, Image, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledText, Subscription, TextRun, Window, div, font, point, px,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
+    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
+    Subscription, TextRun, Window, div, font, point, px,
 };
 use serde_json::Value;
 
@@ -98,7 +99,7 @@ pub enum PageEvent {
 #[derive(Clone, Default)]
 pub struct RouteInfo {
     pub workspace: Option<Value>,
-    pub current_image: Option<Arc<Image>>,
+    pub current_image: Option<Picture>,
     pub acked: Vec<String>,
 }
 
@@ -111,8 +112,8 @@ pub struct WorkspaceScreen {
     inputs: HashMap<Field, Entity<InputState>>,
     picker: Option<(Entity<DirectoryPicker>, Subscription)>,
     acked: Vec<String>,
-    pending_image: Option<Arc<Image>>,
-    current_image: Option<Arc<Image>>,
+    pending_image: Option<Picture>,
+    current_image: Option<Picture>,
     scroll: ScrollHandle,
     /// Whether the route showed the page at the last [`Self::sync`].
     on_route: bool,
@@ -279,7 +280,7 @@ impl WorkspaceScreen {
         self.on_route = true;
         self.acked = route.acked;
         let changed_image = match (&self.current_image, &route.current_image) {
-            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+            (Some(a), Some(b)) => !Arc::ptr_eq(a.image(), b.image()),
             (None, None) => false,
             _ => true,
         };
@@ -554,7 +555,7 @@ impl WorkspaceScreen {
 
     /// An image picked (the file dialog's, or a test's).
     pub fn pick_image(&mut self, bytes: Vec<u8>, name: &str, cx: &mut Context<Self>) {
-        self.pending_image = image_of(&bytes);
+        self.pending_image = image_of(&bytes, cx);
         self.page.pick_image(PendingImage {
             bytes,
             name: name.to_owned(),

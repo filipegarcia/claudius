@@ -14,13 +14,13 @@
 //! `fetch`; the chat's actions (`setAgent`, `refreshSessions`) through its
 //! `act`.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_chat::verbose::Verbose;
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::{clipped_fill_bottom, fonts, hsla, inner_radius};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -46,7 +46,7 @@ pub struct StatusHost {
     /// `useWorkspaces().activeId`.
     pub active_id: Option<String>,
     /// Uploaded workspace icons the host has read, by workspace id.
-    pub icons: Vec<(String, Arc<gpui_kit::Image>)>,
+    pub icons: Vec<(String, Picture)>,
     pub focus: Focus,
     /// `onCycleFocus` is wired: the focus toggle shows.
     pub cycle_focus: bool,
@@ -612,7 +612,8 @@ fn mark(w: &WorkspaceEntry, host: &StatusHost, size: f32, c: &Colors) -> AnyElem
             .flex_none()
             .size(px(size))
             .child(
-                gpui_kit::img(image.clone())
+                image
+                    .img()
                     .size(px(size))
                     .rounded(px(radius))
                     .object_fit(gpui_kit::ObjectFit::Cover)
