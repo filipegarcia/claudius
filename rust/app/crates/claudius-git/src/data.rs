@@ -534,14 +534,15 @@ impl TransportGitData {
         read: impl FnOnce(&Response) -> Result<T, String> + Send + 'static,
     ) -> GitFuture<T> {
         let res = self.send(req);
-        async move {
+        // Read there too: a large diff's answer would hold the main thread.
+        let task = self.rt.spawn(async move {
             let res = res.await?;
             if !res.ok() {
                 return Err(error_text(&res));
             }
             read(&res)
-        }
-        .boxed()
+        });
+        async move { task.await.unwrap_or_else(|e| Err(e.to_string())) }.boxed()
     }
 
     fn merge_like(&self, req: Request) -> MergeFuture {

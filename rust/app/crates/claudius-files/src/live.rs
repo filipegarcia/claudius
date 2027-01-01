@@ -44,15 +44,14 @@ impl LiveFilesData {
         read: impl FnOnce(&Response) -> data::FilesResult<T> + Send + 'static,
     ) -> FilesFuture<T> {
         let t = (self.page)(ws);
-        let task = self.rt.spawn(async move { t.fetch(req).await });
-        async move {
-            match task.await {
-                Ok(Ok(res)) => read(&res),
-                Ok(Err(e)) => Err(rejection(&e)),
-                Err(e) => Err(e.to_string()),
+        // Read there too: a large file's answer would hold the main thread.
+        let task = self.rt.spawn(async move {
+            match t.fetch(req).await {
+                Ok(res) => read(&res),
+                Err(e) => Err(rejection(&e)),
             }
-        }
-        .boxed()
+        });
+        async move { task.await.unwrap_or_else(|e| Err(e.to_string())) }.boxed()
     }
 }
 

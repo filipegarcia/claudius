@@ -36,7 +36,7 @@ use gpui_kit::{
 };
 
 use super::data::{SessionsChange, SessionsData};
-use super::detail::{COPY_RESET_MS, CopyState, DetailEffect, SessionDetail};
+use super::detail::{COPY_RESET_MS, CopyState, DetailCall, DetailEffect, SessionDetail};
 use super::list::{EmptyState, ListEffect, RowView, SessionsList, badge_count};
 use super::transcript::{
     Block, COMPACTION_LABEL, Prose, Row, Shown, fold, prompt_prose, reply_prose, summary_parts,
@@ -547,6 +547,23 @@ impl SessionsScreen {
     fn run_detail(&mut self, effects: Vec<DetailEffect>, cx: &mut Context<Self>) {
         for effect in effects {
             match effect {
+                DetailEffect::Send(DetailCall::Transcript { seq }, request) => {
+                    let fut = self.data.transcript(request);
+                    let generation = self.generation;
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await.map_err(|e| e.to_string());
+                        this.update(cx, |this, cx| {
+                            if this.generation == generation
+                                && let Page::Detail(d) = &mut this.page
+                            {
+                                d.transcript_replied(seq, reply);
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
                 DetailEffect::Send(call, request) => {
                     let fut = self.data.send(request);
                     let generation = self.generation;
