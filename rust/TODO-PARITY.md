@@ -255,7 +255,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA36: `build_query_env`, `engine_env()` and `to_env` still use `std::env::vars()`.
   - GA146: the same call is in `claudius-core/src/engine_env.rs`, used by Doctor.
   - Fixed in 8a8832143. Reviewed; waiting for the combined check.
-- [ ] **GF93** Security, both backends, TS included: a session brought back by a background request, instead of by opening it, loses its workspace limits: restricted mode, sandbox, budget and turn caps, fallback model, extra directories, system prompt addition, plan instructions, the 1M setting and `persistSession`. Needs a decision, since a fix changes the original too. Found by GA07.
+- [~] **GF93** Security, both backends, TS included: a session brought back by a background request, instead of by opening it, loses its workspace limits: restricted mode, sandbox, budget and turn caps, fallback model, extra directories, system prompt addition, plan instructions, the 1M setting and `persistSession`. Needs a decision, since a fix changes the original too. Found by GA07.
   - TS: `getOrResumeSession` in `lib/server/session-resume.ts` passes only cwd, model, agent and permission mode; `app/api/sessions/route.ts` applies every default. Rust: `get_or_resume` in `session_manager.rs` does the same.
   - Confirmed: by reading. How often it happens is unconfirmed: a tab switch normally sends the full request first.
   - Accept: in a workspace with restricted mode and the sandbox on, end an idle session, then call `GET /context`: the new CLI gets `CLAUDE_CODE_RESTRICTED=1`, `--disallowedTools` and the sandbox settings.
@@ -466,7 +466,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF218** In both versions, saving Keybindings overwrites changes made to the file since the page loaded. Low priority. The user decides. Found by GA40.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF219** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA40.
+- [~] **GF219** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA40.
 - [ ] **GF220** Security fix, both versions: the user decides. Details are held locally. Found by GA40.
   - GA125: new evidence, held locally.
   - GA129: new evidence, held locally.
@@ -512,14 +512,14 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA144: the only difference is `ansi`, which the SDK doesn't have; it has `light-ansi` and `dark-ansi`.
   - GA48, run: `theme: ansi` is dropped alone; the rest of the file stays.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF237** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA41.
+- [~] **GF237** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA41.
 - [ ] **GF238** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
 - [ ] **GF239** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
   - GA138: new evidence, held locally.
 - [ ] **GF240** Security fix, both versions, with one part only in the native app: the user decides on the shared part. Details are held locally. Found by GA41.
 - [ ] **GF241** Security fixes, low priority: the user decides. Details are held locally. Found by GA41.
-- [ ] **GF242** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA27.
-- [ ] **GF243** Security fix, Rust only. Details are held locally until it is fixed. Found by GA27.
+- [~] **GF242** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA27.
+- [~] **GF243** Security fix, Rust only. Details are held locally until it is fixed. Found by GA27.
 - [ ] **GF244** Security fix, both versions: the user decides. Details are held locally. Found by GA27.
 - [ ] **GF245** Security fixes, both versions, lower priority: the user decides. Details are held locally. Found by GA27.
 - [x] **GF248** In both versions, publishing a customization overwrites files the user never edited: newer upstream files, uncommitted work in other worktrees under `.claude/worktrees/`, and Claudius's own state. High priority. The user decides. Found by GA42.
@@ -577,9 +577,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [ ] **GF260** Security fix, both versions: the user decides. Details are held locally. Found by GA42.
   - GA65: see GF444, same fix.
-- [ ] **GF261** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA43.
+- [~] **GF261** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA43.
 - [ ] **GF262** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
-- [ ] **GF263** Security fix, both versions, to do first together with GF237: the user decides. Details are held locally. Found by GA43.
+- [~] **GF263** Security fix, both versions, to do first together with GF237: the user decides. Details are held locally. Found by GA43.
 - [ ] **GF264** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
 - [ ] **GF265** Security fixes, both versions, low priority: the user decides. Details are held locally. Found by GA43.
 - [ ] **GF266** In both versions, shortcuts added on the Keybindings page can't work in Claude Code: the page writes a flat list, and the CLI expects blocks with a context. A correct file shows as blank rows. High priority. The user decides. Found by GA43.
@@ -720,12 +720,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA122: writing in place through links also applies to keybindings and `.mcp.json`.
   - GA167, run: saving settings also separates a hard-linked file from its other name.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF381** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA54.
+- [~] **GF381** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA54.
 - [ ] **GF382** Security fixes, both versions, medium priority: the user decides. Details are held locally. Found by GA54.
 - [~] **GF383** Settings files and request bodies nested more than 127 levels are refused where the TS reads them. Low priority. Raise the limit of `js::json_parse` with care for the stack, and remove the differences recorded in about 14 test files. Found during GF152.
 - [-] **GF387** In both versions, `/fork` on a restored tab makes no worktree and doesn't say why, so two sessions can edit the same files. Low to medium priority. The user decides. Found by GA55.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF388** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA55.
+- [~] **GF388** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA55.
 - [ ] **GF389** Security fixes, both versions, medium priority: the user decides. Details are held locally. Found by GA55.
 - [-] **GF391** In both versions, typing in a read-only tab can overwrite the draft of the window that owns it, and a schedule without a folder runs in the server's own folder. Low priority. The user decides. Found by GA55.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
@@ -918,9 +918,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF471** On the web, the "open elsewhere" notice stays above the "Take over" banner after another Claudius takes the session. Low priority. This branch only. Check the native app too. Found by GA71.
   - `use-session.ts`: the `claim_lost` handler and the 409 path of `createSession` don't clear `openElsewhere`. Accept: only the banner shows in both cases.
 - [ ] **GF472** Security: `main` lacks a fix this branch has, so released apps get it only when T11 merges, unless it is brought over before. Medium priority. The user decides. Details are held locally. Found by GA71.
-- [ ] **GF473** Security fixes, high priority, both versions: the user decides, together with GF465. Details are held locally. Found by GA72.
+- [~] **GF473** Security fixes, high priority, both versions: the user decides, together with GF465. Details are held locally. Found by GA72.
   - GA138: new evidence, held locally.
-- [ ] **GF474** Security fixes, high priority, both versions, no interface change needed: the user decides. Details are held locally. Found by GA72.
+- [~] **GF474** Security fixes, high priority, both versions, no interface change needed: the user decides. Details are held locally. Found by GA72.
 - [ ] **GF475** In both versions, `/add-dir` and the project choice of "Always allow" may do nothing in a folder never opened in the terminal CLI, although the app says they were added. Medium to high priority, unconfirmed with the real CLI. The user decides, with GF473. Found by GA72.
   - GA113: the `/add-dir` message says to restart the session but offers no restart (GF683).
 - [-] **GF479** On the web, the "Resolve with Claude" window of the update banner can close by itself while it runs. Low priority. The user decides, with GF407. Found by GA30.
@@ -994,7 +994,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [-] **GF502** "New chat" for a workspace deleted on another device starts in another workspace. Medium to low priority; related to GF180. Both versions, the user decides. Found by GA67.
   - TS: `app/api/sessions/route.ts`. Rust: `claudius-server/src/sessions.rs`. Accept: an unknown `workspaceId` answers 404 and starts nothing.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF503** Security fix, high priority: the user decides, together with GF465. Details are held locally. Found by GA67.
+- [~] **GF503** Security fix, high priority: the user decides, together with GF465. Details are held locally. Found by GA67.
 - [-] **GF504** Opened from another device over plain `http://`, the web app can't send a message ("Message not sent"), attach an image or copy: browsers offer `crypto.randomUUID` only on HTTPS or localhost, and `send` calls it directly. High priority. Web only, on either backend; the user decides. Found by GA69.
   - TS: `lib/client/use-session.ts` (~6429), `PromptInput.tsx`; `tab-id.ts` already works around it for the tab id. By reading; not run in a browser. Until fixed: HTTPS or an SSH tunnel.
   - Accept: in a browser on a non-localhost `http://` address a message and an image are sent; a lint rule or test stops new direct calls in client code.
@@ -2241,7 +2241,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF1084** Hints that aren't true, low priority; both versions, web and native, the user decides. Found by GA170, by reading: `/copy [N]`, `/export [filename]`, `/plan open`, `/reload-plugins --force`, the `/powerup` tip, "manage via /plugin (Phase 13)" in Settings; and the command rows of the palette only close it.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF1085** The advisor is deprecated and turns off on 5 January 2027 for Claude subscriptions and Console accounts (20 January for some others), by the docs (code.claude.com/docs/en/advisor, read 2026-12-31), while `/advisor`, the pickers and Settings still offer it. Medium priority, dated; TS, Rust and native, the user decides; it replaces GF1009's list fix. Found by GA170. `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` keeps it with Claude Code 2.1.353 or later. Accept: from the date on it isn't offered unless that variable is set; a saved advisor model causes no error.
+- [~] **GF1085** The advisor is deprecated and turns off on 5 January 2027 for Claude subscriptions and Console accounts (20 January for some others), by the docs (code.claude.com/docs/en/advisor, read 2026-12-31), while `/advisor`, the pickers and Settings still offer it. Medium priority, dated; TS, Rust and native, the user decides; it replaces GF1009's list fix. Found by GA170. `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` keeps it with Claude Code 2.1.353 or later. Accept: from the date on it isn't offered unless that variable is set; a saved advisor model causes no error.
 - [ ] **GF1086** A rule linked from outside the project (`.claude/rules/x.md` as a link) is listed like any other, but by the docs Claude Code loads it only after external imports were approved for the project, which is asked in an interactive terminal session; one with `paths` doesn't load even then. The same for `@` imports of outside files. Medium to high priority; both versions and native, the user decides. Found by GA172; the listing was run, that a Claudius chat never asks is inferred. Fix: a mark on such rules and imports; never approve for the user. Accept: a link to an outside file has the mark; one inside the project and a user rule don't.
   - One shared check for GF1086 to GF1092: a function per file, `(kind, scope, path, text)`, answering "not loaded", "loaded without its fields" or "never matches", used by Doctor, `/status`, the pages and Save.
 - [-] **GF1087** Nothing shows a rule's `paths`, or that they are wrong: a bad pattern matches nothing, and broken YAML or `path:` makes the rule load everywhere; a rule with `paths` over 40,000 characters is cut. Medium priority; both versions and native, the user decides. Found by GA172; files run, effects from the docs. Accept: each gives one Doctor row and a mark; `paths: "src/**"` gives none; a rule without front matter says "always".
