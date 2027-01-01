@@ -27,10 +27,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Role, area_handle,
+    A11yExt as _, FocusScroll as _, Live, LongList, Message, Messages as _, Pressable as _, Role,
+    Rows, area_handle,
 };
 use claudius_context_menu::MenuKeys as _;
-use claudius_gpui_theme::picture::Picture;
+use claudius_gpui_theme::picture::{Picture, picture_format};
 use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
@@ -45,19 +46,20 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ContentMask, Context, Div, ElementId, Entity,
-    EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement,
-    IntoElement, KeyBinding, MouseButton, ParentElement as _, PictureFit, Pixels, Render,
-    ScrollHandle, StatefulInteractiveElement as _, Styled, StyledImage as _, Subscription, Window,
-    anchored, canvas, deferred, div, fill, point, px, size,
+    EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, Image, InteractiveElement, IntoElement,
+    KeyBinding, MouseButton, ParentElement as _, PictureFit, Pixels, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Subscription, Window, anchored,
+    canvas, deferred, div, fill, point, px, size,
 };
 
 use claudius_dialog::{Ids, Look, PageDialog, Spec};
 
 use crate::data::{FilesData, NewKind};
 use crate::model::{
-    Answer, Busy, Call, Dialog, Effect, FilesPage, Pane, Request, TreeBody, TreeRow, Unsaved,
+    Answer, Busy, Call, Dialog, Effect, FilesPage, FindInFolder, Pane, Request, TreeBody, TreeRow,
+    Unsaved,
 };
-use crate::rules::{self, KeyEvent};
+use crate::rules::{self, ContentMatch, KeyEvent};
 
 gpui_kit::actions!(files, [OpenFind, OpenFolderFind, Dismiss]);
 
@@ -285,32 +287,72 @@ fn icon_button_over(id: impl Into<String>, hover: Hsla) -> gpui_kit::Stateful<Di
         .hover(move |d| d.bg(hover))
 }
 
-fn image_format(content_type: &str, path: &str) -> Option<ImageFormat> {
-    let mime = content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    let ext = path
-        .rsplit('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    match (mime.as_str(), ext.as_str()) {
-        ("image/png", _) | (_, "png") => Some(ImageFormat::Png),
-        ("image/jpeg", _) | (_, "jpg" | "jpeg") => Some(ImageFormat::Jpeg),
-        ("image/webp", _) | (_, "webp") => Some(ImageFormat::Webp),
-        ("image/gif", _) | (_, "gif") => Some(ImageFormat::Gif),
-        ("image/bmp", _) | (_, "bmp") => Some(ImageFormat::Bmp),
-        ("image/tiff", _) | (_, "tif" | "tiff") => Some(ImageFormat::Tiff),
-        ("image/svg+xml", _) | (_, "svg") => Some(ImageFormat::Svg),
-        _ => None,
+/// A row of find in folder's results; `line`: with the line that ends a file.
+enum ResultRow {
+    File {
+        rel: String,
+        hits: usize,
+        open: bool,
+        line: bool,
+    },
+    Hit {
+        hit: usize,
+        line: bool,
+    },
+}
+
+#[derive(Default)]
+struct FolderResults {
+    /// [`FindInFolder::revision`].
+    revision: u64,
+    files: usize,
+    rows: Vec<ResultRow>,
+    table: Rc<Rows>,
+}
+
+impl FolderResults {
+    fn new(f: &FindInFolder) -> Self {
+        let grouped = f.grouped();
+        let files = grouped.len();
+        let mut rows = Vec::new();
+        for (n, (rel, hits)) in grouped.into_iter().enumerate() {
+            let (open, under) = (!f.collapsed.contains(&rel), n + 1 < files);
+            let count = hits.len();
+            rows.push(ResultRow::File {
+                rel,
+                hits: count,
+                open,
+                line: under && !open,
+            });
+            if open {
+                rows.extend(hits.into_iter().enumerate().map(|(k, hit)| ResultRow::Hit {
+                    hit,
+                    line: under && k + 1 == count,
+                }));
+            }
+        }
+        let table = Rows::new(rows.iter().map(|r| {
+            // `py-1` or `py-0.5` around a 16 px line.
+            let (key, height, line) = match r {
+                ResultRow::File { rel, line, .. } => (format!("file-{rel}"), 24., *line),
+                ResultRow::Hit { hit, line } => (format!("hit-{hit}"), 20., *line),
+            };
+            (key.into(), px(height + if line { 1. } else { 0. }))
+        }));
+        FolderResults {
+            revision: f.revision(),
+            files,
+            rows,
+            table: Rc::new(table),
+        }
     }
 }
 
 /// The Files page.
 pub struct FilesScreen {
+    result_rows: RefCell<Rc<FolderResults>>,
+    /// Where find in folder's results are drawn.
+    results: LongList,
     data: Arc<dyn FilesData>,
     page: FilesPage,
     mounted: bool,
@@ -394,6 +436,8 @@ impl FilesScreen {
             ),
         ];
         FilesScreen {
+            result_rows: RefCell::default(),
+            results: LongList::default(),
             data,
             page: FilesPage::new(),
             mounted: false,
@@ -696,7 +740,8 @@ impl FilesScreen {
                     .as_ref()
                     .map(|o| o.rel_path.clone())
                     .unwrap_or_default();
-                self.image = image_format(ty, &path).map(|f| {
+                let ext = path.rsplit('.').next().unwrap_or_default();
+                self.image = picture_format(bytes, &[ty, ext]).map(|f| {
                     (
                         self.page.open_seq,
                         Picture::open(
@@ -1873,14 +1918,14 @@ impl FilesScreen {
     }
 
     fn image_preview(&self, c: &Colors) -> AnyElement {
-        let Some((_, image)) = &self.image else {
-            return div().into_any_element();
-        };
         // One that can't be drawn is a binary file like any other.
         let (open, colors) = (self.page.open.clone(), *c);
         let broken = move || match &open {
             Some(open) => binary_placeholder(open, &colors),
             None => div().into_any_element(),
+        };
+        let Some((_, image)) = &self.image else {
+            return broken();
         };
         div()
             .debug_selector(sel("files-image"))
@@ -1899,7 +1944,7 @@ impl FilesScreen {
         let Some(f) = &p.find else {
             return div().into_any_element();
         };
-        let matches = p.find_matches().len();
+        let matches = p.find_count();
         let counter = rules::find_counter(&f.query, matches, f.active);
         let case_on = f.case_sensitive;
         let muted = c.muted;
@@ -2010,6 +2055,119 @@ impl FilesScreen {
             .into_any_element()
     }
 
+    /// The results as rows, made once for an answer and the folds (GF886).
+    fn folder_results(&self, f: &FindInFolder) -> Rc<FolderResults> {
+        let mut kept = self.result_rows.borrow_mut();
+        if kept.revision != f.revision() {
+            *kept = Rc::new(FolderResults::new(f));
+        }
+        kept.clone()
+    }
+
+    fn result_file(
+        rel: &str,
+        hits: usize,
+        open: bool,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rel_toggle = rel.to_owned();
+        let (hover, muted) = (c.panel_2, c.muted);
+        div()
+            .id(ElementId::Name(format!("files-folder-file-{rel}").into()))
+            .debug_selector(sel(format!("files-folder-file-{rel}")))
+            // FindInFolder.tsx:240-257: its text (the path and the count).
+            .pressable(Role::Button, format!("{rel} {hits}"), c.accent)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.page.toggle_folder_group(&rel_toggle);
+                cx.notify();
+            }))
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(px(4.))
+            .px(px(12.))
+            .py(px(4.))
+            .hover(move |d| d.bg(hover))
+            .tooltip(tooltip(rel.to_owned()))
+            .child(icon(
+                if open { "ChevronDown" } else { "ChevronRight" },
+                12.,
+                muted,
+            ))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .child(rel.to_owned()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(hits.to_string()),
+            )
+            .a11y()
+            .into_any_element()
+    }
+
+    fn result_hit(i: usize, m: &ContentMatch, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+        let (hover, muted) = (c.panel_2, c.muted);
+        // FindInFolder.tsx:262-274: its text (the line number and the line).
+        let text = rules::collapse_spaces(&[&m.text]).remove(0);
+        let name = format!("{} {text}", rules::num(m.line));
+        let line = div().min_w_0().flex_1().truncate().font_family(fonts::MONO);
+        let line = match rules::matched_line(&m.text, m.col, m.col_end) {
+            None => line.child(text),
+            Some((a, b, z)) => {
+                let [a, b, z]: [String; 3] = rules::collapse_spaces(&[&a, &b, &z])
+                    .try_into()
+                    .unwrap_or_default();
+                line.flex()
+                    .child(div().flex_none().child(a))
+                    .child(
+                        div()
+                            .flex_none()
+                            .rounded(px(2.))
+                            .bg(alpha(c.accent_raw, 30.))
+                            .text_color(c.foreground)
+                            .child(b),
+                    )
+                    .child(div().min_w_0().truncate().child(z))
+            }
+        };
+        div()
+            .id(ElementId::Name(format!("files-folder-hit-{i}").into()))
+            .debug_selector(sel(format!("files-folder-hit-{i}")))
+            .pressable(Role::Button, name, c.accent)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let fx = this.page.pick_hit(i);
+                this.run(fx, cx);
+            }))
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(px(8.))
+            .px(px(24.))
+            .py(px(2.))
+            .hover(move |d| d.bg(hover))
+            .child(
+                div()
+                    .w(px(48.))
+                    .flex_none()
+                    .text_right()
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(rules::num(m.line)),
+            )
+            .child(line)
+            .a11y()
+            .into_any_element()
+    }
+
     fn find_in_folder(
         &self,
         c: &Colors,
@@ -2021,7 +2179,7 @@ impl FilesScreen {
         };
         let scroll = area_handle("files-folder-results-scroll", window, cx);
         let muted = c.muted;
-        let grouped = f.grouped();
+        let results = self.folder_results(f);
         let total = f.total();
         let display = f.display().to_owned();
         let query_empty = claudius_agent::js::trim(&f.query).is_empty();
@@ -2064,7 +2222,7 @@ impl FilesScreen {
                     .tooltip(tooltip("Close (Esc)".into()))
                     .a11y(),
             );
-        let status = f.status();
+        let status = f.status_in(results.files);
         let bar = div()
             .flex()
             .flex_none()
@@ -2177,128 +2335,39 @@ impl FilesScreen {
         };
         let body = if query_empty {
             center(format!("Type to search inside {display}.")).into_any_element()
-        } else if grouped.is_empty() && !f.loading && f.error.is_none() {
+        } else if results.files == 0 && !f.loading && f.error.is_none() {
             center("No matches in this folder.".into())
                 .debug_selector(sel("files-folder-none"))
                 .into_any_element()
         } else {
-            let matches = f.matches.clone().unwrap_or_default();
-            let ng = grouped.len();
             let footer = rules::folder_footer(f.truncated, f.scanned, total);
+            let matches = f.matches.as_deref().unwrap_or_default();
+            let list = self.results.draw(
+                &results.table,
+                &scroll,
+                window,
+                cx,
+                |i, cx| match &results.rows[i] {
+                    ResultRow::File {
+                        rel,
+                        hits,
+                        open,
+                        line,
+                    } => div()
+                        .when(*line, |d| d.border_b_1().border_color(c.border))
+                        .child(Self::result_file(rel, *hits, *open, c, cx))
+                        .into_any_element(),
+                    ResultRow::Hit { hit, line } => div()
+                        .when(*line, |d| d.border_b_1().border_color(c.border))
+                        .children(matches.get(*hit).map(|m| Self::result_hit(*hit, m, c, cx)))
+                        .into_any_element(),
+                },
+            );
             div()
                 .py(px(4.))
                 .text_size(px(12.))
                 .line_height(px(16.))
-                .children(grouped.into_iter().enumerate().map(|(gi, (rel, hits))| {
-                    let open = !f.collapsed.contains(&rel);
-                    let rel_toggle = rel.clone();
-                    let hover = c.panel_2;
-                    div()
-                        .when(gi + 1 < ng, |d| d.border_b_1().border_color(c.border))
-                        .child(
-                            div()
-                                .id(ElementId::Name(format!("files-folder-file-{rel}").into()))
-                                .debug_selector(sel(format!("files-folder-file-{rel}")))
-                                // FindInFolder.tsx:240-257: its text (the
-                                // path and the count).
-                                .pressable(Role::Button, format!("{rel} {}", hits.len()), c.accent)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.page.toggle_folder_group(&rel_toggle);
-                                    cx.notify();
-                                }))
-                                .flex()
-                                .w_full()
-                                .items_center()
-                                .gap(px(4.))
-                                .px(px(12.))
-                                .py(px(4.))
-                                .hover(move |d| d.bg(hover))
-                                .tooltip(tooltip(rel.clone()))
-                                .child(icon(
-                                    if open { "ChevronDown" } else { "ChevronRight" },
-                                    12.,
-                                    muted,
-                                ))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .truncate()
-                                        .font_family(fonts::MONO)
-                                        .child(rel.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .text_size(px(10.))
-                                        .text_color(muted)
-                                        .child(hits.len().to_string()),
-                                )
-                                .a11y(),
-                        )
-                        .when(open, |d| {
-                            d.children(hits.into_iter().map(|i| {
-                                let m = &matches[i];
-                                // FindInFolder.tsx:262-274: its text (the
-                                // line number and the line).
-                                let name = format!(
-                                    "{} {}",
-                                    rules::num(m.line),
-                                    rules::collapse_spaces(&[&m.text]).remove(0)
-                                );
-                                let line =
-                                    div().min_w_0().flex_1().truncate().font_family(fonts::MONO);
-                                let line = match rules::matched_line(&m.text, m.col, m.col_end) {
-                                    None => {
-                                        line.child(rules::collapse_spaces(&[&m.text]).remove(0))
-                                    }
-                                    Some((a, b, z)) => {
-                                        let [a, b, z]: [String; 3] =
-                                            rules::collapse_spaces(&[&a, &b, &z])
-                                                .try_into()
-                                                .unwrap_or_default();
-                                        line.flex()
-                                            .child(div().flex_none().child(a))
-                                            .child(
-                                                div()
-                                                    .flex_none()
-                                                    .rounded(px(2.))
-                                                    .bg(alpha(c.accent_raw, 30.))
-                                                    .text_color(c.foreground)
-                                                    .child(b),
-                                            )
-                                            .child(div().min_w_0().truncate().child(z))
-                                    }
-                                };
-                                div()
-                                    .id(ElementId::Name(format!("files-folder-hit-{i}").into()))
-                                    .debug_selector(sel(format!("files-folder-hit-{i}")))
-                                    .pressable(Role::Button, name, c.accent)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let fx = this.page.pick_hit(i);
-                                        this.run(fx, cx);
-                                    }))
-                                    .flex()
-                                    .w_full()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .px(px(24.))
-                                    .py(px(2.))
-                                    .hover(move |d| d.bg(hover))
-                                    .child(
-                                        div()
-                                            .w(px(48.))
-                                            .flex_none()
-                                            .text_right()
-                                            .text_size(px(10.))
-                                            .text_color(muted)
-                                            .child(rules::num(m.line)),
-                                    )
-                                    .child(line)
-                                    .a11y()
-                            }))
-                        })
-                }))
+                .child(list)
                 .when_some(footer, |d, t| {
                     d.child(
                         div()

@@ -14,6 +14,7 @@
 //! flags ignore it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use claudius_agent::js;
 
@@ -446,6 +447,8 @@ pub struct FindInFile {
     pub query: String,
     pub case_sensitive: bool,
     pub active: usize,
+    /// How many matches there are: each change of the text, the query or the
+    /// case counts them again ([`FilesPage::find_count`]).
     last_count: usize,
     /// Bumped whenever the active match should be revealed again.
     pub reveal_seq: u64,
@@ -472,6 +475,8 @@ pub struct FindInFolder {
     pub loading: bool,
     pub error: Option<String>,
     pub collapsed: HashSet<String>,
+    /// Changes with the results and the folds.
+    revision: u64,
     seq: u64,
     last_trimmed: String,
 }
@@ -485,6 +490,15 @@ impl FindInFolder {
             .unwrap_or_default()
     }
 
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn results_changed(&mut self) {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        self.revision = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+    }
+
     pub fn total(&self) -> usize {
         self.matches.as_ref().map_or(0, Vec::len)
     }
@@ -496,12 +510,17 @@ impl FindInFolder {
 
     /// FindInFolder.tsx:200-218.
     pub fn status(&self) -> String {
+        self.status_in(self.grouped().len())
+    }
+
+    /// [`Self::status`] with the matches in `files` files.
+    pub fn status_in(&self, files: usize) -> String {
         rules::folder_status(
             self.loading,
             &self.query,
             self.error.is_some(),
             self.total(),
-            self.grouped().len(),
+            files,
         )
     }
 }
@@ -1540,6 +1559,11 @@ impl FilesPage {
         self.find = None;
     }
 
+    /// How many matches the buffer has, without a search (GF885).
+    pub fn find_count(&self) -> usize {
+        self.find.as_ref().map_or(0, |f| f.last_count)
+    }
+
     /// The matches in the buffer.
     pub fn find_matches(&self) -> Vec<Match16> {
         self.find
@@ -1654,6 +1678,7 @@ impl FilesPage {
             f.last_trimmed = trimmed.clone();
             if trimmed.is_empty() {
                 f.matches = None;
+                f.results_changed();
                 f.truncated = false;
                 f.scanned = 0.0;
                 f.error = None;
@@ -1691,10 +1716,11 @@ impl FilesPage {
 
     /// FindInFolder.tsx:243 a file's chevron.
     pub fn toggle_folder_group(&mut self, rel: &str) {
-        if let Some(f) = &mut self.folder_find
-            && !f.collapsed.remove(rel)
-        {
-            f.collapsed.insert(rel.to_owned());
+        if let Some(f) = &mut self.folder_find {
+            if !f.collapsed.remove(rel) {
+                f.collapsed.insert(rel.to_owned());
+            }
+            f.results_changed();
         }
     }
 
@@ -2077,6 +2103,7 @@ impl FilesPage {
                         f.matches = Some(Vec::new());
                     }
                 }
+                f.results_changed();
                 f.loading = false;
                 Vec::new()
             }

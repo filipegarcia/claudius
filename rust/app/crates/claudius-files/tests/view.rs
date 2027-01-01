@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use claudius_files::fixture::FixtureFilesData;
-use claudius_files::model::{Pane, Request};
+use claudius_files::model::{FilesPage, Pane, Request};
 use claudius_files::view::RouteInfo;
 use claudius_files::{FilesEvent, FilesScreen};
 use claudius_gpui_theme::ThemeName;
@@ -439,6 +439,49 @@ fn find_in_file_moves_between_matches() {
     assert_eq!(state(&mut s), (2, 0, Some((6, 11))));
     s.keys("escape");
     assert!(!s.drawn("files-find-in-file"));
+}
+
+/// GF885: the bar shows the count the last change made.
+#[test]
+fn a_redraw_doesnt_search_the_file() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("hello");
+    let counted = |s: &mut Screen| {
+        s.page(|p| assert_eq!(p.find_count(), p.find_matches().len()));
+        s.page(FilesPage::find_count)
+    };
+    assert_eq!(counted(&mut s), 4);
+    let before = claudius_files::rules::searches();
+    for _ in 0..10 {
+        s.view.update(s.cx, |_, cx| cx.notify());
+        s.cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    let searched = claudius_files::rules::searches() - before;
+    eprintln!("10 redraws searched the file {searched} times");
+    assert_eq!(searched, 0);
+    // The case, the query, another file and an edit count again.
+    s.click("files-find-case");
+    assert_eq!(counted(&mut s), 2);
+    s.click("files-find-case");
+    s.click("files-find-input");
+    s.typed("!");
+    assert_eq!(counted(&mut s), 0);
+    s.keys("backspace");
+    assert_eq!(counted(&mut s), 4);
+    s.open_file("README.md");
+    assert_eq!(counted(&mut s), 1);
+    s.focus_editor();
+    s.keys("cmd-a");
+    s.typed("none");
+    assert_eq!(s.editor_text().as_deref(), Some("none"));
+    assert_eq!(counted(&mut s), 0);
 }
 
 #[test]
@@ -1809,4 +1852,67 @@ fn the_search_boxes_clear_button_sits_where_the_ts_s_does() {
         s.page(|p| p.folder_find.as_ref().map(|f| f.query.clone())),
         Some(String::new())
     );
+}
+
+/// GF903: a picture is read by its bytes, and one that can't be is a
+/// binary file like any other.
+#[test]
+fn a_picture_named_as_another_kind_shows() {
+    let gif =
+        b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+    for (bytes, drawn) in [
+        (&gif[..], true),
+        (b"\0\0\0\x1cftypavif....", false),
+        (b"\x89PNG\r\n\x1a\n cut off", false),
+    ] {
+        let mut app = app();
+        let data = demo().with_binary("primary", "logo.png", 4.0);
+        let data = data.with_image("primary", "logo.png", bytes.to_vec(), "image/png");
+        let mut s = open(&mut app, data);
+        s.open_file("logo.png");
+        s.settle();
+        assert_eq!(s.drawn("files-binary-placeholder"), !drawn, "{bytes:?}");
+    }
+}
+
+/// GF886: with a thousand results a redraw groups and builds only those
+/// near the view.
+#[test]
+fn a_redraw_builds_the_results_near_the_view() {
+    let mut app = app();
+    let lines = "a needle\n".repeat(500);
+    let data = demo()
+        .with_file("primary", "a.txt", &lines)
+        .with_file("primary", "b.txt", &lines);
+    let mut s = open(&mut app, data);
+    s.keys("cmd-shift-f");
+    s.typed("needle");
+    s.wait();
+    let before = (
+        claudius_a11y::rows::built(),
+        claudius_files::rules::times_grouped(),
+    );
+    for _ in 0..10 {
+        s.cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    let built = (claudius_a11y::rows::built() - before.0) / 10;
+    eprintln!("1,000 results: {built} rows a draw");
+    assert!(built < 200, "{built}");
+    assert_eq!(claudius_files::rules::times_grouped(), before.1);
+    // The ends are there, as far apart as if all were.
+    let first = s.bounds("files-folder-file-a.txt");
+    let last = s.bounds("files-folder-hit-999");
+    assert_eq!(
+        last.bottom() - first.top(),
+        px(2. * 24. + 1_000. * 20. + 1.)
+    );
+    assert!(!s.drawn("files-folder-hit-500"));
+    // Folded, the next file's come up.
+    s.click("files-folder-file-a.txt");
+    assert!(s.drawn("files-folder-hit-500"));
+    s.click("files-folder-hit-500");
+    assert!(!s.drawn("files-find-in-folder"), "it opens the file");
 }

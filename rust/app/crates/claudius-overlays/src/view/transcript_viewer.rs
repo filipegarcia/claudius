@@ -8,14 +8,15 @@
 
 use std::rc::Rc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, rows};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    FontWeight, InteractiveElement as _, IntoElement, ListAlignment, ListState, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    list, px,
 };
 
 use super::frame::Overlay;
@@ -41,6 +42,12 @@ pub struct TranscriptViewerOverlayView {
     model: TranscriptViewerModel,
     colors: Colors,
     input: Entity<InputState>,
+    /// The rows the filters leave.
+    shown: Vec<usize>,
+    /// Their place when there are too many to build them all in each draw
+    /// (GF886).
+    list: ListState,
+    raw: SharedString,
     _subs: Vec<Subscription>,
 }
 
@@ -58,17 +65,29 @@ impl TranscriptViewerOverlayView {
             if matches!(ev, InputEvent::Change) {
                 let q = input.read(cx).value().to_string();
                 this.model.set_query(q);
+                this.filter();
                 cx.notify();
             }
         });
         let focus = input.focus_handle(cx);
         window.focus(&focus, cx);
-        Self {
+        let mut this = Self {
+            raw: model.raw_json().to_owned().into(),
             model,
             colors: Colors::of(theme),
             input,
+            shown: Vec::new(),
+            list: ListState::new(0, ListAlignment::Top, px(600.)),
             _subs: vec![sub],
-        }
+        };
+        this.filter();
+        this
+    }
+
+    fn filter(&mut self) {
+        let shown = self.model.filtered_rows();
+        self.shown = shown.into_iter().map(|(i, _)| i).collect();
+        self.list.reset(self.shown.len());
     }
 
     pub fn model(&self) -> &TranscriptViewerModel {
@@ -95,11 +114,13 @@ impl TranscriptViewerOverlayView {
         self.input
             .update(cx, |s, cx| s.set_value(query.to_owned(), window, cx));
         self.model.set_query(query);
+        self.filter();
         cx.notify();
     }
 
     pub fn set_role_filter(&mut self, filter: RoleFilter, cx: &mut Context<Self>) {
         self.model.set_role_filter(filter);
+        self.filter();
         cx.notify();
     }
 
@@ -110,6 +131,7 @@ impl TranscriptViewerOverlayView {
 
     pub fn toggle_expanded(&mut self, key: &str, cx: &mut Context<Self>) {
         self.model.toggle_expanded(key);
+        self.list.remeasure();
         cx.notify();
     }
 
@@ -134,9 +156,20 @@ impl TranscriptViewerOverlayView {
         cx.emit(TranscriptViewerEvent::Close);
     }
 
-    fn render_row(&self, idx: usize, row: &TranscriptRow, cx: &mut Context<Self>) -> AnyElement {
+    /// Item `ix` of the list, with the column's padding and gap.
+    fn item(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .px(px(16.))
+            .pt(px(14.))
+            .when(ix + 1 == self.shown.len(), |d| d.pb(px(14.)))
+            .children(self.shown.get(ix).map(|i| self.render_row(*i, cx)))
+            .into_any_element()
+    }
+
+    fn render_row(&self, idx: usize, cx: &mut Context<Self>) -> AnyElement {
+        rows::count(1);
         let c = self.colors;
-        match row {
+        match &self.model.rows()[idx] {
             TranscriptRow::Compaction {
                 uuid,
                 stats,
@@ -528,55 +561,51 @@ impl Render for TranscriptViewerOverlayView {
                     .child(export_btn),
             );
 
-        let body_content: AnyElement = if show_raw {
+        let long = !show_raw && self.shown.len() > rows::ALL;
+        let body_content: AnyElement = if long {
+            list(self.list.clone(), cx.processor(Self::item))
+                .size_full()
+                .into_any_element()
+        } else if show_raw {
             div()
                 .debug_selector(|| "transcript-viewer-raw-body".into())
                 .font_family(fonts::MONO)
                 .text_size(px(11.))
                 .text_color(h(c.muted))
-                .child(self.model.raw_json().to_owned())
+                .child(self.raw.clone())
+                .into_any_element()
+        } else if self.shown.is_empty() {
+            div()
+                .debug_selector(|| "transcript-viewer-empty".into())
+                .py(px(28.))
+                .text_center()
+                .text_size(px(12.))
+                .text_color(h(c.muted))
+                .child(if self.model.rows().is_empty() {
+                    "No messages in this transcript."
+                } else {
+                    "No matching messages."
+                })
                 .into_any_element()
         } else {
-            let rows: Vec<(usize, TranscriptRow)> = self
-                .model
-                .filtered_rows()
-                .into_iter()
-                .map(|(i, r)| (i, r.clone()))
-                .collect();
-            if rows.is_empty() {
-                div()
-                    .debug_selector(|| "transcript-viewer-empty".into())
-                    .py(px(28.))
-                    .text_center()
-                    .text_size(px(12.))
-                    .text_color(h(c.muted))
-                    .child(if self.model.rows().is_empty() {
-                        "No messages in this transcript."
-                    } else {
-                        "No matching messages."
-                    })
-                    .into_any_element()
-            } else {
-                let rendered: Vec<AnyElement> = rows
-                    .iter()
-                    .map(|(i, r)| self.render_row(*i, r, cx))
-                    .collect();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(14.))
-                    .children(rendered)
-                    .into_any_element()
-            }
+            let rendered: Vec<AnyElement> =
+                self.shown.iter().map(|i| self.render_row(*i, cx)).collect();
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .children(rendered)
+                .into_any_element()
         };
 
-        let body = tagged("transcript-viewer-body")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .px(px(16.))
-            .py(px(14.))
-            .child(body_content);
+        let body = tagged("transcript-viewer-body").min_h_0();
+        let body = if long {
+            // It fills the panel, whose height is at most the window's.
+            body.h(window.viewport_size().height)
+        } else {
+            body.flex_1().overflow_y_scroll().px(px(16.)).py(px(14.))
+        };
+        let body = body.child(body_content);
 
         let this = cx.entity().downgrade();
         let on_close = Rc::new(move |_: &mut Window, cx: &mut App| {
