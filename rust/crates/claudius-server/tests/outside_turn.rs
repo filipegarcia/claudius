@@ -242,7 +242,7 @@ async fn the_notice_follows_the_terminal() {
     let terminal = Terminal::open(&c);
     let there = json!({"type": "open_elsewhere",
         "info": {"pid": terminal.0.id(), "name": null, "entrypoint": "cli"}});
-    assert_eq!(next(&mut tab, 1).await, [there.clone()]);
+    assert_eq!(next(&mut tab, 1).await, std::slice::from_ref(&there));
     let late = events(&mut session.subscribe(None, None));
     assert!(late.contains(&there));
     terminal.close();
