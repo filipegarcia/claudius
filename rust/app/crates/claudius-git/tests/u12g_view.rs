@@ -1849,3 +1849,70 @@ fn captured_second_release_resets_even_outside_the_panel_seam() {
     assert_eq!(ui.page(|p| p.panel_width), 320.);
     assert_eq!(ui.stored(Handle::Panel.key()), Some("320".into()));
 }
+
+/// GF941: with 20,000 lines shown a redraw builds those near the view, as
+/// wide and as high as if all were there.
+#[test]
+fn a_long_diff_builds_the_lines_near_the_view() {
+    let wide = 15_000;
+    let mut lines = numbered(20_000);
+    lines[wide - 1] = format!("line {}", "x".repeat(300));
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut ui = diff_of(&lines);
+    ui.click("diff-show-all");
+    let before = claudius_a11y::rows::built();
+    for _ in 0..10 {
+        ui.cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    let built = (claudius_a11y::rows::built() - before) / 10;
+    eprintln!("20,000 lines: {built} rows a draw");
+    assert!(built < 300, "{built}");
+    assert!(!ui.drawn("diff-text-1000"));
+    // The ends are as far apart as with all between, and the widest line
+    // keeps the room to scroll sideways.
+    let gap = ui.bounds("diff-text-20000").top() - ui.bounds("diff-text-1").top();
+    assert_eq!(gap, px(19_999. * 20.));
+    assert!(w(ui.bounds(&format!("diff-text-{wide}"))) > 300. * 7.);
+}
+
+fn numbered(n: usize) -> Vec<String> {
+    (1..=n).map(|i| format!("line {i}")).collect()
+}
+
+/// GF941: a selection that goes past the lines near the view copies every
+/// line.
+#[test]
+fn a_selection_over_lines_out_of_view_copies_them_all() {
+    let lines = numbered(1_500);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut ui = diff_of(&lines);
+    assert!(!ui.drawn("diff-text-700"), "not all are built");
+    let area = ui.bounds("diff-rows");
+    let first = ui.bounds("diff-text-1");
+    let wheel = |ui: &mut Ui, y: f32| {
+        ui.cx.simulate_event(gpui::ScrollEvent {
+            position: area.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-y))),
+            ..Default::default()
+        });
+        ui.settle();
+    };
+    ui.press(point(first.left() + px(9.), first.center().y));
+    ui.move_held(point(first.left() + px(60.), first.center().y + px(40.)));
+    wheel(&mut ui, 20_000.);
+    let last = ui.bounds("diff-text-1005");
+    assert!(area.contains(&last.center()), "{last:?}");
+    let to = point(last.right() - px(2.), last.center().y);
+    ui.move_held(to);
+    ui.release(to);
+    let picked = ui.selected();
+    assert_eq!(picked.lines().count(), 1_005);
+    assert_eq!(picked, lines[..1_005].join("\n"));
+    // Scrolled out of view, it still copies whole.
+    wheel(&mut ui, 100_000.);
+    ui.keys("cmd-c");
+    assert_eq!(ui.clipboard(), Some(picked));
+}

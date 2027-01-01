@@ -298,12 +298,11 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
 pub(crate) const TITLE_BAR_PRIORITY: usize = 99;
 
 /// Whether one of the browser's own dialogs is up over the whole window:
-/// "Close all tabs"' `confirm()` (ChatSurface.tsx:908, `close_all`), the
+/// "Close all tabs"' `confirm()` (ChatSurface.tsx:908, `close_all`) and the shell's other questions, the
 /// workspace tile menu's `prompt()` / `confirm()` (WorkspaceContextMenu.tsx
 /// :152, :240) or the rail's Stop all `confirm()`
 /// (BackgroundTasksPanel.tsx:445). Those are no DOM layer: Electron shows
-/// them as a native sheet over the page, its TitleBar included (as the
-/// header's Clear is here, `window.prompt`, `chat_banners.rs`), so while
+/// them as a native sheet over the page, its TitleBar included, so while
 /// one is up the title bar is drawn in place, under every layer, and the
 /// dialog's backdrop covers it as before. The tile menu's dialog is a
 /// deferred draw inside the menu's: GPUI hit-tests it after every

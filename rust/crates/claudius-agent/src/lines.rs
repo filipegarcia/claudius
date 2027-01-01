@@ -209,12 +209,13 @@ mod tests {
         let out = String::from_utf8(out.lock().unwrap().clone()).unwrap();
         let kept = out.matches('x').count() / 1024;
         assert_eq!(kept, MAX_BYTES / 1024);
-        let dropped = 5 * 1024 - kept;
-        assert!(
-            out.contains(&format!("[claudius] {dropped} log lines were dropped\n")),
-            "{}",
-            &out[out.len() - 200..]
-        );
+        // Said in one line, or in more when the writer got some in between.
+        let dropped: usize = out
+            .split("[claudius] ")
+            .filter_map(|l| l.split_once(" log lines were dropped\n"))
+            .filter_map(|(n, _)| n.parse::<usize>().ok())
+            .sum();
+        assert_eq!(dropped, 5 * 1024 - kept, "{}", &out[out.len() - 200..]);
         assert!(out.ends_with("last\n"));
     }
 }

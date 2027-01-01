@@ -322,7 +322,7 @@ pub fn parse_unified_diff(diff: &str) -> Vec<Line> {
 
 /// A diff's text, parsed once (GF876), with what the page draws from it at
 /// each frame: the TS keeps the same with `useMemo`.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ParsedDiff {
     pub lines: Vec<Line>,
     /// `addedLineNumbers` / `removedLineNumbers`.

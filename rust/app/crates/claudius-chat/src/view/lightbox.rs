@@ -147,8 +147,8 @@ pub fn closes_on<W: PartialEq>(key: &str, drawn_in: Option<W>, pressed_in: W) ->
 /// through it); the X (`absolute right-4 top-4 rounded-full bg-black/60
 /// p-1.5 text-white/80 hover:bg-black/80 hover:text-white`, a 20 px icon,
 /// its click going no further); the image (`rounded-lg shadow-2xl`, a
-/// click on it kept from the backdrop). `image` is `None` until it decodes
-/// (a backdrop with no picture). `id` names the element and its parts for
+/// click on it kept from the backdrop). `image` is `None` when its bytes are
+/// no picture GPUI reads. `id` names the element and its parts for
 /// tests (`<id>`, `<id>-label`, `<id>-close`, `<id>-image`); `focus` is
 /// the handle the opening click moved the window's focus to.
 ///
@@ -177,6 +177,20 @@ pub fn image_lightbox(
     let label = corner_label(label.as_deref()).map(str::to_owned);
     let name = dialog_name(label.as_deref());
     let alt = label.clone().unwrap_or_default();
+    // In place of a picture that can't be drawn: its label.
+    let broken = move || {
+        div()
+            .debug_selector(move || format!("{id}-broken"))
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(8.))
+            .text_size(px(12.))
+            .text_color(white80)
+            .child(alt.clone())
+            .into_any_element()
+    };
     deferred(
         anchored()
             .position_mode(AnchoredPositionMode::Window)
@@ -243,29 +257,20 @@ pub fn image_lightbox(
                             .overflow_hidden()
                             .shadow_2xl()
                             .on_click(|_, _, cx| cx.stop_propagation())
-                            .children(image.map(|i| {
-                                let fit = intrinsic(i.image()).map(|n| picture_size(n, vp));
-                                i.img()
-                                    .max_w(max.width)
-                                    .max_h(max.height)
-                                    .rounded(px(8.))
-                                    .when_some(fit, |img, s| img.w(s.width).h(s.height))
-                                    .object_fit(ObjectFit::Contain)
-                                    // A picture that can't be drawn: its label.
-                                    .with_fallback(move || {
-                                        div()
-                                            .debug_selector(move || format!("{id}-broken"))
-                                            .size_full()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .p(px(8.))
-                                            .text_size(px(12.))
-                                            .text_color(white80)
-                                            .child(alt.clone())
-                                            .into_any_element()
-                                    })
-                            })),
+                            .child(match image {
+                                Some(i) => {
+                                    let fit = intrinsic(i.image()).map(|n| picture_size(n, vp));
+                                    i.img()
+                                        .max_w(max.width)
+                                        .max_h(max.height)
+                                        .rounded(px(8.))
+                                        .when_some(fit, |img, s| img.w(s.width).h(s.height))
+                                        .object_fit(ObjectFit::Contain)
+                                        .with_fallback(broken)
+                                        .into_any_element()
+                                }
+                                None => broken(),
+                            }),
                     )
                     .a11y_modal(true),
             ),

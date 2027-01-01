@@ -35,6 +35,7 @@ pub mod density;
 pub mod fonts;
 pub mod icons;
 pub mod motion;
+pub mod part;
 pub mod picture;
 pub mod resize;
 pub mod reveal;

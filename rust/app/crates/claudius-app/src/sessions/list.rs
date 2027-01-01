@@ -777,8 +777,14 @@ impl SessionsList {
         )]
     }
 
+    /// The export is being written, which a slow disk makes long (GF877).
+    pub fn saving(&mut self) {
+        self.notice = Some("Exporting…".into());
+    }
+
     /// The export was written (or the save failed).
     pub fn saved(&mut self, result: Result<String, String>) {
+        self.notice = None;
         match result {
             Ok(path) => self.notice = Some(format!("Exported to {path}")),
             Err(e) => self.action_error = Some(format!("Export failed: {e}")),

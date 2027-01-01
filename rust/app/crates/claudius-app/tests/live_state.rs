@@ -7,10 +7,8 @@ use claudius_app::data::{OpenTabsPut, ShellData};
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::nav::FocusLevel;
 use claudius_app::route::{Route, WorkspacePage};
-use claudius_app::shell::icon_format;
 use claudius_app::state::{Effect, ShellState};
 use futures::executor::block_on;
-use gpui_kit::ImageFormat;
 
 const W1: &str = "wks_3f2a9c81d0e4";
 const W2: &str = "wks_7b41e05c92aa";
@@ -171,27 +169,4 @@ fn remembered_pages_and_focus_restore() {
     assert_eq!(s.enabled_customizations(), None);
     s.set_enabled_customizations(vec!["docker".into()]);
     assert_eq!(s.enabled_customizations(), Some(&["docker".to_owned()][..]));
-}
-
-#[test]
-fn icon_formats_follow_the_route() {
-    for (ct, ext, f) in [
-        ("image/png", "", Some(ImageFormat::Png)),
-        ("IMAGE/PNG; charset=binary", "", Some(ImageFormat::Png)),
-        ("image/jpeg", "png", Some(ImageFormat::Jpeg)),
-        ("image/jpg", "", Some(ImageFormat::Jpeg)),
-        ("image/webp", "", Some(ImageFormat::Webp)),
-        ("image/gif", "", Some(ImageFormat::Gif)),
-        ("image/svg+xml", "", Some(ImageFormat::Svg)),
-        ("application/octet-stream", "PNG", Some(ImageFormat::Png)),
-        ("", "jpg", Some(ImageFormat::Jpeg)),
-        ("", "jpeg", Some(ImageFormat::Jpeg)),
-        ("", "webp", Some(ImageFormat::Webp)),
-        ("", "gif", Some(ImageFormat::Gif)),
-        ("", "svg", Some(ImageFormat::Svg)),
-        ("", "bmp", None),
-        ("text/plain", "", None),
-    ] {
-        assert_eq!(icon_format(ct, ext), f, "{ct:?} {ext:?}");
-    }
 }

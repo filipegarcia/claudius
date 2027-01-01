@@ -257,13 +257,13 @@ fn the_permissions_page_runs_over_the_in_process_engine() {
     settle(cx);
     wait(cx, &shell, "the environment list", |_, _| {
         (user_file(&user_settings)["autoMode"]["environment"]
-            == json!(["The demo org", "its buckets"]))
+            == json!(["$defaults", "The demo org", "its buckets"]))
         .then_some(())
     });
     click(cx, "auto-mode-environment-keep-defaults");
-    wait(cx, &shell, "the sentinel", |_, _| {
+    wait(cx, &shell, "the list without the built-in rules", |_, _| {
         (user_file(&user_settings)["autoMode"]["environment"]
-            == json!(["$defaults", "The demo org", "its buckets"]))
+            == json!(["The demo org", "its buckets"]))
         .then_some(())
     });
     click(cx, "auto-mode-reset");

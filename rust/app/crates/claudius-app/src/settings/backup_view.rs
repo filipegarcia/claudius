@@ -59,6 +59,18 @@ pub(crate) struct ImportState {
     pub opener: Option<WeakFocusHandle>,
 }
 
+impl ImportState {
+    /// The import and the workspace its dialog asks about.
+    fn asked(&self) -> Option<(String, i64)> {
+        match self.progress.as_ref()? {
+            ImportProgress::Paused {
+                import_id, pause, ..
+            } => Some((import_id.clone(), pause.ws_index())),
+            _ => None,
+        }
+    }
+}
+
 /// The import dialog's id: the frame's selectors start with it
 /// (`import-dialog`, `import-dialog-title`, `import-dialog-subtitle`,
 /// `import-dialog-close`, `import-dialog-backdrop`).
@@ -156,6 +168,9 @@ impl SettingsScreen {
             multiple: false,
             prompt: None,
         });
+        // The dialog doesn't block the window: a page that was left, or that
+        // imports something else by now, doesn't take the file (GF202).
+        let visit = self.visit;
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
                 return;
@@ -163,15 +178,37 @@ impl SettingsScreen {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            // `file.text()`: the bytes as UTF-8, bad sequences replaced.
-            let read = std::fs::read(&path)
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                .map_err(|e| e.to_string());
-            this.update(cx, |this, cx| match read {
-                Ok(text) => this.post_bundle(text, cx),
-                Err(message) => {
-                    this.import.error = Some(message);
+            let ours = this.update(cx, |this, cx| {
+                let free = !this.import.busy && this.import.progress.is_none();
+                let ours = this.visit == visit && free;
+                if ours {
+                    this.import.busy = true;
+                    this.import.error = None;
                     cx.notify();
+                }
+                ours
+            });
+            if !matches!(ours, Ok(true)) {
+                return;
+            }
+            // `file.text()`: the bytes as UTF-8, bad sequences replaced.
+            let read = cx.background_spawn(async move {
+                std::fs::read(&path)
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                    .map_err(|e| e.to_string())
+            });
+            let read = read.await;
+            this.update(cx, |this, cx| {
+                if this.visit != visit {
+                    return;
+                }
+                this.import.busy = false;
+                match read {
+                    Ok(text) => this.post_bundle(text, cx),
+                    Err(message) => {
+                        this.import.error = Some(message);
+                        cx.notify();
+                    }
                 }
             })
             .ok();
@@ -282,6 +319,10 @@ impl SettingsScreen {
         if self.import.busy {
             return;
         }
+        // What the folder is for: another workspace may be asked about by the
+        // time it is chosen (GF202).
+        let asked = self.import.asked();
+        let visit = self.visit;
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -296,6 +337,9 @@ impl SettingsScreen {
                 return;
             };
             this.update(cx, |this, cx| {
+                if this.visit != visit || this.import.asked() != asked {
+                    return;
+                }
                 this.resolve_import(
                     ImportDecision::Heal {
                         new_root_path: path.to_string_lossy().into_owned(),
@@ -378,13 +422,14 @@ impl SettingsScreen {
                     .text_color(c.muted)
                     .child("Downloads claudius-backup-YYYY-MM-DD.json."),
             )
-            .child(
-                primary("backup-export", "Download bundle", false, c)
-                    .self_start()
-                    .pressable(Role::Button, "Download bundle", c.foreground)
-                    .on_click(cx.listener(|this, _, _, cx| this.export_backup(cx)))
-                    .a11y(),
-            );
+            .child(button(
+                primary("backup-export", "Download bundle", self.exporting, c).self_start(),
+                "Download bundle",
+                c.foreground,
+                self.exporting,
+                cx,
+                |this, _, cx| this.export_backup(cx),
+            ));
         let mut import = half(c)
             .child(
                 div()

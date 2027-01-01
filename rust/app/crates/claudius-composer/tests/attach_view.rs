@@ -464,6 +464,24 @@ fn the_paperclip_opens_the_dialog_and_attaches_the_pick() {
     assert_eq!(box_text(&view, cx), "[Image #1] ");
 }
 
+/// GF202: the dialog doesn't block the window.
+#[test]
+fn files_chosen_for_one_chat_dont_go_to_another() {
+    let dir = Scratch::new("other-chat");
+    let shot = dir.file("shot.png", &png());
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    click(cx, "composer-attach");
+    cx.update(|window, cx| view.update(cx, |v, cx| v.set_session(Some("s2"), window, cx)));
+    settle(cx);
+    cx.simulate_path_prompt_response(move |_| Some(vec![shot]));
+    settle(cx);
+    assert!(images(&view, cx).is_empty());
+    assert_eq!(box_text(&view, cx), "");
+    assert!(toast(&view, cx).is_some_and(|t| t.contains("another chat")));
+}
+
 #[test]
 fn only_the_wide_drop_target_shows_the_drop_overlay() {
     // `wideDropTarget` (U07c4): without it the composer is its own drop

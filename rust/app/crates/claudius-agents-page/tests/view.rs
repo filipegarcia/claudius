@@ -18,7 +18,8 @@ use claudius_agents_page::AgentsData;
 use claudius_agents_page::RouteInfo;
 use claudius_agents_page::data::{LoadedReply, Reply};
 use claudius_agents_page::fixture::{
-    Call, DEMO_CWD, DEMO_SESSION, DEMO_WORKSPACE, FixtureAgentsData, Gate, demo_route,
+    Call, DEMO_CWD, DEMO_SESSION, DEMO_WORKSPACE, FixtureAgentsData, Gate, agent, demo_route,
+    loaded,
 };
 use claudius_agents_page::page::{AgentsPage, Dialog};
 use claudius_agents_page::types::{AgentScope, IaScope, template_for};
@@ -671,6 +672,25 @@ fn the_banner_toggles_the_sdks_list() {
     assert!(!ui.drawn("agents-loaded-list"));
 }
 
+/// GF904: a description's line breaks are spaces, as in a browser.
+#[test]
+fn a_loaded_agent_s_description_is_one_line() {
+    let mut app = app();
+    let data = FixtureAgentsData::demo();
+    data.set_session_agents(LoadedReply::Agents(vec![
+        loaded("one", None, Some("first second")),
+        loaded(
+            "ten",
+            None,
+            Some("first\nsecond\n\nthird\n- a\n- b\n- c\n- d\n- e\nend"),
+        ),
+    ]));
+    let mut ui = open(&mut app, data);
+    ui.click("agents-loaded-toggle");
+    let mut height = |id| ui.cx.debug_bounds(id).expect("drawn").size.height;
+    assert_eq!(height("agents-loaded-ten"), height("agents-loaded-one"));
+}
+
 #[test]
 fn the_banner_says_none_for_an_empty_sdk_list() {
     let mut app = app();
@@ -1247,4 +1267,45 @@ fn the_search_icon_and_clear_button_sit_where_the_ts_s_do() {
         (6., 3., 20., 20.),
         "the clear button"
     );
+}
+
+/// GF905: a caret blink replays the list; a change builds it anew.
+#[test]
+fn a_caret_blink_builds_no_row() {
+    let mut app = app();
+    let data = FixtureAgentsData::demo();
+    let front = json!({"description": "words ".repeat(170)});
+    data.set_files(
+        (0..300)
+            .map(|i| agent(AgentScope::Project, &format!("a{i:03}"), front.clone(), ""))
+            .collect(),
+    );
+    let mut ui = open(&mut app, data);
+    let built = claudius_a11y::rows::built;
+    ui.click("agents-search");
+    let before = built();
+    ui.screen
+        .update(&mut ui.cx, |s, cx| s.act(|_| Vec::new(), cx));
+    ui.cx.run_until_parked();
+    let all = built() - before;
+    let before = built();
+    for _ in 0..10 {
+        ui.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        ui.cx.run_until_parked();
+        // As the field's own draw has the page drawn.
+        ui.screen.update(&mut ui.cx, |_, cx| cx.notify());
+        ui.cx.run_until_parked();
+    }
+    eprintln!(
+        "300 agents: {all} rows for a change, {} in 10 redraws",
+        built() - before
+    );
+    assert_eq!(built() - before, 0);
+    assert!(all >= 300, "{all}");
+    ui.cx.simulate_keystrokes("a 2 9 9");
+    ui.cx.run_until_parked();
+    assert!(ui.drawn("agent-row-project-a299"));
+    assert!(!ui.drawn("agent-row-project-a000"));
 }

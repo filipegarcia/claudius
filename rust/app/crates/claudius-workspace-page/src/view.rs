@@ -601,6 +601,9 @@ impl WorkspaceScreen {
     /// "Choose image…": the platform's open dialog, the file read off the
     /// UI thread.
     fn choose_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The dialog doesn't block the window: a page that replaced this one
+        // doesn't take the picture (GF202).
+        let asked = self.picks_for();
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -622,11 +625,21 @@ impl WorkspaceScreen {
                 .background_spawn(async move { std::fs::read(&path) })
                 .await;
             if let Ok(bytes) = bytes {
-                this.update(cx, |this, cx| this.pick_image(bytes, &name, cx))
-                    .ok();
+                this.update(cx, |this, cx| {
+                    if this.picks_for() == asked {
+                        this.pick_image(bytes, &name, cx);
+                    }
+                })
+                .ok();
             }
         })
         .detach();
+    }
+
+    /// The page a picture is chosen for: its workspace and its generation.
+    fn picks_for(&self) -> (u64, Option<String>) {
+        let id = self.page.hydrated_for().map(str::to_owned);
+        (self.generation, id)
     }
 
     fn on_icon(&mut self, action: IconAction, window: &mut Window, cx: &mut Context<Self>) {

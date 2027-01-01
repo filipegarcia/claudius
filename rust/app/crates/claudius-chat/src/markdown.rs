@@ -14,7 +14,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::js;
-use claudius_gpui_theme::picture::Picture;
+use claudius_gpui_theme::picture::{Picture, picture_format};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla};
 use claudius_theme::{Theme as Tokens, color};
 use gpui_kit::base::text::CodeBlock;
@@ -35,7 +35,7 @@ use crate::markdown_a11y::{self, Plan};
 use crate::text_a11y::{self, TextShape};
 use crate::view::inline_code_view::{self, InlineCodeLinks, InlineLinks};
 use crate::view::math_view::{self, MathImages};
-use crate::view::preview_view::{data_url, image_format};
+use crate::view::preview_view::data_url;
 
 /// The note under a message that nests too deeply to format
 /// (`Markdown.tsx:534`).
@@ -138,7 +138,8 @@ impl DocumentPictures {
 
 fn embedded_image(url: &str) -> Option<Image> {
     let data = data_url(url)?;
-    let format = image_format(data.content_type.as_deref(), &data.body)?;
+    let declared = data.content_type.as_deref().unwrap_or_default();
+    let format = picture_format(&data.body, &[declared])?;
     Some(Image::from_bytes(format, data.body))
 }
 

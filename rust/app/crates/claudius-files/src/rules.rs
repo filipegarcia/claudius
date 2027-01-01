@@ -507,6 +507,23 @@ pub struct Match16 {
     pub end: usize,
 }
 
+thread_local! {
+    static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static GROUPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread has grouped search results (tests).
+#[doc(hidden)]
+pub fn times_grouped() -> usize {
+    GROUPED.with(std::cell::Cell::get)
+}
+
+/// How often this thread has searched a file's text (tests).
+#[doc(hidden)]
+pub fn searches() -> usize {
+    SEARCHES.with(std::cell::Cell::get)
+}
+
 /// FindInFile.tsx:48-64: every non-overlapping `indexOf` of the query in
 /// the buffer, lower-cased on both sides unless case-sensitive (offsets
 /// are the lowered text's, as the TS's are), at most [`FIND_CAP`].
@@ -525,6 +542,7 @@ pub fn find_matches(value: &str, query: &str, case_sensitive: bool) -> Vec<Match
     if needle.is_empty() {
         return Vec::new();
     }
+    SEARCHES.with(|n| n.set(n.get() + 1));
     let mut out = Vec::new();
     let mut from = 0;
     while from + needle.len() <= hay.len() {
@@ -635,6 +653,7 @@ pub struct ContentMatch {
 /// FindInFolder.tsx:128-137 the hits bucketed by file, consecutive runs of
 /// one path (the server sorts them), as indices into `matches`.
 pub fn group_matches(matches: &[ContentMatch]) -> Vec<(String, Vec<usize>)> {
+    GROUPED.with(|n| n.set(n.get() + 1));
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     for (i, m) in matches.iter().enumerate() {
         match out.last_mut() {
