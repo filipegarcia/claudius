@@ -85,7 +85,6 @@ pub fn note_rules(cwd: &str, rules: &[Value]) {
     );
 }
 
-/// Adds to what was granted in `cwd`, and keeps of it what `keep` says.
 /// Folders added to the project here. The project may list them already.
 pub fn note_folders(cwd: &str, dirs: &[Value]) {
     let dirs = dirs.iter().filter_map(|d| d.as_str().map(str::to_owned));
@@ -100,6 +99,7 @@ pub fn has_folder(cwd: &str, dir: &str) -> bool {
         .is_some_and(|l| l.iter().any(|d| d == dir))
 }
 
+/// Adds to what was granted in `cwd`, and keeps of it what `keep` says.
 fn note(cwd: &str, key: &str, added: Vec<String>, keep: impl Fn(&str) -> bool) {
     let root = paths::claudius_root();
     let old = |all: &Map<String, Value>| {
