@@ -706,7 +706,7 @@ fn patch_key(
         let mut next = spread_twin(&current);
         next.insert(key.to_owned(), Value::Object(inner));
         let next = Value::Object(next);
-        write_settings_value(scope, project_cwd, &plain(&next))?;
+        crate::project_grants::write(scope, project_cwd, &plain(&next))?;
         Ok(next)
     })
 }

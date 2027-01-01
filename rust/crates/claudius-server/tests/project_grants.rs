@@ -84,6 +84,22 @@ fn a_new_chat_gets_what_was_added_to_the_project_here() {
     let (_, _, args) = chat();
     assert!(!args.contains("/mine"), "{args}");
 
+    // The Permissions page saves a rule its own way.
+    let rule = |change: &str| {
+        let body = json!({"scope": "project", "cwd": world.project,
+            "ruleDelta": {"kind": "allow", change: ["Bash(page)"]}});
+        let path = "/api/settings/permissions";
+        let (status, text) = http(server.port, "POST", path, &body.to_string());
+        assert_eq!(status, 200, "{text}");
+        chat().2
+    };
+    let args = rule("add");
+    assert!(
+        args.contains("Bash(page)") && !args.contains("repo)"),
+        "{args}"
+    );
+    assert!(!rule("remove").contains("Bash(page)"));
+
     // Back by another way, it is the repository's.
     let mut now: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
     now["permissions"]["additionalDirectories"] = json!(["/repo", "/mine"]);
