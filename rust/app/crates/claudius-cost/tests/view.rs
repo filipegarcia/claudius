@@ -522,6 +522,7 @@ fn the_limits_panel_saves_the_tool_caps() {
                 session_usd: 0.0,
                 max_web_searches: 50.0,
                 max_subagents: 10.0,
+                base: Some([0.0; 4]),
             }
         ))
     );

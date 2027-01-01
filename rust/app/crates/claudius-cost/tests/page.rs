@@ -341,6 +341,7 @@ fn the_limits_panel_fills_its_inputs_and_saves() {
                 session_usd: 5.0,
                 max_web_searches: 50.0,
                 max_subagents: 10.0,
+                base: Some([25.0, 5.0, 0.0, 0.0]),
             },
         }]
     );
@@ -437,6 +438,11 @@ fn the_limits_errors_and_stale_answers() {
     assert_eq!(l.error.as_deref(), Some("HTTP 400"));
     assert!(!l.loading);
     assert_eq!(l.hydrated, 0);
+    // Nothing is saved over caps that weren't read.
+    p.set_input(0, "1");
+    assert_eq!(p.save_limits(), Vec::new());
+    let l = p.limits.as_ref().unwrap();
+    assert!(l.error.as_deref().unwrap().contains("nothing was saved"));
     // A `null` state: no hydration, the error cleared.
     p.reply(Reply::Limits(t, Ok(None)));
     assert_eq!(p.limits.as_ref().unwrap().error, None);

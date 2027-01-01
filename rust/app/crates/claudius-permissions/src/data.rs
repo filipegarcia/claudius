@@ -138,7 +138,12 @@ pub trait PermissionsData: Send + Sync + 'static {
     fn rules(&self, cwd: &str) -> BoxFuture<'static, Result<ScopedRules, String>>;
     fn save(&self, save: &Save) -> BoxFuture<'static, SaveReply>;
     fn auto_mode(&self) -> BoxFuture<'static, Result<Map<String, Value>, String>>;
-    fn update_auto_mode(&self, key: &str, value: &Value) -> BoxFuture<'static, Reply>;
+    fn update_auto_mode(
+        &self,
+        key: &str,
+        value: &Value,
+        base: Option<&Value>,
+    ) -> BoxFuture<'static, Reply>;
     fn reset_auto_mode(&self) -> BoxFuture<'static, Reply>;
     fn session_id(&self, cwd: &str) -> BoxFuture<'static, Option<String>>;
     fn denials(&self, session_id: &str) -> BoxFuture<'static, Result<Vec<RecentDenial>, String>>;
@@ -177,12 +182,17 @@ pub mod request {
         Request::get("/api/settings/auto-mode")
     }
 
-    /// `POST /api/settings/auto-mode`, `JSON.stringify({ patch })`.
-    pub fn update_auto_mode(key: &str, value: &Value) -> Request {
+    /// `POST /api/settings/auto-mode`, `JSON.stringify({ patch })`, and
+    /// `base` (GF220), the value the edit started from.
+    pub fn update_auto_mode(key: &str, value: &Value, base: Option<&Value>) -> Request {
         let mut patch = Map::new();
         patch.insert(key.into(), value.clone());
         let mut body = Map::new();
         body.insert("patch".into(), Value::Object(patch));
+        if let Some(base) = base {
+            let base = Map::from_iter([(key.to_owned(), base.clone())]);
+            body.insert("base".into(), Value::Object(base));
+        }
         json_post("POST", "/api/settings/auto-mode", &Value::Object(body))
     }
 
@@ -339,8 +349,13 @@ impl PermissionsData for TransportPermissionsData {
         async move { read_auto_mode(&res.await?) }.boxed()
     }
 
-    fn update_auto_mode(&self, key: &str, value: &Value) -> BoxFuture<'static, Reply> {
-        self.reply(request::update_auto_mode(key, value))
+    fn update_auto_mode(
+        &self,
+        key: &str,
+        value: &Value,
+        base: Option<&Value>,
+    ) -> BoxFuture<'static, Reply> {
+        self.reply(request::update_auto_mode(key, value, base))
     }
 
     fn reset_auto_mode(&self) -> BoxFuture<'static, Reply> {

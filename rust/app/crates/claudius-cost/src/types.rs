@@ -206,19 +206,30 @@ pub struct LimitsInput {
     pub session_usd: f64,
     pub max_web_searches: f64,
     pub max_subagents: f64,
+    /// The four as the form got them: a cap left as it was keeps its stored
+    /// value (GF220).
+    pub base: Option<[f64; 4]>,
 }
 
 impl LimitsInput {
     /// `JSON.stringify({projectDailyUsd, sessionUsd, maxWebSearches,
-    /// maxSubagents})`.
+    /// maxSubagents})`, then `base`.
     pub fn to_json(&self) -> String {
-        let n = |v: f64| js::number_to_string(v);
-        format!(
-            "{{\"projectDailyUsd\":{},\"sessionUsd\":{},\"maxWebSearches\":{},\"maxSubagents\":{}}}",
-            n(self.project_daily_usd),
-            n(self.session_usd),
-            n(self.max_web_searches),
-            n(self.max_subagents)
-        )
+        let caps = |v: [f64; 4]| {
+            let [day, session, searches, agents] = v.map(js::number_to_string);
+            format!(
+                "\"projectDailyUsd\":{day},\"sessionUsd\":{session},\"maxWebSearches\":{searches},\"maxSubagents\":{agents}"
+            )
+        };
+        let own = caps([
+            self.project_daily_usd,
+            self.session_usd,
+            self.max_web_searches,
+            self.max_subagents,
+        ]);
+        match self.base {
+            Some(base) => format!("{{{own},\"base\":{{{}}}}}", caps(base)),
+            None => format!("{{{own}}}"),
+        }
     }
 }

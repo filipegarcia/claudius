@@ -505,6 +505,7 @@ fn the_auto_mode_tab_reads_edits_and_commits_on_blur() {
         [Call::AutoSave {
             key: "soft_deny".into(),
             value: json!(["Force-pushing to main", "Dropping tables"]),
+            base: Some(json!(["Force-pushing to main"])),
         }]
     );
     assert_eq!(
@@ -519,6 +520,7 @@ fn the_auto_mode_tab_reads_edits_and_commits_on_blur() {
         [Call::AutoSave {
             key: "hard_deny".into(),
             value: json!(["$defaults", "Deleting production data"]),
+            base: Some(json!(["Deleting production data"])),
         }]
     );
     ui.data.clear_calls();
@@ -528,6 +530,7 @@ fn the_auto_mode_tab_reads_edits_and_commits_on_blur() {
         [Call::AutoSave {
             key: "classifyAllShell".into(),
             value: json!(true),
+            base: None,
         }]
     );
     // Back to Rules: the tab unmounts.

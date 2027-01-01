@@ -301,8 +301,11 @@ impl PermissionsScreen {
                     generation: g,
                     key,
                     value,
-                } => spawn!(data.update_auto_mode(&key, &value), |p, reply| p
-                    .auto_save_settled(g, reply)),
+                    base,
+                } => spawn!(
+                    data.update_auto_mode(&key, &value, base.as_ref()),
+                    |p, reply| p.auto_save_settled(g, reply)
+                ),
                 Out::AutoReset { generation: g } => {
                     spawn!(data.reset_auto_mode(), |p, reply| p
                         .auto_reset_settled(g, reply))

@@ -80,11 +80,13 @@ pub enum Out {
     /// answered through [`PermissionsPage::auto_settled`].
     AutoMode { generation: u64, ticket: u64 },
     /// `POST /api/settings/auto-mode {patch: {key: value}}`, answered
-    /// through [`PermissionsPage::auto_save_settled`].
+    /// through [`PermissionsPage::auto_save_settled`]. A list goes with the
+    /// one it was made from in `base` (GF220).
     AutoSave {
         generation: u64,
         key: String,
         value: Value,
+        base: Option<Value>,
     },
     /// `DELETE /api/settings/auto-mode`, answered through
     /// [`PermissionsPage::auto_reset_settled`].
@@ -92,6 +94,10 @@ pub enum Out {
     /// `<Link href="/">` (the header's "Chat").
     Navigate(String),
 }
+
+/// A save before the rules were read.
+pub const NOT_READ: &str =
+    "Not saved: the rules in ~/.claude/settings.json haven't been read. Open this tab again.";
 
 /// One `AutoModeSection`'s textarea (page.tsx:476-480).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -107,6 +113,9 @@ pub struct SectionDraft {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AutoMode {
     pub config: Map<String, Value>,
+    /// Whether `config` has been read: nothing is saved over what wasn't
+    /// (GF220).
+    pub read: bool,
     pub loading: bool,
     pub error: Option<String>,
     /// CC 2.1.327: the last failed save or reset, kept through the rollback
@@ -391,6 +400,7 @@ impl PermissionsPage {
                 let generation = self.auto_generation;
                 self.auto = Some(AutoMode {
                     config: Map::new(),
+                    read: false,
                     loading: true,
                     error: None,
                     save_error: None,
@@ -603,6 +613,10 @@ impl PermissionsPage {
         match reply {
             Ok(config) => {
                 a.config = config;
+                a.read = true;
+                if a.save_error.as_deref() == Some(NOT_READ) {
+                    a.save_error = None;
+                }
                 a.error = None;
                 a.resync();
             }
@@ -618,12 +632,21 @@ impl PermissionsPage {
         let Some(a) = self.auto.as_mut() else {
             return Vec::new();
         };
-        a.config.insert(key.to_owned(), value.clone());
+        if !a.read {
+            a.save_error = Some(NOT_READ.to_owned());
+            return Vec::new();
+        }
+        let before = a.config.insert(key.to_owned(), value.clone());
         a.resync();
+        let base = value.is_array().then(|| match before {
+            Some(list @ Value::Array(_)) => list,
+            _ => Value::Array(Vec::new()),
+        });
         vec![Out::AutoSave {
             generation: a.generation,
             key: key.to_owned(),
             value,
+            base,
         }]
     }
 
@@ -645,6 +668,11 @@ impl PermissionsPage {
         let Some(a) = self.auto.as_mut() else {
             return Vec::new();
         };
+        if !a.read {
+            // The draft stays as typed for when the list is there.
+            a.save_error = Some(NOT_READ.to_owned());
+            return Vec::new();
+        }
         let d = &mut a.sections[s.index()];
         let lines = types::commit_lines(&d.draft);
         d.last_synced = lines.join("\n");
@@ -658,28 +686,18 @@ impl PermissionsPage {
         )
     }
 
-    /// The textarea's `onBlur` (page.tsx:520): committed as it is.
+    /// The textarea's `onBlur` (page.tsx:520): committed as it is, unless it
+    /// has the list as it was read (GF220).
     pub fn blur_section(&mut self, s: Section) -> Vec<Out> {
         let Some(keep) = self.auto.as_ref().map(|a| a.keep_defaults(s)) else {
             return Vec::new();
         };
-        let Some(a) = self.auto.as_mut() else {
+        let Some(a) = self.auto.as_ref() else {
             return Vec::new();
         };
-        let d = a.section(s);
-        let blank = types::commit_lines(&d.draft).is_empty();
-        let unset = match a.config.get(s.key()) {
-            Some(Value::Array(list)) => list.is_empty(),
-            value => value.is_none_or(Value::is_null),
-        };
-        if blank && unset {
-            // Nothing was said about this list.
-            let dropped = d.dropped;
-            let outs = self.commit(s, false);
-            if let Some(a) = self.auto.as_mut() {
-                a.sections[s.index()].dropped = dropped;
-            }
-            return outs;
+        let saved = types::custom_text(a.config.get(s.key()));
+        if types::commit_lines(&a.section(s).draft) == types::commit_lines(&saved) {
+            return Vec::new();
         }
         self.commit(s, keep)
     }
