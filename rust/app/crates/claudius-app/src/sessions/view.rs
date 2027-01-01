@@ -479,9 +479,23 @@ impl SessionsScreen {
             let Some(path) = path else {
                 return;
             };
-            let result = std::fs::write(&path, text)
-                .map(|()| path.display().to_string())
-                .map_err(|e| e.to_string());
+            let result = cx.background_spawn(async move {
+                std::fs::write(&path, text)
+                    .map(|()| path.display().to_string())
+                    .map_err(|e| e.to_string())
+            });
+            this.update(cx, |this, cx| {
+                if this.generation == generation {
+                    match &mut this.page {
+                        Page::List(l) => l.saving(),
+                        Page::Detail(d) => d.saving(),
+                        Page::None => {}
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+            let result = result.await;
             this.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;

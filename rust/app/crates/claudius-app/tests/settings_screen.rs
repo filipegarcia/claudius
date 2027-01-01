@@ -2599,6 +2599,77 @@ fn done() -> Value {
     })
 }
 
+/// GF246: a second backup of the day is a second file. GF877: a press while
+/// one is written starts none.
+#[test]
+fn two_backups_of_a_day_are_two_files() {
+    let mut app = app();
+    let dir = tempfile::tempdir().unwrap();
+    let data = Arc::new(FixtureSettingsData::new(HashMap::new()));
+    let mut ui = open(&mut app, data);
+    ui.query("backup");
+    let screen = ui.screen.clone();
+    let to = dir.path().join("Downloads");
+    let at = to.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.set_downloads_dir(at);
+            s.export_backup(cx);
+            s.export_backup(cx);
+        })
+    });
+    ui.settle();
+    let files = || {
+        let mut names: Vec<String> = std::fs::read_dir(&to)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort_by_key(String::len);
+        names
+    };
+    let one = files();
+    assert_eq!(one.len(), 1, "{one:?}");
+    let day = one[0].strip_prefix("claudius-backup-").unwrap();
+    std::fs::write(to.join(&one[0]), "the first").unwrap();
+    ui.click("backup-export");
+    let day = day.strip_suffix(".json").unwrap();
+    assert_eq!(
+        files(),
+        [one[0].clone(), format!("claudius-backup-{day} (1).json")]
+    );
+    assert_eq!(
+        std::fs::read_to_string(to.join(&one[0])).unwrap(),
+        "the first"
+    );
+}
+
+/// GF202: the file dialog doesn't block the window, so the page may ask
+/// about another workspace by the time a folder is chosen.
+#[test]
+fn a_folder_chosen_for_one_workspace_isnt_another_s() {
+    let mut app = app();
+    let data = Arc::new(FixtureSettingsData::new(HashMap::new()).with_import(vec![
+        paused_missing_root(),
+        paused_collision(),
+        done(),
+    ]));
+    let mut ui = open(&mut app, data.clone());
+    ui.query("backup");
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
+    ui.settle();
+    ui.click("import-heal-pick");
+    ui.click("import-heal-skip");
+    assert!(ui.drawn("import-collision-overwrite"));
+    ui.cx
+        .simulate_path_prompt_response(|_| Some(vec!["/Users/me/claudius".into()]));
+    ui.settle();
+    let resolved = data.resolved();
+    assert_eq!(resolved.len(), 1, "{resolved:?}");
+    assert_eq!(resolved[0].2["kind"], "skip");
+}
+
 #[test]
 fn choose_file_posts_the_file_and_the_dialog_walks_the_pauses() {
     let mut app = app();

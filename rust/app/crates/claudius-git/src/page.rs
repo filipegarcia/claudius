@@ -988,6 +988,12 @@ impl GitPage {
         changes::group_files(self.data.as_ref().map_or(&[][..], |d| &d.files))
     }
 
+    /// A patch's file couldn't be written.
+    pub fn patch_not_saved(&mut self, why: &str) -> Vec<Out> {
+        self.op_error = Some(format!("Couldn't save the patch: {why}"));
+        Vec::new()
+    }
+
     /// The header checkbox: `Some(true)` all visible checked, `None` some.
     pub fn all_checked(&self) -> Option<bool> {
         let g = self.groups();

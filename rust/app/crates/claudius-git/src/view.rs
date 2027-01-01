@@ -1748,9 +1748,19 @@ impl GitScreen {
                         .map(|h| std::path::PathBuf::from(h).join("Downloads"))
                         .unwrap_or_default();
                     let picked = cx.prompt_for_new_path(&dir, Some(&file_name));
-                    cx.spawn(async move |_, _| {
-                        if let Ok(Ok(Some(path))) = picked.await {
-                            let _ = std::fs::write(path, text);
+                    cx.spawn(async move |this, cx| {
+                        let Ok(Ok(Some(path))) = picked.await else {
+                            return;
+                        };
+                        let written =
+                            cx.background_spawn(async move { std::fs::write(path, text) });
+                        if let Err(e) = written.await {
+                            this.update(cx, |this, cx| {
+                                if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                                    this.act(|p| p.patch_not_saved(&e.to_string()), cx);
+                                }
+                            })
+                            .ok();
                         }
                     })
                     .detach();

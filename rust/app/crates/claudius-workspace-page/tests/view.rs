@@ -709,6 +709,31 @@ fn route(ui: &Ui, id: &str) -> Option<RouteInfo> {
     })
 }
 
+/// GF202: the dialog doesn't block the window.
+#[test]
+fn a_picture_chosen_for_one_workspace_isnt_another_s() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    add_other(&mut ui);
+    let logo = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("gf202-logo.png");
+    std::fs::write(&logo, png()).unwrap();
+    ui.click("icon-kind-image");
+    ui.click("icon-choose");
+    // By way of another page, which leaves nothing asked.
+    ui.sync(None);
+    ui.sync(route(&ui, OTHER_ID));
+    let at = logo.clone();
+    ui.cx.simulate_path_prompt_response(move |_| Some(vec![at]));
+    ui.settle();
+    assert!(ui.read(|v| v.page().icon.pending.is_none()));
+    ui.click("icon-kind-image");
+    ui.click("icon-choose");
+    ui.cx
+        .simulate_path_prompt_response(move |_| Some(vec![logo]));
+    ui.settle();
+    assert!(ui.drawn("icon-pending"));
+}
+
 /// Another workspace's page starts over (U21p6b1), as leaving the route and
 /// a new mount would: the TS's switch loads a new document (`select`,
 /// useWorkspaces.ts:157-181), whose page has none of the old one's state

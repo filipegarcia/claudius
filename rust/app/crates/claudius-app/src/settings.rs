@@ -397,6 +397,10 @@ pub struct SettingsScreen {
     import: backup_view::ImportState,
     /// "Backup & restore": the export's outcome.
     backup_notice: Option<String>,
+    /// The backup is being fetched or written: its button is off.
+    exporting: bool,
+    /// Where it is saved instead of `~/Downloads` (tests).
+    downloads: Option<std::path::PathBuf>,
     /// The advisor field's `/api/models` probe: `(authoritative, fableAccess)`.
     advisor_access: (bool, bool),
     /// "Raw JSON" ⇄ "Form" (U29a, page.tsx:69): while set, the active
@@ -507,6 +511,8 @@ impl SettingsScreen {
             raw_error: None,
             import: backup_view::ImportState::default(),
             backup_notice: None,
+            exporting: false,
+            downloads: None,
             advisor_access: (false, false),
             show_raw: false,
             raw_subscriptions: HashMap::new(),
@@ -995,24 +1001,37 @@ impl SettingsScreen {
         }
     }
 
-    /// "Download bundle": fetches the backup and saves it under `~/Downloads`.
-    fn export_backup(&mut self, cx: &mut Context<Self>) {
+    /// Saves backups in `dir` instead of `~/Downloads`.
+    pub fn set_downloads_dir(&mut self, dir: std::path::PathBuf) {
+        self.downloads = Some(dir);
+    }
+
+    /// "Download bundle": fetches the backup and saves it under
+    /// `~/Downloads`, off the UI thread (GF877).
+    pub fn export_backup(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.exporting, true) {
+            return;
+        }
         self.backup_notice = None;
         let fut = self.data.export_bundle();
         let visit = self.visit;
+        let dir = self.downloads.clone();
         cx.spawn(async move |this, cx| {
-            let reply = fut.await;
-            this.update(cx, |this, cx| {
-                if this.visit != visit {
-                    return;
-                }
-                this.backup_notice = Some(match reply {
-                    Ok(bytes) => match save_backup(&bytes) {
+            let notice = match fut.await {
+                Ok(bytes) => {
+                    let saved = cx.background_spawn(async move { save_backup(dir, &bytes) });
+                    match saved.await {
                         Ok(name) => format!("Saved {name} to Downloads."),
                         Err(message) => format!("Could not save the backup: {message}"),
-                    },
-                    Err(message) => format!("Could not export the backup: {message}"),
-                });
+                    }
+                }
+                Err(message) => format!("Could not export the backup: {message}"),
+            };
+            this.update(cx, |this, cx| {
+                this.exporting = false;
+                if this.visit == visit {
+                    this.backup_notice = Some(notice);
+                }
                 cx.notify();
             })
             .ok();
@@ -2111,18 +2130,21 @@ fn section_title(title: &str, subtitle: Option<&str>, c: &Colors) -> Div {
     head
 }
 
-/// Writes the bundle as `~/Downloads/claudius-backup-<local date>.json` and
-/// returns the file name. The name holds no user input.
-fn save_backup(bytes: &[u8]) -> Result<String, String> {
-    let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_owned())?;
-    let downloads = std::path::Path::new(&home).join("Downloads");
-    std::fs::create_dir_all(&downloads).map_err(|e| e.to_string())?;
-    let name = format!(
-        "claudius-backup-{}.json",
-        chrono::Local::now().format("%Y-%m-%d")
-    );
-    std::fs::write(downloads.join(&name), bytes).map_err(|e| e.to_string())?;
-    Ok(name)
+/// Writes the bundle as `claudius-backup-<UTC date>.json` (the route's name)
+/// in `dir`, else `~/Downloads`, and returns the file name, which holds no
+/// user input. A backup of that name stays: the new one gets a number, as a
+/// browser's download does (GF246).
+fn save_backup(dir: Option<std::path::PathBuf>, bytes: &[u8]) -> Result<String, String> {
+    let dir = match dir {
+        Some(dir) => dir,
+        None => {
+            let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_owned())?;
+            std::path::Path::new(&home).join("Downloads")
+        }
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = format!("claudius-backup-{}", chrono::Utc::now().format("%Y-%m-%d"));
+    crate::download::write_new(&dir, &stem, "json", bytes).map_err(|e| e.to_string())
 }
 
 /// One slider with its label, value and hint, as the React `SliderField`.
