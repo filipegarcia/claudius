@@ -83,4 +83,11 @@ fn a_new_chat_gets_what_was_added_to_the_project_here() {
     add(json!({"scope": "project", "cwd": world.project, "remove": ["/mine"]}));
     let (_, _, args) = chat();
     assert!(!args.contains("/mine"), "{args}");
+
+    // Back by another way, it is the repository's.
+    let mut now: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    now["permissions"]["additionalDirectories"] = json!(["/repo", "/mine"]);
+    std::fs::write(&settings, now.to_string()).unwrap();
+    let (_, _, args) = chat();
+    assert!(!args.contains("/mine"), "{args}");
 }

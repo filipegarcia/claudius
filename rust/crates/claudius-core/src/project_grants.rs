@@ -42,13 +42,22 @@ pub fn write(scope: Scope, cwd: &str, next: &Value) -> Result<(), SettingsError>
     if scope != Scope::Project {
         return settings::write_settings_value(scope, cwd, next);
     }
-    let before = settings::read_settings(scope, cwd).unwrap_or_default();
+    // What a file held that can't be read isn't known, so nothing counts as
+    // added to it.
+    let before = settings::read_settings(scope, cwd).ok();
     settings::write_settings_value(scope, cwd, next)?;
     let next = next.as_object().cloned().unwrap_or_default();
     for key in KEYS {
-        let old = listed(&before, key);
-        let added = listed(&next, key).into_iter().filter(|v| !old.contains(v));
-        note(cwd, key, added.collect());
+        let now = listed(&next, key);
+        let added = match &before {
+            Some(before) => {
+                let old = listed(before, key);
+                now.iter().filter(|v| !old.contains(v)).cloned().collect()
+            }
+            None => Vec::new(),
+        };
+        // One removed here is not granted again if the repository brings it.
+        note(cwd, key, added, |v| now.iter().any(|n| n == v));
     }
     Ok(())
 }
@@ -68,23 +77,39 @@ pub fn note_rules(cwd: &str, rules: &[Value]) {
             None => tool.to_owned(),
         })
     };
-    note(cwd, "allow", rules.iter().filter_map(text).collect());
+    note(
+        cwd,
+        "allow",
+        rules.iter().filter_map(text).collect(),
+        |_| true,
+    );
 }
 
-fn note(cwd: &str, key: &str, added: Vec<String>) {
-    if added.is_empty() {
+/// Adds to what was granted in `cwd`, and keeps of it what `keep` says.
+fn note(cwd: &str, key: &str, added: Vec<String>, keep: impl Fn(&str) -> bool) {
+    let root = paths::claudius_root();
+    let old = |all: &Map<String, Value>| {
+        let list = all.get(cwd).and_then(|p| p.get(key));
+        list.and_then(Value::as_array).cloned().unwrap_or_default()
+    };
+    if added.is_empty() && old(&read()).is_empty() {
         return;
     }
-    let path = file();
-    let _ = std::fs::create_dir_all(paths::claudius_root());
-    let _lock = store_lock::folder(&paths::claudius_root());
+    let _ = std::fs::create_dir_all(&root);
+    let _lock = store_lock::folder(&root);
     let mut all = read();
-    let project = all.entry(cwd.to_owned()).or_insert_with(|| json!({}));
-    let mut list = project[key].as_array().cloned().unwrap_or_default();
+    let before = old(&all);
+    let mut list = before.clone();
+    list.retain(|v| v.as_str().is_some_and(&keep));
     list.extend(added.into_iter().map(Value::String));
-    project[key] = Value::Array(claudius_agent::js::dedupe(list));
+    let list = claudius_agent::js::dedupe(list);
+    if list == before {
+        return;
+    }
+    let project = all.entry(cwd.to_owned()).or_insert_with(|| json!({}));
+    project[key] = Value::Array(list);
     let text = format!("{:#}\n", Value::Object(all));
-    if let Err(e) = atomic_write::replace(&path.to_string_lossy(), &text) {
+    if let Err(e) = atomic_write::replace(&file().to_string_lossy(), &text) {
         tracing::warn!(target: crate::log::API, "[project-grants] {e:?}");
     }
 }
