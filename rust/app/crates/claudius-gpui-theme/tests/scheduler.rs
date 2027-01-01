@@ -1,7 +1,7 @@
 //! gpui's scheduler for tests (GF1126, `vendor/gpui-pre-scheduler-0.3.12`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
+use std::thread::{JoinHandle, spawn};
 use std::time::Duration;
 
 use gpui::{BackgroundExecutor, ForegroundExecutor, TestDispatcher};
@@ -11,33 +11,25 @@ use gpui::{BackgroundExecutor, ForegroundExecutor, TestDispatcher};
 fn threads_may_schedule_during_a_blocking_wait() {
     let (done, ended) = mpsc::channel();
     // On a thread of its own, so that one that never ends fails the test.
-    std::thread::spawn(move || {
-        let dispatcher = TestDispatcher::new(0);
-        dispatcher.scheduler().allow_parking();
-        let dispatcher = Arc::new(dispatcher);
-        let executor = BackgroundExecutor::new(dispatcher.clone());
+    spawn(move || {
+        let dispatcher = Arc::new(TestDispatcher::new(0));
+        dispatcher.scheduler().set_timeout_ticks(0..=10);
+        let background = BackgroundExecutor::new(dispatcher.clone());
         let foreground = ForegroundExecutor::new(dispatcher);
-        let stop = Arc::new(AtomicBool::new(false));
         let threads: Vec<_> = (0..4)
             .map(|_| {
-                let (executor, stop) = (executor.clone(), stop.clone());
-                std::thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        executor.spawn(async {}).detach();
-                        std::thread::yield_now();
+                let background = background.clone();
+                spawn(move || {
+                    for _ in 0..2_000 {
+                        background.spawn(async {}).detach();
                     }
                 })
             })
             .collect();
-        for _ in 0..5_000 {
-            let wait = foreground.block_with_timeout(Duration::from_micros(1), async {
-                futures::pending!();
-            });
+        while !threads.iter().all(JoinHandle::is_finished) {
+            let wait = foreground
+                .block_with_timeout(Duration::from_millis(1), std::future::pending::<()>());
             assert!(wait.is_err());
-        }
-        stop.store(true, Ordering::SeqCst);
-        for thread in threads {
-            thread.join().unwrap();
         }
         done.send(()).unwrap();
     });
