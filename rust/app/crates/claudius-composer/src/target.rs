@@ -26,10 +26,36 @@ use serde_json::{Value, json};
 /// A message on its way ([`ComposerTarget::keep_unsent`]).
 pub struct Unsent {
     pub session: String,
-    pub text: String,
-    pub images: Vec<AttachedImage>,
-    /// Its `SendResult`.
+    pub what: Outgoing,
+    /// The call's result.
     pub answer: Shared<oneshot::Receiver<Value>>,
+}
+
+/// What [`Unsent::answer`] decides about.
+pub enum Outgoing {
+    /// A message: its answer says whether it was sent.
+    Message {
+        text: String,
+        images: Vec<AttachedImage>,
+    },
+    /// A queued message's Edit: its answer is the row, which has left the
+    /// queue for the box (GF945).
+    Lifted,
+}
+
+impl Outgoing {
+    /// The text and pictures to save, when `answer` leaves them nowhere else.
+    pub fn to_save(self, answer: Option<&Value>) -> Option<(String, Vec<AttachedImage>)> {
+        match self {
+            Outgoing::Message { text, images } => answer
+                .map_or_else(crate::rules::undelivered, crate::rules::send_delivery)
+                .is_err()
+                .then_some((text, images)),
+            Outgoing::Lifted => answer
+                .filter(|v| !v.is_null())
+                .map(crate::model::lifted_row),
+        }
+    }
 }
 
 /// A `useSession()` action the composer calls.

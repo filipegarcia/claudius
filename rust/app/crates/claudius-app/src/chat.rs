@@ -185,6 +185,13 @@ impl ChatSnapshot {
             .or_else(|| (self.state.session_id.as_deref() == Some(id)).then(|| self.state.clone()))
     }
 
+    /// Something was sent to the tab, which is still waking (GF912).
+    pub fn sent_while_waking(&self) -> bool {
+        self.waking_picture
+            .as_ref()
+            .is_some_and(|w| !w.shows.fns.is_empty())
+    }
+
     /// A tab's resume is out, or its replay hasn't taken over yet.
     pub fn is_waking(&self) -> bool {
         self.waking.is_some() || self.waking_picture.is_some()
@@ -201,6 +208,7 @@ pub struct Resting {
     pub transcript: Option<Arc<ChatState>>,
     /// Why its last resume failed (GF302).
     pub error: Option<String>,
+    shows: Shows,
 }
 
 impl Resting {
@@ -209,16 +217,39 @@ impl Resting {
             session,
             transcript: None,
             error: None,
+            shows: Shows::default(),
         }
     }
 
-    /// The picture landed; a resume may have failed before it.
+    /// The picture landed; a resume may have failed before it, or messages
+    /// been sent.
     fn landed(&mut self, picture: Arc<ChatState>) {
         self.transcript = Some(picture);
         self.show_error();
+        let shows = std::mem::take(&mut self.shows);
+        for f in shows.fns {
+            self.show(f);
+        }
+    }
+
+    /// A message for the waking tab, on its picture at once.
+    fn show(&mut self, f: ShowFn) {
+        if let Some(p) = self.transcript.as_mut() {
+            self.shows.base.get_or_insert_with(|| p.clone());
+            let p = Arc::make_mut(p);
+            // The picture is of a resting tab: nothing wakes it.
+            let resting = p.resting_id.take();
+            f(p);
+            p.resting_id = resting;
+        }
+        self.shows.fns.push(f);
     }
 
     fn failed(&mut self, error: Option<String>) {
+        // What was sent goes back to the box.
+        if let Some(base) = std::mem::take(&mut self.shows).base {
+            self.transcript = Some(base);
+        }
         self.error = error;
         self.show_error();
     }
@@ -243,6 +274,24 @@ impl Resting {
             p.create_error = None;
         }
         self
+    }
+}
+
+/// What the page shows of a message until the tab it is for has woken.
+type ShowFn = Arc<dyn Fn(&mut ChatState) + Send + Sync>;
+
+/// The messages sent to a tab while it wakes, as its picture shows them
+/// (GF912).
+#[derive(Clone, Default)]
+struct Shows {
+    fns: Vec<ShowFn>,
+    /// The picture without them, for a tab that doesn't wake.
+    base: Option<Arc<ChatState>>,
+}
+
+impl std::fmt::Debug for Shows {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} shown", self.fns.len())
     }
 }
 
@@ -300,6 +349,8 @@ struct SessionCall {
     /// Who waits for its result, and the result when it wasn't sent.
     answer: Option<(Answer, Value)>,
     opening: Option<Opening>,
+    /// What the page shows of it while it waits for the wake.
+    show: Option<ShowFn>,
 }
 
 impl SessionCall {
@@ -825,12 +876,25 @@ impl LiveChat {
         f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
         unsent: Value,
     ) -> oneshot::Receiver<Value> {
+        self.act_shown(session, f, unsent, None)
+    }
+
+    /// [`Self::act_on`]; `show` puts it on a waking tab's picture until `f`
+    /// has run.
+    pub(crate) fn act_shown(
+        &self,
+        session: &str,
+        f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+        unsent: Value,
+        show: Option<ShowFn>,
+    ) -> oneshot::Receiver<Value> {
         let (answer, rx) = Answer::new(&self.inner.waiting);
         self.call(Call::Session(SessionCall {
             session: session.to_owned(),
             act: Box::new(f),
             answer: Some((answer, unsent)),
             opening: None,
+            show,
         }));
         rx
     }
@@ -846,6 +910,7 @@ impl LiveChat {
             act: Box::new(f),
             answer: None,
             opening: None,
+            show: None,
         }))
     }
 
@@ -904,6 +969,7 @@ impl LiveChat {
                 send: Box::new(send),
                 answer: sent,
             }),
+            show: None,
         }));
         (goal_rx, send_rx)
     }
@@ -1484,6 +1550,7 @@ async fn host(
                             act,
                             answer: Some((answer, unsent.clone())),
                             opening: None,
+                            show: None,
                         };
                         let asleep = resting.as_mut().filter(|r| r.session == call.session);
                         if let Some(r) = asleep {
@@ -1616,13 +1683,19 @@ async fn host(
                             }
                         }
                     }
-                    Call::Session(call) => {
+                    Call::Session(mut call) => {
                         if let Some(r) = resting.take_if(|r| r.session == call.session) {
                             waking = Some(resume(&mut m, &r.session, &mut observed));
                             waking_picture = Some(r.retried());
                         }
                         match &mut waking {
                             Some(w) if w.session == call.session => {
+                                if let Some(f) = call.show.take()
+                                    && let Some(r) =
+                                        waking_picture.as_mut().filter(|r| r.session == w.session)
+                                {
+                                    r.show(f);
+                                }
                                 w.held.push_back((seq, Held::Session(call)));
                             }
                             // Another session's: a resting chat stays asleep.
@@ -1683,6 +1756,9 @@ async fn host(
                 if let Some(r) = picture.filter(|r| r.session == session)
                     && let Some(p) = r.transcript.as_mut()
                 {
+                    if let Some(base) = r.shows.base.as_mut() {
+                        Arc::make_mut(base).session_title = title.clone();
+                    }
                     Arc::make_mut(p).session_title = title;
                 }
             }

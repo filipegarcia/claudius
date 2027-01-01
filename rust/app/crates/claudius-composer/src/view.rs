@@ -797,11 +797,10 @@ impl ComposerView {
         let sent: Vec<Unsent> = std::mem::take(&mut self.outgoing)
             .into_iter()
             .filter_map(|(token, answer)| {
-                let (session, text, images) = model.sent_with(token)?;
+                let (session, what) = model.outgoing(token)?;
                 Some(Unsent {
                     session,
-                    text,
-                    images,
+                    what,
                     answer,
                 })
             })
@@ -1959,7 +1958,7 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prompt = self.model.sent_with(token);
+        let what = self.model.outgoing(token);
         let target = self.target.clone();
         let rx = rx.shared();
         self.outgoing.insert(token, rx.clone());
@@ -1974,22 +1973,19 @@ impl ComposerView {
                 .ok();
             }
             let v = rx.await.ok();
-            let undelivered = v
-                .as_ref()
-                .map_or_else(rules::undelivered, rules::send_delivery)
-                .is_err();
             // The target saw it too: saved once.
             if handed_over.get() {
                 return;
             }
+            let answer = v.clone();
             let told = this.update_in(cx, |this, window, cx| {
                 this.outgoing.remove(&token);
                 let more = this.model.call_resolved(token, v, epoch_ms());
                 this.run(more, window, cx);
             });
             if told.is_err()
-                && undelivered
-                && let Some((session, text, images)) = prompt
+                && let Some((session, what)) = what
+                && let Some((text, images)) = what.to_save(answer.as_ref())
             {
                 target.save_to_draft(&session, &text, &images);
             }
@@ -2175,7 +2171,7 @@ impl ComposerView {
 
     fn queue_button(
         &self,
-        id: (&'static str, usize),
+        id: &'static str,
         icon_name: &str,
         label: &str,
         enabled: bool,
@@ -2266,6 +2262,8 @@ impl ComposerView {
                 q.id.clone(),
             );
             div()
+                // By message: its buttons' focus moves with it (GF563).
+                .id(gpui_kit::SharedString::from(format!("queue-item-{}", q.id)))
                 .debug_selector(move || format!("queue-item-{i}"))
                 .flex()
                 .items_center()
@@ -2280,7 +2278,7 @@ impl ComposerView {
                 .text_size(px(12.))
                 .child(
                     div()
-                        .id(("queue-text", i))
+                        .id("queue-text")
                         .flex_1()
                         .min_w_0()
                         .truncate()
@@ -2300,7 +2298,7 @@ impl ComposerView {
                         .a11y(),
                 )
                 .child(
-                    self.queue_button(("queue-up", i), "ArrowUp", "Up", i > 0, c)
+                    self.queue_button("queue-up", "ArrowUp", "Up", i > 0, c)
                         .debug_selector(move || format!("queue-up-{i}"))
                         // QueueIndicator.tsx:103-111 (`disabled={i === 0}`;
                         // a disabled button still shows its `title`).
@@ -2319,7 +2317,7 @@ impl ComposerView {
                         ),
                 )
                 .child(
-                    self.queue_button(("queue-down", i), "ArrowDown", "Down", i + 1 < n, c)
+                    self.queue_button("queue-down", "ArrowDown", "Down", i + 1 < n, c)
                         .debug_selector(move || format!("queue-down-{i}"))
                         // QueueIndicator.tsx:112-120.
                         .tooltip(tip(rules::QUEUE_DOWN_TITLE.into()))
@@ -2337,7 +2335,7 @@ impl ComposerView {
                         ),
                 )
                 .child(
-                    self.queue_button(("queue-now", i), "Send", "Send now", true, c)
+                    self.queue_button("queue-now", "Send", "Send now", true, c)
                         .debug_selector(move || format!("queue-send-now-{i}"))
                         // QueueIndicator.tsx:124-131.
                         .tooltip(tip(rules::QUEUE_SEND_NOW_TITLE.into()))
@@ -2351,7 +2349,7 @@ impl ComposerView {
                         .a11y(),
                 )
                 .child(
-                    self.queue_button(("queue-edit", i), "Pencil", "Edit", true, c)
+                    self.queue_button("queue-edit", "Pencil", "Edit", true, c)
                         .debug_selector(move || format!("queue-edit-{i}"))
                         // QueueIndicator.tsx:134-142.
                         .tooltip(tip(rules::QUEUE_EDIT_TITLE.into()))
@@ -2365,7 +2363,7 @@ impl ComposerView {
                         .a11y(),
                 )
                 .child(
-                    self.queue_button(("queue-remove", i), "X", "Remove", true, c)
+                    self.queue_button("queue-remove", "X", "Remove", true, c)
                         .debug_selector(move || format!("queue-remove-{i}"))
                         // QueueIndicator.tsx:144-151.
                         .tooltip(tip(rules::QUEUE_REMOVE_TITLE.into()))

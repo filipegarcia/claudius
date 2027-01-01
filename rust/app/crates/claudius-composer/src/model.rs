@@ -75,7 +75,7 @@ use crate::intake::{self, PasteRange, PendingPaste};
 use crate::rules::{
     self, FailedSendPlacement, LiftedPrompt, NoticePlacement, PendingDraft, encode_uri_component,
 };
-use crate::target::SessionCall;
+use crate::target::{Outgoing, SessionCall};
 use crate::voice::{self, Dictation, PendingVoiceSend, Voice};
 use crate::{emoji, mention, slash, slash_args};
 
@@ -565,6 +565,12 @@ pub(crate) fn draft_images(data: Option<&Value>) -> Vec<AttachedImage> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// The text and the pictures of a queued row (`editQueued`'s result).
+pub(crate) fn lifted_row(item: &Value) -> (String, Vec<AttachedImage>) {
+    let text = item.get("text").and_then(Value::as_str).unwrap_or("");
+    (text.to_owned(), draft_images(Some(item)))
 }
 
 /// The highest ordinal of `images`, from `0`.
@@ -2706,17 +2712,13 @@ impl Composer {
                 let Some(item) = value.filter(|v| !v.is_null()) else {
                     return out;
                 };
-                let text = item
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let (text, images) = lifted_row(&item);
                 // The row is gone from its session's queue: with the box on
                 // another by now, its text goes to that session's draft.
                 if session_id.is_some() && session_id != self.session_id {
                     let sent = Stash {
                         text,
-                        images: draft_images(Some(&item)),
+                        images,
                         ..Stash::default()
                     };
                     save_to_draft(&mut out, session_id, sent);
@@ -2730,7 +2732,6 @@ impl Composer {
                         at: now_ms,
                     });
                 }
-                let images = draft_images(Some(&item));
                 let mut more = self.inject(&text, images, true);
                 out.append(&mut more);
                 return out;
@@ -2822,6 +2823,15 @@ impl Composer {
             } => Some((id.clone(), sent.text.clone(), sent.images.clone())),
             _ => None,
         }
+    }
+
+    /// What call `token` carries between the box and its session.
+    pub fn outgoing(&self, token: u64) -> Option<(String, Outgoing)> {
+        if let CallThen::Lift { session_id } = self.calls.get(&token)? {
+            return Some((session_id.clone()?, Outgoing::Lifted));
+        }
+        let (session, text, images) = self.sent_with(token)?;
+        Some((session, Outgoing::Message { text, images }))
     }
 
     /// One of the composer's requests settled.

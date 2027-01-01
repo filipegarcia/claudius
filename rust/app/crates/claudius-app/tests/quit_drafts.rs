@@ -136,3 +136,49 @@ fn a_message_for_a_tab_still_waking_goes_to_the_draft() {
     assert_eq!(server.draft(A)["text"], "wake up");
     assert!(server.inputs(A).is_empty());
 }
+
+/// GF945: a queued message's Edit has taken the row off the queue; quitting
+/// before its answer puts the message in the draft.
+#[test]
+fn a_queued_message_being_edited_goes_to_the_draft() {
+    let server = Gated::new();
+    server.answer(|r| {
+        (r.method == "DELETE" && r.url.contains("/queue/")).then(|| {
+            let images =
+                json!([{"id": "i1", "ordinal": 1, "data": "AAAA", "mediaType": "image/png"}]);
+            (200, json!({"text": "edit me [Image #1]", "images": images}))
+        })
+    });
+    server.answer(|r| {
+        let row = json!({"uuid": "q1", "text": "edit me [Image #1]", "hasImages": true});
+        r.url.contains(&format!("/{A}/stream")).then(|| {
+            (
+                200,
+                json!([{"type": "queue:updated", "sessionId": A, "queue": [row]}]),
+            )
+        })
+    });
+    let mut app = app();
+    let _stops = quits(&mut app);
+    let data = Data::new(&server);
+    let quitting = app.clone();
+    let (shell, cx) = open(&mut app, data.clone());
+    wake(&shell, cx, &server);
+    wait(cx, "the queue", |cx| {
+        cx.debug_bounds("queue-edit-0").is_some()
+    });
+    let gate = server.hold(|r| r.method == "DELETE");
+    click(cx, "queue-edit-0");
+    wait(cx, "the edit", |_| !server.seen("DELETE", "/q1").is_empty());
+    drop(shell);
+    let answer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        gate.open();
+    });
+    // This frees `cx` too.
+    quitting.quit();
+    answer.join().unwrap();
+    let draft = server.draft(A);
+    assert_eq!(draft["text"], "edit me [Image #1]", "{draft}");
+    assert_eq!(draft["images"].as_array().map(Vec::len), Some(1));
+}
