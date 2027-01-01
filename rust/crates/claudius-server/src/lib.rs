@@ -104,6 +104,9 @@ pub struct AppState {
     /// store, mutations 409). The native app's engine sets it: it has no
     /// Next to proxy to. `false` (the server) proxies to Next instead.
     pub schedule_local: bool,
+    /// This process is the native app, not a server: the Doctor asks for no
+    /// Node.js and no `node_modules` (GF358).
+    pub in_app: bool,
 }
 
 impl AppState {
@@ -124,6 +127,7 @@ impl AppState {
             ui: None,
             release_notes: static_ui::bundled_release_notes_ui(),
             schedule_local: false,
+            in_app: false,
         }
     }
 
@@ -131,6 +135,12 @@ impl AppState {
     /// [`Self::schedule_local`]).
     pub fn with_local_schedule(mut self) -> AppState {
         self.schedule_local = true;
+        self
+    }
+
+    /// The native app's engine ([`Self::in_app`]).
+    pub fn inside_the_app(mut self) -> AppState {
+        self.in_app = true;
         self
     }
 

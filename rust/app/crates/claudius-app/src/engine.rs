@@ -226,7 +226,9 @@ impl Engine {
                 }
             });
         }
-        let state = AppState::new(mgr, None, opts.dev_routes).with_local_schedule();
+        let state = AppState::new(mgr, None, opts.dev_routes)
+            .with_local_schedule()
+            .inside_the_app();
         Engine {
             pages: InProcessTransport::new(state.clone()),
             state,

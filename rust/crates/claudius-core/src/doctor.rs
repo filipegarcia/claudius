@@ -65,6 +65,9 @@ pub struct Host {
     pub platform: String,
     /// `process.arch`.
     pub arch: String,
+    /// The server runs inside the native app: the agent SDK is built in, and
+    /// nothing of the app runs on Node.js (GF358).
+    pub in_app: bool,
 }
 
 /// The env vars the report reads.
@@ -98,6 +101,7 @@ impl Host {
                 .collect(),
             platform: crate::tcc_protected::platform().into(),
             arch: node_arch(std::env::consts::ARCH).into(),
+            in_app: false,
         }
     }
 
@@ -235,6 +239,35 @@ fn node_check(version: Option<&str>) -> (Map<String, Value>, String) {
     (
         check("node".into(), "Node.js", status, json!(format!("v{v}"))),
         v.to_owned(),
+    )
+}
+
+/// The native app's `node` check (GF358): started from Finder it has a short
+/// `PATH`, and only what the user runs on Node.js needs one.
+fn app_node_check(version: Option<&str>) -> (Map<String, Value>, String) {
+    let detail = match version {
+        Some(v) => format!("v{v}"),
+        None => {
+            "not on PATH \u{2014} only MCP servers and hooks that run on Node.js need it".into()
+        }
+    };
+    (
+        check("node".into(), "Node.js", "ok", json!(detail)),
+        version.unwrap_or_default().to_owned(),
+    )
+}
+
+/// The native app's `agent-sdk` check: what it was built with.
+fn app_sdk_check() -> (Map<String, Value>, Value) {
+    let version = claudius_agent::SDK_VERSION;
+    (
+        check(
+            "agent-sdk".into(),
+            "@anthropic-ai/claude-agent-sdk",
+            "ok",
+            json!(format!("{version} (built in)")),
+        ),
+        json!(version),
     )
 }
 
@@ -695,10 +728,18 @@ fn report_with(
     macos: Vec<MacosDoctorCheck>,
 ) -> Result<Value, Thrown> {
     let mut checks: Vec<Map<String, Value>> = Vec::new();
-    let (node_check, node) = node_check(node);
+    let (node_check, node) = if host.in_app {
+        app_node_check(node)
+    } else {
+        node_check(node)
+    };
     checks.push(node_check);
 
-    let (sdk, sdk_version) = sdk_check(&host.cwd);
+    let (sdk, sdk_version) = if host.in_app {
+        app_sdk_check()
+    } else {
+        sdk_check(&host.cwd)
+    };
     checks.push(sdk);
 
     let has_env = host.env_set("ANTHROPIC_API_KEY");
@@ -931,6 +972,27 @@ mod tests {
         assert_eq!(status(" 20.1"), "ok");
         assert_eq!(status("0x14.0"), "ok");
         assert_eq!(node_check(None).0["detail"], "node not on PATH");
+    }
+
+    /// GF358: opened from Finder, with no `node` and no `node_modules`.
+    #[test]
+    fn the_app_needs_neither_node_nor_node_modules() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = Host {
+            home: dir.path().to_string_lossy().into_owned(),
+            cwd: "/".into(),
+            ..Host::default()
+        };
+        let statuses = |host: &Host, node: Option<&str>| {
+            let report = report_with(host, node, None, Vec::new()).unwrap();
+            [0, 1].map(|at| report["checks"][at]["status"].as_str().unwrap().to_owned())
+        };
+        assert_eq!(statuses(&host, None), ["fail", "fail"]);
+        host.in_app = true;
+        assert_eq!(statuses(&host, None), ["ok", "ok"]);
+        assert_eq!(statuses(&host, Some("16.0.0")), ["ok", "ok"]);
+        let report = report_with(&host, None, None, Vec::new()).unwrap();
+        assert_eq!(report["sdk"]["version"], claudius_agent::SDK_VERSION);
     }
 
     #[test]
