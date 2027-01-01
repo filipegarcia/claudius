@@ -268,6 +268,30 @@ fn the_queue_count_shows_one_of_n_and_counts_down() {
 }
 
 #[test]
+fn a_second_click_doesnt_answer_the_next_request() {
+    let t = permission_fixture(&[samples::permission_bash("p2")]);
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+    click(cx, "permission-allow-once");
+    click(cx, "permission-allow-once");
+    assert_eq!(posts(&t).len(), 1);
+    arm(cx);
+    click(cx, "permission-allow-once");
+    assert_eq!(posts(&t)[1].1["requestId"], "p2");
+
+    // One that comes up under a click.
+    let transcript = cx.debug_bounds("transcript").unwrap().center();
+    cx.simulate_click(transcript, Modifiers::none());
+    t.event(samples::permission_bash("p3"));
+    settle(cx);
+    click(cx, "permission-allow-once");
+    assert_eq!(posts(&t).len(), 2);
+    arm(cx);
+    click(cx, "permission-allow-once");
+    assert_eq!(posts(&t).len(), 3);
+}
+
+#[test]
 fn the_auto_mode_tip_switches_to_auto_and_allows_once() {
     let t = permission_fixture(&[]);
     let mut app = app();
@@ -277,7 +301,7 @@ fn the_auto_mode_tip_switches_to_auto_and_allows_once() {
     assert_eq!(
         posts(&t),
         [
-            ("mode".into(), json!({ "mode": "auto" })),
+            ("mode".into(), json!({ "mode": "auto", "ifPending": "p1" })),
             (
                 "permission".into(),
                 json!({ "requestId": "p1", "decision": { "kind": "allow_once" } })
@@ -397,6 +421,59 @@ fn accepting_the_plan_posts_accept_and_toasts() {
     cx.executor().advance_clock(Duration::from_millis(TOAST_MS));
     settle(cx);
     assert_eq!(toast(&host, cx), None);
+}
+
+#[test]
+fn the_next_plan_starts_with_its_own_text() {
+    let t = plan_fixture();
+    let mut app = app();
+    let (host, cx) = open(&mut app, t.clone());
+    click(cx, "plan-overlay-edit");
+    cx.simulate_input("\n4. Only for the first.");
+    settle(cx);
+    let mut second = samples::plan("plan-2");
+    second["plan"] = json!("# The second plan");
+    t.event(second);
+    settle(cx);
+    let p = prompts(&host, cx);
+    let (id, draft, editing) = cx.read(|cx| {
+        let v = p.overlays.read(cx).plan().cloned().expect("shown");
+        let v = v.read(cx);
+        let f = v.form();
+        (
+            v.plan().request_id.clone(),
+            f.draft.clone(),
+            f.editing || !f.feedback.is_empty(),
+        )
+    });
+    assert_eq!(
+        (id.as_str(), draft.as_str(), editing),
+        ("plan-2", "# The second plan", false)
+    );
+    // A click meant for the first one.
+    click(cx, "plan-overlay-accept");
+    assert!(posts(&t).is_empty());
+    arm(cx);
+    click(cx, "plan-overlay-accept");
+    assert_eq!(
+        posts(&t),
+        [(
+            "plan".into(),
+            json!({ "requestId": "plan-2", "decision": { "kind": "accept" } })
+        )]
+    );
+}
+
+#[test]
+fn a_plan_answered_in_another_window_closes() {
+    let t = plan_fixture();
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+    assert!(drawn(cx, "plan-overlay"));
+    t.event(json!({ "type": "prompt_settled", "kind": "plan", "requestId": "plan-1" }));
+    settle(cx);
+    assert!(!drawn(cx, "plan-overlay"));
+    assert!(posts(&t).is_empty());
 }
 
 #[test]

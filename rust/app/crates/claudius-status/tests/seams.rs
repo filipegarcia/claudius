@@ -387,8 +387,8 @@ fn saving_a_level_patches_the_read_defaults_or_the_level_alone() {
         Some(r#"{"defaults":{"model":"x","verbose":"compact"}}"#)
     );
     assert_eq!(
-        verbose::patch_body(&status(500, ""), Verbose::Verbose).as_deref(),
-        Some(r#"{"defaults":{"verbose":"verbose"}}"#)
+        verbose::patch_body(&status(500, ""), Verbose::Verbose),
+        None
     );
     assert_eq!(verbose::patch_body(&failed(), Verbose::Verbose), None);
     assert_eq!(

@@ -496,7 +496,7 @@ impl ChatState {
             self.model = json!(model);
         }
         if let Some(mode) = &init.permission_mode {
-            self.permission_mode = Some(json!(mode));
+            self.mode_is(Some(json!(mode)));
         }
         // The edge detector's seed (`prevFastModeState`) is left alone.
         if let Some(state) = &init.fast_mode_state {

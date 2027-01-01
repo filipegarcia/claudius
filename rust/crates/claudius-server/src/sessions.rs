@@ -903,7 +903,10 @@ async fn pending_prompts(State(app): State<AppState>, Path(id): Path<String>) ->
         return not_found();
     };
     let (asks, permissions, elicitations) = s.pending_prompts();
-    ok(json!({"asks": asks, "permissions": permissions, "elicitations": elicitations}))
+    ok(json!({
+        "asks": asks, "permissions": permissions, "elicitations": elicitations,
+        "plans": s.pending_plans(),
+    }))
 }
 
 // ──────────────────────────────── mode / model ───────────────────────────────
@@ -925,6 +928,18 @@ async fn mode_post(State(app): State<AppState>, Path(id): Path<String>, body: By
     let Some(mode) = b["mode"].as_str().filter(|m| MODES.contains(m)) else {
         return err(StatusCode::BAD_REQUEST, "invalid mode");
     };
+    // A permission card's "switch to auto mode" names its request: answered
+    // elsewhere meanwhile, the card's pick doesn't count.
+    if let Some(id) = b["ifPending"].as_str()
+        && !s.permission_is_pending(id)
+    {
+        return json(
+            StatusCode::CONFLICT,
+            json!({"ok": false, "mode": s.permission_mode(), "refused": {
+                "requested": mode, "reason": "That request was already settled.",
+            }}),
+        );
+    }
     // CC 2.1.314: answer with the mode actually in use (coercions
     // included), and 409 with the engine's reason when it refused the
     // switch. CC 2.1.352: a pick from the mode selector (`user_picked: true`).

@@ -184,6 +184,8 @@ pub(crate) enum WakeThen {
         images: Option<Vec<crate::AttachedImage>>,
     },
     PermissionMode(String),
+    /// `enter_plan_mode`.
+    EnterPlan,
     Model {
         m: Option<String>,
         source: Option<String>,
@@ -1350,6 +1352,11 @@ impl ChatState {
             (WakeThen::PermissionMode(mode), Some(id)) => {
                 self.set_permission_mode_to(id, &mode, cx);
             }
+            (WakeThen::EnterPlan, Some(id)) => self.enter_plan_mode_on(id, cx),
+            (WakeThen::EnterPlan, None) => cx.out.push(Effect::ActionResolved {
+                action: Action::EnterPlan,
+                outcome: json!({ "ok": false, "error": "no session" }),
+            }),
             (WakeThen::Model { m, source }, Some(id)) => {
                 self.set_model_to(id, m.as_deref(), source.as_deref(), cx);
             }
@@ -1441,8 +1448,7 @@ impl ChatState {
 
     /// `resetState()`: the pane forgets the session it showed. The polled
     /// list, the stream health, the notices outside the session (nudges,
-    /// the model-switch and advisor toasts, `createError`, the skipped
-    /// boot) and the once-per-id guards stay.
+    /// the model-switch toast, `createError`, the skipped boot) and the once-per-id guards stay.
     pub(crate) fn reset_state(&mut self) {
         self.ready = false;
         self.transcript_path = None;
@@ -1492,6 +1498,8 @@ impl ChatState {
         self.fast_mode_notice = Value::Null;
         self.chat_command_model_notice = Value::Null;
         self.auto_mode_off_notice = Value::Null;
+        // Its button turns the advisor on in the session it names.
+        self.advisor_disabled_notice = Value::Null;
         self.mode_change_refused_notice = Value::Null;
         self.prev_fast_mode_state = Value::Null;
         self.prompt_suggestions.clear();
@@ -1507,7 +1515,7 @@ impl ChatState {
         self.tool_history.clear();
         self.session_title = Value::Null;
         self.goal = None;
-        self.permission_mode = Some(json!("default"));
+        self.mode_is(Some(json!("default")));
         self.model = Value::Null;
         self.effort = json!("auto");
         self.applied_effort = None;
@@ -2402,7 +2410,6 @@ mod tests {
         "longContextCreditsNudge",
         "authFailedNudge",
         "tokenExpiringNudge",
-        "advisorDisabledNotice",
         "todosStale",
         "sdkQueuedTurns",
     ];

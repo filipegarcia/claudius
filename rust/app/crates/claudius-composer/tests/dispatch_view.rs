@@ -90,7 +90,9 @@ impl ComposerTarget for Target {
         let v = match call {
             SessionCall::Send { .. } => json!({"ok": true}),
             SessionCall::CreateNewSession => json!("dispatch-s2"),
-            SessionCall::RenameTitle { .. } | SessionCall::SetGoal { .. } => json!({"ok": true}),
+            SessionCall::RenameTitle { .. }
+            | SessionCall::SetGoal { .. }
+            | SessionCall::EnterPlan => json!({"ok": true}),
             _ => return rx,
         };
         let _ = tx.send(v);

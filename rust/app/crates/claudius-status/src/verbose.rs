@@ -80,9 +80,8 @@ fn workspace_from(outcome: &FetchOutcome) -> Option<Value> {
 }
 
 /// `setVerbose(next)`'s PATCH body (useVerbose.ts:142): the workspace's
-/// defaults as the GET read them with `verbose` set, or `{ verbose }`
-/// alone when that read failed (a non-2xx). `None`: the read threw (a
-/// failed fetch, a body that isn't JSON) and nothing is sent.
+/// defaults as the GET read them with `verbose` set. `None`: they couldn't
+/// be read, and nothing is sent (the level alone would replace them all).
 pub fn patch_body(read: &FetchOutcome, next: Verbose) -> Option<String> {
     let mut d = Map::new();
     match read {
@@ -98,7 +97,7 @@ pub fn patch_body(read: &FetchOutcome, next: Verbose) -> Option<String> {
                 js::prop(Some(&ws), "defaults").unwrap_or(&Value::Null),
             );
         }
-        FetchOutcome::Response { .. } => {}
+        FetchOutcome::Response { .. } => return None,
     }
     d.insert("verbose".into(), json!(next.id()));
     Some(js_string::stringify(

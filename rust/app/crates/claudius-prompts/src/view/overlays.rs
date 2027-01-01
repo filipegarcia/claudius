@@ -31,19 +31,49 @@ use super::permission::{PermissionEvent, PermissionView};
 use super::plan::{PlanEvent, PlanView};
 use super::style::{Colors, h};
 use crate::announce::WaitingPromptTracker;
-use crate::arm::PromptArmTracker;
+use crate::arm::{PROMPT_ARM_GRACE_MS, PromptArmTracker};
 use crate::ask::{
     AskKey, AskMode, Reopen, ResurrectedAsk, answer_digit_index, answers_json,
     format_ask_as_prompt, questions_of, reopen_ask,
 };
 use crate::elicitation::{ElicitationCard, ElicitationDecision, elicitation_shows};
 use crate::permission::{Decision, PermissionAction, PermissionCard, focuses_decline};
-use crate::plan::PendingPlan;
+use crate::plan::{PLAN_SETTLED, PendingPlan};
 use crate::target::{PromptState, PromptTarget};
 use claudius_theme::chat::ChatSize;
 
 /// `showToast`'s default duration (ChatSurface.tsx:1156).
 pub const TOAST_MS: u64 = 2200;
+
+/// How long a card that came up in another's place, or right after a press,
+/// takes no click: the press was meant for what was there before.
+pub const CLICK_GRACE_MS: f64 = PROMPT_ARM_GRACE_MS;
+
+/// Swallows the presses inside its parent while `quiet` says so, before any
+/// button sees them.
+fn press_guard<T: 'static>(
+    view: WeakEntity<T>,
+    quiet: impl Fn(&mut T, &mut Context<T>) -> bool + 'static,
+) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let quiet = view.update(cx, |v, cx| quiet(v, cx)).unwrap_or(false);
+                if quiet && bounds.contains(&e.position) {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
 
 /// The focused text field's text, `None` when the focus isn't a text field
 /// (`document.activeElement` as `isTypingInField`, typing-focus.ts:30, and
@@ -99,6 +129,10 @@ pub struct PromptOverlays {
     toast_task: Option<Task<()>>,
     /// When each shown request armed (ms on the executor's clock).
     armed: Vec<(String, f64)>,
+    /// The last press in the window (ms on the executor's clock).
+    pressed_at: Option<f64>,
+    /// Presses on the cards don't count before then ([`CLICK_GRACE_MS`]).
+    quiet_until: Option<f64>,
     /// CC 2.1.327 — tracks recent field keystrokes so deliberate Esc denies
     /// a newly appeared prompt while mid-typing Esc is still held back.
     arm_tracker: PromptArmTracker,
@@ -166,6 +200,8 @@ impl PromptOverlays {
             toast: None,
             toast_task: None,
             armed: Vec::new(),
+            pressed_at: None,
+            quiet_until: None,
             arm_tracker: PromptArmTracker::new(),
             waiting_tracker: WaitingPromptTracker::new(),
             visible: true,
@@ -360,10 +396,27 @@ impl PromptOverlays {
     }
 
     /// Records a pointer press while a prompt is open (`notePointerdown`,
-    /// CC 2.1.327), clearing earlier typing evidence.
-    pub fn note_pointer_down(&mut self) {
+    /// CC 2.1.327), clearing earlier typing evidence; and when it was, for
+    /// the card that comes up next. Whether the cards take it.
+    pub fn note_pointer_down(&mut self, cx: &App) -> bool {
+        let now = self.now_ms(cx);
+        if self.quiet_until.is_some_and(|until| now < until) {
+            return false;
+        }
+        self.pressed_at = Some(now);
         let open = usize::from(self.permission.is_some()) + usize::from(self.elicitation.is_some());
         self.arm_tracker.note_pointer_down(open);
+        true
+    }
+
+    /// A card came up: with another in its place before (`replaced`), or
+    /// right after a press, it takes no click at first.
+    fn quiet_at_first(&mut self, replaced: bool, cx: &App) {
+        let now = self.now_ms(cx);
+        let recent = |at: f64| now - at < CLICK_GRACE_MS;
+        if replaced || self.pressed_at.is_some_and(recent) {
+            self.quiet_until = Some(now + CLICK_GRACE_MS);
+        }
     }
 
     fn now_ms(&self, cx: &App) -> f64 {
@@ -391,6 +444,8 @@ impl PromptOverlays {
     fn sync(&mut self, cx: &mut Context<Self>) {
         let state = PromptState::read(&*self.target);
         let colors = self.colors;
+        let replaced =
+            self.permission.is_some() || self.elicitation.is_some() || self.plan.is_some();
 
         // The permission card, one per request.
         match &state.permission {
@@ -409,6 +464,7 @@ impl PromptOverlays {
                     v.update(cx, |v, cx| v.refresh(card, cx));
                 } else {
                     self.arm(&card.request_id, cx);
+                    self.quiet_at_first(replaced, cx);
                     self.focus_decline = card.default_to_no;
                     let v = cx.new(|cx| PermissionView::new(card, colors, cx));
                     let sub = cx.subscribe(&v, |this: &mut Self, v, e: &PermissionEvent, cx| {
@@ -446,6 +502,7 @@ impl PromptOverlays {
                     v.update(cx, |v, cx| v.refresh(card, cx));
                 } else {
                     self.arm(&format!("elicitation:{}", card.request_id), cx);
+                    self.quiet_at_first(replaced, cx);
                     let v = cx.new(|_| ElicitationView::new(card, colors));
                     let sub = cx.subscribe(&v, |this: &mut Self, v, e: &ElicitationEvent, cx| {
                         let id = v.read(cx).card.request_id.clone();
@@ -469,15 +526,19 @@ impl PromptOverlays {
             }
         }
 
-        // The plan overlay, unkeyed while a plan is pending.
+        // The plan overlay, one per request: what was edited or typed for
+        // one plan isn't the next one's.
         let auto_mode_available = !self.target.auto_mode_disabled();
         match PendingPlan::from_state(&state.plan) {
             Some(plan) => match &self.plan {
-                Some(v) => v.update(cx, |v, cx| {
-                    v.set_auto_mode_available(auto_mode_available, cx);
-                    v.refresh(plan, cx);
-                }),
-                None => {
+                Some(v) if v.read(cx).plan.request_id == plan.request_id => {
+                    v.update(cx, |v, cx| {
+                        v.set_auto_mode_available(auto_mode_available, cx);
+                        v.refresh(plan, cx);
+                    });
+                }
+                _ => {
+                    self.quiet_at_first(replaced, cx);
                     let size = self.chat_size;
                     let v = cx.new(|cx| {
                         let mut v = PlanView::new(plan, colors);
@@ -485,11 +546,17 @@ impl PromptOverlays {
                         v.set_auto_mode_available(auto_mode_available, cx);
                         v
                     });
-                    let sub = cx.subscribe(&v, |this: &mut Self, _, e: &PlanEvent, cx| {
+                    let sub = cx.subscribe(&v, |this: &mut Self, v, e: &PlanEvent, cx| {
                         let PlanEvent::Resolve(r) = e.clone();
-                        let decision = r.decision.clone();
-                        this.target
-                            .act(Box::new(move |s, env| s.resolve_plan(&decision, env)));
+                        let id = v.read(cx).plan.request_id.clone();
+                        let now = PendingPlan::from_state(&PromptState::read(&*this.target).plan);
+                        if now.is_none_or(|p| p.request_id != id) {
+                            this.show_toast(PLAN_SETTLED.to_owned(), cx);
+                            return;
+                        }
+                        this.target.act(Box::new(move |s, env| {
+                            s.resolve_plan_request(&id, &r.decision, env)
+                        }));
                         this.show_toast(r.toast.to_owned(), cx);
                     });
                     self.unsubscribe("plan");
@@ -572,11 +639,8 @@ impl PromptOverlays {
                 }));
             }
             PermissionAction::SwitchToAutoAndAllow => {
-                self.target
-                    .act(Box::new(|s, env| s.set_permission_mode("auto", env)));
-                let decision = Decision::AllowOnce.to_json();
                 self.target.act(Box::new(move |s, env| {
-                    s.resolve_permission(&request_id, &decision, env)
+                    s.allow_in_auto_mode(&request_id, env)
                 }));
             }
         }
@@ -747,19 +811,9 @@ impl Render for PromptOverlays {
         let c = self.colors;
         // The window's own capture listener: a press on a card, whose
         // backdrop keeps the pointer from what's under it, counts too.
-        let this = cx.entity().downgrade();
-        let presses = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Capture {
-                        let _ = this.update(cx, |this, _| this.note_pointer_down());
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_0();
+        let presses = press_guard(cx.entity().downgrade(), |this, cx| {
+            !this.note_pointer_down(cx)
+        });
         let mut root = div().debug_selector(|| "prompt-overlays".into());
         if !self.split_ask {
             // Before the focused option's own release listener: see
@@ -1003,6 +1057,9 @@ pub struct DockedPermission {
     colors: Colors,
     chat_size: ChatSize,
     view: Option<Entity<PermissionView>>,
+    /// Until when it takes no press ([`CLICK_GRACE_MS`]): it came up in
+    /// another's place.
+    quiet_until: Option<Instant>,
     _sub: Option<Subscription>,
     _listen: Task<()>,
 }
@@ -1015,6 +1072,7 @@ impl DockedPermission {
             colors: Colors::of(theme),
             chat_size: ChatSize::default(),
             view: None,
+            quiet_until: None,
             _sub: None,
             _listen: listen,
         };
@@ -1064,6 +1122,10 @@ impl DockedPermission {
             v.update(cx, |v, cx| v.refresh(card, cx));
             return;
         }
+        if self.view.is_some() {
+            let grace = Duration::from_millis(CLICK_GRACE_MS as u64);
+            self.quiet_until = Some(cx.background_executor().now() + grace);
+        }
         let colors = self.colors;
         let v = cx.new(|cx| PermissionView::new(card, colors, cx));
         let sub = cx.subscribe(&v, |this: &mut Self, v, e: &PermissionEvent, cx| {
@@ -1083,13 +1145,19 @@ impl DockedPermission {
 }
 
 impl Render for DockedPermission {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(view) = self.view.clone() else {
             return div();
         };
+        let guard = press_guard(cx.entity().downgrade(), |this: &mut Self, cx| {
+            let now = cx.background_executor().now();
+            this.quiet_until.is_some_and(|until| now < until)
+        });
         let (col, _) = density::chat_column(window.viewport_size().width, self.chat_size);
         div()
             .debug_selector(|| "permission-nonblocking-dock".into())
+            .relative()
+            .child(guard)
             .w_full()
             .px(px(16.))
             .mb(px(8.))

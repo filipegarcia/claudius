@@ -626,12 +626,28 @@ fn run_native_effort_notes_a_wait() {
 }
 
 #[test]
-fn run_native_plan_sets_the_mode_and_sends_the_rest() {
-    let a = send("/plan do it", &facts());
+fn run_native_plan_sends_the_rest_once_the_mode_is_on() {
+    let a = send("/plan", &facts());
     assert!(
         matches!(&a[0], Action::Call { call: SessionCall::SetPermissionMode { mode }, .. } if mode == "plan")
     );
-    assert_eq!(sent(&a), [("do it", SendOpts::default(), false)]);
+    let a = send("/plan do it", &facts());
+    let [
+        Action::Call {
+            call: SessionCall::EnterPlan,
+            then: Some(then),
+        },
+    ] = a.as_slice()
+    else {
+        panic!("{a:?}");
+    };
+    let on = settle(then, Settled::Call(Some(&json!({ "ok": true }))));
+    assert_eq!(sent(&on), [("do it", SendOpts::default(), true)]);
+    for lost in [Some(json!({ "ok": false, "error": "offline" })), None] {
+        let off = settle(then, Settled::Call(lost.as_ref()));
+        assert!(sent(&off).is_empty(), "{off:?}");
+        assert!(matches!(off.last(), Some(Action::Undelivered { .. })));
+    }
 }
 
 fn goal_start(delivered: bool, send_if_goal_fails: bool) -> GoalStart {

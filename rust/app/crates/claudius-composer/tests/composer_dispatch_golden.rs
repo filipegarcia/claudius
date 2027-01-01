@@ -231,6 +231,10 @@ fn the_dispatch_makes_the_calls_the_ts_makes() {
         if name == "an alias, other case" {
             continue;
         }
+        // The text waits until plan mode is on (`dispatch/tests.rs`).
+        if name == "/plan write the tests first" {
+            continue;
+        }
         let facts = facts_of(&c["facts"]);
         let images = &c["images"];
         let text = c["text"].as_str().unwrap();

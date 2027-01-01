@@ -2110,6 +2110,10 @@ async fn the_client_acceptance_log_is_what_the_server_sends() {
         std::fs::write(&path, &got).unwrap();
         return;
     }
+    // The prompts left list the plans too, none here; the log is from before.
+    let plans = r#",\"plans\":[]"#;
+    assert!(got.contains(plans));
+    let got = got.replace(plans, "");
     if got != want {
         let keep = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("client_acceptance_sse.fresh.json");

@@ -41,8 +41,8 @@ pub enum PlanEvent {
     Resolve(PlanResolution),
 }
 
-/// The overlay over a pending plan. ChatSurface mounts it unkeyed while a
-/// plan is pending, so its form outlives a plan that replaces the shown one.
+/// The overlay over one pending plan: the host makes a new one for the next
+/// request.
 pub struct PlanView {
     pub(crate) plan: PendingPlan,
     pub(crate) form: PlanForm,
@@ -292,7 +292,7 @@ impl PlanView {
         }
     }
 
-    /// The pending plan changed (a re-emit or a replacement): the form stays.
+    /// The pending plan was sent again: the form stays.
     pub fn refresh(&mut self, plan: PendingPlan, cx: &mut Context<Self>) {
         if plan != self.plan {
             self.plan = plan;

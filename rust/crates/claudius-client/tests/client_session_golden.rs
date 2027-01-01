@@ -258,7 +258,25 @@ impl<'f> Harness<'f> {
 const DRIFT: &[(&str, usize, &str)] = &[
     // The turn limit is said in the chat (GF530).
     ("aborted and errored turns", 13, "errors"),
+    // A plan settled elsewhere closes its card (GF419).
+    ("prompts-settled", 10, "pendingPlan"),
+    // A mode whose request fails isn't kept, and a notice says so (GF769).
+    (MODE, 1, "permissionMode"),
+    (MODE, 1, "modeChangeRefusedNotice"),
+    (MODE, 2, "permissionMode"),
+    (MODE, 2, "modeChangeRefusedNotice"),
+    (MODE, 5, "permissionMode"),
+    (MODE, 5, "modeChangeRefusedNotice"),
+    (MODE, 6, "modeChangeRefusedNotice"),
+    (MODE_REFUSED, 13, "permissionMode"),
+    (MODE_REFUSED, 13, "modeChangeRefusedNotice"),
+    (MODE_REFUSED, 14, "permissionMode"),
+    (MODE_REFUSED, 14, "modeChangeRefusedNotice"),
+    // The notice's id only: two more were drawn before it.
+    (MODE_REFUSED, 15, "modeChangeRefusedNotice"),
 ];
+const MODE: &str = "prompts-setPermissionMode";
+const MODE_REFUSED: &str = "prompts-setPermissionMode refused";
 
 /// Where the recording predates a `use-session.ts` change of main's
 /// 2026-12-20 merge that the port has followed (R14z1): `(scenario, what,
@@ -692,6 +710,9 @@ fn rebase(state: &ChatState, want: &Value, keys: &[&str]) -> ChatState {
     for k in keys {
         match *k {
             "messages" => s.messages = serde_json::from_value(want[*k].clone()).unwrap(),
+            "pendingPlan" => s.pending_plan = want[*k].clone(),
+            "permissionMode" => s.permission_mode = Some(want[*k].clone()),
+            "modeChangeRefusedNotice" => s.mode_change_refused_notice = want[*k].clone(),
             "chatCommandModelNotice" => s.chat_command_model_notice = want[*k].clone(),
             "errors" => s.errors = serde_json::from_value(want[*k].clone()).unwrap(),
             other => panic!("DRIFT key {other} can't be rebased"),
@@ -800,6 +821,7 @@ fn resolution(action: &Action, outcome: Value) -> Value {
         Action::RenameTitle => "renameTitle",
         Action::SetGoal => "setGoal",
         Action::ClearGoal => "clearGoal",
+        Action::EnterPlan => "enterPlan",
         Action::SubmitFeedback => "submitFeedback",
         Action::CreateNewSession => "createNewSession",
         Action::RefreshSessions => "refreshSessions",

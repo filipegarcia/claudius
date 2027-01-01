@@ -359,6 +359,11 @@ async fn ask_and_plan_prompts() {
         evs.iter()
             .any(|e| e["type"] == "mode_changed" && e["mode"] == "acceptEdits")
     );
+    // The other windows close the card.
+    assert!(evs.iter().any(|e| e["type"] == "prompt_settled"
+        && e["kind"] == "plan"
+        && e["requestId"] == plan["requestId"]));
+    assert!(s.pending_plans().is_empty());
     assert_eq!(
         evs.iter().find_map(assistant_text),
         Some(r#"plan:allow:"2. edited""#)

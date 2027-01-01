@@ -794,10 +794,16 @@ impl ComposerView {
         // The messages without an answer yet: no task of the view's runs any
         // more on a quit (GF724).
         let model = &self.model;
+        let mut kept = false;
         let sent: Vec<Unsent> = std::mem::take(&mut self.outgoing)
             .into_iter()
             .filter_map(|(token, answer)| {
                 let (session, text, images) = model.sent_with(token)?;
+                if model.waits_for_plan_mode(token) {
+                    // Not sent, whatever the answer.
+                    kept |= self.target.save_to_draft(&session, &text, &images);
+                    return None;
+                }
                 Some(Unsent {
                     session,
                     text,
@@ -806,7 +812,8 @@ impl ComposerView {
                 })
             })
             .collect();
-        if !sent.is_empty() && self.target.keep_unsent(sent) {
+        let none_left = kept && sent.is_empty();
+        if none_left || !sent.is_empty() && self.target.keep_unsent(sent) {
             self.handed_over.set(true);
         }
     }
@@ -1970,6 +1977,7 @@ impl ComposerView {
         cx: &mut Context<Self>,
     ) {
         let prompt = self.model.sent_with(token);
+        let for_plan = self.model.waits_for_plan_mode(token);
         let target = self.target.clone();
         let rx = rx.shared();
         self.outgoing.insert(token, rx.clone());
@@ -1998,7 +2006,7 @@ impl ComposerView {
                 this.run(more, window, cx);
             });
             if told.is_err()
-                && undelivered
+                && (undelivered || for_plan)
                 && let Some((session, text, images)) = prompt
             {
                 target.save_to_draft(&session, &text, &images);

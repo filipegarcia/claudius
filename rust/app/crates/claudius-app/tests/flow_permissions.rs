@@ -216,6 +216,8 @@ fn card_button(name: &str) -> &'static str {
 fn allow_once(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
     let (card, form) = modal(shell, cx).expect("the permission modal");
     assert!(card.buttons(&form).contains(&"Allow once"));
+    // A card that took another's place takes no click at first.
+    cx.executor().advance_clock(Duration::from_millis(500));
     cx.click(card_button("Allow once"));
 }
 

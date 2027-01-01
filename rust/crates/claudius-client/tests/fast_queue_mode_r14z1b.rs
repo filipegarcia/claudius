@@ -201,9 +201,13 @@ fn a_substituted_mode_raises_the_notice_as_such() {
     // `substituted` without `requested`: the mode asked for.
     let s = mode_reply(200, json!({ "mode": "default", "substituted": {} }));
     assert_eq!(s.mode_change_refused_notice["requested"], "plan");
-    // Another status isn't read.
-    let s = mode_reply(500, json!({ "mode": "default", "substituted": {} }));
-    assert_eq!(s.mode_change_refused_notice, Value::Null);
+    // Another status is a failure: the mode before, and why.
+    let s = mode_reply(500, json!({ "mode": "plan", "substituted": {} }));
+    assert_eq!(s.permission_mode, Some(json!("default")));
+    let n = &s.mode_change_refused_notice;
+    assert_eq!(n.get("kind"), None);
+    assert_eq!(n["requested"], "plan");
+    assert_eq!(n["reason"], "HTTP 500");
     // A 409 is still a refusal, with no `kind`.
     let s = mode_reply(
         409,
