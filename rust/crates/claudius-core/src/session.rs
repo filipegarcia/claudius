@@ -3366,6 +3366,17 @@ impl Session {
         if let Some(dirs) = o.additional_directories.as_ref().filter(|d| !d.is_empty()) {
             opts.additional_directories = dirs.iter().map(PathBuf::from).collect();
         }
+        if !restricted {
+            let [rules, dirs] = crate::project_grants::for_chat(&self.cwd);
+            opts.allowed_tools.extend(rules);
+            let home = paths::home_dir();
+            let base = PathBuf::from(&self.cwd);
+            let full = |d: &String| match d.strip_prefix("~/") {
+                Some(rest) => home.join(rest),
+                None => base.join(d),
+            };
+            opts.additional_directories.extend(dirs.iter().map(full));
+        }
         if let Some(p) = o
             .plan_mode_instructions
             .as_ref()
@@ -5483,14 +5494,20 @@ impl Session {
             };
             let updated_permissions = destination.map(|dest| {
                 let narrow = allow_rule_suggestions(p.suggestions.as_ref());
-                if narrow.is_empty() {
+                let updates: Vec<Value> = if narrow.is_empty() {
                     vec![json!({"type": "addRules", "behavior": "allow", "rules": [{"toolName": p.tool_name}], "destination": dest})]
                 } else {
                     narrow
                         .iter()
                         .map(|u| json!({"type": "addRules", "behavior": "allow", "rules": u["rules"], "destination": dest}))
                         .collect()
+                };
+                if dest == "projectSettings" {
+                    let rules = updates.iter().filter_map(|u| u["rules"].as_array());
+                    let rules: Vec<Value> = rules.flatten().cloned().collect();
+                    crate::project_grants::note_rules(&self.cwd, &rules);
                 }
+                updates
             });
             let _ = p.tx.send(PermissionResult::Allow {
                 updated_input: Some(input),
