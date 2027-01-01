@@ -386,6 +386,20 @@ impl Live<'_> {
         }
         self.0.build(picked)
     }
+    /// The same, each with the program that wrote it, as its record says.
+    pub fn build_named(&self, picked: &[usize]) -> Result<Vec<(Value, Option<String>)>, Stale> {
+        #[derive(serde::Deserialize)]
+        struct By {
+            entrypoint: Option<String>,
+        }
+        if picked.is_empty() {
+            return Ok(vec![]);
+        }
+        self.0.build_with(picked, |line| {
+            let by = serde_json::from_str::<By>(line).ok();
+            by.and_then(|by| by.entrypoint)
+        })
+    }
 }
 
 impl Snapshot {
@@ -428,10 +442,20 @@ impl Snapshot {
 
     /// The messages of `items` (plan indices).
     fn build(&self, items: &[usize]) -> Result<Vec<Value>, Stale> {
+        let all = self.build_with(items, |_| ())?;
+        Ok(all.into_iter().map(|(m, ())| m).collect())
+    }
+
+    /// Each with what `f` makes of its line.
+    fn build_with<T: Send>(
+        &self,
+        items: &[usize],
+        f: impl Fn(&str) -> T + Sync,
+    ) -> Result<Vec<(Value, T)>, Stale> {
         let runs = self.par_runs(items, |run| {
             let mut scratch = Vec::new();
             run.iter()
-                .map(|&i| self.message(i, &mut scratch))
+                .map(|&i| self.message_with(i, &mut scratch, &f))
                 .collect::<Result<Vec<_>, _>>()
         })?;
         self.still_same()?;
@@ -479,6 +503,15 @@ impl Snapshot {
     }
 
     fn message(&self, i: usize, scratch: &mut Vec<u8>) -> Result<Value, Stale> {
+        Ok(self.message_with(i, scratch, |_| ())?.0)
+    }
+
+    fn message_with<T>(
+        &self,
+        i: usize,
+        scratch: &mut Vec<u8>,
+        f: impl FnOnce(&str) -> T,
+    ) -> Result<(Value, T), Stale> {
         let item = self.planned.plan.items[i];
         let bytes = match &self.lines {
             Lines::Buffer(b) => &b[item.start..item.start + item.len],
@@ -490,10 +523,9 @@ impl Snapshot {
             }
         };
         crate::read_meter::note(&self.path, |r| r.built += 1);
-        self.planned
-            .plan
-            .message(i, &decode(bytes))
-            .ok_or(Stale::Wrong)
+        let line = decode(bytes);
+        let message = self.planned.plan.message(i, &line).ok_or(Stale::Wrong)?;
+        Ok((message, f(&line)))
     }
 
     /// A cached plan's file still is what the plan was made from.

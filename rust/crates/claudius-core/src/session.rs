@@ -57,6 +57,7 @@ use crate::{log, now_ms, paths, sessions_store};
 /// The create route's untyped option reads (S27d).
 pub mod create_options;
 /// `sendInput`'s reads of the raw input: slash parts, image blocks (S29).
+mod elsewhere;
 mod input;
 /// The live-`system/init` hooks behind [`Session::broadcast`] (S28a).
 mod live_init;
@@ -68,6 +69,7 @@ pub mod transcript_dir;
 mod recovery;
 mod untaken;
 
+pub(crate) use elsewhere::Wait;
 pub use recovery::Replay;
 
 pub use replay_buffer::BUFFER_CAP;
@@ -477,6 +479,8 @@ struct State {
     loops: crate::session_loops::LoopTracker,
     /// Those of a terminal on the same transcript.
     loops_elsewhere: crate::session_loops::LoopTracker,
+    /// What another program does with the same chat.
+    elsewhere: elsewhere::Elsewhere,
     /// `recentReadPaths`: every file the model has Read this session, in
     /// first-read order. Never pruned; re-seeded after each compaction.
     recent_read_paths: indexmap::IndexSet<String>,
@@ -2962,6 +2966,7 @@ impl Session {
     /// What [`Self::start_with`] reads of the transcripts it resumes: the
     /// history, the title, the cost checkpoint and the usage totals.
     fn load_history(&self) {
+        self.with(|st| st.elsewhere.history_read_at = now_ms());
         if let Some(resume) = self.opts.resume.as_deref() {
             self.replay_transcript(resume);
         }
@@ -4172,6 +4177,9 @@ impl Session {
                 let _ = tx.send(ready);
             }
             let _ = tx.send(json!({"type": "mode_changed", "mode": st.permission_mode}));
+            if let Some(ev) = st.open_elsewhere_event() {
+                let _ = tx.send(ev);
+            }
             // `this.model ?? this.sdkModel`, re-emitted when truthy: the raw
             // value a switch stored (`5`, `[]`), and none for `""` / `0`.
             let model = match st.model_value() {
@@ -4590,6 +4598,7 @@ impl Session {
             || self.with(|st| {
                 let waits = || st.queue.iter().any(|r| !r.held_by_stop);
                 st.recovering
+                    || st.waits_for_restart()
                     || (!st.queue_dispatch_asap && (!st.is_idle_for_dispatch() || waits()))
             });
         if queue {
@@ -4902,6 +4911,14 @@ impl Session {
         }
         self.load_queue(order);
         if self.with(|st| st.queue.is_empty() || !st.is_idle_for_dispatch()) {
+            return;
+        }
+        // The restarted CLI sends it (GF1033).
+        if self.with(|st| st.waits_for_restart()) {
+            if self.with(|st| !unless_held || st.queue.iter().any(|r| !r.held_by_stop)) {
+                let (mgr, id) = (self.manager(), self.id.clone());
+                tokio::spawn(async move { mgr.for_send(&id, false).await.map(drop) });
+            }
             return;
         }
         // The TS stops at a held head. What was queued after the Stop goes
@@ -6409,7 +6426,7 @@ impl Session {
                     times.push(carried);
                 }
             });
-            Ok((disk.len(), disk.build(&picked)?, times))
+            Ok((disk.len(), disk.build_named(&picked)?, times))
         });
         let (disk_len, missing, times) = match read {
             Ok(read) => read,
@@ -6430,15 +6447,21 @@ impl Session {
         } else {
             self.read_fork_lineage(&self.id, &file)
         };
+        let own = if missing.is_empty() {
+            String::new()
+        } else {
+            self.own_entrypoint()
+        };
         self.with(|st| {
             // Looked at again: the CLI may have sent some meanwhile.
             let mut added = 0;
-            for (m, at) in missing.into_iter().zip(times) {
+            for ((m, by), at) in missing.into_iter().zip(times) {
                 let known = m.get("uuid").and_then(Value::as_str);
                 if known.is_none_or(|uuid| st.sent.has(uuid)) {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
+                st.note_outside(&m, at, by.as_deref(), &own);
                 st.track_scheduled_loops(&m, at, true);
                 let mut ev = json!({"type": "sdk", "message": m});
                 if let Some(a) = at {

@@ -100,6 +100,11 @@ payload!(
 );
 
 payload!(
+    /// Rust only (GF1034): where else the chat is open now, or `null`.
+    OpenElsewhereEvent { info: "info" }
+);
+
+payload!(
     /// `SessionErrorEvent`.
     ErrorEvent {
         message: "message",
@@ -227,6 +232,7 @@ pub enum ServerEvent {
     Ready(ReadyEvent),
     HolderChanged(HolderChangedEvent),
     ClaimLost(ClaimLostEvent),
+    OpenElsewhere(OpenElsewhereEvent),
     Error(ErrorEvent),
     CwdChanged(CwdChangedEvent),
     SessionTitle(SessionTitleEvent),
@@ -347,6 +353,9 @@ impl<'de> Deserialize<'de> for SinglePassServerEvent {
                             "claim_lost" => Some(ServerEvent::ClaimLost(
                                 ClaimLostEvent::from_map_access(&mut map)?,
                             )),
+                            "open_elsewhere" => Some(ServerEvent::OpenElsewhere(
+                                OpenElsewhereEvent::from_map_access(&mut map)?,
+                            )),
                             "error" => {
                                 Some(ServerEvent::Error(ErrorEvent::from_map_access(&mut map)?))
                             }
@@ -453,6 +462,7 @@ impl ServerEvent {
             "ready" => Self::Ready(ReadyEvent::from_map(obj)),
             "holder_changed" => Self::HolderChanged(HolderChangedEvent::from_map(obj)),
             "claim_lost" => Self::ClaimLost(ClaimLostEvent::from_map(obj)),
+            "open_elsewhere" => Self::OpenElsewhere(OpenElsewhereEvent::from_map(obj)),
             "error" => Self::Error(ErrorEvent::from_map(obj)),
             "cwd_changed" => Self::CwdChanged(CwdChangedEvent::from_map(obj)),
             "session_title" => Self::SessionTitle(SessionTitleEvent::from_map(obj)),

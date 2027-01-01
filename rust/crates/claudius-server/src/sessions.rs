@@ -464,6 +464,9 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
             tracing::error!(target: log::API, "[api/sessions] initialDraftText write failed: {e}");
         }
     }
+    if let Some(info) = &open_elsewhere {
+        s.opened_elsewhere(info.clone());
+    }
     let mut out = json!({"id": s.id, "cwd": s.cwd});
     // `{ …, model: session.model }`: the body's own value, and no key at all
     // when the session has no model (`undefined`).
@@ -667,11 +670,11 @@ async fn input_once(
     let images = b.get("images");
     // CC 2.1.311 — the CLI ended on its own (a crash, a non-zero exit):
     // `send_input` would silently drop this message while we answered `ok`.
-    // `restart_if_dead` hands back the live session unchanged, rebuilds a dead
+    // `for_send` hands back the live session unchanged, rebuilds a dead
     // one from its transcript, or joins a rebuild another send started; if it
     // can't, say so instead of pretending the message went through.
-    let s = match app.mgr.restart_if_dead(id, false).await {
-        Ok(live) => live.session,
+    let s = match app.mgr.for_send(id, false).await {
+        Ok(live) => live,
         Err(reason) => return Some(dead_session(&reason)),
     };
     let came_up = !s.is_dead();
@@ -1645,8 +1648,8 @@ async fn queue_send_now(
     // and drop it while we answered `ok`. Restart it first (or join a rebuild
     // already under way); the rebuilt session drains the persisted queue on
     // start, so a row it already sent reads as "already on its way".
-    let s = match app.mgr.restart_if_dead(&id, false).await {
-        Ok(live) => live.session,
+    let s = match app.mgr.for_send(&id, true).await {
+        Ok(live) => live,
         Err(reason) => return dead_session(&reason),
     };
     // `sendQueuedNow` throws on a database error or images it can't send.
@@ -1658,8 +1661,8 @@ async fn queue_send_now(
 
 async fn queue_send_all(State(app): State<AppState>, Path(id): Path<String>) -> Response {
     // CC 2.1.311, as `queue_send_now` above.
-    let s = match app.mgr.restart_if_dead(&id, false).await {
-        Ok(live) => live.session,
+    let s = match app.mgr.for_send(&id, true).await {
+        Ok(live) => live,
         Err(reason) => return dead_session(&reason),
     };
     let Ok(dispatched) = s.send_all_queued() else {

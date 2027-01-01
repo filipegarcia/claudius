@@ -293,6 +293,8 @@ pub struct ChatState {
     /// the session it was found for (`openElsewhere`); see
     /// [`ChatState::open_elsewhere_notice`].
     pub open_elsewhere: Option<(String, claudius_core::peer_source::OpenElsewhereInfo)>,
+    /// The notice the user closed.
+    pub(crate) dismissed_elsewhere: Option<(String, claudius_core::peer_source::OpenElsewhereInfo)>,
     /// The transcript, each message shared (U04d): a snapshot
     /// (`ChatState::clone`) copies the list of pointers, and an event that
     /// writes a message copies only that one ([`MessageSlot::message_mut`]).
@@ -529,6 +531,7 @@ impl ChatState {
             resting_id: None,
             owned_elsewhere: Some(Value::Null),
             open_elsewhere: None,
+            dismissed_elsewhere: None,
             messages: Vec::new(),
             message_index: Default::default(),
             system_entries: Vec::new(),
@@ -992,6 +995,27 @@ mod tests {
             .collect();
         assert_eq!(uuids, ["early", "late"]);
         assert_eq!(s.messages[0].uuid, "late", "the state keeps arrival order");
+    }
+
+    /// GF1034: the server says when the chat is open elsewhere, and no longer.
+    #[test]
+    fn the_open_elsewhere_notice_comes_and_goes() {
+        let mut s = ChatState::new("tab-1");
+        s.session_id = Some("s1".into());
+        let pid = |s: &ChatState| s.open_elsewhere_notice().map(|i| i.pid);
+        let there = json!({"pid": 7, "name": null, "entrypoint": "cli"});
+        s.on_open_elsewhere(Some(&there));
+        assert_eq!(pid(&s), Some(7));
+        s.dismiss_open_elsewhere();
+        // Connected again.
+        s.on_open_elsewhere(Some(&there));
+        assert_eq!(pid(&s), None);
+        s.on_open_elsewhere(Some(&json!({"pid": 8})));
+        assert_eq!(pid(&s), Some(8));
+        s.on_open_elsewhere(Some(&Value::Null));
+        assert_eq!(pid(&s), None);
+        s.on_open_elsewhere(Some(&there));
+        assert_eq!(pid(&s), Some(7));
     }
 
     #[test]

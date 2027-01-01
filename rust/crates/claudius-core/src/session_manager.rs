@@ -14,7 +14,7 @@ use crate::permission_mode_record::{
     PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
 };
 use crate::session::{
-    EndIf, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions,
+    EndIf, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions, Wait,
 };
 use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
 use crate::{log, paths, sessions_store, workspaces};
@@ -649,8 +649,18 @@ impl SessionManager {
             loop {
                 tokio::time::sleep(every).await;
                 let Some(m) = me.upgrade() else { return };
-                for s in m.list() {
-                    m.check_claim(&s);
+                let mut live = m.list();
+                live.retain(|s| m.check_claim(s).is_none() && !s.is_dead());
+                if !live.is_empty() {
+                    m.look_elsewhere(live.clone()).await;
+                }
+                for s in live {
+                    // What waited may be over (GF1033).
+                    let waits = s.waits_for_restart() && s.has_message_to_send();
+                    if waits && !s.is_open_elsewhere() && !s.has_running_work() {
+                        let m = m.clone();
+                        tokio::spawn(async move { m.for_send(&s.id, false).await.map(drop) });
+                    }
                 }
                 let mut inner = m.inner_unpoisoned();
                 if inner.sessions.is_empty() {
@@ -959,12 +969,13 @@ impl SessionManager {
     /// Replace `old` with a new session under the same id, resumed with
     /// `opts`: the id goes from `old` to the new start in one step, and the
     /// start waits for `old`'s CLI. `None` when `old` is no longer bound, or
-    /// when `admit` (asked in the same step) refuses.
+    /// when `when` or `admit` (asked in the same step) refuses.
     fn rebuild(
         self: &Arc<Self>,
         old: &Arc<Session>,
         opts: SessionOptions,
         dead: bool,
+        when: EndIf,
         on_started: Option<OnStarted>,
         admit: impl FnOnce(&mut Inner) -> bool,
     ) -> Result<Option<Started>, CreateError> {
@@ -977,7 +988,7 @@ impl SessionManager {
             if !is_bound(&inner, old) || !admit(&mut inner) {
                 return Ok(None);
             }
-            let Some(closing) = self.unbind_in(&mut inner, old, EndIf::Always) else {
+            let Some(closing) = self.unbind_in(&mut inner, old, when) else {
                 return Ok(None);
             };
             match self.starting_in(&mut inner, session, Some(old.clone()), dead) {
@@ -1046,7 +1057,14 @@ impl SessionManager {
             resume_session_at: Some(resume_at.to_owned()),
             ..old.rebuild_options()
         };
-        match self.rebuild(&old, opts, false, Some(Box::new(resend)), |_| true)? {
+        match self.rebuild(
+            &old,
+            opts,
+            false,
+            EndIf::Always,
+            Some(Box::new(resend)),
+            |_| true,
+        )? {
             Some(start) => settled(start).await?,
             None => return Err(RecoverError::Gone),
         };
@@ -1062,7 +1080,9 @@ impl SessionManager {
             let Some(old) = self.bound(id).await else {
                 return Err(RecoverError::Gone);
             };
-            if let Some(start) = self.rebuild(&old, old.rebuild_options(), false, None, |_| true)? {
+            let opts = old.rebuild_options();
+            let rebuilt = self.rebuild(&old, opts, false, EndIf::Always, None, |_| true)?;
+            if let Some(start) = rebuilt {
                 settled(start).await?;
                 return Ok(());
             }
@@ -1175,7 +1195,14 @@ impl SessionManager {
                 refused.is_none()
             };
             let failed = |e: CreateError| DeadReason::Failed(e.to_string());
-            let rebuilt = self.rebuild(&existing, existing.rebuild_options(), true, None, admit);
+            let rebuilt = self.rebuild(
+                &existing,
+                existing.rebuild_options(),
+                true,
+                EndIf::Always,
+                None,
+                admit,
+            );
             if let Some(start) = rebuilt.map_err(failed)? {
                 let session = settled(start).await.map_err(|e| match e {
                     CreateError::Removed => DeadReason::Gone,
@@ -1190,6 +1217,76 @@ impl SessionManager {
                 return Err(reason);
             }
         }
+    }
+
+    /// The session to send a message of the user's to: [`Self::restart_if_dead`],
+    /// and after a turn in another program, one that knows it (GF1033). Our
+    /// idle CLI is then started again on the transcript, which the TS doesn't
+    /// do. While the other program still has the chat open, or something runs
+    /// in our CLI, the session stays as it is and holds the message itself
+    /// ([`Session::submit`]); `now` is the user's "Send now", which restarts
+    /// over the other program but never ends what runs.
+    pub async fn for_send(
+        self: &Arc<Self>,
+        id: &str,
+        now: bool,
+    ) -> Result<Arc<Session>, DeadReason> {
+        loop {
+            let live = self.restart_if_dead(id, false).await?;
+            let s = live.session;
+            if live.restarted || s.is_dead() {
+                return Ok(s);
+            }
+            // The watcher may be late, or not run.
+            let read = s.clone();
+            crate::off_workers(move || read.resync()).await;
+            if !s.waits_for_restart() {
+                return Ok(s);
+            }
+            if s.has_running_work() {
+                if !now {
+                    s.explain_wait(Wait::Work);
+                }
+                return Ok(s);
+            }
+            self.look_elsewhere(vec![s.clone()]).await;
+            if !now && s.is_open_elsewhere() {
+                s.explain_wait(Wait::Open);
+                return Ok(s);
+            }
+            let failed = |e: CreateError| DeadReason::Failed(e.to_string());
+            let opts = s.rebuild_options();
+            let rebuilt = self.rebuild(&s, opts, false, EndIf::Idle, None, |_| true);
+            match rebuilt.map_err(failed)? {
+                Some(start) => {
+                    return settled(start).await.map_err(|e| match e {
+                        CreateError::Removed => DeadReason::Gone,
+                        e => failed(e),
+                    });
+                }
+                // At work again: the message goes along, or queues.
+                None if self.is_bound(&s) => return Ok(s),
+                // Another message was first.
+                None => {}
+            }
+        }
+    }
+
+    /// Tells `sessions` where else they are open (GF1034).
+    async fn look_elsewhere(&self, sessions: Vec<Arc<Session>>) {
+        crate::off_workers(move || {
+            let ids = sessions.iter().map(|s| s.id.clone()).collect();
+            let roots = crate::peer_source::default_roots();
+            let mut open = crate::peer_source::sessions_open_elsewhere(&roots, &ids);
+            for s in sessions {
+                // Ours has a record there too.
+                let own = s.cli_pid().map(i64::from);
+                let found = open.remove(&s.id).unwrap_or_default();
+                let other = found.into_iter().find(|i| Some(i.pid) != own);
+                s.set_open_elsewhere(other.filter(|_| own.is_some()));
+            }
+        })
+        .await;
     }
 
     fn schedule_reap_in(self: &Arc<Self>, inner: &mut Inner, session: &Arc<Session>) {
