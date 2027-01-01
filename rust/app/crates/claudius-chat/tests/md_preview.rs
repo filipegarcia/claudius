@@ -210,7 +210,7 @@ fn a_gif_moves_in_a_reply_and_enlarged() {
     let (view, cx) = open(&mut app, "![shot](/tmp/shot.png)");
     let loader = answering(samples::moving_gif());
     update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
-    let mut moves = |cx: &mut VisualTestContext, place: &str| {
+    let moves = |cx: &mut VisualTestContext, place: &str| {
         let count = |cx: &mut VisualTestContext| {
             cx.update(|window, _| (window.live_ticks(), window.frames_drawn()))
         };
