@@ -48,10 +48,10 @@ use gpui_kit::component::input;
 use gpui_kit::{
     Action, AnyElement, App, Context, Div, FontWeight, Global, InteractiveElement as _,
     IntoElement as _, KeyBinding, KeyBindingContextPredicate, Menu as GpuiMenu, MenuItem, OsAction,
-    ParentElement as _, PromptLevel, Styled as _, SystemMenuType, deferred, div, px,
+    ParentElement as _, Styled as _, SystemMenuType, deferred, div, px,
 };
 
-use crate::shell::Shell;
+use crate::shell::{Confirm, OnYes, Shell};
 use crate::shortcuts::{self, Binding, Overrides};
 
 gpui_kit::actions!(
@@ -814,8 +814,8 @@ pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(
         cx.listener(|this: &mut Shell, _: &WhatsNew, window, cx| this.open_whats_new(window, cx)),
     )
-    .on_action(cx.listener(|_: &mut Shell, _: &AboutApp, window, cx| about_app(window, cx)))
-    .on_action(cx.listener(|_: &mut Shell, _: &AboutClaudius, window, cx| about(window, cx)))
+    .on_action(cx.listener(|this: &mut Shell, _: &AboutApp, _, cx| about_app(this, cx)))
+    .on_action(cx.listener(|this: &mut Shell, _: &AboutClaudius, _, cx| about(this, cx)))
     .on_action(cx.listener(|_: &mut Shell, _: &Minimize, window, _| window.minimize_window()))
     .on_action(cx.listener(|_: &mut Shell, _: &ZoomWindow, window, _| window.zoom_window()))
     .on_action(
@@ -846,9 +846,15 @@ pub fn about_detail() -> String {
 }
 
 /// menu.ts's About dialog: `message` "Claudius", the version, one OK.
-fn about(window: &mut gpui_kit::Window, cx: &mut App) {
-    let detail = about_detail();
-    let _answer = window.prompt(PromptLevel::Info, APP, Some(&detail), &["OK"], cx);
+/// Nothing while another question is open.
+fn about(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if shell.confirm.is_none() {
+        shell.confirm = Some(Confirm {
+            message: format!("{APP}\n{}", about_detail()),
+            yes: OnYes::About,
+        });
+        cx.notify();
+    }
 }
 
 /// The packaged Electron app's copyright line: electron-builder.yml's
@@ -870,10 +876,10 @@ pub fn set_about_panel(show: fn(&mut App), cx: &mut App) {
 
 /// The app menu's About (`role: "about"`): Electron shows the standard
 /// About panel (`app.showAboutPanel()`); without one, menu.ts's dialog.
-fn about_app(window: &mut gpui_kit::Window, cx: &mut App) {
+fn about_app(shell: &mut Shell, cx: &mut Context<Shell>) {
     match cx.try_global::<AboutPanel>().copied() {
         Some(AboutPanel(show)) => show(cx),
-        None => about(window, cx),
+        None => about(shell, cx),
     }
 }
 

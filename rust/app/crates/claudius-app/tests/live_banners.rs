@@ -351,11 +351,9 @@ fn the_banners_and_export_over_the_live_chat() {
         drawn(cx, "status-line-clear").then_some(())
     });
     click(cx, "status-line-clear");
-    assert_eq!(
-        cx.pending_prompt(),
-        Some((CLEAR_CONFIRM.to_owned(), String::new()))
-    );
-    cx.simulate_prompt_answer("OK");
+    let asked = cx.read(|cx| shell.read(cx).confirm().map(|c| c.message.clone()));
+    assert_eq!(asked.as_deref(), Some(CLEAR_CONFIRM));
+    click(cx, "confirm-yes");
     let s2 = wait(cx, &shell, "the cleared session", |cx| {
         let (_, id) = mounted(&shell, cx, &w1.id, None)?;
         (id != s1).then_some(id)

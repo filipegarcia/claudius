@@ -1,4 +1,5 @@
-//! "Close all tabs"' question (U35a): `closeAllTabs`' `confirm(msg)`
+//! The shell's questions ([`crate::shell::Confirm`]), first "Close all tabs"'
+//! (U35a): `closeAllTabs`' `confirm(msg)`
 //! (ChatSurface.tsx:908), on `claudius-dialog`'s in-window confirm with the
 //! browser's keys: OK has focus on open, Escape is Cancel, Enter is OK, Tab /
 //! Shift-Tab cycle Cancel and OK, Space presses the focused one, and focus
@@ -9,7 +10,7 @@
 use claudius_dialog::{Answer, Ids, Look, Spec};
 use gpui_kit::{AnyElement, Context, Window};
 
-use crate::shell::Shell;
+use crate::shell::{Confirm, OnYes, Shell};
 
 /// The shell's card width, px (the pages' is 420).
 pub(crate) const WIDTH: u16 = 380;
@@ -27,9 +28,14 @@ pub(crate) fn ids() -> Ids {
     }
 }
 
-/// The confirm for a pending question.
-pub(crate) fn spec(message: &str) -> Spec {
-    Spec::confirm(message.to_owned(), ids()).look(Look {
+/// The dialog for a pending question; About has only an OK.
+pub(crate) fn spec(question: &Confirm) -> Spec {
+    let message = question.message.clone();
+    let spec = match question.yes {
+        OnYes::About => Spec::alert(message, ids()),
+        _ => Spec::confirm(message, ids()),
+    };
+    spec.look(Look {
         priority: None,
         width: WIDTH,
         ..Look::default()
@@ -39,15 +45,17 @@ pub(crate) fn spec(message: &str) -> Spec {
 /// Opens or closes the dialog to match the shell's `confirm`, moving the focus
 /// in or back. At the top of the shell's `render`.
 pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let want = shell.confirm.as_ref().map(|c| spec(&c.message));
+    let want = shell.confirm.as_ref().map(spec);
     claudius_dialog::sync(&mut shell.confirm_dialog, want, window, cx);
 }
 
-/// The open dialog over the window: OK / Enter closes the tabs, Cancel /
-/// Escape keeps them ([`Shell::answer_confirm`]).
+/// The open dialog over the window: OK / Enter is a yes, Cancel /
+/// Escape a no ([`Shell::answer_confirm`]).
 pub(crate) fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let d = shell.confirm_dialog.as_ref()?;
-    Some(d.render(shell.theme, cx, |shell, answer: Answer, _, cx| {
-        shell.answer_confirm(answer.ok(), cx)
-    }))
+    Some(
+        d.render(shell.theme, cx, |shell, answer: Answer, window, cx| {
+            shell.answer_confirm(answer.ok(), window, cx)
+        }),
+    )
 }

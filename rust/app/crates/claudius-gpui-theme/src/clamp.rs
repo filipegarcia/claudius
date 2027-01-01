@@ -537,8 +537,18 @@ struct Font {
     line_height: Pixels,
 }
 
-/// The clamp of `text` at `width` (`None`: no width known, so no wraps and
-/// a "…" that always fits), shaped for drawing, with its size.
+thread_local! {
+    static WRAPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many bytes of clamped text this thread has wrapped (tests).
+#[doc(hidden)]
+pub fn bytes_wrapped() -> usize {
+    WRAPPED.with(std::cell::Cell::get)
+}
+
+/// [`layout_of`] the start of `text` that fills the box and two lines more,
+/// so a long text costs no more than a short one (GF905).
 fn layout(
     text: &SharedString,
     max: usize,
@@ -548,6 +558,42 @@ fn layout(
     window: &mut Window,
     cx: &mut App,
 ) -> (Layout, Size<Pixels>) {
+    if let Some(w) =
+        width.filter(|_| max < usize::MAX && font.style.white_space == WhiteSpace::Normal)
+    {
+        // A narrow letter's width; a line of narrower ones doubles the try.
+        let line = f32::from(w) / (f32::from(font.size) * 0.4).max(1.);
+        let mut len = ((line.max(1.) as usize).saturating_mul(max + 2)).max(64);
+        while len < text.len() {
+            while !text.is_char_boundary(len) {
+                len -= 1;
+            }
+            let start = SharedString::from(text[..len].to_owned());
+            let part = layout_of(&start, true, max, spaces, font, width, window, cx);
+            if let Some(out) = part {
+                return out;
+            }
+            len = len.saturating_mul(2);
+        }
+    }
+    layout_of(text, false, max, spaces, font, width, window, cx).expect("all of the text")
+}
+
+/// The clamp of `text` at `width` (`None`: no width known, so no wraps and
+/// a "…" that always fits), shaped for drawing, with its size. `None` when
+/// `text` is the `start` of a longer one and doesn't settle what shows: the
+/// last line it makes may go on, and the one before may end elsewhere.
+#[allow(clippy::too_many_arguments)]
+fn layout_of(
+    text: &SharedString,
+    start: bool,
+    max: usize,
+    spaces: Spaces,
+    font: &Font,
+    width: Option<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(Layout, Size<Pixels>)> {
     let Font {
         style,
         size: font_size,
@@ -582,6 +628,7 @@ fn layout(
     for hard in text.split('\n') {
         let whole = shape(hard);
         if let Some(w) = wrap_width {
+            WRAPPED.with(|n| n.set(n.get() + hard.len()));
             let x = |i: usize| f32::from(whole.x_for_index(i));
             let visual = wrap_line_by(hard, f32::from(w), |r| line_advance(hard, r, x, space));
             for (r, _) in visual.into_iter().skip(1) {
@@ -594,6 +641,9 @@ fn layout(
         at += hard.len() + 1;
     }
     let lines = visual_lines(text, &wraps);
+    if start && lines.len() < max + 2 {
+        return None;
+    }
     let joined = |ranges: &[Range<usize>]| {
         ranges
             .iter()
@@ -627,14 +677,14 @@ fn layout(
             size.width = size.width.min(w);
         }
         let text = joined(&lines);
-        return (
+        return Some((
             Layout {
                 lines: shaped,
                 line_height,
                 text,
             },
             size,
-        );
+        ));
     }
     // The last allowed line, on its hard line's shaped layout, its tabs at
     // their stops from the line's start.
@@ -680,14 +730,14 @@ fn layout(
     if let Some(w) = wrap_width {
         size.width = size.width.min(w);
     }
-    (
+    Some((
         Layout {
             lines: shaped,
             line_height,
             text: drawn,
         },
         size,
-    )
+    ))
 }
 
 impl Element for ClampedText {

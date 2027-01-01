@@ -283,6 +283,28 @@ fn a_live_status_error_shows_beside_the_configured_rows() {
     assert!(!ui.drawn("mcp-status-badge-github"));
 }
 
+/// GF904: a description's line breaks are spaces, as in a browser.
+#[test]
+fn a_tool_s_description_is_one_line() {
+    let heights = [
+        "first second",
+        "first\nsecond\n\nthird\n- a\n- b\n- c\n- d\n- e\nend",
+    ]
+    .map(|text| {
+        let mut app = app();
+        let data = FixtureMcpData::demo();
+        data.set_status(vec![json!({
+            "name": "widgets", "status": "connected", "source": "project",
+            "tools": [{"name": "t", "description": text}],
+        })]);
+        let mut ui = open(&mut app, data);
+        ui.click("mcp-row-widgets");
+        let tools = ui.cx.debug_bounds("mcp-tools-widgets").expect("drawn");
+        tools.size.height
+    });
+    assert_eq!(heights[1], heights[0]);
+}
+
 #[test]
 fn a_row_expands_to_its_target_error_warning_info_config_and_tools() {
     let mut app = app();
@@ -1354,4 +1376,53 @@ fn the_form_s_fields_are_the_ts_s_boxes() {
     for sel in ["mcp-form-name", "mcp-form-command", "mcp-form-args"] {
         ui.assert_text_box(sel, 30., 9., 7., 16.);
     }
+}
+
+/// GF905: a caret blink replays the list; a change builds it anew.
+#[test]
+fn a_caret_blink_builds_no_row() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_servers(
+        (0..300)
+            .map(|i| ConfiguredServer::new("user", format!("s{i:03}"), json!({"command": "x"})))
+            .collect(),
+    );
+    let mut ui = open(&mut app, data);
+    let built = claudius_a11y::rows::built;
+    ui.click("mcp-add");
+    let before = built();
+    ui.screen
+        .update(&mut ui.cx, |s, cx| s.act(|_| Vec::new(), cx));
+    ui.cx.run_until_parked();
+    let all = built() - before;
+    // The change's own draw measures the list; the next one's picture is
+    // the one replayed.
+    ui.screen.update(&mut ui.cx, |_, cx| cx.notify());
+    ui.cx.run_until_parked();
+    let before = built();
+    for _ in 0..10 {
+        ui.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        ui.cx.run_until_parked();
+        // As the field's own draw has the page drawn.
+        ui.screen.update(&mut ui.cx, |_, cx| cx.notify());
+        ui.cx.run_until_parked();
+    }
+    eprintln!(
+        "300 servers: {all} rows for a change, {} in 10 redraws",
+        built() - before
+    );
+    assert_eq!(built() - before, 0);
+    assert!(all >= 300, "{all}");
+    // A row that opens pushes the next one down by its details.
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("mcp-row-s001").unwrap().top();
+    let closed = top(&mut ui);
+    ui.click("mcp-row-s000");
+    ui.cx.run_until_parked();
+    let open = top(&mut ui);
+    assert!(open > closed + px(20.));
+    ui.click("mcp-row-s000");
+    assert_eq!(top(&mut ui), closed);
 }

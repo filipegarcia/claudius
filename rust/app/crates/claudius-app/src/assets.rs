@@ -209,11 +209,13 @@ impl Shell {
                         let Some((bytes, _)) = fut.await else {
                             return;
                         };
-                        let written = path
-                            .parent()
-                            .is_some_and(|d| std::fs::create_dir_all(d).is_ok())
-                            && std::fs::write(&path, bytes).is_ok();
-                        if written {
+                        let at = path.clone();
+                        let written = cx.background_spawn(async move {
+                            at.parent()
+                                .is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+                                && std::fs::write(&at, bytes).is_ok()
+                        });
+                        if written.await {
                             cx.update(|cx| hand_to_system(&path, mode, cx));
                         }
                     })
