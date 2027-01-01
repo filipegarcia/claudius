@@ -42,7 +42,7 @@ pub(crate) struct ReleaseNotesSlot {
 
 impl Shell {
     /// Puts the Release notes page on `/release-notes`, over `data` (the
-    /// screen is made on its first visit, and the post-update What's new check
+    /// screen is made on the next render, and the post-update What's new check
     /// runs once).
     pub fn set_release_notes_data(
         &mut self,
@@ -145,7 +145,7 @@ impl Shell {
     }
 }
 
-/// Makes the screen on the page's first visit, tells it the route (each frame), and runs the
+/// Makes the screen if it's due, tells it the route (each frame), and runs the
 /// one-shot post-update "What's new" check once release notes data is wired.
 pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(data) = shell.release_notes.data.clone() else {
@@ -193,7 +193,6 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     }
     let screen = match &shell.release_notes.screen {
         Some((s, _)) => s.clone(),
-        None if !shell.at(|r| matches!(r, Route::ReleaseNotes)) => return,
         None => {
             let screen = cx.new(|cx| ReleaseNotesScreen::new(data, crate::ui::VERSION_DISPLAY, cx));
             let sub = cx.subscribe_in(

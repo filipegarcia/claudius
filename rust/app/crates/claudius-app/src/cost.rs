@@ -42,14 +42,13 @@ impl Shell {
     }
 }
 
-/// Makes the screen on the page's first visit and tells it the route (each frame).
+/// Makes the screen if it's due and tells it the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.cost.data.clone() else {
         return;
     };
     let screen = match &shell.cost.screen {
         Some((s, _)) => s.clone(),
-        None if !shell.on_page(|p| matches!(p, WorkspacePage::Cost)) => return,
         None => {
             let screen = cx.new(|cx| CostScreen::new(data, cx));
             let sub = cx.subscribe(

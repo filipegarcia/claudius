@@ -21,19 +21,35 @@ use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscr
 use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 
-/// The shell's Memory page: its data, then its screen.
+/// The shell's Memory page: its screen, once it has data.
 #[derive(Default)]
 pub(crate) struct MemorySlot {
-    data: Option<Arc<dyn MemoryData>>,
     screen: Option<(Entity<MemoryScreen>, Subscription)>,
 }
 
 impl Shell {
     /// Puts the Memory page on `/<ws>/memory`, over `data`.
     pub fn set_memory_data(&mut self, data: Arc<dyn MemoryData>, cx: &mut Context<Self>) {
+        let dismissed = self
+            .store
+            .get(CONFIG_DIR_NOTICE_STORAGE_KEY)
+            .map(str::to_owned);
+        let screen = cx.new(|cx| {
+            let mut s = MemoryScreen::new(data, cx);
+            s.set_dismissed_config_dir(dismissed, cx);
+            s
+        });
+        let sub = cx.subscribe(
+            &screen,
+            |this: &mut Shell, _, ev: &MemoryEvent, cx| match ev {
+                MemoryEvent::Navigate(url) => this.open_url(url, cx),
+                MemoryEvent::DismissConfigDirNotice(dir) => {
+                    this.store.set(CONFIG_DIR_NOTICE_STORAGE_KEY, dir);
+                }
+            },
+        );
         self.memory = MemorySlot {
-            data: Some(data),
-            screen: None,
+            screen: Some((screen, sub)),
         };
         cx.notify();
     }
@@ -44,36 +60,11 @@ impl Shell {
     }
 }
 
-/// The page's screen, made on its first visit.
-fn make(
-    shell: &mut Shell,
-    data: Arc<dyn MemoryData>,
-    cx: &mut Context<Shell>,
-) -> Entity<MemoryScreen> {
-    let dismissed = shell
-        .store
-        .get(CONFIG_DIR_NOTICE_STORAGE_KEY)
-        .map(str::to_owned);
-    let screen = cx.new(|cx| {
-        let mut s = MemoryScreen::new(data, cx);
-        s.set_dismissed_config_dir(dismissed, cx);
-        s
-    });
-    let sub = cx.subscribe(
-        &screen,
-        |this: &mut Shell, _, ev: &MemoryEvent, cx| match ev {
-            MemoryEvent::Navigate(url) => this.open_url(url, cx),
-            MemoryEvent::DismissConfigDirNotice(dir) => {
-                this.store.set(CONFIG_DIR_NOTICE_STORAGE_KEY, dir);
-            }
-        },
-    );
-    shell.memory.screen = Some((screen.clone(), sub));
-    screen
-}
-
 /// Tells the screen the route's workspace and its root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(screen) = shell.memory_screen() else {
+        return;
+    };
     let state = shell.state();
     // The route's page over `useActiveCwd()`: on a workspace the list
     // dropped that the guard keeps, the active workspace's root (U21p6b7).
@@ -86,13 +77,6 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             cwd: p.cwd(),
         }),
         _ => None,
-    };
-    let screen = match (&shell.memory.screen, &shell.memory.data) {
-        (Some((s, _)), _) => s.clone(),
-        (None, Some(data)) if shell.on_page(|p| matches!(p, WorkspacePage::Memory)) => {
-            make(shell, data.clone(), cx)
-        }
-        _ => return,
     };
     let theme = shell.theme;
     let dismissed = shell

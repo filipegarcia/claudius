@@ -252,7 +252,6 @@ fn agents_read_the_active_workspace() {
     let (fixture, shell, cx) = open(&mut app);
     let data = FixtureAgentsData::demo();
     shell.update(cx, |s, cx| s.set_agents_data(Arc::new(data.clone()), cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).agents_screen()).unwrap();
     let side = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
@@ -300,7 +299,6 @@ fn assets_read_the_active_workspace() {
     let (fixture, shell, cx) = open(&mut app);
     let data = FixtureAssetsData::demo();
     shell.update(cx, |s, cx| s.set_assets_data(Arc::new(data.clone()), cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).assets_screen()).unwrap();
     let filter = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
@@ -343,7 +341,6 @@ fn cost_reads_the_active_workspace() {
     let data = FixtureCostData::demo();
     shell.update(cx, |s, cx| s.set_cost_data(Arc::new(data.clone()), cx));
     go(cx, &shell, W3, WorkspacePage::Cost);
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).cost_screen()).unwrap();
     screen.update(cx, |s, cx| s.act(|p| p.set_view(View::Limits), cx));
     settle(cx);
@@ -382,7 +379,6 @@ fn hooks_read_the_active_workspace() {
     let (fixture, shell, cx) = open(&mut app);
     let data = FixtureHooksData::demo();
     shell.update(cx, |s, cx| s.set_hooks_data(Arc::new(data.clone()), cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).hooks_screen()).unwrap();
     let query = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
@@ -418,7 +414,6 @@ fn mcp_reads_the_active_workspace() {
     let (fixture, shell, cx) = open(&mut app);
     let data = FixtureMcpData::demo();
     shell.update(cx, |s, cx| s.set_mcp_data(Arc::new(data.clone()), cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).mcp_screen()).unwrap();
     let adding = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
@@ -455,7 +450,6 @@ fn memory_reads_the_active_workspace() {
     let (fixture, shell, cx) = open(&mut app);
     let data = FixtureMemoryData::demo();
     shell.update(cx, |s, cx| s.set_memory_data(Arc::new(data.clone()), cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).memory_screen()).unwrap();
     let side = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
@@ -492,7 +486,6 @@ fn skills_read_the_active_workspace() {
     let (fixture, shell, cx) = open(&mut app);
     let data = FixtureSkillsData::demo();
     shell.update(cx, |s, cx| s.set_skills_data(Arc::new(data.clone()), cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).skills_screen()).unwrap();
     let side = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
@@ -533,7 +526,6 @@ fn permissions_read_the_active_workspace() {
     shell.update(cx, |s, cx| {
         s.set_permissions_data(Arc::new(data.clone()), cx)
     });
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).permissions_screen()).unwrap();
     let side = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
@@ -583,7 +575,6 @@ fn git_shows_no_active_workspace() {
     let git = FixtureGitData::demo();
     let data: Arc<dyn GitData> = Arc::new(git.clone());
     shell.update(cx, |s, cx| s.set_git_data(data, cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx
         .read(|cx| shell.read(cx).git_screen().cloned())
         .expect("the Git screen");
@@ -619,7 +610,6 @@ fn a_switch_between_git_pages_starts_empty() {
     let (_fixture, shell, cx) = open(&mut app);
     let data: Arc<dyn GitData> = Arc::new(FixtureGitData::demo());
     shell.update(cx, |s, cx| s.set_git_data(data, cx));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx
         .read(|cx| shell.read(cx).git_screen().cloned())
         .expect("the Git screen");
@@ -890,7 +880,6 @@ fn the_workspace_page_shows_no_active_workspace_and_writes_nothing() {
         Arc::new(FixtureWorkspacePageData::new(fixture.workspaces_data()));
     shell.update(cx, |s, cx| s.set_workspace_page_data(page, cx));
     go(cx, &shell, W3, WorkspacePage::Workspace);
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).workspace_screen()).unwrap();
     for s in ["ws-page-section-identity", "workspace-save"] {
         assert!(drawn(cx, s), "{s}");

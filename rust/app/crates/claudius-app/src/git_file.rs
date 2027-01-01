@@ -77,7 +77,7 @@ fn wanted(shell: &Shell) -> Option<(Scope, String, Option<DiffMode>)> {
 
 /// Mounts, keeps or unmounts the page to match the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
-    let Some(data) = shell.git_data.clone() else {
+    let Some(git) = shell.git.clone() else {
         return;
     };
     let Some((scope, path, mode)) = wanted(shell) else {
@@ -92,6 +92,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         screen.update(cx, |s, cx| s.sync_file(scope, &path, theme, cx));
         return;
     }
+    let data = git.read(cx).data();
     let prefs = Prefs::read(|k| shell.store.get(k).map(str::to_owned));
     let id = scope.id.clone();
     let screen = cx.new(|cx| GitScreen::file_page(data, scope, &path, mode, theme, prefs, cx));
@@ -118,7 +119,7 @@ pub(crate) fn element(shell: &Shell) -> Option<AnyElement> {
     if let Some((_, screen, _)) = &shell.git_file.screen {
         return Some(screen.clone().into_any_element());
     }
-    shell.git_data.as_ref().map(|_| {
+    shell.git.as_ref().map(|_| {
         div()
             .debug_selector(|| "git-file-waiting".into())
             .flex_1()

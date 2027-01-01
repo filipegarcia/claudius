@@ -83,7 +83,6 @@ fn open_with_store(app: &mut TestAppContext, data: Arc<dyn SettingsData>, store:
             s.set_settings_data(data, "/launch/dir".into(), cx);
         })
     });
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx
         .update(|_, cx| shell.read(cx).settings_screen().cloned())
         .expect("the shell has the settings screen");

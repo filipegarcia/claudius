@@ -113,7 +113,6 @@ fn open(
     if let Some(data) = notifications {
         cx.update(|_, cx| shell.update(cx, |s, cx| s.set_notifications_data(data, cx)));
     }
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).sessions_screen().cloned().unwrap());
     let mut ui = Ui { shell, screen, cx };
     ui.settle();

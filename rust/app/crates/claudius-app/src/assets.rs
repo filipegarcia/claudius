@@ -28,7 +28,7 @@ use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscr
 use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 
-/// The shell's Assets page: its data, then its screen.
+/// The shell's Assets page: its screen, once it has data.
 #[derive(Default)]
 pub(crate) struct AssetsSlot {
     screen: Option<(Entity<AssetsScreen>, Subscription)>,
@@ -187,9 +187,43 @@ pub(crate) fn hand_to_system(path: &std::path::Path, mode: OpenMode, cx: &mut gp
 impl Shell {
     /// Puts the Assets page on `/<ws>/assets`, over `data`.
     pub fn set_assets_data(&mut self, data: Arc<dyn AssetsData>, cx: &mut Context<Self>) {
+        let screen = cx.new(|cx| AssetsScreen::new(data.clone(), cx));
+        let sub = cx.subscribe(
+            &screen,
+            |this: &mut Shell, _, ev: &AssetsEvent, cx| match ev {
+                AssetsEvent::Navigate(url) => this.open_url(url, cx),
+                AssetsEvent::Open {
+                    cwd,
+                    hash,
+                    media_type,
+                } => {
+                    let Some(data) = this.assets.data.clone() else {
+                        return;
+                    };
+                    let Some((path, mode)) = open_plan(&std::env::temp_dir(), hash, media_type)
+                    else {
+                        return;
+                    };
+                    let fut = data.image(cwd, hash);
+                    cx.spawn(async move |_, cx| {
+                        let Some((bytes, _)) = fut.await else {
+                            return;
+                        };
+                        let written = path
+                            .parent()
+                            .is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+                            && std::fs::write(&path, bytes).is_ok();
+                        if written {
+                            cx.update(|cx| hand_to_system(&path, mode, cx));
+                        }
+                    })
+                    .detach();
+                }
+            },
+        );
         self.assets = AssetsSlot {
+            screen: Some((screen, sub)),
             data: Some(data),
-            screen: None,
         };
         cx.notify();
     }
@@ -200,51 +234,11 @@ impl Shell {
     }
 }
 
-/// The page's screen, made on its first visit.
-fn make(
-    shell: &mut Shell,
-    data: Arc<dyn AssetsData>,
-    cx: &mut Context<Shell>,
-) -> Entity<AssetsScreen> {
-    let screen = cx.new(|cx| AssetsScreen::new(data, cx));
-    let sub = cx.subscribe(
-        &screen,
-        |this: &mut Shell, _, ev: &AssetsEvent, cx| match ev {
-            AssetsEvent::Navigate(url) => this.open_url(url, cx),
-            AssetsEvent::Open {
-                cwd,
-                hash,
-                media_type,
-            } => {
-                let Some(data) = this.assets.data.clone() else {
-                    return;
-                };
-                let Some((path, mode)) = open_plan(&std::env::temp_dir(), hash, media_type) else {
-                    return;
-                };
-                let fut = data.image(cwd, hash);
-                cx.spawn(async move |_, cx| {
-                    let Some((bytes, _)) = fut.await else {
-                        return;
-                    };
-                    let written = path
-                        .parent()
-                        .is_some_and(|d| std::fs::create_dir_all(d).is_ok())
-                        && std::fs::write(&path, bytes).is_ok();
-                    if written {
-                        cx.update(|cx| hand_to_system(&path, mode, cx));
-                    }
-                })
-                .detach();
-            }
-        },
-    );
-    shell.assets.screen = Some((screen.clone(), sub));
-    screen
-}
-
 /// Tells the screen the route's workspace and its root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(screen) = shell.assets_screen() else {
+        return;
+    };
     let state = shell.state();
     // The route's page over `useActiveCwd()`: on a workspace the list
     // dropped that the guard keeps, the active workspace's root (U21p6b7).
@@ -257,13 +251,6 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             cwd: p.cwd(),
         }),
         _ => None,
-    };
-    let screen = match (&shell.assets.screen, &shell.assets.data) {
-        (Some((s, _)), _) => s.clone(),
-        (None, Some(data)) if shell.on_page(|p| matches!(p, WorkspacePage::Assets)) => {
-            make(shell, data.clone(), cx)
-        }
-        _ => return,
     };
     let theme = shell.theme;
     screen.update(cx, |s, cx| s.sync(route, theme, cx));

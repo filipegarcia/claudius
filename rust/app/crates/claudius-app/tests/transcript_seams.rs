@@ -333,8 +333,6 @@ mod gpui_tests {
 
         // Toggling showMessageTimestamps via the Settings screen updates the
         // transcript live.
-        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
-        settle(cx);
         let screen = cx.read(|cx| {
             shell
                 .read(cx)

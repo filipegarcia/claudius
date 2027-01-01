@@ -38,14 +38,13 @@ impl Shell {
     }
 }
 
-/// Makes the screen on the page's first visit and tells it the route (each frame).
+/// Makes the screen if it's due and tells it the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.doctor.data.clone() else {
         return;
     };
     let screen = match &shell.doctor.screen {
         Some((s, _)) => s.clone(),
-        None if !shell.at(|r| matches!(r, Route::Doctor { .. })) => return,
         None => {
             let screen = cx.new(|cx| DoctorScreen::new(data, cx));
             let sub = cx.subscribe(

@@ -876,26 +876,6 @@ impl SessionsScreen {
     }
 }
 
-/// Makes the screen on the page's first visit (each frame: it needs the
-/// window).
-pub(crate) fn make(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let shown =
-        shell.on_page(|p| matches!(p, WorkspacePage::Sessions | WorkspacePage::Session { .. }));
-    if !shown || shell.sessions.is_some() {
-        return;
-    }
-    let Some(data) = shell.sessions_data.clone() else {
-        return;
-    };
-    let (weak, focus) = (cx.weak_entity(), shell.focus.clone());
-    let screen = cx.new(|cx| SessionsScreen::new(data, weak, focus, window, cx));
-    shell.sessions = Some(screen);
-    if let Some(center) = shell.notification_center() {
-        follow_notifications(shell, &center, cx);
-    }
-    sync(shell, cx);
-}
-
 /// After every shell state change: the screen follows the route.
 pub(crate) fn sync(shell: &Shell, cx: &mut Context<Shell>) {
     let Some(screen) = shell.sessions.clone() else {
@@ -923,10 +903,12 @@ impl Shell {
     pub fn with_sessions(
         mut self,
         data: Arc<dyn SessionsData>,
-        _: &mut Window,
-        _: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Self {
-        self.sessions_data = Some(data);
+        let shell = cx.weak_entity();
+        let focus = self.focus.clone();
+        self.sessions = Some(cx.new(|cx| SessionsScreen::new(data, shell, focus, window, cx)));
         self
     }
 

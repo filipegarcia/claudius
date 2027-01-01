@@ -148,7 +148,6 @@ fn open_demo(app: &mut TestAppContext, center: FixtureNotificationsData) -> Ui {
     cx.simulate_resize(size(px(1800.), px(900.)));
     let center: Arc<dyn NotificationsData> = Arc::new(center);
     cx.update(|_, cx| shell.update(cx, |s, cx| s.set_notifications_data(center, cx)));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).sessions_screen().cloned().unwrap());
     let mut ui = Ui { shell, screen, cx };
     ui.settle();

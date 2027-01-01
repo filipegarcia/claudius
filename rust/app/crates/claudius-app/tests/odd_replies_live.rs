@@ -287,7 +287,6 @@ fn odd_workspaces_and_deep_messages_show_and_save_whole() {
         };
         s.navigate(Route::page(&a.id, page), cx)
     });
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).sessions_screen().cloned().unwrap());
     let (rows, error) = wait(cx, "the session page", |cx| {
         cx.read(|cx| {
@@ -310,7 +309,6 @@ fn odd_workspaces_and_deep_messages_show_and_save_whole() {
         s.navigate(Route::page(&a.id, WorkspacePage::Workspace), cx)
     });
     let form = wait(cx, "the workspace page", |cx| {
-        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let f = cx.read(|cx| shell.read(cx).workspace_screen())?;
         cx.debug_bounds("workspace-save").map(|_| f)
     });

@@ -221,7 +221,6 @@ fn sessions_errors_and_partial_history_are_live_regions() {
         .unwrap();
     let mut cx = VisualTestContext::from_window(handle, &app);
     cx.simulate_resize(size(px(1440.), px(900.)));
-    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).sessions_screen().cloned().unwrap());
     cx.update(|_, cx| screen.update(cx, |s, cx| s.set_clock(now, cx)));
     settle(&mut cx);

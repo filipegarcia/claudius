@@ -268,15 +268,8 @@ pub struct Shell {
     pub(crate) strip_width: f32,
     pub(crate) hidden: Vec<String>,
     pub(crate) now_year: i32,
-    /// While [`Shell::make_all_pages`] runs.
-    all_pages: bool,
     /// The sessions browser (U11), when [`Shell::with_sessions`] added it.
     pub(crate) sessions: Option<gpui_kit::Entity<crate::sessions::view::SessionsScreen>>,
-    pub(crate) sessions_data: Option<Arc<dyn crate::sessions::data::SessionsData>>,
-    pub(crate) git_data: Option<Arc<dyn claudius_git::data::GitData>>,
-    /// The Settings page's data and the folder it reads until the
-    /// workspaces arrive.
-    settings_data: Option<(Arc<dyn claudius_settings::SettingsData>, String)>,
     /// The Git page (U12a), when [`Shell::set_git_data`] added it.
     pub(crate) git: Option<Entity<claudius_git::view::GitScreen>>,
     /// The Settings page (U13), once [`Shell::set_settings_data`] gave it data.
@@ -630,10 +623,6 @@ impl Shell {
             hidden: Vec::new(),
             now_year: crate::tabs::current_year(),
             sessions: None,
-            sessions_data: None,
-            all_pages: false,
-            git_data: None,
-            settings_data: None,
             git: None,
             settings: None,
             settings_subscription: None,
@@ -708,72 +697,6 @@ impl Shell {
         shell.load_workspaces(cx);
         shell.load_customizations(cx);
         shell
-    }
-
-    /// Whether the route is a workspace's page that `f` names.
-    pub(crate) fn on_page(&self, f: impl FnOnce(&WorkspacePage) -> bool) -> bool {
-        self.at(|r| matches!(r, Route::Workspace { page, .. } if f(page)))
-    }
-
-    /// Whether the page `f` names is due a screen: it is on screen.
-    pub(crate) fn at(&self, f: impl FnOnce(&Route) -> bool) -> bool {
-        self.all_pages || f(self.state.route())
-    }
-
-    /// Makes every page's screen now instead of on its first visit: for a
-    /// test that sets a page up before it shows it.
-    pub fn make_all_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.all_pages = true;
-        self.sync_settings(cx);
-        self.sync_git(cx);
-        crate::sessions::view::make(self, window, cx);
-        crate::files::sync(self, window, cx);
-        crate::mcp::sync(self, cx);
-        crate::skills::sync(self, cx);
-        crate::cost::sync(self, cx);
-        crate::plugins::sync(self, cx);
-        crate::community::sync(self, cx);
-        crate::assets::sync(self, cx);
-        crate::release_notes::sync(self, window, cx);
-        crate::workspace_page::sync(self, cx);
-        crate::doctor::sync(self, cx);
-        crate::schedule::sync(self, cx);
-        crate::permissions::sync(self, cx);
-        crate::keybindings::sync(self, cx);
-        crate::usage::sync(self, cx);
-        crate::hooks::sync(self, cx);
-        crate::memory::sync(self, cx);
-        crate::agents::sync(self, cx);
-        self.all_pages = false;
-    }
-
-    /// The pages whose screen was made: those visited.
-    pub fn pages_made(&self) -> Vec<&'static str> {
-        [
-            ("agents", self.agents_screen().is_some()),
-            ("assets", self.assets_screen().is_some()),
-            ("community", self.community_screen().is_some()),
-            ("cost", self.cost_screen().is_some()),
-            ("doctor", self.doctor_screen().is_some()),
-            ("files", self.files_screen().is_some()),
-            ("git", self.git.is_some()),
-            ("hooks", self.hooks_screen().is_some()),
-            ("keybindings", self.keybindings_screen().is_some()),
-            ("mcp", self.mcp_screen().is_some()),
-            ("memory", self.memory_screen().is_some()),
-            ("permissions", self.permissions_screen().is_some()),
-            ("plugins", self.plugins_screen().is_some()),
-            ("release notes", self.release_notes_screen().is_some()),
-            ("schedule", self.schedule_screen().is_some()),
-            ("sessions", self.sessions.is_some()),
-            ("settings", self.settings.is_some()),
-            ("skills", self.skills_screen().is_some()),
-            ("usage", self.usage_screen().is_some()),
-            ("workspace", self.workspace_screen().is_some()),
-        ]
-        .into_iter()
-        .filter_map(|(page, made)| made.then_some(page))
-        .collect()
     }
 
     /// Overrides the `CLAUDIUS_A11Y_DUMP` output path for this window (U22n).
@@ -2023,19 +1946,6 @@ impl Shell {
         cwd: String,
         cx: &mut Context<Self>,
     ) {
-        self.settings_data = Some((data, cwd));
-        (self.settings, self.settings_subscription) = (None, None);
-        self.sync_settings(cx);
-        cx.notify();
-    }
-
-    /// The Settings page's screen, made on its first visit.
-    fn make_settings(
-        &mut self,
-        data: Arc<dyn claudius_settings::SettingsData>,
-        cwd: String,
-        cx: &mut Context<Self>,
-    ) -> Entity<crate::settings::SettingsScreen> {
         let screen = crate::settings::new_screen(data, cwd, cx);
         self.settings_subscription = Some(cx.subscribe(
             &screen,
@@ -2147,12 +2057,9 @@ impl Shell {
             },
         ));
         self.observe_settings_for_pills(&screen, cx);
-        self.observe_settings_for_motion(&screen, cx);
-        if let Some(updater) = self.updater().cloned() {
-            screen.update(cx, |s, cx| s.set_updater(updater, cx));
-        }
-        self.settings = Some(screen.clone());
-        screen
+        self.settings = Some(screen);
+        self.sync_settings(cx);
+        cx.notify();
     }
 
     /// Whether Toggle Sidebar (⌘B, `nav.toggleSidebar`) has the left
@@ -2224,14 +2131,8 @@ impl Shell {
 
     /// The Settings page follows the shell's theme.
     fn sync_settings(&mut self, cx: &mut Context<Self>) {
-        // U29c: the page re-probes `/api/models` each time it's shown.
-        let shown = matches!(self.state.route(), Route::Settings);
-        let screen = match (&self.settings, &self.settings_data) {
-            (Some(s), _) => s.clone(),
-            (None, Some((data, cwd))) if self.at(|r| matches!(r, Route::Settings)) => {
-                self.make_settings(data.clone(), cwd.clone(), cx)
-            }
-            _ => return,
+        let Some(screen) = self.settings.clone() else {
+            return;
         };
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
@@ -2278,6 +2179,8 @@ impl Shell {
                 .map(|w| w.root_path.clone())
                 .unwrap_or_default()
         });
+        // U29c: the page re-probes `/api/models` each time it's shown.
+        let shown = matches!(self.state.route(), Route::Settings);
         // U30: `#self-update` (where `/updater` goes) scrolls to the card.
         let hash = self.state.hash().filter(|_| shown).map(str::to_owned);
         screen.update(cx, |s, cx| {
@@ -2308,18 +2211,6 @@ impl Shell {
         data: Arc<dyn claudius_git::data::GitData>,
         cx: &mut Context<Self>,
     ) {
-        self.git_data = Some(data);
-        self.git = None;
-        self.sync_git(cx);
-        cx.notify();
-    }
-
-    /// The Git page's screen, made on its first visit.
-    fn make_git(
-        &mut self,
-        data: Arc<dyn claudius_git::data::GitData>,
-        cx: &mut Context<Self>,
-    ) -> Entity<claudius_git::view::GitScreen> {
         let screen = cx.new(|cx| claudius_git::view::GitScreen::new(data, cx));
         // The page's toggles from localStorage (U12f): read here, written
         // back through `GitEvent::Store`.
@@ -2334,8 +2225,9 @@ impl Shell {
             },
         );
         self._subscriptions.push(sub);
-        self.git = Some(screen.clone());
-        screen
+        self.git = Some(screen);
+        self.sync_git(cx);
+        self.sync_settings(cx);
     }
 
     /// The Settings page, when the shell has one.
@@ -2355,6 +2247,9 @@ impl Shell {
     /// that the guard keeps, none, so "No active workspace." shows and no
     /// git request goes to the store's other workspace.
     fn sync_git(&mut self, cx: &mut Context<Self>) {
+        let Some(screen) = self.git.clone() else {
+            return;
+        };
         let state = &self.state;
         let scope =
             match state.route() {
@@ -2374,13 +2269,6 @@ impl Shell {
                 }),
                 _ => None,
             };
-        let screen = match (&self.git, &self.git_data) {
-            (Some(s), _) => s.clone(),
-            (None, Some(data)) if self.on_page(|p| matches!(p, WorkspacePage::Git)) => {
-                self.make_git(data.clone(), cx)
-            }
-            _ => return,
-        };
         let theme = self.theme;
         screen.update(cx, |s, cx| s.sync(scope, theme, cx));
     }
@@ -3044,7 +2932,6 @@ impl Render for Shell {
         crate::limits::sync_limits(self, window, cx);
         crate::pill_host::sync(self, cx);
         crate::status::sync_transcripts(self, cx);
-        crate::sessions::view::make(self, window, cx);
         crate::files::sync(self, window, cx);
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);
@@ -3124,9 +3011,7 @@ pub(crate) fn main_window_options(
 }
 
 /// Opens the main window over a data source, the transcripts' source,
-/// the sessions browser's and the store. `fill` gives the shell the rest of
-/// its data while the window is made: given once it is open, its first
-/// picture is thrown away and drawn again (GP27).
+/// the sessions browser's and the store.
 pub fn open_main_window(
     data: Arc<dyn ShellData>,
     transcripts: Arc<dyn TranscriptSource>,

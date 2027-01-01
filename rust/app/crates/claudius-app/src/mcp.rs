@@ -20,19 +20,24 @@ use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscr
 use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 
-/// The shell's MCP page: its data, then its screen.
+/// The shell's MCP page: its screen, once it has data.
 #[derive(Default)]
 pub(crate) struct McpSlot {
-    data: Option<Arc<dyn McpData>>,
     screen: Option<(Entity<McpScreen>, Subscription)>,
 }
 
 impl Shell {
     /// Puts the MCP page on `/<ws>/mcp`, over `data`.
     pub fn set_mcp_data(&mut self, data: Arc<dyn McpData>, cx: &mut Context<Self>) {
+        let screen = cx.new(|cx| McpScreen::new(data, cx));
+        let sub = cx.subscribe(&screen, |this: &mut Shell, _, ev: &McpEvent, cx| match ev {
+            McpEvent::Navigate(url) => this.open_url(url, cx),
+            McpEvent::External(url) => {
+                crate::link_target::open(url, cx);
+            }
+        });
         self.mcp = McpSlot {
-            data: Some(data),
-            screen: None,
+            screen: Some((screen, sub)),
         };
         cx.notify();
     }
@@ -43,21 +48,11 @@ impl Shell {
     }
 }
 
-/// The page's screen, made on its first visit.
-fn make(shell: &mut Shell, data: Arc<dyn McpData>, cx: &mut Context<Shell>) -> Entity<McpScreen> {
-    let screen = cx.new(|cx| McpScreen::new(data, cx));
-    let sub = cx.subscribe(&screen, |this: &mut Shell, _, ev: &McpEvent, cx| match ev {
-        McpEvent::Navigate(url) => this.open_url(url, cx),
-        McpEvent::External(url) => {
-            crate::link_target::open(url, cx);
-        }
-    });
-    shell.mcp.screen = Some((screen.clone(), sub));
-    screen
-}
-
 /// Tells the screen the route's workspace and its root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(screen) = shell.mcp_screen() else {
+        return;
+    };
     let state = shell.state();
     // The route's page over `useActiveCwd()`: on a workspace the list
     // dropped that the guard keeps, the active workspace's root (U21p6b7).
@@ -70,13 +65,6 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             cwd: p.cwd(),
         }),
         _ => None,
-    };
-    let screen = match (&shell.mcp.screen, &shell.mcp.data) {
-        (Some((s, _)), _) => s.clone(),
-        (None, Some(data)) if shell.on_page(|p| matches!(p, WorkspacePage::Mcp)) => {
-            make(shell, data.clone(), cx)
-        }
-        _ => return,
     };
     let theme = shell.theme;
     screen.update(cx, |s, cx| s.sync(route, theme, cx));

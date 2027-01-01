@@ -126,9 +126,7 @@ mod shots {
         })?;
         cx.update(|cx| shell.update(cx, |s, cx| site_scenes::install(s, scene, pages, cx)));
         draw(&mut cx, handle)?;
-        cx.update_window(handle, |_, window, cx| {
-            shell.update(cx, |s, cx| site_scenes::open(s, scene, window, cx))
-        })?;
+        cx.update(|cx| shell.update(cx, |s, cx| site_scenes::open(s, scene, cx)));
         draw(&mut cx, handle)?;
         cx.update(|cx| shell.update(cx, |s, cx| (scene.act)(s, cx)));
         draw(&mut cx, handle)?;

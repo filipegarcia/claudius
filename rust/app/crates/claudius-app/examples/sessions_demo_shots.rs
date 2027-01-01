@@ -111,9 +111,6 @@ mod shots {
         })?;
         cx.update(|cx| shell.update(cx, |s, cx| s.set_notifications_data(notifications, cx)));
         draw(&mut cx, handle)?;
-        cx.update_window(handle, |_, window, cx| {
-            shell.update(cx, |s, cx| s.make_all_pages(window, cx))
-        })?;
         let screen = cx
             .update(|cx| shell.read(cx).sessions_screen().cloned())
             .expect("the shell has the sessions screen");

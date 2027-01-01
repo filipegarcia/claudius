@@ -21,19 +21,24 @@ use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscr
 use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 
-/// The shell's Hooks page: its data, then its screen.
+/// The shell's Hooks page: its screen, once it has data.
 #[derive(Default)]
 pub(crate) struct HooksSlot {
-    data: Option<Arc<dyn HooksData>>,
     screen: Option<(Entity<HooksScreen>, Subscription)>,
 }
 
 impl Shell {
     /// Puts the Hooks page on `/<ws>/hooks`, over `data`.
     pub fn set_hooks_data(&mut self, data: Arc<dyn HooksData>, cx: &mut Context<Self>) {
+        let screen = cx.new(|cx| HooksScreen::new(data, cx));
+        let sub = cx.subscribe(
+            &screen,
+            |this: &mut Shell, _, ev: &HooksEvent, cx| match ev {
+                HooksEvent::Navigate(url) => this.open_url(url, cx),
+            },
+        );
         self.hooks = HooksSlot {
-            data: Some(data),
-            screen: None,
+            screen: Some((screen, sub)),
         };
         cx.notify();
     }
@@ -44,25 +49,11 @@ impl Shell {
     }
 }
 
-/// The page's screen, made on its first visit.
-fn make(
-    shell: &mut Shell,
-    data: Arc<dyn HooksData>,
-    cx: &mut Context<Shell>,
-) -> Entity<HooksScreen> {
-    let screen = cx.new(|cx| HooksScreen::new(data, cx));
-    let sub = cx.subscribe(
-        &screen,
-        |this: &mut Shell, _, ev: &HooksEvent, cx| match ev {
-            HooksEvent::Navigate(url) => this.open_url(url, cx),
-        },
-    );
-    shell.hooks.screen = Some((screen.clone(), sub));
-    screen
-}
-
 /// Tells the screen the route's workspace and its root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(screen) = shell.hooks_screen() else {
+        return;
+    };
     let state = shell.state();
     // The route's page over `useActiveCwd()`: on a workspace the list
     // dropped that the guard keeps, the active workspace's root (U21p6b7).
@@ -75,13 +66,6 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             cwd: p.cwd(),
         }),
         _ => None,
-    };
-    let screen = match (&shell.hooks.screen, &shell.hooks.data) {
-        (Some((s, _)), _) => s.clone(),
-        (None, Some(data)) if shell.on_page(|p| matches!(p, WorkspacePage::Hooks)) => {
-            make(shell, data.clone(), cx)
-        }
-        _ => return,
     };
     let theme = shell.theme;
     screen.update(cx, |s, cx| s.sync(route, theme, cx));
