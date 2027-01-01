@@ -447,7 +447,7 @@ fn files_section() {
             };
         }
         if why.contains("outside this project") {
-            // The recorded save goes through the link (GF465).
+            // A link out of the project stays as it is (GF465).
             linked += 1;
             let cwd = pl.unplace(step["cwd"].as_str().unwrap());
             let name: String = serde_json::from_str(step["name"].as_str().unwrap()).unwrap();

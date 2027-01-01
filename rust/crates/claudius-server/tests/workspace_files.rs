@@ -667,7 +667,7 @@ fn replay(name: &str) {
                 None => step["got"].clone(),
             };
             if String::from_utf8_lossy(&got.body).contains("outside this project") {
-                // Recorded through the link (GF465).
+                // A link out of the project (GF465): the later steps need the change.
                 assert_eq!((got.status, &want["status"]), (403, &json!(200)), "{url}");
                 assert_eq!(tree_diff(&expected, &world.snapshot()), [""; 0], "{url}");
                 as_recorded(&world, method, url, &body);

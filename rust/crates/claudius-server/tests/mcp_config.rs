@@ -532,7 +532,7 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
             && step["got"]["status"] == 200
             && let Some(link) = link_out_of(&world.path("project"))
         {
-            // Recorded through the link; the rest is the same.
+            // A link out of the project (GF465): replayed with its file in its place.
             assert_eq!(changes(&before, &world.snapshot()), json!([]));
             answer = without_link(&link, || {
                 request(server.port, method, &url, body.as_deref())

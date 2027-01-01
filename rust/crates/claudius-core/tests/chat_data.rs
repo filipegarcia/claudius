@@ -201,7 +201,7 @@ fn a_deleted_chat_takes_its_data_along() {
     sessions_store::delete_session(C, None).unwrap();
     assert_eq!(held(&b, C), ["session_usage"]);
 
-    // ── Claude Code's leftovers, by the SDK's rules.
+    // ── Claude Code's leftovers.
     let env = ListEnv::from_process();
     let leave = |cwd: &str, chat: bool| {
         if chat {

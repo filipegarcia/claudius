@@ -693,8 +693,7 @@ fn module_scenarios_replay_the_ts() {
                     .as_ref()
                     .is_err_and(|t| t.message.contains("outside this project"))
             {
-                // The recorded save goes through a link out of the project
-                // (GF465).
+                // A link out of the project isn\'t saved through (GF465).
                 assert_eq!(w.snapshot(), before, "{what}");
                 let args: Vec<String> = serde_json::from_str(&w.abs(args)).unwrap();
                 std::fs::write(format!("{}/CLAUDE.md", args[1]), &args[2]).unwrap();
