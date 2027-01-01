@@ -377,6 +377,7 @@ impl Replay {
         }
         let argv = argv
             .map(|a| self.norm_value(&serde_json::from_str(&a).unwrap()))
+            .map(only_the_merge_tools)
             .unwrap_or(Value::Null);
         serde_json::json!({ "prompts": prompts, "argv": argv })
     }
@@ -797,4 +798,18 @@ fn updater_apply_replays_the_ts_golden() {
         replay.failures.len(),
         replay.failures.join("\n")
     );
+}
+
+/// Checks that Claude gets its six tools and no MCP server, and answers the
+/// argv without the two flags that say so: the recording has neither.
+fn only_the_merge_tools(mut argv: Value) -> Value {
+    for flag in [
+        "--tools=Bash,Read,Edit,Write,Grep,Glob",
+        "--strict-mcp-config",
+    ] {
+        let list = argv.as_array_mut().unwrap();
+        let at = list.iter().position(|a| a == flag);
+        list.remove(at.unwrap_or_else(|| panic!("no {flag} in {list:?}")));
+    }
+    argv
 }

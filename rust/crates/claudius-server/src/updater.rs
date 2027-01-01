@@ -121,6 +121,12 @@ async fn put_settings(body: Bytes) -> Response {
     if let Some(Value::Number(n)) = tri!(js_member(&b, "intervalHours")) {
         patch.interval_hours = n.as_f64();
     }
+    for (what, value) in [("remote", &patch.remote), ("branch", &patch.branch)] {
+        if value.as_ref().is_some_and(|v| !settings::is_ref_name(v)) {
+            let why = format!("{what} can't start with \"-\"");
+            return json_text(StatusCode::BAD_REQUEST, &json!({"error": why}));
+        }
+    }
     match tokio::task::spawn_blocking(move || settings::patch_updater_settings(&patch)).await {
         Ok(Ok(s)) => ok(&s.to_json()),
         Ok(Err(e)) => failed("settings", &e.message),
