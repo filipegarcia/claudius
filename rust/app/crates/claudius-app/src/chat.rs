@@ -1206,6 +1206,39 @@ fn give_up(waking: Option<Waking>, io: &PageIo) {
     }
 }
 
+/// When a chat's changes are published: at once on a quiet chat, and at most
+/// every [`PUBLISH_EVERY`] on a busy one.
+struct Pace {
+    /// The last snapshot's time.
+    shown: tokio::time::Instant,
+    /// When the next one goes out, while a change waits for it.
+    due: Option<tokio::time::Instant>,
+}
+
+impl Pace {
+    /// A snapshot went out at `now`.
+    fn from(now: tokio::time::Instant) -> Pace {
+        Pace {
+            shown: now,
+            due: None,
+        }
+    }
+
+    /// Something changed at `now`: whether to publish it right away.
+    fn changed(&mut self, now: tokio::time::Instant) -> bool {
+        if self.due.is_some() {
+            return false;
+        }
+        let at = self.shown + PUBLISH_EVERY;
+        if now < at {
+            self.due = Some(at);
+            return false;
+        }
+        *self = Pace::from(now);
+        true
+    }
+}
+
 /// The chat's task: mount (or rest, U23), then act on calls and run the
 /// driver until the handles are gone, then unmount.
 #[allow(clippy::too_many_arguments)]
@@ -1338,7 +1371,7 @@ async fn host(
     let (undo_tx, mut undo_rx) = mpsc::unbounded_channel::<(String, Value)>();
     let mut slow = false;
     publish(&m, applied, &resting, &waking_picture, &waking, slow);
-    let mut due: Option<tokio::time::Instant> = None;
+    let mut pace = Pace::from(tokio::time::Instant::now());
     // When the session being opened counts as slow; `None`: none is.
     let mut slow_at: Option<tokio::time::Instant> = None;
     let mut poll = tokio::time::Instant::now() + REST_POLL;
@@ -1603,9 +1636,9 @@ async fn host(
             _ = tokio::time::sleep_until(slow_at.unwrap_or_else(tokio::time::Instant::now)), if slow_at.is_some() && !slow => {
                 slow = true;
             }
-            _ = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
+            _ = tokio::time::sleep_until(pace.due.unwrap_or(pace.shown)), if pace.due.is_some() => {
                 publish(&m, applied, &resting, &waking_picture, &waking, slow);
-                due = None;
+                pace = Pace::from(tokio::time::Instant::now());
                 continue;
             }
         }
@@ -1673,8 +1706,8 @@ async fn host(
         {
             waking_picture = None;
         }
-        if due.is_none() {
-            due = Some(tokio::time::Instant::now() + PUBLISH_EVERY);
+        if pace.changed(tokio::time::Instant::now()) {
+            publish(&m, applied, &resting, &waking_picture, &waking, slow);
         }
     }
     give_up(waking.take(), &io);
@@ -1693,8 +1726,21 @@ mod tests {
     use claudius_client::state::ChatState;
     use serde_json::json;
 
-    use super::{ChatSnapshot, ChatSync, LiveChat, bound_tab_state};
+    use super::{ChatSnapshot, ChatSync, LiveChat, PUBLISH_EVERY, Pace, bound_tab_state};
     use crate::data::ActiveSessionState;
+
+    /// GP35.
+    #[test]
+    fn a_hundred_changes_in_a_frame_are_two_snapshots() {
+        let start = tokio::time::Instant::now();
+        let quiet = start + PUBLISH_EVERY * 30;
+        let mut pace = Pace::from(start);
+        assert!(pace.changed(quiet), "the first change goes out at once");
+        for i in 1..100 {
+            assert!(!pace.changed(quiet + PUBLISH_EVERY * i / 100));
+        }
+        assert_eq!(pace.due, Some(quiet + PUBLISH_EVERY));
+    }
 
     fn snap(session: Option<&str>, applied: u64) -> ChatSnapshot {
         let mut state = ChatState::new("tab-0");
