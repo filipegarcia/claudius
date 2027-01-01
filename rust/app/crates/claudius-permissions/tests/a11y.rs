@@ -334,9 +334,15 @@ fn a_rule_s_remove_is_named_by_its_title_and_the_add_button_has_no_name() {
     let mut app = app();
     let mut ui = open(&mut app, FixturePermissionsData::demo());
     // page.tsx:628-634: an icon button, named by its `title`.
-    for (k, n) in [("allow", 4), ("ask", 2), ("deny", 2)] {
-        for i in 0..n {
-            let b = ui.find(&format!("permission-rule-remove-{k}-{i}"));
+    for (k, kind, n) in [
+        ("allow", RuleKind::Allow, 4),
+        ("ask", RuleKind::Ask, 2),
+        ("deny", RuleKind::Deny, 2),
+    ] {
+        let rules = ui.page(|p| p.list(kind).clone());
+        assert_eq!(rules.len(), n);
+        for (i, rule) in rules.iter().enumerate() {
+            let b = ui.find(&format!("permission-rule-remove-{k}-0-{rule}"));
             assert_eq!(
                 (b.role(), b.name()),
                 (Some(Role::Button), Some("Remove")),
@@ -925,6 +931,20 @@ fn tab_scrolls_the_focused_control_into_the_body() {
         !ui.page(|p| p.list(RuleKind::Deny).contains(&last)),
         "the Remove Tab focused"
     );
+}
+
+/// GF575: a second Enter on a Remove doesn't reach the next rule.
+#[test]
+fn enter_twice_on_remove_takes_one_rule() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    let before = ui.page(|p| p.list(RuleKind::Deny).clone());
+    assert!(before.len() > 1);
+    ui.cut_above(800., "permission-rule-remove-deny-0");
+    assert!(ui.tab_until_shown("permission-rule-remove-deny-0") > 0);
+    ui.press("enter");
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.list(RuleKind::Deny).clone())[..], before[1..]);
 }
 
 /// The deny column's "add rule" field (page.tsx:646, in its frame): the
