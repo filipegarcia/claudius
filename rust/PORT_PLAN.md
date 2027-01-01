@@ -1824,6 +1824,20 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   for it. The first workspaces, tabs and resting chat are read while the window
   is made. Local-storage changes within 50 ms are one write on a writer thread,
   and a quit waits for it (GP24, GP29).
+- **Settings and hooks, deliberate differences (2027-01-01).** A save is refused
+  (400) when it brings in a value Claude Code's reader doesn't take, and Doctor
+  lists settings files that aren't used (GF263, GF237, GF261). `DELETE /api/hooks`
+  takes an optional `expect` and answers 409 when the hook differs (GF381).
+- **Git reads, deliberate difference (2027-01-01).** Status, diff, show and log use
+  Git's built-in means and `--no-ext-diff`, so `diff.external` doesn't apply (GF474).
+- **`!sudo`, deliberate difference (2027-01-01).** It authenticates first, then runs
+  the command with `sudo -n` and an empty input (GF242).
+- **Workspace defaults, deliberate difference (2027-01-01).** A chat that goes on has
+  all its workspace's defaults, and doesn't start when the workspace list can't be
+  read (GF93, GF503).
+- **The advisor's end date, deliberate difference (2027-01-01).** From 5 January 2027
+  the advisor isn't offered and `GET /advisor` adds `available`.
+  `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR` keeps it (GF1085).
 
 ## Phases
 
