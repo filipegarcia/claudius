@@ -728,6 +728,10 @@ fn parse_hashed(value: &str, kind: FieldKind, rand: &mut Mulberry) -> Result<Str
                 if i >= start {
                     values.push(num(i));
                 }
+                // One past the field is enough: the list is refused for it.
+                if i > cmax || i + step == i {
+                    break;
+                }
                 i += step;
             }
             values.join(",")
@@ -1629,5 +1633,29 @@ mod tests {
             assert!(matches!(Zone::named(name), Some(Zone::Fixed(0))), "{name}");
         }
         assert!(matches!(Zone::named("Etc/GMT"), Some(Zone::Tz(_))));
+    }
+
+    #[test]
+    fn a_hashed_range_ends_just_past_its_field() {
+        let long = "9".repeat(400);
+        for cron in [
+            "H(0-999999999999)/1 * * * *".to_owned(),
+            "H(9007199254740993-99999999999999999999)/1 * * * *".to_owned(),
+            format!("H(0-{long})/1 * * * *"),
+            format!("H({long}-{long})/1 * * * *"),
+        ] {
+            let at = std::time::Instant::now();
+            assert!(validate_cron(&cron).is_err(), "{cron}");
+            assert!(at.elapsed().as_millis() < 500, "{cron}");
+        }
+        for r in [0.0, 0.5, 0.999] {
+            let got = parse_hashed(
+                "H(0-999)/1",
+                FieldKind::Minute,
+                &mut Mulberry::from_random(r),
+            );
+            assert!(got.unwrap().ends_with(",59,60"));
+        }
+        assert!(validate_cron("H(0-29)/10 * * * *").is_ok());
     }
 }

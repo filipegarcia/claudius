@@ -456,8 +456,9 @@ mod multipart {
         let bytes = text.as_bytes();
         let mut i = 0;
         while i < bytes.len() {
-            if bytes[i] == b'%' && i + 2 < bytes.len() {
-                let esc = &text[i..i + 3];
+            if bytes[i] == b'%'
+                && let Some(esc) = text.get(i..i + 3)
+            {
                 let replacement = match esc.to_ascii_uppercase().as_str() {
                     "%0A" => Some('\n'),
                     "%0D" => Some('\r'),
@@ -508,6 +509,22 @@ mod tests {
         assert_eq!(entries[0].name, "file");
         assert_eq!(entries[0].filename.as_deref(), Some("b.json"));
         assert_eq!(multipart::utf8_decode(&entries[0].body), "{\"a\":1}");
+    }
+
+    #[test]
+    fn a_percent_before_other_letters_stays() {
+        for (name, want) in [
+            ("%é", "%é"),
+            ("%a€", "%a€"),
+            ("%", "%"),
+            ("a%2", "a%2"),
+            ("%22%0a€", "\"\n€"),
+        ] {
+            let field = format!("Content-Disposition: form-data; name=\"{name}\"");
+            let raw = body(&["--X", &field, "", "{}", "--X--", ""]);
+            let entries = multipart::parse("multipart/form-data; boundary=X", &raw).unwrap();
+            assert_eq!(entries[0].name, want);
+        }
     }
 
     #[test]
