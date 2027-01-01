@@ -1799,6 +1799,26 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - A draft that can't be saved is kept, tried again, and shown as "Draft not saved"; its DELETE answers 500 when it fails (GF969). Another file, closing the window and Quit ask before unsaved text goes; another page or workspace keeps it. A Git editor whose file left the change list stays open with a note (GF294, GF366, GF369).
   - The notifications drawer is only in the main window's rail, and collapsing the rail applies to every window (GF44). A hidden chat rests: no timer and no decoded pictures. A shown one keeps at most 512 MB of them, and those scrolled away longest ago go first (GF647, GF1122).
   - The pages of the app share one router, each transport with its own cookies (GP25). A quiet chat publishes a change at once, then at most every 16 ms (GP35). The chat is drawn from its last picture until its view is notified, except with a web page preview open or a screen reader: a setter that changes what `TranscriptView` or a view in it draws must notify (GP33). So a "today" stamp no longer changes at midnight by itself.
+- **JSON nesting, deliberate difference (2027-01-01).** JSON nested up to 256
+  levels is read and written back. Deeper is refused, where V8 reads it (GF383).
+- **Git's version, deliberate difference (2027-01-01).** `git status` asks for
+  git's version only when there is no repository. The TS asks each time (GP41).
+- **Restarting a chat, deliberate difference (2027-01-01).**
+  `POST /api/sessions/:id/restart` exists only in Rust. It answers 409 while the
+  chat works (GF683).
+- **Chats in a git worktree, deliberate difference (2027-01-01).** Session lists
+  add `workspaceRoot` and `worktree` for them, and a workspace's search covers
+  them. Cost and the live list's `workspaceId` filter don't (GF510).
+- **Chats without a transcript, deliberate difference (2027-01-01).**
+  `/api/sessions/all` adds `transcriptMissing` and `hasDraft` (GF708).
+- **Publishing a customization, deliberate difference (2027-01-01).** The answer
+  adds `rustOverrides`, the changed routes Rust serves itself, and the
+  customization's open chats are told (GF499).
+- **Compression, deliberate difference (2027-01-01).** Static files and
+  transcripts are gzipped only for other machines (GP42).
+- **Half emoji, deliberate difference (2027-01-01).** A character in
+  U+10F800-U+10FFFF is written to the CLI, jobs, accounts and agents as the half
+  emoji it stands for (GF745, GF763).
 
 ## Phases
 
