@@ -44,7 +44,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
-use claudius_gpui_theme::picture::Picture;
+use claudius_gpui_theme::picture::{Picture, picture_format};
 use claudius_gpui_theme::{fonts, icons};
 use futures::channel::oneshot;
 use gpui_kit::component::Icon;
@@ -357,49 +357,10 @@ impl MarkdownPlugin for PreviewInline {
     }
 }
 
-/// The image format of fetched bytes: the `Content-Type`'s, else the
-/// bytes' signature.
-pub fn image_format(content_type: Option<&str>, bytes: &[u8]) -> Option<ImageFormat> {
-    let mime = content_type
-        .and_then(|t| t.split(';').next())
-        .map(|t| t.trim().to_ascii_lowercase());
-    let by_type = match mime.as_deref() {
-        Some("image/png") => Some(ImageFormat::Png),
-        Some("image/jpeg" | "image/jpg") => Some(ImageFormat::Jpeg),
-        Some("image/webp") => Some(ImageFormat::Webp),
-        Some("image/gif") => Some(ImageFormat::Gif),
-        Some("image/svg+xml") => Some(ImageFormat::Svg),
-        Some("image/bmp") => Some(ImageFormat::Bmp),
-        Some("image/tiff") => Some(ImageFormat::Tiff),
-        Some("image/x-icon" | "image/vnd.microsoft.icon" | "image/ico") => Some(ImageFormat::Ico),
-        _ => None,
-    };
-    by_type.or_else(|| {
-        let b = bytes;
-        if b.starts_with(b"\x89PNG\r\n\x1a\n") {
-            Some(ImageFormat::Png)
-        } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
-            Some(ImageFormat::Jpeg)
-        } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
-            Some(ImageFormat::Gif)
-        } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
-            Some(ImageFormat::Webp)
-        } else if b.starts_with(b"BM") {
-            Some(ImageFormat::Bmp)
-        } else if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
-            Some(ImageFormat::Tiff)
-        } else if b.starts_with(&[0, 0, 1, 0]) {
-            Some(ImageFormat::Ico)
-        } else {
-            let head = String::from_utf8_lossy(&b[..b.len().min(1024)]);
-            head.contains("<svg").then_some(ImageFormat::Svg)
-        }
-    })
-}
-
 /// Fetched bytes as an image with its intrinsic size, when they are one.
 fn decode(fetched: Fetched, cx: &mut App) -> Loaded {
-    let Some(format) = image_format(fetched.content_type.as_deref(), &fetched.body) else {
+    let declared = fetched.content_type.as_deref().unwrap_or_default();
+    let Some(format) = picture_format(&fetched.body, &[declared]) else {
         return Loaded::Failed;
     };
     let size = claudius_core::image_size::image_size(&fetched.body)
@@ -869,30 +830,6 @@ mod tests {
         };
         assert_eq!(image_src(&p.children[1], 7).unwrap().at, 11);
         assert!(sole_images(&paragraphs("![a][ref]\n\n[ref]: a.png")[0], 0).is_none());
-    }
-
-    #[test]
-    fn fetched_bytes_are_read_by_their_type_else_their_signature() {
-        let png = b"\x89PNG\r\n\x1a\n....";
-        assert_eq!(image_format(None, png), Some(ImageFormat::Png));
-        assert_eq!(
-            image_format(Some("image/jpeg; charset=binary"), b""),
-            Some(ImageFormat::Jpeg)
-        );
-        assert_eq!(
-            image_format(Some("application/octet-stream"), png),
-            Some(ImageFormat::Png)
-        );
-        assert_eq!(image_format(None, b"GIF89a.."), Some(ImageFormat::Gif));
-        assert_eq!(
-            image_format(None, b"RIFF\0\0\0\0WEBPVP8 "),
-            Some(ImageFormat::Webp)
-        );
-        assert_eq!(
-            image_format(Some("text/xml"), b"<?xml version=\"1.0\"?><svg></svg>"),
-            Some(ImageFormat::Svg)
-        );
-        assert_eq!(image_format(Some("text/html"), b"<html>404</html>"), None);
     }
 
     #[test]

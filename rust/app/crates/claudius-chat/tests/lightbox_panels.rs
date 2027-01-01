@@ -122,6 +122,33 @@ fn zoomed(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> Option<S
 
 // ---- U05h: the lightbox ------------------------------------------------
 
+/// GF903: a picture is read by its bytes, whatever it is declared as, and
+/// one that can't be read says so.
+#[test]
+fn a_thumbnail_s_bytes_say_what_it_is() {
+    let turns = script::parity_turns("s", DEMO_START_MS);
+    let with = |lines: &[EventLine], from: &str, to: &str| {
+        let mut lines = lines.to_vec();
+        for l in &mut lines {
+            l.data = l.data.replace(from, to);
+        }
+        assert_ne!(lines, turns);
+        lines
+    };
+    let declared = with(&turns, "image/png", "image/avif");
+    let avif = with(&declared, "iVBORw0KGgo", "AAAAHGZ0eXBh");
+    for (lines, shown) in [(declared, true), (avif, false)] {
+        let mut app = app();
+        let (view, cx) = open(&mut app, &source(&lines), 700.);
+        show_image_prompt(&view, cx);
+        settle(cx);
+        assert_eq!(drawn(cx, "user-thumb-broken"), !shown);
+        click(cx, "user-thumb-button");
+        settle(cx);
+        assert_eq!(drawn(cx, "transcript-lightbox-broken"), !shown);
+    }
+}
+
 #[test]
 fn a_thumbnail_click_opens_the_lightbox_and_escape_the_x_or_outside_closes_it() {
     let mut app = app();

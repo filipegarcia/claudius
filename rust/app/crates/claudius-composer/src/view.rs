@@ -82,7 +82,7 @@ use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, 
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
-use claudius_gpui_theme::picture::{CHIP, Picture};
+use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::prompt::{ComposerState, PromptColor, composer_frame};
@@ -99,11 +99,10 @@ use gpui_kit::{
     AnchoredPositionMode, AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClickEvent,
     ClipboardEntry, ClipboardItem, Context, DispatchPhase, Div, Entity, EntityInputHandler as _,
     ExternalPaths, FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, Image,
-    ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions,
-    Pixels, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    StyledText, Subscription, Task, Window, WindowVisibility, anchored, canvas, deferred, div,
-    point, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText,
+    Subscription, Task, Window, WindowVisibility, anchored, canvas, deferred, div, point, px,
 };
 use serde_json::json;
 
@@ -3631,8 +3630,8 @@ impl ComposerView {
                 .thumbs
                 .entry(im.id.clone())
                 .or_insert_with(|| {
-                    let format = ImageFormat::from_mime_type(&im.media_type)?;
                     let bytes = intake::base64_decode(&im.data)?;
+                    let format = picture_format(&bytes, &[&im.media_type])?;
                     let image = Arc::new(Image::from_bytes(format, bytes));
                     Some(Picture::open(image, CHIP, cx))
                 })

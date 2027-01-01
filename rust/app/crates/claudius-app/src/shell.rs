@@ -57,13 +57,13 @@ use claudius_composer::view::focus_where;
 use claudius_composer::{ComposerTarget, ComposerView};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
-use claudius_gpui_theme::picture::{CHIP, Picture};
+use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_prompts::{ChatPrompts, PromptSource};
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,
-    Task, Window, WindowAppearance, WindowVisibility, div,
+    App, AppContext as _, Context, Entity, FocusHandle, Image, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _, Task, Window,
+    WindowAppearance, WindowVisibility, div,
 };
 
 use crate::chat::{ChatPage, ChatSync, LiveChat, bound_tab_state};
@@ -110,33 +110,6 @@ pub(crate) struct ChatSlot {
 struct IconEntry {
     key: String,
     image: Option<Picture>,
-}
-
-/// The image format for an icon's `Content-Type` (the route's
-/// `mimeFor`), else for its extension.
-pub fn icon_format(content_type: &str, ext: &str) -> Option<ImageFormat> {
-    let mime = content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    let by_mime = match mime.as_str() {
-        "image/png" => Some(ImageFormat::Png),
-        "image/jpeg" | "image/jpg" => Some(ImageFormat::Jpeg),
-        "image/webp" => Some(ImageFormat::Webp),
-        "image/gif" => Some(ImageFormat::Gif),
-        "image/svg+xml" => Some(ImageFormat::Svg),
-        _ => None,
-    };
-    by_mime.or_else(|| match ext.to_ascii_lowercase().as_str() {
-        "png" => Some(ImageFormat::Png),
-        "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
-        "webp" => Some(ImageFormat::Webp),
-        "gif" => Some(ImageFormat::Gif),
-        "svg" => Some(ImageFormat::Svg),
-        _ => None,
-    })
 }
 
 /// Light and dark: the system's, or a palette the user picked.
@@ -1749,7 +1722,7 @@ impl Shell {
                 let Ok(Some(icon)) = fut.await else {
                     return;
                 };
-                let Some(format) = icon_format(&icon.content_type, &ext) else {
+                let Some(format) = picture_format(&icon.bytes, &[&icon.content_type, &ext]) else {
                     return;
                 };
                 let image = Arc::new(Image::from_bytes(format, icon.bytes));

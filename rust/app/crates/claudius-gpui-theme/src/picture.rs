@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
-    App, Asset, AssetLogger, Global, Image, ImageCacheError, ImageSource, Img, PictureFit,
-    RenderImage, Window, img,
+    App, Asset, AssetLogger, Global, Image, ImageCacheError, ImageFormat, ImageSource, Img,
+    PictureFit, RenderImage, Window, img,
 };
 
 /// For a small box a picture is cropped to: a chip, a prompt's thumbnail.
@@ -29,6 +29,54 @@ pub const TILE: PictureFit = PictureFit {
     long: 2048,
     pixels: 1 << 24,
 };
+
+/// The format of a picture's bytes, as a browser reads it: their own
+/// signature, whatever they are declared as, then what the first of
+/// `declared` (a MIME type or a file name's extension) that is known says
+/// (GF903).
+pub fn picture_format(bytes: &[u8], declared: &[&str]) -> Option<ImageFormat> {
+    signature(bytes)
+        .or_else(|| declared.iter().find_map(|d| declared_format(d)))
+        .or_else(|| {
+            let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+            head.contains("<svg").then_some(ImageFormat::Svg)
+        })
+}
+
+fn signature(b: &[u8]) -> Option<ImageFormat> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some(ImageFormat::Png)
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some(ImageFormat::Jpeg)
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Some(ImageFormat::Gif)
+    } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some(ImageFormat::Webp)
+    } else if b.starts_with(b"BM") {
+        Some(ImageFormat::Bmp)
+    } else if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
+        Some(ImageFormat::Tiff)
+    } else if b.starts_with(&[0, 0, 1, 0]) {
+        Some(ImageFormat::Ico)
+    } else {
+        None
+    }
+}
+
+fn declared_format(declared: &str) -> Option<ImageFormat> {
+    let name = declared.split(';').next()?.trim().to_ascii_lowercase();
+    Some(match name.strip_prefix("image/").unwrap_or(&name) {
+        "png" => ImageFormat::Png,
+        "jpeg" | "jpg" => ImageFormat::Jpeg,
+        "webp" => ImageFormat::Webp,
+        "gif" => ImageFormat::Gif,
+        "svg+xml" | "svg" => ImageFormat::Svg,
+        "bmp" => ImageFormat::Bmp,
+        "tiff" | "tif" => ImageFormat::Tiff,
+        "x-icon" | "vnd.microsoft.icon" | "ico" => ImageFormat::Ico,
+        _ => return None,
+    })
+}
 
 /// The encoded bytes' id, and the size it is decoded for.
 type Key = (u64, PictureFit);

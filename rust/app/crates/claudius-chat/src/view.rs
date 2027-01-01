@@ -77,7 +77,7 @@ use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
 use claudius_gpui_theme::motion;
-use claudius_gpui_theme::picture::{CHIP, Picture};
+use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons, inner_radius};
@@ -91,10 +91,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
     ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
-    ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
-    MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
-    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _, StyledImage as _,
-    Subscription, Task, Window, div, list, point, px, relative,
+    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
+    ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, StyledImage as _, Subscription,
+    Task, Window, div, list, point, px, relative,
 };
 
 use crate::cards::{
@@ -1527,11 +1527,11 @@ impl TranscriptView {
 
     /// The decoded image for a thumbnail (`None`: a type GPUI can't show).
     fn thumb_image(&mut self, t: &Thumb, cx: &mut App) -> Option<Picture> {
-        let format = ImageFormat::from_mime_type(&t.media_type)?;
         if let Some((_, i)) = self.thumbs.iter().find(|(d, _)| Arc::ptr_eq(d, &t.data)) {
             return Some(i.clone());
         }
         let bytes = claudius_core::asset_ingest::buffer_from_base64(&t.data);
+        let format = picture_format(&bytes, &[&t.media_type])?;
         let image = Picture::open(Arc::new(Image::from_bytes(format, bytes)), CHIP, cx);
         if self.thumbs.len() == THUMB_CACHE {
             self.thumbs.pop_front();
@@ -3488,6 +3488,16 @@ impl TranscriptView {
                 InlinePart::Image(thumb) => {
                     let image = self.thumb_image(thumb, cx);
                     let muted = h(c.muted);
+                    let broken = move || {
+                        div()
+                            .debug_selector(|| "user-thumb-broken".into())
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .children(icon("ImageIcon", 20., muted))
+                            .into_any_element()
+                    };
                     let ord = claudius_core::js_num(thumb.ordinal).to_string();
                     let (zoom_uuid, zoom) = (uuid.to_owned(), thumb.clone());
                     let focus = self.pin_focus_handle(format!("thumb:{uuid}:{n}:{k}"), cx);
@@ -3526,25 +3536,16 @@ impl TranscriptView {
                                 .border_color(h(c.border))
                                 // UserMessage.tsx:279.
                                 .tooltip(tip(format!("Click to zoom \u{b7} Image #{ord}")))
-                                .when_some(image, |d, image| {
-                                    d.child(
-                                        image
-                                            .img()
-                                            .debug_selector(|| "user-thumb-image".into())
-                                            .size_full()
-                                            .rounded(inner_radius(px(6.), px(1.)))
-                                            .object_fit(ObjectFit::Cover)
-                                            .with_fallback(move || {
-                                                div()
-                                                    .debug_selector(|| "user-thumb-broken".into())
-                                                    .size_full()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .children(icon("ImageIcon", 20., muted))
-                                                    .into_any_element()
-                                            }),
-                                    )
+                                .child(match image {
+                                    Some(image) => image
+                                        .img()
+                                        .debug_selector(|| "user-thumb-image".into())
+                                        .size_full()
+                                        .rounded(inner_radius(px(6.), px(1.)))
+                                        .object_fit(ObjectFit::Cover)
+                                        .with_fallback(broken)
+                                        .into_any_element(),
+                                    None => broken(),
                                 })
                                 // `hover:brightness-110`, as a light veil.
                                 .child(

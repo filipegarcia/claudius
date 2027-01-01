@@ -36,7 +36,7 @@ use std::sync::Arc;
 use chrono::Local;
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, scroll};
 use claudius_dialog::{Ids, PageDialog, Spec};
-use claudius_gpui_theme::picture::{Picture, TILE};
+use claudius_gpui_theme::picture::{Picture, TILE, picture_format};
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_overlays::Overlay;
@@ -48,9 +48,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
-    FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    StyledImage as _, Subscription, Window, deferred, div, linear_color_stop, linear_gradient, px,
+    FontWeight, Hsla, Image, InteractiveElement, IntoElement, ObjectFit, ParentElement as _,
+    Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled, StyledImage as _,
+    Subscription, Window, deferred, div, linear_color_stop, linear_gradient, px,
 };
 
 use crate::data::AssetsData;
@@ -129,26 +129,6 @@ pub struct AssetsScreen {
 const TILE_GAP: f32 = 12.;
 
 impl EventEmitter<AssetsEvent> for AssetsScreen {}
-
-/// The `<img>`'s type from its `Content-Type`.
-pub fn image_format(content_type: &str) -> Option<ImageFormat> {
-    let mime = content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    match mime.as_str() {
-        "image/png" => Some(ImageFormat::Png),
-        "image/jpeg" | "image/jpg" => Some(ImageFormat::Jpeg),
-        "image/webp" => Some(ImageFormat::Webp),
-        "image/gif" => Some(ImageFormat::Gif),
-        "image/bmp" => Some(ImageFormat::Bmp),
-        "image/tiff" => Some(ImageFormat::Tiff),
-        "image/svg+xml" => Some(ImageFormat::Svg),
-        _ => None,
-    }
-}
 
 /// The grid's columns at a window width (FileGrid.tsx:28:
 /// `grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5
@@ -433,7 +413,8 @@ impl AssetsScreen {
                     }
                     let thumb = got
                         .and_then(|(bytes, ty)| {
-                            let image = Arc::new(Image::from_bytes(image_format(&ty)?, bytes));
+                            let format = picture_format(&bytes, &[&ty])?;
+                            let image = Arc::new(Image::from_bytes(format, bytes));
                             Some(Picture::open(image, TILE, cx))
                         })
                         .map_or(Thumb::Broken, Thumb::Ready);
