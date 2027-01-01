@@ -212,6 +212,28 @@ fn shift_tab_cycles_the_mode_from_an_empty_box_or_no_field() {
     }
 }
 
+/// GF630: under a dialog the chord goes back to its previous control.
+#[test]
+fn shift_tab_in_a_dialog_is_the_dialogs() {
+    let mut app = app();
+    let (shell, _fx, cx) = open(&mut app);
+    click(cx, "tabs-close-all");
+    let focused = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx));
+    let ok = focused(cx);
+    cx.simulate_keystrokes("tab");
+    settle(cx);
+    assert_ne!(focused(cx), ok);
+    cx.simulate_keystrokes("shift-tab");
+    settle(cx);
+    assert_eq!(focused(cx), ok);
+    assert_eq!(mode(&shell, cx), "default");
+    // Nor with the focus lost from it.
+    cx.update(|window, cx| window.blur(cx));
+    cx.simulate_keystrokes("shift-tab");
+    settle(cx);
+    assert_eq!(mode(&shell, cx), "default");
+}
+
 #[test]
 fn shift_tab_in_a_box_with_text_is_the_composers() {
     let mut app = app();
