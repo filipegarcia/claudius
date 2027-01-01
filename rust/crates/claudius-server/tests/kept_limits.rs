@@ -311,7 +311,7 @@ fn an_import_leaves_out_what_claude_code_doesnt_read() {
         "version": 1,
         "system": {
             "userSettings": {"cleanupPeriodDays": 0, "language": "en"},
-            "updaterSettings": {"mode": "cc-merge", "intervalHours": 12},
+            "updaterSettings": {"mode": "cc-merge", "intervalHours": 12, "branch": "-x"},
         },
         "customizations": [],
         "workspaces": [{
@@ -347,6 +347,7 @@ fn an_import_leaves_out_what_claude_code_doesnt_read() {
         "verbose",
         "hooks.PreToolUse",
         "maxBudgetUsd",
+        "branch",
     ] {
         assert!(log.contains(name), "{name}: {log}");
     }

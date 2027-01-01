@@ -306,6 +306,12 @@ pub fn get_updater_state() -> Result<UpdaterState, node_fs::FsError> {
     read_updater_file().map(|f| f.state)
 }
 
+/// Whether `value` can name a remote or a branch: no name starts with `-`.
+/// What the file holds is kept as it is, and git isn't started with it.
+pub fn is_ref_name(value: &str) -> bool {
+    !js::trim(value).starts_with('-')
+}
+
 /// The `Partial<UpdaterSettings>` a `PUT` hands to
 /// [`patch_updater_settings`] — each member only when the body had one of
 /// the right type.

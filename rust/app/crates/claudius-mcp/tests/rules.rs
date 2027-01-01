@@ -452,8 +452,8 @@ fn the_session_is_the_first_live_one_in_the_workspace() {
     ]);
     assert_eq!(pick_session("/w", &arr), Some("b".into()));
     assert_eq!(pick_session("/none", &arr), None);
-    // No cwd: the first session, wherever it runs.
-    assert_eq!(pick_session("", &arr), Some("a".into()));
+    // No cwd, no session.
+    assert_eq!(pick_session("", &arr), None);
     assert_eq!(pick_session("", &json!([])), None);
     assert_eq!(pick_session("", &json!([null])), None);
     assert_eq!(pick_session("/w", &json!({"error": "x"})), None);

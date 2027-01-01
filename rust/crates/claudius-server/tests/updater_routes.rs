@@ -381,7 +381,14 @@ impl Replay {
 
 /// Where git's own error text starts: a recorded answer quoting it compares
 /// its status only on a git other than the recorder's.
-const GIT_TEXT: [&str; 4] = ["fatal:", "error:", "Command failed", "warning:"];
+const GIT_TEXT: [&str; 5] = [
+    "fatal:",
+    "error:",
+    "Command failed",
+    "warning:",
+    // Said before git is asked (GF410).
+    "the updater's remote isn't a name",
+];
 
 fn quotes_git(v: &Value) -> bool {
     let t = js_string::stringify(v);

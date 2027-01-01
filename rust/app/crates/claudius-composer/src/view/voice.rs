@@ -353,7 +353,7 @@ impl ComposerView {
                 drain,
             } => {
                 let uploads = self.uploads.take_if(|u| u.session_id == session_id);
-                match uploads {
+                let sent = match uploads {
                     Some(uploads) if drain => {
                         let Uploads { queue, worker, .. } = uploads;
                         // No more chunks: the worker ends with the last one.
@@ -364,12 +364,22 @@ impl ComposerView {
                         cx.spawn(async move |_, _| {
                             // Past the limit the chunks not sent yet go too.
                             futures::future::select(worker, limit).await;
-                            drop(link.post(&url, None));
+                            link.post(&url, None).await.ok().flatten()
                         })
-                        .detach();
                     }
-                    _ => drop(link.post(&url, None)),
-                }
+                    _ => {
+                        let sent = link.post(&url, None);
+                        cx.spawn(async move |_, _| sent.await.ok().flatten())
+                    }
+                };
+                cx.spawn_in(window, async move |this, cx| {
+                    let status = sent.await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        let outs = this.model.voice_close_settled(&session_id, status);
+                        this.run(outs, window, cx);
+                    });
+                })
+                .detach();
             }
             // The model applies transcripts itself.
             VoiceOut::Transcript { .. } => {}

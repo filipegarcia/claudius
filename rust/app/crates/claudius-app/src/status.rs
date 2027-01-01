@@ -403,8 +403,8 @@ impl Shell {
         }
     }
 
-    /// Shift+Tab (U09d, ChatSurface.tsx:1199): on the chat page, outside a
-    /// text field with text, cycles the permission mode
+    /// Shift+Tab (U09d, ChatSurface.tsx:1199): on the chat page, in the empty
+    /// box or with nothing focused, cycles the permission mode
     /// (`nextPermissionMode`, through the status line). `true`: it took
     /// the key.
     pub fn shift_tab(
@@ -437,6 +437,13 @@ impl Shell {
                 c.model().value().is_empty(),
             )
         });
+        // The window's own handle is "nothing focused".
+        let root = match pane {
+            PaneId::Window(id) => self.detached_view(id).map(|v| v.read(cx).root_focus()),
+            _ => Some(self.focus.clone()),
+        };
+        let focused = window.focused(cx);
+        let on_control = !in_box && focused.is_some() && focused != root;
         let rule = crate::shortcuts::shift_tab(crate::shortcuts::ShiftTabTarget {
             chord,
             on_chat: match pane {
@@ -446,6 +453,7 @@ impl Shell {
             in_box,
             box_empty,
             in_field,
+            on_control,
         });
         if pane != PaneId::Main {
             if rule != crate::shortcuts::ShiftTab::Cycle {

@@ -117,3 +117,30 @@ fn a_status_starts_git_once() {
     ];
     assert_eq!(counts, want);
 }
+
+#[test]
+fn the_remote_and_branch_are_names() {
+    let world = World::new();
+    let server = Server::spawn(&world, &[]);
+    let put = |body: Value| {
+        common::http(
+            server.port,
+            "PUT",
+            "/api/updater/settings",
+            &body.to_string(),
+        )
+    };
+    assert_eq!(put(json!({"remote": "fork", "branch": "dev"})).0, 200);
+    for key in ["remote", "branch"] {
+        let (status, body) = put(json!({"intervalHours": 9, key: "-x"}));
+        assert_eq!(status, 400, "{body}");
+        assert!(body.contains(key), "{body}");
+    }
+    let (_, now) = common::http(server.port, "GET", "/api/updater/settings", "");
+    let now: Value = serde_json::from_str(&now).unwrap();
+    assert_eq!(
+        (&now["remote"], &now["branch"]),
+        (&json!("fork"), &json!("dev"))
+    );
+    assert_ne!(now["intervalHours"], json!(9));
+}

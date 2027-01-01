@@ -9,7 +9,7 @@
 //!    the total size is known, `downloading {percent: min(99,
 //!    round(received / total * 100))}` (L1001);
 //! 2. the download must answer HTTP 200 (L989-992), and its SHA-512 (base64)
-//!    must equal the manifest's `sha512` when it records one (L937-940);
+//!    must equal the manifest's `sha512` (L937-940), which it has to record;
 //!    then, in a build with an update key compiled in (U19g,
 //!    [`crate::signature`]), the zip's Ed25519 `signature` must verify;
 //! 3. `installing {version: label}` (L945), then `/usr/bin/ditto -x -k <zip>
@@ -53,7 +53,9 @@
 //!   the run wrote (the TS leaves a partial zip in temp).
 //! - A download larger than the manifest's `size`, or that ends at another
 //!   size, fails (the TS only finds a short or long download through the
-//!   checksum, when the manifest records one).
+//!   checksum).
+//! - A file whose manifest records no `sha512` is left for a manual download,
+//!   before anything is fetched.
 //! - A repeated percent isn't re-sent (the TS broadcasts one status per
 //!   chunk, mostly the same number again).
 //! - The `.app` must be the archive's only one, and a real directory (the
@@ -402,6 +404,11 @@ impl<'a> Stager<'a> {
             return Err(format!("unsafe label {:?}", target.label));
         }
 
+        // A file whose release records no checksum isn't downloaded.
+        let Some(want) = asset.sha512.as_deref().filter(|s| !s.is_empty()) else {
+            return Err("the release has no checksum for this file".to_string());
+        };
+
         // `downloadFile` (L979-1012).
         progress(UpdaterStatus::Downloading { percent: 0 });
         tokio::fs::create_dir_all(&root)
@@ -465,13 +472,10 @@ impl<'a> Stager<'a> {
             ));
         }
 
-        // The integrity check (L935-940), skipped when the manifest records
-        // no digest (an empty one included: JS's falsy "").
-        if let Some(want) = asset.sha512.as_deref().filter(|s| !s.is_empty()) {
-            let got = base64::engine::general_purpose::STANDARD.encode(hasher.finalize());
-            if got != want {
-                return Err("downloaded update failed checksum verification".to_string());
-            }
+        // The integrity check (L935-940).
+        let got = base64::engine::general_purpose::STANDARD.encode(hasher.finalize());
+        if got != want {
+            return Err("downloaded update failed checksum verification".to_string());
         }
         // The signature (U19g), when this build checks them: over the whole
         // zip as written, before it is renamed or unpacked.

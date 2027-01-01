@@ -48,7 +48,7 @@ use crate::claude_global_config;
 use crate::node_fs::{self, NodeError};
 use crate::settings::{self, Scope};
 use crate::settings_load_error::sanitize_json_parse_reason_utf16;
-use crate::{atomic_write, js_string, node_path, paths, safe_path};
+use crate::{atomic_write, js_string, node_path, paths, real_place, safe_path};
 
 /// `Object.getOwnPropertyNames(Object.prototype)` (node 22): what
 /// `key in object` finds on every object besides its own keys.
@@ -144,7 +144,8 @@ pub enum McpConfigError {
         "A server named \"{0}\" already exists in this scope. Pick another name, or remove it first."
     )]
     Exists(String),
-    /// The project's folder is gone (GF896).
+    /// The project's folder is gone (GF896), or its file is a link that leads
+    /// out of it (GF465).
     #[error("{0}")]
     NoFolder(String),
 }
@@ -489,6 +490,9 @@ static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 /// one with its mode, a symlink written through).
 fn write_json(base: &str, rel: &str, value: &Value) -> Result<()> {
     let target = safe_path::assert_within(base, rel).map_err(McpConfigError::PathInjection)?;
+    if let Some(why) = real_place::outside_project(base, &target, real_place::Change::Content) {
+        return Err(McpConfigError::NoFolder(why));
+    }
     let body = format!("{}\n", js_string::stringify_pretty(value));
     atomic_write::save(Path::new(&target), body.as_bytes(), &WRITE_SEQ)?;
     Ok(())

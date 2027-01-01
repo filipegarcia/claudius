@@ -55,13 +55,14 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use claudius_agent::js;
+use claudius_core::real_place::Change;
 use claudius_core::text_encoding::{self, Detected, Editable};
 use claudius_core::workspace_files::{
     image_mime, inside, list_dir, matches_json, rel_path, search_contents, search_files, under,
 };
 use claudius_core::{
-    customizations, file_types, fs_list, git, js_string, log, node_fs, node_path, save_guard,
-    workspace_roots, workspaces, write_file_replacing,
+    customizations, file_types, fs_list, git, js_string, log, node_fs, node_path, real_place,
+    save_guard, workspace_roots, workspaces, write_file_replacing,
 };
 use serde_json::{Value, json};
 
@@ -212,6 +213,17 @@ fn gone(id: &str, root: &str) -> Option<Response> {
         .then(|| save_guard::folder_gone(root))
         .flatten()
         .map(|why| error(StatusCode::CONFLICT, &why))
+}
+
+/// The 403 for a change that a link would take out of the workspace's
+/// folders (GF465).
+fn elsewhere(id: &str, root: &str, target: &str, change: Change) -> Option<Response> {
+    let ws = workspaces::get_raw(id).ok().flatten();
+    let roots = ws.and_then(|ws| workspace_roots::list_workspace_roots(&ws).ok());
+    let roots = roots.unwrap_or_default();
+    let mut roots: Vec<&str> = roots.iter().map(|r| r.abs_path.as_str()).collect();
+    roots.push(root);
+    real_place::outside(&roots, target, change).map(|why| error(StatusCode::FORBIDDEN, &why))
 }
 
 /// What [`save_guard`] knows the editors' copy of a file by.
@@ -481,7 +493,9 @@ async fn put_file(
     };
     let base_hash = search_param(q, "baseHash");
     blocking(move || {
-        gone(&id, &root).unwrap_or_else(|| put_in(&root, &target, &text, base_hash.as_deref()))
+        gone(&id, &root)
+            .or_else(|| elsewhere(&id, &root, &target, Change::Content))
+            .unwrap_or_else(|| put_in(&root, &target, &text, base_hash.as_deref()))
     })
     .await
 }
@@ -577,7 +591,12 @@ async fn post_file(
         Ok(t) => t,
         Err(r) => return *r,
     };
-    blocking(move || gone(&id, &root).unwrap_or_else(|| post_in(&root, &target, dir))).await
+    blocking(move || {
+        gone(&id, &root)
+            .or_else(|| elsewhere(&id, &root, &target, Change::Entry))
+            .unwrap_or_else(|| post_in(&root, &target, dir))
+    })
+    .await
 }
 
 fn post_in(root: &str, target: &str, dir: bool) -> Response {
@@ -640,7 +659,10 @@ async fn delete_file(
         Ok(t) => t,
         Err(r) => return *r,
     };
-    blocking(move || delete_in(&root, &target)).await
+    blocking(move || {
+        elsewhere(&id, &root, &target, Change::Entry).unwrap_or_else(|| delete_in(&root, &target))
+    })
+    .await
 }
 
 fn delete_in(root: &str, target: &str) -> Response {
@@ -692,7 +714,13 @@ async fn patch_file(
         Ok(t) => t,
         Err(r) => return *r,
     };
-    blocking(move || gone(&id, &src.0).unwrap_or_else(|| patch_in(&src, &dst))).await
+    blocking(move || {
+        gone(&id, &src.0)
+            .or_else(|| elsewhere(&id, &src.0, &src.1, Change::Entry))
+            .or_else(|| elsewhere(&id, &dst.0, &dst.1, Change::Entry))
+            .unwrap_or_else(|| patch_in(&src, &dst))
+    })
+    .await
 }
 
 fn patch_in((src_root, src): &(String, String), (dst_root, dst): &(String, String)) -> Response {

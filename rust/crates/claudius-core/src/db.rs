@@ -192,6 +192,8 @@ fn open_conn(path: &Path, mode: Mode) -> rusqlite::Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     if mode == Mode::ReadWrite {
+        // What is deleted doesn't stay readable in the file (GF159).
+        conn.pragma_update(None, "secure_delete", "ON")?;
         crate::damaged_db::copy_before_migration(&conn, path);
         apply_migrations(&mut conn)?;
     }
