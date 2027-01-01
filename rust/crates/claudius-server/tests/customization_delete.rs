@@ -100,7 +100,7 @@ async fn a_delete_loses_nobodys_work() {
     } else {
         let (status, body) = delete(&c, "cust_build").await;
         assert_eq!(status, 409, "{body}");
-        assert!(body.contains("built") && src.exists(), "{body}");
+        assert!(body.contains("An app build") && src.exists(), "{body}");
         c.until("the build's end", |_| {
             customization_build::get_build_state("cust_build").unwrap()["status"] != "building"
         })

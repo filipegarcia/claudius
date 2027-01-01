@@ -32,6 +32,12 @@
 //! the steps whose recorded text quotes git's own error text compare their
 //! status only.
 //!
+//! Deliberate differences ([`DIFFERENT`], [`changing`], [`without_place`]):
+//! the updater keeps the local edits in a stash entry of its own, leaves
+//! every other one alone and names it while it is needed (GF251, GF650),
+//! Claude isn't told to stash (GF962), and a failed update is recorded
+//! (GF405). `updater_recovery.rs` covers them.
+//!
 //! Replay against git directly. Explicit exit-128 cases exercise Git 2.56
 //! stash recovery and fatal errors on older hosts too (I44d).
 //!
@@ -50,6 +56,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use claudius_core::updater::apply::MERGE_WITHOUT_STASH;
 use claudius_core::{js_string, now_ms};
 use common::Server;
 use serde_json::Value;
@@ -161,6 +168,60 @@ fn quotes_git(v: &Value) -> bool {
     ]
     .iter()
     .any(|m| t.contains(m))
+}
+
+/// Scenario (the start of its label) and what it leaves differently.
+const DIFFERENT: &[(&str, &[&str])] = &[
+    // Its entry: dropped once its conflicts are resolved, under its own name.
+    ("stash-ff: pop conflicts", &["tree"]),
+    ("conflicted tree, ff-only: skipped", &["tree"]),
+    ("conflicted tree, a click", &["tree"]),
+    // The TS loses the local version of the file.
+    ("stash-ff: an untracked file upstream now has", ALL),
+    // Entries it didn't make stay.
+    ("stash-ff: a leftover", ALL),
+    ("stash-ff: two leftover updater stashes", &["tree"]),
+    // Recorded with a push that fails for the TS's entry name only.
+    ("stash-ff: stash push fails twice", ALL),
+    // The merge in progress is the user's: not aborted.
+    ("stash-ff: the push is blocked once by a merge", ALL),
+    // A `stash pop` that fails; it isn't used here.
+    ("stash-ff: exit 128 with fatal error keeps stash", ALL),
+];
+const ALL: &[&str] = &["body", "tree", "file", "log", "restart", "calls", "claude"];
+
+fn differs(label: &str, key: &str) -> bool {
+    // "<phase>: <scenario>"
+    DIFFERENT
+        .iter()
+        .any(|(name, keys)| label.contains(&format!(": {name}")) && keys.contains(&key))
+}
+
+/// The calls that change something: the rest look at the tree or handle the
+/// stash.
+fn changing(v: &Value) -> Vec<String> {
+    let text = v.as_str().unwrap_or_default();
+    let lines = text
+        .lines()
+        .filter(|l| !l.starts_with("git ") || l.contains(" [pull] ") || l.contains(" [fetch] "));
+    lines.map(str::to_owned).collect()
+}
+
+/// `s` without the sentence and the log line that name the stash entry.
+fn without_place(s: &str) -> String {
+    let mut s = s.to_owned();
+    while let Some(at) = s.find("Until this is resolved, your edits are also") {
+        let Some(len) = s[at..].find(')') else { break };
+        // With its line break, in a text or in JSON (once more in a log line).
+        let start = s[..at].trim_end_matches(['\n', 'n', '\\']).len();
+        s.replace_range(start..at + len + 1, "");
+    }
+    let (log, end) = ("your edits are back (they were the stash entry ", ")\n");
+    while let Some(at) = s.find(log) {
+        let Some(len) = s[at..].find(end) else { break };
+        s.replace_range(at..at + len + end.len(), "");
+    }
+    s
 }
 
 struct Replay {
@@ -454,7 +515,10 @@ impl Replay {
         if !self.same_git && quotes_git(want) {
             return;
         }
-        let got_body = self.norm(body, true);
+        if differs(label, "body") {
+            return;
+        }
+        let got_body = without_place(&self.norm(body, true));
         let want_body = want_fixture(want["body"].as_str().unwrap());
         if got_body != want_body {
             self.fail(label, format!("body\n got: {got_body}\nwant: {want_body}"));
@@ -473,6 +537,28 @@ impl Replay {
         ];
         for (key, got) in got {
             let want = want_value(&s[key]);
+            let got = match got {
+                Value::String(s) if key != "tree" => Value::String(without_place(&s)),
+                got => got,
+            };
+            if differs(label, key) || (key == "calls" && changing(&got) == changing(&want)) {
+                continue;
+            }
+            // Only a merge over a clean tree or set-aside edits is told.
+            if key == "claude" && got.to_string().contains("DO NOT use `git stash` in any") {
+                let mut want = want.clone();
+                for p in want["prompts"].as_array_mut().into_iter().flatten() {
+                    let mut text = p.as_str().unwrap().to_owned();
+                    for (theirs, ours) in MERGE_WITHOUT_STASH {
+                        assert!(text.contains(theirs), "{theirs}");
+                        text = text.replace(theirs, ours);
+                    }
+                    *p = Value::String(text);
+                }
+                if got == want {
+                    continue;
+                }
+            }
             if !self.same_git && matches!(key, "file" | "log") && quotes_git(&want) {
                 continue;
             }

@@ -288,7 +288,8 @@ pub fn banner(status: &UpdaterStatus, mem: &Memory) -> Option<Banner> {
                 spin,
                 label,
                 detail: ready.then(|| {
-                    "restart when you're ready \u{2014} your work is left as is".to_owned()
+                    // Not the web's "your work is left as is": turns end (GF406).
+                    "restart when you're ready \u{2014} it stops what Claude is running".to_owned()
                 }),
                 detail_title: None,
                 truncate: false,

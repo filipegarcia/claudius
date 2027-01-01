@@ -170,7 +170,8 @@ pub fn modal(status: &UpdaterStatus, version: Option<&str>, size: Option<u64>) -
         Pending => "Unpack and stage the new app bundle",
     };
     let restart_detail = match ready {
-        Done => "Restart whenever you're ready \u{2014} your work is left as is",
+        // Not the web's "your work is left as is": turns end (GF406).
+        Done => "Restart whenever you're ready \u{2014} it stops what Claude is running",
         _ => "Finish the update on your schedule",
     };
     let close = |label| ModalButton {

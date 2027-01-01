@@ -190,11 +190,10 @@ fn pick_mac_zip_never_returns_a_dmg() {
 }
 
 #[test]
-fn pick_mac_zip_falls_back_to_the_first_zip_when_no_arch_matches() {
-    assert_eq!(
-        picked(&zip_files(), "ia32"),
-        Some("Claudius-1.2.3-mac-arm64.zip")
-    );
+fn pick_mac_zip_takes_no_zip_of_another_arch() {
+    // Deliberate difference (GF403): the TS falls back to the first zip.
+    assert_eq!(picked(&zip_files(), "ia32"), None);
+    assert_eq!(picked(&zip_files()[..1], "x64"), None);
 }
 
 #[test]

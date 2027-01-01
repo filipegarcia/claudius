@@ -162,7 +162,7 @@ async fn delete_one(State(app): State<AppState>, Path(id): Path<String>) -> Resp
         return *r;
     }
     let _job = crate::finish::job();
-    let _change = match start_change("delete") {
+    let _change = match start_change("delete").await {
         Ok(c) => c,
         Err(r) => return *r,
     };

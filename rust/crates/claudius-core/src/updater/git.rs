@@ -3,16 +3,15 @@
 //! install dirs on `PATH`, the read-only helpers the check needs (D27a), and
 //! `apply`'s pull / stash / heal helpers plus `spawnStreamed` (D27b).
 
-use std::path::Path;
+use std::time::Duration;
 
 use claudius_agent::js;
 
-use crate::exec_file::{ErrorCode, ExecFileError, ExecFileOptions, ExecFileOutput, exec_file_env};
+use crate::exec_file::ExecFileOutput;
+use crate::updater::child::{self, Bounds};
 use crate::updater::spawn_env;
 use crate::{js_string, paths};
 
-/// `MAX_BUFFER`.
-pub const MAX_BUFFER: usize = 16 * 1024 * 1024;
 /// `DEFAULT_TIMEOUT_MS`.
 pub const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 /// `FETCH_TIMEOUT_MS`.
@@ -55,31 +54,66 @@ pub async fn git(
     cwd: &str,
     timeout_ms: u64,
 ) -> Result<ExecFileOutput, UpdaterGitError> {
-    let opts = ExecFileOptions {
-        cwd: Some(Path::new(cwd)),
-        timeout_ms,
-        max_buffer: MAX_BUFFER,
-    };
+    git_with_env(args, cwd, timeout_ms, &[]).await
+}
+
+/// [`git`] with more in its env.
+pub(super) async fn git_with_env(
+    args: &[&str],
+    cwd: &str,
+    timeout_ms: u64,
+    more: &[(&str, &str)],
+) -> Result<ExecFileOutput, UpdaterGitError> {
     // An argument holding a lone surrogate reaches the OS as Node's UTF-8
     // encoder writes it: U+FFFD.
     let args: Vec<String> = args
         .iter()
         .map(|a| js_string::lossy(a).into_owned())
         .collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let env = git_env();
-    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    exec_file_env("git", &args, opts, &env, &[])
-        .await
-        .map_err(|e: ExecFileError| UpdaterGitError {
-            message: e.message,
-            stderr: e.stderr,
-            exit_code: match e.code {
-                ErrorCode::Exit(c) => Some(c),
-                _ => None,
-            },
-            stdout: e.stdout,
-        })
+    let failed = |message: String| UpdaterGitError {
+        message,
+        stderr: String::new(),
+        exit_code: None,
+        stdout: String::new(),
+    };
+    let mut command = tokio::process::Command::new("git");
+    command
+        .args(&args)
+        .current_dir(cwd)
+        .envs(git_env())
+        .envs(more.iter().copied())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    child::own_group(&mut command);
+    let mut child = crate::git::spawn_like_libuv(&mut command)
+        .map_err(|e| failed(crate::git::spawn_message("git", &e)))?;
+    let bounds = Bounds {
+        limit: Duration::from_millis(timeout_ms),
+        stoppable: false,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = child::drive(&mut child, bounds, |bytes, stream| match stream {
+        Stream::Out => out.extend_from_slice(bytes),
+        Stream::Err => err.extend_from_slice(bytes),
+    })
+    .await;
+    let stdout = String::from_utf8_lossy(&out).into_owned();
+    let mut stderr = String::from_utf8_lossy(&err).into_owned();
+    let exit_code = match code {
+        Ok(Some(0)) => return Ok(ExecFileOutput { stdout, stderr }),
+        Ok(code) => code,
+        Err(why) => {
+            stderr.push_str(&why);
+            None
+        }
+    };
+    Err(UpdaterGitError {
+        message: format!("Command failed: git {}\n{stderr}", args.join(" ")),
+        stderr,
+        exit_code,
+        stdout,
+    })
 }
 
 async fn run(args: &[&str], cwd: &str) -> Result<ExecFileOutput, UpdaterGitError> {
@@ -123,8 +157,19 @@ pub async fn is_ancestor(cwd: &str, ancestor: &str, descendant: &str) -> bool {
 
 /// `isDirty(cwd)`.
 pub async fn is_dirty(cwd: &str) -> Result<bool, UpdaterGitError> {
-    let out = run(&["status", "--porcelain"], cwd).await?;
-    Ok(!js::trim(&out.stdout).is_empty())
+    Ok(!js::trim(&status_text(cwd).await?).is_empty())
+}
+
+/// `git status --porcelain`.
+pub async fn status_text(cwd: &str) -> Result<String, UpdaterGitError> {
+    Ok(run(&["status", "--porcelain"], cwd).await?.stdout)
+}
+
+/// Whether a merge was started and not committed.
+pub async fn merge_in_progress(cwd: &str) -> bool {
+    run(&["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], cwd)
+        .await
+        .is_ok()
 }
 
 /// `fetch(cwd, remote, branch)`.
@@ -293,144 +338,6 @@ pub async fn pull_fast_forward(
     .map(|_| ())
 }
 
-/// The label every updater stash carries.
-pub const UPDATER_STASH: &str = "claudius-updater-stash";
-
-/// `stashPushIncludeUntracked(cwd, message)`: `Ok(true)` when the tree's
-/// changes (tracked and untracked) went onto the stash. First, the tracked
-/// part of every earlier `claudius-updater-stash` entry is put back and the
-/// entry dropped (best effort), so the new stash takes it along. A clean
-/// tree stashes nothing. A blocked push is retried once after
-/// [`clear_in_progress_merge_state`] (non-destructive: nothing is reset
-/// `--hard` or cleaned). A tree still dirty after the push stashed nothing.
-pub async fn stash_push_include_untracked(
-    cwd: &str,
-    message: &str,
-) -> Result<bool, UpdaterGitError> {
-    let _ = recover_updater_stashes(cwd).await;
-    if !is_dirty(cwd).await? {
-        return Ok(false);
-    }
-    let push = ["stash", "push", "-u", "-m", message];
-    if git(&push, cwd, DEFAULT_TIMEOUT_MS * 2).await.is_err() {
-        clear_in_progress_merge_state(cwd).await;
-        if !is_dirty(cwd).await? {
-            return Ok(false);
-        }
-        git(&push, cwd, DEFAULT_TIMEOUT_MS * 2).await?;
-    }
-    Ok(!is_dirty(cwd).await?)
-}
-
-/// `clearInProgressMergeState(cwd)`: abort a merge / rebase / cherry-pick /
-/// revert in progress (each a no-op that fails when there is none), then,
-/// if unmerged index entries are left, a mixed `git reset --quiet`. File
-/// content on disk is never touched. Never fails.
-pub async fn clear_in_progress_merge_state(cwd: &str) {
-    for op in ["merge", "rebase", "cherry-pick", "revert"] {
-        let _ = run(&[op, "--abort"], cwd).await;
-    }
-    if has_unmerged_files(cwd).await.unwrap_or(false) {
-        let _ = run(&["reset", "--quiet"], cwd).await;
-    }
-}
-
-/// Git 2.56 also returns 128 for ordinary stash failures. Only accept
-/// known diagnostics at that status, since recovery can drop the entry.
-fn recoverable_stash_failure(code: Option<i32>, stderr: &str) -> bool {
-    !stderr.lines().any(|line| line.starts_with("fatal:"))
-        && (code == Some(1)
-            || (code == Some(128)
-                && (stderr.contains("could not restore untracked files from stash")
-                    || stderr.contains(
-                        "Your local changes to the following files would be overwritten by merge",
-                    ))))
-}
-
-/// `recoverUpdaterStashes(cwd)`: apply oldest first. Keep the entry on
-/// unexpected failures, unmerged files or a failed index check.
-async fn recover_updater_stashes(cwd: &str) -> Result<(), UpdaterGitError> {
-    let out = run(&["stash", "list", "--format=%gd %s"], cwd).await?;
-    let mut entries: Vec<&str> = out
-        .stdout
-        .split('\n')
-        .filter(|l| l.contains(UPDATER_STASH))
-        .map(|l| l.split(' ').next().unwrap_or(""))
-        .filter(|r| !r.is_empty())
-        .collect();
-    entries.reverse();
-    for reference in entries {
-        let applied = match git(&["stash", "apply", reference], cwd, DEFAULT_TIMEOUT_MS * 2).await {
-            Ok(_) => true,
-            // Recoverable failure and nothing unmerged: the changes were already there.
-            Err(e) if recoverable_stash_failure(e.exit_code, &e.stderr) => {
-                !has_unmerged_files(cwd).await.unwrap_or(true)
-            }
-            Err(_) => false,
-        };
-        if applied {
-            let _ = git(&["stash", "drop", reference], cwd, DEFAULT_TIMEOUT_MS).await;
-        }
-    }
-    Ok(())
-}
-
-/// What [`stash_pop`] answers when it doesn't fail.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StashPop {
-    Ok,
-    /// Real merge conflicts: the entry stays on the stash.
-    Conflicts {
-        output: String,
-    },
-}
-
-/// `stashPop(cwd)`. A recoverable failure with unmerged entries (or a check that fails) is
-/// a real conflict, with git's stderr (else the error's message), trimmed.
-/// A recoverable failure with none is the "already exists, no checkout" false conflict
-/// that `recoverFalseConflictPop` repairs. Any other failure is `Err`.
-pub async fn stash_pop(cwd: &str) -> Result<StashPop, UpdaterGitError> {
-    match git(&["stash", "pop"], cwd, DEFAULT_TIMEOUT_MS * 2).await {
-        Ok(_) => Ok(StashPop::Ok),
-        Err(e) if recoverable_stash_failure(e.exit_code, &e.stderr) => {
-            if !has_unmerged_files(cwd).await.unwrap_or(true) {
-                return recover_false_conflict_pop(cwd, &e.stderr).await;
-            }
-            let output = if e.stderr.is_empty() {
-                &e.message
-            } else {
-                &e.stderr
-            };
-            Ok(StashPop::Conflicts {
-                output: js::trim(output).to_owned(),
-            })
-        }
-        Err(e) => Err(e),
-    }
-}
-
-/// Retry the tracked changes and preserve the entry on unexpected errors.
-async fn recover_false_conflict_pop(
-    cwd: &str,
-    original_output: &str,
-) -> Result<StashPop, UpdaterGitError> {
-    if let Err(e) = git(&["stash", "apply"], cwd, DEFAULT_TIMEOUT_MS * 2).await
-        && !recoverable_stash_failure(e.exit_code, &e.stderr)
-    {
-        return Err(e);
-    }
-    if has_unmerged_files(cwd).await? {
-        let output = if original_output.is_empty() {
-            "tracked changes conflict during stash recovery".to_owned()
-        } else {
-            format!("{original_output}\n(tracked changes also conflicted during recovery apply)")
-        };
-        return Ok(StashPop::Conflicts { output });
-    }
-    let _ = git(&["stash", "drop"], cwd, DEFAULT_TIMEOUT_MS).await;
-    Ok(StashPop::Ok)
-}
-
 /// Which pipe a [`spawn_streamed`] line came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stream {
@@ -456,12 +363,13 @@ impl Stream {
 /// its own, split on `\n` with one `\r` before it dropped. At `close` the
 /// unterminated tail of stdout, then of stderr, comes as a last line. `Ok`
 /// is the exit code (1 after a signal); `Err` is Node's spawn error
-/// message (`spawn bun ENOENT`).
-pub async fn spawn_streamed(
+/// message (`spawn bun ENOENT`), or why it was ended ([`Bounds`]).
+pub(super) async fn spawn_streamed(
     cmd: &str,
     args: &[&str],
     cwd: &str,
     env: &[(&str, Option<&str>)],
+    bounds: Bounds,
     mut on_line: impl FnMut(&str, Stream),
 ) -> Result<i32, String> {
     // `normalizeSpawnArguments` refuses a NUL in an argument or the cwd.
@@ -487,58 +395,27 @@ pub async fn spawn_streamed(
             None => command.env_remove(k),
         };
     }
+    child::own_group(&mut command);
     let mut child = crate::git::spawn_like_libuv(&mut command)
         .map_err(|e| crate::git::spawn_message(cmd, &e))?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
     let (mut out_tail, mut err_tail) = (String::new(), String::new());
-    let (mut out_buf, mut err_buf) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
-    let mut status = None;
-    while stdout.is_some() || stderr.is_some() || status.is_none() {
-        tokio::select! {
-            r = read_some(&mut stdout, &mut out_buf), if stdout.is_some() => {
-                match r {
-                    Ok(n) if n > 0 => {
-                        out_tail.push_str(&String::from_utf8_lossy(&out_buf[..n]));
-                        flush_lines(&mut out_tail, Stream::Out, &mut on_line);
-                    }
-                    _ => stdout = None,
-                }
-            }
-            r = read_some(&mut stderr, &mut err_buf), if stderr.is_some() => {
-                match r {
-                    Ok(n) if n > 0 => {
-                        err_tail.push_str(&String::from_utf8_lossy(&err_buf[..n]));
-                        flush_lines(&mut err_tail, Stream::Err, &mut on_line);
-                    }
-                    _ => stderr = None,
-                }
-            }
-            s = child.wait(), if status.is_none() => status = Some(s),
-        }
-    }
+    let code = child::drive(&mut child, bounds, |bytes, stream| {
+        let tail = match stream {
+            Stream::Out => &mut out_tail,
+            Stream::Err => &mut err_tail,
+        };
+        tail.push_str(&String::from_utf8_lossy(bytes));
+        flush_lines(tail, stream, &mut on_line);
+    })
+    .await;
     if !out_tail.is_empty() {
         on_line(&out_tail, Stream::Out);
     }
     if !err_tail.is_empty() {
         on_line(&err_tail, Stream::Err);
     }
-    Ok(match status {
-        Some(Ok(s)) => s.code().unwrap_or(1),
-        _ => 1,
-    })
-}
-
-/// One read from a pipe that is still open.
-async fn read_some<R: tokio::io::AsyncRead + Unpin>(
-    pipe: &mut Option<R>,
-    buf: &mut [u8],
-) -> std::io::Result<usize> {
-    use tokio::io::AsyncReadExt;
-    match pipe.as_mut() {
-        Some(p) => p.read(buf).await,
-        None => Ok(0),
-    }
+    code.map(|c| c.unwrap_or(1))
+        .map_err(|why| format!("{cmd} {}: {why}", args.join(" ")))
 }
 
 /// `buf.split(/\r?\n/)`: every complete line goes to `on_line`, the rest
@@ -557,24 +434,6 @@ fn flush_lines(buf: &mut String, stream: Stream, on_line: &mut impl FnMut(&str, 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stash_recovery_requires_known_nonfatal_failures() {
-        let collision = "error: could not restore untracked files from stash";
-        let overwrite =
-            "error: Your local changes to the following files would be overwritten by merge:";
-        for code in [1, 128] {
-            assert!(recoverable_stash_failure(Some(code), collision));
-            assert!(recoverable_stash_failure(Some(code), overwrite));
-            assert!(!recoverable_stash_failure(
-                Some(code),
-                &format!("{collision}\nfatal: broken index")
-            ));
-        }
-        assert!(!recoverable_stash_failure(Some(128), "error: unknown"));
-        assert!(!recoverable_stash_failure(None, collision));
-        assert!(!recoverable_stash_failure(Some(2), collision));
-    }
 
     /// A script without a shebang runs through `/bin/sh`, as Node's
     /// `spawn` runs it off Apple (`git::spawn_like_libuv`; TODO I44e). On
@@ -595,6 +454,10 @@ mod tests {
             &["a b", "c"],
             dir.path().to_str().unwrap(),
             &[],
+            Bounds {
+                limit: Duration::from_secs(60),
+                stoppable: false,
+            },
             |line, stream| lines.push(format!("{}:{line}", stream.as_str())),
         )
         .await;

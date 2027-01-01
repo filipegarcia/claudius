@@ -29,8 +29,8 @@
 //! `build-rust`'s "stale, and no cargo to rebuild it" exit status
 //! ([`RUST_FRONT_DOOR_STALE_EXIT`]), with its own message: the restart's
 //! `up` would stop on that binary. Any other failure records `lastError`; the
-//! rollback the TS has for a `merge`-phase throw can't happen (nothing
-//! throws one) but is kept. Everything goes into
+//! TS's rollback after a `merge`-phase throw isn't here (see `catch_apply`).
+//! Everything goes into
 //! `<root>/.claudius/logs/updater.log` (best effort).
 //!
 //! The recorded `conflicts` / `recovery` are taken as the JS values they
@@ -42,18 +42,24 @@ use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use claudius_agent::{Options, Query, js};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use serde_json::{Map, Value};
 
 use crate::customization_auto_fix::replace_all;
+use crate::customization_files;
+use crate::updater::built;
+use crate::updater::child::{self, Bounds};
 use crate::updater::detect::{self, CheckResult};
-use crate::updater::git::{self, StashPop, Stream};
+use crate::updater::edits::{self, Back};
+use crate::updater::git::{self, Stream};
 use crate::updater::lock::{self, Kind, Turn};
 use crate::updater::restart::{self, RestartResult};
 use crate::updater::root;
 use crate::updater::settings::{self, StatePatch};
+use crate::updater::unfinished::Unfinished;
 use crate::{js_date, js_num, js_string, node_fs, node_path, now_ms};
 
 /// `ApplyPhase`.
@@ -235,7 +241,14 @@ async fn run_locked(opts: ApplyOptions) -> ApplyResult {
         Turn::Joined(theirs) => theirs.map(ApplyOutcome::Joined),
         Turn::Ours(lease) => {
             detect::test_panic("apply");
-            let result = run_apply(opts).await;
+            // No publish, revert, sync, delete or app build meanwhile
+            // (GF443). Unlike the TS, it doesn't start beside one either.
+            child::new_run();
+            let result = match customization_files::change(customization_files::UPDATE) {
+                Ok(_change) => run_apply(opts).await,
+                Err(busy) => Ok(ApplyOutcome::Skipped { reason: busy.0 }),
+            };
+            child::end_run();
             lease.publish(result.as_ref().map(ApplyOutcome::to_json));
             result
         }
@@ -372,6 +385,83 @@ struct Run {
     from_sha: Value,
     applied_strategy: Value,
     install_frozen: bool,
+    /// What is still to be done, as it is on disk (`None`: nothing was
+    /// changed yet).
+    unfinished: Option<Unfinished>,
+}
+
+impl Run {
+    /// From here on this update changes the checkout.
+    fn begin(&mut self) {
+        let u = Unfinished::new(self.from_sha.clone());
+        // Best effort: before edits are set aside it must be there.
+        let _ = u.save(&self.root);
+        self.unfinished = Some(u);
+    }
+
+    async fn put_back(&mut self) -> Back {
+        match &mut self.unfinished {
+            Some(u) => edits::put_back(&self.root, u).await,
+            None => Back::Yes,
+        }
+    }
+
+    /// It stopped in `phase`. What is still to be done stays on record, where
+    /// no check and no restart clears it (GF405).
+    fn failed(&mut self, phase: Phase, message: &str, head: Option<String>) {
+        let building = matches!(phase, Phase::Install | Phase::Build);
+        if building && self.unfinished.is_none() {
+            // It went on with what `updater.json` had recorded.
+            self.unfinished = Some(Unfinished::new(self.from_sha.clone()));
+        }
+        let Some(u) = &mut self.unfinished else {
+            return;
+        };
+        let moved = head.is_some() && head.as_deref() != self.from_sha.as_str();
+        if u.edits.is_some() || moved || building {
+            u.phase = if phase == Phase::Build {
+                "build"
+            } else {
+                "install"
+            }
+            .to_owned();
+            u.at = now_ms() as f64;
+            u.to_sha = head;
+            u.detail = message.to_owned();
+            let _ = u.save(&self.root);
+        } else {
+            self.unfinished = None;
+            Unfinished::clear(&self.root);
+        }
+    }
+
+    /// For a text about conflicts: where the edits are as they were.
+    fn also_stashed(&self) -> String {
+        let edits = self.unfinished.as_ref().and_then(|u| u.edits.as_ref());
+        match edits.and_then(|e| Some((e.sha.as_ref()?, &e.label))) {
+            Some((sha, label)) => format!(
+                "\nUntil this is resolved, your edits are also in the git stash: \"{label}\" ({sha})"
+            ),
+            None => String::new(),
+        }
+    }
+
+    /// The edits aren't back: an error that says where they are.
+    fn kept(place: String) -> Thrown {
+        Thrown {
+            message: place,
+            phase: Some(Phase::Merge),
+        }
+    }
+}
+
+/// A step of [`built`], off the runtime.
+async fn with_build(root: &str, step: fn(&str) -> std::io::Result<()>) -> Result<(), String> {
+    let at = root.to_owned();
+    let done = tokio::task::spawn_blocking(move || step(&at)).await;
+    done.map_err(std::io::Error::other)
+        .and_then(|r| r)
+        .map_err(|e| format!("the current build can't be kept or put back: {e}"))
 }
 
 async fn run_apply(opts: ApplyOptions) -> ApplyResult {
@@ -384,14 +474,42 @@ async fn run_apply(opts: ApplyOptions) -> ApplyResult {
         });
     }
     let file = settings::read_updater_file().map_err(|e| e.message)?;
+    // An earlier one was cut off while it built.
+    with_build(&root, built::recover).await?;
     let allow = settings.mode == "cc-merge" || opts.allow_cc_merge;
+    let mut unfinished = Unfinished::load(&root);
+    if let Some(u) = &unfinished
+        && u.outdated(&root, file.state.last_update_at).await
+    {
+        Unfinished::clear(&root);
+        unfinished = None;
+    }
+    // Edits an earlier run left in the stash come first.
+    if let Some(u) = &mut unfinished
+        && u.edits.is_some()
+        && let Back::Kept(place) = edits::put_back(&root, u).await
+    {
+        append_log(&root, &format!("{place}\n"));
+        settings::patch_updater_state(&idle_with_error(format!("merge: {place}")))
+            .map_err(|e| e.message)?;
+        return Ok(ApplyOutcome::Error {
+            message: place,
+            phase: Phase::Merge,
+        });
+    }
+    // Before anything else is changed (GF406).
+    if let Some(reason) = restart::would_stop() {
+        return Ok(ApplyOutcome::Skipped { reason });
+    }
     let tree_conflicted = git::has_conflicts(&root).await;
-    let recorded_unfinished = file.state.conflicts.is_some() || file.state.recovery.is_some();
+    let recorded_unfinished =
+        file.state.conflicts.is_some() || file.state.recovery.is_some() || unfinished.is_some();
     let resume_origin = recorded(&file.state.conflicts, "origin")
         .cloned()
         .unwrap_or_else(|| "cc-merge".into());
     let recorded_from = recorded(&file.state.conflicts, "fromSha")
         .or_else(|| recorded(&file.state.recovery, "fromSha"))
+        .or(unfinished.as_ref().map(|u| &u.from_sha))
         .cloned();
     // Outside the `try`: a HEAD that can't be read escapes.
     let from_sha = match recorded_from {
@@ -405,6 +523,7 @@ async fn run_apply(opts: ApplyOptions) -> ApplyResult {
         from_sha,
         applied_strategy: resume_origin.clone(),
         install_frozen: false,
+        unfinished,
     };
     let attempt = try_apply(
         &mut run,
@@ -418,7 +537,7 @@ async fn run_apply(opts: ApplyOptions) -> ApplyResult {
     .await;
     match attempt {
         Ok(outcome) => Ok(outcome),
-        Err(thrown) => catch_apply(&run, thrown).await,
+        Err(thrown) => catch_apply(&mut run, thrown).await,
     }
 }
 
@@ -435,9 +554,7 @@ async fn try_apply(
     let root = run.root.clone();
     // 1) Heal first.
     if tree_conflicted {
-        if let Healed::Conflicts(outcome) =
-            heal_conflicts(&root, &run.from_sha, resume_origin, allow, &run.opts).await?
-        {
+        if let Healed::Conflicts(outcome) = heal_conflicts(run, resume_origin, allow).await? {
             return Ok(if allow {
                 *outcome
             } else {
@@ -493,6 +610,11 @@ async fn try_apply(
                     Some(Value::String(s)) => s.as_str(),
                     _ => "",
                 };
+                // Conflicts of an earlier update, resolved by now.
+                if let Back::Kept(place) = run.put_back().await {
+                    return Err(Run::kept(place));
+                }
+                run.begin();
                 append_log(
                     &root,
                     &format!(
@@ -508,8 +630,7 @@ async fn try_apply(
                     }
                     Strategy::StashFf => {
                         if let StashFf::Conflicts(detail) =
-                            run_stash_fast_forward(&root, &settings.remote, &settings.branch)
-                                .await?
+                            run_stash_fast_forward(run, &settings.remote, &settings.branch).await?
                         {
                             append_log(
                                 &root,
@@ -518,12 +639,13 @@ async fn try_apply(
                         }
                     }
                     _ => {
-                        if let Err(error) =
-                            run_cc_merge(&root, &pending, &settings.remote, &run.opts).await?
+                        if let Err((error, left_dirty)) =
+                            run_cc_merge(run, &pending, &settings.remote).await?
                         {
-                            let dirty = git::is_dirty(&root).await?;
-                            let moved = Value::String(git::head_sha(&root).await?) != run.from_sha;
-                            if dirty && moved {
+                            let head = git::head_sha(&root).await?;
+                            let moved = Value::String(head.clone()) != run.from_sha;
+                            run.failed(Phase::Merge, &error, Some(head));
+                            if left_dirty && moved {
                                 append_log(
                                     &root,
                                     &format!("cc-merge: left dirty \u{2014} {error}\n"),
@@ -532,7 +654,7 @@ async fn try_apply(
                                     &root,
                                     &run.from_sha,
                                     &"cc-merge".into(),
-                                    error,
+                                    error + &run.also_stashed(),
                                 )
                                 .await?;
                                 return Ok(outcome);
@@ -560,10 +682,12 @@ async fn try_apply(
     } else {
         "stash-ff".into()
     };
-    if let Healed::Conflicts(outcome) =
-        heal_conflicts(&root, &run.from_sha, &origin, allow, &run.opts).await?
-    {
+    if let Healed::Conflicts(outcome) = heal_conflicts(run, &origin, allow).await? {
         return Ok(*outcome);
+    }
+    // Resolved, or never in conflict: the stash entry has done its work.
+    if let Back::Kept(place) = run.put_back().await {
+        return Err(Run::kept(place));
     }
 
     // 5) Install, build, restart.
@@ -587,15 +711,23 @@ async fn try_apply(
         &install_args,
         Phase::Install,
         &env_for_bun_phase(Phase::Install),
+        INSTALL_LIMIT,
         &[],
     )
     .await?;
+    with_build(&root, built::keep)
+        .await
+        .map_err(|message| Thrown {
+            message,
+            phase: Some(Phase::Build),
+        })?;
     run_streamed(
         &root,
         "bun",
         &["run", "build"],
         Phase::Build,
         &env_for_bun_phase(Phase::Build),
+        BUILD_LIMIT,
         &[],
     )
     .await?;
@@ -610,12 +742,25 @@ async fn try_apply(
             &["build-rust"],
             Phase::Build,
             &env_for_rust_build(),
+            RUST_BUILD_LIMIT,
             &[(RUST_FRONT_DOOR_STALE_EXIT, RUST_FRONT_DOOR_STALE)],
         )
         .await?;
     }
 
+    // Work that began during the build. The old build goes back, as it is
+    // served until the restart; the scheduler tries again.
+    if let Some(why) = restart::would_stop() {
+        return Err(Thrown {
+            message: format!("the update is ready but wasn't started. {why}"),
+            phase: Some(Phase::Build),
+        });
+    }
+
     let to_sha = git::head_sha(&root).await?;
+    built::forget(&root);
+    Unfinished::clear(&root);
+    run.unfinished = None;
     settings::patch_updater_state(&StatePatch {
         last_update_at: Some(Some(now_ms() as f64)),
         last_update_sha: Some(Some(to_sha.clone())),
@@ -644,14 +789,20 @@ async fn try_apply(
 }
 
 /// The `catch` block. `Err` is a throw from inside it, which escapes.
-async fn catch_apply(run: &Run, thrown: Thrown) -> ApplyResult {
-    let root = &run.root;
+async fn catch_apply(run: &mut Run, thrown: Thrown) -> ApplyResult {
+    let root = &run.root.clone();
     let phase = thrown.phase.unwrap_or(Phase::Init);
     let msg = thrown.message;
     append_log(
         root,
         &format!("apply failed in {}: {msg}\n", phase.as_str()),
     );
+
+    if let Err(e) = with_build(root, built::put_back).await {
+        append_log(root, &format!("{e}\n"));
+    }
+    let head = git::head_sha(root).await.ok();
+    run.failed(phase, &msg, head);
 
     // Install / build failures are recoverable: the tree stays advanced.
     if matches!(phase, Phase::Install | Phase::Build) {
@@ -686,38 +837,11 @@ async fn catch_apply(run: &Run, thrown: Thrown) -> ApplyResult {
         });
     }
 
-    // A `merge`-phase throw rolls back to `fromSha` (never stash-ff, which
-    // would discard the popped-back edits). Nothing throws one today.
-    let mut rolled_back = false;
-    let mut attempted_rollback = false;
-    if run.strategy != Strategy::StashFf && phase == Phase::Merge {
-        attempted_rollback = true;
-        match rollback_to(root, &run.from_sha).await {
-            Ok(()) => {
-                rolled_back = true;
-                match slice7(&run.from_sha, "fromSha") {
-                    Ok(at) => append_log(root, &format!("rolled back to {at}\n")),
-                    Err(t) => append_log(root, &format!("rollback failed: {}\n", t.message)),
-                }
-            }
-            Err(e) => append_log(root, &format!("rollback failed: {e}\n")),
-        }
-    }
-    let last_error = if rolled_back {
-        format!(
-            "{}: {msg} (rolled back to {})",
-            phase.as_str(),
-            slice7(&run.from_sha, "fromSha").map_err(|t| t.message)?
-        )
-    } else {
-        format!("{}: {msg}", phase.as_str())
-    };
-    let mut patch = idle_with_error(last_error);
-    if attempted_rollback && !rolled_back {
-        // HEAD may be at upstream while `pending` still says behind.
-        patch.pending = Some(None);
-    }
-    settings::patch_updater_state(&patch).map_err(|e| e.message)?;
+    // The TS rolls a `merge`-phase throw back with `git reset --hard`, and has
+    // none. Here it is thrown when local edits aren't all back: a reset would
+    // take the ones that are.
+    let last_error = format!("{}: {msg}", phase.as_str());
+    settings::patch_updater_state(&idle_with_error(last_error)).map_err(|e| e.message)?;
     Ok(ApplyOutcome::Error {
         message: msg,
         phase,
@@ -745,6 +869,10 @@ async fn native_build_affected(root: &str, from_sha: &Value) -> bool {
         ],
         root,
         &[],
+        Bounds {
+            limit: Duration::from_secs(60),
+            stoppable: false,
+        },
         |line, _| {
             if !js::trim(line).is_empty() {
                 changed += 1;
@@ -753,16 +881,6 @@ async fn native_build_affected(root: &str, from_sha: &Value) -> bool {
     )
     .await;
     !matches!(code, Ok(0)) || changed > 0
-}
-
-/// `rollbackTo(root, sha)`: `git reset --hard <sha>`.
-async fn rollback_to(root: &str, sha: &Value) -> Result<(), String> {
-    let sha = arg_string(sha);
-    let code = git::spawn_streamed("git", &["reset", "--hard", &sha], root, &[], |_, _| {}).await?;
-    if code != 0 {
-        return Err(format!("git reset --hard {sha} exited {code}"));
-    }
-    Ok(())
 }
 
 /// `pickStrategy(mode, pending, allowCcMergeOverride)` over the `pending`
@@ -816,27 +934,39 @@ enum StashFf {
     Conflicts(String),
 }
 
-/// `runStashFastForward`: stash, pull, pop. A failed pull pops first (any
-/// pop failure swallowed) and throws in `pull`; a conflicted pop is an
-/// answer, not a throw.
-async fn run_stash_fast_forward(root: &str, remote: &str, branch: &str) -> Result<StashFf, Thrown> {
-    let stashed = git::stash_push_include_untracked(root, git::UPDATER_STASH).await?;
-    if let Err(e) = git::pull_fast_forward(root, remote, branch).await {
-        if stashed {
-            let _ = git::stash_pop(root).await;
-        }
+/// `runStashFastForward`: stash, pull, restore ([`edits`]). A failed pull
+/// restores first and throws in `pull`; conflicts are an answer, not a throw.
+async fn run_stash_fast_forward(
+    run: &mut Run,
+    remote: &str,
+    branch: &str,
+) -> Result<StashFf, Thrown> {
+    set_aside(run).await?;
+    let pulled = git::pull_fast_forward(&run.root, remote, branch).await;
+    let back = run.put_back().await;
+    if let Err(e) = pulled {
+        let why = git_failure_text(&e);
         return Err(Thrown {
-            message: git_failure_text(&e),
+            message: match back {
+                Back::Kept(place) => format!("{place}\n{why}"),
+                _ => why,
+            },
             phase: Some(Phase::Pull),
         });
     }
-    if !stashed {
-        return Ok(StashFf::Applied);
+    match back {
+        Back::Yes => Ok(StashFf::Applied),
+        Back::Conflicts(detail) => Ok(StashFf::Conflicts(detail)),
+        Back::Kept(place) => Err(Run::kept(place)),
     }
-    Ok(match git::stash_pop(root).await? {
-        StashPop::Ok => StashFf::Applied,
-        StashPop::Conflicts { output } => StashFf::Conflicts(output),
-    })
+}
+
+async fn set_aside(run: &mut Run) -> Result<bool, Thrown> {
+    let root = run.root.clone();
+    let u = run
+        .unfinished
+        .get_or_insert_with(|| Unfinished::new(run.from_sha.clone()));
+    edits::set_aside(&root, u).await.map_err(Thrown::plain)
 }
 
 /// `CC_MERGE_PROMPT`, verbatim.
@@ -897,48 +1027,126 @@ Hard rules:
 
 Report one line: \"RESOLVE_OK\" when every marker is gone and `git diff --check` is clean, or \"RESOLVE_FAIL: <one-line reason>\" if you could not.";
 
+/// The passages of [`CC_MERGE_PROMPT`] about the stash, and what Claude is
+/// told instead: the updater sets the edits aside and puts them back itself
+/// (GF962).
+pub const MERGE_WITHOUT_STASH: [(&str, &str); 4] = [
+    (
+        "  2. If the tree happens to be dirty, `git stash push -u -m claudius-updater-stash` first so the merge starts clean.",
+        "  2. The user's uncommitted edits were set aside before you started, and come back after you finish. DO NOT use `git stash` in any form. Leave alone whatever `git status` shows now.",
+    ),
+    (
+        "  4. If you stashed, `git stash pop` and resolve any remaining conflicts.",
+        "  4. Commit nothing besides the merge.",
+    ),
+    (
+        "  5. End with a clean working tree at or ahead of",
+        "  5. End with `git status` as it is now, at or ahead of",
+    ),
+    (
+        "run `git merge --abort` (or `git stash pop` to restore), and report failure",
+        "run `git merge --abort`, and report failure",
+    ),
+];
+
 /// `runCcMerge(root, pending, remote)`: `Ok(Err(reason))` is a merge that
-/// didn't work (never trusting the model's word: the tree must be clean
-/// and HEAD must have moved); `Err` is a git call that threw.
+/// didn't work (never trusting the model's word: the tree must be as it was
+/// and HEAD must have moved); `Err` is a git call that threw. Unlike the TS,
+/// the local edits are in the stash meanwhile, and back afterwards whatever
+/// Claude did.
 async fn run_cc_merge(
-    root: &str,
+    run: &mut Run,
     pending: &Value,
     remote: &str,
-    opts: &ApplyOptions,
-) -> Result<Result<(), String>, Thrown> {
+) -> Result<Result<(), (String, bool)>, Thrown> {
+    let root = &run.root.clone();
+    let dirty = pending.get("dirty").is_some_and(js::truthy);
+    // A merge that is resolved and not committed yet can't be set aside: Claude
+    // finishes it, as in the TS.
+    let stashed = dirty && !git::merge_in_progress(root).await && set_aside(run).await?;
+    let merged = claude_merges(run, pending, remote, dirty, stashed).await;
+    if stashed && !matches!(merged, Ok(Ok(()))) && git::merge_in_progress(root).await {
+        // Claude's: with one of the user's the edits couldn't be stashed.
+        let _ = git::git(&["merge", "--abort"], root, git::PULL_TIMEOUT_MS).await;
+    }
+    match run.put_back().await {
+        Back::Kept(place) => Err(Run::kept(match merged {
+            Ok(Err((why, _))) => format!("{place}\n{why}"),
+            _ => place,
+        })),
+        // The safety net finds the markers.
+        Back::Conflicts(detail) => {
+            append_log(
+                root,
+                &format!("cc-merge: the edits conflict \u{2014} {detail}\n"),
+            );
+            merged
+        }
+        Back::Yes => merged,
+    }
+}
+
+async fn claude_merges(
+    run: &Run,
+    pending: &Value,
+    remote: &str,
+    dirty: bool,
+    stashed: bool,
+) -> Result<Result<(), (String, bool)>, Thrown> {
+    let root = &run.root;
+    // What git can't stash (a repository inside this one) stays.
+    let before = if stashed {
+        git::status_text(root).await?
+    } else {
+        String::new()
+    };
     let local_sha = git::head_sha(root).await?;
     let field = |k: &str| match pending.get(k) {
         Some(Value::String(s)) => s.clone(),
         _ => String::new(),
     };
-    let dirty = if pending.get("dirty").is_some_and(js::truthy) {
+    let mut prompt = CC_MERGE_PROMPT.to_owned();
+    if stashed || !dirty {
+        for (theirs, ours) in MERGE_WITHOUT_STASH {
+            prompt = replace_all(&prompt, theirs, ours);
+        }
+    }
+    let dirty = if dirty && (!stashed || !before.is_empty()) {
         "true"
     } else {
         "false"
     };
-    let mut prompt = replace_all(CC_MERGE_PROMPT, "{{localSha}}", &local_sha);
+    prompt = replace_all(&prompt, "{{localSha}}", &local_sha);
     prompt = replace_all(&prompt, "{{remoteSha}}", &field("remoteSha"));
     prompt = replace_all(&prompt, "{{dirty}}", dirty);
     prompt = replace_all(&prompt, "{{branch}}", &field("branch"));
     prompt = replace_all(&prompt, "{{remote}}", remote);
     prompt = replace_all(&prompt, "{{upstreamRef}}", &field("upstreamBranch"));
 
-    let last_text = match run_claude_agent(root, &prompt, opts).await {
+    let answer = run_claude_agent(root, &prompt, &run.opts).await;
+    let as_before = |now: &str| js::trim(now) == js::trim(&before);
+    let last_text = match answer {
         Ok(text) => text,
-        Err(e) => return Ok(Err(e)),
+        Err(e) => {
+            let left = !as_before(&git::status_text(root).await?);
+            return Ok(Err((e, left)));
+        }
     };
-    if git::is_dirty(root).await? {
-        return Ok(Err(
-            "working tree still dirty after merge attempt".to_owned()
-        ));
+    if !as_before(&git::status_text(root).await?) {
+        return Ok(Err((
+            "working tree still dirty after merge attempt".to_owned(),
+            true,
+        )));
     }
     if git::head_sha(root).await? == local_sha {
-        return Ok(Err(
-            "HEAD didn't move; merge aborted or made no progress".to_owned()
-        ));
+        return Ok(Err((
+            "HEAD didn't move; merge aborted or made no progress".to_owned(),
+            false,
+        )));
     }
     if last_text.contains("MERGE_FAIL") {
-        return Ok(Err(last_text.split('\n').next().unwrap_or("").to_owned()));
+        let why = last_text.split('\n').next().unwrap_or("").to_owned();
+        return Ok(Err((why, false)));
     }
     Ok(Ok(()))
 }
@@ -970,10 +1178,17 @@ async fn run_cc_conflict_resolve(
     Ok(())
 }
 
+/// Far more than each needs, also on a slow machine or line (GF1063).
+const INSTALL_LIMIT: Duration = Duration::from_secs(30 * 60);
+const BUILD_LIMIT: Duration = Duration::from_secs(60 * 60);
+const RUST_BUILD_LIMIT: Duration = Duration::from_secs(120 * 60);
+const CLAUDE_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// `runClaudeAgent(root, prompt)`: one unattended single-prompt session
 /// (bypass permissions, no prompts, the six tools, 40 turns), its text and
 /// tool uses gisted into the log. `Ok` is the last text (the result's when
-/// it has one); `Err` a non-success result or the error that ended it.
+/// it has one); `Err` a non-success result or the error that ended it. It
+/// ends at [`CLAUDE_LIMIT`] or a stop, and is gone when this returns.
 async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Result<String, String> {
     let options = Options {
         cwd: Some(PathBuf::from(root)),
@@ -991,8 +1206,16 @@ async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Resu
         .await
         .map_err(|e| e.to_string())?;
     let mut last_text = String::new();
+    let (stop, limit) = (child::token(), child::limit(CLAUDE_LIMIT));
+    let late = tokio::time::sleep(limit);
+    tokio::pin!(late);
     let out = loop {
-        let msg = match q.next().await {
+        let next = tokio::select! {
+            next = q.next() => next,
+            () = stop.cancelled() => break Err(format!("claude: {}", child::STOPPED)),
+            () = &mut late => break Err(format!("claude: {}", child::too_long(limit))),
+        };
+        let msg = match next {
             None => break Ok(last_text),
             Some(Err(e)) => break Err(e.to_string()),
             Some(Ok(msg)) => msg,
@@ -1018,7 +1241,15 @@ async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Resu
             }
         }
     };
+    // It and its tools may still write files: the edits come back once they
+    // are gone.
+    let tools = match q.handle().pid() {
+        Some(pid) => child::descendants(pid).await,
+        None => Vec::new(),
+    };
     q.handle().close().await;
+    q.handle().wait_exit().await;
+    child::end_left(tools).await;
     out
 }
 
@@ -1096,13 +1327,8 @@ enum Healed {
 /// entries is clean. Otherwise, when Claude is allowed, one inline resolve
 /// session and a re-check; anything left (or not allowed) is recorded as
 /// conflicts.
-async fn heal_conflicts(
-    root: &str,
-    from_sha: &Value,
-    origin: &Value,
-    allow: bool,
-    opts: &ApplyOptions,
-) -> Result<Healed, Thrown> {
+async fn heal_conflicts(run: &Run, origin: &Value, allow: bool) -> Result<Healed, Thrown> {
+    let (root, from_sha, opts) = (&run.root, &run.from_sha, &run.opts);
     let mut conflicted = git::conflicted_files(root).await;
     let mut unmerged = git::has_unmerged_files(root).await.unwrap_or(false);
     if conflicted.is_empty() && !unmerged {
@@ -1140,7 +1366,7 @@ async fn heal_conflicts(
             ),
             Err(e) => e,
         };
-        return record_conflicts(root, from_sha, origin, detail)
+        return record_conflicts(root, from_sha, origin, detail + &run.also_stashed())
             .await
             .map(|o| Healed::Conflicts(Box::new(o)));
     }
@@ -1149,7 +1375,7 @@ async fn heal_conflicts(
     } else {
         format!("unresolved conflict markers in {}", conflicted.join(", "))
     };
-    record_conflicts(root, from_sha, origin, detail)
+    record_conflicts(root, from_sha, origin, detail + &run.also_stashed())
         .await
         .map(|o| Healed::Conflicts(Box::new(o)))
 }
@@ -1248,10 +1474,15 @@ async fn run_streamed(
     args: &[&str],
     phase: Phase,
     env: &[(&str, Option<&str>)],
+    limit: Duration,
     exit_heads: &[(i32, &str)],
 ) -> Result<(), Thrown> {
+    let bounds = Bounds {
+        limit: child::limit(limit),
+        stoppable: true,
+    };
     let mut err_tail: VecDeque<String> = VecDeque::new();
-    let code = git::spawn_streamed(cmd, args, root, env, |line, stream| {
+    let code = git::spawn_streamed(cmd, args, root, env, bounds, |line, stream| {
         append_log(
             root,
             &format!("[{}/{}] {line}\n", phase.as_str(), stream.as_str()),

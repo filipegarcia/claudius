@@ -38,11 +38,12 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
+use claudius_core::session_manager::SessionManager;
 use claudius_core::updater::apply::{self, ApplyOptions};
 use claudius_core::updater::release_changelog::{self, ChangelogCache};
 use claudius_core::updater::restart::{self, RecordingBoundary};
 use claudius_core::updater::settings::{self, SettingsPatch};
-use claudius_core::updater::{detect, git, root};
+use claudius_core::updater::{child, detect, git, root, unfinished};
 use claudius_core::{js_num, js_string, log, node_path, now_ms};
 use serde_json::{Map, Value, json};
 
@@ -58,7 +59,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/updater/log", get(log_tail))
         .route("/api/updater/check", post(check))
         .route("/api/updater/changelog", get(changelog))
-        .route("/api/updater/apply", post(apply_update))
+        .route("/api/updater/apply", post(apply_update).delete(stop_update))
 }
 
 /// `NextResponse.json(body, {status})`: `JSON.stringify`, lone surrogates
@@ -169,6 +170,10 @@ async fn status() -> Response {
         if git::is_ancestor(&root, &sha, head).await {
             state.pending = None;
         }
+    }
+    // While one runs, it isn't unfinished.
+    if apply::in_flight().is_none() {
+        unfinished::overlay(&root, &mut state, head.as_deref()).await;
     }
     let mut install = Map::new();
     install.insert("root".into(), Value::String(root.clone()));
@@ -302,6 +307,15 @@ async fn changelog(State(app): State<AppState>, uri: Uri) -> Response {
     }
 }
 
+/// An update asks this server's chats before it restarts (GF406).
+pub fn watch_work(mgr: &Arc<SessionManager>) {
+    let mgr = mgr.clone();
+    restart::set_at_work(Arc::new(move || {
+        let chats = mgr.list_with_starting();
+        chats.iter().filter(|s| s.is_at_work()).count()
+    }));
+}
+
 /// With the dev routes on, `CLAUDIUS_DEV_RESTART_LOG=<file>` swaps the
 /// restart for a [`RecordingBoundary`] on that file (once per process).
 fn dev_restart_boundary(dev_routes: bool) {
@@ -325,8 +339,16 @@ fn allow_cc_merge(body: &[u8]) -> bool {
 }
 
 /// `POST /api/updater/apply`.
+/// `DELETE /api/updater/apply`, the Rust server's own (GF1063): stop the
+/// update that runs here, at a step that can be stopped, and answer
+/// `{"stopped": false}` when none does. Its own request says how it ended.
+async fn stop_update() -> Response {
+    ok(&json!({ "stopped": child::stop() }))
+}
+
 async fn apply_update(State(app): State<AppState>, body: Bytes) -> Response {
     dev_restart_boundary(app.dev_routes);
+    watch_work(&app.mgr);
     let opts = ApplyOptions {
         allow_cc_merge: allow_cc_merge(&body),
         claude_bin: app.mgr.runtime.lock().unwrap().claude_bin.clone(),

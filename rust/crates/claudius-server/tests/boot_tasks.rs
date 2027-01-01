@@ -138,8 +138,7 @@ fn updater_state(file: &PathBuf) -> Value {
 
 #[test]
 fn the_updater_boots_with_the_boot_tasks() {
-    // Booted: the stale recovery and its error are cleared by the time the
-    // server answers its health check.
+    // Booted: unlike the TS, it keeps what a failed update left (GF405).
     let world = World::new();
     let file = seed_updater(&world);
     let server = Server::spawn(
@@ -150,8 +149,8 @@ fn the_updater_boots_with_the_boot_tasks() {
         ],
     );
     let state = updater_state(&file);
-    assert!(state["recovery"].is_null(), "{state}");
-    assert!(state["lastError"].is_null(), "{state}");
+    assert_eq!(state["recovery"]["phase"], "install", "{state}");
+    assert_eq!(state["lastError"], "bun install failed", "{state}");
     drop(server);
 
     // `CLAUDIUS_UPDATER_DISABLED=1` (what the packaged app sets) keeps the

@@ -984,6 +984,28 @@ async fn an_app_on_a_read_only_volume_is_manual_download() {
     assert_eq!(*asked.lock().unwrap(), vec![bundle]);
 }
 
+/// GF402: found before the download, not after it.
+#[tokio::test]
+async fn an_app_in_a_folder_we_cant_write_is_manual_download() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = world();
+    let t = target(Some(zip_file(FILE, b"x", true, true)));
+    let folder = w.root().join("locked");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let bundle = format!("{}/Claudius.app", folder.display());
+    let opts = StageOptions {
+        running_bundle: Some(&bundle),
+        ..w.opts()
+    };
+    let why = format!(
+        "the app can't be replaced: no permission to change {}",
+        folder.display()
+    );
+    assert_refused(&w, &t, &opts, &why).await;
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 #[tokio::test]
 async fn the_probe_is_asked_only_about_volumes() {
     // Elsewhere the probe isn't consulted, whatever it would say.

@@ -2180,6 +2180,13 @@ impl Session {
     pub fn is_done(&self) -> bool {
         self.with(|st| st.done)
     }
+    /// Whether a restart would stop something: a turn, an open question, an
+    /// agent, a background command or a `!` command.
+    pub fn is_at_work(&self) -> bool {
+        self.with(|st| {
+            !st.done && (st.status() != TurnStatus::Idle || st.has_active_background_work())
+        }) || crate::bash_mode::bash_is_running(&self.id)
+    }
     pub fn has_pending_user_prompts(&self) -> bool {
         self.with(|st| st.has_pending_user_prompts())
     }

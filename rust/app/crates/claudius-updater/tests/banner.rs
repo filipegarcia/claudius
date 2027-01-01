@@ -123,7 +123,7 @@ fn installing_pulses_full_and_downloaded_offers_restart() {
     assert_eq!(b.label, "Claudius 0.3.330.1 is ready");
     assert_eq!(
         b.detail.as_deref(),
-        Some("restart when you're ready \u{2014} your work is left as is")
+        Some("restart when you're ready \u{2014} it stops what Claude is running")
     );
     assert_eq!((b.icon, b.spin), ("RefreshCw", false));
     assert_eq!(
@@ -423,7 +423,7 @@ fn a_staged_update_offers_later_and_restart() {
     assert_eq!(m.steps[1].detail, "Staged and ready");
     assert_eq!(
         m.steps[2].detail,
-        "Restart whenever you're ready \u{2014} your work is left as is"
+        "Restart whenever you're ready \u{2014} it stops what Claude is running"
     );
     let buttons: Vec<_> = m
         .buttons

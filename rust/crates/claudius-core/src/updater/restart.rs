@@ -14,7 +14,7 @@
 //! the tests use it, see [`set_boundary`]).
 
 use std::io::Write;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use serde_json::{Map, Value, json};
 
@@ -181,6 +181,31 @@ static BOUNDARY: RwLock<Option<Arc<dyn RestartBoundary>>> = RwLock::new(None);
 /// Replace the process's boundary (`None`: back to [`ProcessBoundary`]).
 pub fn set_boundary(boundary: Option<Arc<dyn RestartBoundary>>) {
     *BOUNDARY.write().expect("restart boundary") = boundary;
+}
+
+type Count = Arc<dyn Fn() -> usize + Send + Sync>;
+
+/// Counts the chats at work in this process (GF406).
+static AT_WORK: RwLock<Option<Count>> = RwLock::new(None);
+
+pub fn set_at_work(count: Count) {
+    *AT_WORK.write().unwrap_or_else(PoisonError::into_inner) = Some(count);
+}
+
+/// How [`would_stop`]'s text ends.
+pub const WOULD_STOP: &str = "Updating restarts Claudius, which would stop that. Wait for it to finish or stop it, then try again.";
+
+/// What the restart would stop, if it restarts by itself. The TS doesn't ask.
+pub fn would_stop() -> Option<String> {
+    if root::runtime_mode() != "daemon" {
+        return None;
+    }
+    let count = AT_WORK.read().unwrap_or_else(PoisonError::into_inner);
+    match count.as_ref().map_or(0, |count| count()) {
+        0 => None,
+        1 => Some(format!("1 chat is still at work. {WOULD_STOP}")),
+        n => Some(format!("{n} chats are still at work. {WOULD_STOP}")),
+    }
 }
 
 fn boundary() -> Arc<dyn RestartBoundary> {

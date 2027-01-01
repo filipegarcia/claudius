@@ -122,8 +122,16 @@ pub fn lock_dir(root: &str) -> PathBuf {
     Path::new(root).join(".claudius").join("updater")
 }
 
+/// The folder, made when it is missing. It ignores itself in git.
+pub(super) fn make_lock_dir(root: &str) -> bool {
+    let dir = lock_dir(root);
+    let ignore = dir.join(".gitignore");
+    std::fs::create_dir_all(&dir).is_ok()
+        && (ignore.exists() || std::fs::write(&ignore, "*\n").is_ok())
+}
+
 /// Whole or not at all: a temp file, renamed into place.
-fn replace_file(dir: &Path, name: &str, text: &str) -> bool {
+pub(super) fn replace_file(dir: &Path, name: &str, text: &str) -> bool {
     let tmp = dir.join(format!(
         "{name}.{}.{}.tmp",
         std::process::id(),
@@ -149,10 +157,7 @@ fn try_take(root: &str, me: &Holder) -> Take {
         return Take::Taken(None);
     }
     let dir = lock_dir(root);
-    let ignore = dir.join(".gitignore");
-    if std::fs::create_dir_all(&dir).is_err()
-        || (!ignore.exists() && std::fs::write(&ignore, "*\n").is_err())
-    {
+    if !make_lock_dir(root) {
         return Take::Taken(None);
     }
     let record = Record {
@@ -264,6 +269,44 @@ pub async fn enter(root: &str, kind: Kind) -> Turn {
             return turn;
         }
         tokio::time::sleep(Duration::from_millis(POLL_MS)).await;
+    }
+}
+
+/// Take `root`'s lock for a change that isn't an update (GF443: publish,
+/// revert, sync, delete, app build), so none starts beside it. `None` while
+/// another process has it, or this one restarts. A process that waits for
+/// this one finds no result of it, and runs then.
+pub fn hold(root: &str) -> Option<Lease> {
+    let lease = || Lease {
+        root: root.to_owned(),
+        kind: Kind::Check,
+    };
+    let mut holds = holds();
+    if let Some(ours) = holds.get_mut(root) {
+        let restarting = ours
+            .record
+            .as_ref()
+            .is_some_and(|r| r.restarting_at.is_some());
+        if restarting {
+            return None;
+        }
+        ours.depth += 1;
+        return Some(lease());
+    }
+    match try_take(root, &Holder::this_process()) {
+        Take::Taken(record) => {
+            let text = record.as_ref().map(Record::to_text).unwrap_or_default();
+            holds.insert(
+                root.to_owned(),
+                Hold {
+                    depth: 1,
+                    record,
+                    text,
+                },
+            );
+            Some(lease())
+        }
+        Take::Busy(_) => None,
     }
 }
 

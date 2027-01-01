@@ -152,7 +152,7 @@ pub struct UpdateTarget {
     pub target_release: Option<f64>,
     /// The manifest's `files` (each entry with a string `url`).
     pub files: Vec<ReleaseFile>,
-    /// `pickMacZip(files, arch)`; `None` (no zip at all) makes the download
+    /// `pickMacZip(files, arch)`; `None` (no zip for this Mac) makes the download
     /// step `manual-download`, as L920-924.
     pub zip: Option<ReleaseFile>,
 }

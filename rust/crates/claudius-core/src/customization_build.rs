@@ -250,6 +250,8 @@ pub fn start_build(store: &Store, live: &str, customization_id: &str) -> anyhow:
     let Some(script) = build_script_path(live) else {
         bail!(UNAVAILABLE);
     };
+    // It copies the checkout: none may change it until it is done (GF443).
+    let change = customization_files::change_in(live, customization_files::APP_BUILD)?;
     let Some(launcher) = resolve_launcher() else {
         bail!("no node/bun runtime found to run the build");
     };
@@ -306,7 +308,7 @@ pub fn start_build(store: &Store, live: &str, customization_id: &str) -> anyhow:
     let state = guard(&entry).snapshot();
     match spawned {
         Ok(child) => {
-            tokio::spawn(watch(child, entry, artifact_path));
+            tokio::spawn(watch(child, entry, artifact_path, change));
         }
         // The child's `error` event, a tick after the call returned.
         Err(e) => {
@@ -340,7 +342,13 @@ async fn read_some<R: AsyncRead + Unpin>(
 /// settled state already holds every line the child wrote before it
 /// exited. An unbiased `select!` picks at random and could interleave
 /// the streams or settle with lines still unread.
-async fn watch(mut child: tokio::process::Child, entry: Shared, artifact_path: String) {
+async fn watch(
+    mut child: tokio::process::Child,
+    entry: Shared,
+    artifact_path: String,
+    change: customization_files::Change,
+) {
+    let mut change = Some(change);
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
     let (mut out_buf, mut err_buf) = (vec![0u8; READ_CHUNK], vec![0u8; READ_CHUNK]);
@@ -358,6 +366,8 @@ async fn watch(mut child: tokio::process::Child, entry: Shared, artifact_path: S
             },
             status = child.wait(), if !exited => {
                 exited = true;
+                // Before the state says so: the next change may start then.
+                change.take();
                 let code = status.ok().and_then(|s| s.code());
                 let has_app = exists(&artifact_path);
                 let mut e = guard(&entry);

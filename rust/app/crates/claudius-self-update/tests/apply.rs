@@ -421,15 +421,20 @@ fn apply_swaps_the_bundle_after_the_pid_exits_relaunches_it_and_the_next_launch_
 
 #[test]
 fn the_script_reopens_the_old_bundle_when_the_copy_fails() {
-    // self-replace-mac.ts L103: `ditto` fails (the staged bundle is gone),
+    // self-replace-mac.ts L103: `ditto` fails,
     // so the old app is reopened, untouched, and the script exits 1.
     let w = world();
     let mut sleeper = Sleeper::spawn();
     let pid = sleeper.pid();
     sleeper.end();
     let log = format!("{}/swap.log", s(&w.root));
-    let missing = format!("{}/gone/Claudius.app", s(&w.root));
-    let script = SwapScript::new(pid, &missing, &s(&w.target), &log)
+    // A folder it may not read in: `ditto` stops after it began to copy.
+    let half = w.root.join("half/Claudius.app");
+    let locked = half.join("Contents/locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(half.join("Contents/a"), "a").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let script = SwapScript::new(pid, &s(&half), &s(&w.target), &log)
         .with_open_bin(&w.open_bin)
         .build();
     let path = w.root.join("swap.sh");
@@ -439,8 +444,13 @@ fn the_script_reopens_the_old_bundle_when_the_copy_fails() {
         .stdin(Stdio::null())
         .output()
         .unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert_eq!(version_of(&w.target), "old");
+    // GF402: nothing is left beside the app, and the reason is kept.
+    assert!(!Path::new(&format!("{}.new", s(&w.target))).exists());
+    let why = std::fs::read_to_string(format!("{log}.failed")).unwrap();
+    assert!(why.contains("Permission denied"), "{why}");
     assert_eq!(w.calls().unwrap(), format!("[{}]\n", s(&w.target)));
     let text = std::fs::read_to_string(&log).unwrap();
     assert!(text.contains("[swap] ditto failed\n"), "{text}");
