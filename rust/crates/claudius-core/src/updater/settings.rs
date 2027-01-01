@@ -1,8 +1,13 @@
 //! `lib/server/updater/settings.ts`: `~/.claude/.claudius/updater.json`,
 //! the install-wide self-update configuration and state.
 //!
-//! Every read normalizes (a missing or unparsable file, and any value of
-//! the wrong type, falls back to the default), and every write writes what
+//! A file that doesn't parse, or names a mode this version doesn't know,
+//! doesn't say what the user wants: it reads as `notify-only`, the status
+//! names the problem as its `lastError`, and only the user's own change of
+//! the settings writes over it. The state is kept in memory until then.
+//!
+//! Every read normalizes (a missing file, and any value of the wrong type,
+//! falls back to the default), and every write writes what
 //! the last read normalized, as `JSON.stringify(file, null, 2) + "\n"`,
 //! through a temp file renamed over it ([`atomic_write::replace`]).
 //! `status` never comes back in flight: a crash mid-apply reads as `idle`.
@@ -26,6 +31,8 @@ use crate::{atomic_write, js_num, js_string, log, node_fs, node_path, paths};
 pub const DEFAULT_MODE: &str = "cc-merge";
 /// `ALLOWED_MODES`, in the order the route's error message lists them.
 pub const MODES: [&str; 4] = ["cc-merge", "ff-only", "notify-only", "disabled"];
+/// The mode while the file doesn't say one that is known.
+const UNKNOWN_MODE: &str = "notify-only";
 /// The default remote.
 pub const DEFAULT_REMOTE: &str = "origin";
 /// The default branch.
@@ -76,7 +83,19 @@ pub struct UpdaterState {
 pub struct UpdaterFile {
     pub settings: UpdaterSettings,
     pub state: UpdaterState,
+    /// Why the file isn't written over, and what it holds.
+    held: Option<Held>,
 }
+
+/// An `updater.json` that only the user's own change may replace.
+#[derive(Clone, Debug, PartialEq)]
+struct Held {
+    raw: String,
+    problem: String,
+}
+
+/// The state while the file is held, with the text it is for.
+static HELD_STATE: Mutex<Option<(String, UpdaterState)>> = Mutex::new(None);
 
 /// `{ kind: "idle" }`.
 pub fn idle() -> Value {
@@ -253,15 +272,46 @@ pub fn normalize(parsed: Option<&Js>) -> UpdaterFile {
             status,
             status_first: false,
         },
+        held: None,
     }
+}
+
+/// What is wrong with a parsed file's `mode`: one this version doesn't know.
+/// A file without one has the default.
+fn mode_problem(parsed: &Js) -> Option<String> {
+    let mode = member(parsed, "mode").filter(|m| !matches!(m, Js::Null))?;
+    let text = js_string::stringify(&to_value(mode));
+    match mode {
+        Js::Str(s) if is_mode(&js_string::from_units(s)) => None,
+        _ => Some(format!("its mode {text} isn't one this version knows")),
+    }
+}
+
+/// `file`, held as it is on disk (`raw`) for `problem`.
+fn hold(mut file: UpdaterFile, raw: String, problem: &str) -> UpdaterFile {
+    file.settings.mode = UNKNOWN_MODE.into();
+    let kept = HELD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((of, state)) = &*kept
+        && *of == raw
+    {
+        file.state = state.clone();
+    }
+    let problem = format!(
+        "{} can't be used: {problem}. Updates aren't installed by themselves until you choose a mode.",
+        settings_path()
+    );
+    file.state.last_error.get_or_insert_with(|| problem.clone());
+    file.held = Some(Held { raw, problem });
+    file
 }
 
 /// The file reads and writes are serialized here: the TS has no lock, so
 /// two concurrent writers can clobber each other there.
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 
-/// `readUpdaterFile()`: a missing file (`ENOENT`) or one that doesn't
-/// parse (logged) reads as the defaults; any other read error is `Err`.
+/// `readUpdaterFile()`: a missing file (`ENOENT`) reads as the defaults,
+/// one that can't be used (logged) as [`hold`] says; any other read error is
+/// `Err`.
 pub fn read_updater_file() -> Result<UpdaterFile, node_fs::FsError> {
     let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     read_locked()
@@ -274,17 +324,26 @@ fn read_locked() -> Result<UpdaterFile, node_fs::FsError> {
         Err(e) if e.is_not_found() => return Ok(UpdaterFile::default()),
         Err(e) => return Err(e),
     };
-    Ok(match Js::parse(&raw) {
-        Some(parsed) => normalize(Some(&parsed)),
-        None => {
-            tracing::warn!(
-                target: log::API,
-                "[updater] settings file doesn't parse, using defaults: {}",
-                js::json_parse_error(&raw).unwrap_or_default()
-            );
-            UpdaterFile::default()
+    // An editor's byte-order mark isn't part of the JSON.
+    let text = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    let (file, problem) = match Js::parse(text) {
+        Some(parsed) => {
+            let problem = match &parsed {
+                Js::Obj(_) => mode_problem(&parsed),
+                _ => Some("it isn't a JSON object".to_owned()),
+            };
+            (normalize(Some(&parsed)), problem)
         }
-    })
+        None => {
+            let why = js::json_parse_error(text).unwrap_or_default();
+            (UpdaterFile::default(), Some(why))
+        }
+    };
+    let Some(problem) = problem else {
+        return Ok(file);
+    };
+    tracing::warn!(target: log::API, "[updater] settings file: {problem}");
+    Ok(hold(file, raw, &problem))
 }
 
 /// `writeUpdaterFile(file)`: the folder made, then the file saved through a
@@ -341,6 +400,7 @@ impl SettingsPatch {
 pub fn patch_updater_settings(patch: &SettingsPatch) -> Result<UpdaterSettings, node_fs::FsError> {
     let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let mut file = read_locked()?;
+    let before = file.settings.clone();
     if let Some(mode) = patch.mode.as_ref().filter(|m| is_mode(m)) {
         file.settings.mode = mode.clone();
     }
@@ -352,6 +412,13 @@ pub fn patch_updater_settings(patch: &SettingsPatch) -> Result<UpdaterSettings, 
     }
     if let Some(n) = patch.interval_hours.filter(|n| n.is_finite() && *n > 0.0) {
         file.settings.interval_hours = n;
+    }
+    if let Some(held) = file.held.take() {
+        let chosen = patch.mode.as_deref().is_some_and(is_mode);
+        if !chosen && file.settings == before {
+            return Ok(file.settings);
+        }
+        file.state.last_error.take_if(|e| *e == held.problem);
     }
     write_locked(&file)?;
     Ok(file.settings)
@@ -398,6 +465,11 @@ pub fn patch_updater_state(patch: &StatePatch) -> Result<UpdaterState, node_fs::
     }
     if let Some(v) = &patch.status {
         file.state.status = v.clone();
+    }
+    if let Some(held) = &file.held {
+        let mut kept = HELD_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+        *kept = Some((held.raw.clone(), file.state.clone()));
+        return Ok(file.state);
     }
     write_locked(&file)?;
     Ok(file.state)
