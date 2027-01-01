@@ -9,6 +9,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use indexmap::IndexSet;
+
 use crate::branches::{AfterOp, BranchAction, BranchOp, BranchSwitcher};
 use crate::changes::{self, DiffMode, DiffSelection, GroupKey, Grouped};
 use crate::commit_box::{ComboStep, CommitBox};
@@ -458,19 +460,24 @@ impl DiffState {
 
 /// The checked set, in insertion order (`Array.from(new Set(...))`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Checked(Vec<String>);
+pub struct Checked(IndexSet<String>);
 
 impl Checked {
     pub fn contains(&self, p: &str) -> bool {
-        self.0.iter().any(|x| x == p)
+        self.0.contains(p)
     }
     pub fn insert(&mut self, p: &str) {
         if !self.contains(p) {
-            self.0.push(p.to_owned());
+            self.0.insert(p.to_owned());
         }
     }
     pub fn remove(&mut self, p: &str) {
-        self.0.retain(|x| x != p);
+        self.0.shift_remove(p);
+    }
+    /// [`Self::remove`] for each of `paths`, in one pass.
+    fn remove_all(&mut self, paths: &[String]) {
+        let gone: HashSet<&String> = paths.iter().collect();
+        self.0.retain(|p| !gone.contains(p));
     }
     pub fn len(&self) -> usize {
         self.0.len()
@@ -479,7 +486,7 @@ impl Checked {
         self.0.is_empty()
     }
     pub fn paths(&self) -> Vec<String> {
-        self.0.clone()
+        self.0.iter().cloned().collect()
     }
     pub fn clear(&mut self) {
         self.0.clear();
@@ -1297,8 +1304,11 @@ impl GitPage {
 
     /// A folder's checkbox: every file under it to `next`.
     pub fn toggle_dir(&mut self, file_paths: &[String], next: bool) {
+        if !next {
+            return self.checked.remove_all(file_paths);
+        }
         for p in file_paths {
-            self.toggle_check(p, next);
+            self.checked.insert(p);
         }
     }
 

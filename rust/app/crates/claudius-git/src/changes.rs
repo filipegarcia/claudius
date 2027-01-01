@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use icu_collator::options::{CollatorOptions, Strength};
 use icu_collator::preferences::CollationNumericOrdering;
 use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
+use indexmap::IndexMap;
 
 use crate::types::GitFileChange;
 
@@ -220,7 +221,7 @@ struct MutableDir {
     name: String,
     path: String,
     /// Insertion order, as the TS `Map`.
-    dirs: Vec<(String, MutableDir)>,
+    dirs: IndexMap<String, MutableDir>,
     files: Vec<GitFileChange>,
 }
 
@@ -231,33 +232,23 @@ pub fn build_dir_tree(items: &[GitFileChange]) -> DirNode {
     let mut root = MutableDir {
         name: String::new(),
         path: String::new(),
-        dirs: Vec::new(),
+        dirs: IndexMap::new(),
         files: Vec::new(),
     };
     for f in items {
         let mut node = &mut root;
         for seg in split_path(&f.path).0 {
-            let at = match node.dirs.iter().position(|(k, _)| *k == seg) {
-                Some(i) => i,
-                None => {
-                    let path = if node.path.is_empty() {
-                        seg.clone()
-                    } else {
-                        format!("{}/{seg}", node.path)
-                    };
-                    node.dirs.push((
-                        seg.clone(),
-                        MutableDir {
-                            name: seg.clone(),
-                            path,
-                            dirs: Vec::new(),
-                            files: Vec::new(),
-                        },
-                    ));
-                    node.dirs.len() - 1
-                }
-            };
-            node = &mut node.dirs[at].1;
+            let parent = &node.path;
+            node = node.dirs.entry(seg).or_insert_with_key(|seg| MutableDir {
+                name: seg.clone(),
+                path: if parent.is_empty() {
+                    seg.clone()
+                } else {
+                    format!("{parent}/{seg}")
+                },
+                dirs: IndexMap::new(),
+                files: Vec::new(),
+            });
         }
         node.files.push(f.clone());
     }

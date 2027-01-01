@@ -23,6 +23,8 @@ gpui-kit.workspace = true
 # `Intl.Collator(undefined, { numeric: true, sensitivity: "base" })`, the
 # Group-By-Directory tree's order (the same ICU4X claudius-core collates with).
 icu_collator = "2"
+# The ticked files and the folder tree: the TS `Set` and `Map`.
+indexmap = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 # The transport's futures need the engine's runtime (as the shell's do).
