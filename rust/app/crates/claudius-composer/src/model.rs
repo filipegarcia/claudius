@@ -444,6 +444,12 @@ pub struct Composer {
     user_typed: bool,
     seeded_for: Option<String>,
     last_seen_session: Option<String>,
+    /// The chat last left for none, and the text and pictures the box had
+    /// then (GF420).
+    left_with: Option<(String, String, usize)>,
+    /// The bound chat's own draft, still in the box from before it was
+    /// unbound.
+    own_draft: Option<String>,
     pending_draft: Option<PendingDraft>,
     save_timer: Option<TimerId>,
     injection_applied: bool,
@@ -673,6 +679,8 @@ impl Composer {
             user_typed: false,
             seeded_for: None,
             last_seen_session: None,
+            left_with: None,
+            own_draft: None,
             pending_draft: None,
             save_timer: None,
             injection_applied: false,
@@ -1151,6 +1159,7 @@ impl Composer {
         // The render: the reset of everything tied to the old session.
         let left = std::mem::replace(&mut self.session_id, next.clone());
         self.last_seen_session = next.clone();
+        let (moved, unsaved) = self.leave_box(left.as_deref(), next.as_deref());
         self.user_typed = false;
         self.reset_history();
         self.cleared_draft = None;
@@ -1170,7 +1179,18 @@ impl Composer {
         let old = self.save_timer.take();
         self.clear_timer(&mut out, old);
         self.flush_pending(&mut out, false);
+        if let Some(typed) = unsaved {
+            save_to_draft(&mut out, left.clone(), typed);
+        }
         self.save_unseeded(&mut out, left);
+        if moved {
+            self.paste_ranges.clear();
+            self.pending_paste = None;
+            self.set_value(String::new(), 0);
+            self.set_images(Vec::new());
+            self.close_pickers();
+            self.ordinal_counter = 0.0;
+        }
         // Cancelled by the move itself (GF176): the TS, whose session is
         // unbound while a tab wakes, puts it in the draft at once.
         if let Some(f) = self.failed_send.take_if(|f| f.cancelled) {
@@ -1193,6 +1213,44 @@ impl Composer {
         self.sync_menus();
         out.append(&mut self.menu_out);
         out
+    }
+
+    /// What [`Self::bind`] does with the box on the way from `left` to
+    /// `next`: whether it empties, as what it holds is another chat's draft
+    /// (GF420), and what was
+    /// written there before `left`'s own draft landed, which no save has yet.
+    ///
+    /// Text written while no chat was bound is for the next one.
+    fn leave_box(&mut self, left: Option<&str>, next: Option<&str>) -> (bool, Option<Stash>) {
+        let own = self.own_draft.take();
+        let before = self.left_with.take();
+        let Some(left) = left else {
+            let Some((chat, text, images)) = before else {
+                return (false, None);
+            };
+            let same = text == self.value && images == self.images.len();
+            if next == Some(chat.as_str()) {
+                self.own_draft = same.then_some(text);
+                return (false, None);
+            }
+            return (same, None);
+        };
+        let browsing = self.hist.idx.is_some() && self.hist_shown.as_deref() == Some(&self.value);
+        let (text, images) = if browsing {
+            (self.hist.stash.clone(), self.hist_images_stash.clone())
+        } else {
+            (self.value.clone(), self.images.clone())
+        };
+        let unseeded = self.seeded_for.as_deref() != Some(left);
+        let unsaved = (unseeded && own.as_ref() != Some(&text)).then_some(Stash {
+            text,
+            images,
+            paste_ranges: Vec::new(),
+        });
+        if next.is_none() {
+            self.left_with = Some((left.to_owned(), self.value.clone(), self.images.len()));
+        }
+        (next.is_some(), unsaved)
     }
 
     /// The composer goes away (the effects' unmount cleanups); `unloading`

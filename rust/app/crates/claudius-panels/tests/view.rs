@@ -2452,3 +2452,35 @@ fn an_idle_chats_time_moves_once_a_minute() {
     advance(o.cx, 1000);
     assert_eq!(model(&mut o).card.elapsed, "4m 2s");
 }
+
+/// GF420: the form is the chat's it was opened in.
+#[gpui::test]
+fn the_add_form_closes_with_its_chat() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| s.session_id = Some("s1".into()));
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    click(o.cx, "todos-add-button");
+    let fill = |cx: &mut VisualTestContext| {
+        cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(0, "Ship", w, cx)));
+        settle(cx);
+    };
+    fill(o.cx);
+    // No chat for a moment, then the same one.
+    update(&chat, |s| s.session_id = None);
+    settle(o.cx);
+    update(&chat, |s| s.session_id = Some("s1".into()));
+    settle(o.cx);
+    assert!(drawn(o.cx, "add-todos-form"));
+    // Sent before the rail has drawn the other chat.
+    update(&chat, |s| s.session_id = Some("s2".into()));
+    rail.update(o.cx, |r, cx| r.submit_add(cx));
+    settle(o.cx);
+    assert!(chat.held().is_empty());
+    assert!(!drawn(o.cx, "add-todos-form"));
+    click(o.cx, "todos-add-button");
+    fill(o.cx);
+    click(o.cx, "add-todos-submit");
+    assert_eq!(chat.held().len(), 1);
+}
