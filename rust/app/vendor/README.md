@@ -393,11 +393,26 @@ app's pictures are drawn. The question previews keep their stricter options
 GF911 gives the app one decoder for every picture (`picture.rs`), used by
 `Image`, `img()`'s loader and the app's own thumbnails. It goes by the
 picture's content before its declared type, has a limit on bytes and pixels
-(`PictureLimits`), shows an animated picture's first frame, and scales what is
-larger than a texture down (`PictureFit`), so a very tall picture shows whole.
-SVGs are drawn within the same size and are read uncompressed only. A tile
-larger than `MAX_TILE_SIDE` isn't stored in the atlas.
-`crates/claudius-chat/tests/pictures.rs` checks it.
+(`PictureLimits`), and scales what is larger than a texture down
+(`PictureFit`), so a very tall picture shows whole. SVGs are drawn within the
+same size and are read uncompressed only. A tile larger than `MAX_TILE_SIDE`
+isn't stored in the atlas. `crates/claudius-chat/tests/pictures.rs` checks it.
+
+GF1124 sizes up an SVG before it is drawn (`svg_work.rs`): what its shapes,
+layers, patterns and filters take at the size it is drawn at (`SvgLimits`). One
+that takes more is drawn at a half, a quarter or an eighth of the size, and one
+that still does shows its fallback. Large ones are drawn one at a time.
+
+GF902 plays GIF and WebP animations (`RenderImage::moving`, `assets.rs`;
+`picture.rs`, `elements/img.rs`) on GF836's clock: the finished scene shows the
+next frame's texture, without a new draw, for as often as the file says. A
+frame's texture is made when it first shows, and all go with the picture. A
+picture whose frames take more than half of `PictureLimits::bytes` shows its
+first one, as does every picture under reduced motion. An APNG stays still.
+`crates/claudius-gpui-theme/tests/pictures.rs` checks it.
+
+GF906 tells a picture that its metadata turns on its side
+(`picture_is_turned`), so that its box has the turned size.
 
 GF923 makes a screen reader's press run the control's own click listener
 (`elements/div.rs`, `window.rs`). `crates/claudius-select/tests/a11y.rs` and
@@ -1030,3 +1045,28 @@ has it for `set` only, for each such match (their open #656).
 
 Drop it, with the `[patch.crates-io]` entry, once a release has #706 and the
 test passes with it.
+
+## `gpui-pre-scheduler-0.3.12/`
+
+gpui's scheduler, `gpui-pre-scheduler` 0.3.12 from crates.io (Apache-2.0,
+`LICENSE-APACHE`), swapped in with `[patch.crates-io]` like `gpui-pre`.
+
+### Why
+
+GF1126: the tests' scheduler (`src/test_scheduler.rs`, `block_until`) took the
+random generator and then the state, and every other place takes the state
+first, so a test whose background threads schedule work during a blocking wait
+could stop for good. It now reads the state before it takes the generator. The
+app itself doesn't use this scheduler.
+`crates/claudius-gpui-theme/tests/scheduler.rs` checks it.
+
+### Files
+
+- `gpui-pre-scheduler-0.3.12/`: the published crate with the patch applied;
+  only `src/`, `Cargo.toml` and the license are kept.
+- `gpui-pre-scheduler-0.3.12.patch`: the change against the published crate.
+
+### Updating or dropping it
+
+It goes with `gpui-pre`: when that moves to another version, drop this one if
+the release takes the locks in one order, else apply the patch to it.

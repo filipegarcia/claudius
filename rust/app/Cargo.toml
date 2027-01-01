@@ -180,6 +180,9 @@ strip = "symbols"
 # breaks, Tab-stop anchors (U13f8, U13f9, U36c2r, U36c2k, U22e2a1, U22k2d1m9;
 # vendor/README.md).
 gpui-pre = { path = "vendor/gpui-pre-0.3.12" }
+# The tests' scheduler takes its two locks in one order (GF1126,
+# vendor/README.md); drop it when a release does.
+gpui-pre-scheduler = { path = "vendor/gpui-pre-scheduler-0.3.12" }
 # A run's triple-click unit set by its caller (U36c2y1, vendor/README.md).
 gpui-base = { path = "vendor/gpui-base-0.10.0" }
 # A code block's syntect highlighting resumes from its first changed line
