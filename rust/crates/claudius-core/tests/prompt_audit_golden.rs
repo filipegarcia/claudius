@@ -403,17 +403,16 @@ fn modules() {
             },
             other => panic!("call {other}"),
         };
-        let mut got = ph.rel_value(&got);
+        let got = ph.rel_value(&got);
         // Claude Code takes the real folder, so these have the memories of
         // `$ROOT/m/proj`, which the TS doesn't find (GF506).
-        if s(&args[0]) == "auditWorkspacePrompts"
-            && ["$ROOT/m/proj/", "$ROOT/m/../m/proj"].contains(&s(args.last().unwrap()))
-            && let Some(found) = got["result"]["findings"].as_array_mut()
-        {
-            let all = found.len();
-            found.retain(|f| f["source"]["kind"] != "memory");
-            assert!(found.len() < all, "the memories are found");
-        }
+        let other = ["$ROOT/m/proj/", "$ROOT/m/../m/proj"].contains(&s(args.last().unwrap()));
+        let plain = json!(["auditWorkspacePrompts", "$ROOT/m/proj"]);
+        let calls = fx["calls"].as_array().unwrap();
+        let call = match calls.iter().find(|c| c["call"] == plain) {
+            Some(plain) if other && args[0] == "auditWorkspacePrompts" => plain,
+            _ => call,
+        };
         let want = match (&call.get("result"), &call.get("threw")) {
             (Some(r), _) => json!({"result": r}),
             // D12's `Thrown` has no errno `code`: compare name + message.
