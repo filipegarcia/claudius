@@ -20,7 +20,7 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, caps, clickable, clipped_fill, h,
-    header_button, icon, icon_button, panel, step, tint, titled,
+    header_button, icon, icon_button, panel, pill, said, step, tint, titled,
 };
 use std::sync::Arc;
 
@@ -187,6 +187,12 @@ impl PlanView {
         }
     }
 
+    /// A subagent's plan doesn't change the chat's mode (GF790), so there is
+    /// none to pick for it.
+    fn offers_auto_mode(&self) -> bool {
+        self.auto_mode_available && self.plan.agent_badge.is_none()
+    }
+
     pub fn auto_mode_available(&self) -> bool {
         self.auto_mode_available
     }
@@ -305,7 +311,10 @@ impl PlanView {
     }
 
     pub fn accept(&mut self, cx: &mut Context<Self>) {
-        let r = self.form.accept(&self.plan.plan);
+        let mut r = self.form.accept(&self.plan.plan);
+        if self.plan.agent_badge.is_some() {
+            r.toast = "Plan accepted \u{2014} this chat's mode stays as it is";
+        }
         self.emit(r, cx);
     }
 
@@ -581,6 +590,16 @@ impl Render for PlanView {
                             .child("Plan ready for review"),
                     ),
             )
+            .children(self.plan.agent_badge.clone().map(|agent| {
+                let badge = pill(
+                    agent.clone(),
+                    h(c.accent),
+                    a(c.accent, 30.),
+                    a(c.accent, 10.),
+                );
+                said(badge, "plan-overlay-agent-badge", agent)
+                    .debug_selector(|| "plan-overlay-agent-badge".into())
+            }))
             .child(
                 header_button("plan-overlay-minimize", "Minus", &c)
                     .pressable(Role::Button, "Minimize", c.accent)
@@ -598,7 +617,13 @@ impl Render for PlanView {
         // sentence, its `<code>`, the editing span), so it wraps word by
         // word as the browser's does.
         let editing_fg = a(step(if c.dark { "violet-100" } else { "violet-700" }), 80.);
-        let note_text = note_text(editing, self.auto_mode_available, violet_fg, editing_fg);
+        let note_text = note_text(
+            editing,
+            self.offers_auto_mode(),
+            self.plan.agent_badge.is_some(),
+            violet_fg,
+            editing_fg,
+        );
         self.note_layout = Some(note_text.layout().clone());
         let note = div()
             .debug_selector(|| "plan-overlay-note".into())
@@ -812,7 +837,7 @@ impl Render for PlanView {
         let accept_label = self.form.accept_label(&plan);
         let accept_auto_label = self.form.accept_auto_label(&plan);
         let reject_label = self.form.reject_label();
-        let auto_mode_available = self.auto_mode_available;
+        let auto_mode_available = self.offers_auto_mode();
         let footer = div()
             .debug_selector(|| "plan-overlay-footer".into())
             .flex()
@@ -1001,6 +1026,9 @@ const NOTE_ICON_TOP: f32 = 10.08;
 /// The no-break space, whose advance is the indents' unit.
 const NBSP: &str = "\u{00A0}";
 
+/// The note for a subagent's plan (GF790).
+const NOTE_SUBAGENT: &str = "A subagent made this plan. Accepting it lets the subagent go on and leaves this chat's mode as it is.";
+
 /// The note's sentence (PlanOverlay.tsx:111) around its `<code>`.
 const NOTE_HEAD: &str = "Claude has produced a plan. Accepting will switch this session to ";
 const NOTE_CODE: &str = "acceptEdits";
@@ -1055,7 +1083,14 @@ fn with_note(
 /// icon drawn over them, and the editing span's `ml-2`, 8 px, two Regular
 /// and one Bold (2.75 and 2.508 px: 8.008 px). Then the sentence, its
 /// `<code className="font-mono">`, and the span in `text-violet-100/80`.
-fn note_text(editing: bool, auto_mode_available: bool, fg: Hsla, editing_fg: Hsla) -> StyledText {
+/// A subagent's plan has its own sentence ([`NOTE_SUBAGENT`]).
+fn note_text(
+    editing: bool,
+    auto_mode_available: bool,
+    subagent: bool,
+    fg: Hsla,
+    editing_fg: Hsla,
+) -> StyledText {
     let sans = font(fonts::SANS);
     let weighted = |weight| Font {
         weight,
@@ -1064,15 +1099,21 @@ fn note_text(editing: bool, auto_mode_available: bool, fg: Hsla, editing_fg: Hsl
     let mut parts: Vec<(String, Font, Hsla)> = vec![
         (NBSP.repeat(5), weighted(FontWeight::SEMIBOLD), fg),
         (NBSP.repeat(2), weighted(FontWeight::BOLD), fg),
-        (NOTE_HEAD.into(), sans.clone(), fg),
-        (NOTE_CODE.into(), font(fonts::MONO), fg),
     ];
+    if subagent {
+        parts.push((NOTE_SUBAGENT.into(), sans.clone(), fg));
+    } else {
+        parts.push((NOTE_HEAD.into(), sans.clone(), fg));
+        parts.push((NOTE_CODE.into(), font(fonts::MONO), fg));
+    }
     if auto_mode_available {
         parts.push((NOTE_AUTO_HEAD.into(), sans.clone(), fg));
         parts.push((NOTE_AUTO_CODE.into(), font(fonts::MONO), fg));
         parts.push((NOTE_AUTO_TAIL.into(), sans.clone(), fg));
     }
-    parts.push((NOTE_TAIL.into(), sans.clone(), fg));
+    if !subagent {
+        parts.push((NOTE_TAIL.into(), sans.clone(), fg));
+    }
     if editing {
         parts.push((NBSP.repeat(2), sans.clone(), editing_fg));
         parts.push((NBSP.into(), weighted(FontWeight::BOLD), editing_fg));

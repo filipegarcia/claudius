@@ -399,6 +399,26 @@ fn accepting_the_plan_posts_accept_and_toasts() {
     assert_eq!(toast(&host, cx), None);
 }
 
+/// GF790: a subagent's plan names it, and offers no mode for the chat.
+#[test]
+fn a_subagents_plan_says_whose_it_is() {
+    let t = plan_fixture();
+    let mut app = app();
+    let (host, cx) = open(&mut app, t.clone());
+    assert!(drawn(cx, "plan-overlay-accept-auto"));
+    assert!(!drawn(cx, "plan-overlay-agent-badge"));
+    click(cx, "plan-overlay-accept");
+    let mut plan = samples::plan("plan-2");
+    plan["agentId"] = json!("a-7");
+    t.event(plan);
+    settle(cx);
+    assert!(drawn(cx, "plan-overlay-agent-badge"));
+    assert!(!drawn(cx, "plan-overlay-accept-auto"));
+    click(cx, "plan-overlay-accept");
+    let said = toast(&host, cx).unwrap_or_default();
+    assert!(said.contains("mode stays as it is"), "{said}");
+}
+
 #[test]
 fn accepting_an_edited_plan_sends_the_edit() {
     let t = plan_fixture();
