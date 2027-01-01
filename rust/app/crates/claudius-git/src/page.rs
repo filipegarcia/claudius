@@ -338,8 +338,10 @@ enum Purpose {
         /// Commit & Push's files (`None`: plain Generate).
         combo: Option<Vec<String>>,
     },
+    /// `message`: what was sent, which what is typed meanwhile isn't.
     Commit {
         combo: bool,
+        message: String,
     },
     Branches(u64),
     Branch {
@@ -1890,7 +1892,10 @@ impl GitPage {
         }
         self.busy = Some(Busy::Commit);
         vec![self.send(
-            Purpose::Commit { combo },
+            Purpose::Commit {
+                combo,
+                message: message.clone(),
+            },
             Req::Commit {
                 message,
                 stage_paths: paths,
@@ -1900,7 +1905,7 @@ impl GitPage {
 
     /// `onCommit`'s `{ ok: false, error }` in the box; it ends the chain.
     fn commit_failed(&mut self, error: String, combo: bool) {
-        self.commit_box.submitted(Err(error));
+        self.commit_box.submitted("", Err(error));
         if combo {
             self.commit_box.end_combo();
         }
@@ -2917,7 +2922,7 @@ impl GitPage {
                     }
                 }
             }
-            (Purpose::Commit { combo }, Reply::Commit(r)) => {
+            (Purpose::Commit { combo, message }, Reply::Commit(r)) => {
                 self.busy = None;
                 let result = match r {
                     Err(e) => {
@@ -2945,7 +2950,7 @@ impl GitPage {
                 match (combo, result) {
                     (false, r) => {
                         let ok = r.is_ok();
-                        self.commit_box.submitted(r);
+                        self.commit_box.submitted(&message, r);
                         if ok {
                             out.push(self.send(
                                 Purpose::ClearDraft {
@@ -2957,7 +2962,7 @@ impl GitPage {
                     }
                     (true, Err(e)) => self.commit_failed(e, true),
                     (true, Ok(())) => {
-                        self.commit_box.combo_committed();
+                        self.commit_box.committed(&message);
                         out.push(self.send(
                             Purpose::ClearDraft {
                                 then: AfterClear::Combo,

@@ -294,6 +294,8 @@ fn a_new_draft_replaces_the_text_and_a_new_prefix_fills_an_empty_box() {
     b.sync("w", "", Some("feat: "));
     assert_eq!(b.message(), "typed", "a prefix never overwrites typing");
     b.sync("w", "loaded draft", Some("feat: "));
+    assert_eq!(b.message(), "typed", "nor does a draft that lands late");
+    b.sync("w2", "loaded draft", Some("feat: "));
     assert_eq!(b.message(), "loaded draft");
     assert_eq!(b.reset_tick(), 1);
     let mut e = CommitBox::new("w", "", None);
@@ -384,13 +386,21 @@ fn a_generated_message_gets_the_prefix_unless_it_has_it() {
 fn a_commit_clears_the_box_and_a_failure_keeps_it() {
     let mut b = CommitBox::new("w", "msg", None);
     assert_eq!(b.begin_submit(false, 1), Some("msg".into()));
-    b.submitted(Err("hook failed".into()));
+    b.submitted("msg", Err("hook failed".into()));
     assert_eq!(b.message(), "msg");
     assert_eq!(b.error.as_deref(), Some("hook failed"));
     assert_eq!(b.begin_submit(false, 1), Some("msg".into()));
     assert_eq!(b.error, None);
-    b.submitted(Ok(()));
+    b.submitted("msg", Ok(()));
     assert_eq!(b.message(), "");
+    // Another message typed meanwhile stays, whatever the draft becomes.
+    let mut b = CommitBox::new("w", "msg", None);
+    assert_eq!(b.begin_submit(false, 1), Some("msg".into()));
+    b.set_message("the next one");
+    b.submitted("msg", Ok(()));
+    b.sync("w", "", None);
+    assert_eq!(b.message(), "the next one");
+    assert_eq!(b.typed_message(), Some("the next one"));
 }
 
 #[test]

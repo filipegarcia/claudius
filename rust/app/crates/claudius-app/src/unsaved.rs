@@ -1,8 +1,10 @@
-//! Unsaved text in the editors of the Files and the Git page (GF294, GF369)
-//! when the app goes: the last window closing, or Quit, asks first, with the
-//! shell's `confirm()`. Another page or workspace doesn't: the text is kept
-//! and is back with its page (`FilesScreen::unsaved_files`,
-//! `GitScreen::unsaved_files`). The web page and Electron drop it.
+//! Unsaved text in the pages' editors (GF294, GF369, GF375) when the app
+//! goes: the last window closing, or Quit, asks first, with the shell's
+//! `confirm()`. Another page or workspace doesn't: the text is kept and is
+//! back with its page (`FilesScreen::unsaved_files`,
+//! `GitScreen::unsaved_files`, the other screens' `unsaved`), but for
+//! Settings, which every visit reads again (GF146). The web page and Electron
+//! drop it.
 
 use gpui_kit::{AnyWindowHandle, App, Context, Global, WeakEntity};
 
@@ -64,8 +66,8 @@ pub(crate) fn leave(leaving: Leaving, window: AnyWindowHandle, cx: &mut App) {
 }
 
 impl Shell {
-    /// The files with unsaved text, on any page of this window and its Git
-    /// file windows.
+    /// What has unsaved text, on any page of this window and its Git file
+    /// windows.
     pub fn unsaved_files(&self, cx: &App) -> Vec<String> {
         let mut files = Vec::new();
         if let Some(s) = self.files_screen() {
@@ -80,6 +82,21 @@ impl Shell {
             files.extend(s.read(cx).unsaved_files(cx));
         }
         files.extend(self.git_file.kept.values().map(|k| k.path().to_owned()));
+        if let Some(s) = self.memory_screen() {
+            files.extend(s.read(cx).unsaved());
+        }
+        if let Some(s) = self.skills_screen() {
+            files.extend(s.read(cx).unsaved());
+        }
+        if let Some(s) = self.agents_screen() {
+            files.extend(s.read(cx).unsaved());
+        }
+        if let Some(s) = self.keybindings_screen() {
+            files.extend(s.read(cx).unsaved());
+        }
+        if let Some(s) = self.settings_screen() {
+            files.extend(s.read(cx).unsaved());
+        }
         files
     }
 }

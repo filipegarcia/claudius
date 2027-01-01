@@ -65,6 +65,15 @@ fn loaded(s: Vec<ScopeFiles>) -> AgentsPage {
     p
 }
 
+/// The save of what the editor shows.
+fn sent(p: &AgentsPage) -> Put {
+    Put::Save {
+        agent: p.active.clone().unwrap(),
+        cwd: p.cwd().to_owned(),
+        raw: p.draft.clone(),
+    }
+}
+
 fn put_out(outs: &[Out]) -> (Put, AgentScope, String, String, String) {
     match outs {
         [
@@ -772,8 +781,11 @@ fn opening_an_agent_takes_its_raw_and_re_reads_leave_the_draft_alone() {
     p.select(AgentScope::Project, "p1");
     assert_eq!(p.draft, "typed");
     assert!(p.dirty);
-    // Another agent: its raw, clean.
+    // Another agent asks first (GF375), then opens with its raw, clean.
     p.select(AgentScope::User, "u1");
+    assert_eq!(p.draft, "typed");
+    assert!(matches!(p.dialog, Some(Dialog::Discard { .. })));
+    p.answer_confirm(true);
     assert_eq!(p.draft, "raw of u1");
     assert!(!p.dirty);
     assert!(p.draft_rev > rev);
@@ -823,7 +835,7 @@ fn save_is_enabled_only_when_dirty_and_sends_the_draft() {
     p.edit("new text");
     assert!(p.can_save());
     let (put, scope, cwd, name, raw) = put_out(&p.save());
-    assert_eq!(put, Put::Save);
+    assert_eq!(put, sent(&p));
     assert_eq!(scope, AgentScope::Project);
     assert_eq!(cwd, CWD);
     assert_eq!(name, "p1");
@@ -836,7 +848,7 @@ fn a_saved_draft_turns_clean_then_the_list_is_read() {
     p.select(AgentScope::Project, "p1");
     p.edit("new");
     p.list_settled(CWD, Err("old".into()), After::Nothing);
-    let outs = p.put_settled(Put::Save, Reply::Ok);
+    let outs = p.put_settled(sent(&p), Reply::Ok);
     assert!(!p.dirty);
     assert_eq!(
         outs,
@@ -855,7 +867,7 @@ fn a_refused_save_shows_the_body_error_or_the_status() {
     p.select(AgentScope::Project, "p1");
     p.edit("new");
     let out = p.put_settled(
-        Put::Save,
+        sent(&p),
         Reply::Failed {
             status: 400,
             error: Some(json!(
@@ -870,7 +882,7 @@ fn a_refused_save_shows_the_body_error_or_the_status() {
     );
     assert!(p.dirty, "still dirty");
     p.put_settled(
-        Put::Save,
+        sent(&p),
         Reply::Failed {
             status: 500,
             error: None,
@@ -879,7 +891,7 @@ fn a_refused_save_shows_the_body_error_or_the_status() {
     assert_eq!(p.error.as_deref(), Some("save failed: 500"));
     // A falsy error hides the line; a number shows.
     p.put_settled(
-        Put::Save,
+        sent(&p),
         Reply::Failed {
             status: 400,
             error: Some(json!("")),
@@ -887,16 +899,16 @@ fn a_refused_save_shows_the_body_error_or_the_status() {
     );
     assert_eq!(p.error, None);
     p.put_settled(
-        Put::Save,
+        sent(&p),
         Reply::Failed {
             status: 400,
             error: Some(json!(42)),
         },
     );
     assert_eq!(p.error.as_deref(), Some("42"));
-    // An uncaught rejection changes nothing.
-    p.put_settled(Put::Save, Reply::Rejected("fetch failed".into()));
-    assert_eq!(p.error.as_deref(), Some("42"));
+    // A lost connection shows its message.
+    p.put_settled(sent(&p), Reply::Rejected("fetch failed".into()));
+    assert_eq!(p.error.as_deref(), Some("save failed: fetch failed"));
     assert!(p.dirty);
 }
 
@@ -906,7 +918,7 @@ fn a_save_doesnt_clear_the_error_before_it_answers() {
     p.select(AgentScope::Project, "p1");
     p.edit("x");
     p.put_settled(
-        Put::Save,
+        sent(&p),
         Reply::Failed {
             status: 400,
             error: Some(json!("bad")),
@@ -1343,4 +1355,62 @@ fn a_new_root_reads_again_and_resets_the_open_agent() {
             "n"
         )
     );
+}
+
+/// GF187, GF373: a save's answer is about the agent and the text it sent.
+#[test]
+fn a_late_save_leaves_what_was_typed_since_unsaved() {
+    let mut p = loaded(scopes(&[], &["p1", "p2"]));
+    p.select(AgentScope::Project, "p1");
+    p.edit("one");
+    let first = put_out(&p.save()).0;
+    p.edit("one, and more");
+    p.put_settled(first, Reply::Ok);
+    assert!(p.dirty && p.draft == "one, and more");
+    let second = put_out(&p.save()).0;
+    p.select(AgentScope::Project, "p2");
+    p.answer_confirm(true);
+    p.edit("two");
+    p.put_settled(second, Reply::Ok);
+    assert!(p.dirty && p.draft == "two");
+}
+
+/// GF375: another agent, and one just created, don't replace unsaved text.
+#[test]
+fn another_agent_asks_before_it_replaces_unsaved_text() {
+    let mut p = loaded(scopes(&[], &["p1", "p2"]));
+    p.select(AgentScope::Project, "p1");
+    p.edit("mine");
+    assert_eq!(p.unsaved(), Some("p1"));
+    p.select(AgentScope::Project, "p2");
+    let Some(Dialog::Discard { message, .. }) = &p.dialog else {
+        panic!("{:?}", p.dialog)
+    };
+    assert_eq!(message, "Discard unsaved changes to p1?");
+    p.answer_confirm(false);
+    let after = After::Created {
+        scope: AgentScope::Project,
+        name: "p2".into(),
+    };
+    p.list_settled(CWD, Ok(scopes(&[], &["p1", "p2"])), after);
+    assert_eq!(p.draft, "mine");
+    p.select(AgentScope::Project, "p2");
+    p.answer_confirm(true);
+    assert_eq!(p.active.as_ref().unwrap().name, "p2");
+    assert_eq!(p.unsaved(), None);
+}
+
+/// GF375: the text stays over a file that changed meanwhile, which is told.
+#[test]
+fn a_file_changed_under_unsaved_text_is_told() {
+    let mut p = loaded(scopes(&[], &["p1"]));
+    p.select(AgentScope::Project, "p1");
+    p.edit("mine");
+    p.list_settled(CWD, Ok(scopes(&[], &["p1"])), After::Nothing);
+    assert_eq!(p.error, None);
+    let mut s = scopes(&[], &["p1"]);
+    s[1].files[0].raw = "theirs".into();
+    p.list_settled(CWD, Ok(s), After::Nothing);
+    assert!(p.error.as_ref().unwrap().starts_with("p1 has changed"));
+    assert_eq!(p.draft, "mine");
 }

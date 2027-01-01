@@ -878,7 +878,7 @@ impl PluginsPage {
                     },
                 )
             }
-            Reply::Failed(e) | Reply::Conflict(e) => {
+            Reply::Failed(e) | Reply::Conflict(e) | Reply::Rejected(e) => {
                 if let Some(f) = self.forms.get_mut(plugin_id)
                     && f.key == form
                 {
@@ -886,7 +886,6 @@ impl PluginsPage {
                 }
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
         }
     }
 
@@ -1280,11 +1279,10 @@ impl PluginsPage {
                 let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
                 self.refresh_with(cwd, sid, After::Toggled)
             }
-            Reply::Failed(e) | Reply::Conflict(e) => {
+            Reply::Failed(e) | Reply::Conflict(e) | Reply::Rejected(e) => {
                 self.toggle_error = Some(e);
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
         }
     }
 
@@ -1383,9 +1381,11 @@ impl PluginsPage {
     /// (usePlugins.ts:223-230); the form shows its line, a catalog row
     /// drops "Sending…".
     pub fn install_settled(&mut self, origin: Origin, reply: Reply) -> Vec<Out> {
-        if let Reply::Rejected(_) = reply {
-            return Vec::new();
-        }
+        // A lost connection too: the TS keeps the button busy (GF764).
+        let error = match &reply {
+            Reply::Ok => None,
+            Reply::Failed(e) | Reply::Conflict(e) | Reply::Rejected(e) => Some(e.clone()),
+        };
         let mut outs = Vec::new();
         if reply == Reply::Ok {
             for ms in types::INSTALL_REFRESH_DELAYS_MS {
@@ -1399,22 +1399,28 @@ impl PluginsPage {
         match origin {
             Origin::Form { composed } => {
                 self.submitting = false;
-                match reply {
-                    Reply::Ok => {
+                match error {
+                    None => {
                         self.status = Some(Status {
                             ok: true,
                             msg: types::sent_message(&composed),
                         });
-                        self.draft.clear();
-                        self.marketplace_source.clear();
+                        // Another one typed meanwhile stays.
+                        if self.composed_ref() == composed {
+                            self.draft.clear();
+                            self.marketplace_source.clear();
+                        }
                     }
-                    Reply::Failed(e) | Reply::Conflict(e) => {
-                        self.status = Some(Status { ok: false, msg: e });
-                    }
-                    Reply::Rejected(_) => {}
+                    Some(msg) => self.status = Some(Status { ok: false, msg }),
                 }
             }
-            Origin::Catalog => self.installing = None,
+            Origin::Catalog => {
+                let row = self.installing.take().unwrap_or_default();
+                if let Some(e) = error {
+                    let msg = format!("{row}: {e}");
+                    self.status = Some(Status { ok: false, msg });
+                }
+            }
         }
         outs
     }

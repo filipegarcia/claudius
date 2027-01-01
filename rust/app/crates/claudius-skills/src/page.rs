@@ -17,7 +17,10 @@
 //! - the editor starts from the file's `raw` each time another skill is
 //!   opened (its React `key`, page.tsx:338); typing makes it dirty; Save
 //!   is enabled only when dirty and not saving; a save that answers ok
-//!   re-reads the list, then clears dirty (page.tsx:449-455);
+//!   re-reads the list, then clears dirty (page.tsx:449-455), unless more
+//!   was typed meanwhile (GF373);
+//! - another skill doesn't replace unsaved text without asking, nor does a
+//!   skill just created (GF375; the TS drops the text);
 //! - Delete asks `confirm()` first; ok drops the selection when it was
 //!   the deleted skill and re-reads (page.tsx:162-175);
 //! - "New skill" asks `prompt()` for a name; an empty answer or a cancel
@@ -58,6 +61,10 @@ pub struct Editor {
     pub draft: String,
     pub dirty: bool,
     pub saving: bool,
+    /// The text of the save under way.
+    sent: Option<String>,
+    /// The file's text the draft is over.
+    over: String,
     /// Which mount this is (a remount's late reply leaves the new one
     /// alone).
     pub generation: u64,
@@ -80,6 +87,13 @@ pub enum Dialog {
         /// page, so its DELETE goes there even when the root moves under
         /// the dialog (U21p6i4).
         cwd: String,
+    },
+    /// Another skill is about to replace unsaved text (GF375; page.tsx drops
+    /// it).
+    Discard {
+        message: String,
+        scope: SkillScope,
+        name: String,
     },
 }
 
@@ -248,12 +262,24 @@ impl SkillsPage {
             After::Saved { editor } => {
                 if let Some(e) = self.editor.as_mut().filter(|e| e.generation == editor) {
                     e.saving = false;
-                    e.dirty = false;
+                    // What was typed meanwhile isn't saved.
+                    let sent = e.sent.take();
+                    e.dirty = sent.as_ref().is_none_or(|sent| *sent != e.draft);
+                    e.over = sent.unwrap_or_default();
                 }
             }
+            // Unsaved text stays open; the new skill is in the list.
+            After::Created { .. } if self.unsaved().is_some() => {}
             After::Created { scope, name } => self.active = Some(Active { scope, name }),
         }
         self.reconcile_editor();
+        let raw = self.active_file().map(|f| f.raw.clone());
+        if let Some(e) = self.editor.as_mut().filter(|e| e.dirty && !e.saving)
+            && let Some(raw) = raw.filter(|raw| *raw != e.over)
+        {
+            self.error = Some(claudius_dialog::changed_notice(&e.name));
+            e.over = raw;
+        }
         Vec::new()
     }
 
@@ -326,7 +352,10 @@ impl SkillsPage {
     /// remounted (its draft back to the file's `raw`) when another opens.
     fn reconcile_editor(&mut self) {
         let Some(file) = self.active_file() else {
-            self.editor = None;
+            // Unsaved text outlives a list its file is missing from.
+            if self.active.is_none() || self.unsaved().is_none() {
+                self.editor = None;
+            }
             return;
         };
         if self
@@ -337,6 +366,7 @@ impl SkillsPage {
             return;
         }
         let (scope, name, draft) = (file.scope, file.name.clone(), file.raw.clone());
+        let over = draft.clone();
         self.editor_generation += 1;
         self.editor = Some(Editor {
             scope,
@@ -344,12 +374,28 @@ impl SkillsPage {
             draft,
             dirty: false,
             saving: false,
+            sent: None,
+            over,
             generation: self.editor_generation,
         });
     }
 
-    /// A row's click (page.tsx:276).
+    /// A row's click (page.tsx:276). Over another skill's unsaved text it
+    /// asks first.
     pub fn select(&mut self, scope: SkillScope, name: &str) {
+        let other = (self.editor.as_ref()).filter(|e| e.scope != scope || e.name != name);
+        if let Some(e) = other.filter(|e| e.dirty) {
+            self.dialog = Some(Dialog::Discard {
+                message: claudius_dialog::discard_question(&[&e.name]),
+                scope,
+                name: name.to_owned(),
+            });
+            return;
+        }
+        self.open(scope, name);
+    }
+
+    fn open(&mut self, scope: SkillScope, name: &str) {
         self.active = Some(Active {
             scope,
             name: name.to_owned(),
@@ -384,6 +430,7 @@ impl SkillsPage {
             return Vec::new();
         }
         e.saving = true;
+        e.sent = Some(e.draft.clone());
         let out = Out::Put {
             put: Put::Save {
                 editor: e.generation,
@@ -402,20 +449,18 @@ impl SkillsPage {
         match (put, reply) {
             (Put::Save { editor }, Reply::Ok) => self.read(After::Saved { editor }),
             (Put::Create { scope, name }, Reply::Ok) => self.read(After::Created { scope, name }),
-            (Put::Save { editor }, Reply::Failed(e)) => {
+            // A lost connection too: the TS stays on "Saving…" (GF764).
+            (Put::Save { editor }, Reply::Failed(e) | Reply::Rejected(e)) => {
                 self.error = Some(format!("save failed: {e}"));
                 if let Some(ed) = self.editor.as_mut().filter(|ed| ed.generation == editor) {
                     ed.saving = false;
                 }
                 Vec::new()
             }
-            (Put::Create { .. }, Reply::Failed(e)) => {
+            (Put::Create { .. }, Reply::Failed(e) | Reply::Rejected(e)) => {
                 self.error = Some(format!("create failed: {e}"));
                 Vec::new()
             }
-            // An uncaught rejection: nothing changes (a save stays
-            // "Saving…", as the TS's never reaches `setSaving(false)`).
-            (_, Reply::Rejected(_)) => Vec::new(),
         }
     }
 
@@ -450,6 +495,37 @@ impl SkillsPage {
         vec![Out::Delete { scope, cwd, name }]
     }
 
+    /// A `confirm()`'s answer, whichever it was.
+    pub fn answer_confirm(&mut self, ok: bool) -> Vec<Out> {
+        let Some(Dialog::Discard { scope, name, .. }) = &self.dialog else {
+            return self.answer_delete(ok);
+        };
+        let (scope, name) = (*scope, name.clone());
+        self.dialog = None;
+        if ok {
+            self.open(scope, &name);
+        }
+        Vec::new()
+    }
+
+    /// The skill with unsaved text, by name.
+    pub fn unsaved(&self) -> Option<&str> {
+        Some(&self.editor.as_ref().filter(|e| e.dirty)?.name)
+    }
+
+    /// The page again, as it was left with unsaved text: what it waited for
+    /// is gone, and the list is read again.
+    pub fn resume(&mut self, cwd: &str) -> Vec<Out> {
+        self.cwd = cwd.to_owned();
+        self.query.clear();
+        self.dialog = None;
+        if let Some(e) = self.editor.as_mut() {
+            e.saving = false;
+            e.sent = None;
+        }
+        self.refresh()
+    }
+
     /// A `DELETE` answered (page.tsx:169-174).
     pub fn delete_settled(&mut self, scope: SkillScope, name: &str, reply: Reply) -> Vec<Out> {
         match reply {
@@ -464,11 +540,10 @@ impl SkillsPage {
                 }
                 self.refresh()
             }
-            Reply::Failed(e) => {
+            Reply::Failed(e) | Reply::Rejected(e) => {
                 self.error = Some(format!("delete failed: {e}"));
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
         }
     }
 

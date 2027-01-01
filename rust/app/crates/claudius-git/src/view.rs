@@ -629,6 +629,8 @@ pub struct GitScreen {
     /// The editors with unsaved text of the workspaces whose page isn't
     /// shown (GF369).
     kept: HashMap<String, Unsaved>,
+    /// Their commit messages that were typed and not committed (GF375).
+    kept_messages: HashMap<String, String>,
     /// The toggles as last read or written (U12f).
     prefs: Prefs,
     /// One file's page: a file window, or the `/git/file` route (U31).
@@ -831,6 +833,7 @@ impl GitScreen {
             data,
             mounted: None,
             kept: HashMap::new(),
+            kept_messages: HashMap::new(),
             prefs: Prefs::default(),
             file_view: false,
             windows: Vec::new(),
@@ -933,6 +936,9 @@ impl GitScreen {
                 if let Some(kept) = self.kept.remove(&page.scope().id) {
                     outs.extend(page.restore(kept));
                 }
+                if let Some(message) = self.kept_messages.remove(&page.scope().id) {
+                    page.commit_box.restore(&message);
+                }
                 self.focus_arrival = true;
                 // The new page's changes list and console start at the top
                 // (U21p6f).
@@ -974,6 +980,10 @@ impl GitScreen {
         };
         if let Some(kept) = m.page.take_unsaved() {
             self.kept.insert(m.page.scope().id.clone(), kept);
+        }
+        if let Some(message) = m.page.commit_box.typed_message() {
+            let id = m.page.scope().id.clone();
+            self.kept_messages.insert(id, message.to_owned());
         }
         m.page.dispose();
         self.poll_timer = None;

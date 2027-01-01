@@ -19,6 +19,7 @@
 //!   13.33 (U13c3, [`TOGGLE_LINE`]): GPUI snaps a line to the device
 //!   pixel, and 13 draws Chromium's edges at 2x and 1x.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use claudius_a11y::{
@@ -88,6 +89,8 @@ pub struct SkillsScreen {
     data: Arc<dyn SkillsData>,
     theme: ThemeName,
     mounted: Option<Mounted>,
+    /// The pages left with unsaved text, by workspace (GF375).
+    kept: HashMap<String, SkillsPage>,
     generation: u64,
     /// The list at the left.
     aside: Part<SkillsScreen>,
@@ -102,6 +105,7 @@ impl SkillsScreen {
             data,
             theme: ThemeName::DEFAULT,
             mounted: None,
+            kept: HashMap::new(),
             generation: 0,
             aside: Part::new(Self::draw_aside, cx),
             inputs: None,
@@ -131,7 +135,7 @@ impl SkillsScreen {
         }
         match route {
             None => {
-                if self.mounted.take().is_some() {
+                if self.unmount() {
                     self.inputs = None;
                     self.changed(cx);
                 }
@@ -149,8 +153,15 @@ impl SkillsScreen {
                     }
                     return;
                 }
+                self.unmount();
                 self.generation += 1;
-                let (page, outs) = SkillsPage::mount(&route.cwd);
+                let (page, outs) = match self.kept.remove(&route.workspace) {
+                    Some(mut page) => {
+                        let outs = page.resume(&route.cwd);
+                        (page, outs)
+                    }
+                    None => SkillsPage::mount(&route.cwd),
+                };
                 self.mounted = Some(Mounted {
                     workspace: route.workspace,
                     page,
@@ -161,6 +172,24 @@ impl SkillsScreen {
                 self.changed(cx);
             }
         }
+    }
+
+    /// The page goes; one with unsaved text is kept. Whether there was one.
+    fn unmount(&mut self) -> bool {
+        let Some(m) = self.mounted.take() else {
+            return false;
+        };
+        if m.page.unsaved().is_some() {
+            self.kept.insert(m.workspace, m.page);
+        }
+        true
+    }
+
+    /// What has unsaved text, on the page shown and on those left.
+    pub fn unsaved(&self) -> Vec<String> {
+        let pages = self.page().into_iter().chain(self.kept.values());
+        let names = pages.filter_map(SkillsPage::unsaved);
+        names.map(str::to_owned).collect()
     }
 
     /// The mounted page.
@@ -384,7 +413,7 @@ fn dialog_spec(d: &Dialog) -> Option<Spec> {
             Ids::page("skills", "prompt"),
         ),
         Dialog::Alert { message } => Spec::alert(message.clone(), Ids::page("skills", "alert")),
-        Dialog::Delete { message, .. } => {
+        Dialog::Delete { message, .. } | Dialog::Discard { message, .. } => {
             Spec::confirm(message.clone(), Ids::page("skills", "confirm"))
         }
     })
@@ -1221,7 +1250,7 @@ impl SkillsScreen {
                     },
                     cx,
                 ),
-                Answer::Confirm(ok) => this.act(|p| p.answer_delete(ok), cx),
+                Answer::Confirm(ok) => this.act(|p| p.answer_confirm(ok), cx),
             },
         ))
     }

@@ -670,7 +670,7 @@ fn a_refused_save_shows_save_failed_and_stays_dirty() {
 }
 
 #[test]
-fn a_rejected_save_stays_saving() {
+fn a_rejected_save_shows_its_error_and_frees_the_button() {
     let mut p = loaded(scopes(&[], &["p1"]));
     p.edit("x");
     let Out::Put { put, .. } = p.save()[0].clone() else {
@@ -680,8 +680,57 @@ fn a_rejected_save_stays_saving() {
         p.put_settled(put, Reply::Rejected("fetch failed".into()))
             .is_empty()
     );
-    assert!(p.editor.as_ref().unwrap().saving);
-    assert_eq!(p.error, None);
+    let e = p.editor.as_ref().unwrap();
+    assert!(e.dirty && !e.saving && e.draft == "x");
+    assert_eq!(p.error.as_deref(), Some("save failed: fetch failed"));
+}
+
+/// GF373: the list read after a save ends it; the text typed in between
+/// isn't saved.
+#[test]
+fn text_typed_while_a_skill_is_saved_stays_unsaved() {
+    let mut p = loaded(scopes(&[], &["p1"]));
+    p.edit("sent");
+    let Out::Put { put, .. } = p.save()[0].clone() else {
+        panic!()
+    };
+    p.edit("typed on");
+    let Out::List { after, .. } = p.put_settled(put, Reply::Ok)[0].clone() else {
+        panic!()
+    };
+    p.list_settled(CWD, IaScope::Workspace, Ok(scopes(&[], &["p1"])), after);
+    let e = p.editor.as_ref().unwrap();
+    assert!(e.dirty && !e.saving && e.draft == "typed on");
+}
+
+/// GF375: another skill, and one just created, don't replace unsaved text.
+#[test]
+fn another_skill_asks_before_it_replaces_unsaved_text() {
+    let mut p = loaded(scopes(&[], &["p1", "p2"]));
+    p.edit("mine");
+    assert_eq!(p.unsaved(), Some("p1"));
+    p.select(SkillScope::Project, "p2");
+    let Some(Dialog::Discard { message, .. }) = &p.dialog else {
+        panic!("{:?}", p.dialog)
+    };
+    assert_eq!(message, "Discard unsaved changes to p1?");
+    p.answer_confirm(false);
+    assert_eq!(p.editor.as_ref().unwrap().draft, "mine");
+    let after = After::Created {
+        scope: SkillScope::Project,
+        name: "p2".into(),
+    };
+    p.list_settled(
+        CWD,
+        IaScope::Workspace,
+        Ok(scopes(&[], &["p1", "p2"])),
+        after,
+    );
+    assert_eq!(p.editor.as_ref().unwrap().draft, "mine");
+    p.select(SkillScope::Project, "p2");
+    p.answer_confirm(true);
+    assert_eq!(p.editor.as_ref().unwrap().name, "p2");
+    assert_eq!(p.unsaved(), None);
 }
 
 #[test]
@@ -692,6 +741,7 @@ fn a_late_save_answer_leaves_a_remounted_editor_alone() {
         panic!()
     };
     p.select(SkillScope::Project, "p2");
+    p.answer_confirm(true);
     p.edit("y");
     p.put_settled(put.clone(), Reply::Failed("e".into()));
     let e = p.editor.as_ref().unwrap();
@@ -842,7 +892,7 @@ fn a_refused_create_shows_create_failed() {
         Some("create failed: invalid skill name")
     );
     assert_eq!(p.active, None);
-    // A rejected one: nothing.
+    // A rejected one too.
     p.error = None;
     p.put_settled(
         Put::Create {
@@ -851,7 +901,7 @@ fn a_refused_create_shows_create_failed() {
         },
         Reply::Rejected("fetch failed".into()),
     );
-    assert_eq!(p.error, None);
+    assert_eq!(p.error.as_deref(), Some("create failed: fetch failed"));
 }
 
 #[test]
@@ -924,7 +974,7 @@ fn a_refused_delete_shows_delete_failed() {
         p.delete_settled(SkillScope::Project, "p1", Reply::Rejected("x".into()))
             .is_empty()
     );
-    assert_eq!(p.error, None);
+    assert_eq!(p.error.as_deref(), Some("delete failed: x"));
 }
 
 #[test]

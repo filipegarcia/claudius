@@ -239,6 +239,11 @@ impl Answer {
     }
 }
 
+/// Under unsaved text whose file changed since it was opened (GF375).
+pub fn changed_notice(name: &str) -> String {
+    format!("{name} has changed since you began editing it. Save replaces it with your text.")
+}
+
 /// What an editor asks before its unsaved text goes (GF294, GF369): another
 /// file, or its window or the app closing. The one question of the Files page,
 /// the Git page and the shell.
