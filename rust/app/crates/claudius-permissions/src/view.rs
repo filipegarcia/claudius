@@ -1158,6 +1158,8 @@ impl PermissionsScreen {
                     .child(types::NO_RULES),
             );
         }
+        // Which of a rule's copies the one at `i` is.
+        let same = |i: usize, r: &str| rules[..i].iter().filter(|other| *other == r).count();
         for (i, r) in rules.iter().enumerate() {
             let lints = RuleLints::of(r, allow);
             let value = r.clone();
@@ -1205,7 +1207,12 @@ impl PermissionsScreen {
                         .child(r.clone()),
                 )
                 .child(
-                    hit(format!("permission-rule-remove-{k}-{i}"))
+                    // Named by its rule (`key={r}`, page.tsx:627), so that a
+                    // press or the focus stays with it.
+                    tag(div(), format!("permission-rule-remove-{k}-{i}"))
+                        .id(ElementId::Name(
+                            format!("permission-rule-remove-{k}-{}-{r}", same(i, r)).into(),
+                        ))
                         // page.tsx:628-634: an icon button, named by its
                         // `title`. It hides until the row is hovered; a
                         // keyboard focus shows it too.

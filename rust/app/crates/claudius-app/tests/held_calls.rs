@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use claudius_app::chat::{ChatSync, LiveChat, SlowOpen};
 use claudius_app::tab_store::TabPage;
-use claudius_app::targets::LiveComposer;
+use claudius_app::targets::{LiveComposer, LivePromptSource};
 use claudius_app::transcripts::LiveTranscripts;
 use claudius_client::AttachedImage;
 use claudius_client::boot_guard::{BOOT_MARKER_KEY, TabStorage as _};
@@ -18,6 +18,7 @@ use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_composer::SessionCall;
 use claudius_composer::target::ComposerTarget as _;
+use claudius_prompts::PromptSource as _;
 use futures::channel::oneshot;
 use futures::executor::block_on;
 use gate::{Gated, a_moment, until};
@@ -546,6 +547,35 @@ fn a_waking_tab_says_whether_plan_mode_is_on() {
     wake.open();
     assert_eq!(result("plan mode", on), Some(json!({"ok": true})));
     assert_eq!(server.seen("POST", "/mode").len(), 1);
+}
+
+/// GF390: a card's answer given just after another tab was picked is for its
+/// own session: the other one keeps its mode, and its rest.
+#[test]
+fn an_answer_after_a_tab_was_picked_leaves_that_tab_alone() {
+    let rt = runtime(4);
+    let server = Gated::new();
+    let page = resting(&rt, &server, A);
+    page.chat.switch_to(A);
+    until("A", || page.chat.session_id().as_deref() == Some(A));
+    let cards = LivePromptSource::new(page.transcripts.clone(), page.composer.clone());
+    let card = cards.target(A).expect("the chat's cards");
+    // The chat is busy meanwhile, so the pick is still to come.
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    page.chat.act(move |_, _| {
+        let _ = wait.recv_timeout(gate::LIMIT);
+        Vec::new()
+    });
+    page.chat.rest_on(B);
+    card.act(Box::new(|s, env| s.set_permission_mode("plan", env)));
+    go.send(()).unwrap();
+    until("B at rest", || {
+        page.chat.resting().is_some_and(|r| r.session == B)
+    });
+    a_moment();
+    assert!(page.chat.is_resting());
+    assert_eq!(server.seen("POST", "/mode"), []);
+    page.transcripts.set_chat(None);
 }
 
 /// GF309: a `!` command after the message that started the wake waits for

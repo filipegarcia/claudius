@@ -338,6 +338,36 @@ fn remove_sends_the_delta_and_drops_the_row() {
     );
 }
 
+/// GF575: a rule's Remove is its own: once it is gone, the press or the key
+/// that is still down does nothing to the rule that took its place.
+#[test]
+fn a_press_on_remove_stays_with_its_rule() {
+    let deny = ["Read(./.env)", "Bash(rm -rf *)"];
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    assert_eq!(ui.page(|p| p.list(RuleKind::Deny).clone()), deny);
+
+    // Pressed on the first row, which goes before the button is let go.
+    let at = ui
+        .cx
+        .debug_bounds("permission-rule-remove-deny-0")
+        .unwrap()
+        .center();
+    ui.cx
+        .simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::none());
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(|p| p.remove(RuleKind::Deny, deny[0]), cx);
+        })
+    });
+    ui.settle();
+    ui.cx
+        .simulate_mouse_up(at, gpui::MouseButton::Left, Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.page(|p| p.list(RuleKind::Deny).clone()), [deny[1]]);
+}
+
 #[test]
 fn a_held_save_shows_at_once() {
     let mut app = app();

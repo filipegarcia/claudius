@@ -7,13 +7,13 @@
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
     App, Asset, AssetLogger, Global, Image, ImageCacheError, ImageFormat, ImageSource, Img,
-    PictureFit, RenderImage, Window, img,
+    PictureFit, RenderImage, Window, img, picture_is_turned,
 };
 
 /// For a small box a picture is cropped to: a chip, a prompt's thumbnail.
@@ -89,6 +89,7 @@ struct Shown {
     load: Load,
     /// What a window drew.
     drawn: Mutex<Option<Arc<RenderImage>>>,
+    turned: OnceLock<bool>,
     gone: mpsc::UnboundedSender<Gone>,
 }
 
@@ -134,6 +135,7 @@ impl Picture {
         let shown = Arc::new(Shown {
             load: Load { key, image },
             drawn: Mutex::default(),
+            turned: OnceLock::new(),
             gone: pictures.gone.clone(),
         });
         pictures.by_key.insert(key, Arc::downgrade(&shown));
@@ -151,6 +153,15 @@ impl Picture {
     /// The encoded picture.
     pub fn image(&self) -> &Arc<Image> {
         &self.0.load.image
+    }
+
+    /// Whether it is shown on its side, its width being the height its
+    /// header names (GF906).
+    pub fn is_turned(&self) -> bool {
+        *self
+            .0
+            .turned
+            .get_or_init(|| picture_is_turned(self.0.load.image.bytes()))
     }
 
     /// What was drawn of it, if anything.

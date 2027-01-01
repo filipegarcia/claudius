@@ -8,6 +8,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::sync::{Arc, Mutex};
 
 use claudius_chat::TranscriptView;
@@ -174,6 +177,61 @@ fn a_tmp_image_is_a_card_loaded_through_local_image() {
     // Drawn again, it isn't fetched again.
     settle(cx);
     assert_eq!(log.lock().unwrap().len(), 1);
+}
+
+/// A loader that answers every URL with `body`.
+fn answering(body: Vec<u8>) -> ImageLoader {
+    Arc::new(move |_: &str| {
+        let (tx, rx) = oneshot::channel();
+        let _ = tx.send(Some(Fetched {
+            content_type: Some("image/png".into()),
+            body: body.clone(),
+        }));
+        rx
+    })
+}
+
+/// GF906: a photo that its metadata turns has an upright box in a reply.
+#[test]
+fn a_turned_photo_stands_upright_in_a_reply() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "![shot](/tmp/shot.png)");
+    let loader = answering(samples::turned_photo());
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    let image = cx.debug_bounds("md-preview-image:shot.png").unwrap().size;
+    let shape = f32::from(image.width) / f32::from(image.height);
+    assert!((shape - 0.75).abs() < 0.01, "{image:?}");
+}
+
+/// GF902: a GIF moves in a reply and enlarged, without a draw.
+#[test]
+fn a_gif_moves_in_a_reply_and_enlarged() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "![shot](/tmp/shot.png)");
+    let loader = answering(samples::moving_gif());
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    let moves = |cx: &mut VisualTestContext, place: &str| {
+        let count = |cx: &mut VisualTestContext| {
+            cx.update(|window, _| (window.live_ticks(), window.frames_drawn()))
+        };
+        let before = count(cx);
+        for _ in 0..100 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(10));
+            cx.run_until_parked();
+        }
+        let after = count(cx);
+        let changes = after.0 - before.0;
+        assert!(
+            (9..=11).contains(&changes),
+            "{place}: {changes} in a second"
+        );
+        assert_eq!(after.1, before.1, "{place}: no draws");
+    };
+    moves(cx, "a reply");
+    click(cx, "md-preview-zoom:shot.png");
+    assert!(drawn(cx, "transcript-lightbox-image"));
+    moves(cx, "enlarged");
 }
 
 #[test]

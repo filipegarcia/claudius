@@ -29,7 +29,8 @@
 
 #![deny(unsafe_code)]
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::task::{Context, Wake, Waker};
 
 use claudius_composer::view::{AudioSource, Capture};
 use claudius_composer::voice::{CaptureError, Resampler};
@@ -284,9 +285,33 @@ impl<B: Backend> AudioSource for Mic<B> {
     }
 }
 
+/// Releases the input once the start is given up (its receiver dropped),
+/// whether or not the input delivers anything.
+struct GivenUp(Weak<Mutex<Feed>>);
+
+impl Wake for GivenUp {
+    fn wake(self: Arc<Self>) {
+        let Some(feed) = self.0.upgrade() else { return };
+        let mut f = lock(&feed);
+        let after = if f.reply.as_ref().is_some_and(|r| r.is_canceled()) {
+            f.finish()
+        } else {
+            After::default()
+        };
+        drop(f);
+        after.run();
+    }
+}
+
 /// Opens the input for `feed`, unless the start was already given up.
 fn open<B: Backend>(backend: &B, feed: Shared) {
-    if lock(&feed).reply.as_ref().is_none_or(|r| r.is_canceled()) {
+    let waker = Waker::from(Arc::new(GivenUp(Arc::downgrade(&feed))));
+    let given_up = lock(&feed).reply.as_mut().is_none_or(|reply| {
+        reply
+            .poll_canceled(&mut Context::from_waker(&waker))
+            .is_ready()
+    });
+    if given_up {
         return;
     }
     let tapped = feed.clone();

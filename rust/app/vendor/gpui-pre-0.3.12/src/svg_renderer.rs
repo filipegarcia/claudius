@@ -1,9 +1,11 @@
 use crate::{
     AssetSource, DevicePixels, IsZero, PictureFit, RenderImage, Result, SharedString, Size,
+    picture::one_large_at_a_time,
     swap_rgba_pa_to_bgra,
+    svg_work::{SvgLimits, Work},
 };
 use image::Frame;
-use resvg::tiny_skia::Pixmap;
+use resvg::tiny_skia::{Pixmap, Transform};
 use smallvec::SmallVec;
 use std::{
     hash::Hash,
@@ -202,15 +204,17 @@ impl SvgRenderer {
         svg: &ParsedSvg,
         size: impl Into<SvgSize>,
     ) -> Result<Arc<RenderImage>, usvg::Error> {
-        self.render_parsed_within(svg, size, PictureFit::FULL)
+        self.render_parsed_within(svg, size, PictureFit::FULL, SvgLimits::DEFAULT)
     }
 
-    /// Claudius GF911: the same, kept no larger than `fit`.
+    /// Claudius GF911: the same, kept no larger than `fit`; and (GF1124) drawn
+    /// at a half, a quarter or an eighth of that if it takes more than `limits`.
     fn render_parsed_within(
         &self,
         svg: &ParsedSvg,
         size: impl Into<SvgSize>,
         fit: PictureFit,
+        limits: SvgLimits,
     ) -> Result<Arc<RenderImage>, usvg::Error> {
         let (size, mut image_scale_factor) = match size.into() {
             SvgSize::Size(size) => (SvgSize::Size(size), 1.0),
@@ -221,7 +225,25 @@ impl SvgRenderer {
             ),
         };
         let (width, height) = pixel_size(&svg.0, size);
-        let kept = fit.scale(width.into(), height.into()) as f32;
+        let mut kept = fit.scale(width.into(), height.into()) as f32;
+        let smallest = kept / 8.;
+        let work = loop {
+            let drawn = (width * kept, height * kept);
+            let scale = Transform::from_scale(
+                drawn.0 / svg.0.size().width(),
+                drawn.1 / svg.0.size().height(),
+            );
+            let drawn = (drawn.0.into(), drawn.1.into());
+            let work = Work::of(&svg.0, scale, drawn, limits);
+            if work.fits() {
+                break work;
+            }
+            kept /= 2.;
+            if kept < smallest {
+                return Err(usvg::Error::ElementsLimitReached);
+            }
+        };
+        let _alone = work.is_large().then(one_large_at_a_time);
         image_scale_factor *= kept;
         let pixmap = rasterize_tree(&svg.0, size, kept)?;
         let mut buffer =
@@ -251,8 +273,20 @@ impl SvgRenderer {
         scale_factor: f32,
         fit: PictureFit,
     ) -> Result<Arc<RenderImage>, usvg::Error> {
+        self.render_limited(bytes, scale_factor, fit, SvgLimits::DEFAULT)
+    }
+
+    /// Claudius GF1124: the same within `limits`, for the tests.
+    #[doc(hidden)]
+    pub fn render_limited(
+        &self,
+        bytes: &[u8],
+        scale_factor: f32,
+        fit: PictureFit,
+        limits: SvgLimits,
+    ) -> Result<Arc<RenderImage>, usvg::Error> {
         let svg = self.parse_svg(bytes)?;
-        self.render_parsed_within(&svg, scale_factor, fit)
+        self.render_parsed_within(&svg, scale_factor, fit, limits)
     }
 
     pub(crate) fn render_alpha_mask(

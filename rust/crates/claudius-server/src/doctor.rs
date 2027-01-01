@@ -51,8 +51,12 @@ fn json_text(status: StatusCode, body: &Value) -> Response {
         .into_response()
 }
 
-async fn report() -> Response {
-    match doctor::report(&Host::current()).await {
+async fn report(State(state): State<AppState>) -> Response {
+    let host = Host {
+        in_app: state.in_app,
+        ..Host::current()
+    };
+    match doctor::report(&host).await {
         Ok(body) => json_text(StatusCode::OK, &body),
         Err(e) => {
             tracing::error!(target: log::API, "[api/doctor] GET failed: {e}");

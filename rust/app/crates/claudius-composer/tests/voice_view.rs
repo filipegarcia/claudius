@@ -566,6 +566,28 @@ fn a_capture_granted_after_its_session_ended_is_released() {
     assert!(!rig.audio.speak(&[1; 1600]));
 }
 
+/// GF599: Send while the button says "Starting microphone…" gives the start
+/// up, and nothing is uploaded.
+#[test]
+fn a_send_while_the_mic_starts_gives_the_start_up() {
+    let mut app = app();
+    let (view, cx, rig) = open(&mut app, FakeAudio::holding(), true);
+    cx.simulate_input("hello");
+    settle(cx);
+    click(cx, "composer-mic");
+    assert_eq!(rig.audio.starts(), 1);
+    emit(cx, &rig, ready());
+    view.update_in(cx, |v, window, cx| v.submit(window, cx));
+    settle(cx);
+    rig.audio.grant();
+    settle(cx);
+    assert!(!rig.audio.live());
+    assert!(!cx.update(|_, cx| view.read(cx).capture_held()));
+    assert!(!rig.audio.speak(&[1; 6400]));
+    settle(cx);
+    assert!(!rig.link.urls().iter().any(|u| u.contains("/chunk")));
+}
+
 #[test]
 fn leaving_the_chat_page_releases_the_mic() {
     // useVoice.ts:497: the unmount cleanup (U07n's remount).

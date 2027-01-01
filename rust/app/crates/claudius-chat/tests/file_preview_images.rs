@@ -6,6 +6,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::sync::{Arc, Mutex};
 
 use claudius_chat::TranscriptView;
@@ -164,6 +167,26 @@ fn a_cards_picture_comes_from_the_server_not_this_disk() {
     assert_eq!(f32::from(shown.size.height), 40.);
     assert_eq!(urls(&asked).len(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// GF906: a browser lays such a photo out upright.
+#[test]
+fn a_photo_turned_by_its_metadata_has_an_upright_box() {
+    let (loader, asked) = loader();
+    let mut app = app();
+    let ui = open(&mut app, "/nowhere", loader);
+    answer(&asked, 0, Some(samples::turned_photo()), ui.cx);
+    let upright = |b: gpui::Bounds<gpui::Pixels>| {
+        let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+        assert!((w / h - 0.75).abs() < 0.01, "{w} by {h}");
+    };
+    upright(ui.cx.debug_bounds("file-preview-image").unwrap());
+    let zoom = ui.cx.debug_bounds("file-preview-zoom").unwrap().center();
+    ui.cx.simulate_click(zoom, Modifiers::default());
+    settle(ui.cx);
+    let shown = ui.cx.debug_bounds("transcript-lightbox-image").unwrap();
+    upright(shown);
+    assert_eq!(f32::from(shown.size.height), 400.);
 }
 
 #[test]

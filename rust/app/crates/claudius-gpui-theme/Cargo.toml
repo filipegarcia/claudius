@@ -22,6 +22,8 @@ serde_json.workspace = true
 [dev-dependencies]
 # `TestAppContext` and `#[gpui_kit::test]`: the theme applied in a headless app.
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+# GIFs for `tests/pictures.rs`; the decoder is gpui's.
+image = { version = "0.25", default-features = false, features = ["gif"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # gpui's CoreText text system, for the font tests: `TestAppContext`'s

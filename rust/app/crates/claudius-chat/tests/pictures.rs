@@ -1,5 +1,5 @@
 //! How a picture's bytes are drawn (GF911): one decoder for every picture, which goes by the
-//! content, shows the first frame and keeps it no larger than it can be drawn; what can't be
+//! content, reads every frame of one that moves and keeps it no larger than it can be drawn; what can't be
 //! drawn shows its fallback.
 
 use std::borrow::Cow;
@@ -10,7 +10,7 @@ use gpui::{
     AtlasBackend, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds,
     DevicePixels, Image, ImageFormat, InteractiveElement as _, IntoElement, MAX_TILE_SIDE,
     ParentElement, PictureFit, PictureLimits, Render, RenderImage, RenderImageParams, Size, Styled,
-    StyledImage, SvgRenderer, TestAppContext, TileId, Window, decode_raster, div, img,
+    StyledImage, SvgLimits, SvgRenderer, TestAppContext, TileId, Window, decode_raster, div, img,
     picture_format, px,
 };
 use image::{DynamicImage, GrayImage, Luma, RgbaImage};
@@ -53,11 +53,60 @@ fn gif(frames: usize) -> Vec<u8> {
 }
 
 #[test]
-fn an_animated_picture_shows_its_first_frame() {
+fn an_animated_picture_keeps_its_frames_within_the_limits() {
     let picture = drawn(ImageFormat::Gif, gif(3)).unwrap();
-    assert_eq!(picture.frame_count(), 1);
+    assert_eq!(picture.frame_count(), 3);
     assert_eq!(sides(&picture), (64, 64));
     assert_eq!(&picture.as_bytes(0).unwrap()[..4], [0, 0, 0, 255]);
+    assert_ne!(picture.as_bytes(1), picture.as_bytes(0));
+    // Its frames may take half of what one picture may: here two of them.
+    let limits = PictureLimits {
+        bytes: 4 * 64 * 64 * 4,
+        ..PictureLimits::DEFAULT
+    };
+    for (frames, kept) in [(2, 2), (3, 1)] {
+        let gif = gif(frames);
+        let picture = decode_raster(&gif, ImageFormat::Gif, &limits, &PictureFit::FULL).unwrap();
+        assert_eq!(picture.frame_count(), kept, "{frames} frames");
+    }
+    // A sixteenth for a small box: here less than two.
+    let small = PictureFit {
+        short: 64,
+        ..PictureFit::FULL
+    };
+    let picture = decode_raster(&gif(2), ImageFormat::Gif, &limits, &small).unwrap();
+    assert_eq!(picture.frame_count(), 1);
+}
+
+/// GF1124: an SVG is drawn as large as the limits let it, or not at all.
+#[test]
+fn an_svg_is_drawn_at_the_size_its_limits_allow() {
+    let layers = r#"<g opacity="0.5"><rect width="400" height="400"/></g>"#;
+    let noise = r#"<filter id="f"><feTurbulence baseFrequency="0.1" numOctaves="4"/></filter>
+        <rect width="400" height="400" filter="url(#f)"/>"#;
+    let tiles = r#"<pattern id="p" width="1" height="1"><g opacity="0.5">
+        <rect width="400" height="400"/></g></pattern>
+        <rect width="400" height="400" fill="url(#p)"/>"#;
+    let renderer = SvgRenderer::new(Arc::new(()));
+    let side = |body: &str, work: f64, held: f64| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">{body}</svg>"#
+        );
+        let limits = SvgLimits { work, held };
+        renderer
+            .render_limited(svg.as_bytes(), 1.0, PictureFit::FULL, limits)
+            .ok()
+            .map(|picture| sides(&picture).0)
+    };
+    for body in [layers, noise, tiles] {
+        let default = SvgLimits::DEFAULT;
+        assert_eq!(side(body, default.work, default.held), Some(800));
+        // An 800 by 800 layer doesn't fit in half of its pixels.
+        let smaller = side(body, default.work, 320_000.).expect("drawn smaller");
+        assert!(smaller < 800, "{smaller}");
+        assert_eq!(side(body, default.work, 100.), None);
+        assert_eq!(side(body, 100., default.held), None);
+    }
 }
 
 #[test]

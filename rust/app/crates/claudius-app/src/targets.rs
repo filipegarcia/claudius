@@ -432,8 +432,9 @@ impl PromptTarget for LivePrompts {
     }
 
     fn act(&self, f: Act) {
+        // Named: a tab picked just before is shown by the time `f` runs.
         if let Some(chat) = self.chat() {
-            chat.act(move |s, env| f(s, env));
+            chat.tell(&self.session_id, move |s, env| f(s, env));
         }
     }
 

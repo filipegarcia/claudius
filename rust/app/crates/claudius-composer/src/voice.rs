@@ -551,9 +551,10 @@ impl Voice {
 
     /// Whether a microphone that just started belongs to the current
     /// session (useVoice.ts:376 and :394: a session that ended while the
-    /// permission prompt was up gets no live mic).
+    /// permission prompt was up gets no live mic, and neither does one the
+    /// user stopped meanwhile, CC 2.1.347).
     pub fn capture_live(&self, session_id: &str) -> bool {
-        self.session_id.as_deref() == Some(session_id)
+        self.session_id.as_deref() == Some(session_id) && !self.user_stopped
     }
 
     // ------------------------------------------------------------ the mic

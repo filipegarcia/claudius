@@ -320,12 +320,13 @@ fn a_failed_open_is_the_starts_error() {
 #[test]
 fn a_capture_nobody_takes_is_released() {
     let rate = 48_000.0;
-    // The dictation ends while the input warms up: the next buffer
-    // releases it.
+    // The dictation ends while the input warms up: it is released at once,
+    // without a buffer from it.
     let fake = Fake::new(Authorization::Authorized);
     let (started, _rx) = start(&fake);
-    drop(started);
     assert_eq!(fake.live(), 1);
+    drop(started);
+    assert_eq!(fake.live(), 0);
     fake.play(&vec![0.0; 480], rate);
     assert_eq!(fake.live(), 0);
 

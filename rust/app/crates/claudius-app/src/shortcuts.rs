@@ -2070,6 +2070,13 @@ pub(crate) fn intercept_shift_tab(
         if ev.context_stack.iter().any(|c| c.contains(WEB_PAGE)) {
             return;
         }
+        // A dialog's own: back to its previous control.
+        let in_dialog = ev.context_stack.iter().any(|c| {
+            c.contains(claudius_dialog::CONTEXT) || c.contains(claudius_dialog::MODAL_CONTEXT)
+        });
+        if in_dialog {
+            return;
+        }
         let chord = !m.platform && !m.control && !m.alt;
         let in_field = ev.context_stack.iter().any(|c| c.contains("Input"));
         let Some(shell) = shell.upgrade() else { return };
@@ -2078,6 +2085,9 @@ pub(crate) fn intercept_shift_tab(
         let at = window.window_handle().window_id();
         let s = shell.read(cx);
         let pane = if s.main_window.window_id() == at {
+            if crate::ui::browser_dialog_up(s, cx) {
+                return;
+            }
             s.focused_pane().into()
         } else if s.pane(PaneId::Window(at), cx).is_some() {
             PaneId::Window(at)

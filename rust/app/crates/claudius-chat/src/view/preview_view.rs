@@ -370,14 +370,15 @@ fn decode(fetched: Fetched, cx: &mut App) -> Loaded {
         // An SVG needn't say its size: the browser's default box.
         .or((format == ImageFormat::Svg).then_some((300., 150.)));
     match size {
-        Some((w, h)) => Loaded::Ready(
-            Picture::open(
+        Some((w, h)) => {
+            let picture = Picture::open(
                 Arc::new(Image::from_bytes(format, fetched.body)),
                 PictureFit::FULL,
                 cx,
-            ),
-            (w as f32, h as f32),
-        ),
+            );
+            let size = if picture.is_turned() { (h, w) } else { (w, h) };
+            Loaded::Ready(picture, (size.0 as f32, size.1 as f32))
+        }
         None => Loaded::Failed,
     }
 }

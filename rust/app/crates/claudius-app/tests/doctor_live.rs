@@ -194,9 +194,10 @@ fn the_doctor_page_runs_over_the_in_process_engine() {
             Some("missing or read-only \u{2014} sessions can't persist".into())
         )
     );
-    // The test's cwd has no `node_modules`: the SDK check fails.
-    assert_eq!(status(&p, "agent-sdk").0, Status::Fail);
-    assert_eq!(r.sdk_shown(), "\u{2014}");
+    // The SDK is the app's own, whatever the cwd holds (GF358).
+    assert_eq!(status(&p, "agent-sdk").0, Status::Ok);
+    assert_eq!(status(&p, "node").0, Status::Ok);
+    assert!(r.sdk_shown().contains(claudius_agent::SDK_VERSION));
     // The empty project has nothing to audit.
     assert!(p.audit().is_empty());
     assert!(drawn(cx, "doctor-prompt-audit-empty"));

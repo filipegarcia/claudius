@@ -1407,19 +1407,20 @@
          self.focus = None;
          self.refresh();
      }
-@@ -2651,14 +2848,26 @@
+@@ -2649,6 +2846,12 @@
+     pub fn disable_focus(&mut self, cx: &mut App) {
+         self.blur(cx);
          self.focus_enabled = false;
-     }
- 
++    }
++
 +    /// True for focus listeners when the new focus came from Tab traversal.
 +    /// A window reactivation or direct focus request preserves the selection.
 +    pub fn pending_tab_focus(&self) -> bool {
 +        self.pending_tab_focus
-+    }
-+
+     }
+ 
      /// Move focus to next tab stop.
-     pub fn focus_next(&mut self, cx: &mut App) {
-         if !self.focus_enabled {
+@@ -2657,8 +2860,14 @@
              return;
          }
  
@@ -1436,7 +1437,7 @@
          }
      }
  
-@@ -2668,11 +2877,138 @@
+@@ -2668,9 +2877,136 @@
              return;
          }
  
@@ -1449,9 +1450,9 @@
 +        if let Some(handle) = prev {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
-         }
-     }
- 
++        }
++    }
++
 +    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
 +    /// rendered frame's Tab order the start of the next traversal, as
 +    /// Chromium's sequential focus navigation starting point after a click
@@ -1561,7 +1562,7 @@
 +                after: moved(place.after),
 +                ..place
 +            });
-+        }
+         }
 +        let focus = focus?;
 +        if drawn(&focus) || !old.tab_stops.contains(&focus) {
 +            return None;
@@ -1572,11 +1573,9 @@
 +            after: old.tab_stops.previous_kept(&focus, kept),
 +            ancestors: old.dispatch_tree.ancestor_marks(focus),
 +        })
-+    }
-+
+     }
+ 
      /// Accessor for the text system.
-     pub fn text_system(&self) -> &Rc<WindowTextSystem> {
-         &self.text_system
 @@ -2731,7 +3067,18 @@
      /// - `Some(&[])` is an empty region, so the window receives no pointer or touch input.
      /// - `None` resets the region to the default, so the whole window receives input again.
@@ -1802,7 +1801,7 @@
          debug_assert!(self.rendered_entity_stack.is_empty());
          self.record_entities_accessed(cx);
          self.reset_cursor_style(cx);
-@@ -3813,8 +4250,71 @@
+@@ -3813,8 +4250,83 @@
          // Exit the scope to obtain the arena-clear token this draw owes; the
          // scope's teardown itself happens in `ElementArenaScope::drop`.
          arena_scope.exit(&cx.element_arena)
@@ -1818,20 +1817,32 @@
 +        }
 +        let now = cx.background_executor().now();
 +        let still = cx.reduce_motion();
-+        self.rendered_frame.scene.show_live(now, still);
++        let atlas = self.sprite_atlas.clone();
++        let next = self
++            .rendered_frame
++            .scene
++            .show_live(now, still, &mut |frames, frame| {
++                // Claudius GF902: its texture is made the first time it shows.
++                let image = frames.image.as_ref();
++                if image.is_gone() {
++                    return None;
++                }
++                let tile = image_tile(&*atlas, image, frame).log_err()?;
++                Some(crop_tile(tile, frames.visible, frames.full))
++            });
 +        self.needs_present.set(true);
-+        if still {
++        let Some(next) = next.filter(|_| !still) else {
 +            return;
-+        }
++        };
 +        let next = cx
 +            .background_executor()
-+            .timer(live::until_next_beat(self.live_origin, now));
++            .timer(live::until(next, self.live_origin, now));
 +        self.live_task = Some(self.spawn(cx, async move |cx| {
 +            next.await;
 +            cx.update(|window, cx| window.live_beat(cx)).ok();
 +        }));
-+    }
-+
+     }
+ 
 +    fn live_beat(&mut self, cx: &mut App) {
 +        if self.invalidator.is_dirty() {
 +            // The draw that is due shows it.
@@ -1844,8 +1855,8 @@
 +        self.show_live(cx);
 +        self.platform_window.schedule_frame();
 +        self.invalidator.wake_platform();
-     }
- 
++    }
++
 +    /// Claudius GF836: what `f` paints keeps moving as `live` says, without a
 +    /// draw, until the window's next one. Only during paint.
 +    pub fn with_live<R>(&mut self, live: Motion, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -1853,7 +1864,7 @@
 +        let scale_factor = self.scale_factor();
 +        self.next_frame
 +            .scene
-+            .push_live(live::SceneLive { live, scale_factor });
++            .push_live(live::SceneLive::Motion { live, scale_factor });
 +        let result = f(self);
 +        self.next_frame.scene.pop_live();
 +        result
@@ -1874,7 +1885,7 @@
      fn record_entities_accessed(&mut self, cx: &mut App) {
          let entities = cx.entities.take_accessed();
          let handle = self.handle;
-@@ -4343,6 +4843,7 @@
+@@ -4343,6 +4855,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
@@ -1882,7 +1893,7 @@
          );
  
          self.text_system
-@@ -4484,8 +4985,12 @@
+@@ -4484,8 +4997,12 @@
      pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
          self.invalidator.debug_assert_prepaint();
          let index = self.prepaint_index();
@@ -1895,12 +1906,10 @@
              self.next_frame.hitboxes.truncate(index.hitboxes_index);
              self.next_frame
                  .tooltip_requests
-@@ -4727,6 +5232,37 @@
-             );
-             result
+@@ -4729,6 +5246,37 @@
          }
-+    }
-+
+     }
+ 
 +    /// Where the next tab stop painted in this frame goes in the Tab order.
 +    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
 +    /// before that stop, and after every stop painted before it: an element
@@ -1930,25 +1939,166 @@
 +        let result = f(self);
 +        self.next_frame.tab_stops.set_anchor(outer);
 +        result
-     }
- 
++    }
++
      /// Executes the given closure within the context of a tab group.
-@@ -5318,6 +5854,11 @@
+     #[inline]
+     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
+@@ -5318,66 +5866,16 @@
          if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
              return Ok(());
          }
+-
+-        let params = RenderImageParams {
+-            image_id: data.id,
+-            frame_index,
+-        };
 +        // Claudius GF911: one that fits no texture isn't drawn.
 +        let full = data.size(frame_index);
 +        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
 +            return Ok(());
 +        }
  
-         let params = RenderImageParams {
-             image_id: data.id,
-@@ -5566,6 +6107,18 @@
-         self.next_frame.window_control_hitboxes.push((area, hitbox));
+-        let tile = self
+-            .sprite_atlas
+-            .get_or_insert_with(params.into(), &mut || {
+-                Ok(Some((
+-                    data.size(frame_index),
+-                    Cow::Borrowed(
+-                        data.as_bytes(frame_index)
+-                            .expect("It's the caller's job to pass a valid frame index"),
+-                    ),
+-                )))
+-            })?
+-            .expect("Callback above only returns Some");
+-
++        data.set_gone(false);
++        let tile = image_tile(&*self.sprite_atlas, &data, frame_index)?;
+         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
+-
+-        let sub_tile = if visible_bounds == image_bounds {
+-            tile
+-        } else {
+-            let x_offset_ratio =
+-                (visible_bounds.origin.x - image_bounds.origin.x) / image_bounds.size.width;
+-            let y_offset_ratio =
+-                (visible_bounds.origin.y - image_bounds.origin.y) / image_bounds.size.height;
+-            let width_ratio = visible_bounds.size.width / image_bounds.size.width;
+-            let height_ratio = visible_bounds.size.height / image_bounds.size.height;
+-
+-            let tile_origin_x = tile.bounds.origin.x.0;
+-            let tile_origin_y = tile.bounds.origin.y.0;
+-            let tile_width = tile.bounds.size.width.0;
+-            let tile_height = tile.bounds.size.height.0;
+-
+-            let sub_origin_x = tile_origin_x + (x_offset_ratio * tile_width as f32).round() as i32;
+-            let sub_origin_y = tile_origin_y + (y_offset_ratio * tile_height as f32).round() as i32;
+-            let sub_width = (width_ratio * tile_width as f32).round() as i32;
+-            let sub_height = (height_ratio * tile_height as f32).round() as i32;
+-
+-            let max_x = tile_origin_x + tile_width;
+-            let max_y = tile_origin_y + tile_height;
+-
+-            let clamped_origin_x = sub_origin_x.clamp(tile_origin_x, max_x);
+-            let clamped_origin_y = sub_origin_y.clamp(tile_origin_y, max_y);
+-            let clamped_width = sub_width.min(max_x - clamped_origin_x).max(0);
+-            let clamped_height = sub_height.min(max_y - clamped_origin_y).max(0);
+-
+-            AtlasTile {
+-                bounds: Bounds {
+-                    origin: point(
+-                        DevicePixels(clamped_origin_x),
+-                        DevicePixels(clamped_origin_y),
+-                    ),
+-                    size: size(DevicePixels(clamped_width), DevicePixels(clamped_height)),
+-                },
+-                ..tile
+-            }
+-        };
++        let sub_tile = crop_tile(tile, visible_bounds, image_bounds);
+ 
+         let content_mask = self.snapped_content_mask();
+         let corner_radii = corner_radii
+@@ -5385,6 +5883,17 @@
+             .scale(self.scale_factor());
+         let opacity = self.element_opacity();
+ 
++        // Claudius GF902: its frames follow each other without a draw.
++        let moves = frame_index == 0 && data.moves();
++        if moves {
++            self.next_frame
++                .scene
++                .push_live(live::SceneLive::Frames(live::Frames {
++                    image: data,
++                    full: image_bounds,
++                    visible: visible_bounds,
++                }));
++        }
+         self.next_frame.scene.insert_primitive(PolychromeSprite {
+             order: 0,
+             pad: 0,
+@@ -5395,6 +5904,9 @@
+             tile: sub_tile,
+             opacity,
+         });
++        if moves {
++            self.next_frame.scene.pop_live();
++        }
+         Ok(())
      }
  
+@@ -5423,6 +5935,7 @@
+ 
+     /// Removes an image from the sprite atlas.
+     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
++        data.set_gone(true);
+         for frame_index in 0..data.frame_count() {
+             let params = RenderImageParams {
+                 image_id: data.id,
+@@ -5435,6 +5948,37 @@
+         Ok(())
+     }
+ 
++    /// Claudius GF902: whether a frame of `data` has a texture (tests).
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn has_image_frame(&self, data: &RenderImage, frame_index: usize) -> bool {
++        let params = RenderImageParams {
++            image_id: data.id,
++            frame_index,
++        };
++        let tile = self
++            .sprite_atlas
++            .get_or_insert_with(params.into(), &mut || Ok(None));
++        matches!(tile, Ok(Some(_)))
++    }
++
++    /// Claudius GF902: the frame of `data` the window shows (tests).
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn shown_frame(&self, data: &RenderImage) -> Option<usize> {
++        let sprites = &self.rendered_frame.scene.polychrome_sprites;
++        (0..data.frame_count()).find(|frame_index| {
++            let params = RenderImageParams {
++                image_id: data.id,
++                frame_index: *frame_index,
++            };
++            let tile = self
++                .sprite_atlas
++                .get_or_insert_with(params.into(), &mut || Ok(None));
++            matches!(tile, Ok(Some(tile)) if sprites.iter().any(|sprite| {
++                sprite.tile.texture_id == tile.texture_id && sprite.tile.tile_id == tile.tile_id
++            }))
++        })
++    }
++
+     /// Returns whether every frame of an image is present in the sprite atlas.
+     #[cfg(any(test, feature = "test-support"))]
+     pub fn has_image_atlas_entry(&self, data: &RenderImage) -> bool {
+@@ -5564,6 +6108,18 @@
+     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
+         self.invalidator.debug_assert_paint();
+         self.next_frame.window_control_hitboxes.push((area, hitbox));
++    }
++
 +    /// The control area under the mouse in the rendered frame, what the
 +    /// platform's hit test answers (Windows' `WM_NCHITTEST`): the first
 +    /// control hitbox inserted that the mouse hits.
@@ -1959,12 +2109,10 @@
 +            .iter()
 +            .find(|(_, hitbox)| self.mouse_hit_test.ids.contains(&hitbox.id))
 +            .map(|(area, _)| *area)
-+    }
-+
+     }
+ 
      /// Sets the key context for the current element. This context will be used to translate
-     /// keybindings into actions.
-     ///
-@@ -6358,8 +6911,12 @@
+@@ -6358,8 +6914,12 @@
          let input_preference = self.input_preference(event, cx);
  
          cx.propagate_event = true;
@@ -1977,14 +2125,14 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,9 +7316,30 @@
+@@ -6759,7 +7319,28 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
 +            .or_else(|| self.departed_focus_node_id(focus_id))
              .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
-     }
- 
++    }
++
 +    /// Claudius T07b2d6b: for the window's focus, while it is the handle
 +    /// whose element went or none since, the node of the innermost focus
 +    /// handle or view above where it was that is still drawn (Chromium
@@ -2003,12 +2151,10 @@
 +            .ancestors
 +            .iter()
 +            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
-+    }
-+
+     }
+ 
      fn dispatch_action_on_node(
-         &mut self,
-         node_id: DispatchNodeId,
-@@ -7320,6 +7898,43 @@
+@@ -7320,6 +7901,43 @@
              .entry(node_id)
              .or_default()
              .push((action, Box::new(listener)));
@@ -2052,7 +2198,7 @@
      }
  
      #[cfg(not(target_family = "wasm"))]
-@@ -7339,38 +7954,26 @@
+@@ -7339,39 +7957,27 @@
                  .action_listeners
                  .insert(request.target_node, listeners);
              if matched {
@@ -2093,12 +2239,91 @@
                      self.focus(&handle, cx);
 +                    self.reveal_a11y_node(request.target_node, cx);
                  }
-+            }
+             }
 +            accesskit::Action::ScrollIntoView => {
 +                self.reveal_a11y_node(request.target_node, cx);
-             }
++            }
              accesskit::Action::Blur => {
                  self.blur(cx);
+             }
+@@ -7655,6 +8261,77 @@
+     }
+ }
+ 
++/// The texture of a picture's frame.
++fn image_tile(
++    atlas: &dyn PlatformAtlas,
++    data: &RenderImage,
++    frame_index: usize,
++) -> Result<AtlasTile> {
++    let params = RenderImageParams {
++        image_id: data.id,
++        frame_index,
++    };
++    Ok(atlas
++        .get_or_insert_with(params.into(), &mut || {
++            Ok(Some((
++                data.size(frame_index),
++                Cow::Borrowed(
++                    data.as_bytes(frame_index)
++                        .expect("It's the caller's job to pass a valid frame index"),
++                ),
++            )))
++        })?
++        .expect("Callback above only returns Some"))
++}
++
++/// The part of `tile` that shows, when only `visible_bounds` of a picture at
++/// `image_bounds` does.
++fn crop_tile(
++    tile: AtlasTile,
++    visible_bounds: Bounds<Pixels>,
++    image_bounds: Bounds<Pixels>,
++) -> AtlasTile {
++    if visible_bounds == image_bounds {
++        tile
++    } else {
++        let x_offset_ratio =
++            (visible_bounds.origin.x - image_bounds.origin.x) / image_bounds.size.width;
++        let y_offset_ratio =
++            (visible_bounds.origin.y - image_bounds.origin.y) / image_bounds.size.height;
++        let width_ratio = visible_bounds.size.width / image_bounds.size.width;
++        let height_ratio = visible_bounds.size.height / image_bounds.size.height;
++
++        let tile_origin_x = tile.bounds.origin.x.0;
++        let tile_origin_y = tile.bounds.origin.y.0;
++        let tile_width = tile.bounds.size.width.0;
++        let tile_height = tile.bounds.size.height.0;
++
++        let sub_origin_x = tile_origin_x + (x_offset_ratio * tile_width as f32).round() as i32;
++        let sub_origin_y = tile_origin_y + (y_offset_ratio * tile_height as f32).round() as i32;
++        let sub_width = (width_ratio * tile_width as f32).round() as i32;
++        let sub_height = (height_ratio * tile_height as f32).round() as i32;
++
++        let max_x = tile_origin_x + tile_width;
++        let max_y = tile_origin_y + tile_height;
++
++        let clamped_origin_x = sub_origin_x.clamp(tile_origin_x, max_x);
++        let clamped_origin_y = sub_origin_y.clamp(tile_origin_y, max_y);
++        let clamped_width = sub_width.min(max_x - clamped_origin_x).max(0);
++        let clamped_height = sub_height.min(max_y - clamped_origin_y).max(0);
++
++        AtlasTile {
++            bounds: Bounds {
++                origin: point(
++                    DevicePixels(clamped_origin_x),
++                    DevicePixels(clamped_origin_y),
++                ),
++                size: size(DevicePixels(clamped_width), DevicePixels(clamped_height)),
++            },
++            ..tile
++        }
++    }
++}
++
+ /// A handle to a window with a specific root view type.
+ /// Note that this does not keep the window alive on its own.
+ #[derive(Deref, DerefMut)]
 --- a/src/text_system/line_wrapper.rs
 +++ b/src/text_system/line_wrapper.rs
 @@ -542,11 +542,107 @@
@@ -3692,14 +3917,21 @@
          self.last_node_info = node_info.clone();
 --- a/src/svg_renderer.rs
 +++ b/src/svg_renderer.rs
-@@ -1,5 +1,5 @@
+@@ -1,9 +1,11 @@
  use crate::{
 -    AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
 +    AssetSource, DevicePixels, IsZero, PictureFit, RenderImage, Result, SharedString, Size,
++    picture::one_large_at_a_time,
      swap_rgba_pa_to_bgra,
++    svg_work::{SvgLimits, Work},
  };
  use image::Frame;
-@@ -178,6 +178,7 @@
+-use resvg::tiny_skia::Pixmap;
++use resvg::tiny_skia::{Pixmap, Transform};
+ use smallvec::SmallVec;
+ use std::{
+     hash::Hash,
+@@ -178,6 +180,7 @@
                  select_font: font_resolver,
                  select_fallback: fallback_selection,
              },
@@ -3707,7 +3939,7 @@
              ..Default::default()
          };
          Self {
-@@ -188,6 +189,10 @@
+@@ -188,6 +191,10 @@
  
      /// Parses SVG data into a [`ParsedSvg`] that can be rasterized at any scale.
      pub fn parse_svg(&self, bytes: &[u8]) -> Result<ParsedSvg, usvg::Error> {
@@ -3718,41 +3950,65 @@
          usvg::Tree::from_data(bytes, &self.usvg_options).map(ParsedSvg)
      }
  
-@@ -197,7 +202,17 @@
+@@ -197,7 +204,19 @@
          svg: &ParsedSvg,
          size: impl Into<SvgSize>,
      ) -> Result<Arc<RenderImage>, usvg::Error> {
 -        let (size, image_scale_factor) = match size.into() {
-+        self.render_parsed_within(svg, size, PictureFit::FULL)
++        self.render_parsed_within(svg, size, PictureFit::FULL, SvgLimits::DEFAULT)
 +    }
 +
-+    /// Claudius GF911: the same, kept no larger than `fit`.
++    /// Claudius GF911: the same, kept no larger than `fit`; and (GF1124) drawn
++    /// at a half, a quarter or an eighth of that if it takes more than `limits`.
 +    fn render_parsed_within(
 +        &self,
 +        svg: &ParsedSvg,
 +        size: impl Into<SvgSize>,
 +        fit: PictureFit,
++        limits: SvgLimits,
 +    ) -> Result<Arc<RenderImage>, usvg::Error> {
 +        let (size, mut image_scale_factor) = match size.into() {
              SvgSize::Size(size) => (SvgSize::Size(size), 1.0),
              SvgSize::ExactSize(size) => (SvgSize::ExactSize(size), 1.0),
              SvgSize::ScaleFactor(scale_factor) => (
-@@ -205,7 +220,10 @@
+@@ -205,7 +224,28 @@
                  SMOOTH_SVG_SCALE_FACTOR,
              ),
          };
 -        let pixmap = rasterize_tree(&svg.0, size)?;
 +        let (width, height) = pixel_size(&svg.0, size);
-+        let kept = fit.scale(width.into(), height.into()) as f32;
++        let mut kept = fit.scale(width.into(), height.into()) as f32;
++        let smallest = kept / 8.;
++        let work = loop {
++            let drawn = (width * kept, height * kept);
++            let scale = Transform::from_scale(
++                drawn.0 / svg.0.size().width(),
++                drawn.1 / svg.0.size().height(),
++            );
++            let drawn = (drawn.0.into(), drawn.1.into());
++            let work = Work::of(&svg.0, scale, drawn, limits);
++            if work.fits() {
++                break work;
++            }
++            kept /= 2.;
++            if kept < smallest {
++                return Err(usvg::Error::ElementsLimitReached);
++            }
++        };
++        let _alone = work.is_large().then(one_large_at_a_time);
 +        image_scale_factor *= kept;
 +        let pixmap = rasterize_tree(&svg.0, size, kept)?;
          let mut buffer =
              image::ImageBuffer::from_raw(pixmap.width(), pixmap.height(), pixmap.take()).unwrap();
  
-@@ -224,8 +242,17 @@
-         bytes: &[u8],
-         scale_factor: f32,
-     ) -> Result<Arc<RenderImage>, usvg::Error> {
+@@ -220,12 +260,33 @@
+ 
+     /// Renders the given bytes into an image buffer.
+     pub fn render_single_frame(
++        &self,
++        bytes: &[u8],
++        scale_factor: f32,
++    ) -> Result<Arc<RenderImage>, usvg::Error> {
 +        self.render_within(bytes, scale_factor, PictureFit::FULL)
 +    }
 +
@@ -3762,13 +4018,25 @@
 +        scale_factor: f32,
 +        fit: PictureFit,
 +    ) -> Result<Arc<RenderImage>, usvg::Error> {
++        self.render_limited(bytes, scale_factor, fit, SvgLimits::DEFAULT)
++    }
++
++    /// Claudius GF1124: the same within `limits`, for the tests.
++    #[doc(hidden)]
++    pub fn render_limited(
+         &self,
+         bytes: &[u8],
+         scale_factor: f32,
++        fit: PictureFit,
++        limits: SvgLimits,
+     ) -> Result<Arc<RenderImage>, usvg::Error> {
          let svg = self.parse_svg(bytes)?;
 -        self.render_parsed(&svg, scale_factor)
-+        self.render_parsed_within(&svg, scale_factor, fit)
++        self.render_parsed_within(&svg, scale_factor, fit, limits)
      }
  
      pub(crate) fn render_alpha_mask(
-@@ -263,25 +290,33 @@
+@@ -263,25 +324,33 @@
  
      fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
          let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
@@ -3810,7 +4078,7 @@
      if width > MAX_SIZE {
          log::warn!("Attempted to render pixmap where width ({width}) > MAX_SIZE ({MAX_SIZE})");
      }
-@@ -304,8 +339,43 @@
+@@ -304,8 +373,43 @@
      resvg::render(tree, transform, &mut pixmap.as_mut());
  
      Ok(pixmap)
@@ -3891,18 +4159,35 @@
  use scheduler::Instant;
  use std::{
      fs,
-@@ -661,19 +661,20 @@
-                     }
+@@ -314,7 +314,8 @@
+ 
+                             if let Some(state) = &mut state {
+                                 state.frame_index = state.frame_index.min(max_frame_index);
+-                                if frame_count > 1 && !cx.reduce_motion() {
++                                // Claudius GF902: one that moves by itself needs no draw.
++                                if frame_count > 1 && !data.moves() && !cx.reduce_motion() {
+                                     if window.is_window_active() {
+                                         let current_time = Instant::now();
+                                         if let Some(last_frame_time) = state.last_frame_time {
+@@ -377,6 +378,7 @@
+ 
+                             if global_id.is_some()
+                                 && data.frame_count() > 1
++                                && !data.moves()
+                                 && window.is_window_active()
+                                 && !cx.reduce_motion()
+                             {
+@@ -662,18 +664,19 @@
                  }
              };
--
+ 
 -            if let Ok(format) = image::guess_format(&bytes) {
 -                let data = match format {
 -                    ImageFormat::Gif => decode_gif_image(&bytes)?,
 -                    ImageFormat::WebP => decode_webp_image(&bytes)?,
 -                    _ => decode_static_image(&bytes, format)?,
 -                };
- 
+-
 -                Ok(Arc::new(RenderImage::new(data)))
 -            } else {
 -                svg_renderer
@@ -3935,7 +4220,15 @@
  mod platform;
  mod platform_scheduler;
  mod scene;
-@@ -134,9 +136,11 @@
+@@ -53,6 +55,7 @@
+ mod styled;
+ mod subscription;
+ mod svg_renderer;
++mod svg_work;
+ mod tab_stop;
+ mod taffy;
+ mod text_system;
+@@ -134,9 +137,11 @@
  pub use interactive::*;
  pub use keymap::*;
  pub use path_builder::*;
@@ -3947,21 +4240,34 @@
  pub use scene::*;
  pub use shared_uri::*;
  pub use spring::*;
+@@ -144,6 +149,7 @@
+ pub use styled::*;
+ pub use subscription::*;
+ pub use svg_renderer::*;
++pub use svg_work::SvgLimits;
+ pub use taffy::{AvailableSpace, LayoutId};
+ pub use text_system::*;
+ pub use util::{FutureExt, Timeout};
 --- /dev/null
 +++ b/src/picture.rs
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,322 @@
 +//! Claudius: the one decoder for every picture drawn from bytes.
 +//!
-+//! It goes by the picture's content rather than its declared type, shows the first frame,
-+//! and keeps the picture no larger than it can be drawn.
++//! It goes by the picture's content rather than its declared type, reads the frames of one
++//! that moves up to a limit, and keeps the picture no larger than it can be drawn.
 +
 +use crate::{ImageFormat, RenderImage, Result};
 +use anyhow::{Context as _, ensure};
 +use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
-+use image::{DynamicImage, Frame, ImageDecoder, Limits, Rgba};
++use image::metadata::{LoopCount, Orientation};
++use image::{
++    AnimationDecoder, Delay, DynamicImage, Frame, Frames, ImageDecoder, Limits, Rgba, RgbaImage,
++};
 +use smallvec::SmallVec;
 +use std::io::Cursor;
-+use std::sync::{Mutex, PoisonError};
++use std::num::NonZeroU32;
++use std::sync::{Mutex, MutexGuard, PoisonError};
++use std::time::Duration;
 +
 +/// The largest picture that is decoded.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4010,7 +4316,17 @@
 +
 +/// Pictures larger than this once decoded are decoded one at a time.
 +const LARGE: u64 = 32 * 1024 * 1024;
-+static LARGE_DECODE: Mutex<()> = Mutex::new(());
++
++/// Held while a large picture is decoded or drawn.
++pub(crate) fn one_large_at_a_time() -> MutexGuard<'static, ()> {
++    static LARGE_DECODE: Mutex<()> = Mutex::new(());
++    LARGE_DECODE.lock().unwrap_or_else(PoisonError::into_inner)
++}
++
++/// Claudius GF902: the most frames a moving picture has, and the most pixels
++/// of them that are decoded. One with more stays still.
++const MAX_FRAMES: usize = 4096;
++const MAX_FRAME_PIXELS: u64 = 1 << 29;
 +
 +/// The format `bytes` are in, by their content; `declared` only when the content doesn't say.
 +/// `None` for one that isn't drawn.
@@ -4040,8 +4356,32 @@
 +    }
 +}
 +
-+/// Decodes a picture other than an SVG: its first frame, upright, scaled to `fit`. One over
-+/// `limits` is an error, found before it is decoded.
++/// Claudius GF906: whether a picture is shown on its side, its width being the
++/// height its header names: by the orientation in its metadata.
++pub fn picture_is_turned(bytes: &[u8]) -> bool {
++    let format = match picture_format(bytes, None) {
++        Some(ImageFormat::Jpeg) => image::ImageFormat::Jpeg,
++        Some(ImageFormat::Png) => image::ImageFormat::Png,
++        Some(ImageFormat::Webp) => image::ImageFormat::WebP,
++        Some(ImageFormat::Tiff) => image::ImageFormat::Tiff,
++        _ => return false,
++    };
++    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
++    reader.limits(own_buffers(LARGE));
++    let orientation = reader
++        .into_decoder()
++        .and_then(|mut decoder| decoder.orientation());
++    matches!(
++        orientation,
++        Ok(Orientation::Rotate90
++            | Orientation::Rotate270
++            | Orientation::Rotate90FlipH
++            | Orientation::Rotate270FlipH)
++    )
++}
++
++/// Decodes a picture other than an SVG: upright, scaled to `fit`, with every frame of
++/// one that moves (GF902). One over `limits` is an error, found before it is decoded.
 +#[doc(hidden)]
 +pub fn decode_raster(
 +    bytes: &[u8],
@@ -4056,19 +4396,33 @@
 +            let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
 +            if decoder.has_animation() {
 +                let _ = decoder.set_background_color(Rgba([0, 0, 0, 0]));
++                let sized = Sizes::of(&mut decoder, limits, fit)?;
++                let plays = match decoder.loop_count() {
++                    LoopCount::Infinite => None,
++                    LoopCount::Finite(plays) => Some(plays),
++                };
++                return decode_frames(decoder.into_frames(), plays, &sized, limits, fit);
 +            }
 +            return decode_from(decoder, limits, fit);
 +        }
 +        ImageFormat::Gif => {
 +            let mut decoder = GifDecoder::new(Cursor::new(bytes))?;
-+            // A frame has a size of its own, besides the picture's.
-+            let frame = if decoder.total_bytes() > LARGE {
++            let sized = Sizes::of(&mut decoder, limits, fit)?;
++            // A frame has a size of its own, besides the picture's, of which there are two.
++            let frame = if sized.total > LARGE {
 +                limits.bytes
 +            } else {
 +                limits.bytes.min(LARGE)
 +            };
-+            decoder.set_limits(own_buffers(frame))?;
-+            return decode_from(decoder, limits, fit);
++            decoder.set_limits(own_buffers(frame.saturating_add(2 * sized.total)))?;
++            // Browsers play one that names no count once, and else once more than it says.
++            let counted = bytes.windows(11).any(|name| name == b"NETSCAPE2.0");
++            let plays = match decoder.loop_count() {
++                _ if !counted => Some(NonZeroU32::MIN),
++                LoopCount::Infinite => None,
++                LoopCount::Finite(more) => Some(more.saturating_add(1)),
++            };
++            return decode_frames(decoder.into_frames(), plays, &sized, limits, fit);
 +        }
 +        ImageFormat::Bmp => image::ImageFormat::Bmp,
 +        ImageFormat::Tiff => image::ImageFormat::Tiff,
@@ -4089,49 +4443,139 @@
 +    limits
 +}
 +
++/// A picture's size, and the one it is kept at.
++struct Sizes {
++    width: u32,
++    height: u32,
++    /// Its bytes once decoded.
++    total: u64,
++    orientation: Orientation,
++    /// The kept size, if it is smaller.
++    smaller: Option<(u32, u32)>,
++    /// The part of its sides that is kept.
++    kept: f32,
++}
++
++impl Sizes {
++    fn of(
++        decoder: &mut impl ImageDecoder,
++        limits: &PictureLimits,
++        fit: &PictureFit,
++    ) -> Result<Self> {
++        let (width, height) = decoder.dimensions();
++        let pixels = u64::from(width) * u64::from(height);
++        let total = decoder.total_bytes();
++        ensure!(pixels > 0, "the picture is empty");
++        ensure!(
++            pixels <= limits.pixels && total <= limits.bytes,
++            "a {width} by {height} picture is too large to show"
++        );
++        let orientation = decoder
++            .orientation()
++            .context("reading decoder's orientation")?;
++        let scale = fit.scale(f64::from(width), f64::from(height));
++        let scaled = |side: u32| ((f64::from(side) * scale) as u32).max(1);
++        // The longer side rounds the least.
++        let long = width.max(height);
++        Ok(Self {
++            width,
++            height,
++            total,
++            orientation,
++            smaller: (scale < 1.0).then(|| (scaled(width), scaled(height))),
++            kept: if scale < 1.0 {
++                scaled(long) as f32 / long as f32
++            } else {
++                1.0
++            },
++        })
++    }
++
++    /// What is kept of a frame: scaled, upright, in the order of colors that is drawn.
++    fn keep(&self, mut image: DynamicImage) -> RgbaImage {
++        if let Some((width, height)) = self.smaller {
++            image = image.thumbnail_exact(width, height);
++        }
++        image.apply_orientation(self.orientation);
++        let mut data = image.into_rgba8();
++        for pixel in data.chunks_exact_mut(4) {
++            pixel.swap(0, 2);
++        }
++        data
++    }
++}
++
 +fn decode_from(
 +    mut decoder: impl ImageDecoder,
 +    limits: &PictureLimits,
 +    fit: &PictureFit,
 +) -> Result<RenderImage> {
-+    let (width, height) = decoder.dimensions();
-+    let pixels = u64::from(width) * u64::from(height);
-+    let total = decoder.total_bytes();
-+    ensure!(pixels > 0, "the picture is empty");
-+    ensure!(
-+        pixels <= limits.pixels && total <= limits.bytes,
-+        "a {width} by {height} picture is too large to show"
-+    );
-+    let _one_at_a_time =
-+        (total > LARGE).then(|| LARGE_DECODE.lock().unwrap_or_else(PoisonError::into_inner));
-+
-+    let orientation = decoder
-+        .orientation()
-+        .context("reading decoder's orientation")?;
-+    let mut image = DynamicImage::from_decoder(decoder).context("decoding image")?;
-+    let scale = fit.scale(f64::from(width), f64::from(height));
-+    let mut kept = 1.0;
-+    if scale < 1.0 {
-+        let scaled = |side: u32| ((f64::from(side) * scale) as u32).max(1);
-+        image = image.thumbnail_exact(scaled(width), scaled(height));
-+        // The longer side rounds the least.
-+        let long = width.max(height);
-+        kept = scaled(long) as f32 / long as f32;
-+    }
-+    image.apply_orientation(orientation);
-+
-+    let mut data = image.into_rgba8();
-+    for pixel in data.chunks_exact_mut(4) {
-+        pixel.swap(0, 2);
-+    }
-+    let mut image = RenderImage::new(SmallVec::from_const([Frame::new(data)]));
++    let sized = Sizes::of(&mut decoder, limits, fit)?;
++    let _alone = (sized.total > LARGE).then(one_large_at_a_time);
++    let image = DynamicImage::from_decoder(decoder).context("decoding image")?;
++    let mut image = RenderImage::new(SmallVec::from_const([Frame::new(sized.keep(image))]));
 +    // Drawn without a size of its own, it takes the original's.
-+    image.scale_factor = kept;
++    image.scale_factor = sized.kept;
++    Ok(image)
++}
++
++/// Claudius GF902: a picture of several frames, up to the first one that can't be read.
++/// Its frames may take half of what one picture may, and a sixteenth when it is
++/// kept for a small box.
++fn decode_frames(
++    frames: Frames<'_>,
++    plays: Option<NonZeroU32>,
++    sized: &Sizes,
++    limits: &PictureLimits,
++    fit: &PictureFit,
++) -> Result<RenderImage> {
++    // Many small ones are shown at once.
++    let most = if *fit == PictureFit::FULL {
++        limits.bytes / 2
++    } else {
++        limits.bytes / 16
++    };
++    let mut alone = (sized.total > LARGE).then(one_large_at_a_time);
++    let pixels = u64::from(sized.width) * u64::from(sized.height);
++    let mut kept: SmallVec<[Frame; 1]> = SmallVec::new();
++    let mut bytes = 0;
++    for frame in frames {
++        let frame = match frame {
++            Ok(frame) => frame,
++            Err(error) if kept.is_empty() => return Err(error).context("decoding image"),
++            Err(_) => break,
++        };
++        let delay = frame.delay();
++        let data = sized.keep(frame.into_buffer().into());
++        bytes += data.as_raw().len() as u64;
++        // Browsers show a frame without a time of its own for 100 ms.
++        let delay = if Duration::from(delay) <= Duration::from_millis(10) {
++            Delay::from_numer_denom_ms(100, 1)
++        } else {
++            delay
++        };
++        kept.push(Frame::from_parts(data, 0, 0, delay));
++        let count = kept.len();
++        if count > 1
++            && (count > MAX_FRAMES
++                || bytes > most
++                || pixels * count as u64 > MAX_FRAME_PIXELS)
++        {
++            kept.truncate(1);
++            break;
++        }
++        if alone.is_none() {
++            alone = Some(one_large_at_a_time());
++        }
++    }
++    ensure!(!kept.is_empty(), "the picture is empty");
++    let mut image = RenderImage::moving(kept, plays);
++    image.scale_factor = sized.kept;
 +    Ok(image)
 +}
 --- /dev/null
 +++ b/src/live.rs
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,172 @@
 +//! Claudius GF836: parts of a painted window that keep moving without a new
 +//! draw, as a browser's compositor runs a CSS animation.
 +//!
@@ -4141,11 +4585,13 @@
 +//! all of them at once, and presents the scene again. No view renders, and
 +//! nothing is laid out or painted.
 +
-+use std::time::Duration;
++use std::{sync::Arc, time::Duration};
 +
 +use scheduler::Instant;
 +
-+use crate::{Pixels, Point, Primitive, TransformationMatrix, radians};
++use crate::{
++    AtlasTile, Bounds, Pixels, Point, Primitive, RenderImage, TransformationMatrix, radians,
++};
 +
 +/// How often moving parts are shown anew, at most.
 +pub(crate) const FPS: u32 = 30;
@@ -4179,11 +4625,25 @@
 +    }
 +}
 +
-+/// A movement in a scene, its center in the scene's pixels.
-+#[derive(Clone, Copy, Debug)]
-+pub(crate) struct SceneLive {
-+    pub live: Motion,
-+    pub scale_factor: f32,
++/// A movement in a scene.
++#[derive(Clone)]
++pub(crate) enum SceneLive {
++    Motion {
++        live: Motion,
++        /// Takes its center to the scene's pixels.
++        scale_factor: f32,
++    },
++    /// Claudius GF902: a picture's frames, one after the other.
++    Frames(Frames),
++}
++
++/// A moving picture's place in the window.
++#[derive(Clone)]
++pub(crate) struct Frames {
++    pub image: Arc<RenderImage>,
++    /// Where the whole picture would be, and the part of it that is painted.
++    pub full: Bounds<Pixels>,
++    pub visible: Bounds<Pixels>,
 +}
 +
 +/// What a movement does to a primitive at one moment.
@@ -4191,16 +4651,42 @@
 +pub(crate) enum Look {
 +    Opacity(f32),
 +    Turn(TransformationMatrix),
++    Tile(AtlasTile),
++}
++
++/// When what moves looks different next.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Next {
++    /// At the next beat.
++    Beat,
++    After(Duration),
 +}
 +
 +impl SceneLive {
-+    /// Its look at `now`; at phase 0 when `still` (reduced motion).
-+    pub fn look(&self, now: Instant, still: bool) -> Look {
-+        let phase = if still { 0. } else { self.live.phase(now) };
-+        match self.live.wave {
++    /// Its look at `now`, and when that changes; at phase 0 when `still` (reduced
++    /// motion). `tile` finds the texture of a picture's frame.
++    pub fn look(
++        &self,
++        now: Instant,
++        still: bool,
++        tile: &mut dyn FnMut(&Frames, usize) -> Option<AtlasTile>,
++    ) -> (Option<Look>, Option<Next>) {
++        let (live, scale_factor) = match self {
++            SceneLive::Motion { live, scale_factor } => (live, *scale_factor),
++            SceneLive::Frames(frames) => {
++                let (frame, after) = if still {
++                    (0, None)
++                } else {
++                    frames.image.frame_at(now)
++                };
++                return (tile(frames, frame).map(Look::Tile), after.map(Next::After));
++            }
++        };
++        let phase = if still { 0. } else { live.phase(now) };
++        let look = match live.wave {
 +            Wave::Opacity(at) => Look::Opacity(at(phase)),
 +            Wave::Turn(center) => {
-+                let center = center.scale(self.scale_factor);
++                let center = center.scale(scale_factor);
 +                let back = center.map(|c| crate::ScaledPixels(-c.0));
 +                Look::Turn(
 +                    TransformationMatrix::unit()
@@ -4209,7 +4695,8 @@
 +                        .translate(back),
 +                )
 +            }
-+        }
++        };
++        (Some(look), Some(Next::Beat))
 +    }
 +}
 +
@@ -4226,6 +4713,7 @@
 +            (Look::Opacity(o), Primitive::MonochromeSprite(p)) => p.color = p.color.opacity(o),
 +            (Look::Opacity(o), Primitive::SubpixelSprite(p)) => p.color = p.color.opacity(o),
 +            (Look::Opacity(o), Primitive::PolychromeSprite(p)) => p.opacity *= o,
++            (Look::Tile(tile), Primitive::PolychromeSprite(p)) => p.tile = tile,
 +            (Look::Turn(t), Primitive::MonochromeSprite(p)) => {
 +                p.transformation = t.compose(p.transformation)
 +            }
@@ -4247,21 +4735,36 @@
 +    let at = (beat * SECOND).div_ceil(u128::from(FPS));
 +    Duration::from_nanos((at - elapsed) as u64)
 +}
++
++/// How long from `now` until what changes `next` is shown anew: on a beat, so that
++/// everything that moves shares its frames.
++pub(crate) fn until(next: Next, origin: Instant, now: Instant) -> Duration {
++    match next {
++        Next::Beat => until_next_beat(origin, now),
++        Next::After(wait) => {
++            // A change right on a beat is shown with it.
++            let wait = wait.saturating_sub(Duration::from_nanos(1));
++            wait + until_next_beat(origin, now + wait)
++        }
++    }
++}
 --- a/src/scene.rs
 +++ b/src/scene.rs
-@@ -6,8 +6,10 @@
+@@ -6,8 +6,12 @@
  
  use crate::{
      AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
 -    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
-+    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, live::SceneLive, point,
++    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree,
++    live::{Frames, Next, SceneLive},
++    point,
  };
 +use scheduler::Instant;
 +use smallvec::SmallVec;
  use std::{
      fmt::Debug,
      iter::Peekable,
-@@ -50,8 +52,21 @@
+@@ -50,8 +54,21 @@
      pub subpixel_sprites: Vec<SubpixelSprite>,
      pub polychrome_sprites: Vec<PolychromeSprite>,
      pub surfaces: Vec<PaintSurface>,
@@ -4283,7 +4786,7 @@
  #[expect(missing_docs)]
  impl Scene {
      pub fn clear(&mut self) {
-@@ -66,6 +81,8 @@
+@@ -66,6 +83,8 @@
          self.subpixel_sprites.clear();
          self.polychrome_sprites.clear();
          self.surfaces.clear();
@@ -4292,13 +4795,13 @@
      }
  
      pub fn len(&self) -> usize {
-@@ -84,6 +101,44 @@
+@@ -84,6 +103,59 @@
          self.paint_operations.push(PaintOperation::EndLayer);
      }
  
 +    /// Claudius GF836: what is painted until [`Self::pop_live`] moves.
 +    pub(crate) fn push_live(&mut self, live: SceneLive) {
-+        self.live_stack.push(live);
++        self.live_stack.push(live.clone());
 +        self.paint_operations.push(PaintOperation::StartLive(live));
 +    }
 +
@@ -4313,12 +4816,26 @@
 +    }
 +
 +    /// Shows what moves as it is at `now` (Claudius GF836), or at rest. Only
-+    /// after [`Self::finish`].
-+    pub(crate) fn show_live(&mut self, now: Instant, still: bool) {
++    /// after [`Self::finish`]. Returns when something of it changes next.
++    pub(crate) fn show_live(
++        &mut self,
++        now: Instant,
++        still: bool,
++        tile: &mut dyn FnMut(&Frames, usize) -> Option<AtlasTile>,
++    ) -> Option<Next> {
++        let mut next = None;
 +        for live in &self.live {
 +            let mut look = live.base.clone();
 +            for movement in &live.lives {
-+                movement.look(now, still).apply(&mut look);
++                let (shown, changes) = movement.look(now, still, tile);
++                if let Some(shown) = shown {
++                    shown.apply(&mut look);
++                }
++                next = match (next, changes) {
++                    (Some(Next::After(a)), Some(Next::After(b))) => Some(Next::After(a.min(b))),
++                    (Some(Next::Beat), _) | (_, Some(Next::Beat)) => Some(Next::Beat),
++                    (next, changes) => next.or(changes),
++                };
 +            }
 +            let at = live.at;
 +            match look {
@@ -4332,12 +4849,13 @@
 +                Primitive::Surface(p) => self.surfaces[at] = p,
 +            }
 +        }
++        next
 +    }
 +
      pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
          let mut primitive = primitive.into();
          let clipped_bounds = primitive
-@@ -134,6 +189,23 @@
+@@ -134,6 +206,23 @@
                  self.surfaces.push(surface.clone());
              }
          }
@@ -4353,7 +4871,7 @@
 +                Primitive::Surface(_) => self.surfaces.len(),
 +            } - 1;
 +            self.live.push(LivePrimitive {
-+                lives: self.live_stack.iter().rev().copied().collect(),
++                lives: self.live_stack.iter().rev().cloned().collect(),
 +                base: primitive.clone(),
 +                at,
 +            });
@@ -4361,11 +4879,11 @@
          self.paint_operations
              .push(PaintOperation::Primitive(primitive));
      }
-@@ -144,11 +216,40 @@
+@@ -144,11 +233,40 @@
                  PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                  PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                  PaintOperation::EndLayer => self.pop_layer(),
-+                PaintOperation::StartLive(live) => self.push_live(*live),
++                PaintOperation::StartLive(live) => self.push_live(live.clone()),
 +                PaintOperation::EndLive => self.pop_live(),
              }
          }
@@ -4402,7 +4920,7 @@
          self.shadows.sort_by_key(|shadow| shadow.order);
          self.quads.sort_by_key(|quad| quad.order);
          self.paths.sort_by_key(|path| path.order);
-@@ -215,6 +316,8 @@
+@@ -215,6 +333,8 @@
      Primitive(Primitive),
      StartLayer(Bounds<ScaledPixels>),
      EndLayer,
@@ -4411,13 +4929,10 @@
  }
  
  #[derive(Clone)]
-@@ -944,6 +1047,83 @@
-             xy_position: self.xy_position.scale(factor),
-             st_position: self.st_position,
-             content_mask: self.content_mask.scale(factor),
-+        }
-+    }
-+}
+@@ -947,3 +1067,81 @@
+         }
+     }
+ }
 +
 +#[cfg(test)]
 +mod live_tests {
@@ -4442,15 +4957,15 @@
 +    }
 +
 +    fn half(start: Instant) -> SceneLive {
-+        SceneLive {
++        SceneLive::Motion {
 +            live: Motion {
 +                wave: Wave::Opacity(|phase| 1. - phase),
 +                cycle: Duration::from_secs(2),
 +                start,
 +            },
 +            scale_factor: 2.,
-         }
-     }
++        }
++    }
 +
 +    fn alphas(scene: &Scene) -> Vec<(f32, f32)> {
 +        scene
@@ -4478,7 +4993,8 @@
 +        scene.finish();
 +        assert!(scene.has_live());
 +        for _ in 0..2 {
-+            scene.show_live(at(1.), false);
++            let next = scene.show_live(at(1.), false, &mut |_, _| None);
++            assert_eq!(next, Some(Next::Beat));
 +        }
 +        let mut seen = alphas(&scene);
 +        assert_eq!(seen.iter().find(|q| q.0 == 100.), Some(&(100., 0.5)));
@@ -4489,12 +5005,12 @@
 +        next.replay(0..end, &scene);
 +        next.finish();
 +        assert!(alphas(&next).iter().all(|q| q.1 == 1.), "the look at rest");
-+        next.show_live(at(1.5), false);
++        next.show_live(at(1.5), false, &mut |_, _| None);
 +        assert!(alphas(&next).contains(&(100., 0.25)));
-+        next.show_live(at(1.5), true);
++        next.show_live(at(1.5), true, &mut |_, _| None);
 +        assert!(alphas(&next).contains(&(100., 1.)), "still");
 +    }
- }
++}
 --- a/src/elements/list.rs
 +++ b/src/elements/list.rs
 @@ -15,6 +15,7 @@
@@ -4784,3 +5300,434 @@
                  {
                      let prepaint_start = window.prepaint_index();
                      window.reuse_prepaint(element_state.prepaint_range.clone());
+--- a/src/assets.rs
++++ b/src/assets.rs
+@@ -6,9 +6,14 @@
+     borrow::Cow,
+     fmt,
+     hash::Hash,
+-    sync::atomic::{AtomicUsize, Ordering::SeqCst},
++    num::NonZeroU32,
++    sync::OnceLock,
++    sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
++    time::Duration,
+ };
+ 
++use scheduler::Instant;
++
+ /// A source of assets for this app to use.
+ pub trait AssetSource: 'static + Send + Sync {
+     /// Load the given asset from the source path.
+@@ -46,8 +51,21 @@
+     /// The scale factor of this image on render.
+     pub(crate) scale_factor: f32,
+     data: SmallVec<[Frame; 1]>,
++    reel: Option<Reel>,
+ }
+ 
++/// Claudius GF902: how the frames of a moving picture follow each other.
++struct Reel {
++    /// When each frame ends, from the start.
++    ends: Vec<Duration>,
++    /// How often it plays, if not for ever.
++    plays: Option<NonZeroU32>,
++    /// When it was first painted.
++    start: OnceLock<Instant>,
++    /// Its textures were given back: it waits to be painted again.
++    gone: AtomicBool,
++}
++
+ impl PartialEq for RenderImage {
+     fn eq(&self, other: &Self) -> bool {
+         self.id == other.id
+@@ -65,9 +83,66 @@
+             id: ImageId(NEXT_ID.fetch_add(1, SeqCst)),
+             scale_factor: 1.0,
+             data: data.into(),
++            reel: None,
+         }
+     }
+ 
++    /// Claudius GF902: a picture whose frames follow each other wherever it is painted,
++    /// `plays` times or for ever, without a draw (see [`crate::Window::with_live`]).
++    pub(crate) fn moving(frames: SmallVec<[Frame; 1]>, plays: Option<NonZeroU32>) -> Self {
++        let mut image = Self::new(frames);
++        if image.data.len() > 1 {
++            let mut end = Duration::ZERO;
++            let ends = image.data.iter().map(|frame| {
++                end += Duration::from(frame.delay());
++                end
++            });
++            image.reel = Some(Reel {
++                ends: ends.collect(),
++                plays,
++                start: OnceLock::new(),
++                gone: AtomicBool::new(false),
++            });
++        }
++        image
++    }
++
++    /// Whether its frames follow each other by themselves.
++    pub(crate) fn moves(&self) -> bool {
++        self.reel.is_some()
++    }
++
++    /// The frame shown at `now`, and how long until the next one.
++    pub(crate) fn frame_at(&self, now: Instant) -> (usize, Option<Duration>) {
++        let Some(reel) = &self.reel else {
++            return (0, None);
++        };
++        let last = self.data.len() - 1;
++        let cycle = reel.ends[last].as_nanos().max(1);
++        let start = *reel.start.get_or_init(|| now);
++        let elapsed = now.saturating_duration_since(start).as_nanos();
++        if reel
++            .plays
++            .is_some_and(|plays| elapsed / cycle >= u128::from(plays.get()))
++        {
++            return (last, None);
++        }
++        let within = Duration::from_nanos((elapsed % cycle) as u64);
++        let frame = reel.ends.partition_point(|end| *end <= within).min(last);
++        (frame, Some(reel.ends[frame].saturating_sub(within)))
++    }
++
++    /// Whether its textures were given back since it was last painted.
++    pub(crate) fn is_gone(&self) -> bool {
++        self.reel.as_ref().is_some_and(|reel| reel.gone.load(SeqCst))
++    }
++
++    pub(crate) fn set_gone(&self, gone: bool) {
++        if let Some(reel) = &self.reel {
++            reel.gone.store(gone, SeqCst);
++        }
++    }
++
+     /// Convert this image into a byte slice.
+     pub fn as_bytes(&self, frame_index: usize) -> Option<&[u8]> {
+         self.data
+--- /dev/null
++++ b/src/svg_work.rs
+@@ -0,0 +1,321 @@
++//! Claudius GF1124: how much an SVG takes to draw at a size, measured on the
++//! parsed tree the way resvg walks it, so that a picture is drawn at the
++//! largest size that keeps to [`SvgLimits`].
++
++use resvg::tiny_skia::Transform;
++use usvg::filter::Kind;
++
++/// What drawing one SVG may take.
++#[derive(Clone, Copy, Debug)]
++pub struct SvgLimits {
++    /// Pixels written, one pass over a pixel being one.
++    pub work: f64,
++    /// Pixels held at the same time besides the picture: layers, filter
++    /// results, pattern tiles and decoded pictures.
++    pub held: f64,
++}
++
++impl SvgLimits {
++    /// A few seconds on a background thread, and 512 MB.
++    pub const DEFAULT: Self = Self {
++        work: 2.0e9,
++        held: (1u64 << 27) as f64,
++    };
++}
++
++/// What visiting a node takes, whatever its size.
++const NODE: f64 = 500.;
++
++/// A rectangle in the pixels of the layer being drawn.
++#[derive(Clone, Copy)]
++struct Area {
++    left: f64,
++    top: f64,
++    right: f64,
++    bottom: f64,
++}
++
++impl Area {
++    fn sized(width: f64, height: f64) -> Self {
++        Self {
++            left: 0.,
++            top: 0.,
++            right: width,
++            bottom: height,
++        }
++    }
++
++    /// As far as resvg lets a layer reach past a picture this large.
++    fn widened(self) -> Self {
++        let (width, height) = (self.right - self.left, self.bottom - self.top);
++        Self {
++            left: self.left - 2. * width,
++            top: self.top - 2. * height,
++            right: self.right + 2. * width,
++            bottom: self.bottom + 2. * height,
++        }
++    }
++
++    fn of(rect: usvg::Rect, ts: Transform) -> Self {
++        let (mut xs, mut ys) = ([0f64; 4], [0f64; 4]);
++        let corners = [
++            (rect.left(), rect.top()),
++            (rect.right(), rect.top()),
++            (rect.left(), rect.bottom()),
++            (rect.right(), rect.bottom()),
++        ];
++        for (at, (x, y)) in corners.into_iter().enumerate() {
++            let (x, y) = (f64::from(x), f64::from(y));
++            xs[at] = x * f64::from(ts.sx) + y * f64::from(ts.kx) + f64::from(ts.tx);
++            ys[at] = x * f64::from(ts.ky) + y * f64::from(ts.sy) + f64::from(ts.ty);
++        }
++        Self {
++            left: xs.into_iter().fold(f64::INFINITY, f64::min),
++            top: ys.into_iter().fold(f64::INFINITY, f64::min),
++            right: xs.into_iter().fold(f64::NEG_INFINITY, f64::max),
++            bottom: ys.into_iter().fold(f64::NEG_INFINITY, f64::max),
++        }
++    }
++
++    fn within(self, other: Self) -> Self {
++        Self {
++            left: self.left.max(other.left),
++            top: self.top.max(other.top),
++            right: self.right.min(other.right),
++            bottom: self.bottom.min(other.bottom),
++        }
++    }
++
++    fn pixels(self) -> f64 {
++        (self.right - self.left).max(0.) * (self.bottom - self.top).max(0.)
++    }
++}
++
++/// Where something is drawn.
++#[derive(Clone, Copy)]
++struct Canvas {
++    /// Its pixels.
++    area: Area,
++    /// What a layer of it may cover.
++    reach: Area,
++    /// The pixels held for the layers it is in.
++    held: f64,
++}
++
++pub(crate) struct Work {
++    limits: SvgLimits,
++    work: f64,
++    held: f64,
++}
++
++impl Work {
++    /// What `tree` takes drawn with `ts` on `width` by `height` pixels. The
++    /// walk ends once it is over the limits.
++    pub fn of(
++        tree: &usvg::Tree,
++        ts: Transform,
++        (width, height): (f64, f64),
++        limits: SvgLimits,
++    ) -> Self {
++        let mut work = Self {
++            limits,
++            work: 0.,
++            held: 0.,
++        };
++        let area = Area::sized(width, height);
++        let canvas = Canvas {
++            area,
++            reach: area.widened(),
++            held: 0.,
++        };
++        work.nodes(tree.root(), ts, canvas);
++        work
++    }
++
++    pub fn fits(&self) -> bool {
++        self.work <= self.limits.work && self.held <= self.limits.held
++    }
++
++    /// Whether it is a large part of what one picture may take.
++    pub fn is_large(&self) -> bool {
++        self.work > self.limits.work / 8. || self.held > self.limits.held / 8.
++    }
++
++    fn add(&mut self, pixels: f64) {
++        self.work += pixels;
++    }
++
++    fn hold(&mut self, pixels: f64) {
++        self.held = self.held.max(pixels);
++    }
++
++    fn nodes(&mut self, group: &usvg::Group, ts: Transform, canvas: Canvas) {
++        for node in group.children() {
++            if !self.fits() {
++                return;
++            }
++            self.add(NODE);
++            match node {
++                usvg::Node::Group(group) => self.group(group, ts, canvas),
++                usvg::Node::Text(text) => self.group(text.flattened(), ts, canvas),
++                usvg::Node::Path(path) => self.path(path, ts, canvas),
++                usvg::Node::Image(image) => self.image(image, ts, canvas),
++            }
++        }
++    }
++
++    fn group(&mut self, group: &usvg::Group, ts: Transform, canvas: Canvas) {
++        let ts = ts.pre_concat(group.transform());
++        if !group.should_isolate() {
++            return self.nodes(group, ts, canvas);
++        }
++        // A layer of its own, drawn onto the canvas at the end.
++        let area = Area::of(group.layer_bounding_box().to_rect(), ts).within(canvas.reach);
++        let pixels = area.pixels();
++        let layer = Canvas {
++            area,
++            held: canvas.held + pixels,
++            ..canvas
++        };
++        self.add(2. * pixels);
++        self.hold(layer.held);
++        self.nodes(group, ts, layer);
++        for filter in group.filters() {
++            self.filter(filter, ts, layer);
++        }
++        let mut clip = group.clip_path();
++        while let Some(path) = clip.filter(|_| self.fits()) {
++            self.add(3. * pixels + NODE);
++            self.hold(layer.held + 2. * pixels);
++            let held = layer.held + pixels;
++            self.nodes(
++                path.root(),
++                ts.pre_concat(path.transform()),
++                Canvas { held, ..layer },
++            );
++            clip = path.clip_path();
++        }
++        let mut mask = group.mask();
++        let mut held = layer.held;
++        while let Some(layer_mask) = mask.filter(|_| self.fits()) {
++            held += pixels;
++            self.add(3. * pixels + NODE);
++            self.hold(held + pixels);
++            self.nodes(layer_mask.root(), ts, Canvas { held, ..layer });
++            mask = layer_mask.mask();
++        }
++    }
++
++    fn path(&mut self, path: &usvg::Path, ts: Transform, canvas: Canvas) {
++        if !path.is_visible() {
++            return;
++        }
++        let pixels = Area::of(path.stroke_bounding_box(), ts)
++            .within(canvas.area)
++            .pixels();
++        let paints = [
++            path.fill().map(|fill| fill.paint()),
++            path.stroke().map(|stroke| stroke.paint()),
++        ];
++        for paint in paints.into_iter().flatten() {
++            self.add(pixels);
++            if let usvg::Paint::Pattern(pattern) = paint {
++                self.pattern(pattern, ts, canvas);
++            }
++        }
++    }
++
++    fn pattern(&mut self, pattern: &usvg::Pattern, ts: Transform, canvas: Canvas) {
++        let (sx, sy) = ts.pre_concat(pattern.transform()).get_scale();
++        let rect = pattern.rect();
++        let area = Area::sized(
++            f64::from((rect.width() * sx).round()),
++            f64::from((rect.height() * sy).round()),
++        );
++        let tile = Canvas {
++            area,
++            held: canvas.held + area.pixels(),
++            ..canvas
++        };
++        self.add(2. * area.pixels());
++        self.hold(tile.held);
++        self.nodes(pattern.root(), Transform::from_scale(sx, sy), tile);
++    }
++
++    fn image(&mut self, image: &usvg::Image, ts: Transform, canvas: Canvas) {
++        if !image.is_visible() {
++            return;
++        }
++        let pixels = canvas.area.pixels();
++        if let usvg::ImageKind::SVG(tree) = image.kind() {
++            self.add(2. * pixels);
++            let layer = Canvas {
++                reach: canvas.area.widened(),
++                held: canvas.held + pixels,
++                ..canvas
++            };
++            self.hold(layer.held);
++            return self.nodes(tree.root(), ts, layer);
++        }
++        let size = image.size();
++        let own = f64::from(size.width()) * f64::from(size.height());
++        let shown = Area::of(image.bounding_box(), ts)
++            .within(canvas.area)
++            .pixels();
++        self.add(4. * own + 4. * shown);
++        self.hold(canvas.held + own);
++    }
++
++    fn filter(&mut self, filter: &usvg::filter::Filter, ts: Transform, canvas: Canvas) {
++        let whole = Area::of(filter.rect().to_rect(), ts);
++        let region = whole.within(canvas.area);
++        let pixels = region.pixels();
++        // Each primitive's result is kept until the last one.
++        let results = filter.primitives().len() as f64 + 2.;
++        let held = canvas.held + pixels * results;
++        self.hold(held);
++        for primitive in filter.primitives() {
++            if !self.fits() {
++                return;
++            }
++            self.add(NODE + pixels * weight(primitive.kind(), ts, whole));
++            if let Kind::Image(image) = primitive.kind() {
++                let layer = Canvas {
++                    area: region,
++                    held,
++                    ..canvas
++                };
++                self.nodes(image.root(), ts, layer);
++            }
++        }
++    }
++}
++
++/// How often resvg passes over each pixel of a region for `kind`.
++fn weight(kind: &Kind, ts: Transform, region: Area) -> f64 {
++    let (sx, sy) = ts.get_scale();
++    match kind {
++        Kind::ColorMatrix(_)
++        | Kind::ComponentTransfer(_)
++        | Kind::Flood(_)
++        | Kind::Offset(_)
++        | Kind::Tile(_) => 1.,
++        Kind::Blend(_) | Kind::Composite(_) | Kind::DisplacementMap(_) | Kind::Image(_) => 2.,
++        Kind::Merge(merge) => merge.inputs().len().max(1) as f64,
++        Kind::GaussianBlur(_) => 6.,
++        Kind::DropShadow(_) => 10.,
++        Kind::ConvolveMatrix(convolve) => {
++            f64::from(convolve.matrix().columns()) * f64::from(convolve.matrix().rows())
++        }
++        // Each pixel looks at the whole window around it.
++        Kind::Morphology(morphology) => {
++            let side = |radius: f32, scale: f32, most: f64| {
++                (f64::from((radius * scale).ceil()) * 2.).min(most).max(1.)
++            };
++            side(morphology.radius_x().get(), sx, region.right - region.left)
++                * side(morphology.radius_y().get(), sy, region.bottom - region.top)
++        }
++        Kind::Turbulence(noise) => 8. + 8. * f64::from(noise.num_octaves().max(1)),
++        Kind::DiffuseLighting(_) | Kind::SpecularLighting(_) => 12.,
++    }
++}

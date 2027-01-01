@@ -307,7 +307,7 @@ pub(crate) const TITLE_BAR_PRIORITY: usize = 99;
 /// dialog's backdrop covers it as before. The tile menu's dialog is a
 /// deferred draw inside the menu's: GPUI hit-tests it after every
 /// first-round draw, so a title bar painted over it would take no click.
-fn browser_dialog_up(this: &Shell, cx: &App) -> bool {
+pub(crate) fn browser_dialog_up(this: &Shell, cx: &App) -> bool {
     this.confirm_dialog.is_some()
         || this
             .workspace_menu()

@@ -1,0 +1,16 @@
+--- a/src/test_scheduler.rs
++++ b/src/test_scheduler.rs
+@@ -110,9 +110,10 @@
+         });
+         let waker = unsafe { Waker::new(Box::into_raw(waker) as *const (), &WAKER_VTABLE) };
+         let max_ticks = if timeout.is_some() {
+-            self.rng
+-                .lock()
+-                .random_range(self.state.lock().timeout_ticks.clone())
++            // Claudius GF1126: read before the generator is taken. The state is
++            // locked first wherever both are.
++            let timeout_ticks = self.state.lock().timeout_ticks.clone();
++            self.rng.lock().random_range(timeout_ticks)
+         } else {
+             usize::MAX
+         };
