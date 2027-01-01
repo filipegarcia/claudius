@@ -6,6 +6,20 @@
 //! pr-status route's `getBaseDivergence`, CC 2.1.348, is `git.ts`, so its
 //! own branch read has it).
 
+/// A list of logged calls without `git --version`, to compare two lists by:
+/// the TS asks it before each status, Rust only without a repository (GP41).
+#[allow(dead_code)] // each replay uses some
+pub fn without_version(calls: &serde_json::Value) -> serde_json::Value {
+    let mut calls = calls.clone();
+    if let Some(list) = calls.as_array_mut() {
+        list.retain(|c| {
+            let mut args = c.as_array().into_iter().flatten();
+            !args.any(|a| a == "--version")
+        });
+    }
+    calls
+}
+
 /// The entry a `git()` / `diffNoIndex` run logs.
 pub const SET: &str = "env GIT_OPTIONAL_LOCKS=0";
 /// The entry a probe logs.

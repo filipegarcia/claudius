@@ -790,7 +790,10 @@ fn replays_the_ts_golden() {
                     loose += compare(what.clone(), &want_shape(&s["got"]), &got, &mut failures);
                 }
                 let want_calls = &s["got"]["calls"];
-                if *want_calls != json!(calls) && same_git && !own {
+                if git_env::without_version(want_calls) != git_env::without_version(&json!(calls))
+                    && same_git
+                    && !own
+                {
                     failures.push(format!(
                         "{what} calls:\n  want {want_calls}\n  got  {}",
                         json!(calls)
@@ -838,7 +841,9 @@ fn replays_the_ts_golden() {
                 for list in [&mut want, &mut calls] {
                     list.retain(|c| !own_dirs.contains(&c[1]));
                 }
-                if want != calls && same_git {
+                if git_env::without_version(&json!(want)) != git_env::without_version(&json!(calls))
+                    && same_git
+                {
                     failures.push(format!(
                         "#{i} par calls:\n  want {}\n  got  {}",
                         json!(want),

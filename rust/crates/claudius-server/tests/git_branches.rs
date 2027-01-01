@@ -408,7 +408,7 @@ fn coarse(v: &Value) -> Value {
 }
 
 fn calls_json(calls: &[Vec<String>]) -> Value {
-    json!(calls)
+    git_env::without_version(&json!(calls))
 }
 
 /// JS `sort` of the joined calls: UTF-16 order.
@@ -492,7 +492,7 @@ fn replays_the_ts_golden() {
                 }
                 loose += compare(what.clone(), &want_shape(&s["got"]), &got, &mut failures);
                 let want_calls = &s["got"]["calls"];
-                if *want_calls != calls_json(&calls) && same_git {
+                if git_env::without_version(want_calls) != calls_json(&calls) && same_git {
                     failures.push(format!(
                         "{what} calls:\n  want {want_calls}\n  got  {}",
                         calls_json(&calls)
@@ -521,7 +521,7 @@ fn replays_the_ts_golden() {
                 let mut calls = world.take_calls();
                 all_calls.extend(calls.iter().cloned());
                 sort_calls(&mut calls);
-                if s["calls"] != calls_json(&calls) && same_git {
+                if git_env::without_version(&s["calls"]) != calls_json(&calls) && same_git {
                     failures.push(format!(
                         "#{i} par calls:\n  want {}\n  got  {}",
                         s["calls"],

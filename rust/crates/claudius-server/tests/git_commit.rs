@@ -772,7 +772,10 @@ fn replays_the_ts_golden() {
                 // GF995; `claudius-core/tests/git_keeps_work.rs`).
                 let own_calls = s["route"] == "commit"
                     || s["body"].as_str().is_some_and(|b| b.contains("discard"));
-                if *want_calls != json!(calls) && same_git && !own_calls {
+                if git_env::without_version(want_calls) != git_env::without_version(&json!(calls))
+                    && same_git
+                    && !own_calls
+                {
                     failures.push(format!(
                         "{what} calls:\n  want {want_calls}\n  got  {}",
                         json!(calls)
@@ -835,7 +838,7 @@ fn replays_the_ts_golden() {
     assert!(all_calls.len() >= 290, "{}", all_calls.len());
     // Both kinds of call ran: `git()` / `diffNoIndex` runs, and probes.
     let (set, unset) = git_env::tally(all_calls.iter().map(|c| (&c[2..], git_env::Caller::GitTs)));
-    assert!(set >= 100 && unset >= 150, "{set} {unset}");
+    assert!(set >= 100 && unset >= 120, "{set} {unset}");
 
     // Only the TS methods; the rest is axum's 405, as Next answers it.
     for (route, allowed) in [
