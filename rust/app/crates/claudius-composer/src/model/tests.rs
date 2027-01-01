@@ -1131,8 +1131,18 @@ fn plan_with_text_sends_it_once_the_mode_is_on() {
     let outs = c.call_resolved(token, Some(no), 0.0);
     assert!(calls(&outs).is_empty());
     assert_eq!(c.value(), TYPED);
+    // At a quit it isn't sent, whatever the answer.
     let mut c = seeded();
     let token = ask(&mut c);
+    for answer in [
+        None,
+        Some(json!({ "ok": true })),
+        Some(json!({ "ok": false })),
+    ] {
+        let (_, what) = c.outgoing(token).unwrap();
+        let (text, _) = what.to_save(answer.as_ref()).expect("kept");
+        assert_eq!(text, TYPED);
+    }
     c.remount();
     let outs = c.call_resolved(token, Some(json!({ "ok": true })), 0.0);
     assert!(calls(&outs).is_empty());
