@@ -212,7 +212,7 @@ async fn put_tabs(headers: HeaderMap, RawQuery(query): RawQuery, body: Bytes) ->
         let Value::Array(items) = tabs else {
             return bad_request("tabs must be an array of strings");
         };
-        if let Err(e) = write_cwd().and_then(|c| open_tabs::set_open_tabs(c, &string_items(items)))
+        if let Err(e) = write_cwd().and_then(|c| open_tabs::save_open_tabs(c, &string_items(items)))
         {
             return failed(&e);
         }
@@ -232,7 +232,7 @@ async fn put_tabs(headers: HeaderMap, RawQuery(query): RawQuery, body: Bytes) ->
             return bad_request("pinned must be an array of strings");
         };
         if let Err(e) =
-            write_cwd().and_then(|c| open_tabs::set_pinned_tabs(c, &string_items(items)))
+            write_cwd().and_then(|c| open_tabs::save_pinned_tabs(c, &string_items(items)))
         {
             return failed(&e);
         }

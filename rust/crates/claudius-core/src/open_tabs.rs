@@ -220,6 +220,41 @@ pub fn sanitize_ids<S: AsRef<str>>(ids: &[S]) -> Vec<&str> {
     cleaned
 }
 
+/// The other registered folders whose data is in `cwd`'s database: their paths
+/// differ from it only in characters the database's folder name doesn't keep
+/// (GF714).
+pub fn sharing_data(cwd: &str) -> Vec<String> {
+    let file = crate::paths::db_path(cwd);
+    let all = crate::workspaces::list().unwrap_or_default();
+    let roots = all.into_iter().map(|ws| ws.root_path);
+    roots
+        .filter(|root| !root.is_empty() && root != cwd && crate::paths::db_path(root) == file)
+        .collect()
+}
+
+/// `ids`, as `cwd`'s page saves them, and those of `saved` that are chats of a
+/// folder [`sharing_data`]: the page isn't shown them, so it leaves them out.
+fn with_the_others(cwd: &str, ids: &[&str], saved: fn(&str) -> Vec<String>) -> Vec<String> {
+    let mut all: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    for root in sharing_data(cwd) {
+        let saved = saved(cwd);
+        let want: Vec<&str> = saved.iter().map(String::as_str).collect();
+        let theirs = crate::sessions_db::indexed_among(&root, &want);
+        all.extend(saved.into_iter().filter(|id| theirs.contains(id)));
+    }
+    all
+}
+
+/// [`set_open_tabs`] of what `cwd`'s page shows.
+pub fn save_open_tabs(cwd: &str, ids: &[&str]) -> anyhow::Result<()> {
+    set_open_tabs(cwd, &with_the_others(cwd, ids, get_open_tabs))
+}
+
+/// [`set_pinned_tabs`] of what `cwd`'s page shows.
+pub fn save_pinned_tabs(cwd: &str, ids: &[&str]) -> anyhow::Result<()> {
+    set_pinned_tabs(cwd, &with_the_others(cwd, ids, get_pinned_tabs))
+}
+
 /// The TS upsert on the read-write handle.
 fn upsert(cwd: &str, key: &str, value: &str) -> anyhow::Result<()> {
     let db = open_db(cwd, Mode::ReadWrite)?;

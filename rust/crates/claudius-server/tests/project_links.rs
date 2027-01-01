@@ -319,3 +319,49 @@ fn a_file_without_an_end_is_not_read() {
     }
     assert_eq!(call(port, "GET", "/api/workspaces", &Value::Null).0, 200);
 }
+
+/// GF714: two folders whose data is in one database.
+#[test]
+fn a_neighbours_tabs_are_kept_and_the_doctor_says_so() {
+    let world = World::new();
+    let root = world.root.path().canonicalize().unwrap();
+    let (a, b) = (root.join("my-app"), root.join("my.app"));
+    for dir in [&a, &b] {
+        fs::create_dir(dir).unwrap();
+    }
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    let ids = [workspace(port, &a), workspace(port, &b)];
+    let chats = [&a, &b].map(|dir| {
+        let body = json!({ "cwd": dir });
+        let made = call(port, "POST", "/api/sessions", &body).1;
+        made["id"].as_str().expect("a chat").to_owned()
+    });
+    for (dir, chat) in [&a, &b].into_iter().zip(&chats) {
+        let body = json!({ "sessionId": chat, "title": format!("in {}", dir.display()) });
+        let got = call(port, "POST", "/api/sessions/rename", &body);
+        assert!(got.0 < 300, "{got:?}");
+    }
+    let url = |i: usize| format!("/api/sessions/open-tabs?workspaceId={}", ids[i]);
+    for i in [0, 1] {
+        let body = json!({ "tabs": [chats[i]], "pinned": [chats[i]] });
+        let got = call(port, "PUT", &url(i), &body);
+        assert_eq!(got.0, 200, "{got:?}");
+    }
+    for i in [0, 1] {
+        let got = call(port, "GET", &url(i), &Value::Null).1;
+        assert_eq!(got["tabs"], json!([chats[i]]));
+        assert_eq!(got["pinned"], json!([chats[i]]));
+    }
+    // A tab closed here stays closed.
+    assert_eq!(call(port, "PUT", &url(0), &json!({ "tabs": [] })).0, 200);
+    let tabs = |i: usize| call(port, "GET", &url(i), &Value::Null).1["tabs"].clone();
+    assert_eq!((tabs(0), tabs(1)), (json!([]), json!([chats[1]])));
+
+    let report = call(port, "GET", "/api/doctor", &Value::Null).1;
+    let checks = report["checks"].as_array().unwrap();
+    let id = format!("shared-data:{}", ids[0]);
+    let check = checks.iter().find(|c| c["id"] == id).expect("the check");
+    let detail = check["detail"].as_str().unwrap();
+    assert!(detail.contains(b.to_str().unwrap()), "{detail}");
+}
