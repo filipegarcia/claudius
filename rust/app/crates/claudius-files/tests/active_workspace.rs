@@ -205,6 +205,7 @@ fn an_answer_for_the_workspace_the_page_left_changes_nothing() {
     let create = create.clone();
     let pick = Call::Pick {
         mount: 1,
+        seq: 1,
         line: None,
         highlight: None,
         created: false,
