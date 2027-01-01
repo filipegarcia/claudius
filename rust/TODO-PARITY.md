@@ -596,6 +596,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF294** In both versions, opening another file on the Files page discards unsaved edits without asking. Medium to high priority (loses typed text). The user decides. Found by GA14.
   - TS: `onPick` in `app/[workspaceId]/files/page.tsx`. Rust: `picked` in `claudius-files/src/model.rs`. Accept: with unsaved text in A, picking B asks first; Cancel keeps A and its text.
   - Plan (claimed 2027-01-01): ask before another file replaces unsaved text on the Files page. Rust and native only.
+  - Fixed in b885ff1e2. Reviewed; waiting for the combined check. Left: a quit by the updater or a signal does not ask.
 - [ ] **GF295** In both versions, a `keybindings.json` that can't be parsed looks missing on the Keybindings page, and saving replaces the whole file. Medium priority (loses data). The user decides. Found by GA14.
   - Accept: the page says the file can't be read, Save is refused, and the file stays byte for byte the same.
   - GA49: Keybindings also allows Add and Save after a failed first read, in both versions.
@@ -675,6 +676,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF366** In both versions, the Git file editor closes and drops unsaved text when the file leaves the change list, for example when Claude commits it. High priority (loses text). The user decides. Found by GA54.
   - TS: `git/page.tsx`, `GitFileWindow.tsx`. Rust: `data_changed` and `sync_editor` in `claudius-git/src/page.rs`. Accept: with unsaved text the editor stays open and says the file changed.
   - Plan (claimed 2027-01-01): the editor stays open with unsaved text and says that the file changed. Rust and native only.
+  - Fixed in b885ff1e2. Reviewed; waiting for the combined check.
 - [x] **GF367** In both versions, saving CLAUDE.md after a failed read replaces the whole file, because it looks like a new, empty one. High priority (loses data). The user decides. Found by GA54.
   - Accept: after a failed read, Save is off and the file is unchanged; one unreadable scope doesn't hide the others.
   - Plan (claimed 2026-12-31): Backend 2 lane; the Rust server only, the TS and the web pages stay as they are. Saves that lose data first, then imports, then prices and caps.
@@ -688,6 +690,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Done 2027-01-01 in 1a45ae48a and 954d3204c. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
 - [~] **GF369** In both versions, the Git file editor drops unsaved text when another file is picked, by click or arrow keys. Medium to high priority. The user decides, with GF294. Found by GA54.
   - Plan (claimed 2027-01-01): ask before another file replaces unsaved text on the Git page. Rust and native only.
+  - Fixed in b885ff1e2. Reviewed; waiting for the combined check.
 - [-] **GF370** On the web only, clicking rule A and then rule B on the Memory page while A loads slowly can show A's text in B, and Save writes it there. Medium to high priority. The user decides. Found by GA54 (`RulesSection` in `memory/page.tsx`).
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
 - [ ] **GF371** On the web, after a failed read of one settings file, adding one environment variable in another scope removes the variables already there. Medium to high priority. The user decides. Part of the details is held locally. Found by GA54.
@@ -1940,6 +1943,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
 - [~] **GF969** A draft that can't be saved is lost without a word when you switch tabs, and a message you sent can come back as a draft after a restart. High to medium priority; both versions, the user decides; with GF372 and GF895. Found by GA108; the server part was run with a locked database. Fix: keep the unsaved draft, or "cleared", in memory until a save is confirmed, try again, and show "Draft not saved"; DELETE reports its errors. Accept: with saves failing the text survives a tab switch and the notice shows; once they work it is saved without a key press; a sent message never returns.
   - Plan (claimed 2027-01-01): keep an unsaved or cleared draft in memory until the save is confirmed, try again, and show a notice. Rust and native only.
+  - Fixed in 3c2ac1c05. Reviewed; waiting for the combined check. Left: if the database still fails at the last try while quitting, the text is lost.
 - [-] **GF970** Renaming a chat that isn't open says it worked when the database can't be written, but the old title stays. Medium priority; both versions, the user decides. Found by GA108; run. Accept: with the database locked it answers 500 with the reason and both titles are the old one.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF971** One failed read at a chat's start moves it to the active account for good, so later work is billed there without a notice. Medium priority; both versions, the user decides; with GF895, whose rule fixes it. Found by GA108; run on `resolveAccountProfile`. Accept: one failed read leaves the stored account, and the next start uses it.
@@ -2323,6 +2327,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF1125** Native: the split pane and the pop-outs still lack the session header with goal and Cmd+Opt+T rename, the status line, the context warning with resume-from-summary, the feedback survey and the skipped-session notice. Low to medium priority, large; the rest of GF43 and GF47.
 - [~] **GF1122** Native: pictures still held after they are gone from view: a chat's own byte limit and release when another tab is shown, workspace icons, and pictures in plain Markdown. Low to medium priority (memory); the rest of GF669, with GF647. Accept: after switching away from a chat with 50 pictures the decoded ones are freed, measured.
   - Plan (claimed 2027-01-01): free the pictures of a chat that is not shown, workspace icons and pictures in plain Markdown. Rust and native only.
+  - Fixed in 18cc2aeb5 and df5aa31ed. Reviewed; waiting for the combined check. A chat with 50 pictures that is not shown holds 0, before 96 MB of decoded pictures; the way back fetches nothing again.
 - [x] **GF1123** Native: clicking the Dock icon while a popped-out chat is on screen doesn't bring back a main window closed before; Window > Main Window does. Low priority, a follow-up to GF519.
   - Plan (claimed 2026-12-31): Native 1 lane; the freeze and the redraw cost first, then VoiceOver, then zoomed web pages.
   - Done 2027-01-01 in 04bff91a1. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
@@ -3577,6 +3582,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF647** Chat views of closed tabs stay in memory (up to 8, and 8 for the split), some keep a timer running, and spinner tips that passed while hidden count as shown. Low to medium priority; with GP07 and GP08. Found by GA105.
   - Accept: closing a tab drops its view and prompts; a view that isn't shown has no timer and is current on its first frame when shown again; a tip that passed while hidden isn't recorded.
   - Plan (claimed 2027-01-01): drop the views of closed tabs; no timer in a hidden view. Rust and native only.
+  - Fixed in 18cc2aeb5 and df5aa31ed. Reviewed; waiting for the combined check. Left: resting follows tabs and panes, not a hidden or minimised window.
 - [ ] **GF648** Every return to the main window sends a burst of requests, also while the last ones are still out. Low priority. Found by GA105.
   - Accept: 10 returns within a second leave at most one read per resource in flight, and the last list asked for wins.
 - [x] **GF656** Closed Git file windows keep asking for `git status` about every 4 s until the app quits, and their diff and editor stay in memory. Medium to high priority (battery, memory); with GP07 and GP08. Found by GA107, by reading.
@@ -3899,6 +3905,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - TS: shown when `!isFocus && !isSplitPane` in CS, so the split deliberately has none.
   - Accept: a pop-out shows its session's rail, and focus mode hides it.
   - Plan (claimed 2027-01-01): the pop-out shows its session's rail; focus mode hides it. Rust and native only.
+  - Fixed in 6b173e65e. Reviewed; waiting for the combined check.
 - [x] **GF45** Transcript display settings reach only the main pane. The split lacks verbose level, clock options, timestamps, retry levers, auto-continue and the HTML preview server; the pop-out lacks the first five plus file links, card settings, transcript size and tip context. deps: GF35.
   - Rust: `app/status.rs`, `app/pill_host.rs`, `app/webview_host.rs`.
   - Accept: changing each setting updates all three panes live, and an HTML preview renders in the split.
@@ -3932,6 +3939,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - The arrival announcement (`claudius-prompts/src/view/overlays.rs`) also lacks the TS's hidden-window check (GA02).
   - GA100: each native tab announces only its own changes, so going to a tab with a waiting prompt is silent, where the web announces it. Suggested medium priority.
   - Plan (claimed 2027-01-01): drop, dictation and the waiting-prompt announcement in every pane. Rust and native only.
+  - Fixed in 6b173e65e. Reviewed; waiting for the combined check.
 - [x] **GF50** Low priority. Session state isn't kept in step outside the main pane: sessions aren't marked read, a dead stream in a pop-out isn't revived at once on return (`visibility_changed` is never called), the pop-out's window title is fixed at open, and the split tab's dot and label ignore its live state.
   - Accept: one test per item.
   - GA82: a pop-out's session is never marked read, so each finished turn you watch there raises the Dock count.
@@ -4701,6 +4709,7 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - Rust before and after, dev build: ten keys: 80 to 0 rows built, ten caret blinks: 136 to 0.
 - [~] **GP34** Native: typing in a long line measures the whole line again and each draw goes through all its wrapped rows: 5,204 measurements per key at 50,000 characters (counted with a copy of the loop). Medium to high priority, medium risk (vendored gpui-base). Fix: shape only the rows in view, then wrap from one row before the edit until the breaks match. Accept: at most 50 measurements for a letter at the end of such a line, only visible rows are shaped, and random edits give the breaks of a full wrap.
   - Plan (claimed 2027-01-01): shape only the rows in view and wrap from before the edit until the breaks match. Rust and native only.
+  - Fixed in 1fb24aa6c and 19670117a. Reviewed; waiting for the combined check. A key at the end of a line of 52,890 characters lays out 9 lines, before 8,221.
 - [~] **GP35** Native: a sent message always waits 16 ms before it can appear, because the first change after a quiet time sets a timer instead of publishing (`claudius-app/src/chat.rs`). Medium priority, low risk. Accept, with a paused clock: a send on a quiet chat publishes at once, and 100 changes in 16 ms give at most two snapshots.
   - Fixed in 8bb2d3482. Reviewed; waiting for the combined check.
   - Rust before and after, dev build: a send on a quiet chat shows after 0.14 ms, before 17.8 ms.
