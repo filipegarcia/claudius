@@ -525,6 +525,7 @@ pub struct ComposerView {
     uploads: Option<voice::Uploads>,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
+    _watch_drafts: Task<()>,
 }
 
 impl gpui_kit::EventEmitter<ComposerEvent> for ComposerView {}
@@ -645,6 +646,15 @@ impl ComposerView {
                 }
             }
         });
+        // The footer's "Draft not saved" comes and goes (GF969).
+        let mut drafts = target.draft_changes();
+        let watch_drafts = cx.spawn_in(window, async move |this, cx| {
+            while drafts.next().await.is_some() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
         let mut model = Composer::new();
         let hidden = window.visibility() == WindowVisibility::Hidden;
         // Nothing is dictated yet: no outs.
@@ -708,6 +718,7 @@ impl ComposerView {
                 on_quit,
             ],
             _listen: listen,
+            _watch_drafts: watch_drafts,
         }
     }
 
@@ -2399,6 +2410,20 @@ impl ComposerView {
                 .debug_selector(|| "composer-send-failed-notice".into())
                 .text_color(amber)
                 .child(n.to_owned())
+                .a11y_live(Live::Polite)
+                .into_any_element()
+        } else if self
+            .model
+            .session_id()
+            .is_some_and(|s| self.target.draft_unsaved(s))
+        {
+            div()
+                .id("composer-draft-not-saved")
+                .role(Role::Status)
+                .aria_value(rules::DRAFT_NOT_SAVED)
+                .debug_selector(|| "composer-draft-not-saved".into())
+                .text_color(amber)
+                .child(rules::DRAFT_NOT_SAVED)
                 .a11y_live(Live::Polite)
                 .into_any_element()
         } else if let Some(n) = self.model.invisible_notice() {

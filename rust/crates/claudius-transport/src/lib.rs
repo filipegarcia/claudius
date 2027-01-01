@@ -38,6 +38,7 @@
 //! inside a tokio runtime, as `claudius-core` needs one anyway.
 
 pub mod cookies;
+pub mod drafts;
 pub mod driver;
 pub mod event_source;
 pub mod in_process;

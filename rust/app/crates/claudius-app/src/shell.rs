@@ -541,6 +541,8 @@ impl Shell {
         .detach();
         let mut state = ShellState::new();
         state.set_live_chat(data.has_live_chat());
+        let tab = WindowTab::new();
+        crate::quit::watch(tab.lanes(), cx);
         // Over a live chat, the transcripts are the mounted chat's (U04h).
         let live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
         let live_status = data.has_live_chat().then(LiveStatus::new);
@@ -552,7 +554,7 @@ impl Shell {
         // (U08c).
         let live_composer = live_transcripts
             .clone()
-            .map(|l| Arc::new(LiveComposer::new(l)));
+            .map(|l| Arc::new(LiveComposer::new(l).with_lanes(tab.lanes())));
         let live_rail = live_status
             .clone()
             .map(|s| Arc::new(LiveRail::new(s, live_composer.clone())));
@@ -563,7 +565,7 @@ impl Shell {
         let split_live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
         let split_live_composer = split_live_transcripts
             .clone()
-            .map(|l| Arc::new(LiveComposer::new(l)));
+            .map(|l| Arc::new(LiveComposer::new(l).with_lanes(tab.lanes())));
         let split_live_prompts = split_live_transcripts
             .clone()
             .zip(split_live_composer.clone())
@@ -665,11 +667,7 @@ impl Shell {
             main_window: window.window_handle(),
             detached_chats: Default::default(),
             claim: None,
-            tab: {
-                let tab = WindowTab::new();
-                crate::quit::watch(tab.lanes(), cx);
-                tab
-            },
+            tab,
             icons: HashMap::new(),
             store,
             window_hidden: false,

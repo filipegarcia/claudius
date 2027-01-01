@@ -1030,13 +1030,25 @@ fn try_prompt_draft(cwd: &str, session_id: &str) -> anyhow::Result<Option<Value>
 
 /// `clearPromptDraft` — best-effort.
 pub fn clear_prompt_draft(cwd: &str, session_id: &str) {
-    if let Ok(db) = open_db(cwd, Mode::ReadWrite) {
-        let _ = db.with(|c| {
+    let _ = try_clear_prompt_draft(cwd, session_id);
+}
+
+/// [`clear_prompt_draft`], with its error when a draft may still be there.
+pub fn try_clear_prompt_draft(cwd: &str, session_id: &str) -> anyhow::Result<()> {
+    let clear = open_db(cwd, Mode::ReadWrite).and_then(|db| {
+        db.with(|c| {
             c.execute(
                 "DELETE FROM prompt_drafts WHERE session_id = ?",
                 js_params![session_id],
             )
-        });
+        })
+        .map_err(|e| anyhow::anyhow!(crate::db::sqlite_message(&e)))
+    });
+    match clear {
+        Ok(_) => Ok(()),
+        // There was nothing to clear.
+        Err(_) if matches!(try_prompt_draft(cwd, session_id), Ok(None)) => Ok(()),
+        Err(e) => Err(e),
     }
 }
 

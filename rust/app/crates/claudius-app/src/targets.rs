@@ -22,6 +22,7 @@ use claudius_composer::rules;
 use claudius_composer::target::{ComposerTarget, GoalReceivers, SessionCall, Unsent, closed};
 use claudius_prompts::target::Act;
 use claudius_prompts::{PromptSource, PromptTarget};
+use claudius_transport::Lanes;
 use claudius_transport::lanes::lane_of;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -40,6 +41,8 @@ pub struct LiveComposer {
     /// Where a prompt card's message goes to be sent from the box
     /// ([`Self::page_sends`]).
     prompts: Mutex<Option<UnboundedSender<(String, String)>>>,
+    /// The window's write lanes, which know the drafts not saved yet.
+    lanes: Lanes,
 }
 
 impl LiveComposer {
@@ -48,7 +51,15 @@ impl LiveComposer {
             transcripts,
             pages: Mutex::default(),
             prompts: Mutex::default(),
+            lanes: Lanes::new(),
         }
+    }
+
+    /// Reads the unsaved drafts of the window's `lanes` (GF969).
+    pub fn with_lanes(mut self, lanes: Lanes) -> Self {
+        lanes.merge_drafts_with(rules::join_draft_bodies);
+        self.lanes = lanes;
+        self
     }
 
     /// The mounted chat, when it shows `session_id`: bound to it, or resting
@@ -146,16 +157,17 @@ fn save_to_draft(
 ) -> impl Future<Output = ()> + Send + 'static {
     let read = rules::draft_request(session, None);
     let turn = lane_of(read.method, &read.url, None).map(|(key, hold)| (io.lanes.turn(&key), hold));
-    let (transport, session) = (io.transport.clone(), session.to_owned());
+    let (lanes, transport) = (io.lanes.clone(), io.transport.clone());
+    let session = session.to_owned();
     let (text, images) = (text.to_owned(), images.to_vec());
     let saving = io.lanes.saving();
     async move {
         let _saving = saving;
         let save = async {
-            let read = transport.fetch_outcome(&read).await;
+            let read = lanes.fetch_draft(transport.clone(), read).await;
             let body = rules::undelivered_draft_body(&read, &text, &images);
-            transport
-                .fetch_outcome(&rules::draft_request(&session, Some(body)))
+            lanes
+                .fetch_draft(transport, rules::draft_request(&session, Some(body)))
                 .await;
         };
         match turn {
@@ -242,6 +254,14 @@ impl ComposerTarget for LiveComposer {
             }
         });
         true
+    }
+
+    fn draft_unsaved(&self, session_id: &str) -> bool {
+        self.lanes.draft_unsaved(session_id)
+    }
+
+    fn draft_changes(&self) -> UnboundedReceiver<String> {
+        self.lanes.draft_changes()
     }
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {

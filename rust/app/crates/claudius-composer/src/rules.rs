@@ -810,6 +810,17 @@ pub fn undelivered_draft_body(
     draft_body(&text, &images)
 }
 
+/// [`undelivered_draft_body`] for a message that is a draft's body itself
+/// (GF969).
+pub fn join_draft_bodies(read: &claudius_client::effect::FetchOutcome, mine: &str) -> String {
+    let mine: Value = serde_json::from_str(mine).unwrap_or_default();
+    let text = mine.get("text").and_then(Value::as_str).unwrap_or("");
+    undelivered_draft_body(read, text, &crate::model::draft_images(Some(&mine)))
+}
+
+/// What the footer says of a draft that is only in memory (GF969).
+pub const DRAFT_NOT_SAVED: &str = "Draft not saved";
+
 /// `mergeIntoDraft` (send-outcome.ts:106): the sent message appended to the
 /// session's draft, its images renumbered past the draft's highest ordinal
 /// (images and `[Image #N]` tokens) and its own tokens rewritten to match.

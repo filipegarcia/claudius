@@ -270,7 +270,7 @@ impl DetachedChatWindow {
         let live_transcripts = init.live_chat.then(LiveTranscripts::new);
         let live_composer = live_transcripts
             .as_ref()
-            .map(|t| Arc::new(LiveComposer::new(t.clone())));
+            .map(|t| Arc::new(LiveComposer::new(t.clone()).with_lanes(init.lanes.clone())));
         let live_prompts: Option<Arc<dyn PromptSource>> = live_transcripts
             .clone()
             .zip(live_composer.clone())

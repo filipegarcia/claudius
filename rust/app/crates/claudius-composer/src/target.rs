@@ -207,6 +207,17 @@ pub trait ComposerTarget: Send + Sync + 'static {
         false
     }
 
+    /// Whether `session_id`'s draft couldn't be saved and is only in memory
+    /// (GF969).
+    fn draft_unsaved(&self, _session_id: &str) -> bool {
+        false
+    }
+
+    /// The sessions whose [`Self::draft_unsaved`] changed, from now on.
+    fn draft_changes(&self) -> UnboundedReceiver<String> {
+        futures::channel::mpsc::unbounded().1
+    }
+
     /// Runs one of the composer's own requests (relative URL, as the
     /// browser's `fetch` would).
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome>;
