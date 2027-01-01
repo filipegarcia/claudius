@@ -421,11 +421,13 @@ pub fn classify_all_shell(config: &Map<String, Value>) -> bool {
     config.get("classifyAllShell") == Some(&Value::Bool(true))
 }
 
-/// `keepDefaults` (page.tsx:474): the list holds `"$defaults"`. Only an
+/// Whether Claude Code adds its built-in rules to the list (`keepDefaults`,
+/// page.tsx:474): it holds `"$defaults"`, or nothing is listed. Only an
 /// array is a list here (the TS's `.filter` throws on anything else).
 pub fn keep_defaults(value: Option<&Value>) -> bool {
     match value {
-        Some(Value::Array(a)) => a.iter().any(|v| v.as_str() == Some(DEFAULTS)),
+        Some(Value::Array(a)) => a.is_empty() || a.iter().any(|v| v.as_str() == Some(DEFAULTS)),
+        None | Some(Value::Null) => true,
         _ => false,
     }
 }

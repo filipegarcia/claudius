@@ -1016,7 +1016,9 @@ fn auto_mode_helpers() {
     )));
     assert!(types::keep_defaults(Some(&json!(["a", "$defaults"]))));
     assert!(!types::keep_defaults(Some(&json!("$defaults"))));
-    assert!(!types::keep_defaults(None));
+    assert!(types::keep_defaults(None));
+    assert!(types::keep_defaults(Some(&json!([]))));
+    assert!(!types::keep_defaults(Some(&json!(["a"]))));
     assert_eq!(
         types::custom_text(Some(&json!(["$defaults", "a", null, 2, true, "b"]))),
         "a\n\n2\ntrue\nb"
@@ -1118,6 +1120,38 @@ fn a_typed_sentinel_line_leaves_the_draft_and_keeps_the_defaults() {
     assert_eq!(a.config["environment"], json!(["a", "$defaults", "b"]));
     assert_eq!(a.section(Section::Environment).draft, "a\nb");
     assert!(a.keep_defaults(Section::Environment));
+}
+
+#[test]
+fn a_first_rule_comes_with_the_built_in_ones() {
+    let save = |value: serde_json::Value| {
+        [Out::AutoSave {
+            generation: 1,
+            key: "soft_deny".into(),
+            value,
+        }]
+    };
+    let mut p = auto_page(json!({}));
+    let keeps = |p: &PermissionsPage| p.auto.as_ref().unwrap().keep_defaults(Section::SoftDeny);
+    assert!(keeps(&p));
+    // Left as it was.
+    assert_eq!(p.blur_section(Section::SoftDeny), save(json!([])));
+    assert!(keeps(&p));
+    p.edit_section(Section::SoftDeny, "my rule");
+    let outs = p.blur_section(Section::SoftDeny);
+    assert_eq!(outs, save(json!(["$defaults", "my rule"])));
+    // Unticked, with a rule in the list or with none yet.
+    let outs = p.set_keep_defaults(Section::SoftDeny, false);
+    assert_eq!(outs, save(json!(["my rule"])));
+    assert!(!keeps(&p));
+    let mut p = auto_page(json!({}));
+    p.set_keep_defaults(Section::SoftDeny, false);
+    assert!(!keeps(&p));
+    p.blur_section(Section::SoftDeny);
+    assert!(!keeps(&p));
+    p.edit_section(Section::SoftDeny, "my rule");
+    let outs = p.blur_section(Section::SoftDeny);
+    assert_eq!(outs, save(json!(["my rule"])));
 }
 
 #[test]
