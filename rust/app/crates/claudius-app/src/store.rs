@@ -22,7 +22,8 @@
 //! replaces the file (a temp file, then a rename), but only this store's own
 //! change is new in it: the rest is what the file holds, as a pop-out window
 //! and another running app each keep a store over the same file (GF522). A
-//! thread of its own writes ([`writer`], GP29); the quit waits for it
+//! file whose read failed isn't written, and a damaged one is kept beside the
+//! new one (GF780). A thread of its own writes ([`writer`], GP29); the quit waits for it
 //! ([`flush`]).
 
 use std::path::{Path, PathBuf};
@@ -68,18 +69,16 @@ pub struct LocalStore {
     items: writer::Items,
 }
 
-/// The file's items, `None` when it can't be read or isn't an object.
-fn read_items(path: &Path) -> Option<writer::Items> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let map = serde_json::from_str::<Map<String, Value>>(&text).ok()?;
-    Some(
-        map.into_iter()
-            .filter_map(|(k, v)| match v {
-                Value::String(s) => Some((k, s)),
-                _ => None,
-            })
-            .collect(),
-    )
+/// The file's texts, none when it can't be read or isn't an object.
+fn read_items(path: &Path) -> writer::Items {
+    writer::read(path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(k, v)| match v {
+            Value::String(s) => Some((k, s)),
+            _ => None,
+        })
+        .collect()
 }
 
 impl LocalStore {
@@ -92,7 +91,7 @@ impl LocalStore {
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
         writer::wait(Some(&path), OPEN_WAIT);
-        let items = read_items(&path).unwrap_or_default();
+        let items = read_items(&path);
         LocalStore {
             path: Some(path),
             items,
@@ -510,12 +509,66 @@ mod tests {
         assert_eq!(read.get("height"), Some("300"));
         assert_eq!(read.get("other"), Some("x"));
         assert!(flush(Duration::from_secs(5)));
-        // An unreadable file is written whole.
-        std::fs::write(&path, "nope").unwrap();
+        // A file that is gone is written whole.
+        std::fs::remove_file(&path).unwrap();
         main.set("k", "v");
         let read = LocalStore::open(&path);
         assert_eq!(read.get("claudius.theme"), Some("paper"));
         assert_eq!(read.get("k"), Some("v"));
+    }
+
+    /// GF780: what a cut file held isn't lost with the next change.
+    #[test]
+    fn a_damaged_file_is_kept_beside_the_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("local-storage.json");
+        for (n, cut) in [&br#"{"claudius.theme":"pap"#[..], b"{\"a\":\"\xff\"}"]
+            .into_iter()
+            .enumerate()
+        {
+            std::fs::write(&path, cut).unwrap();
+            let mut s = LocalStore::open(&path);
+            s.set("k", "v");
+            s.remove("k");
+            s.set("k", "w");
+            assert_eq!(LocalStore::open(&path).get("k"), Some("w"));
+            let aside = dir
+                .path()
+                .join(format!("local-storage.json.damaged-{}", n + 1));
+            assert_eq!(std::fs::read(aside).unwrap(), cut);
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+    }
+
+    /// GF780: a moment's read error isn't an empty file.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_now_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("local-storage.json");
+        let text = r#"{"claudius.theme":"paper","odd":{"n":[1]}}"#;
+        std::fs::write(&path, text).unwrap();
+        let mode = |m| {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m)).unwrap();
+        };
+        mode(0o000);
+        let mut s = LocalStore::open(&path);
+        s.set("a", "1");
+        assert!(flush(Duration::from_secs(5)));
+        mode(0o600);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        // The next change takes the earlier one along, and what isn't a text
+        // stays.
+        s.set("b", "2");
+        assert!(flush(Duration::from_secs(5)));
+        let now: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            now,
+            serde_json::json!({
+                "claudius.theme": "paper", "odd": {"n": [1]}, "a": "1", "b": "2"
+            })
+        );
     }
 
     /// GP29: a page change or a split nudge costs the main thread no file.
