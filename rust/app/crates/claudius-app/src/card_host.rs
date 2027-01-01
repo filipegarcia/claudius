@@ -207,6 +207,36 @@ fn image_loader(shell: &mut Shell) -> Option<ImageLoader> {
     shell.cards.images.as_ref().map(|(_, l)| l.clone())
 }
 
+/// The id the server knows the folder of `pane`'s chat by, when that isn't in
+/// the workspace: a worktree fork (GF513).
+pub(crate) fn chat_folder(pane: &Pane, root: &str) -> Option<(String, String)> {
+    let chat = |s: &ChatState| Some((s.session_id.clone(), s.cwd.as_str()?.to_owned()));
+    let (id, cwd) = pane.read(chat)??;
+    let id = id.or_else(|| pane.tab.clone())?;
+    let root = root.trim_end_matches('/');
+    let inside = cwd.trim_end_matches('/') == root || cwd.starts_with(&format!("{root}/"));
+    (!inside && cwd.starts_with('/')).then(|| (format!("chat_{id}"), cwd))
+}
+
+/// Where the files of `pane`'s chat link, in the workspace of `link`. The TS
+/// links those of a worktree fork to the main checkout.
+fn in_chat_folder(pane: &Pane, link: FileLink) -> FileLink {
+    match chat_folder(pane, &link.cwd) {
+        Some((workspace_id, cwd)) => FileLink { workspace_id, cwd },
+        None => link,
+    }
+}
+
+/// The page of `href`: a file of a chat's own folder is shown in the
+/// workspace `ws`, from there.
+fn page_of(href: &str, ws: Option<&str>) -> String {
+    let chat = href.strip_prefix('/').filter(|h| h.starts_with("chat_"));
+    match (chat.and_then(|h| h.split_once("/files?")), ws) {
+        (Some((chat, query)), Some(ws)) => format!("/{ws}/files?{query}&root={chat}"),
+        _ => href.to_owned(),
+    }
+}
+
 /// The route's workspace as the cards' file link.
 fn file_link(shell: &Shell) -> Option<FileLink> {
     link_of(shell, shell.state().route().workspace()?)
@@ -226,10 +256,18 @@ fn link_of(shell: &Shell, id: &str) -> Option<FileLink> {
 
 /// Hands the bound transcript view its file link, settings and image
 /// loader, and asks for the workflow size when the workspace root changed.
-pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Context<Shell>) {
-    let link = file_link(shell);
+pub(crate) fn sync(
+    shell: &mut Shell,
+    pane: PaneId,
+    view: &Entity<TranscriptView>,
+    cx: &mut Context<Shell>,
+) {
+    let mut link = file_link(shell);
     if let Some(l) = &link {
         ask_workflow_size(shell, &l.cwd, cx);
+    }
+    if let Some(pane) = shell.pane(pane, cx) {
+        link = link.map(|l| in_chat_folder(&pane, l));
     }
     let (show, editor, size) = settings(shell);
     let prose_cols = shell.cards.prose_cols;
@@ -259,6 +297,7 @@ pub(crate) fn settings(shell: &Shell) -> (bool, &'static str, &'static str) {
 pub(crate) fn sync_window(shell: &Shell, pane: &Pane, cx: &mut Context<Shell>) {
     let Some(view) = &pane.view else { return };
     let link = pane.workspace.as_deref().and_then(|id| link_of(shell, id));
+    let link = link.map(|l| in_chat_folder(pane, l));
     let (show, editor, size) = settings(shell);
     let chat_size = shell.chat_size();
     view.update(cx, |v, cx| {
@@ -326,7 +365,10 @@ pub(crate) fn on_action(shell: WeakEntity<Shell>, pane: PaneId, tab: String) -> 
         CardAction::OpenFiles(link) => {
             let (shell, href) = (shell.clone(), link.href.clone());
             cx.defer(move |cx| {
-                let _ = shell.update(cx, |s, cx| s.open_page(pane, &href, cx));
+                let _ = shell.update(cx, |s, cx| {
+                    let ws = s.pane(pane, cx).and_then(|p| s.pane_workspace(&p));
+                    s.open_page(pane, &page_of(&href, ws.as_deref()), cx)
+                });
             });
         }
         CardAction::ReopenAsk { tool_use_id } => {

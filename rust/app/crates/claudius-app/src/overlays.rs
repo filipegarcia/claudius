@@ -1211,7 +1211,21 @@ impl Shell {
                     None => (None, None),
                 };
                 self.remember_focus(at, window, cx);
-                let v = cx.new(|cx| DiffOverlayView::with_data(ws, &token, git, data, theme, cx));
+                let root = ws.as_deref().and_then(|ws| {
+                    let all = self.state.workspaces().iter();
+                    let ws = all.into_iter().find(|w| w.id == ws)?;
+                    Some(ws.root_path.clone())
+                });
+                let folder = root
+                    .filter(|_| data.is_some())
+                    .and_then(|root| crate::card_host::chat_folder(&pane, &root));
+                let v = cx.new(|cx| {
+                    let mut v = DiffOverlayView::with_data(ws, &token, git, data, theme, cx);
+                    if let Some((folder, _)) = folder {
+                        v.of_chat(folder, cx);
+                    }
+                    v
+                });
                 let sub = self.close_on(&v, window, cx);
                 self.show(OverlayKind::Diff, OverlayView::Diff(v), sub, window, cx);
                 true
@@ -1395,7 +1409,7 @@ impl Shell {
 
     /// The workspace of `pane`'s chat: the route's for the main window's
     /// (`workspaceId={activeWorkspaceId}`, U21p6i13).
-    fn pane_workspace(&self, pane: &Pane) -> Option<String> {
+    pub(crate) fn pane_workspace(&self, pane: &Pane) -> Option<String> {
         match pane.id {
             PaneId::Window(_) => pane.workspace.clone(),
             _ => self.state.route().workspace().map(str::to_owned),

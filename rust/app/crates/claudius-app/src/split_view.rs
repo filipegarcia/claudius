@@ -771,7 +771,7 @@ impl Shell {
             }
             view
         };
-        crate::card_host::sync(self, &view, cx);
+        crate::card_host::sync(self, PaneId::Split, &view, cx);
         crate::webview_host::sync(self, &view, cx);
         crate::row_host::sync(self, PaneId::Split, &view, cx);
     }

@@ -29,7 +29,7 @@
 //!   `{content}`, or 500 `{error, code}`.
 
 use axum::Router;
-use axum::extract::{Path, RawQuery};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -42,6 +42,7 @@ use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::body::thrown;
+use crate::chat_folder;
 use crate::session_transcript::search_param;
 
 pub fn router() -> Router<AppState> {
@@ -115,7 +116,17 @@ async fn repos(Path(id): Path<String>) -> Response {
 /// `?repo=<id>` (CC 2.1.352): the toplevel `resolveWorkspaceRepo` picks,
 /// or `Err` with the route's 404 `repository not found` (an unknown
 /// workspace, customization or id) or Next's empty 500 (a throw).
-async fn repo_root(id: &str, repo: &str, route: &str) -> Result<String, Box<Response>> {
+async fn repo_root(
+    app: &AppState,
+    id: &str,
+    repo: &str,
+    route: &str,
+) -> Result<String, Box<Response>> {
+    if chat_folder::is(repo) {
+        let missing = || Box::new(error(StatusCode::NOT_FOUND, "repository not found"));
+        let cwd = chat_folder::of(app, repo).ok_or_else(missing)?;
+        return Ok(git::get_repo_root(&cwd).await.unwrap_or(cwd));
+    }
     match workspace_roots::resolve_workspace_repo(id, Some(repo)).await {
         Ok(Some(ResolvedRepo {
             repo: Some(repo), ..
@@ -131,11 +142,15 @@ async fn repo_root(id: &str, repo: &str, route: &str) -> Result<String, Box<Resp
     }
 }
 
-async fn status(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+async fn status(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
     // `if (repoParam)`: an empty `repo=` is no selector.
     let repo = search_param(query.as_deref(), "repo").filter(|r| !r.is_empty());
     let root_path = if let Some(repo) = repo {
-        match repo_root(&id, &repo, "status").await {
+        match repo_root(&app, &id, &repo, "status").await {
             Ok(top) => top,
             Err(r) => return *r,
         }
@@ -161,7 +176,11 @@ async fn status(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     }
 }
 
-async fn diff(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+async fn diff(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
     let q = query.as_deref();
     let path = search_param(q, "path").unwrap_or_default();
     let mode = search_param(q, "mode");
@@ -177,7 +196,7 @@ async fn diff(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     };
     let repo = search_param(q, "repo").filter(|r| !r.is_empty());
     let root_path = if let Some(repo) = repo {
-        match repo_root(&id, &repo, "diff").await {
+        match repo_root(&app, &id, &repo, "diff").await {
             Ok(top) => top,
             Err(r) => return *r,
         }

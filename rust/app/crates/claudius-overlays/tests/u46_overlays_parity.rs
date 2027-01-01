@@ -1033,3 +1033,23 @@ mod views {
         assert!(cx.debug_bounds("plan-usage-window-fiveHour").is_some());
     }
 }
+
+/// GF513: a chat with a folder of its own sees the changes there first, and
+/// the workspace's own on their tab.
+#[test]
+fn diff_of_a_chat_in_a_worktree_shows_its_folder() {
+    let (mut m, _) = DiffModel::open(Some("w1".into()), "0:0");
+    let next = m.of_chat("chat_s1".into());
+    let status = |repo: &str, generation| Fetch::Status {
+        ws: "w1".into(),
+        repo: Some(repo.into()),
+        generation,
+    };
+    assert_eq!(next, [status("chat_s1", 2)]);
+    m.repos_settled(1, Ok(Some(vec![repo("primary", "w", "primary")])));
+    let tabs: Vec<&str> = m.repos.iter().flatten().map(|r| &*r.id).collect();
+    assert_eq!(tabs, ["chat_s1", "primary"]);
+    assert_eq!(m.active_repo_id(), Some("chat_s1"));
+    assert!(m.show_repo_strip());
+    assert_eq!(m.pick_repo("primary"), [status("primary", 3)]);
+}
