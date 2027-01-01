@@ -205,6 +205,25 @@ fn deleted_sessions_stay_deleted() {
         "{\n  \"titles\": {\n    \"b\": \"\\ud800\"\n  },\n  \"version\": 1\n}"
     );
 
+    // Twenty at once: each title is gone, and the others are still there.
+    for _ in 0..10 {
+        let titles: serde_json::Map<String, Value> =
+            (0..21).map(|i| (format!("t{i}"), json!("x"))).collect();
+        legacy(&json!({"version": 1, "titles": titles}).to_string());
+        let gate = std::sync::Barrier::new(20);
+        std::thread::scope(|s| {
+            for i in 0..20 {
+                let gate = &gate;
+                s.spawn(move || {
+                    gate.wait();
+                    assert_eq!(sessions_db::delete_legacy_title(&format!("t{i}")), Ok(()));
+                });
+            }
+        });
+        let left: Value = serde_json::from_str(&legacy_text().unwrap()).unwrap();
+        assert_eq!(left["titles"], json!({"t20": "x"}));
+    }
+
     // Saved tabs: the id leaves the open, pinned and active tabs, the rest
     // stays.
     w.reset(&["a", "b"]);
