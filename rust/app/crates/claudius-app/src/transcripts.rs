@@ -141,6 +141,10 @@ impl LiveTranscripts {
     pub fn set_chat(&self, chat: Option<LiveChat>) {
         let old = {
             let mut inner = self.inner.lock().unwrap();
+            if chat.is_none() {
+                // They hold the chat's last state, all its messages (GP08).
+                inner.revisions = Revisions::default();
+            }
             let same = match (&inner.chat, &chat) {
                 (Some(a), Some(b)) => a.ptr_eq(b),
                 (None, None) => true,
@@ -302,7 +306,7 @@ mod tests {
     };
     use serde_json::json;
 
-    use super::{CHANGE_LOG, Revisions, changed_between};
+    use super::{CHANGE_LOG, LiveTranscripts, Revisions, changed_between};
 
     fn message(uuid: &str, text: &str) -> Arc<DisplayMessage> {
         Arc::new(DisplayMessage::new(
@@ -354,6 +358,22 @@ mod tests {
             rev: 2,
         };
         assert_eq!(revs.read(&b, Some(other)), (r2, Changed::Everything));
+    }
+
+    /// GP08: a chat that went leaves none of its messages behind, and a
+    /// reader of it is told that everything changed.
+    #[test]
+    fn an_unmounted_chats_state_is_let_go() {
+        let t = LiveTranscripts::new();
+        let a = Arc::new(base());
+        let (r1, _) = t.inner.lock().unwrap().revisions.read(&a, None);
+        let held = Arc::downgrade(&a);
+        drop(a);
+        t.set_chat(None);
+        assert!(held.upgrade().is_none());
+        let next = Arc::new(base());
+        let (_, c) = t.inner.lock().unwrap().revisions.read(&next, Some(r1));
+        assert_eq!(c, Changed::Everything);
     }
 
     #[test]

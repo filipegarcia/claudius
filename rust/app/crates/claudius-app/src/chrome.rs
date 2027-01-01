@@ -802,12 +802,17 @@ pub(crate) fn sync(shell: &mut Shell, _window: &mut Window, cx: &mut Context<She
     glyph.ticker = Some(cx.spawn(async move |this, cx| {
         loop {
             cx.background_executor().timer(GLYPH_STEP).await;
-            let ticked = this.update(cx, |this, cx| {
+            let on = this.update(cx, |this, cx| {
+                // Here too: a covered window draws nothing that would stop
+                // it (GP07).
+                let on = this.chat_pending();
                 let g = &mut this.chrome.glyph;
-                g.index = Some(next_glyph(g.index.unwrap_or(C_INDEX)));
+                g.running = on;
+                g.index = on.then(|| next_glyph(g.index.unwrap_or(C_INDEX)));
                 cx.notify();
+                on
             });
-            if ticked.is_err() {
+            if !on.unwrap_or(false) {
                 break;
             }
         }
