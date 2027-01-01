@@ -163,9 +163,8 @@ fn the_route_mounts_the_file_page_without_the_rails() {
     );
     let screen = file_screen(&shell, cx).unwrap();
     assert!(cx.read(|cx| screen.read(cx).is_file_window()));
-    // The Git page itself isn't mounted.
-    let git = cx.read(|cx| shell.read(cx).git_screen().cloned()).unwrap();
-    assert!(cx.read(|cx| git.read(cx).page().is_none()));
+    // The Git page itself isn't made.
+    assert!(cx.read(|cx| shell.read(cx).git_screen().is_none()));
 }
 
 #[test]
