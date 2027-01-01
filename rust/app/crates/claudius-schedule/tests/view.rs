@@ -417,6 +417,7 @@ fn discarding_a_dirty_form_confirms() {
 #[test]
 fn a_read_only_schedule_says_so_and_sends_no_change() {
     let mut app = app();
+    claudius_a11y::probe::enable();
     let data = FixtureScheduleData::demo();
     data.set_read_only(Some(ReadOnly::Elsewhere));
     let mut ui = open(&mut app, data);
@@ -425,6 +426,12 @@ fn a_read_only_schedule_says_so_and_sends_no_change() {
         ui.drawn_text("schedule-read-only"),
         ReadOnly::Elsewhere.note()
     );
+    // Spoken: macOS reads a status's value (GF927).
+    let said = ui
+        .cx
+        .update(|window, _| claudius_a11y::probe::find(window, "schedule-read-only"))
+        .and_then(|n| n.value().map(str::to_owned));
+    assert_eq!(said.as_deref(), Some(ReadOnly::Elsewhere.note()));
     assert!(ui.drawn("schedule-detail"));
     assert!(ui.drawn("schedule-runs"));
     assert!(ui.drawn("schedule-loops"));

@@ -25,7 +25,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, area_handle};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Role, area_handle,
+};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::tab_text::tab_text;
@@ -1193,11 +1195,9 @@ impl FilesScreen {
             TreeBody::Searching => note("Searching\u{2026}".into()).into_any_element(),
             TreeBody::SearchError(e) => note(e.to_owned())
                 .id("file-search-error")
-                .role(Role::Alert)
-                .aria_value(e.to_owned())
+                .a11y_message(Message::Alert, Live::Assertive, e.to_owned())
                 .debug_selector(sel("file-search-error"))
                 .text_color(red)
-                .a11y_live(Live::Assertive)
                 .into_any_element(),
             TreeBody::NoMatch => note("No files match.".into()).into_any_element(),
             TreeBody::Loading => note("Loading\u{2026}".into()).into_any_element(),
@@ -1519,8 +1519,7 @@ impl FilesScreen {
                                 d.child(
                                     div()
                                         .id("files-encoding-readonly")
-                                        .role(Role::Status)
-                                        .aria_value(reason.clone())
+                                        .a11y_message(Message::Status, Live::Polite, reason.clone())
                                         .debug_selector(sel("files-encoding-readonly"))
                                         .flex()
                                         .flex_none()
@@ -1534,8 +1533,7 @@ impl FilesScreen {
                                         .text_size(px(11.))
                                         .text_color(tw("amber-200", 100.))
                                         .child(icon("AlertTriangle", 12., tw("amber-200", 100.)))
-                                        .child(reason)
-                                        .a11y_live(Live::Polite),
+                                        .child(reason),
                                 )
                             })
                             .child(self.editor_area(read_only, c, cx))
@@ -2115,8 +2113,7 @@ impl FilesScreen {
             .child(
                 div()
                     .id("files-folder-status")
-                    .role(Role::Status)
-                    .aria_value(status.clone())
+                    .a11y_message(Message::Status, Live::Polite, status.clone())
                     .debug_selector(sel("files-folder-status"))
                     .min_w(px(110.))
                     .flex()
@@ -2126,14 +2123,12 @@ impl FilesScreen {
                     .text_size(px(10.))
                     .text_color(c.muted)
                     .when(f.loading, |d| d.child(icon("Loader2", 12., muted)))
-                    .child(status)
-                    .a11y_live(Live::Polite),
+                    .child(status),
             );
         let error = f.error.clone().map(|e| {
             div()
                 .id("find-in-folder-error")
-                .role(Role::Alert)
-                .aria_value(e.clone())
+                .a11y_message(Message::Alert, Live::Assertive, e.clone())
                 .debug_selector(sel("find-in-folder-error"))
                 .border_b_1()
                 .border_color(tw("red-500", 30.))
@@ -2143,7 +2138,6 @@ impl FilesScreen {
                 .text_size(px(11.))
                 .text_color(tw("red-300", 100.))
                 .child(e)
-                .a11y_live(Live::Assertive)
         });
         let center = |s: String| {
             div()
@@ -2446,8 +2440,7 @@ fn binary_placeholder(open: &crate::data::FileContent, c: &Colors) -> AnyElement
     );
     div()
         .id("files-binary-placeholder")
-        .role(Role::Status)
-        .aria_value(summary)
+        .a11y_message(Message::Status, Live::Polite, summary)
         .debug_selector(sel("files-binary-placeholder"))
         .flex()
         .flex_col()
@@ -2477,7 +2470,6 @@ fn binary_placeholder(open: &crate::data::FileContent, c: &Colors) -> AnyElement
                 .text_size(px(11.))
                 .child(rules::BINARY_BODY),
         )
-        .a11y_live(Live::Polite)
         .into_any_element()
 }
 

@@ -5,40 +5,46 @@
 //! with its dirty / error / read-only / binary states, and the split
 //! view's old side.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
 use crate::changes::DiffMode;
 use crate::diff::{Line, parse_unified_diff};
 use crate::types::FilePayload;
 
-/// A JS `Set<number>`: insertion order, no repeats.
-fn add(set: &mut Vec<f64>, n: f64) {
-    if !set.contains(&n) {
-        set.push(n);
-    }
+/// A JS `Set<number>` of `lines`: insertion order, no repeats.
+fn unique(lines: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut seen = HashSet::new();
+    lines.filter(|n| seen.insert(n.to_bits())).collect()
 }
 
 /// `addedLineNumbers` (FileEditor.tsx:94, CC 2.1.335): the new file's 1-based
 /// lines the diff adds, in the order the diff lists them, via the shared
 /// hunk-aware parser.
 pub fn added_line_numbers(diff: &str) -> Vec<f64> {
-    let mut out = Vec::new();
-    for row in parse_unified_diff(diff) {
-        if let Line::Add { n, .. } = row {
-            add(&mut out, n);
-        }
-    }
-    out
+    added_lines(&parse_unified_diff(diff))
+}
+
+/// [`added_line_numbers`] of a parsed diff.
+pub(crate) fn added_lines(rows: &[Line]) -> Vec<f64> {
+    unique(rows.iter().filter_map(|row| match row {
+        Line::Add { n, .. } => Some(*n),
+        _ => None,
+    }))
 }
 
 /// `removedLineNumbers` (FileEditor.tsx:112, CC 2.1.335): the old file's
 /// lines the diff removes, via the shared hunk-aware parser.
 pub fn removed_line_numbers(diff: &str) -> Vec<f64> {
-    let mut out = Vec::new();
-    for row in parse_unified_diff(diff) {
-        if let Line::Del { n, .. } = row {
-            add(&mut out, n);
-        }
-    }
-    out
+    removed_lines(&parse_unified_diff(diff))
+}
+
+/// [`removed_line_numbers`] of a parsed diff.
+pub(crate) fn removed_lines(rows: &[Line]) -> Vec<f64> {
+    unique(rows.iter().filter_map(|row| match row {
+        Line::Del { n, .. } => Some(*n),
+        _ => None,
+    }))
 }
 
 /// `Math.round`: halves toward +∞.
@@ -57,10 +63,15 @@ pub struct LineMap {
 
 impl LineMap {
     pub fn new(diff: &str, old_line_count: f64, new_line_count: f64) -> LineMap {
+        LineMap::of(&parse_unified_diff(diff), old_line_count, new_line_count)
+    }
+
+    /// [`LineMap::new`] of a parsed diff.
+    pub fn of(rows: &[Line], old_line_count: f64, new_line_count: f64) -> LineMap {
         let mut anchors = vec![(1., 1.)];
-        for row in parse_unified_diff(diff) {
+        for row in rows {
             if let Line::Ctx { ln, rn, .. } = row {
-                anchors.push((ln, rn));
+                anchors.push((*ln, *rn));
             }
         }
         anchors.push((old_line_count.max(1.), new_line_count.max(1.)));
@@ -121,7 +132,8 @@ impl LineMap {
 /// hunk) and the clump's removed lines, in the order the diff adds them.
 /// The TS shares one array across a clump's `+` lines and keeps pushing
 /// into it, so a `-` after a `+` in the same clump shows on that `+` too:
-/// mirrored.
+/// mirrored. The editor uses [`stripe_tooltips`]: this one copies the
+/// clump's lines for each added line.
 pub fn removed_by_new_line(diff: &str) -> Vec<(f64, Vec<String>)> {
     let mut out: Vec<(f64, Vec<String>)> = Vec::new();
     let mut removed: Vec<String> = Vec::new();
@@ -160,22 +172,82 @@ pub fn removed_by_new_line(diff: &str) -> Vec<(f64, Vec<String>)> {
     out
 }
 
+/// How many removed lines a tooltip shows.
+const TIP_LINES: usize = 12;
+
 /// The gutter's tooltip (FileEditor.tsx:1040): the first 12 removed lines
 /// and a count of the rest.
 pub fn stripe_tooltip(removed: &[String]) -> Option<String> {
-    if removed.is_empty() {
+    let shown: Vec<&str> = removed.iter().take(TIP_LINES).map(String::as_str).collect();
+    tooltip_text(&shown, removed.len())
+}
+
+/// The tooltip of `total` removed lines, of which `shown` are the first.
+fn tooltip_text(shown: &[&str], total: usize) -> Option<String> {
+    if total == 0 {
         return None;
     }
-    Some(if removed.len() > 12 {
-        let more = removed.len() - 12;
-        format!(
-            "Was here before:\n{}\n…and {more} more line{}",
-            removed[..12].join("\n"),
+    let lines = shown.join("\n");
+    Some(match total - shown.len() {
+        0 => format!("Was here before:\n{lines}"),
+        more => format!(
+            "Was here before:\n{lines}\n…and {more} more line{}",
             if more == 1 { "" } else { "s" }
-        )
-    } else {
-        format!("Was here before:\n{}", removed.join("\n"))
+        ),
     })
+}
+
+/// [`removed_by_new_line`]'s lines with their [`stripe_tooltip`], in one
+/// pass (GF875): the added lines of a clump share one text, as they share
+/// one array in the TS, made at the clump's end from its first 12 removed
+/// lines and their count.
+pub fn stripe_tooltips(rows: &[Line]) -> Vec<(f64, Arc<str>)> {
+    #[derive(Default)]
+    struct Clump<'a> {
+        shown: Vec<&'a str>,
+        removed: usize,
+        added: Vec<f64>,
+    }
+    let mut out: Vec<(f64, Arc<str>)> = Vec::new();
+    let mut place: HashMap<u64, usize> = HashMap::new();
+    let mut end = |clump: &mut Clump| {
+        let clump = std::mem::take(clump);
+        if clump.added.is_empty() {
+            return;
+        }
+        let Some(text) = tooltip_text(&clump.shown, clump.removed) else {
+            return;
+        };
+        let text: Arc<str> = text.into();
+        for n in clump.added {
+            // A line number that comes again keeps its place (`Map.set`).
+            let at = *place.entry(n.to_bits()).or_insert(out.len());
+            match out.get_mut(at) {
+                Some(e) => e.1 = text.clone(),
+                None => out.push((n, text.clone())),
+            }
+        }
+    };
+    let mut clump = Clump::default();
+    for row in rows {
+        match row {
+            Line::Hunk { .. } | Line::Ctx { .. } => end(&mut clump),
+            Line::Del { text, .. } => {
+                if clump.shown.len() < TIP_LINES {
+                    clump.shown.push(text);
+                }
+                clump.removed += 1;
+            }
+            Line::Add { n, .. } => {
+                if clump.removed > 0 {
+                    clump.added.push(*n);
+                }
+            }
+            Line::Meta { .. } => {}
+        }
+    }
+    end(&mut clump);
+    out
 }
 
 /// The gutter's row text (FileEditor.tsx:1020): `N↤` when the line has a

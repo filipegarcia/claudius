@@ -20,7 +20,7 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, caps, clickable, clipped_fill, h,
-    header_button, icon, icon_button, panel, step, tint,
+    header_button, icon, icon_button, panel, step, tint, titled,
 };
 use std::sync::Arc;
 
@@ -63,6 +63,9 @@ pub struct PlanView {
     /// The draft last prepared for the preview, and `<Markdown>`'s checks
     /// and pre-passes over it.
     prepared: Option<(String, Prepared)>,
+    /// The nodes of the draft a screen reader reads, made while one is
+    /// connected ([`Self::preview_nodes`]).
+    preview_nodes: Option<(String, Arc<claudius_a11y::Plan>)>,
     /// The editor's `resize-y` height: the inline `height` the browser's
     /// resizer last set (none until a drag: the textarea's own).
     editor_height: Option<f32>,
@@ -148,6 +151,7 @@ impl PlanView {
             preview_focus: None,
             preview_text: None,
             prepared: None,
+            preview_nodes: None,
             editor_height: None,
             editor_press: None,
             body_scroll: ScrollHandle::new(),
@@ -205,6 +209,19 @@ impl PlanView {
                 let p = prepare(draft, false, false);
                 self.prepared = Some((draft.clone(), p.clone()));
                 p
+            }
+        }
+    }
+
+    /// The preview's nodes for a screen reader, made once for each draft.
+    fn preview_nodes(&mut self, draft: &str) -> Arc<claudius_a11y::Plan> {
+        match &self.preview_nodes {
+            Some((of, nodes)) if of == draft => nodes.clone(),
+            _ => {
+                let blocks = claudius_chat::markdown_a11y::blocks(draft, true);
+                let nodes = Arc::new(claudius_a11y::block::encode(&blocks));
+                self.preview_nodes = Some((draft.to_owned(), nodes.clone()));
+                nodes
             }
         }
     }
@@ -512,6 +529,10 @@ impl PlanView {
     }
 }
 
+/// "Send feedback"'s `title`.
+const SEND_FEEDBACK_TITLE: &str =
+    "Send your feedback to Claude and keep planning (\u{2318}/Ctrl+Enter)";
+
 impl Render for PlanView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.form.minimized {
@@ -616,6 +637,7 @@ impl Render for PlanView {
             (Some(editor), true) => {
                 let focused = self.editor_focused(window, cx);
                 let mut textarea = Textarea::new(editor)
+                    .aria_label("Plan")
                     .appearance(false)
                     // On the textarea: the input sets its own size and
                     // line height, and only its own style overrides them.
@@ -676,6 +698,14 @@ impl Render for PlanView {
                         // A right click on a link opens its menu (U18c).
                         .on_link_click(claudius_context_menu::on_link_click)
                         .w_full();
+                    // Its headings, lists and links, as in the chat (GF924).
+                    let nodes = window
+                        .is_a11y_active()
+                        .then(|| self.preview_nodes(&prepared.text));
+                    let text =
+                        claudius_a11y::block_a11y("plan-preview", text.into_any_element(), nodes)
+                            .on_link_click(claudius_chat::view::link_click)
+                            .on_link_menu(claudius_chat::view::link_menu);
                     with_note(
                         text,
                         failed.then_some(PlanView::UNFORMATTABLE_NOTE),
@@ -754,6 +784,7 @@ impl Render for PlanView {
                 ))
                 .child(scroll::field(feedback::textarea(
                     &input,
+                    "Tell Claude what to change (optional)",
                     "plan-feedback",
                     &c,
                     window,
@@ -813,14 +844,14 @@ impl Render for PlanView {
             )
             .when(auto_mode_available, |f| {
                 f.child(
-                    icon_button(
+                    titled(icon_button(
                         "plan-overlay-accept-auto",
                         "Zap",
                         accept_auto_label,
                         Look::Primary,
                         false,
                         &c,
-                    )
+                    ), "Accept the plan and let Claude execute it in auto mode", "")
                     .on_click(cx.listener(|this, _, _, cx| this.accept_auto(cx))),
                 )
             })
@@ -842,26 +873,26 @@ impl Render for PlanView {
             .map(|f| {
                 if editing {
                     f.child(
-                        icon_button(
+                        titled(icon_button(
                             "plan-overlay-discard",
                             "X",
                             "Discard edits",
                             Look::Secondary,
                             false,
                             &c,
-                        )
+                        ), "Discard edits and return to the original markdown preview", "")
                         .on_click(cx.listener(|this, _, _, cx| this.discard(cx))),
                     )
                 } else {
                     f.child(
-                        icon_button(
+                        titled(icon_button(
                             "plan-overlay-edit",
                             "Pencil",
                             "Edit",
                             Look::Secondary,
                             false,
                             &c,
-                        )
+                        ), "Edit the plan before accepting \u{2014} your edits are sent to the SDK as the tool's input", "")
                         .on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
                     )
                 }
@@ -879,6 +910,10 @@ impl Render for PlanView {
                     false,
                     &c,
                 )
+                .map(|b| match has_feedback {
+                    true => titled(b, SEND_FEEDBACK_TITLE, ""),
+                    false => b,
+                })
                 .on_click(cx.listener(|this, _, _, cx| this.reject(cx))),
             )
             .child(
@@ -947,7 +982,8 @@ impl Render for PlanView {
                         // `rounded-xl border` panel's curve, as the panel
                         // clips it (U21c2z).
                         .clip_to(PANEL_RADIUS, 1.),
-                    ),
+                    )
+                    .a11y_texts(),
             )
             .into_any_element()
     }

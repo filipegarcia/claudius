@@ -35,7 +35,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Live, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_client::prompt_cache::PromptCacheTtl;
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::text_box::TextBox;
@@ -1624,13 +1624,11 @@ fn mode_live_region(text: &str) -> A11yExtra<Stateful<Div>> {
     let value: SharedString = text.to_owned().into();
     div()
         .id(MODE_LIVE_ID)
-        .role(Role::Status)
-        .when(!value.is_empty(), |d| d.aria_value(value))
+        .a11y_message(Message::Status, Live::Polite, value)
         .absolute()
         .w(px(1.))
         .h(px(1.))
         .overflow_hidden()
-        .a11y_live(Live::Polite)
 }
 
 /// The open mode menu (`w-72`, under the trigger, right-aligned).

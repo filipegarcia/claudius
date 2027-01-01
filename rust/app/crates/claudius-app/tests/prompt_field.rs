@@ -398,7 +398,8 @@ fn the_cards_keys_work_in_the_shell() {
     let mut p = open(&mut a, "");
     assert!(p.cx.simulate_a11y_activation());
     let v = p.reopen();
-    p.tab_to("In memory");
+    // An option is named with its description, as the TS button is.
+    p.tab_to("In memory Fast, gone on restart 2");
     assert_eq!(p.at(&v), (0, 1));
     assert!(p.picked(&v).is_empty());
     p.press("enter");

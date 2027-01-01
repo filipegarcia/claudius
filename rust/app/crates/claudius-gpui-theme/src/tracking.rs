@@ -157,11 +157,12 @@ impl Element for Tracked {
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut TrackedLayout,
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
+        window.place_a11y_text(&self.text, bounds);
     }
 
     fn paint(
@@ -434,11 +435,12 @@ impl Element for TrackedText {
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
+        window.place_a11y_text(&self.text, bounds);
     }
 
     fn paint(

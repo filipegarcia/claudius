@@ -201,6 +201,21 @@ impl Render for BrowserView {
 }
 
 impl BrowserView {
+    /// A viewer without its page, for the tests: they make no web view.
+    #[doc(hidden)]
+    pub fn blank(cx: &mut App) -> Self {
+        Self {
+            #[cfg(target_os = "macos")]
+            _ui: None,
+            webview: None,
+            focus: cx.focus_handle(),
+            initial: String::new(),
+            title: String::new(),
+            chrome: Rc::new(|root| root),
+            _events: Task::ready(()),
+        }
+    }
+
     fn on_event(
         &mut self,
         event: PageEvent,

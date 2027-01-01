@@ -16,7 +16,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_client::env::{ClientEnv as _, SystemEnv};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
@@ -438,7 +438,8 @@ impl ComposerView {
             .on_click(cx.listener(|this, _, window, cx| this.toggle_voice(window, cx)))
             .a11y();
         Some(if look.pulse {
-            pulsing(button)
+            // `animate-pulse` on the whole button, background and glyph.
+            claudius_gpui_theme::motion::pulse(button, "composer-mic-pulse").into_any_element()
         } else {
             button.into_any_element()
         })
@@ -461,8 +462,7 @@ impl ComposerView {
         // `role="status"` (PromptInput.tsx:2396).
         div()
             .id("composer-voice-stop-notice")
-            .role(Role::Status)
-            .aria_value(label.clone())
+            .a11y_message(Message::Status, Live::Polite, label.clone())
             .debug_selector(|| "composer-voice-stop-notice".into())
             .flex()
             .min_w_0()
@@ -495,7 +495,6 @@ impl ComposerView {
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_voice_notice(cx)))
                     .a11y(),
             )
-            .a11y_live(Live::Polite)
             .into_any_element()
     }
 
@@ -508,8 +507,11 @@ impl ComposerView {
         let fg = h(c.foreground);
         div()
             .id("composer-voice-send-held")
-            .role(Role::Status)
-            .aria_value("Finishing dictation\u{2026}".to_owned())
+            .a11y_message(
+                Message::Status,
+                Live::Polite,
+                "Finishing dictation\u{2026}".to_owned(),
+            )
             .debug_selector(|| "composer-voice-send-held".into())
             .flex()
             .min_w_0()
@@ -537,24 +539,6 @@ impl ComposerView {
                     }))
                     .a11y(),
             )
-            .a11y_live(Live::Polite)
             .into_any_element()
     }
-}
-
-/// `animate-pulse` on the whole button, background and glyph
-/// (claudius-chat's curve). Reduce motion holds it at full opacity (GPUI's
-/// rule for a repeating animation).
-fn pulsing(el: impl IntoElement + gpui_kit::Styled + 'static) -> AnyElement {
-    use gpui_kit::{Animation, AnimationExt as _};
-    el.with_animation(
-        "composer-mic-pulse",
-        Animation::new(std::time::Duration::from_secs_f32(
-            claudius_chat::cards::PULSE_SECS,
-        ))
-        .repeat()
-        .with_max_fps(30.),
-        |el, phase| el.opacity(claudius_chat::cards::pulse_opacity(phase)),
-    )
-    .into_any_element()
 }

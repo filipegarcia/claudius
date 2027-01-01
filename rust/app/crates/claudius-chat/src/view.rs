@@ -31,7 +31,6 @@ mod block_flow;
 mod card_view;
 mod code_view;
 mod found;
-mod frames;
 mod ghost;
 pub mod html_frame;
 pub mod inline_code_view;
@@ -70,10 +69,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_a11y::tab_order::{TabSlot, at_tab_anchor, tab_anchor};
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role as AxRole};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Ring,
+    Role as AxRole,
+};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
+use claudius_gpui_theme::motion;
 use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
@@ -91,7 +94,7 @@ use gpui_kit::{
     ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
     MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
-    Transformation, Window, div, list, percentage, point, px, relative,
+    Window, div, list, point, px, relative,
 };
 
 use crate::cards::{
@@ -182,25 +185,18 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
 
 /// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
 /// infinite`), in a box a test finds by `selector`; `id` keys the
-/// animation's start, and its frames are the view's [`frames::Frames`]
-/// (U27a1). Still under reduced motion, as `globals.css` stills it.
+/// animation's start. Still under reduced motion, as `globals.css` stills it.
 fn spinning_icon(
     name: &str,
     size: f32,
     color: Hsla,
     id: impl Into<ElementId>,
     selector: &'static str,
-    frames: &frames::Frames,
 ) -> AnyElement {
     let icon = match icons::icon(name) {
-        Some(i) => frames::animated(
-            Icon::new(i).size(px(size)).text_color(color),
-            id,
-            Duration::from_secs(1),
-            frames,
-            |icon, phase| icon.transform(Transformation::rotate(percentage(phase))),
-        )
-        .into_any_element(),
+        Some(i) => {
+            motion::spin(Icon::new(i).size(px(size)).text_color(color), id).into_any_element()
+        }
         None => div().size(px(size)).into_any_element(),
     };
     div()
@@ -642,8 +638,6 @@ pub struct TranscriptView {
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
-    /// The animations' one frame timer (U27a1).
-    frames: frames::Frames,
     /// The thumbnail open in the lightbox (U05h).
     lightbox: Option<lightbox::Zoom>,
     /// Its picture at full size, kept while it is open.
@@ -820,7 +814,6 @@ impl TranscriptView {
             lightbox_focus: cx.focus_handle(),
             window: None,
             spin: Default::default(),
-            frames: Default::default(),
             acts: Default::default(),
             code: Default::default(),
             peers: Default::default(),
@@ -3678,13 +3671,8 @@ impl TranscriptView {
             .rounded_full()
             .bg(h(c.accent));
         let dot = if m.streaming_live {
-            card_view::pulsing(
-                dot,
-                format!("pulse-head-{}", m.uuid),
-                "assistant-dot-pulse",
-                &self.frames,
-            )
-            .into_any_element()
+            card_view::pulsing(dot, format!("pulse-head-{}", m.uuid), "assistant-dot-pulse")
+                .into_any_element()
         } else {
             dot.into_any_element()
         };
@@ -4526,8 +4514,11 @@ impl TranscriptView {
             // region whose value is its line.
             Placeholder::CatchingUp { disconnected: true } => div()
                 .id("transcript-catching-up-disconnected")
-                .role(AxRole::Status)
-                .aria_value("Disconnected — reconnecting…")
+                .a11y_message(
+                    Message::Status,
+                    Live::Polite,
+                    "Disconnected — reconnecting…",
+                )
                 .debug_selector(|| "catching-up-disconnected".into())
                 .flex()
                 .items_center()
@@ -4536,19 +4527,16 @@ impl TranscriptView {
                 .text_color(h(c.muted))
                 .children(icon("WifiOff", 14., h(step("amber-300"))))
                 .child("Disconnected — reconnecting…")
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             Placeholder::CatchingUp {
                 disconnected: false,
             } => div()
                 .id("transcript-catching-up")
-                .role(AxRole::Status)
-                .aria_value("Catching up…")
+                .a11y_message(Message::Status, Live::Polite, "Catching up…")
                 .debug_selector(|| "catching-up".into())
                 .text_size(px(14.))
                 .text_color(h(c.muted))
                 .child("Catching up…")
-                .a11y_live(Live::Polite)
                 .into_any_element(),
             _ => self.splash_head(c, window, cx),
         };
@@ -4795,6 +4783,10 @@ impl Render for TranscriptView {
         self.pin_stuck = false;
         self.tab_slot.clear();
         let sticky = self.sticky_prompt(window, cx);
+        // Its rows in the list are ghosts: a screen reader steps over them.
+        let ghosts = self.pinned().filter(|(_, stuck)| *stuck);
+        self.list
+            .set_a11y_ghosts(ghosts.map_or(0..0, |(g, _)| g.row..g.pills_end));
         self.md.evict(cx);
         self.a11y.evict();
         let lightbox = self.lightbox_view(window, cx);
@@ -4869,7 +4861,6 @@ impl Render for TranscriptView {
                                             dot,
                                             "pulse-jump-pending-ask".into(),
                                             "jump-to-latest-pulse",
-                                            &self.frames,
                                         ))
                                     } else {
                                         d.children(icon("ChevronDown", 12., h(step("white"))))

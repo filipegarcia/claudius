@@ -1190,6 +1190,7 @@ impl Ui {
 /// good one reported (`scopes` changes only on a read that lands).
 #[test]
 fn a_failed_save_names_the_file_the_read_reported() {
+    probe::enable();
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     *data.paths.lock().unwrap() = vec![
@@ -1206,6 +1207,12 @@ fn a_failed_save_names_the_file_the_read_reported() {
         Some("Not saved: couldn't update /Users/me/.claude/settings.json (HTTP 500).")
     );
     assert!(ui.drawn("settings-save-error"));
+    // Spoken: macOS reads an alert's value (GF927).
+    let alert = ui
+        .cx
+        .update(|window, _| probe::find(window, "settings-save-error"))
+        .expect("the alert");
+    assert_eq!(alert.value().map(str::to_owned), ui.notice());
     assert!(ui.read(|s| s.draft(Scope::User).is_some()));
 
     *data.read_fail.lock().unwrap() = Some("Failed to fetch".to_owned());

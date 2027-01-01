@@ -16,12 +16,12 @@ pub(crate) use input_adapter::input_highlighter_factory;
 // The lighter highlighter, used when tree-sitter is not enabled.
 #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
 mod syntect_backend;
-// Claudius U05u: `highlight_code` is public, with test hooks for its kept
-// parses.
+// Claudius U05u, GF921: `highlight_code` is public, with test hooks for its
+// kept parses and an editor's.
 #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
 pub(crate) use syntect_backend::input_highlighter_factory;
 #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
-pub use syntect_backend::{code_block_testing, highlight_code};
+pub use syntect_backend::{code_block_testing, editor_testing, highlight_code};
 
 #[cfg(not(any(feature = "tree-sitter", feature = "syntect")))]
 pub(crate) fn input_highlighter_factory() -> gpui_base::input::InputHighlighterFactory {

@@ -324,6 +324,32 @@ fn the_settings_page_s_tree() {
     let (shell, mut cx) = open(&mut app);
     shell.update(&mut cx, |s, cx| s.navigate(Route::Settings, cx));
     settle(&mut cx);
+    // Every text on the page is read, by itself or in a control's name or
+    // value (GF924): what isn't says a state the node has, or gives a select
+    // its width. Outside the page: the tab strip's keys, the rail's letter
+    // and the title.
+    let unread = cx.update(|window, _| window.a11y_unread_texts().to_vec());
+    let mut unread: Vec<_> = unread.iter().map(|t| t.text.as_ref()).collect();
+    unread.sort_unstable();
+    unread.dedup();
+    let outside = [
+        "\u{2318}\u{21e7}[ \u{2318}\u{21e7}]",
+        "\u{10302}",
+        "Claudius",
+    ];
+    unread.retain(|t| !outside.contains(t));
+    assert_eq!(
+        unread,
+        [
+            "Off",
+            "On",
+            "Replace built-in lineup (keeps Default)",
+            "boolean",
+            "json",
+            "number",
+            "\u{2713}",
+        ]
+    );
     golden("a11y_tree_settings.txt", &text(&mut cx));
 }
 

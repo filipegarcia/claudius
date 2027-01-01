@@ -403,6 +403,33 @@ GF923 makes a screen reader's press run the control's own click listener
 (`elements/div.rs`, `window.rs`). `crates/claudius-select/tests/a11y.rs` and
 `crates/claudius-prompts/tests/a11y.rs` check it.
 
+GF836 lets parts of a painted window move without a new draw
+(`Window::with_live`, `live.rs`, `scene.rs`, `window.rs`): a pulse or a spin
+changes the finished scene's colors or transformations 30 times a second, all
+of them on one clock, and the scene is presented again. Nothing moves under
+reduced motion or in a window that can't be seen.
+`crates/claudius-app/tests/nav_letter.rs` counts the draws.
+
+GF920, GF925, GF926 and GF934 make the accessibility tree hold what a screen
+reader walks through (`view.rs`, `window.rs`, `window/a11y.rs`,
+`elements/list.rs`). While one is connected, a cached view is drawn with the
+window, as its nodes aren't kept (GF920); a list that lays its rows out twice
+leaves each node once (GF934); every node in a scroll area offers "scroll into
+view", which scrolls each area around it by the least
+(`Window::with_a11y_scroller`, GF925); and a list also draws the nearest row
+with nodes above and below the shown ones, outside its clip
+(`ListState::set_a11y_ghosts` names the rows to step over, GF926).
+`crates/claudius-a11y/tests/screen_reader.rs` and
+`crates/claudius-chat/tests/screen_reader_rows.rs` check them.
+
+GF924 gives plain texts nodes (`elements/text.rs`, `elements/div.rs`,
+`window.rs`, `window/a11y.rs`): in the part of a window marked with
+`Window::with_a11y_texts`, each text drawn is a label a screen reader reads, in
+the order drawn, unless the control it is in speaks for it. Tests read
+`Window::a11y_unread_texts` for the ones nothing says.
+`crates/claudius-prompts/tests/a11y.rs` and
+`crates/claudius-app/tests/a11y_tree.rs` check the cards and Settings.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -789,6 +816,13 @@ the ones after; at most 4 blocks and 1,024 states a block. In
 it, the same bench: syntect 1.6% of frame samples, a code delta's frame p95
 1.67 ms, none over 8.33 ms.
 
+GF921: an editor under 64 KB was parsed whole at each key (1,460 ms of CPU
+for one key in a 58 KB Rust file, in a debug build). `EditorParse` goes on
+from the last kept state before the edit to the first one after it that comes
+out the same (11 ms). `crates/claudius-files/tests/editor_colors.rs` compares
+it with a whole parse over random edits, through the
+`#[doc(hidden)] highlighter::editor_testing` hooks.
+
 U18c1b, U18c3: every text field's right-click menu is the app's. The
 `Input` element popped up gpui-kit's built-in Cut / Copy / Paste / Select
 All unless the field set its own `.context_menu(builder)`, so the TS
@@ -930,3 +964,36 @@ claudius-chat --test markdown_panic` (the fixture is the TS's and stays;
 `TREE_DIFFERENCES` and `SPREAD_DIFFERENCES` shrink if the release fixes more;
 `markdown_rs_panics_on_each_text` fails once the definition texts parse, and
 I45's fallback can go with gpui-base's part).
+
+## `syntect-5.3.0/`
+
+[syntect](https://github.com/trishume/syntect) 5.3.0 from crates.io (upstream
+commit `e4670846ecf16d8832db6c43d531bec466214e27`), MIT (`LICENSE.txt`),
+archive SHA-256
+`656b45c05d95a5704399aeef6bd0ddec7b2b3531b7c9e900abbf7c4d2190c925`.
+gpui-component (code blocks, the Files and Git editors) and two-face take it
+through the `[patch.crates-io]` entry in `rust/app/Cargo.toml`;
+`cargo tree -i syntect` shows the one copy.
+
+### Why
+
+GF921: a limit on the steps at one place in the code coloring
+(`src/parsing/parser.rs`, `Claudius GF921`): from a state a match that takes no
+text was already taken from, the parser moves on by a character. It is
+upstream's merged [#706](https://github.com/trishume/syntect/pull/706), which
+has it for `set` only, for each such match (their open #656).
+`crates/claudius-files/tests/editor_colors.rs`'s
+`random_edits_color_as_a_whole_parse` needs it.
+
+### Files
+
+- `syntect-5.3.0/`: the published crate's `src/`, `LICENSE.txt`, `Readme.md`
+  and `Cargo.toml` without its example, test and bench targets, with the patch
+  applied. The default syntaxes and themes (`assets/`) aren't here: the app's
+  are two-face's, and gpui-component's `Cargo.toml` no longer asks for
+  `default-syntaxes`. Upstream formatting; not a workspace member.
+- `syntect-5.3.0.patch`: the patch, pristine to vendored
+  (`patch -p1 -d syntect-5.3.0 < syntect-5.3.0.patch` on a copy of those files).
+
+Drop it, with the `[patch.crates-io]` entry, once a release has #706 and the
+test passes with it.

@@ -84,7 +84,7 @@ pub mod tree;
 
 pub use announce::{Announcer, Politeness};
 pub use block::{A11yNode, BlockA11y, CodePart, Kind, Plan, block_a11y, code_part};
-pub use extra::{A11yExt, A11yExtra};
+pub use extra::{A11yExt, A11yExtra, Message, Messages};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
 pub use hold::{HeldRow, held_row};

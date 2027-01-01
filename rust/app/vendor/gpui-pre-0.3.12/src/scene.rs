@@ -6,8 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
-    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
+    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, live::SceneLive, point,
 };
+use scheduler::Instant;
+use smallvec::SmallVec;
 use std::{
     fmt::Debug,
     iter::Peekable,
@@ -50,6 +52,19 @@ pub struct Scene {
     pub subpixel_sprites: Vec<SubpixelSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
     pub surfaces: Vec<PaintSurface>,
+    /// Claudius GF836: the movements being painted in, and what was painted
+    /// in one, as it is without it.
+    live_stack: Vec<SceneLive>,
+    live: Vec<LivePrimitive>,
+}
+
+/// Claudius GF836: a primitive that moves without a new draw.
+struct LivePrimitive {
+    /// From the innermost movement out.
+    lives: SmallVec<[SceneLive; 1]>,
+    base: Primitive,
+    /// Its place in its kind's vector.
+    at: usize,
 }
 
 #[expect(missing_docs)]
@@ -66,6 +81,8 @@ impl Scene {
         self.subpixel_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.live_stack.clear();
+        self.live.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -82,6 +99,44 @@ impl Scene {
     pub fn pop_layer(&mut self) {
         self.layer_stack.pop();
         self.paint_operations.push(PaintOperation::EndLayer);
+    }
+
+    /// Claudius GF836: what is painted until [`Self::pop_live`] moves.
+    pub(crate) fn push_live(&mut self, live: SceneLive) {
+        self.live_stack.push(live);
+        self.paint_operations.push(PaintOperation::StartLive(live));
+    }
+
+    pub(crate) fn pop_live(&mut self) {
+        self.live_stack.pop();
+        self.paint_operations.push(PaintOperation::EndLive);
+    }
+
+    /// Whether anything moves (Claudius GF836).
+    pub(crate) fn has_live(&self) -> bool {
+        !self.live.is_empty()
+    }
+
+    /// Shows what moves as it is at `now` (Claudius GF836), or at rest. Only
+    /// after [`Self::finish`].
+    pub(crate) fn show_live(&mut self, now: Instant, still: bool) {
+        for live in &self.live {
+            let mut look = live.base.clone();
+            for movement in &live.lives {
+                movement.look(now, still).apply(&mut look);
+            }
+            let at = live.at;
+            match look {
+                Primitive::Shadow(p) => self.shadows[at] = p,
+                Primitive::Quad(p) => self.quads[at] = p,
+                Primitive::Path(p) => self.paths[at] = p,
+                Primitive::Underline(p) => self.underlines[at] = p,
+                Primitive::MonochromeSprite(p) => self.monochrome_sprites[at] = p,
+                Primitive::SubpixelSprite(p) => self.subpixel_sprites[at] = p,
+                Primitive::PolychromeSprite(p) => self.polychrome_sprites[at] = p,
+                Primitive::Surface(p) => self.surfaces[at] = p,
+            }
+        }
     }
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
@@ -134,6 +189,23 @@ impl Scene {
                 self.surfaces.push(surface.clone());
             }
         }
+        if !self.live_stack.is_empty() {
+            let at = match &primitive {
+                Primitive::Shadow(_) => self.shadows.len(),
+                Primitive::Quad(_) => self.quads.len(),
+                Primitive::Path(_) => self.paths.len(),
+                Primitive::Underline(_) => self.underlines.len(),
+                Primitive::MonochromeSprite(_) => self.monochrome_sprites.len(),
+                Primitive::SubpixelSprite(_) => self.subpixel_sprites.len(),
+                Primitive::PolychromeSprite(_) => self.polychrome_sprites.len(),
+                Primitive::Surface(_) => self.surfaces.len(),
+            } - 1;
+            self.live.push(LivePrimitive {
+                lives: self.live_stack.iter().rev().copied().collect(),
+                base: primitive.clone(),
+                at,
+            });
+        }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
     }
@@ -144,11 +216,40 @@ impl Scene {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::StartLive(live) => self.push_live(*live),
+                PaintOperation::EndLive => self.pop_live(),
             }
         }
     }
 
     pub fn finish(&mut self) {
+        // Claudius GF836: where each moving primitive goes. The sorts below
+        // are stable, so that is after those of a lower order and after the
+        // ones before it of its own.
+        fn sorted<T, K: Ord>(all: &[T], at: usize, key: impl Fn(&T) -> K) -> usize {
+            let own = key(&all[at]);
+            let lower = all.iter().filter(|other| key(other) < own).count();
+            lower + all[..at].iter().filter(|other| key(other) == own).count()
+        }
+        for live in &mut self.live {
+            let at = live.at;
+            live.at = match &live.base {
+                Primitive::Shadow(_) => sorted(&self.shadows, at, |p| p.order),
+                Primitive::Quad(_) => sorted(&self.quads, at, |p| p.order),
+                Primitive::Path(_) => sorted(&self.paths, at, |p| p.order),
+                Primitive::Underline(_) => sorted(&self.underlines, at, |p| p.order),
+                Primitive::MonochromeSprite(_) => sorted(&self.monochrome_sprites, at, |p| {
+                    (p.order, p.tile.texture_id.index)
+                }),
+                Primitive::SubpixelSprite(_) => sorted(&self.subpixel_sprites, at, |p| {
+                    (p.order, p.tile.texture_id.index)
+                }),
+                Primitive::PolychromeSprite(_) => sorted(&self.polychrome_sprites, at, |p| {
+                    (p.order, p.tile.texture_id.index)
+                }),
+                Primitive::Surface(_) => sorted(&self.surfaces, at, |p| p.order),
+            };
+        }
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
         self.paths.sort_by_key(|path| path.order);
@@ -215,6 +316,8 @@ pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
+    StartLive(SceneLive),
+    EndLive,
 }
 
 #[derive(Clone)]
@@ -945,5 +1048,82 @@ impl PathVertex<Pixels> {
             st_position: self.st_position,
             content_mask: self.content_mask.scale(factor),
         }
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use crate::live::{Motion, Wave};
+    use std::time::Duration;
+
+    fn quad(x: f32, order_by: f32) -> Quad {
+        let bounds = Bounds {
+            origin: point(ScaledPixels(x), ScaledPixels(0.)),
+            size: Size {
+                width: ScaledPixels(order_by),
+                height: ScaledPixels(10.),
+            },
+        };
+        Quad {
+            bounds,
+            content_mask: ContentMask { bounds },
+            background: crate::red().into(),
+            ..Default::default()
+        }
+    }
+
+    fn half(start: Instant) -> SceneLive {
+        SceneLive {
+            live: Motion {
+                wave: Wave::Opacity(|phase| 1. - phase),
+                cycle: Duration::from_secs(2),
+                start,
+            },
+            scale_factor: 2.,
+        }
+    }
+
+    fn alphas(scene: &Scene) -> Vec<(f32, f32)> {
+        scene
+            .quads
+            .iter()
+            .map(|q| (q.bounds.origin.x.0, q.background.solid.a))
+            .collect()
+    }
+
+    /// Sorting moves the quads: the moving one is still the one that fades,
+    /// from its own look each time, and in a replayed scene too.
+    #[test]
+    fn a_moving_primitive_is_found_after_sorting_and_replay() {
+        let start = Instant::now();
+        let at = |seconds: f32| start + Duration::from_secs_f32(seconds);
+        let mut scene = Scene::default();
+        // Overlapping quads take rising orders, the ones apart order 1.
+        scene.insert_primitive(quad(0., 10.));
+        scene.insert_primitive(quad(5., 10.));
+        scene.push_live(half(start));
+        scene.insert_primitive(quad(100., 10.));
+        scene.pop_live();
+        scene.insert_primitive(quad(200., 10.));
+        let end = scene.len();
+        scene.finish();
+        assert!(scene.has_live());
+        for _ in 0..2 {
+            scene.show_live(at(1.), false);
+        }
+        let mut seen = alphas(&scene);
+        assert_eq!(seen.iter().find(|q| q.0 == 100.), Some(&(100., 0.5)));
+        seen.retain(|q| q.0 != 100.);
+        assert!(seen.iter().all(|q| q.1 == 1.), "{seen:?}");
+
+        let mut next = Scene::default();
+        next.replay(0..end, &scene);
+        next.finish();
+        assert!(alphas(&next).iter().all(|q| q.1 == 1.), "the look at rest");
+        next.show_live(at(1.5), false);
+        assert!(alphas(&next).contains(&(100., 0.25)));
+        next.show_live(at(1.5), true);
+        assert!(alphas(&next).contains(&(100., 1.)), "still");
     }
 }

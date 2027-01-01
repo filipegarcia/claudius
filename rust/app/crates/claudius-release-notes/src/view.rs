@@ -32,14 +32,12 @@
 //! sections' `<h2>`s are level 2. Tab visits them in the DOM's order.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role};
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
-use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -283,19 +281,10 @@ pub(crate) fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
 /// infinite`); GPUI stills it under reduced motion, as `globals.css` does.
 pub(crate) fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
     match icons::icon(name) {
-        Some(i) => Icon::new(i)
-            .size(px(size))
-            .text_color(color)
-            .with_animation(
-                id,
-                gpui_kit::Animation::new(Duration::from_secs(1)).repeat(),
-                |icon, delta| {
-                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
-                        delta,
-                    )))
-                },
-            )
-            .into_any_element(),
+        Some(i) => {
+            claudius_gpui_theme::motion::spin(Icon::new(i).size(px(size)).text_color(color), id)
+                .into_any_element()
+        }
         None => div().size(px(size)).into_any_element(),
     }
 }

@@ -3,7 +3,8 @@
 //! rail's `AnimatedGlyph` (`SideNav.tsx` :122–160, `globals.css`'s
 //! `glyph-fade`).
 //!
-//! Both are GPUI `with_animation`s, so [`App::reduce_motion`] stills them as
+//! The dot is the shared [`claudius_gpui_theme::motion::pulse`], the glyph a
+//! GPUI `with_animation`: [`App::reduce_motion`] stills them as
 //! `globals.css`'s reduced-motion rule does (a 0.01 ms, single-run
 //! animation): the dot rests at full opacity, a glyph shows at once. As in
 //! the React rail, the glyph still steps through the alphabet then: only

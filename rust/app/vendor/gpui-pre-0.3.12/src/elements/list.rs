@@ -15,6 +15,7 @@ use crate::{
 };
 use collections::VecDeque;
 use refineable::Refineable as _;
+use smallvec::SmallVec;
 use std::{cell::RefCell, ops::Range, rc::Rc};
 use sum_tree::{Bias, Dimensions, SumTree};
 
@@ -73,6 +74,8 @@ struct StateInner {
     measuring_behavior: ListMeasuringBehavior,
     item_measurement_ready: Option<Box<dyn Fn(usize, &App) -> bool>>,
     follow_state: FollowState,
+    /// Claudius GF926: see [`ListState::set_a11y_ghosts`].
+    a11y_ghosts: Range<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -213,12 +216,18 @@ struct LayoutItemsResponse {
     max_item_width: Pixels,
     scroll_top: ListOffset,
     item_layouts: VecDeque<ItemLayout>,
+    /// Claudius GF926: how high the rows drawn above the shown ones are.
+    lead: Pixels,
 }
 
 struct ItemLayout {
     index: usize,
     element: AnyElement,
     size: Size<Pixels>,
+    /// Claudius GF926: next to the shown rows, for a screen reader.
+    neighbor: bool,
+    /// The focused row, drawn after the shown ones and not in its place.
+    detached: bool,
 }
 
 /// Frame state used by the [List] element after layout.
@@ -325,6 +334,7 @@ impl ListState {
             measuring_behavior: ListMeasuringBehavior::default(),
             item_measurement_ready: None,
             follow_state: FollowState::default(),
+            a11y_ghosts: 0..0,
         })));
         state.splice(0..0, item_count);
         state
@@ -708,6 +718,50 @@ impl ListState {
         state.set_scroll_anchor(Some(scroll_top));
     }
 
+    /// Claudius GF926: rows that are laid out but make no accessibility
+    /// nodes. The row drawn above the shown ones for a screen reader is the
+    /// next one outside them.
+    pub fn set_a11y_ghosts(&self, rows: Range<usize>) {
+        self.0.borrow_mut().a11y_ghosts = rows;
+    }
+
+    /// Claudius GF925: scrolls `target` into view for a screen reader, by the
+    /// least; the whole row `row` when that isn't drawn in its place. Returns
+    /// the part of `target` that shows then.
+    fn reveal_a11y(
+        &self,
+        row: Option<usize>,
+        mut target: Bounds<Pixels>,
+        window: &mut Window,
+    ) -> Bounds<Pixels> {
+        let view = self.viewport_bounds();
+        if let Some(item_ix) = row {
+            self.pause_following_tail();
+            self.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: px(0.),
+            });
+            window.refresh();
+            return view;
+        }
+        let above = target.top() - view.top();
+        let below = target.bottom() - view.bottom();
+        let delta = if above < px(0.) && below <= px(0.) {
+            above
+        } else if above > px(0.) && below > px(0.) {
+            below.min(above)
+        } else {
+            px(0.)
+        };
+        if delta != px(0.) {
+            self.pause_following_tail();
+            self.scroll_by(delta);
+            window.refresh();
+            target.origin.y -= delta;
+        }
+        target.intersect(&view)
+    }
+
     /// Get the bounds for the given item in window coordinates, if it's
     /// been rendered.
     pub fn bounds_for_item(&self, ix: usize) -> Option<Bounds<Pixels>> {
@@ -1039,6 +1093,7 @@ impl StateInner {
         available_width: Option<Pixels>,
         available_height: Pixels,
         padding: &Edges<Pixels>,
+        neighbors: bool,
         render_item: &mut RenderItemFn,
         window: &mut Window,
         cx: &mut App,
@@ -1110,6 +1165,8 @@ impl StateInner {
                         index: item_index,
                         element,
                         size: element_size,
+                        neighbor: false,
+                        detached: false,
                     });
                     if item.contains_focused(window, cx) {
                         rendered_focused_item = true;
@@ -1150,6 +1207,8 @@ impl StateInner {
                         index: item_index,
                         element,
                         size: element_size,
+                        neighbor: false,
+                        detached: false,
                     });
                     if item.contains_focused(window, cx) {
                         rendered_focused_item = true;
@@ -1237,6 +1296,59 @@ impl StateInner {
             }
         }
 
+        // Claudius GF926: a screen reader steps from node to node, and a row
+        // that isn't drawn has none. So while one is connected the rows next
+        // to the shown ones are drawn too, out of sight: the step to one
+        // scrolls it into view, which draws the next.
+        let mut lead = px(0.);
+        if neighbors
+            && !provisional
+            && let Some((first, last)) = item_layouts
+                .front()
+                .zip(item_layouts.back())
+                .map(|(first, last)| (first.index, last.index))
+        {
+            let above = (0..first)
+                .rev()
+                .scan(false, |done, ix| {
+                    let next = (!*done).then_some(ix);
+                    *done = !self.a11y_ghosts.contains(&ix);
+                    next
+                })
+                .collect::<SmallVec<[usize; 2]>>();
+            let below = Some(last + 1).filter(|ix| *ix < self.items.summary().count);
+            for ix in above.into_iter().chain(below) {
+                let mut element = render_item(ix, window, cx);
+                let size = element.layout_as_root(available_item_space, window, cx);
+                let old_items = self.items.clone();
+                let mut cursor = old_items.cursor::<Count>(());
+                let mut items = cursor.slice(&Count(ix), Bias::Right);
+                if let Some(item) = cursor.item() {
+                    rendered_focused_item |= item.contains_focused(window, cx);
+                    // The step to it scrolls by its height.
+                    if item.size().is_none() {
+                        items.push(item.with_measurement(size, self.is_item_ready(ix, cx)), ());
+                        cursor.next();
+                        items.append(cursor.suffix(), ());
+                        self.items = items;
+                    }
+                }
+                let row = ItemLayout {
+                    index: ix,
+                    element,
+                    size,
+                    neighbor: true,
+                    detached: false,
+                };
+                if ix < first {
+                    lead += size.height;
+                    item_layouts.push_front(row);
+                } else {
+                    item_layouts.push_back(row);
+                }
+            }
+        }
+
         // If none of the visible items are focused, check if an off-screen item is focused
         // and include it to be rendered after the visible items so keyboard interaction continues
         // to work for it.
@@ -1254,6 +1366,8 @@ impl StateInner {
                         index: item_index,
                         element,
                         size,
+                        neighbor: false,
+                        detached: true,
                     });
                     break;
                 }
@@ -1265,11 +1379,13 @@ impl StateInner {
             max_item_width,
             scroll_top,
             item_layouts,
+            lead,
         }
     }
 
     fn prepaint_items(
         &mut self,
+        list: &ListState,
         bounds: Bounds<Pixels>,
         padding: Edges<Pixels>,
         autoscroll: bool,
@@ -1290,6 +1406,7 @@ impl StateInner {
                 Some(item_width),
                 bounds.size.height,
                 &padding,
+                window.is_a11y_active(),
                 render_item,
                 window,
                 cx,
@@ -1302,13 +1419,24 @@ impl StateInner {
             if bounds.size.height > padding.top + padding.bottom {
                 let mut item_origin = bounds.origin + Point::new(padding.left, padding.top);
                 item_origin.y -= layout_response.scroll_top.offset_in_item;
+                item_origin.y -= layout_response.lead;
                 for item in &mut layout_response.item_layouts {
-                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                        item.element.prepaint_at(item_origin, window, cx);
+                    let row = item.detached.then_some(item.index);
+                    let list = list.clone();
+                    let reveal = move |target, window: &mut Window, _: &mut App| {
+                        list.reveal_a11y(row, target, window)
+                    };
+                    window.with_a11y_scroller(reveal, |window| {
+                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                            item.element.prepaint_at(item_origin, window, cx);
+                        });
                     });
 
+                    // Claudius GF926: a neighbor row asks as one that isn't
+                    // drawn would: only when it has the focus.
                     if let Some(autoscroll_bounds) = window.take_autoscroll()
                         && autoscroll
+                        && (!item.neighbor || self.row_has_focus(item.index, window, cx))
                     {
                         if autoscroll_bounds.top() < bounds.top() {
                             let mut item_ix = item.index;
@@ -1383,6 +1511,14 @@ impl StateInner {
 
             Ok(layout_response)
         })
+    }
+
+    fn row_has_focus(&self, ix: usize, window: &Window, cx: &App) -> bool {
+        let mut cursor = self.items.cursor::<Count>(());
+        cursor.seek(&Count(ix), Bias::Right);
+        cursor
+            .item()
+            .is_some_and(|item| item.contains_focused(window, cx))
     }
 
     // Scrollbar support
@@ -1497,6 +1633,7 @@ impl Element for List {
                         None,
                         available_height,
                         &padding,
+                        false,
                         &mut self.render_item,
                         window,
                         cx,
@@ -1586,6 +1723,7 @@ impl Element for List {
         let mut autoscroll = true;
         let layout = loop {
             match state.prepaint_items(
+                &self.state,
                 bounds,
                 padding,
                 autoscroll,

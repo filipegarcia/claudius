@@ -46,8 +46,8 @@ fn drawn_as(name: &str, editing: bool) -> Option<&'static str> {
         "Discard edits" => "plan-overlay-discard",
         "Reject & iterate" => "plan-overlay-reject",
         n if n.contains("Move the settings") && !editing => "plan-overlay-preview",
-        n if n.starts_with("e.g. Keep the old API") => "plan-feedback",
-        "" if editing => "plan-overlay-editor",
+        "Tell Claude what to change (optional)" => "plan-feedback",
+        "Plan" if editing => "plan-overlay-editor",
         n => panic!("what is {n:?}?"),
     })
 }

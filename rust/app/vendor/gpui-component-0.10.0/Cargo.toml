@@ -366,7 +366,6 @@ package = "gpui-pre-sum-tree"
 version = "5.3.0"
 features = [
     "parsing",
-    "default-syntaxes",
     "regex-fancy",
 ]
 optional = true

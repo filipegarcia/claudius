@@ -505,7 +505,11 @@ impl SettingsScreen {
                 .id(SharedString::from(selector.clone()))
                 .debug_selector(move || selector.clone());
             title = title.child(match marks.badge_title {
-                Some(text) => badge.tooltip(tooltip(text.to_owned())),
+                Some(text) => badge
+                    .role(Role::Label)
+                    .aria_value(badge_label())
+                    .aria_description(text)
+                    .tooltip(tooltip(text.to_owned())),
                 None => badge,
             });
         }

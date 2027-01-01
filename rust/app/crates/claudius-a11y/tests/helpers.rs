@@ -3,7 +3,9 @@
 //! `disclosure`, each `A11yExtra` field, and the `Ring` (inset and outer).
 
 use claudius_a11y::probe::{Snapshot, node_of};
-use claudius_a11y::{A11yExt as _, Invalid, Live, Place, Pressable as _, Ring, Role, Toggled};
+use claudius_a11y::{
+    A11yExt as _, Invalid, Live, Messages as _, Place, Pressable as _, Ring, Role, Toggled,
+};
 use claudius_gpui_theme::{ThemeName, hsla};
 use claudius_theme::Theme as Tokens;
 use gpui::{
@@ -112,11 +114,11 @@ fn a_disclosure_carries_expanded() {
 fn each_extra_lands_on_the_node() {
     let base = || div().id("x").role(Role::Dialog).aria_label("Confirm");
 
-    let n = node_of(base().a11y_live(Live::Polite));
+    let n = node_of(base().a11y_live(Live::Polite, "Saved"));
     assert_eq!(n.live(), Some(Live::Polite));
-    let n = node_of(base().a11y_live(Live::Assertive));
+    let n = node_of(base().a11y_live(Live::Assertive, "Saved"));
     assert_eq!(n.live(), Some(Live::Assertive));
-    let n = node_of(base().a11y_live(Live::Off));
+    let n = node_of(base().a11y_live(Live::Off, "Saved"));
     assert_eq!(n.live(), Some(Live::Off));
 
     assert!(node_of(base().a11y_modal(true)).modal());
@@ -162,7 +164,7 @@ fn the_extras_combine_and_keep_the_inner_node() {
             .aria_description("Sends the prompt")
             .a11y_disabled(true)
             .a11y_busy(true)
-            .a11y_live(Live::Polite)
+            .a11y_live(Live::Polite, "Saved")
             .a11y_modal(true)
             .a11y_required(true)
             .a11y_invalid(Invalid::Grammar)

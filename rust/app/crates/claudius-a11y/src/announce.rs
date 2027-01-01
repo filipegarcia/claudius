@@ -27,12 +27,11 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, accesskit::Live, div,
-    prelude::FluentBuilder as _, px,
+    Context, InteractiveElement as _, IntoElement, Render, SharedString, Styled as _, Task, Window,
+    accesskit::Live, div, px,
 };
 
-use crate::extra::A11yExtra;
+use crate::extra::{Message, Messages as _};
 
 /// From the clear to the message: the TS's `setTimeout(…, 100)`.
 pub const SETTLE: Duration = Duration::from_millis(100);
@@ -115,16 +114,12 @@ impl Render for Announcer {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let message = self.message.clone();
         // `sr-only`: 1 px, clipped, out of the flow; nothing painted.
-        A11yExtra::new(
-            div()
-                .id(self.id.clone())
-                .role(Role::Status)
-                .when(!message.is_empty(), |d| d.aria_value(message))
-                .absolute()
-                .w(px(1.))
-                .h(px(1.))
-                .overflow_hidden(),
-        )
-        .a11y_live(self.politeness.live())
+        div()
+            .id(self.id.clone())
+            .a11y_message(Message::Status, self.politeness.live(), message)
+            .absolute()
+            .w(px(1.))
+            .h(px(1.))
+            .overflow_hidden()
     }
 }

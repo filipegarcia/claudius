@@ -49,6 +49,7 @@ use crate::{Ring, hold, probe, scroll, scroller};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Extra {
     /// `aria-live`: `Polite` or `Assertive` (`Off` is written too).
+    /// [`Messages`] sets it with the text that is announced.
     pub live: Option<Live>,
     /// `aria-modal`.
     pub modal: bool,
@@ -283,6 +284,8 @@ pub struct A11yExtra<E> {
     holding: hold::Holding,
     /// A keyboard scroller's, when it is one.
     keys: Option<Keys<E>>,
+    /// [`Self::a11y_texts`], or [`Self::a11y_no_texts`].
+    texts: Option<bool>,
 }
 
 impl<E> A11yExtra<E> {
@@ -296,6 +299,7 @@ impl<E> A11yExtra<E> {
             area: None,
             holding: hold::Holding::default(),
             keys: None,
+            texts: None,
         }
     }
 
@@ -306,17 +310,25 @@ impl<E> A11yExtra<E> {
         }
     }
 
+    /// The plain texts drawn inside have nodes a screen reader reads, in the
+    /// order drawn, as a browser's text nodes (GF924). One in a control that
+    /// speaks for it (a button, a link, a heading, …) has none. For what is
+    /// drawn `deferred`, say it inside that.
+    pub fn a11y_texts(mut self) -> Self {
+        self.texts = Some(true);
+        self
+    }
+
+    /// The plain texts drawn inside have no nodes, whatever is around it or
+    /// inside: `aria-hidden`, a copy that only sizes a box.
+    pub fn a11y_no_texts(mut self) -> Self {
+        self.texts = Some(false);
+        self
+    }
+
     /// The properties it writes.
     pub fn extra(&self) -> Extra {
         self.extra
-    }
-
-    /// A live region: assistive technology reads its value (or name) out
-    /// when it changes, `Polite`ly after what it is reading or
-    /// `Assertive`ly at once.
-    pub fn a11y_live(mut self, live: Live) -> Self {
-        self.extra.live = Some(live);
-        self
     }
 
     /// A modal dialog: what is outside it is inert.
@@ -579,18 +591,57 @@ impl<E: Element> A11yExtra<E> {
     }
 }
 
-/// Starts an [`A11yExtra`] on any element: `.a11y_live(..)`,
+/// What an announcement is ([`Messages::a11y_message`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Message {
+    /// `role="status"`.
+    Status,
+    /// `role="alert"`.
+    Alert,
+}
+
+/// Elements whose text a screen reader says by itself, when they appear and
+/// when it changes. macOS reads a node's value then, never its name, so the
+/// text is part of the call (GF927): `tests/ratchet.rs` refuses the roles
+/// anywhere else. An empty text says nothing.
+pub trait Messages: StatefulInteractiveElement + Element + Sized {
+    /// `role="status"` or `role="alert"`: a message that reads `text`.
+    fn a11y_message(
+        self,
+        kind: Message,
+        live: Live,
+        text: impl Into<SharedString>,
+    ) -> A11yExtra<Self> {
+        let role = match kind {
+            Message::Status => Role::Status,
+            Message::Alert => Role::Alert,
+        };
+        self.role(role).a11y_live(live, text)
+    }
+
+    /// `aria-live` on an element that is no message (a count, a button whose
+    /// name changes), which has a role of its own.
+    fn a11y_live(self, live: Live, text: impl Into<SharedString>) -> A11yExtra<Self> {
+        let text = text.into();
+        let element = match text.is_empty() {
+            true => self,
+            false => self.aria_value(text),
+        };
+        let mut element = A11yExtra::new(element);
+        element.extra.live = Some(live);
+        element
+    }
+}
+
+impl<E: StatefulInteractiveElement + Element> Messages for E {}
+
+/// Starts an [`A11yExtra`] on any element: `.a11y_url(..)`,
 /// `.a11y_modal(..)`, …, or `.a11y()` with none (an element the probe
 /// records).
 pub trait A11yExt: Element + Sized {
     /// The element in an [`A11yExtra`] with no extra property.
     fn a11y(self) -> A11yExtra<Self> {
         A11yExtra::new(self)
-    }
-
-    /// See [`A11yExtra::a11y_live`].
-    fn a11y_live(self, live: Live) -> A11yExtra<Self> {
-        A11yExtra::new(self).a11y_live(live)
     }
 
     /// See [`A11yExtra::a11y_modal`].
@@ -616,6 +667,16 @@ pub trait A11yExt: Element + Sized {
     /// See [`A11yExtra::a11y_required`].
     fn a11y_required(self, required: bool) -> A11yExtra<Self> {
         A11yExtra::new(self).a11y_required(required)
+    }
+
+    /// See [`A11yExtra::a11y_texts`].
+    fn a11y_texts(self) -> A11yExtra<Self> {
+        A11yExtra::new(self).a11y_texts()
+    }
+
+    /// See [`A11yExtra::a11y_no_texts`].
+    fn a11y_no_texts(self) -> A11yExtra<Self> {
+        A11yExtra::new(self).a11y_no_texts()
     }
 
     /// See [`A11yExtra::a11y_url`].
@@ -744,7 +805,8 @@ impl<E: Element> Element for A11yExtra<E> {
             );
             area.state = Some(state);
         }
-        let state = match &mut self.inner {
+        let inner = &mut self.inner;
+        let mut element = |window: &mut Window| match inner {
             #[cfg(not(feature = "test-support"))]
             Inner::Plain(e) => e.prepaint(id, inspector, bounds, layout, window, cx),
             #[cfg(feature = "test-support")]
@@ -756,6 +818,23 @@ impl<E: Element> Element for A11yExtra<E> {
                 Prepainted::Seen(e.prepaint(id, inspector, bounds, same_mut(layout), window, cx))
             }
             Inner::Taken => unreachable!("the element is being moved"),
+        };
+        let texts = self.texts;
+        let element = |window: &mut Window| match texts {
+            Some(on) => window.with_a11y_texts(on, element),
+            None => element(window),
+        };
+        // A screen reader's "scroll into view" of what is inside, as Tab's
+        // reveal (GF925): in the area as it was last painted.
+        let state = match self.area.as_ref().and_then(|area| area.state.clone()) {
+            Some(area) => window.with_a11y_scroller(
+                move |target, window, cx| match area.area() {
+                    Some(area) => scroll::reveal_in(target, &area, window, cx),
+                    None => target,
+                },
+                element,
+            ),
+            None => element(window),
         };
         if let Some(id) = id
             && (self.always_record || probe::enabled())

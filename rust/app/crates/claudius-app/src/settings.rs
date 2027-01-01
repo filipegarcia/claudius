@@ -15,7 +15,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Role, scroll,
+};
 use claudius_chat::view::{PROMPT_LEADING, PROMPT_LEADING_2XL, REPLY_LEADING, REPLY_LEADING_2XL};
 use claudius_gpui_theme::resize::ResizeY;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
@@ -1763,6 +1765,8 @@ impl Render for SettingsScreen {
                     this.release_other_json_resizer();
                 }))
                 .child(page)
+                // GF924: "Record" follows its shortcut's name.
+                .a11y_texts()
         };
         let mut page = div()
             .w_full()
@@ -1777,8 +1781,7 @@ impl Render for SettingsScreen {
                 div()
                     .id("settings-save-error")
                     .debug_selector(|| "settings-save-error".into())
-                    .role(Role::Alert)
-                    .aria_label(notice.clone())
+                    .a11y_message(Message::Alert, Live::Assertive, notice.clone())
                     .flex()
                     .items_start()
                     .gap(px(8.))
@@ -1791,8 +1794,7 @@ impl Render for SettingsScreen {
                     .text_size(px(12.))
                     .text_color(Colors::step("red-300"))
                     .test_text(notice.clone())
-                    .child(SharedString::from(notice))
-                    .a11y(),
+                    .child(SharedString::from(notice)),
             );
         }
         page = page.child(self.scope_tabs(&c, cx));

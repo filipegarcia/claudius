@@ -320,36 +320,45 @@ fn nearest(lo: Pixels, hi: Pixels, view_lo: Pixels, view_hi: Pixels) -> Pixels {
 fn reveal(mut target: Bounds<Pixels>, area: &Rc<Area>, window: &mut Window, cx: &mut App) {
     let mut next = Some(area);
     while let Some(area) = next {
-        let view = area.handle.bounds();
-        let max = area.handle.max_offset();
-        let offset = area.handle.offset();
-        let mut to = offset;
-        if area.axes.x && max.x > px(0.) {
-            let dx = nearest(target.left(), target.right(), view.left(), view.right());
-            to.x = (offset.x + dx).clamp(-max.x, px(0.));
-        }
-        if area.axes.y && max.y > px(0.) {
-            let view_top = (view.top() + area.top_inset.max(px(0.))).min(view.bottom());
-            let dy = nearest(target.top(), target.bottom(), view_top, view.bottom());
-            to.y = (offset.y + dy).clamp(-max.y, px(0.));
-        }
-        let delta = point(to.x - offset.x, to.y - offset.y);
-        if delta != Point::default() {
-            area.handle.set_offset(to);
-            if let Some(listener) = &area.listener {
-                listener(&FocusScrolled { delta }, window, cx);
-            }
-            window.refresh();
-        }
-        // What the area around this one has to show: the part of the
-        // control this area shows now.
-        target = Bounds::new(
-            point(target.left() + delta.x, target.top() + delta.y),
-            target.size,
-        )
-        .intersect(&view);
+        target = reveal_in(target, area, window, cx);
         next = area.parent.as_ref();
     }
+}
+
+/// Scrolls `target` into `area` alone. Returns what the area around this one
+/// has to show: the part of the target this area shows now.
+pub(crate) fn reveal_in(
+    target: Bounds<Pixels>,
+    area: &Area,
+    window: &mut Window,
+    cx: &mut App,
+) -> Bounds<Pixels> {
+    let view = area.handle.bounds();
+    let max = area.handle.max_offset();
+    let offset = area.handle.offset();
+    let mut to = offset;
+    if area.axes.x && max.x > px(0.) {
+        let dx = nearest(target.left(), target.right(), view.left(), view.right());
+        to.x = (offset.x + dx).clamp(-max.x, px(0.));
+    }
+    if area.axes.y && max.y > px(0.) {
+        let view_top = (view.top() + area.top_inset.max(px(0.))).min(view.bottom());
+        let dy = nearest(target.top(), target.bottom(), view_top, view.bottom());
+        to.y = (offset.y + dy).clamp(-max.y, px(0.));
+    }
+    let delta = point(to.x - offset.x, to.y - offset.y);
+    if delta != Point::default() {
+        area.handle.set_offset(to);
+        if let Some(listener) = &area.listener {
+            listener(&FocusScrolled { delta }, window, cx);
+        }
+        window.refresh();
+    }
+    Bounds::new(
+        point(target.left() + delta.x, target.top() + delta.y),
+        target.size,
+    )
+    .intersect(&view)
 }
 
 /// Marks a scrolling element as a scroll area that follows the keyboard

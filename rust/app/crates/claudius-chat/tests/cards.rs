@@ -762,9 +762,10 @@ fn a_call_auto_mode_skipped_reads_not_run() {
 
 // ------------------------------------------------ U06d: pulse and scroll
 
-/// How often the view asks to redraw while the clock runs `ms` in 10 ms
-/// steps (each step drawn, as a real frame loop would).
-fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
+/// How often what pulses or spins moved while the clock ran `ms` in 10 ms
+/// steps: a change of the finished picture, for which the view doesn't ask to
+/// be drawn (GF836; its counters may, once a second).
+fn moves(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
     let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let c = count.clone();
     let sub = cx.update(|_, cx| {
@@ -772,12 +773,16 @@ fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -
             c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })
     });
+    let before = cx.update(|window, _| window.live_ticks());
     for _ in 0..ms / 10 {
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(10));
         settle(cx);
     }
     drop(sub);
-    count.load(std::sync::atomic::Ordering::SeqCst)
+    let redraws = count.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(redraws <= 1, "{redraws} redraws in {ms} ms");
+    cx.update(|window, _| window.live_ticks()) - before
 }
 
 #[test]
@@ -801,23 +806,21 @@ fn a_running_call_pulses_until_its_result_lands() {
     ));
     assert!(drawn(cx, "tool-call-pulse"));
     assert!(drawn(cx, "tool-call-running"));
-    // 30 frames a second at most (a frame lands on the 10 ms step after
-    // its 33 ms): about 9 in 350 ms, not 60 fps's 17 or the 1 s timer's one.
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws while pulsing");
+    // 30 times a second at most (one lands on the 10 ms step after its
+    // 33 ms): about 9 in 350 ms.
+    let n = moves(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} moves while pulsing");
     // `infinite`: past a 2 s cycle it keeps going.
     cx.executor().advance_clock(Duration::from_millis(2_500));
     settle(cx);
-    // About 5 frames in 200 ms; the 1 s timer adds one at most.
-    assert!(redraws(&view, cx, 200) >= 4, "the pulse repeats");
+    // About 5 in 200 ms.
+    assert!(moves(&view, cx, 200) >= 4, "the pulse repeats");
     while src.advance("run") {}
     settle(cx);
     assert_eq!(status(&view, cx, "toolu_1"), CallStatus::Ok);
     assert!(!drawn(cx, "tool-call-pulse"));
     assert!(!drawn(cx, "tool-call-running"));
-    // The frame the last pulse already asked for still lands; then none.
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(redraws(&view, cx, 350), 0, "the pulse stops with the call");
+    assert_eq!(moves(&view, cx, 350), 0, "the pulse stops with the call");
 }
 
 #[test]
@@ -851,10 +854,8 @@ fn a_running_calls_elapsed_time_has_its_title_as_a_tooltip() {
 
 #[test]
 fn the_working_rows_spinner_and_a_calls_pulse_share_one_frame_budget() {
-    // U27a1: the working row mounts with the turn, the call's dot some
-    // frames later. Each on a timer of its own, they would run out of
-    // step and draw the transcript twice as often; on the view's one
-    // timer, two animations cost what one does.
+    // U27a1: the working row mounts with the turn, the call's dot some time
+    // later. Both move on the window's one clock, so two cost what one does.
     let mut app = app();
     let mut s = Script::new("run", DEMO_START_MS);
     s.ready().replay_done();
@@ -868,17 +869,16 @@ fn the_working_rows_spinner_and_a_calls_pulse_share_one_frame_budget() {
     let (view, cx) = open(&mut app, &src, "run", 800.);
     assert!(drawn(cx, "working-row-spinner"));
     assert!(!drawn(cx, "tool-call-pulse"));
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws while spinning");
-    // The call arrives 20 ms into the spinner's frame.
+    // (These windows load no icons: that it turns is `spinner_pixels.rs`'s.)
+    moves(&view, cx, 350);
     cx.executor().advance_clock(Duration::from_millis(20));
     settle(cx);
     while src.advance("run") {}
     settle(cx);
     assert!(drawn(cx, "tool-call-pulse"));
     assert!(drawn(cx, "working-row-spinner"));
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws while both animate");
+    let n = moves(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} moves while both animate");
 }
 
 #[test]
@@ -897,7 +897,7 @@ fn a_settled_transcript_has_no_pulse() {
     ] {
         assert!(!drawn(cx, sel), "{sel}");
     }
-    assert_eq!(redraws(&view, cx, 200), 0);
+    assert_eq!(moves(&view, cx, 200), 0);
 }
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
@@ -1006,5 +1006,5 @@ fn a_running_workflow_pulses_its_chip_and_live_summary() {
     assert!(drawn(cx, "workflow-body"));
     assert!(drawn(cx, "chip-pulse"));
     assert!(drawn(cx, "workflow-live-pulse"));
-    assert!(redraws(&view, cx, 200) > 0);
+    assert!(moves(&view, cx, 200) > 0);
 }

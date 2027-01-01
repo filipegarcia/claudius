@@ -32,7 +32,9 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Live, PaneExt as _, Pressable as _, Role as A11yRole};
+use claudius_a11y::{
+    A11yExt as _, Live, Message, Messages as _, PaneExt as _, Pressable as _, Role as A11yRole,
+};
 use claudius_agent::js::{parse_int, prop, truthy};
 use claudius_client::ClientEnv;
 use claudius_client::effect::Effect;
@@ -287,8 +289,7 @@ pub(crate) fn skipped_notice_el(
     Some(
         row("skipped-session-notice", &amber)
             .id("skipped-session-notice")
-            .role(A11yRole::Status)
-            .aria_value(n.text.clone())
+            .a11y_message(Message::Status, Live::Polite, n.text.clone())
             .child(icon(IconName::ShieldAlert, 14., amber.text))
             .child(div().min_w_0().child(runs(
                 &n.text,
@@ -311,7 +312,6 @@ pub(crate) fn skipped_notice_el(
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_skipped_boot_session(cx)))
                     .a11y(),
             )
-            .a11y_live(Live::Polite)
             .into_any_element(),
     )
 }
@@ -1166,8 +1166,7 @@ fn panel_el(p: &NoticePanel, wide: bool, h: &NoticeHost, c: &Colors) -> AnyEleme
     };
     div()
         .id(pane)
-        .role(A11yRole::Status)
-        .aria_value(live_text)
+        .a11y_message(Message::Status, Live::Polite, live_text)
         .debug_selector(move || pane.into())
         .flex_none()
         .border_t_1()
@@ -1199,7 +1198,6 @@ fn panel_el(p: &NoticePanel, wide: bool, h: &NoticeHost, c: &Colors) -> AnyEleme
                 .child(x),
         )
         .children(warning)
-        .a11y_live(Live::Polite)
         .pane(pane)
         .into_any_element()
 }

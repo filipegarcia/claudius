@@ -91,7 +91,8 @@ use gpui_kit::{
 };
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, scroll, tab_leaves,
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Role, scroll,
+    tab_leaves,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
@@ -1565,16 +1566,13 @@ impl MemoryScreen {
         let tilde_notice = cm.config_dir_tilde_notice().map(|text| {
             amber_bar("claudemd-config-dir-tilde-notice")
                 .id("claudemd-config-dir-tilde-notice")
-                .role(Role::Status)
-                .aria_value(text.clone())
+                .a11y_message(Message::Status, Live::Polite, text.clone())
                 .child(div().min_w_0().flex_1().child(text))
-                .a11y()
         });
         let config_dir_notice = p.stranded_config_dir_notice().map(|text| {
             amber_bar("claudemd-config-dir-notice")
                 .id("claudemd-config-dir-notice")
-                .role(Role::Status)
-                .aria_value(text.clone())
+                .a11y_message(Message::Status, Live::Polite, text.clone())
                 .child(div().min_w_0().flex_1().child(text))
                 .child(
                     hit("claudemd-config-dir-notice-dismiss")
@@ -1591,7 +1589,6 @@ impl MemoryScreen {
                         }))
                         .a11y(),
                 )
-                .a11y()
         });
         let encoding_notice = cm.encoding_notice().map(|text| {
             amber_bar("claudemd-encoding-notice").child(div().min_w_0().flex_1().child(text))
@@ -1661,9 +1658,7 @@ impl MemoryScreen {
                 d.child(
                     error_bar("claudemd-save-error", e.clone())
                         .id("claudemd-save-error")
-                        .role(Role::Alert)
-                        .aria_value(e)
-                        .a11y_live(Live::Assertive),
+                        .a11y_message(Message::Alert, Live::Assertive, e),
                 )
             })
             .child(content)
@@ -2607,9 +2602,7 @@ impl MemoryScreen {
             d.child(
                 tag("memory-save-conflict")
                     .id("memory-save-conflict")
-                    .role(Role::Alert)
-                    .aria_value(conflict.clone())
-                    .a11y_live(Live::Assertive)
+                    .a11y_message(Message::Alert, Live::Assertive, conflict.clone())
                     .mt(px(8.))
                     .flex()
                     .flex_none()

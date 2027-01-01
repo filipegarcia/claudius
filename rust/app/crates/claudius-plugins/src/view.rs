@@ -47,7 +47,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, Invalid, Live, Pressable as _, Role, scroll,
+    A11yExt as _, A11yExtra, FocusScroll as _, Invalid, Live, Message, Messages as _,
+    Pressable as _, Role, scroll,
 };
 use claudius_dialog::{Ids as DialogIds, PageDialog, Spec as DialogSpec};
 use claudius_gpui_theme::clamp::clamped_text;
@@ -1010,8 +1011,7 @@ impl PluginsScreen {
                 d.child(
                     // page.tsx:938-947: `role="alert"`.
                     hit(format!("plugin-option-error-{id}"))
-                        .role(Role::Alert)
-                        .aria_label(e.clone())
+                        .a11y_message(Message::Alert, Live::Assertive, e.clone())
                         .mb(px(8.))
                         .flex()
                         .items_start()
@@ -1029,8 +1029,7 @@ impl PluginsScreen {
                             14.,
                             h(step("amber-400")),
                         )))
-                        .child(div().min_w_0().flex_1().child(e))
-                        .a11y_live(Live::Assertive),
+                        .child(div().min_w_0().flex_1().child(e)),
                 )
             })
             .child(list)
@@ -1411,12 +1410,15 @@ impl Render for PluginsScreen {
 /// its text.
 fn settings_invalid(scope: Scope, path: &str, reason: &str) -> A11yExtra<Stateful<Div>> {
     hit("plugin-settings-invalid")
-        .role(Role::Alert)
-        .aria_label(format!(
-            "{} {path} {}",
-            types::settings_invalid_title(scope),
-            types::settings_invalid_body(reason)
-        ))
+        .a11y_message(
+            Message::Alert,
+            Live::Assertive,
+            format!(
+                "{} {path} {}",
+                types::settings_invalid_title(scope),
+                types::settings_invalid_body(reason)
+            ),
+        )
         .rounded(px(8.))
         .border_1()
         .border_color(a(step("amber-500"), 30.))
@@ -1449,7 +1451,6 @@ fn settings_invalid(scope: Scope, path: &str, reason: &str) -> A11yExtra<Statefu
                 .text_color(a(step("amber-100"), 90.))
                 .child(types::settings_invalid_body(reason)),
         )
-        .a11y_live(Live::Assertive)
 }
 
 /// `PluginErrorsSection` (page.tsx:735): nothing for a clean load.
@@ -2078,8 +2079,7 @@ impl PluginsScreen {
             let msg = types::available_error_text(err);
             let red3 = h(step("red-300"));
             hit("plugins-available-error")
-                .role(Role::Alert)
-                .aria_label(msg.clone())
+                .a11y_message(Message::Alert, Live::Assertive, msg.clone())
                 .px(px(16.))
                 .py(px(32.))
                 .flex()
@@ -2095,7 +2095,6 @@ impl PluginsScreen {
                         .child(icon("AlertTriangle", 16., red3)),
                 )
                 .child(msg)
-                .a11y_live(Live::Assertive)
                 .into_any_element()
         } else if p.available.is_empty() && !p.available_loading {
             tag("plugin-catalog-empty")
@@ -2344,8 +2343,7 @@ impl PluginsScreen {
             section = section.child(
                 // page.tsx:228-237: `role="alert"`.
                 hit("plugin-toggle-error")
-                    .role(Role::Alert)
-                    .aria_label(e.clone())
+                    .a11y_message(Message::Alert, Live::Assertive, e.clone())
                     .mb(px(8.))
                     .flex()
                     .items_start()
@@ -2364,8 +2362,7 @@ impl PluginsScreen {
                             .mt(px(1.))
                             .child(icon("AlertTriangle", 14., amber4)),
                     )
-                    .child(div().min_w_0().flex_1().child(e.clone()))
-                    .a11y_live(Live::Assertive),
+                    .child(div().min_w_0().flex_1().child(e.clone())),
             );
         }
         if rows.is_empty() {

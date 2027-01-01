@@ -42,8 +42,8 @@ use std::time::Duration;
 
 use chrono::Local;
 use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Role, held_row, scroll,
-    tab_leaves,
+    A11yExt as _, A11yExtra, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Role,
+    held_row, scroll, tab_leaves,
 };
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
@@ -1283,8 +1283,7 @@ impl ScheduleScreen {
         Some(
             tagged("schedule-read-only")
                 .id("schedule-read-only")
-                .role(Role::Status)
-                .aria_label(why.note())
+                .a11y_message(Message::Status, Live::Polite, why.note())
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1302,8 +1301,7 @@ impl ScheduleScreen {
                         .min_w_0()
                         .test_text(why.note())
                         .child(why.note()),
-                )
-                .a11y(),
+                ),
         )
     }
 
@@ -1850,8 +1848,11 @@ impl ScheduleScreen {
                 // page.tsx:633-636: `role="status"` (a polite live region),
                 // read as its text.
                 .id("schedule-skip-banner")
-                .role(Role::Status)
-                .aria_label(format!("Last run didn't start {why}"))
+                .a11y_message(
+                    Message::Status,
+                    Live::Polite,
+                    format!("Last run didn't start {why}"),
+                )
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1869,7 +1870,6 @@ impl ScheduleScreen {
                         .child("Last run didn't start"),
                 )
                 .child(div().min_w_0().truncate().text_color(muted).child(why))
-                .a11y_live(Live::Polite)
         });
         let runs = self.runs_list(p, now, runs_scroll, c, cx);
         let pane = match p.active_run() {

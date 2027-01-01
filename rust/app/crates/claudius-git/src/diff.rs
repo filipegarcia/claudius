@@ -2,6 +2,9 @@
 //! hunk-aware unified-diff parsing (CC 2.1.335) and large-diff paging
 //! (CC 2.1.341).
 
+use std::sync::{Arc, OnceLock};
+
+use crate::editor::{added_lines, removed_lines, stripe_tooltips};
 use crate::types::js_number;
 
 /// `DIFF_ROW_PAGE` (`DiffViewer.tsx:33`, CC 2.1.341): render the first 2,000
@@ -11,6 +14,16 @@ pub const DIFF_ROW_PAGE: usize = 2000;
 /// Hidden-row count above which the footer warns that showing all rows can
 /// take a few seconds (`DiffViewer.tsx:102`, `5b8a6057`).
 pub const DIFF_SHOW_ALL_WARN_THRESHOLD: usize = 20_000;
+
+thread_local! {
+    static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many diffs this thread has parsed (tests).
+#[doc(hidden)]
+pub fn diffs_parsed() -> usize {
+    PARSED.with(std::cell::Cell::get)
+}
 
 /// `DiffRow` (`lib/shared/unified-diff.ts`; the viewer's `Line`): one row of
 /// the viewer. TS names: `Ctx` is `context` with `oldLine` / `newLine`, an
@@ -167,6 +180,7 @@ pub fn hunk_starts(raw: &str) -> Option<(f64, f64)> {
 /// - `\ No newline at end of file` is [`Line::Meta`] and consumes no count;
 /// - any other line ends the hunk early and is classified as between hunks.
 pub fn parse_unified_diff(diff: &str) -> Vec<Line> {
+    PARSED.with(|n| n.set(n.get() + 1));
     let mut out = Vec::new();
     if diff.is_empty() {
         return out;
@@ -306,6 +320,34 @@ pub fn parse_unified_diff(diff: &str) -> Vec<Line> {
     out
 }
 
+/// A diff's text, parsed once (GF876), with what the page draws from it at
+/// each frame: the TS keeps the same with `useMemo`.
+#[derive(Debug)]
+pub struct ParsedDiff {
+    pub lines: Vec<Line>,
+    /// `addedLineNumbers` / `removedLineNumbers`.
+    pub added: Vec<f64>,
+    pub removed: Vec<f64>,
+    tooltips: OnceLock<Vec<(f64, Arc<str>)>>,
+}
+
+impl ParsedDiff {
+    pub fn new(text: &str) -> ParsedDiff {
+        let lines = parse_unified_diff(text);
+        ParsedDiff {
+            added: added_lines(&lines),
+            removed: removed_lines(&lines),
+            lines,
+            tooltips: OnceLock::new(),
+        }
+    }
+
+    /// The gutter's tooltips, made when first asked for.
+    pub fn tooltips(&self) -> &[(f64, Arc<str>)] {
+        self.tooltips.get_or_init(|| stripe_tooltips(&self.lines))
+    }
+}
+
 /// `countDiffLines` (`lib/shared/unified-diff.ts`): added / removed line
 /// totals matching `git diff --numstat` for text diffs.
 pub fn count_diff_lines(diff: &str) -> (usize, usize) {
@@ -391,29 +433,46 @@ pub fn page_diff_rows(lines: &[Line], limit: usize) -> DiffPage<'_> {
 }
 
 /// What the diff pane shows (DiffViewer.tsx:72): loading, the error, the
-/// binary notice, "No textual changes.", or the rows.
+/// binary notice, "No textual changes.", or the rows (owned, or
+/// [`diff_rows_view`]'s borrowed ones).
 #[derive(Clone, Debug, PartialEq)]
-pub enum DiffView {
+pub enum DiffView<R = Vec<Line>, E = String> {
     Loading,
-    Error(String),
+    Error(E),
     Binary,
     Empty,
-    Rows(Vec<Line>),
+    Rows(R),
 }
 
 /// The viewer's branches, in its order.
 pub fn diff_view(diff: &str, binary: bool, loading: bool, error: Option<&str>) -> DiffView {
+    let lines = parse_unified_diff(diff);
+    match diff_rows_view(&lines, binary, loading, error) {
+        DiffView::Loading => DiffView::Loading,
+        DiffView::Error(e) => DiffView::Error(e.into()),
+        DiffView::Binary => DiffView::Binary,
+        DiffView::Empty => DiffView::Empty,
+        DiffView::Rows(_) => DiffView::Rows(lines),
+    }
+}
+
+/// [`diff_view`] of a parsed diff's `lines` (none: an empty diff).
+pub fn diff_rows_view<'a>(
+    lines: &'a [Line],
+    binary: bool,
+    loading: bool,
+    error: Option<&'a str>,
+) -> DiffView<&'a [Line], &'a str> {
     if loading {
         return DiffView::Loading;
     }
     if let Some(e) = error.filter(|e| !e.is_empty()) {
-        return DiffView::Error(e.into());
+        return DiffView::Error(e);
     }
     if binary {
         return DiffView::Binary;
     }
-    let lines = parse_unified_diff(diff);
-    if diff.is_empty() || lines.is_empty() {
+    if lines.is_empty() {
         return DiffView::Empty;
     }
     DiffView::Rows(lines)

@@ -119,6 +119,14 @@ pub fn set_level(level: f64, cx: &mut App) {
 fn zoom_every_window(cx: &mut App) {
     let zoom = factor(level(cx));
     for handle in cx.windows() {
+        // The in-app browser's window shows the web at its own size, as a
+        // `BrowserWindow` of another site does.
+        if handle
+            .downcast::<claudius_webview::browser::BrowserView>()
+            .is_some()
+        {
+            continue;
+        }
         let _ = handle.update(cx, |_, window, cx| window.set_zoom_factor(zoom, cx));
     }
 }

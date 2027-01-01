@@ -3,7 +3,7 @@
 //! command, the retry line, a cooldown tip's record) and a prompt's footer
 //! (`UserMessage`: Copy, Restore files' dry run / preview / confirm /
 //! result, Rewind here's fork), over a source whose requests a test
-//! answers; the spinners' and a streaming reply's dot's frames (U27a1a).
+//! answers; how the spinners and a streaming reply's dot move (U27a1a).
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -695,9 +695,10 @@ fn a_replaced_restore_drops_its_late_reply_and_a_prompt_that_left_takes_its_dial
     assert!(!drawn(cx, "user-copy"));
 }
 
-/// How often the view asks to redraw while the clock runs `ms` in 10 ms
-/// steps (each step drawn, as a real frame loop would).
-fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
+/// How often what pulses or spins moved while the clock ran `ms` in 10 ms
+/// steps: a change of the finished picture, for which the view doesn't ask to
+/// be drawn (GF836; its counters may, once a second).
+fn moves(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
     let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let c = count.clone();
     let sub = cx.update(|_, cx| {
@@ -705,12 +706,16 @@ fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -
             c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })
     });
+    let before = cx.update(|window, _| window.live_ticks());
     for _ in 0..ms / 10 {
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(10));
         settle(cx);
     }
     drop(sub);
-    count.load(std::sync::atomic::Ordering::SeqCst)
+    let redraws = count.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(redraws <= 1, "{redraws} redraws in {ms} ms");
+    cx.update(|window, _| window.live_ticks()) - before
 }
 
 #[test]
@@ -719,27 +724,20 @@ fn working_row_spinner_animates_and_respects_reduced_motion() {
     let src = Arc::new(Source::default());
     let (view, cx) = open(&mut app, &src, vec![]);
     assert!(!drawn(cx, "working-row-spinner"));
-    assert_eq!(redraws(&view, cx, 100), 0);
+    assert_eq!(moves(&view, cx, 100), 0);
 
-    // Pending while connected: Loader2 spins (`with_animation` 1s repeat).
+    // Pending while connected: Loader2 spins, which draws nothing. (These
+    // windows load no icons: that it turns is `spinner_pixels.rs`'s.)
     src.set(|s| s.pending = true);
     settle(cx);
     assert!(drawn(cx, "working-row-spinner"));
-    assert!(redraws(&view, cx, 200) > 0, "working spinner animates");
-    cx.executor().advance_clock(Duration::from_millis(1_100));
-    settle(cx);
-    assert!(
-        redraws(&view, cx, 200) > 0,
-        "working spinner repeats past 1s"
-    );
+    moves(&view, cx, 200);
 
     // Disconnected swaps to the static WifiOff icon and stops spinning.
     src.set(|s| s.stream_status = "reconnecting");
     settle(cx);
     assert!(drawn(cx, "working-row-disconnected"));
     assert!(!drawn(cx, "working-row-spinner"));
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(redraws(&view, cx, 200), 0, "disconnected icon is static");
 
     // Reconnected: spinner returns, and reduced motion stills it.
     src.set(|s| s.stream_status = "connected");
@@ -748,8 +746,7 @@ fn working_row_spinner_animates_and_respects_reduced_motion() {
     cx.update(|_, cx| cx.set_reduce_motion(true));
     settle(cx);
     assert!(drawn(cx, "working-row-spinner"));
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(redraws(&view, cx, 200), 0, "reduced motion stills spinner");
+    assert_eq!(moves(&view, cx, 200), 0, "reduced motion stills spinner");
 
     // Turn ends: spinner unmounts.
     src.set(|s| s.pending = false);
@@ -766,25 +763,18 @@ fn restore_files_spinner_animates_while_loading_and_respects_reduced_motion() {
     settle(cx);
     assert!(drawn(cx, "restore-files-button"));
     assert!(!drawn(cx, "restore-files-spinner"));
-    assert_eq!(redraws(&view, cx, 100), 0);
+    assert_eq!(moves(&view, cx, 100), 0);
 
     // Loading: History swaps to spinning Loader2.
     click(cx, "restore-files-button");
     assert!(drawn(cx, "restore-files-spinner"));
-    assert!(redraws(&view, cx, 200) > 0, "restore spinner animates");
-    cx.executor().advance_clock(Duration::from_millis(1_100));
-    settle(cx);
-    assert!(
-        redraws(&view, cx, 200) > 0,
-        "restore spinner repeats past 1s"
-    );
+    moves(&view, cx, 200);
 
     // Reduced motion keeps the icon rendered but stills the animation.
     cx.update(|_, cx| cx.set_reduce_motion(true));
     settle(cx);
     assert!(drawn(cx, "restore-files-spinner"));
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(redraws(&view, cx, 200), 0, "reduced motion stills spinner");
+    assert_eq!(moves(&view, cx, 200), 0, "reduced motion stills spinner");
 
     // Reply lands: back to static History, no redraws even with motion on.
     cx.update(|_, cx| cx.set_reduce_motion(false));
@@ -795,8 +785,57 @@ fn restore_files_spinner_animates_while_loading_and_respects_reduced_motion() {
     settle(cx);
     assert!(drawn(cx, "restore-files-preview"));
     assert!(!drawn(cx, "restore-files-spinner"));
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(redraws(&view, cx, 200), 0, "spinner stops after loading");
+    assert_eq!(moves(&view, cx, 200), 0, "spinner stops after loading");
+}
+
+/// A skill's move to the background is spoken: macOS reads a live node's
+/// value (GF927).
+#[test]
+fn a_skills_move_to_the_background_is_spoken() {
+    for (status, body, selector, said) in [
+        (
+            200,
+            r#"{"backgrounded":true}"#,
+            "bg-moved-skill-1",
+            "Moving to background…",
+        ),
+        (
+            200,
+            r#"{"backgrounded":false}"#,
+            "bg-refused-skill-1",
+            "Can't run this skill in the background",
+        ),
+        (
+            500,
+            "err",
+            "bg-refused-skill-1",
+            "Couldn't move to background",
+        ),
+    ] {
+        claudius_a11y::probe::enable();
+        let mut app = app();
+        let src = Arc::new(Source::default());
+        let (_view, cx) = open(&mut app, &src, vec![]);
+        let skill = DisplayBlock::ToolUse {
+            id: "skill-1".into(),
+            name: "Skill".into(),
+            input: json!({"skill": "deploy"}),
+            result: None,
+            started_at: None,
+        };
+        src.set(|s| {
+            s.messages[1] = Arc::new(DisplayMessage::new("a1", Role::Assistant, vec![skill]));
+            s.pending = true;
+        });
+        settle(cx);
+        src.reply(status, body);
+        click(cx, "tool-call-run-in-background");
+        let node = cx
+            .update(|window, _| claudius_a11y::probe::find(window, selector))
+            .expect(selector);
+        assert_eq!(node.value(), Some(said));
+        assert_eq!(node.live(), Some(claudius_a11y::Live::Polite));
+    }
 }
 
 /// `reply`, streaming.
@@ -807,16 +846,13 @@ fn streaming(uuid: &str, text: &str) -> Arc<DisplayMessage> {
 }
 
 /// U27a1a: a streaming reply's header dot pulses (`streamingLive ?
-/// "animate-pulse"`, AssistantMessage.tsx:96) on the view's one frame
-/// timer. The working row's spinner is under it for the whole turn, and
-/// the reply starts streaming some frames after the spinner started: on
-/// timers of their own the two would run out of step and draw the
-/// transcript twice as often. A delta's redraw between two frames asks
-/// for no frame of its own. The dot is still while the stream reconnects
+/// "animate-pulse"`, AssistantMessage.tsx:96) on the window's
+/// one clock, with the working row's spinner under it for the whole turn.
+/// The dot is still while the stream reconnects
 /// (`!disconnected`, :75) and under reduced motion, and stops with the
 /// stream.
 #[test]
-fn a_streaming_replys_dot_pulses_on_the_views_one_frame_budget() {
+fn a_streaming_replys_dot_pulses_with_the_spinner() {
     let mut app = app();
     let src = Arc::new(Source::default());
     let (view, cx) = open(&mut app, &src, vec![]);
@@ -825,32 +861,29 @@ fn a_streaming_replys_dot_pulses_on_the_views_one_frame_budget() {
         !drawn(cx, "assistant-dot-pulse"),
         "a settled reply's is still"
     );
-    assert_eq!(redraws(&view, cx, 100), 0);
+    assert_eq!(moves(&view, cx, 100), 0);
 
     // The turn runs: the spinner alone.
     src.set(|s| s.pending = true);
     settle(cx);
     assert!(drawn(cx, "working-row-spinner"));
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws while spinning");
+    moves(&view, cx, 350);
 
-    // The reply starts streaming 20 ms into the spinner's frame.
-    cx.executor().advance_clock(Duration::from_millis(20));
-    settle(cx);
+    // The reply starts streaming.
     src.set(|s| s.messages[1] = streaming("a1", "hi"));
     settle(cx);
     assert!(drawn(cx, "assistant-dot-pulse"));
     assert!(drawn(cx, "assistant-dot"));
     assert!(drawn(cx, "working-row-spinner"));
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws while both animate");
+    let n = moves(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} moves while streaming");
 
     // A delta lands 5 ms into a frame.
     cx.executor().advance_clock(Duration::from_millis(5));
     src.set(|s| s.messages[1] = streaming("a1", "hi there"));
     settle(cx);
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws after a delta");
+    let n = moves(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} moves after a delta");
 
     // A question pending hides the working row (MessageList.tsx:727-729):
     // the dot alone keeps the same pace.
@@ -864,39 +897,32 @@ fn a_streaming_replys_dot_pulses_on_the_views_one_frame_budget() {
     settle(cx);
     assert!(!drawn(cx, "working-row-spinner"));
     assert!(drawn(cx, "assistant-dot-pulse"));
-    let n = redraws(&view, cx, 350);
-    assert!((6..=12).contains(&n), "{n} redraws with the dot alone");
+    let n = moves(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} moves with the dot alone");
 
     // Reconnecting (CC 2.1.302): the dot stays, without its pulse.
     src.set(|s| s.stream_status = "reconnecting");
     settle(cx);
     assert!(drawn(cx, "assistant-dot"));
     assert!(!drawn(cx, "assistant-dot-pulse"));
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(redraws(&view, cx, 200), 0, "still while reconnecting");
+    assert_eq!(moves(&view, cx, 200), 0, "still while reconnecting");
 
     // Reconnected, under reduced motion: drawn, and still.
     cx.update(|_, cx| cx.set_reduce_motion(true));
     src.set(|s| s.stream_status = "connected");
     settle(cx);
     assert!(drawn(cx, "assistant-dot-pulse"));
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(redraws(&view, cx, 200), 0, "reduced motion stills the dot");
+    assert_eq!(moves(&view, cx, 200), 0, "reduced motion stills the dot");
     cx.update(|_, cx| cx.set_reduce_motion(false));
     settle(cx);
-    assert!(redraws(&view, cx, 200) >= 4, "it pulses again");
+    assert!(moves(&view, cx, 200) >= 4, "it pulses again");
 
     // The stream ends: the dot stays, still, and the frames stop.
     src.set(|s| s.messages[1] = reply("a1", "hi there"));
     settle(cx);
     assert!(drawn(cx, "assistant-dot"));
     assert!(!drawn(cx, "assistant-dot-pulse"));
-    assert!(redraws(&view, cx, 100) <= 1);
-    assert_eq!(
-        redraws(&view, cx, 350),
-        0,
-        "the pulse stops with the stream"
-    );
+    assert_eq!(moves(&view, cx, 350), 0, "the pulse stops with the stream");
 }
 
 /// The visible text drawn inside `selector` in a fresh frame, in paint
