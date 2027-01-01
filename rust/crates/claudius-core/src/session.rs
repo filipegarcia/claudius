@@ -4929,6 +4929,19 @@ impl Session {
         })
     }
 
+    /// What became of the message `uuid` if this chat has it already: its
+    /// sender lost the answer and asks again (GF827). A message without an id
+    /// of its own is always new.
+    pub fn taken(&self, uuid: &Value) -> Option<Submitted> {
+        let id = uuid.as_str().filter(|id| !id.is_empty())?;
+        self.with(|st| {
+            if st.queue.iter().any(|r| r.uuid == *uuid) {
+                return Some(Submitted::Queued);
+            }
+            st.sent.has(id).then_some(Submitted::Sent)
+        })
+    }
+
     /// The `input` route's decision, in one step with what it decides: send
     /// the message now, or queue it (asked to, or in "wait" mode while Claude
     /// is busy or earlier messages wait). The server is the only one that
@@ -4937,6 +4950,9 @@ impl Session {
     pub fn submit(&self, m: NewMessage) -> anyhow::Result<Submitted> {
         let order = self.ordered();
         self.load_queue(&order);
+        if let Some(taken) = self.taken(&m.uuid) {
+            return Ok(taken);
+        }
         let queue = m.force_queue
             || self.with(|st| {
                 let waits = || st.queue.iter().any(|r| !r.held_by_stop);

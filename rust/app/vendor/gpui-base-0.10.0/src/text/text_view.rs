@@ -61,6 +61,17 @@ impl TextViewDefaults {
         self.code_block_highlighter.clone()
     }
 
+    /// Claudius GF726: [`Self::with_code_block_highlighter`] with one shared
+    /// by several themes, as `TextView::shared_code_block_highlighter`.
+    #[doc(hidden)]
+    pub fn with_shared_code_block_highlighter(
+        mut self,
+        highlighter: Arc<CodeBlockHighlighterFn>,
+    ) -> Self {
+        self.code_block_highlighter = Some(highlighter);
+        self
+    }
+
     /// Sets the syntax highlighter used for fenced code blocks.
     pub fn with_code_block_highlighter<F>(mut self, highlighter: F) -> Self
     where

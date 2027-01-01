@@ -71,6 +71,8 @@ struct State {
     tab_saves_fail: bool,
     /// Initial drafts passed to `create_session_with_draft`, by session id.
     initial_drafts: BTreeMap<String, String>,
+    /// How often the workspace list was read.
+    workspace_reads: usize,
 }
 
 /// Clones share the data (and its subscribers).
@@ -91,6 +93,7 @@ impl FixtureShellData {
                 icons: BTreeMap::new(),
                 tab_saves_fail: false,
                 initial_drafts: BTreeMap::new(),
+                workspace_reads: 0,
             })),
             subscribers: Arc::default(),
         }
@@ -98,6 +101,11 @@ impl FixtureShellData {
 
     pub fn from_json(text: &str) -> anyhow::Result<Self> {
         Ok(Self::new(serde_json::from_str(text)?))
+    }
+
+    /// How often the workspace list was read.
+    pub fn workspace_reads(&self) -> usize {
+        self.state.lock().expect("fixture lock").workspace_reads
     }
 
     /// The `initialDraftText` passed when `session_id` was created, if any.
@@ -190,6 +198,7 @@ impl FixtureShellData {
 
 impl ShellData for FixtureShellData {
     fn workspaces(&self) -> DataFuture<WorkspaceList> {
+        self.state.lock().expect("fixture lock").workspace_reads += 1;
         self.read(|f| Ok(f.workspaces.clone()))
     }
 

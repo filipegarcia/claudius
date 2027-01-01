@@ -157,6 +157,16 @@ pub struct Card {
     pub elapsed: String,
 }
 
+/// The time the card counts to. Each new text draws the whole window, so
+/// past the first minute of a chat where nothing runs it moves once a minute
+/// (GF948; the TS repaints its one line each second).
+pub fn shown_now(s: &ChatState, bound_at: Option<f64>, now: f64) -> f64 {
+    match bound_at {
+        Some(b) if !s.pending && now - b >= 60_000.0 => now - (now - b) % 60_000.0,
+        _ => now,
+    }
+}
+
 /// The card's header and metrics (SessionCard.tsx:159 on). `bound_at` is
 /// when the card first saw a bound session (its wall clock).
 pub fn card(i: &CardInput, bound_at: Option<f64>, now: f64) -> Card {

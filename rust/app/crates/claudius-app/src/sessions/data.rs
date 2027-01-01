@@ -33,6 +33,9 @@ use futures::channel::mpsc::UnboundedReceiver;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 
+use futures::future::FutureExt as _;
+
+use super::detail::{TranscriptRead, read_transcript};
 use crate::data::DataFuture;
 use crate::route::{encode_uri_component, form_encode};
 
@@ -199,6 +202,12 @@ pub enum SessionsChange {
 /// The sessions browser's data source. See the module docs for the routes.
 pub trait SessionsData: Send + Sync + 'static {
     fn send(&self, request: SessionsRequest) -> DataFuture<Reply>;
+    /// Sends a [`SessionsRequest::Transcript`] and reads its answer, off the
+    /// caller's thread where the source has one of its own.
+    fn transcript(&self, request: SessionsRequest) -> DataFuture<TranscriptRead> {
+        let fut = self.send(request);
+        async move { Ok(read_transcript(&fut.await?)) }.boxed()
+    }
     /// Change notifications, from now on. Each call is a new stream.
     fn subscribe(&self) -> UnboundedReceiver<SessionsChange>;
 }

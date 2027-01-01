@@ -215,6 +215,22 @@ impl UndoManager {
                 last.new_range.end = change.new_range.end;
                 return;
             }
+            // Claudius GF922: so do single-cursor deletions, or an undo puts
+            // each letter back with its own coloring.
+            if intent != EditIntent::Typing
+                && let [change] = changes.as_slice()
+                && let [last] = previous.changes.as_mut_slice()
+            {
+                if intent == EditIntent::Backspace {
+                    last.old_text.insert_str(0, &change.old_text);
+                    last.old_range.start = change.old_range.start;
+                    last.new_range = change.new_range;
+                } else {
+                    last.old_text.push_str(&change.old_text);
+                    last.old_range.end += change.old_text.len();
+                }
+                return;
+            }
             previous.changes.extend(changes);
             return;
         }

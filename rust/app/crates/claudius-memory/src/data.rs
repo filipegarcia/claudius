@@ -425,6 +425,16 @@ impl TransportMemoryData {
         });
         async move { task.await.map_err(|e| e.to_string())? }.boxed()
     }
+
+    /// Runs `read` there too: a large file's answer would hold the main
+    /// thread.
+    fn read<T: Send + 'static>(
+        &self,
+        read: impl Future<Output = T> + Send + 'static,
+    ) -> impl Future<Output = Result<T, String>> + Send + 'static {
+        let task = self.rt.spawn(read);
+        async move { task.await.map_err(|e| e.to_string()) }
+    }
 }
 
 impl MemoryData for TransportMemoryData {
@@ -432,11 +442,11 @@ impl MemoryData for TransportMemoryData {
         // `Promise.all`: both sent at once.
         let a = self.send(request::claude_md(cwd));
         let r = self.send(request::claude_md_resolved(cwd));
-        async move {
+        let read = self.read(async move {
             let (a, r) = futures::join!(a, r);
             read_claude_md(&a?, &r?)
-        }
-        .boxed()
+        });
+        async move { read.await? }.boxed()
     }
 
     fn save_claude_md(&self, scope: Scope, cwd: &str, content: &str) -> BoxFuture<'static, Reply> {
@@ -456,12 +466,14 @@ impl MemoryData for TransportMemoryData {
 
     fn list(&self, kind: Kind, cwd: &str) -> BoxFuture<'static, Result<Listing, String>> {
         let res = self.send(request::list(kind, cwd));
-        async move { read_list(&res.await?) }.boxed()
+        let read = self.read(async move { read_list(&res.await?) });
+        async move { read.await? }.boxed()
     }
 
     fn read(&self, kind: Kind, cwd: &str, name: &str) -> BoxFuture<'static, Option<FileRead>> {
         let res = self.send(request::read(kind, cwd, name));
-        async move { read_file(&res.await.ok()?) }.boxed()
+        let read = self.read(async move { read_file(&res.await.ok()?) });
+        async move { read.await.ok()? }.boxed()
     }
 
     fn create(

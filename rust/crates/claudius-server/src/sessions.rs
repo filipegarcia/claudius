@@ -695,6 +695,12 @@ async fn input_once(
     if let Some(owner) = s.claim_lost_to() {
         return Some(owned(owner));
     }
+    let answer = |done: Submitted| {
+        js_ok(&json!({"ok": true, "queued": done == Submitted::Queued, "uuid": uuid}))
+    };
+    if let Some(done) = s.taken(uuid) {
+        return Some(answer(done));
+    }
     let text = match &b["text"] {
         Value::Null => json!(""),
         v => v.clone(),
@@ -743,29 +749,28 @@ async fn input_once(
         force_queue: truthy("forceQueue"),
         inline_pastes,
     });
-    let queued = match submitted {
+    match submitted {
         // Its queue is in the folder that isn't there.
         Err(_) if !came_up && s.is_dead() => {
             let why = claudius_core::session_manager::DeadReason::Failed(s.no_query_error());
-            return Some(dead_session(&why));
+            Some(dead_session(&why))
         }
         Err(e) => {
             tracing::error!(target: log::API, "[input] {e}");
-            return Some(crate::body::thrown());
+            Some(crate::body::thrown())
         }
-        Ok(Submitted::NotTaken) if !app.mgr.is_bound(&s) => return s.lost_claim().map(owned),
+        Ok(Submitted::NotTaken) if !app.mgr.is_bound(&s) => s.lost_claim().map(owned),
         // Its CLI died since the lookup above, which no TS request can see:
         // go through the restart, as a message sent a moment later does.
-        Ok(Submitted::NotTaken) if came_up && s.is_dead() => return None,
+        Ok(Submitted::NotTaken) if came_up && s.is_dead() => None,
         // The CLI couldn't be started, or the folder isn't there. The TS
         // answers ok and the message is gone (GF673, GF894).
         Ok(Submitted::NotTaken) => {
             let why = claudius_core::session_manager::DeadReason::Failed(s.no_query_error());
-            return Some(dead_session(&why));
+            Some(dead_session(&why))
         }
-        Ok(done) => done == Submitted::Queued,
-    };
-    Some(js_ok(&json!({"ok": true, "queued": queued, "uuid": uuid})))
+        Ok(done) => Some(answer(done)),
+    }
 }
 
 async fn interrupt(State(app): State<AppState>, Path(id): Path<String>) -> Response {

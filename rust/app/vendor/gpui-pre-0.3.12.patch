@@ -3099,7 +3099,24 @@
  use std::sync::{
      Arc,
      atomic::{AtomicBool, Ordering},
-@@ -266,11 +267,71 @@
+@@ -158,6 +159,8 @@
+     /// Retains the last tree update (and, in debug builds, per-node provenance)
+     /// so it can be dumped via [`crate::Window::debug_a11y_tree_json`].
+     debug: debug::A11yDebug,
++    /// Claudius GF929: whether `debug` is filled.
++    keep_debug_tree: bool,
+     /// Maps a view's [`EntityId`] to its `Render` type name
+     #[cfg(debug_assertions)]
+     pub(crate) view_type_names: FxHashMap<EntityId, &'static str>,
+@@ -180,6 +183,7 @@
+             window_title,
+             last_focus_without_node: None,
+             debug: debug::A11yDebug::default(),
++            keep_debug_tree: cfg!(any(test, feature = "test-support")),
+             #[cfg(debug_assertions)]
+             view_type_names: FxHashMap::default(),
+         }
+@@ -266,11 +270,71 @@
              }
              return;
          }
@@ -3172,10 +3189,39 @@
      /// Clear per-frame state and push the root node to start a new frame.
      pub(crate) fn begin_frame(&mut self) {
          self.focus_ids.clear();
-@@ -299,6 +360,37 @@
+@@ -282,21 +346,62 @@
+     /// Finalize the tree and produce a [`TreeUpdate`] for the platform adapter.
+     pub(crate) fn end_frame(&mut self, frame: debug::FrameDebugInfo) -> TreeUpdate {
+         let update = self.nodes.finalize();
+-        self.debug.capture(
+-            &update,
+-            self.nodes.focus,
+-            self.nodes.active_descendant,
+-            self.window_title.as_ref(),
+-            frame,
+-        );
+-        #[cfg(debug_assertions)]
+-        self.debug.capture_node_info(&self.nodes.node_info);
++        // Claudius GF929: a second copy of every text, for a dump or a test only.
++        if self.keep_debug_tree {
++            self.debug.capture(
++                &update,
++                self.nodes.focus,
++                self.nodes.active_descendant,
++                self.window_title.as_ref(),
++                frame,
++            );
++            #[cfg(debug_assertions)]
++            self.debug.capture_node_info(&self.nodes.node_info);
++        }
+         update
      }
- }
  
+     pub(crate) fn debug_tree_json(&self) -> Option<String> {
+         self.debug.to_json()
+     }
++}
++
 +// Claudius U22n: the last frame's tree as AccessKit nodes, for tests that
 +// read what `debug_a11y_tree_json` leaves out (bounds, text runs, relations).
 +impl Window {
@@ -3184,6 +3230,13 @@
 +    /// accessibility active.
 +    pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
 +        self.a11y.debug.last_tree_update()
++    }
++
++    /// Claudius GF929: whether each frame's tree is kept for
++    /// [`Self::debug_a11y_tree_json`] and [`Self::debug_a11y_tree_update`].
++    /// Only tests start with it on.
++    pub fn keep_debug_a11y_tree(&mut self, keep: bool) {
++        self.a11y.keep_debug_tree = keep;
 +    }
 +
 +    /// Claudius GF924: the last frame's texts that a screen reader can't
@@ -3205,12 +3258,10 @@
 +    controls: usize,
 +    #[cfg(any(test, feature = "test-support"))]
 +    unread: usize,
-+}
-+
+ }
+ 
  /// Builder API for synthetic children. See the docs for
- /// [`Element::a11y_synthetic_children`].
- pub struct A11ySubtreeBuilder<'a> {
-@@ -368,7 +460,26 @@
+@@ -368,7 +473,26 @@
      }
  }
  
@@ -3237,7 +3288,7 @@
      ids_stack: SmallVec<[NodeId; 16]>,
      nodes_stack: SmallVec<[accesskit::Node; 16]>,
      /// This is the exact type required by accesskit, so we can't just make it a
-@@ -383,19 +494,153 @@
+@@ -383,19 +507,153 @@
      /// pattern, which allows a focused container to act as if a descendant is
      /// focused.
      active_descendant: Option<NodeId>,
@@ -3391,7 +3442,7 @@
              #[cfg(debug_assertions)]
              node_info: FxHashMap::default(),
          }
-@@ -426,32 +671,91 @@
+@@ -426,32 +684,91 @@
      /// top-of-stack node.
      ///
      /// Returns `true` if the node was successfully pushed.
@@ -3485,7 +3536,7 @@
          self.all_nodes.push((id, node));
          true
      }
-@@ -487,6 +791,13 @@
+@@ -487,6 +804,13 @@
          self.nodes_stack.push(root_node);
          self.focus = None;
          self.active_descendant = None;
@@ -3499,7 +3550,7 @@
      }
  
      /// Returns whether a node with the given ID has been pushed in this frame.
-@@ -575,6 +886,7 @@
+@@ -575,6 +899,7 @@
              _ => self.focus.unwrap_or(ROOT_NODE_ID),
          };
  
@@ -3507,7 +3558,7 @@
          let nodes = std::mem::take(&mut self.all_nodes);
          let update = TreeUpdate {
              nodes,
-@@ -584,6 +896,28 @@
+@@ -584,6 +909,28 @@
          };
  
          Self::repair_tree_update(update)
@@ -3536,18 +3587,16 @@
      }
  
      /// Accesskit panics on invalid [`TreeUpdate`]s. This function defensively
-@@ -877,8 +1211,90 @@
-         a11y.nodes.pop(); // second
- 
+@@ -879,6 +1226,88 @@
          a11y.nodes.pop(); // container
-+    }
-+
+     }
+ 
 +    fn with_author_id(author_id: &str) -> accesskit::Node {
 +        let mut node = test_node();
 +        node.set_author_id(author_id.to_owned());
 +        node
-     }
- 
++    }
++
 +    // Claudius U22h3: a focused field that controls its sibling list (by the
 +    // list's author id) lets an option of that list claim the active
 +    // descendant, and its `controls` relation names the list.

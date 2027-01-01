@@ -45,6 +45,8 @@ pub use token_presentation::{
 };
 #[path = "base/a11y_text.rs"]
 mod a11y_text;
+#[cfg(feature = "test-support")]
+pub use a11y_text::testing as a11y_testing;
 #[path = "base/kind.rs"]
 mod kind;
 #[path = "editor/language.rs"]

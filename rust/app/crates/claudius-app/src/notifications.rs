@@ -74,6 +74,8 @@ pub(crate) struct NotificationsSlot {
     os: Option<Arc<dyn OsNotifier>>,
     center: Option<Entity<NotificationCenter>>,
     seen: Seen,
+    /// When [`seen_inactive`] last read the counts.
+    seen_at: Option<std::time::Instant>,
     /// The stale workspaces the list was last re-read for
     /// (`refetchedForStaleRef`).
     refetched_for_stale: String,
@@ -270,6 +272,15 @@ pub fn jump_route(jump: &Jump, active: Option<&str>) -> Option<Route> {
     }
 }
 
+/// The window shows again without the focus: the provider's counts are read
+/// for that too (GF837), once if the focus follows.
+pub(crate) fn seen_inactive(shell: &mut Shell, cx: &mut Context<Shell>) {
+    shell.notifications.seen_at = Some(cx.background_executor().now());
+    if let Some(center) = shell.notifications.center.clone() {
+        center.update(cx, |c, cx| c.refresh_counts(cx));
+    }
+}
+
 /// Makes the center if it's due, tells it the page, runs the
 /// `markSessionRead` triggers and hands the drawer to the rail.
 ///
@@ -359,11 +370,15 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     };
     let prev = std::mem::replace(&mut shell.notifications.seen, seen.clone());
     let regained = attending && !prev.attending;
+    let counted = regained
+        && shell.notifications.seen_at.take().is_some_and(|at| {
+            cx.background_executor().now().duration_since(at) < crate::shell::RETURN_PAIR
+        });
     center.update(cx, |c, cx| {
         c.set_host(host, cx);
         // The provider's visibility recovery: the counts again, in case
         // the stream silently dropped.
-        if regained && shell_had_frame(&prev) {
+        if regained && !counted && shell_had_frame(&prev) {
             c.refresh_counts(cx);
         }
         // ChatSurface's effect on `session.sessionId`, and the attention

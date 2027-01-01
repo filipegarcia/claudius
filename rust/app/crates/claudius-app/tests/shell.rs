@@ -728,3 +728,31 @@ mod workspace_cwd_binding {
         assert_eq!(last_listed().as_deref(), Some(W1_ROOT));
     }
 }
+
+/// GF659: a draw of the chat page built a view of every tab for each of its
+/// parts that needs the active one.
+#[test]
+fn a_draw_builds_the_tabs_views_twice_at_most() {
+    use claudius_app::state::tab_view_builds;
+    let mut app = app();
+    let (shell, cx) = builtin(&mut app);
+    cx.run_until_parked();
+    let count = |cx: &mut VisualTestContext, f: &mut dyn FnMut(&mut VisualTestContext)| {
+        let before = tab_view_builds();
+        f(cx);
+        tab_view_builds() - before
+    };
+    let frame = count(cx, &mut |cx| {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    });
+    assert!((1..=2).contains(&frame), "{frame} builds");
+    let active = active_tab(&shell, cx);
+    assert!(active.is_some());
+    let asked = count(cx, &mut |cx| {
+        assert_eq!(cx.read(|cx| shell.read(cx).chat_tab()), active);
+    });
+    assert_eq!(asked, 0);
+}
