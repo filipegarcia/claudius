@@ -92,7 +92,12 @@ struct World {
 
 impl World {
     fn new(layout: &Value) -> World {
-        let dir = tempfile::tempdir().unwrap();
+        // A rule with `_` in it is one of an MCP tool's, so the path of this
+        // folder must not have one (GF121); macOS's own can.
+        let base = std::env::temp_dir();
+        let plain = !base.canonicalize().unwrap().to_string_lossy().contains('_');
+        let base = if plain { base } else { "/tmp".into() };
+        let dir = tempfile::tempdir_in(base).unwrap();
         let root = dir.path().canonicalize().unwrap();
         let root_text = root.display().to_string();
         assert!(
