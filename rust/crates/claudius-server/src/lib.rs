@@ -32,6 +32,7 @@ pub mod git_commit;
 pub mod git_sync;
 pub mod heapdump;
 pub mod heartbeat;
+pub mod launcher_env;
 pub mod limits;
 pub mod logging;
 pub mod mcp_config;
