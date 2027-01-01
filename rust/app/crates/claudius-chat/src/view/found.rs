@@ -35,7 +35,7 @@ impl PendingFind {
 /// centre.
 fn band_delta(top: f32, height: f32, view: f32, view_h: f32) -> Option<f32> {
     let inside = top >= view + view_h * 0.25 && top + height <= view + view_h * 0.85;
-    (!inside).then(|| top - view - view_h / 2. + height / 2.)
+    (!inside).then_some(top - view - view_h / 2. + height / 2.)
 }
 
 impl TranscriptView {

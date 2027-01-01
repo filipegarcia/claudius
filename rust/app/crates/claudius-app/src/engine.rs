@@ -394,7 +394,6 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 mod tests {
     use std::ffi::OsStr;
     use std::fs;
-    use std::path::PathBuf;
 
     use tempfile::TempDir;
 
@@ -438,10 +437,12 @@ mod tests {
         fs::write(&plain, b"app").unwrap();
         assert_eq!(bundled_claude_bin(&plain), None);
 
-        // Env override takes precedence over bundled helper
+        // Env override takes precedence over bundled helper. An absolute path
+        // is kept; `/custom/claude` isn't one on Windows (it has no drive).
+        let custom = tmp.path().join("custom").join("claude");
         assert_eq!(
-            resolve_claude_bin(Some(OsStr::new("/custom/claude")), Some(&exe)),
-            Some(PathBuf::from("/custom/claude"))
+            resolve_claude_bin(Some(custom.as_os_str()), Some(&exe)),
+            Some(custom)
         );
         // A relative one is taken from this process's cwd
         assert_eq!(
