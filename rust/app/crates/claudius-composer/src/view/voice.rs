@@ -320,11 +320,11 @@ impl ComposerView {
                     });
                 }));
             }
-            VoiceOut::StopCapture => {
-                if let Some(c) = self.capture.as_mut() {
-                    c.stop();
-                }
-            }
+            VoiceOut::StopCapture => match self.capture.as_mut() {
+                Some(c) => c.stop(),
+                // Still starting: the start is given up.
+                None => self.capture_task = None,
+            },
             VoiceOut::ReleaseCapture => {
                 if let Some(mut c) = self.capture.take() {
                     c.stop();
