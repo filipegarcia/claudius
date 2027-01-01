@@ -118,6 +118,10 @@ impl PaneFactory for WryPanes {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Box<dyn NativePane>> {
+        // The guards of [`crate::mac`] are part of what a preview is shown with.
+        if cfg!(not(target_os = "macos")) {
+            anyhow::bail!("HTML previews are shown on macOS only");
+        }
         let config = sandbox::pane_config(&spec.rel_path, spec.remote)
             .with_context(|| format!("{} has no preview URL", spec.rel_path))?;
         // The scheme: every request to the route of the pane's workspace, answered on
@@ -151,7 +155,7 @@ impl PaneFactory for WryPanes {
             let requests = page_ui::Requests::default();
             let ui = page_ui::install(webview.raw(), requests, Rc::new(sheets::AppKit));
             if !config.webrtc && !mac::webrtc_off(webview.raw()) {
-                eprintln!("[webview] this WebKit has no switch for WebRTC");
+                anyhow::bail!("this WebKit has no switch for WebRTC");
             }
             let clicks = mac::watch_clicks(webview.raw(), gesture);
             let presses = spec
