@@ -598,6 +598,23 @@ fn tree_diff(want: &BTreeMap<String, Value>, got: &BTreeMap<String, Value>) -> V
     out
 }
 
+/// The change recorded for a request of `wks_w`.
+fn as_recorded(world: &World, method: &str, url: &str, body: &[u8]) {
+    let at = |key: &str| {
+        let query = url.split_once('?').unwrap().1;
+        let value = query.split('&').find_map(|p| p.strip_prefix(key)).unwrap();
+        world.path(&format!("w/{}", value.replace("%2F", "/")))
+    };
+    let path = at("path=");
+    match method {
+        "PUT" => std::fs::write(path, body),
+        "POST" => std::fs::File::create_new(path).map(|_| ()),
+        "PATCH" => std::fs::rename(path, at("newPath=")),
+        _ => std::fs::remove_file(path),
+    }
+    .unwrap();
+}
+
 fn replay(name: &str) {
     let fx = fixture();
     let group = fx["groups"]
@@ -649,7 +666,12 @@ fn replay(name: &str) {
                 }
                 None => step["got"].clone(),
             };
-            if let Err(e) = check(&world, &want, &got) {
+            if String::from_utf8_lossy(&got.body).contains("outside this project") {
+                // Recorded through the link (GF465).
+                assert_eq!((got.status, &want["status"]), (403, &json!(200)), "{url}");
+                assert_eq!(tree_diff(&expected, &world.snapshot()), [""; 0], "{url}");
+                as_recorded(&world, method, url, &body);
+            } else if let Err(e) = check(&world, &want, &got) {
                 failures.push(format!("#{i} {method} {url}: {e}"));
             }
         }

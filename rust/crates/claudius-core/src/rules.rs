@@ -16,7 +16,7 @@ use crate::auto_memory::{self, MemoryFile, Outcome, Refusal, Thrown, Written};
 use crate::claude_config_dir;
 use crate::node_fs;
 use crate::text_encoding::{self, Detected};
-use crate::{node_path, safe_path, save_guard};
+use crate::{node_path, real_place, safe_path, save_guard};
 
 /// `RuleScope`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +143,17 @@ fn guard_key(path: &str) -> String {
     format!("rule:{path}")
 }
 
+/// Why a project's rule isn't changed: its rules folder is somewhere else.
+/// A rule that is itself a link can still be edited.
+fn elsewhere(scope: RuleScope, base: &str, name: &str, cwd: Option<&str>) -> Option<String> {
+    let cwd = cwd.filter(|_| scope == RuleScope::Project)?;
+    real_place::outside(
+        &[cwd],
+        &node_path::resolve(&[base, name]),
+        real_place::Change::Entry,
+    )
+}
+
 /// `writeRule(scope, name, body, projectCwd, overwrite)`: a create (409
 /// when the name exists) or, with `overwrite`, an edit of an existing file
 /// (404 when it doesn't, 409 when its encoding can't be round-tripped, or
@@ -166,6 +177,9 @@ pub fn write_rule(
         && let Some(gone) = cwd.and_then(save_guard::folder_gone)
     {
         return Ok(Err(Refusal::new(400, gone)));
+    }
+    if let Some(why) = elsewhere(scope, &base, name, cwd) {
+        return Ok(Err(Refusal::new(400, why)));
     }
     node_fs::mkdir_recursive(&base, 0o777)?;
     let target = node_path::resolve(&[&base, name]);
@@ -223,6 +237,9 @@ pub fn delete_rule(home: &str, scope: RuleScope, name: &str, cwd: Option<&str>) 
     let target = node_path::resolve(&[&base, name]);
     if !target.starts_with(&format!("{base}/")) {
         return Ok(Err(Refusal::new(400, "invalid path")));
+    }
+    if let Some(why) = elsewhere(scope, &base, name, cwd) {
+        return Ok(Err(Refusal::new(400, why)));
     }
     if let Err(e) = auto_memory::unlink(&target) {
         return Ok(Err(if e.is_not_found() {

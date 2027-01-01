@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::auto_memory::{self, Refusal};
 use crate::node_path::{join, resolve};
+use crate::real_place::{self, Change};
 use crate::{
     collate, db_agents, node_fs, node_path, paths, save_guard, write_file_replacing, yaml,
 };
@@ -144,7 +145,7 @@ pub fn list_agents_in(
         if !target.starts_with(&format!("{base}/")) {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&target) else {
+        let Ok(bytes) = node_fs::read(&target) else {
             continue; // skip unreadable
         };
         let raw = String::from_utf8_lossy(&bytes).into_owned();
@@ -180,7 +181,7 @@ pub fn read_agent(
     if !p.starts_with(&format!("{base}/")) {
         return Err(Thrown("path escapes base directory".into()));
     }
-    let bytes = match std::fs::read(&p) {
+    let bytes = match node_fs::read(&p) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(Thrown(e.to_string())),
@@ -299,6 +300,11 @@ pub fn write_agent(
     {
         return Err(bad(&gone));
     }
+    if scope == AgentScope::Project
+        && let Some(why) = real_place::outside(&[project_cwd], &p, Change::Content)
+    {
+        return Err(bad(&why));
+    }
     node_fs::mkdir_recursive(&node_path::dirname(&p), 0o777).map_err(|e| bad(&e.message))?;
     // (the barrier again, at the sink)
     if !p.starts_with(&format!("{base}/")) {
@@ -306,7 +312,7 @@ pub fn write_agent(
     }
     let key = guard_key(&p);
     if raw == TEMPLATE.replacen("name: my-agent", &format!("name: {name_text}"), 1) {
-        if std::fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
+        if node_fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
             return Ok(());
         }
         // Exclusive, so that `rev` doesn't replace `Rev.md` on a disk that
@@ -320,11 +326,21 @@ pub fn write_agent(
             _ => bad(&e.message),
         })?;
     } else {
-        save_guard::check_file(&key, std::fs::read(&p), raw, base_hash)?;
+        save_guard::check_file(&key, node_fs::read(&p), raw, base_hash)?;
         write_file_replacing::write(&p, raw.as_bytes(), &base).map_err(|e| bad(e.message()))?;
     }
     save_guard::opened(&key, Some(raw));
     Ok(())
+}
+
+/// Why [`delete_agent`] leaves a project's agent alone, if it does: its
+/// agents folder is somewhere else (GF465).
+pub fn delete_refused(scope: AgentScope, project_cwd: &str, name: &str) -> Option<String> {
+    let p = agent_path(scope, project_cwd, name).ok()?;
+    if scope == AgentScope::User {
+        return None;
+    }
+    real_place::outside(&[project_cwd], &p, Change::Entry)
 }
 
 /// `deleteAgent(scope, projectCwd, name)`: whether a file was removed.
@@ -333,6 +349,9 @@ pub fn delete_agent(scope: AgentScope, project_cwd: &str, name: &str) -> Result<
     let base = resolve(&[&agents_dir(scope, project_cwd)]);
     if !p.starts_with(&format!("{base}/")) {
         return Err(Thrown("path escapes base directory".into()));
+    }
+    if let Some(why) = delete_refused(scope, project_cwd, name) {
+        return Err(Thrown(why));
     }
     match std::fs::remove_file(&p) {
         Ok(()) => {

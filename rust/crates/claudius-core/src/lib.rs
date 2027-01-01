@@ -140,6 +140,7 @@ pub mod queue_db;
 #[doc(hidden)]
 pub mod read_meter;
 pub mod read_paths;
+pub mod real_place;
 pub mod reminders;
 pub mod resumed_transcript;
 pub mod reveal;

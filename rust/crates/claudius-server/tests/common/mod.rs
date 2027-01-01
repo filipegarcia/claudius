@@ -596,3 +596,55 @@ pub fn extra_ids_by_position(answer: &str) -> String {
     }
     out
 }
+
+/// A settings file of `project`, or the folder with them, that is a link out
+/// of the project, and what it leads to. The server refuses to save there
+/// (GF465).
+pub fn link_out_of(project: &Path) -> Option<(PathBuf, PathBuf)> {
+    let names = [
+        ".claude",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".mcp.json",
+    ];
+    names.iter().find_map(|name| {
+        let link = project.join(name);
+        let mut to = link.clone();
+        for _ in 0..8 {
+            let Ok(next) = std::fs::read_link(&to) else {
+                break;
+            };
+            let next = to.parent().unwrap().join(next);
+            to = next.to_string_lossy().into_owned().into();
+            to = claudius_core::node_path::resolve(&[&to.to_string_lossy()]).into();
+        }
+        (to != link && !to.starts_with(project)).then_some((link, to))
+    })
+}
+
+/// `save`, with what the link leads to in its place, in folders that can be
+/// written to. Everything is put back.
+pub fn without_link<R>((link, to): &(PathBuf, PathBuf), save: impl FnOnce() -> R) -> R {
+    use std::os::unix::fs::PermissionsExt;
+    let dirs = [link, to].into_iter().filter_map(|p| p.parent());
+    let modes: Vec<_> = dirs
+        .filter_map(|d| Some((d, std::fs::metadata(d).ok()?.permissions())))
+        .collect();
+    for (dir, _) in &modes {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let named = std::fs::read_link(link).unwrap();
+    std::fs::remove_file(link).unwrap();
+    if to.exists() {
+        std::fs::rename(to, link).unwrap();
+    }
+    let out = save();
+    if link.exists() {
+        std::fs::rename(link, to).unwrap();
+    }
+    std::os::unix::fs::symlink(named, link).unwrap();
+    for (dir, mode) in modes {
+        std::fs::set_permissions(dir, mode).unwrap();
+    }
+    out
+}

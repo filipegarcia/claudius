@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use common::{Server, free_port, read_until, wait_until};
+use common::{Server, free_port, link_out_of, read_until, wait_until, without_link};
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
@@ -527,6 +527,22 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
             assert_eq!(changes(&before, &world.snapshot()), json!([]));
             assert!(put_in_place(&world, body.as_deref().unwrap()));
             answer = request(server.port, method, &url, body.as_deref());
+        }
+        if answer.0 != 200
+            && step["got"]["status"] == 200
+            && let Some(link) = link_out_of(&world.path("project"))
+        {
+            // Recorded through the link; the rest is the same.
+            assert_eq!(changes(&before, &world.snapshot()), json!([]));
+            answer = without_link(&link, || {
+                request(server.port, method, &url, body.as_deref())
+            });
+        }
+        if step["got"]["status"] == 500 && answer.2.contains("outside this project") {
+            // Neither saves; the reason differs (GF465).
+            assert_eq!(answer.0, 500);
+            assert_eq!(changes(&before, &world.snapshot()), json!([]));
+            continue;
         }
         if step["got"]["status"] == 200 && answer.2.contains("Workspace folder `") {
             // The TS makes a project folder that is gone again (GF896).

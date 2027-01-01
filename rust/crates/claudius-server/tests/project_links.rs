@@ -1,0 +1,321 @@
+//! What a project's pages change stays in the project (GF465, GF389), against
+//! the real binary.
+#![cfg(unix)]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use common::{Server, World, http};
+use serde_json::{Value, json};
+
+fn call(port: u16, method: &str, url: &str, body: &Value) -> (u16, Value) {
+    let body = match body {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        v => v.to_string(),
+    };
+    let (status, text) = http(port, method, url, &body);
+    let v = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    (status, v)
+}
+
+fn put(file: &Path, text: &str) {
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+/// Every file below `dir`, with its text.
+fn tree(dir: &Path) -> BTreeMap<String, String> {
+    let mut all = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all.insert(path.display().to_string(), String::new());
+            all.extend(tree(&path));
+        } else {
+            let text = fs::read_to_string(&path).unwrap();
+            all.insert(path.display().to_string(), text);
+        }
+    }
+    all
+}
+
+fn workspace(port: u16, root: &Path) -> String {
+    let ws = json!({ "name": "p", "rootPath": root });
+    let ws = call(port, "POST", "/api/workspaces", &ws).1;
+    ws["id"].as_str().expect("an id").to_owned()
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let mut cmd = Command::new("git");
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    let out = cmd
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+#[test]
+fn a_change_through_a_link_stays_in_the_project() {
+    let world = World::new();
+    let root = world.root.path().canonicalize().unwrap();
+    let (project, outside) = (&world.project, root.join("outside"));
+    put(&outside.join("dir/a.txt"), "a");
+    put(&outside.join("skills/s/SKILL.md"), "s");
+    put(&outside.join("agents/a.md"), "a");
+    put(&outside.join("rules/r.md"), "r");
+    for name in ["settings.json", "mcp.json"] {
+        put(&outside.join(name), "{}");
+    }
+    put(&outside.join("CLAUDE.md"), "c");
+    fs::create_dir_all(project.join(".claude")).unwrap();
+    for (link, to) in [
+        ("link", "dir"),
+        ("new.txt", "not-there.txt"),
+        (".claude/skills", "skills"),
+        (".claude/agents", "agents"),
+        (".claude/rules", "rules"),
+        (".claude/settings.json", "settings.json"),
+        (".claude/settings.local.json", "settings.json"),
+        (".mcp.json", "mcp.json"),
+        ("CLAUDE.md", "CLAUDE.md"),
+    ] {
+        symlink(outside.join(to), project.join(link)).unwrap();
+    }
+    put(&project.join("b.txt"), "b");
+    fs::create_dir(project.join("sub")).unwrap();
+    symlink("sub", project.join("inner")).unwrap();
+    let before = tree(&outside);
+
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    let id = workspace(port, project);
+    let cwd = project.to_str().unwrap();
+    let files = |path: &str| format!("/api/workspaces/{id}/files?path={path}");
+    let raw = "---\nname: x\ndescription: d\n---\n";
+    let hook = json!({ "matcher": "", "hooks": [{ "type": "command", "command": "true" }] });
+    let tried = [
+        ("PUT", files("link/a.txt"), json!("x")),
+        ("PUT", files("new.txt"), json!("x")),
+        ("POST", files("link/n.txt") + "&kind=file", Value::Null),
+        ("POST", files("link/n") + "&kind=dir", Value::Null),
+        ("PATCH", files("link/a.txt") + "&newPath=c.txt", Value::Null),
+        ("PATCH", files("b.txt") + "&newPath=link/c.txt", Value::Null),
+        ("DELETE", files("link/a.txt"), Value::Null),
+        (
+            "PUT",
+            "/api/skills".into(),
+            json!({ "scope": "project", "cwd": cwd, "name": "x", "raw": raw }),
+        ),
+        (
+            "DELETE",
+            format!("/api/skills/s?scope=project&cwd={cwd}"),
+            Value::Null,
+        ),
+        (
+            "PUT",
+            "/api/agents".into(),
+            json!({ "scope": "project", "cwd": cwd, "name": "x", "raw": raw }),
+        ),
+        (
+            "DELETE",
+            format!("/api/agents/a?scope=project&cwd={cwd}"),
+            Value::Null,
+        ),
+        (
+            "POST",
+            format!("/api/memory/rules?scope=project&cwd={cwd}"),
+            json!({ "filename": "n.md", "body": "x" }),
+        ),
+        (
+            "DELETE",
+            format!("/api/memory/rules?scope=project&cwd={cwd}&filename=r.md"),
+            Value::Null,
+        ),
+        (
+            "PUT",
+            "/api/settings/full".into(),
+            json!({ "scope": "local", "cwd": cwd, "patch": { "set": { "a": 1 } } }),
+        ),
+        (
+            "POST",
+            "/api/settings/permissions".into(),
+            json!({ "scope": "project", "cwd": cwd, "ruleDelta": { "kind": "deny", "add": ["Read(./x)"] } }),
+        ),
+        (
+            "POST",
+            "/api/hooks".into(),
+            json!({ "scope": "project", "cwd": cwd, "event": "Stop", "group": hook }),
+        ),
+        (
+            "POST",
+            "/api/mcp".into(),
+            json!({ "scope": "project", "cwd": cwd, "name": "x", "config": { "command": "x" } }),
+        ),
+        (
+            "PUT",
+            "/api/claudemd".into(),
+            json!({ "scope": "project", "cwd": cwd, "content": "x" }),
+        ),
+    ];
+    for (method, url, body) in tried {
+        let got = call(port, method, &url, &body);
+        assert!(got.0 >= 400, "{method} {url}: {got:?}");
+        assert_eq!(tree(&outside), before, "{method} {url}");
+        let error = got.1["error"].as_str().unwrap_or_default();
+        // A failed hook save is answered without a text.
+        assert!(
+            url == "/api/hooks" || error.contains("outside this project"),
+            "{method} {url}: {got:?}"
+        );
+    }
+
+    // Inside the project, and the link itself.
+    for (method, url, body) in [
+        ("PUT", files("inner/a.txt"), json!("x")),
+        ("PATCH", files("new.txt") + "&newPath=old.txt", Value::Null),
+        ("DELETE", files("link"), Value::Null),
+    ] {
+        let got = call(port, method, &url, &body);
+        assert_eq!(got.0, 200, "{method} {url}: {got:?}");
+    }
+    assert_eq!(tree(&outside), before);
+    assert!(fs::symlink_metadata(project.join("link")).is_err());
+
+    // The user's own file is often a link into their dotfiles.
+    let own = world.home.join(".claude/settings.json");
+    fs::create_dir_all(own.parent().unwrap()).unwrap();
+    symlink(outside.join("settings.json"), &own).unwrap();
+    let body = json!({ "scope": "user", "patch": { "set": { "theme": "dark" } } });
+    let got = call(port, "PUT", "/api/settings/full", &body);
+    assert_eq!(got.0, 200, "{got:?}");
+    let text = fs::read_to_string(outside.join("settings.json")).unwrap();
+    assert!(text.contains("dark"), "{text}");
+}
+
+#[test]
+fn a_folder_the_repository_lists_waits_for_a_yes() {
+    let world = World::new();
+    let root = world.root.path().canonicalize().unwrap();
+    let project = &world.project;
+    for dir in ["theirs", "mine", "asked"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    fs::create_dir(project.join("sub")).unwrap();
+    let theirs = root.join("theirs").display().to_string();
+    let asked = root.join("asked").display().to_string();
+    let lists = |dirs: &[&str]| json!({ "permissions": { "additionalDirectories": dirs } });
+    put(
+        &project.join(".claude/settings.json"),
+        &lists(&[&theirs, &asked, "sub"]).to_string(),
+    );
+    git(project, &["init", "-q"]);
+    git(project, &["add", "."]);
+    put(
+        &project.join(".claude/settings.local.json"),
+        &lists(&["../mine"]).to_string(),
+    );
+
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    let id = workspace(port, project);
+    let roots = || {
+        let all = call(
+            port,
+            "GET",
+            &format!("/api/workspaces/{id}/roots"),
+            &Value::Null,
+        )
+        .1;
+        let names = all["roots"].as_array().unwrap().iter().skip(1);
+        names
+            .map(|r| {
+                let path = r["absPath"].as_str().unwrap();
+                path.rsplit('/').next().unwrap().to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(roots(), ["sub", "mine"]);
+
+    // A chat that isn't running has no folder to add it to.
+    let url = "/api/settings/additional-dirs";
+    let before = fs::read_to_string(project.join(".claude/settings.json")).unwrap();
+    let body = json!({ "scope": "project", "cwd": null, "add": ["/some/path"] });
+    let got = call(port, "POST", url, &body);
+    assert_eq!(got.0, 400, "{got:?}");
+    let now = fs::read_to_string(project.join(".claude/settings.json")).unwrap();
+    assert_eq!(now, before);
+
+    // `/add-dir`, of a folder that is listed already.
+    let body = json!({ "scope": "project", "cwd": project, "add": [asked] });
+    assert_eq!(call(port, "POST", url, &body).0, 200);
+    assert_eq!(roots(), ["asked", "sub", "mine"]);
+
+    // And once Claude Code was told to trust the project.
+    let mut trust = json!({ "projects": {} });
+    trust["projects"][root.to_str().unwrap()] = json!({ "hasTrustDialogAccepted": true });
+    for dir in [&world.home, &world.config] {
+        put(&dir.join(".claude.json"), &trust.to_string());
+    }
+    assert_eq!(roots(), ["theirs", "asked", "sub", "mine"]);
+}
+
+#[test]
+fn a_file_without_an_end_is_not_read() {
+    let world = World::new();
+    let project = &world.project;
+    let pipe = project.join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    for (link, to) in [
+        (".claude/skills/s/SKILL.md", Path::new("/dev/zero")),
+        (".claude/agents/a.md", &pipe),
+        (".claude/rules/r.md", Path::new("/dev/zero")),
+        (".claude/settings.json", &pipe),
+        (".mcp.json", Path::new("/dev/zero")),
+        ("CLAUDE.md", &pipe),
+    ] {
+        let link = project.join(link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(to, link).unwrap();
+    }
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    let id = workspace(port, project);
+    let cwd = project.to_str().unwrap();
+    for url in [
+        format!("/api/skills?cwd={cwd}"),
+        format!("/api/skills?scope=project&name=s&cwd={cwd}"),
+        format!("/api/agents?cwd={cwd}"),
+        format!("/api/agents?scope=project&name=a&cwd={cwd}"),
+        format!("/api/memory/rules?scope=project&cwd={cwd}"),
+        format!("/api/memory/rules?scope=project&filename=r.md&cwd={cwd}"),
+        format!("/api/claudemd?cwd={cwd}"),
+        format!("/api/mcp?cwd={cwd}"),
+        format!("/api/settings/full?cwd={cwd}"),
+        format!("/api/settings/permissions?cwd={cwd}"),
+        format!("/api/hooks?cwd={cwd}"),
+        format!("/api/plugins?cwd={cwd}"),
+        format!("/api/workspaces/{id}/roots"),
+    ] {
+        let since = Instant::now();
+        let got = call(port, "GET", &url, &Value::Null);
+        assert!(since.elapsed() < Duration::from_secs(5), "{url}");
+        assert_ne!(got.0, 404, "{url}: {got:?}");
+    }
+    assert_eq!(call(port, "GET", "/api/workspaces", &Value::Null).0, 200);
+}

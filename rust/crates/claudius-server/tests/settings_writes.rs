@@ -79,7 +79,7 @@ fn parallel_saves_keep_every_change() {
     std::fs::write(&mcp, json!({ "pad": pad, "mcpServers": old }).to_string()).unwrap();
     // A save keeps a file's mode, and writes through a link.
     std::fs::set_permissions(&user, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let dotfiles = world.root.path().join("dotfiles.json");
+    let dotfiles = world.project.join("dotfiles.json");
     std::fs::rename(&project, &dotfiles).unwrap();
     symlink(&dotfiles, &project).unwrap();
 
@@ -241,7 +241,7 @@ fn parallel_saves_keep_every_change() {
         names(project.parent().unwrap()),
         ["settings.json", "settings.local.json"]
     );
-    assert_eq!(names(&world.project), [".mcp.json"]);
+    assert_eq!(names(&world.project), [".mcp.json", "dotfiles.json"]);
 }
 
 #[test]

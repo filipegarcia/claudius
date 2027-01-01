@@ -23,13 +23,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::bail;
 use futures::future::join_all;
 use serde_json::{Value, json};
 
 use crate::js_string::{self, lossy};
-use crate::{collate, customizations, git, node_path, workspaces};
+use crate::{
+    collate, customizations, git, node_fs, node_path, outside_files, paths, project_grants,
+    real_place, sessions_list, workspaces,
+};
 
 /// Where a root came from (`WorkspaceRoot.source`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,11 +167,60 @@ pub fn list_workspace_roots(ws: &Value) -> anyhow::Result<Vec<WorkspaceRoot>> {
         (".claude/settings.json", RootSource::Settings),
         (".claude/settings.local.json", RootSource::LocalSettings),
     ] {
-        for raw in &settings_additional_dirs(&primary, rel) {
+        for raw in &agreed(&primary, rel, settings_additional_dirs(&primary, rel)) {
             add(raw, Some(&primary), source, &mut out);
         }
     }
     Ok(out)
+}
+
+/// Those of `dirs`, the project's own list in `rel`, that someone here agreed
+/// to. Claude Code doesn't use a project's list before its folder is trusted
+/// (GF465). One inside the project needs no answer, and a
+/// file that isn't in the repository was written here.
+fn agreed(primary: &str, rel: &str, dirs: Vec<Value>) -> Vec<Value> {
+    let outside = |raw: &str| {
+        let abs = node_path::resolve(&[primary, raw]);
+        real_place::outside(&[primary], &abs, real_place::Change::Content).is_some()
+            || !format!("{abs}/").starts_with(&format!("{}/", primary.trim_end_matches('/')))
+    };
+    let mut all = None;
+    dirs.into_iter()
+        .filter(|raw| {
+            let Some(raw) = raw.as_str().filter(|r| outside(r)) else {
+                return true;
+            };
+            if project_grants::has_folder(primary, raw) {
+                return true;
+            }
+            let agreed = *all.get_or_insert_with(|| {
+                let home = paths::home_dir().to_string_lossy().into_owned();
+                outside_files::trusted(&home, primary)
+                    || !in_repository(&node_path::resolve(&[primary, rel]))
+            });
+            if !agreed {
+                tracing::debug!(target: crate::log::API,
+                    "[workspace-roots] {raw}, from {rel} of {primary}, isn't opened: add it with /add-dir");
+            }
+            agreed
+        })
+        .collect()
+}
+
+/// [`sessions_list::is_tracked`], asked again after 5 s.
+fn in_repository(file: &str) -> bool {
+    static ASKED: LazyLock<Mutex<HashMap<String, (bool, Instant)>>> =
+        LazyLock::new(Default::default);
+    let asked = || ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = asked().get(file).copied();
+    if let Some((tracked, at)) = known
+        && at.elapsed() < Duration::from_secs(5)
+    {
+        return tracked;
+    }
+    let tracked = sessions_list::is_tracked(file);
+    asked().insert(file.to_owned(), (tracked, Instant::now()));
+    tracked
 }
 
 /// `(await readSettings(scope, primary)).permissions?.additionalDirectories`
@@ -183,7 +237,7 @@ fn settings_additional_dirs(primary: &str, rel_settings: &str) -> Vec<Value> {
     if !target.starts_with(&format!("{primary}/")) {
         return Vec::new();
     }
-    let Ok(bytes) = std::fs::read(lossy(&target).as_ref()) else {
+    let Ok(bytes) = node_fs::read(lossy(&target).as_ref()) else {
         return Vec::new();
     };
     let text = String::from_utf8_lossy(&bytes);

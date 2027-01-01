@@ -429,6 +429,18 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
             );
             answer = request(server.port, method, &url, body.as_deref());
         }
+        if answer.2.contains("outside this project") {
+            // The recorded save goes through a link out of the project
+            // (GF465), or fails to.
+            assert_eq!(changes(&before, &world.snapshot()), json!([]));
+            if step["got"]["status"] == 200 {
+                let b: Value = serde_json::from_str(body.as_deref().unwrap()).unwrap();
+                let link = world.path("project/CLAUDE.md");
+                std::fs::write(link, b["content"].as_str().unwrap()).unwrap();
+                assert_eq!(changes(&before, &world.snapshot()), step["changes"]);
+            }
+            continue;
+        }
         let (status, ctype, text) = answer;
         let after = world.snapshot();
         let what = format!(

@@ -29,6 +29,7 @@ use crate::errno_hint::errno_hint;
 use crate::js_string;
 use crate::node_fs::{self, NodeError};
 use crate::node_path;
+use crate::real_place;
 use crate::safe_path;
 use crate::save_guard;
 use crate::skills::Thrown;
@@ -508,6 +509,11 @@ pub fn write_scope(
     let base = base_of(home, scope, project_cwd);
     if !inside(&base, &path) {
         return Err(Thrown::path_injection("path escapes base directory").into());
+    }
+    if scope != ClaudeMdScope::User
+        && let Some(why) = real_place::outside(&[project_cwd], &path, real_place::Change::Content)
+    {
+        return Err(WriteError::NotSaved(Refusal::new(400, why)));
     }
     let mut current = None;
     let encoding = match node_fs::sys::read_file(Path::new(&path)) {

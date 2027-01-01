@@ -433,10 +433,10 @@ fn files_section() {
         ("$CWD", cwd.display().to_string()),
         ("$HOME", paths::home_dir().display().to_string()),
     ]);
-    let mut gone = 0;
+    let (mut gone, mut linked) = (0, 0);
     for (i, step) in fx["steps"].as_array().unwrap().iter().enumerate() {
         let mut got = file_step(&pl, step);
-        let why = got["threw"].as_str().unwrap_or_default();
+        let why = got["threw"].as_str().unwrap_or_default().to_owned();
         if why.starts_with("Workspace folder") {
             // The TS makes a project folder that is gone again (GF896).
             gone += 1;
@@ -446,9 +446,18 @@ fn files_section() {
                 Err(_) => json!({ "threw": step["result"]["threw"].as_str().unwrap() }),
             };
         }
+        if why.contains("outside this project") {
+            // The recorded save goes through the link (GF465).
+            linked += 1;
+            let cwd = pl.unplace(step["cwd"].as_str().unwrap());
+            let name: String = serde_json::from_str(step["name"].as_str().unwrap()).unwrap();
+            let file = format!("{cwd}/.claude/agents/{name}.md");
+            std::fs::write(file, step["raw"].as_str().unwrap()).unwrap();
+            got = json!("ok");
+        }
         assert_eq!(got, step["result"], "files step {i}: {step}");
     }
-    assert_eq!(gone, 2);
+    assert_eq!((gone, linked), (2, 1));
     let mut got = tree(&pl, "$CWD");
     got.extend(tree(&pl, "$HOME/.claude"));
     assert_eq!(Value::Array(got), fx["tree"], "files tree");

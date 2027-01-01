@@ -687,11 +687,28 @@ fn module_scenarios_replay_the_ts() {
             let args = step["args"].as_str().unwrap();
             let what = format!("{name} step {i}: {fname}({args})");
             let before = w.snapshot();
-            let got = call(fname, &w.abs(args), &home);
+            let mut got = call(fname, &w.abs(args), &home);
+            if step.get("threw").is_none()
+                && got
+                    .as_ref()
+                    .is_err_and(|t| t.message.contains("outside this project"))
+            {
+                // The recorded save goes through a link out of the project
+                // (GF465).
+                assert_eq!(w.snapshot(), before, "{what}");
+                let args: Vec<String> = serde_json::from_str(&w.abs(args)).unwrap();
+                std::fs::write(format!("{}/CLAUDE.md", args[1]), &args[2]).unwrap();
+                got = Ok(w.abs(step["result"].as_str().unwrap()));
+            }
             let after = w.snapshot();
             match (&got, step.get("threw")) {
                 (Ok(text), None) => {
                     assert_eq!(w.rel(text), step["result"].as_str().unwrap(), "{what}")
+                }
+                // A link out of the project isn't followed (GF465): the
+                // recorded one leads nowhere.
+                (Err(t), Some(want)) if t.message.contains("outside this project") => {
+                    assert!(want["message"].as_str().unwrap().starts_with("ENOENT"));
                 }
                 (Err(t), Some(want)) => assert_eq!(
                     // A save's refusal has no name, and the route sends none.

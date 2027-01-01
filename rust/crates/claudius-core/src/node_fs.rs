@@ -470,12 +470,45 @@ pub fn mtime_ms(t: std::time::SystemTime) -> f64 {
     sec as f64 * 1e3 + nsec as f64 / 1e6
 }
 
+/// Opens a file to read all of it. A pipe, a socket or a device has no end to
+/// read to (GF465), so it is refused like a wrong argument.
+fn open_finite(path: &Path) -> io::Result<std::fs::File> {
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+        // A pipe without a writer is opened at once.
+        let file = open
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(path)?;
+        let meta = file.metadata()?;
+        let kind = meta.file_type();
+        let device = kind.is_char_device() || kind.is_block_device();
+        let null = device && std::fs::metadata("/dev/null").is_ok_and(|n| n.rdev() == meta.rdev());
+        if kind.is_fifo() || kind.is_socket() || (device && !null) {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        }
+        Ok(file)
+    }
+    #[cfg(not(unix))]
+    open.open(path)
+}
+
+/// `std::fs::read`, of a file that ends ([`open_finite`]).
+pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    open_finite(path.as_ref())?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// `fs.promises.readFile(path)`: raw bytes. `open` errors name the path;
 /// `read` errors (a directory) don't.
 pub fn read_file(path: &str) -> Result<Vec<u8>, FsError> {
     use std::io::Read;
     let mut f =
-        std::fs::File::open(path).map_err(|e| FsError::new(&e, "open", Some(path), None))?;
+        open_finite(path.as_ref()).map_err(|e| FsError::new(&e, "open", Some(path), None))?;
     let mut bytes = Vec::new();
     f.read_to_end(&mut bytes)
         .map_err(|e| FsError::new(&e, "read", None, None))?;
@@ -727,7 +760,7 @@ pub mod sys {
     /// (a directory: EISDIR) doesn't.
     pub fn read_file(path: &Path) -> Result<Vec<u8>, NodeError> {
         let mut file =
-            std::fs::File::open(path).map_err(|e| uv_exception(&e, "open", Some(path), None))?;
+            super::open_finite(path).map_err(|e| uv_exception(&e, "open", Some(path), None))?;
         let mut buf = Vec::new();
         file.read_to_end(&mut buf)
             .map_err(|e| uv_exception(&e, "read", None, None))?;

@@ -96,7 +96,8 @@ pub enum SettingsError {
     #[error("{0}")]
     PathInjection(&'static str),
     /// The project's folder is gone, and a save would make it again with only
-    /// the settings in it (GF896; the TS does).
+    /// the settings in it (GF896). Or a link there leads out of
+    /// the project (GF465).
     #[error("{0}")]
     NoFolder(String),
 }
@@ -368,6 +369,17 @@ pub fn write_settings_value(
         && let Some(gone) = crate::save_guard::folder_gone(project_cwd)
     {
         return Err(SettingsError::NoFolder(gone));
+    }
+    // In the home folder, a project's file is the user's own.
+    if scope != Scope::User
+        && settings_path(Scope::User, project_cwd)? != path
+        && let Some(why) = crate::real_place::outside(
+            &[project_cwd],
+            &path.to_string_lossy(),
+            crate::real_place::Change::Content,
+        )
+    {
+        return Err(SettingsError::NoFolder(why));
     }
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
     node_fs::sys::mkdir_recursive(&dir)?;

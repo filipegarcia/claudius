@@ -62,6 +62,10 @@ fn worktree_lists_are_kept_and_shared_and_bounded() {
         calls("b")
     );
 
+    // By a linked path too, which git's list doesn't have.
+    std::os::unix::fs::symlink(&base, at("linked")).unwrap();
+    assert_eq!(project_config_root_for(&at("linked/wt")), Ok(Some(at("b"))));
+
     // A refusal isn't kept, nor is a list that doesn't have it yet.
     let late = at("late");
     assert_eq!(resolve_trusted_cwd(Some(&late)), None);

@@ -265,16 +265,30 @@ pub fn project_config_root_for(cwd: &str) -> Result<Option<String>, String> {
     if ask.contains(&wanted) {
         return Ok(None);
     }
+    // Git lists a worktree by its real path; `~/.claude`, where the forks'
+    // are, can be a link (GF812).
+    let mut names = vec![wanted];
+    for real in folder::real_paths(&names, folder::ALIAS)
+        .into_iter()
+        .flatten()
+    {
+        let real = real.display().to_string();
+        if !names.contains(&real) {
+            names.push(real);
+        }
+    }
     for limit in [folder::ALIAS, folder::ANSWER] {
         let roots = with_realpaths(&ask, limit);
-        if roots.known.iter().any(|r| r.path == wanted) {
+        if roots.known.iter().any(|r| names.contains(&r.path)) {
             return Ok(None);
         }
-        let (root, silent) = root_of_worktree(&roots.known, &wanted);
-        if let Some(root) = root {
-            return Ok(Some(root.path.clone()));
+        for name in &names {
+            let (root, silent) = root_of_worktree(&roots.known, name);
+            if let Some(root) = root {
+                return Ok(Some(root.path.clone()));
+            }
+            unsaid.extend(silent);
         }
-        unsaid.extend(silent);
         ask = roots.silent;
         if ask.is_empty() {
             break;
