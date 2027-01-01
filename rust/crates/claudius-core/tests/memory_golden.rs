@@ -649,7 +649,7 @@ fn take_ts_index(w: &World, got: &mut Value, want: &Value) -> bool {
     let rows = got.as_array_mut().unwrap();
     rows.retain(|r| Some(r) != ours.as_ref());
     rows.push(theirs.clone());
-    rows.sort_by(|a, b| str_of(&a[0]).cmp(&str_of(&b[0])));
+    rows.sort_by(|a, b| str_of(&a[0]).cmp(str_of(&b[0])));
     let path =
         w.ph.deep_abs(&json!(format!("$ROOT/{}", str_of(&theirs[0]))));
     std::fs::write(str_of(&path), str_of(&w.ph.deep_abs(&theirs[1]["text"]))).unwrap();
