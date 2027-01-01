@@ -28,6 +28,7 @@
 //!   `src/` file) is resolved and checked right above the call.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value, json};
 
@@ -844,13 +845,27 @@ enum Collision {
     Rename,
 }
 
+/// The workspace's `here` defaults with the backup's over them, key by key.
+fn over_defaults(here: Option<&Value>, backup: Option<&Value>) -> Option<Value> {
+    match (here, backup) {
+        (Some(Value::Object(here)), Some(Value::Object(backup))) => {
+            let mut all = here.clone();
+            all.extend(backup.iter().map(|(k, v)| (k.clone(), v.clone())));
+            Some(Value::Object(all))
+        }
+        (_, backup) => backup.cloned(),
+    }
+}
+
 /// `commitWorkspace(ws, rootPath, collision, renameTo)`: create or update
 /// the workspace, restore its icon (best effort), then write the bundle's
-/// project / local settings into the now-known-good rootPath.
+/// project / local settings into the now-known-good rootPath. `shown` is the
+/// workspace the question named, which is the one updated.
 fn commit_workspace(
     ws: Option<&Value>,
     root_path: &str,
     collision: Collision,
+    shown: Option<&Value>,
     rename_to: Option<&Value>,
 ) -> Result<Map<String, Value>, Thrown> {
     let meta = member(ws, "meta")?.cloned();
@@ -882,12 +897,12 @@ fn commit_workspace(
 
     let (id, action): (String, &str) = if collision == Collision::Update {
         let existing = workspaces::list_raw().map_err(|e| Thrown::error(e.to_string()))?;
-        let meta_id = member(meta, "id")?.cloned();
+        // Not the first with the backup's id or folder, which may be another
+        // workspace than the question's (GF791).
+        let shown_id = member(shown, "id")?;
         let mut found: Option<Value> = None;
         for w in &existing {
-            if strict_eq(member(Some(w), "id")?, meta_id.as_ref())
-                || strict_eq(member(Some(w), "rootPath")?, Some(&root_value))
-            {
+            if strict_eq(member(Some(w), "id")?, shown_id) {
                 found = Some(w.clone());
                 break;
             }
@@ -904,9 +919,14 @@ fn commit_workspace(
                     ("name", name.clone()),
                     ("rootPath", Some(root_value.clone())),
                     ("icon", icon.clone()),
-                    ("defaults", defaults.clone()),
+                    (
+                        "defaults",
+                        over_defaults(w.get("defaults"), defaults.as_ref()),
+                    ),
                 ];
                 patch.extend(carry.iter().cloned());
+                // What the backup doesn't have stays; the TS removes it (GF1041).
+                patch.retain(|(_, v)| v.as_ref().is_some_and(|v| !v.is_null()));
                 workspaces::update_raw_js(&id, &patch).map_err(|e| Thrown::error(e.to_string()))?;
                 (id, "updated")
             }
@@ -959,6 +979,10 @@ fn commit_workspace(
 
 // ── public API ───────────────────────────────────────────────────────────
 
+/// One step at a time: the same answer sent twice must not run the step for
+/// its workspace twice (GF791).
+static STEP: Mutex<()> = Mutex::new(());
+
 /// `startImport(bundle)`: a fresh session, written, then advanced.
 pub fn start_import(bundle: &Value) -> Result<Value, Thrown> {
     let import_id = format!("imp_{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
@@ -971,6 +995,7 @@ pub fn start_import(bundle: &Value) -> Result<Value, Thrown> {
     session.insert("systemDone".into(), json!(false));
     session.insert("decisions".into(), json!({}));
     session.insert("log".into(), json!([]));
+    let _step = STEP.lock().unwrap_or_else(PoisonError::into_inner);
     write_session(&Value::Object(session))?;
     advance(&import_id)
 }
@@ -979,6 +1004,7 @@ pub fn start_import(bundle: &Value) -> Result<Value, Thrown> {
 /// Side-effecting by design — it runs the worker, which is idempotent up to
 /// the next hazard.
 pub fn get_import_progress(import_id: &str) -> Result<Option<Value>, Thrown> {
+    let _step = STEP.lock().unwrap_or_else(PoisonError::into_inner);
     // `if (!session) return null`: a missing file, or one holding `null` /
     // `0` / `""` / `false`.
     let Some(session) = read_session(import_id)?.filter(js::truthy) else {
@@ -1011,6 +1037,7 @@ pub fn cancel_import(import_id: &str) {
 /// `resolve(importId, {wsIndex, decision})`: validate the decision, record
 /// it on the session, then advance.
 pub fn resolve(import_id: &str, ws_index: f64, decision: &Value) -> Result<Value, Thrown> {
+    let _step = STEP.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(session) = read_session(import_id)?.filter(js::truthy) else {
         return Ok(error_progress(
             import_id,
@@ -1031,6 +1058,14 @@ pub fn resolve(import_id: &str, ws_index: f64, decision: &Value) -> Result<Value
             log,
         ));
     };
+    // A repeated answer to a question that is done: the one that is open now
+    // comes back, and its own answer isn't touched (GF791).
+    if opt(Some(&session), "cursor")
+        .and_then(Value::as_f64)
+        .is_some_and(|cursor| ws_index < cursor)
+    {
+        return advance(import_id);
+    }
     if kind_is(Some(decision), "heal")
         && let Err(message) = assert_absolute_user_path(opt(Some(decision), "newRootPath"))
     {
@@ -1224,12 +1259,22 @@ fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
             hazard => hazard,
         };
         let blocked = matches!(hazard, Some(Hazard::BadRoot(_) | Hazard::BadSettings(_)));
+        let shown = match &hazard {
+            Some(Hazard::IdCollision(w) | Hazard::PathCollision(w)) => Some(w.clone()),
+            _ => None,
+        };
 
         if let Some(hazard) = hazard {
             if blocked {
                 // Its earlier answer doesn't fit this question: ask.
             } else if kind_is(decision, "overwrite") {
-                let mut entry = commit_workspace(ws.as_ref(), &root_path, Collision::Update, None)?;
+                let mut entry = commit_workspace(
+                    ws.as_ref(),
+                    &root_path,
+                    Collision::Update,
+                    shown.as_ref(),
+                    None,
+                )?;
                 entry.insert("wsIndex".into(), crate::js_num(ws_index));
                 push_log(session, Value::Object(entry))?;
                 bump(session, cursor);
@@ -1241,6 +1286,7 @@ fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
                     ws.as_ref(),
                     &root_path,
                     Collision::Rename,
+                    None,
                     new_name.as_ref(),
                 )?;
                 entry.insert("wsIndex".into(), crate::js_num(ws_index));
@@ -1264,7 +1310,7 @@ fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
             return Ok(Value::Object(paused));
         }
 
-        let mut entry = commit_workspace(ws.as_ref(), &root_path, Collision::Create, None)?;
+        let mut entry = commit_workspace(ws.as_ref(), &root_path, Collision::Create, None, None)?;
         entry.insert("wsIndex".into(), crate::js_num(ws_index));
         if kind_is(decision, "heal") {
             entry.insert("action".into(), json!("healed"));

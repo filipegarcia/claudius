@@ -529,6 +529,89 @@ fn an_import_goes_on_past_a_workspace_it_cannot_use() {
     assert!(!rows.contains(broken.to_str().unwrap()), "{rows}");
 }
 
+/// "Overwrite local" changes the workspace the question names, keeps what the
+/// backup doesn't have, and an answer sent twice counts once (GF791, GF1041).
+#[test]
+fn an_import_overwrites_the_workspace_it_asked_about() {
+    let world = World::new();
+    let root = world.root.path().canonicalize().unwrap();
+    let (one, two) = (root.join("one"), root.join("two"));
+    fs::create_dir(&one).unwrap();
+    fs::create_dir(&two).unwrap();
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    let add = |name: &str, root: &Path| {
+        let body = json!({ "name": name, "rootPath": root });
+        let (status, made) = call(port, "POST", "/api/workspaces", &body);
+        assert_eq!(status, 201, "{made}");
+        let id = made["id"].as_str().or(made["workspace"]["id"].as_str());
+        id.unwrap_or_else(|| panic!("{made}")).to_owned()
+    };
+    // `first` has the folder of the backup's workspace, `second` its id.
+    let first = add("First", &one);
+    let second = add("Second", &two);
+    let file = world.home.join(".claude/.claudius/workspaces.json");
+    let mut stored: Value = serde_json::from_str(&read(&file)).unwrap();
+    for ws in stored["workspaces"].as_array_mut().unwrap() {
+        if ws["id"] == *second {
+            ws["commitPrefix"] = json!("ABC");
+            ws["defaults"] = json!({ "maxTurns": 7, "model": "opus" });
+        }
+    }
+    fs::write(&file, stored.to_string()).unwrap();
+    let meta = json!({ "id": second, "name": "Backup", "rootPath": one,
+        "defaults": { "model": "sonnet" } });
+    let other = json!({ "id": first, "name": "Third", "rootPath": one });
+    let bundle = json!({ "version": 1, "system": {}, "customizations": [],
+        "workspaces": [{ "meta": meta }, { "meta": other }] });
+    let (_, asked) = call(port, "POST", "/api/settings/import", &bundle);
+    assert_eq!(asked["pause"]["existing"]["id"], *second, "{asked}");
+    let url = format!(
+        "/api/settings/import/{}/resolve",
+        asked["importId"].as_str().unwrap()
+    );
+    let answer = json!({ "wsIndex": 0, "decision": { "kind": "overwrite" } });
+    for _ in 0..2 {
+        let (_, next) = call(port, "POST", &url, &answer);
+        assert_eq!(next["state"], "paused", "{next}");
+        assert_eq!(next["pause"]["existing"]["id"], *first, "{next}");
+        assert_eq!(next["log"].as_array().unwrap().len(), 1, "{next}");
+    }
+    let stored: Value = serde_json::from_str(&read(&file)).unwrap();
+    let row = |id: &str| {
+        let all = stored["workspaces"].as_array().unwrap();
+        all.iter().find(|w| w["id"] == *id).unwrap().clone()
+    };
+    // "Pick new folder" and then Overwrite stays with the picked folder.
+    let fourth = add("Fourth", &two);
+    let gone = root.join("gone");
+    let lost = json!({ "id": "lost", "name": "Picked", "rootPath": gone });
+    let bundle = json!({ "version": 1, "system": {}, "customizations": [],
+        "workspaces": [{ "meta": lost, "projectSettings": { "p": 1 } }] });
+    let (_, asked) = call(port, "POST", "/api/settings/import", &bundle);
+    assert_eq!(asked["pause"]["kind"], "missing_root", "{asked}");
+    let url = format!(
+        "/api/settings/import/{}/resolve",
+        asked["importId"].as_str().unwrap()
+    );
+    let pick = json!({ "wsIndex": 0, "decision": { "kind": "heal", "newRootPath": two } });
+    let (_, asked) = call(port, "POST", &url, &pick);
+    assert_eq!(asked["pause"]["kind"], "path_collision", "{asked}");
+    let (_, done) = call(port, "POST", &url, &answer);
+    assert_eq!(done["log"][0]["action"], "updated", "{done}");
+    assert_eq!(done["log"][0]["workspaceId"], *fourth, "{done}");
+    assert!(two.join(".claude/settings.json").exists());
+    assert!(!gone.exists());
+    assert_eq!(row(&first)["name"], "First");
+    let changed = row(&second);
+    assert_eq!(changed["name"], "Backup");
+    assert_eq!(changed["commitPrefix"], "ABC");
+    assert_eq!(
+        changed["defaults"],
+        json!({ "maxTurns": 7, "model": "sonnet" })
+    );
+}
+
 /// GF512, and GF1015's refusal.
 #[test]
 fn a_worktree_has_its_workspaces_caps() {
