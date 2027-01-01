@@ -370,6 +370,8 @@ fn the_file_bar_s_buttons_are_named_and_save_says_when_it_is_off() {
     // A binary file: the `title` says why Save is off.
     ui.click("files-row-data/");
     ui.click("files-row-data/metrics.parquet");
+    // The unsaved text goes only after a yes (GF294).
+    ui.click("files-dialog-ok");
     let save = ui.find("files-save");
     assert_eq!(
         says(&save),
