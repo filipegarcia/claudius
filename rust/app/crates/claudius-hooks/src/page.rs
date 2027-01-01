@@ -35,6 +35,8 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::Value;
+
 use crate::data::Reply;
 use crate::form::{AddForm, Stop, Texts};
 use crate::types::{
@@ -52,6 +54,8 @@ pub struct Confirm {
     pub cwd: String,
     pub event: &'static str,
     pub index: usize,
+    /// The group that was asked about.
+    pub group: Option<Value>,
 }
 
 /// What the page asks its host to do.
@@ -76,6 +80,7 @@ pub enum Out {
         cwd: String,
         event: &'static str,
         index: usize,
+        group: Option<Value>,
     },
     /// `POST /api/hooks/disabled {scope, cwd, disabled}`, answered through
     /// [`HooksPage::write_settled`].
@@ -386,12 +391,15 @@ impl HooksPage {
 
     /// A group's trash button (page.tsx:277): the `confirm()`.
     pub fn ask_remove(&mut self, event: &'static str, index: usize) {
+        let group = self.active().and_then(|s| s.groups(event).get(index));
+        let group = group.cloned();
         self.confirm = Some(Confirm {
-            message: types::remove_message(event),
+            message: types::remove_message(event, group.as_ref()),
             scope: self.scope,
             cwd: self.cwd.clone(),
             event,
             index,
+            group,
         });
     }
 
@@ -408,6 +416,7 @@ impl HooksPage {
             cwd: c.cwd,
             event: c.event,
             index: c.index,
+            group: c.group,
         }]
     }
 
@@ -422,9 +431,10 @@ impl HooksPage {
         }]
     }
 
-    /// A `DELETE` or the `disabled` `POST` answered: ok re-reads.
+    /// A `DELETE` or the `disabled` `POST` answered: ok re-reads, and so does
+    /// 409 (the list isn't what the file holds any more).
     pub fn write_settled(&mut self, reply: Reply) -> Vec<Out> {
-        if reply == Reply::Ok {
+        if matches!(reply, Reply::Ok | Reply::Failed(409)) {
             self.refresh()
         } else {
             Vec::new()

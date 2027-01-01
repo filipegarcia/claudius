@@ -1,6 +1,7 @@
 //! What the settings and hooks routes check before they write: a value that
 //! Claude Code's reader doesn't take isn't saved, one the file already has
-//! doesn't stop another save, and a chat says when a file isn't used.
+//! doesn't stop another save, and a chat says when a file isn't used. Also
+//! which hook a removal is for.
 #![cfg(unix)]
 
 mod common;
@@ -119,6 +120,30 @@ fn a_hook_claude_code_would_not_read_is_refused() {
     let body = json!({"event": "PreToolUse", "group": good});
     assert_eq!(f.send("POST", "/api/hooks", body).0, 200);
     assert_eq!(f.file(), json!({"hooks": {"PreToolUse": [good]}}));
+    f.stop();
+}
+
+#[test]
+fn a_removal_is_for_the_hook_it_names() {
+    let f = Fixture::new(&[]);
+    let (a, b) = (hook(json!({"command": "a"})), hook(json!({"command": "b"})));
+    let hooks = json!({"hooks": {"Stop": [a, b]}});
+    std::fs::write(&f.local, hooks.to_string()).unwrap();
+    let remove = |expect: Option<&Value>| {
+        let mut body = json!({"event": "Stop", "index": 0});
+        if let Some(group) = expect {
+            body["expect"] = group.clone();
+        }
+        f.send("DELETE", "/api/hooks", body)
+    };
+    let (status, text) = remove(Some(&b));
+    assert_eq!(status, 409, "{text}");
+    assert_eq!(f.file(), hooks);
+    assert_eq!(remove(Some(&a)).0, 200);
+    assert_eq!(f.file(), json!({"hooks": {"Stop": [b]}}));
+    // The page doesn't say which.
+    assert_eq!(remove(None).0, 200);
+    assert_eq!(f.file(), json!({"hooks": {}}));
     f.stop();
 }
 

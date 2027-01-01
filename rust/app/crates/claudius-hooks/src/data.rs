@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | [`HooksData::list`] | `GET /api/hooks?cwd=` (useHooks.ts:24) | the scopes, or `HTTP <status>` / the `res.json()` or fetch error's message |
 //! | [`HooksData::add`] | `POST /api/hooks {scope, cwd, event, group}` (:51) | [`Reply`] |
-//! | [`HooksData::remove`] | `DELETE /api/hooks {scope, cwd, event, index}` (:64) | [`Reply`] |
+//! | [`HooksData::remove`] | `DELETE /api/hooks {scope, cwd, event, index, expect}` (:64) | [`Reply`] |
 //! | [`HooksData::set_disabled`] | `POST /api/hooks/disabled {scope, cwd, disabled}` (:77) | [`Reply`] |
 //!
 //! [`TransportHooksData`] sends them through a [`Transport`] (the
@@ -50,6 +50,7 @@ pub trait HooksData: Send + Sync + 'static {
         cwd: &str,
         event: &str,
         index: usize,
+        group: Option<&Value>,
     ) -> BoxFuture<'static, Reply>;
     fn set_disabled(
         &self,
@@ -104,13 +105,24 @@ pub mod request {
         json("POST", "/api/hooks", body)
     }
 
-    /// `DELETE /api/hooks`, `JSON.stringify({ scope, cwd, event, index })`.
-    pub fn remove(scope: SettingsScope, cwd: &str, event: &str, index: usize) -> Request {
+    /// `DELETE /api/hooks`, `JSON.stringify({ scope, cwd, event, index })`,
+    /// and the group meant as `expect`: with another one at `index` the
+    /// server removes nothing and answers 409.
+    pub fn remove(
+        scope: SettingsScope,
+        cwd: &str,
+        event: &str,
+        index: usize,
+        group: Option<&Value>,
+    ) -> Request {
         let mut body = Map::new();
         body.insert("scope".into(), scope.as_str().into());
         body.insert("cwd".into(), cwd.into());
         body.insert("event".into(), event.into());
         body.insert("index".into(), index.into());
+        if let Some(group) = group {
+            body.insert("expect".into(), group.clone());
+        }
         json("DELETE", "/api/hooks", body)
     }
 
@@ -217,8 +229,9 @@ impl HooksData for TransportHooksData {
         cwd: &str,
         event: &str,
         index: usize,
+        group: Option<&Value>,
     ) -> BoxFuture<'static, Reply> {
-        self.reply(request::remove(scope, cwd, event, index))
+        self.reply(request::remove(scope, cwd, event, index, group))
     }
 
     fn set_disabled(

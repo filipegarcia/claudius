@@ -41,7 +41,7 @@ use claudius_agent::js;
 use claudius_core::accounts::AccountsStore;
 use claudius_core::claude_config_dir;
 use claudius_core::claudemd::{self, ClaudeMdScope, WriteError};
-use claudius_core::hooks::{self, HOOK_EVENT_NAMES};
+use claudius_core::hooks::{self, HOOK_EVENT_NAMES, Removal};
 use claudius_core::settings::Scope;
 use claudius_core::skills::{self, SkillScope, Thrown};
 use claudius_core::{
@@ -383,10 +383,16 @@ async fn hooks_delete(bytes: Bytes) -> Response {
         let Some(cwd) = trusted(str_field(&body, "cwd")) else {
             return bad("unknown cwd");
         };
-        match hooks::remove_group(scope, &cwd, event, index) {
+        // With `expect`, the group the client means.
+        let expected = field(&body, "expect");
+        match hooks::remove_group_if(scope, &cwd, event, index, expected) {
             Err(t) => threw(HOOKS, &t),
-            Ok(false) => err(StatusCode::NOT_FOUND, "not found"),
-            Ok(true) => ok(&json!({ "ok": true })),
+            Ok(Removal::Missing) => err(StatusCode::NOT_FOUND, "not found"),
+            Ok(Removal::Changed) => err(
+                StatusCode::CONFLICT,
+                "The hooks changed since they were read. Nothing was removed.",
+            ),
+            Ok(Removal::Removed) => ok(&json!({ "ok": true })),
         }
     })
     .await

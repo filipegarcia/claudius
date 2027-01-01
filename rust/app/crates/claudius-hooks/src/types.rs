@@ -1042,9 +1042,24 @@ pub fn handler_pieces(event: &str, h: &Value) -> Vec<Piece> {
     out
 }
 
-/// The remove `confirm()` (page.tsx:278).
-pub fn remove_message(event: &str) -> String {
-    format!("Remove this hook for {event}?")
+/// The remove `confirm()` (page.tsx:278), and which hook it is: its matcher
+/// and what it runs, as its row shows them.
+pub fn remove_message(event: &str, group: Option<&Value>) -> String {
+    let mut text = format!("Remove this hook for {event}?");
+    let Some(group) = group else {
+        return text;
+    };
+    text.push_str(&format!("\n\nMatcher: {}", matcher_text(group)));
+    for h in group_handlers(group) {
+        let line: Vec<String> = handler_pieces(event, h)
+            .into_iter()
+            .filter(|p| matches!(p.kind, PieceKind::Type | PieceKind::Text))
+            .map(|p| p.text)
+            .collect();
+        text.push('\n');
+        text.push_str(&line.join(" "));
+    }
+    text
 }
 
 /// "No hooks match “…”." (page.tsx:216), with the query as typed.

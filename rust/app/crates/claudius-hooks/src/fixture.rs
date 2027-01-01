@@ -370,7 +370,9 @@ impl HooksData for FixtureHooksData {
         cwd: &str,
         event: &str,
         index: usize,
+        group: Option<&Value>,
     ) -> BoxFuture<'static, Reply> {
+        let group = group.cloned();
         let reply = self.with(|s| {
             s.calls.push(Call::Remove {
                 scope,
@@ -390,6 +392,9 @@ impl HooksData for FixtureHooksData {
             };
             if index >= items.len() {
                 return Reply::Failed(404);
+            }
+            if group.is_some_and(|g| g != items[index]) {
+                return Reply::Failed(409);
             }
             items.remove(index);
             if items.is_empty() {

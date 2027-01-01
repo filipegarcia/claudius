@@ -255,7 +255,7 @@ fn the_hooks_page_runs_over_the_in_process_engine() {
         Err("HTTP 400".into())
     );
     assert_eq!(
-        rt.block_on(hooks.remove(SettingsScope::Project, &ws.root_path, "PreToolUse", 3)),
+        rt.block_on(hooks.remove(SettingsScope::Project, &ws.root_path, "PreToolUse", 3, None)),
         Reply::Failed(404)
     );
     assert_eq!(
