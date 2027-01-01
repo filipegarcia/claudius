@@ -42,6 +42,15 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// [`lock`], and no other process's save either (GF426).
+fn write_lock() -> (
+    crate::store_lock::FolderLock,
+    std::sync::MutexGuard<'static, ()>,
+) {
+    let here = lock();
+    (crate::store_lock::folder(&root_dir()), here)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
@@ -240,10 +249,14 @@ fn read_shape() -> anyhow::Result<Option<Map<String, Value>>> {
     let path = workspaces_path();
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            crate::store_lock::note_read(&path, &json!({"version": 1, "workspaces": []}));
+            return Ok(None);
+        }
         Err(e) => return Err(e).with_context(|| format!("open '{}'", path.display())),
     };
     let parsed = js_string::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| anyhow!(e))?;
+    crate::store_lock::note_read(&path, &parsed);
     match parsed {
         Value::Null => Err(null_read("version")),
         Value::Object(m)
@@ -326,7 +339,8 @@ fn write_shape(shape: &Map<String, Value>) -> anyhow::Result<()> {
         std::process::id(),
         now_ms()
     ));
-    let text = js_string::stringify_pretty(&Value::Object(shape.clone())) + "\n";
+    let shape = crate::store_lock::settle(&file, Value::Object(shape.clone()));
+    let text = js_string::stringify_pretty(&shape) + "\n";
     std::fs::write(&tmp, text).with_context(|| format!("open '{}'", tmp.display()))?;
     std::fs::rename(&tmp, &file).with_context(|| format!("rename '{}'", tmp.display()))?;
     Ok(())
@@ -368,7 +382,7 @@ pub struct CreateInput {
 /// TS reads `Date.now()` three times; one clock reading stamps all three
 /// times here.
 pub fn create_raw(input: CreateInput) -> anyhow::Result<Value> {
-    let _g = lock();
+    let _g = write_lock();
     let mut shape = ensure_bootstrap()?;
     let id = format!("wks_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
     let icon = match input.icon {
@@ -410,7 +424,7 @@ pub struct CreateInputJs<'a> {
 
 /// [`create_raw`] over [`CreateInputJs`].
 pub fn create_raw_js(input: CreateInputJs<'_>) -> anyhow::Result<Result<Value, String>> {
-    let _g = lock();
+    let _g = write_lock();
     let mut shape = ensure_bootstrap()?;
     let id = format!("wks_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
     // `input.icon ?? defaultLetterIcon(input.name, id)`.
@@ -458,7 +472,7 @@ pub fn create_raw_js(input: CreateInputJs<'_>) -> anyhow::Result<Result<Value, S
 /// `{...ws, ...patch}` sets the key to `undefined`, which
 /// `JSON.stringify` drops, so the key goes.
 pub fn update_raw_js(id: &str, patch: &[(&str, Option<Value>)]) -> anyhow::Result<Option<Value>> {
-    let _g = lock();
+    let _g = write_lock();
     let mut shape = ensure_bootstrap()?;
     let Some(idx) = find_index(workspaces_of(&shape), &json!(id))? else {
         return Ok(None);
@@ -488,7 +502,7 @@ pub fn update_raw_js(id: &str, patch: &[(&str, Option<Value>)]) -> anyhow::Resul
 /// `updateWorkspace`: `{...ws, ...patch, id, updatedAt: Date.now()}`, where
 /// `patch` is any JSON value (a string spreads its code units).
 pub fn update_raw(id: &str, patch: &Value) -> anyhow::Result<Option<Value>> {
-    let _g = lock();
+    let _g = write_lock();
     let mut shape = ensure_bootstrap()?;
     let Some(idx) = find_index(workspaces_of(&shape), &json!(id))? else {
         return Ok(None);
@@ -510,7 +524,7 @@ pub fn update_raw(id: &str, patch: &Value) -> anyhow::Result<Option<Value>> {
 /// moves to the first remaining entry's `id` (dropped when that is
 /// `undefined`); then unlink every icon named `<id>.*`.
 pub fn delete_raw(id: &str) -> anyhow::Result<bool> {
-    let _g = lock();
+    let _g = write_lock();
     let mut shape = ensure_bootstrap()?;
     let target = json!(id);
     let mut next = Vec::new();
@@ -557,7 +571,7 @@ pub fn delete_raw(id: &str) -> anyhow::Result<bool> {
 /// (`Set` semantics: SameValueZero, objects never match); the error is the
 /// TS message (`unknown id ${id}`, where `String(id)` itself can throw).
 pub fn reorder_raw(ids: &[Value]) -> anyhow::Result<Result<(), String>> {
-    let _g = lock();
+    let _g = write_lock();
     let mut shape = ensure_bootstrap()?;
     let ws = workspaces_of(&shape);
     if ids.len() != ws.len() {
@@ -607,7 +621,7 @@ pub fn reorder_raw(ids: &[Value]) -> anyhow::Result<Result<(), String>> {
 /// (nothing written); otherwise `activeId` is set (in place, or appended)
 /// and the entry's `lastOpenedAt` too.
 pub fn set_active_id(id: Option<&str>) -> anyhow::Result<()> {
-    let _g = lock();
+    let _g = write_lock();
     let mut shape = ensure_bootstrap()?;
     match id {
         None => {

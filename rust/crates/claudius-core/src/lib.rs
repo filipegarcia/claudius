@@ -181,6 +181,7 @@ pub mod spinner_tips;
 pub mod splash_examples;
 pub mod splash_fallback_name;
 pub mod sql_text;
+pub mod store_lock;
 pub mod tcc_protected;
 pub mod telemetry_env;
 pub mod text_encoding;

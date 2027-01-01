@@ -323,14 +323,16 @@ impl Drop for Turn {
 ///
 /// `file` is a resolved path ([`settings_path`],
 /// [`crate::mcp_config::target_file`]), compared as text as in the TS: two
-/// links to one file are two locks. In-process only: the CLI, or another
-/// Claudius, can still write between the read and the write.
+/// links to one file are two locks. Another Rust Claudius waits too
+/// ([`crate::store_lock`]); the CLI and the TS can still write between the
+/// read and the write.
 pub fn with_settings_file_lock<T>(file: impl AsRef<Path>, f: impl FnOnce() -> T) -> T {
     let file = file.as_ref();
     if HELD.with_borrow(|held| held.contains(file)) {
         return f();
     }
     let _turn = Turn::wait(file);
+    let _others = crate::store_lock::of_settings_file(file);
     f()
 }
 
