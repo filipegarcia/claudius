@@ -40,6 +40,7 @@
 //! stream carries unread counts (U15).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use claudius_core::js_string;
@@ -59,10 +60,50 @@ use crate::tab_store::TabPage;
 /// The workspace cookie (`active-workspace.ts`).
 pub const WORKSPACE_COOKIE: &str = "claudius.workspace";
 
+mod early;
+
+/// The reads of a start, as they were sent (GP24).
+#[doc(hidden)]
+#[derive(Debug, Default)]
+pub struct Counts {
+    pub workspaces: AtomicUsize,
+    pub open_tabs: AtomicUsize,
+    pub sessions: AtomicUsize,
+}
+
+impl Counts {
+    fn add(&self, which: &AtomicUsize) {
+        which.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Each workspace's page ([`TransportShellData::page`]).
+#[derive(Clone)]
+struct Pages {
+    backend: Arc<Backend>,
+    made: Arc<Mutex<HashMap<String, Arc<dyn Transport>>>>,
+}
+
+impl Pages {
+    fn page(&self, id: &str) -> Arc<dyn Transport> {
+        let mut pages = self.made.lock().expect("pages lock");
+        pages
+            .entry(id.to_owned())
+            .or_insert_with(|| {
+                let jar = Arc::new(CookieJar::new());
+                jar.set(&format!("{WORKSPACE_COOKIE}={id}; Path=/"));
+                self.backend.transport(jar)
+            })
+            .clone()
+    }
+}
+
 pub struct TransportShellData {
     backend: Arc<Backend>,
     front: Arc<dyn Transport>,
-    pages: Mutex<HashMap<String, Arc<dyn Transport>>>,
+    pages: Pages,
+    early: early::Early,
+    counts: Arc<Counts>,
     subscribers: Arc<Mutex<Vec<UnboundedSender<ShellChange>>>>,
 }
 
@@ -70,9 +111,14 @@ impl TransportShellData {
     pub fn new(backend: Arc<Backend>) -> Self {
         let front = backend.transport(Arc::new(CookieJar::new()));
         TransportShellData {
+            pages: Pages {
+                backend: backend.clone(),
+                made: Arc::default(),
+            },
             backend,
             front,
-            pages: Mutex::default(),
+            early: Default::default(),
+            counts: Arc::default(),
             subscribers: Arc::default(),
         }
     }
@@ -89,15 +135,12 @@ impl TransportShellData {
     /// Workspace `id`'s page: a transport whose jar holds its cookie, as
     /// the front door sets it on `/<id>`.
     pub fn page(&self, id: &str) -> Arc<dyn Transport> {
-        let mut pages = self.pages.lock().expect("pages lock");
-        pages
-            .entry(id.to_owned())
-            .or_insert_with(|| {
-                let jar = Arc::new(CookieJar::new());
-                jar.set(&format!("{WORKSPACE_COOKIE}={id}; Path=/"));
-                self.backend.transport(jar)
-            })
-            .clone()
+        self.pages.page(id)
+    }
+
+    #[doc(hidden)]
+    pub fn counts(&self) -> &Counts {
+        &self.counts
     }
 
     fn notify(subscribers: &Mutex<Vec<UnboundedSender<ShellChange>>>, change: ShellChange) {
@@ -154,6 +197,37 @@ fn read_workspaces(res: Result<Response, TransportError>) -> anyhow::Result<Work
     res.read_json_lone()
         .and_then(|v| WorkspaceList::from_json(&v))
         .map_err(anyhow::Error::msg)
+}
+
+async fn open_tabs_of(
+    page: &Arc<dyn Transport>,
+    workspace_id: &str,
+    counts: &Counts,
+) -> anyhow::Result<OpenTabs> {
+    counts.add(&counts.open_tabs);
+    let res = fetch_ok(page, Request::get(open_tabs_url(workspace_id))).await?;
+    res.read_json_lone()
+        .and_then(|v| OpenTabs::from_json(&v))
+        .map_err(anyhow::Error::msg)
+}
+
+async fn sessions_of(
+    front: &Arc<dyn Transport>,
+    workspace_id: &str,
+    counts: &Counts,
+) -> anyhow::Result<Vec<SessionSummary>> {
+    counts.add(&counts.sessions);
+    let url = format!("/api/sessions?workspaceId={}", enc(workspace_id));
+    let res = fetch_ok(front, Request::get(url)).await?;
+    // A row the shell can't read (no id, a status it doesn't know)
+    // is left out rather than failing the list.
+    let Value::Array(rows) = json(&res)? else {
+        anyhow::bail!("the session list isn't an array");
+    };
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| serde_json::from_value(r).ok())
+        .collect())
 }
 
 /// `encodeURIComponent` for an id in a path or a query.
@@ -234,6 +308,10 @@ pub fn enabled_customizations(res: Result<&Response, ()>) -> Option<Vec<String>>
 
 impl ShellData for TransportShellData {
     fn workspaces(&self) -> DataFuture<WorkspaceList> {
+        if let Some(list) = self.early.workspaces() {
+            return list;
+        }
+        self.counts.add(&self.counts.workspaces);
         let t = self.front.clone();
         self.on_rt(async move { read_workspaces(t.fetch(Request::get("/api/workspaces")).await) })
     }
@@ -260,17 +338,16 @@ impl ShellData for TransportShellData {
     }
 
     fn open_tabs(&self, workspace_id: &str) -> DataFuture<OpenTabs> {
-        let t = self.page(workspace_id);
-        let url = open_tabs_url(workspace_id);
-        self.on_rt(async move {
-            let res = fetch_ok(&t, Request::get(url)).await?;
-            res.read_json_lone()
-                .and_then(|v| OpenTabs::from_json(&v))
-                .map_err(anyhow::Error::msg)
-        })
+        if let Some(tabs) = self.early.tabs(workspace_id) {
+            return tabs;
+        }
+        let (t, counts) = (self.page(workspace_id), self.counts.clone());
+        let id = workspace_id.to_owned();
+        self.on_rt(async move { open_tabs_of(&t, &id, &counts).await })
     }
 
     fn put_open_tabs(&self, workspace_id: &str, body: OpenTabsPut) -> DataFuture<()> {
+        self.early.forget();
         let t = self.page(workspace_id);
         let subscribers = self.subscribers.clone();
         let ws = workspace_id.to_owned();
@@ -284,20 +361,12 @@ impl ShellData for TransportShellData {
     }
 
     fn sessions(&self, workspace_id: &str) -> DataFuture<Vec<SessionSummary>> {
-        let t = self.front.clone();
-        let url = format!("/api/sessions?workspaceId={}", enc(workspace_id));
-        self.on_rt(async move {
-            let res = fetch_ok(&t, Request::get(url)).await?;
-            // A row the shell can't read (no id, a status it doesn't know)
-            // is left out rather than failing the list.
-            let Value::Array(rows) = json(&res)? else {
-                anyhow::bail!("the session list isn't an array");
-            };
-            Ok(rows
-                .into_iter()
-                .filter_map(|r| serde_json::from_value(r).ok())
-                .collect())
-        })
+        if let Some(sessions) = self.early.sessions(workspace_id) {
+            return sessions;
+        }
+        let (t, counts) = (self.front.clone(), self.counts.clone());
+        let id = workspace_id.to_owned();
+        self.on_rt(async move { sessions_of(&t, &id, &counts).await })
     }
 
     fn create_session(&self, workspace_id: &str) -> DataFuture<String> {
@@ -305,6 +374,7 @@ impl ShellData for TransportShellData {
     }
 
     fn create_session_with_draft(&self, workspace_id: &str, draft: &str) -> DataFuture<String> {
+        self.early.forget();
         let t = self.page(workspace_id);
         let subscribers = self.subscribers.clone();
         let ws = workspace_id.to_owned();
@@ -369,6 +439,7 @@ impl ShellData for TransportShellData {
         pathname: &str,
         page: TabPage,
     ) -> Option<ChatPage> {
+        self.early.forget();
         let (chat, ui) = LiveChat::spawn_on(
             &self.backend.handle(),
             self.page(workspace_id),
@@ -388,7 +459,7 @@ impl ShellData for TransportShellData {
         page: TabPage,
         session: &str,
     ) -> Option<ChatPage> {
-        let (chat, ui) = LiveChat::spawn_resting(
+        let (chat, ui) = LiveChat::spawn_resting_read(
             &self.backend.handle(),
             self.page(workspace_id),
             workspace_id,
@@ -396,6 +467,7 @@ impl ShellData for TransportShellData {
             pathname,
             page,
             session,
+            self.early.transcript(session),
         );
         Some(self.watch_chat(workspace_id, chat, ui))
     }

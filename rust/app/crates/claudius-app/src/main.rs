@@ -244,6 +244,8 @@ fn main() -> anyhow::Result<()> {
         let b = Arc::new(b);
         backend = Some(b.clone());
         let live = Arc::new(TransportShellData::new(b.clone()));
+        // While this thread makes the window (GP24).
+        live.load_early();
         let pages = live.clone();
         files = Arc::new(LiveFilesData::new(
             b.handle(),

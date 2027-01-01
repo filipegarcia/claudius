@@ -372,6 +372,8 @@ pub struct Shell {
     pub(crate) tab: WindowTab,
     icons: HashMap<String, IconEntry>,
     pub(crate) store: LocalStore,
+    /// The reads the shell was made with have no answer yet.
+    starting: bool,
     pub(crate) window_hidden: bool,
     /// Whether the window is the active one, as last told or drawn.
     pub(crate) window_active: bool,
@@ -500,7 +502,8 @@ impl Shell {
             this.window_active = window.is_window_active();
             // Now, not on the next frame: a covered window gets none.
             crate::notifications::sync(this, cx);
-            if this.window_active {
+            // The start's own reads are still out: these are the same.
+            if this.window_active && !this.starting {
                 this.load_workspaces(cx);
                 this.load_customizations(cx);
                 this.refresh_motion_setting(cx);
@@ -672,6 +675,7 @@ impl Shell {
             },
             icons: HashMap::new(),
             store,
+            starting: true,
             window_hidden: false,
             window_active: window.is_window_active(),
             tab_saves: Default::default(),
@@ -1630,6 +1634,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> bool {
         let read = res.is_ok();
+        self.starting = false;
         if self.state.workspaces_read_lands(sent, read) {
             let effects = match res {
                 Ok(list) => {

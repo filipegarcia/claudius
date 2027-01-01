@@ -627,7 +627,31 @@ impl LiveChat {
         page: TabPage,
         session: &str,
     ) -> (LiveChat, UnboundedReceiver<Effect>) {
-        let rest = Some(session.to_owned());
+        Self::spawn_resting_read(
+            rt,
+            transport,
+            workspace_id,
+            href,
+            pathname,
+            page,
+            session,
+            None,
+        )
+    }
+
+    /// [`Self::spawn_resting`], `session`'s transcript on its way already.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_resting_read(
+        rt: &tokio::runtime::Handle,
+        transport: Arc<dyn Transport>,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: TabPage,
+        session: &str,
+        read: Option<EarlyRead>,
+    ) -> (LiveChat, UnboundedReceiver<Effect>) {
+        let rest = Some((session.to_owned(), read));
         Self::start(rt, transport, workspace_id, href, pathname, page, rest)
     }
 
@@ -638,14 +662,14 @@ impl LiveChat {
         href: &str,
         pathname: &str,
         page: TabPage,
-        rest: Option<String>,
+        rest: Option<(String, Option<EarlyRead>)>,
     ) -> (LiveChat, UnboundedReceiver<Effect>) {
         let mut state = ChatState::new(new_tab_id());
         state.pathname = Some(pathname.to_owned());
         let (snap_tx, snapshots) = watch::channel(ChatSnapshot {
             state: Arc::new(state.clone()),
             applied: 0,
-            resting: rest.clone().map(Resting::on),
+            resting: rest.as_ref().map(|(id, _)| Resting::on(id.clone())),
             waking_picture: None,
             waking: None,
             slow_open: None,
@@ -1033,8 +1057,13 @@ pub fn rest_picture(session: &str, tab_id: &str, messages: &[Value]) -> ChatStat
     state
 }
 
+/// The calls of [`read_transcript`] in this process.
+#[doc(hidden)]
+pub static TRANSCRIPTS_READ: AtomicU64 = AtomicU64::new(0);
+
 /// The transcript route's `messages` (`[]` for a reply that isn't one).
 pub async fn read_transcript(transport: &Arc<dyn Transport>, session: &str) -> Vec<Value> {
+    TRANSCRIPTS_READ.fetch_add(1, Ordering::Relaxed);
     if let Some(messages) = transport.transcript(session).await {
         return messages;
     }
@@ -1077,12 +1106,33 @@ fn load_picture(
     tab_id: String,
     tx: &mpsc::UnboundedSender<(String, Arc<ChatState>)>,
 ) {
+    load_picture_read(transport, session, tab_id, tx, None);
+}
+
+/// A transcript asked for before its chat was made; `None`: read it again.
+pub type EarlyRead = futures::future::BoxFuture<'static, Option<Vec<Value>>>;
+
+/// [`load_picture`], the transcript on its way already.
+fn load_picture_read(
+    transport: &Arc<dyn Transport>,
+    session: String,
+    tab_id: String,
+    tx: &mpsc::UnboundedSender<(String, Arc<ChatState>)>,
+    read: Option<EarlyRead>,
+) {
     let (transport, tx) = (transport.clone(), tx.clone());
     tokio::spawn(async move {
-        let (messages, mode) = futures::join!(
-            read_transcript(&transport, &session),
-            read_resume_mode(&transport, &session)
-        );
+        let messages = async {
+            let early = match read {
+                Some(read) => read.await,
+                None => None,
+            };
+            match early {
+                Some(messages) => messages,
+                None => read_transcript(&transport, &session).await,
+            }
+        };
+        let (messages, mode) = futures::join!(messages, read_resume_mode(&transport, &session));
         let mut picture = rest_picture(&session, &tab_id, &messages);
         picture.permission_mode = mode;
         let _ = tx.send((session, Arc::new(picture)));
@@ -1250,7 +1300,7 @@ async fn host(
     io: PageIo,
     href: String,
     page: TabPage,
-    rest: Option<String>,
+    rest: Option<(String, Option<EarlyRead>)>,
     mut rx: mpsc::UnboundedReceiver<(u64, Call)>,
     snap_tx: watch::Sender<ChatSnapshot>,
     ui_tx: UnboundedSender<Effect>,
@@ -1322,8 +1372,8 @@ async fn host(
     };
     let (pic_tx, mut pic_rx) = mpsc::unbounded_channel();
     let mut resting = match rest {
-        Some(session) => {
-            load_picture(transport, session.clone(), tab_id.clone(), &pic_tx);
+        Some((session, read)) => {
+            load_picture_read(transport, session.clone(), tab_id.clone(), &pic_tx, read);
             Some(Resting::on(session))
         }
         None => {
