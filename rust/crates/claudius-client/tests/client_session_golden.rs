@@ -255,7 +255,10 @@ impl<'f> Harness<'f> {
 /// the recording, and nothing else in the step. Empty since U01q followed
 /// main's 2026-11-23 changes; a later re-record that finds drift lists it
 /// here until it is ported.
-const DRIFT: &[(&str, usize, &str)] = &[];
+const DRIFT: &[(&str, usize, &str)] = &[
+    // The turn limit is said in the chat (GF530).
+    ("aborted and errored turns", 13, "errors"),
+];
 
 /// Where the recording predates a `use-session.ts` change of main's
 /// 2026-12-20 merge that the port has followed (R14z1): `(scenario, what,
@@ -670,7 +673,10 @@ fn replay(fx: &Value, min_scenarios: usize) {
             ));
         }
     }
-    assert_eq!(drift_seen, DRIFT.len(), "a DRIFT entry names no step");
+    let listed = DRIFT
+        .iter()
+        .filter(|(s, _, _)| scenarios.iter().any(|sc| sc["name"] == *s));
+    assert_eq!(drift_seen, listed.count(), "a DRIFT entry names no step");
     assert!(
         failures.is_empty(),
         "{} of {steps} steps differ:\n{}",
@@ -687,6 +693,7 @@ fn rebase(state: &ChatState, want: &Value, keys: &[&str]) -> ChatState {
         match *k {
             "messages" => s.messages = serde_json::from_value(want[*k].clone()).unwrap(),
             "chatCommandModelNotice" => s.chat_command_model_notice = want[*k].clone(),
+            "errors" => s.errors = serde_json::from_value(want[*k].clone()).unwrap(),
             other => panic!("DRIFT key {other} can't be rebased"),
         }
     }

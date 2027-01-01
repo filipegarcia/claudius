@@ -136,3 +136,49 @@ fn a_restart_keeps_the_chats_own_model() {
     let args = started_with(json!({"model": "asked-model"}));
     assert!(!args.contains("picked-model"), "{args}");
 }
+
+/// GF94: only a request without the key keeps the chat's mode.
+#[test]
+fn a_null_mode_is_an_answer() {
+    let world = World::new();
+    let env = [("FAKE_CLAUDE_SCRIPT", "{}")];
+    let server = Server::spawn(&world, &env);
+    let id = server.create_session(&world);
+    let path = format!("/api/sessions/{id}/mode");
+    let (st, body) = http(server.port, "POST", &path, r#"{"mode":"plan"}"#);
+    assert_eq!(st, 200, "{body}");
+    server.stop(Duration::from_secs(20));
+    transcript(&world, &id, "default", -60_000);
+    let server = Server::spawn(&world, &env);
+    let cwd = world.project.display().to_string();
+    let body = json!({"resume": id, "cwd": cwd, "permissionMode": null});
+    let (st, text) = http(server.port, "POST", "/api/sessions", &body.to_string());
+    assert_eq!(st, 200, "{text}");
+    assert_eq!(mode(&server, &id), "default");
+    server.stop(Duration::from_secs(20));
+}
+
+/// GF67: the header the TS sends with a chat's stream.
+#[test]
+fn a_stream_asks_to_be_kept_alive() {
+    use std::io::{Read, Write};
+    let world = World::new();
+    let server = Server::spawn(&world, &[("FAKE_CLAUDE_SCRIPT", "{}")]);
+    let id = server.create_session(&world);
+    let mut sse = std::net::TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    write!(
+        sse,
+        "GET /api/sessions/{id}/stream HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+    )
+    .unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        sse.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).unwrap().to_lowercase();
+    assert!(head.contains("connection: keep-alive"), "{head}");
+    drop(sse);
+    server.stop(Duration::from_secs(20));
+}

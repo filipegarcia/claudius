@@ -396,3 +396,34 @@ async fn a_fork_never_falls_back_to_the_main_checkout() {
     std::fs::remove_dir_all(&info.path).unwrap();
     assert_eq!(fork_worktrees::fork_home("abcd0000-fork"), home);
 }
+
+/// GF498: nothing is started while it can't be known where.
+#[tokio::test]
+async fn an_unreadable_index_says_so_for_a_chat_that_names_a_worktree() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    let info = created(fork(&repo, "abcd1111-fork").await);
+    let id = "0c9d4f52-7a55-4b0f-9b7c-3f0a5f1c2e11";
+    static CONFIG: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let config = CONFIG.get_or_init(|| tempfile::tempdir().unwrap()).path();
+    assert!(paths::set_config_dir_override(config.to_path_buf()));
+    let dir = config.join("projects/-p");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |text: &str| {
+        let line = serde_json::json!({"type": "user", "cwd": repo, "sessionId": id,
+            "message": {"role": "user", "content": text}});
+        std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    };
+    let index = fork_worktrees::index_file();
+    chmod(&index, 0o200);
+    if !read_blocked(&index) {
+        return chmod(&index, 0o644);
+    }
+    write(&format!("edit {}/README.md", info.path));
+    let refused = fork_worktrees::fork_home(id);
+    write("hi");
+    let plain = fork_worktrees::fork_home(id);
+    chmod(&index, 0o644);
+    assert!(refused.unwrap_err().contains("EACCES"));
+    assert_eq!(plain, Ok(None));
+}

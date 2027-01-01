@@ -304,6 +304,9 @@ struct State {
     folder_failed: bool,
     done: bool,
     is_replaying: bool,
+    /// What is replayed came after the list as it was, so after the user's
+    /// edits too ([`Session::resync_from_disk`]).
+    replays_news: bool,
     /// CC 2.1.301 — the resumed transcript's JSONL, as found on disk by
     /// [`crate::resumed_transcript::find_resumed_transcript_path`] during
     /// `start()`. `None` for fresh sessions and when no candidate exists.
@@ -1167,7 +1170,9 @@ impl State {
     /// construction one the live model never engaged with, so a replayed
     /// touch predates it.
     fn clear_manual_todo_override_for(&mut self, item_id: &str) {
-        if self.is_replaying || self.manual_todo_overrides.shift_remove(item_id).is_none() {
+        if self.is_replaying && !self.replays_news
+            || self.manual_todo_overrides.shift_remove(item_id).is_none()
+        {
             return;
         }
         self.persist_todo_overrides();
@@ -6631,9 +6636,10 @@ impl Session {
         self.with(|st| {
             // Looked at again: the CLI may have sent some meanwhile.
             let mut added = 0;
-            // Read, not done by our CLI: the user's ticks stay, and the calls
-            // don't count as its (GF590).
+            // Read, not done by our CLI: the calls don't count as its, and the
+            // user's ticks stay, but for what was changed after them (GF590).
             let todos = st.latest_todos.clone();
+            let since = st.latest_todos_at;
             st.is_replaying = true;
             for ((m, by), at) in missing.into_iter().zip(times) {
                 let known = m.get("uuid").and_then(Value::as_str);
@@ -6641,6 +6647,7 @@ impl Session {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
+                st.replays_news = at.is_some_and(|a| a as f64 >= since);
                 st.note_outside(&m, at, by.as_deref(), &own);
                 st.track_scheduled_loops(&m, at, true);
                 let mut ev = json!({"type": "sdk", "message": m});
@@ -6651,6 +6658,7 @@ impl Session {
                 added += 1;
             }
             st.is_replaying = false;
+            st.replays_news = false;
             st.apply_manual_todo_overrides();
             // The tabs took the lists they were sent as they stood there.
             if added > 0 && (st.latest_todos != todos || !st.manual_todo_overrides.is_empty()) {

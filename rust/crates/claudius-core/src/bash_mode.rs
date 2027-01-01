@@ -548,8 +548,9 @@ impl Actor {
         let limit = folder::ANSWER.min(timeout);
         let last = self.last_folder().clone();
         if let Some(last) = last.as_ref().filter(|l| **l != self.cwd)
-            && let Err(e) = folder::ask_async(last.into(), limit).await
-            && e.kind() == std::io::ErrorKind::NotFound
+            // `/.`: it must be a folder that can be entered.
+            && let Err(e) = folder::ask_async(format!("{last}/.").into(), limit).await
+            && !folder::is_silent(&e)
         {
             self.gone = Some(last.clone());
             *self.last_folder() = None;
@@ -739,7 +740,7 @@ impl Actor {
         if let Some(gone) = self.gone.take() {
             let mut r = self.result(-1, false);
             r.stderr = format!(
-                "The shell was started again, and the folder it was in isn't there any more: {gone}. This command wasn't run. The next one runs in {}.",
+                "The shell was started again, and the folder it was in can't be used any more: {gone}. This command wasn't run. The next one runs in {}.",
                 self.cwd
             );
             let _ = reply.send(r);

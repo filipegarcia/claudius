@@ -100,7 +100,12 @@ fn list<'a>(step: &'a Value, key: &str) -> &'a [Value] {
 /// nothing else in its step; the replay then carries on from the
 /// recording's value. A difference found here is a parity bug: fix it in
 /// `claudius-client`, or list it with the follow-up that will.
-const KNOWN: &[(&str, usize, &str, &str)] = &[];
+const KNOWN: &[(&str, usize, &str, &str)] = &[(
+    "tests/e2e/cost-tile.spec.ts > cost tile > applies cost on non-success result subtypes (regression: success-only gate)",
+    4,
+    "errors",
+    "the turn limit is said in the chat (GF530)",
+)];
 
 /// Where the recording predates a `use-session.ts` change of main's
 /// 2026-12-20 merge that the port has followed (R14z1): `(scenario, what,
@@ -431,6 +436,7 @@ fn rebase(state: &ChatState, want: &Value, keys: &[&str]) -> ChatState {
     for k in keys {
         match *k {
             "messages" => s.messages = serde_json::from_value(want[*k].clone()).unwrap(),
+            "errors" => s.errors = serde_json::from_value(want[*k].clone()).unwrap(),
             other => panic!("KNOWN key {other} can't be rebased"),
         }
     }

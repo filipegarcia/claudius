@@ -5548,13 +5548,29 @@ async fn a_resync_keeps_the_users_ticks() {
         snapshot_todos(&s).await,
         json!([item("1", "completed"), item("2", "pending")])
     );
-    blocks_transcript(&f, id, at, &[write, update]);
+    blocks_transcript(&f, id, at, &[write.clone(), update.clone()]);
     // The watcher may have read it first.
     s.resync_from_disk();
     assert_eq!(s.manual_todo_overrides().len(), 1);
     assert_eq!(
         snapshot_todos(&s).await,
         json!([item("1", "completed"), item("2", "pending")])
+    );
+
+    // What a terminal does after the tick counts.
+    let (now, mut last) = (claudius_core::now_ms(), update);
+    last[0]["id"] = json!("toolu_v");
+    let old = transcript_file(&f.cwd(), id);
+    let old = std::fs::read_to_string(old).unwrap();
+    blocks_transcript(&f, id, now + 1000, &[write, json!([]), last]);
+    let new = std::fs::read_to_string(transcript_file(&f.cwd(), id)).unwrap();
+    let last = new.lines().last().unwrap();
+    std::fs::write(transcript_file(&f.cwd(), id), format!("{old}{last}\n")).unwrap();
+    s.resync_from_disk();
+    assert!(s.manual_todo_overrides().is_empty());
+    assert_eq!(
+        snapshot_todos(&s).await,
+        json!([item("1", "in_progress"), item("2", "pending")])
     );
     f.mgr.remove(id).await;
 }
@@ -5582,11 +5598,12 @@ async fn the_shell_goes_on_in_its_last_folder() {
     assert_eq!(run(&s, "pwd -P").await.stdout, sub);
     f.mgr.remove(id).await;
 
-    // Not there any more: the command doesn't run somewhere else.
+    // No folder any more: the command doesn't run somewhere else.
     std::fs::remove_dir(&sub).unwrap();
+    std::fs::write(&sub, "a file").unwrap();
     let s = f.mgr.get_or_resume(id).await.unwrap();
     let refused = run(&s, "touch ran").await;
-    assert!(refused.stderr.contains("isn't there any more"));
+    assert!(refused.stderr.contains("can't be used any more"));
     assert!(!f.cwd.path().join("ran").exists());
     assert_eq!(run(&s, "pwd -P").await.stdout, f.cwd());
     f.mgr.remove(id).await;
