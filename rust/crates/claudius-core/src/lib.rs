@@ -23,6 +23,7 @@ pub mod auto_memory_enabled;
 pub mod auto_mode_disabled;
 pub mod background_agent_keepalive;
 pub mod base_divergence;
+pub mod bash_io;
 pub mod bash_mode;
 pub mod blocking;
 pub mod caps;

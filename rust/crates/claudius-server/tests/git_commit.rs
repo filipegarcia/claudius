@@ -794,6 +794,13 @@ fn replays_the_ts_golden() {
                     if !cli["argv"].is_null() {
                         cli_runs += 1;
                     }
+                    // The run has no servers or hooks (GF174).
+                    if let Some(argv) = want["argv"].as_array_mut() {
+                        let at = argv.iter().position(|a| a == "--tools=");
+                        argv.insert(at.unwrap() + 1, json!("--strict-mcp-config"));
+                        argv.push(json!("--settings"));
+                        argv.push(json!(r#"{"disableAllHooks":true}"#));
+                    }
                     if cli != want {
                         failures.push(format!("{what} cli:\n  want {want}\n  got  {cli}"));
                     }

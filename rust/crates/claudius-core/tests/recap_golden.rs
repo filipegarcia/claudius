@@ -228,8 +228,25 @@ async fn generate_recap_matches_on_the_wire() {
         if let Some(o) = cli_env.as_object_mut() {
             o.retain(|k, _| !k.starts_with("FAKE_CLAUDE_") && !k.starts_with("__CF"));
         }
+        // The run has no tools, servers or hooks (GF174). One
+        // cancelled before its start has no arguments.
+        let mut args = read_json(&argv);
+        for own in [
+            "--tools=",
+            "--strict-mcp-config",
+            "--settings",
+            r#"{"disableAllHooks":true}"#,
+        ] {
+            let Some(list) = args.as_array_mut() else {
+                continue;
+            };
+            match list.iter().position(|a| a == own) {
+                Some(at) => drop(list.remove(at)),
+                None => failures.push(format!("{name}: no {own} in {list:?}")),
+            }
+        }
         for (what, got) in [
-            ("argv", norm(read_json(&argv), &tmp_s)),
+            ("argv", norm(args, &tmp_s)),
             ("env", norm(cli_env, &tmp_s)),
             ("stdin", norm(read_stdin(&log), &tmp_s)),
         ] {

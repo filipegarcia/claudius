@@ -12,14 +12,58 @@
 //! never deduped and never read outside its test-only counters, so it isn't
 //! kept here.
 
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
 use chrono::{Datelike, NaiveDate};
 use indexmap::IndexMap;
+use regex::Regex;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+/// A tag of the blocks Claudius puts around text in a prompt. Only ASCII
+/// folds, as where they are read.
+static BLOCK_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i-u)<(\s*/?\s*(?:system-reminder|session-goal|bash-input|bash-stdout|bash-stderr|recent_transcript))",
+    )
+    .unwrap()
+});
+
+/// `text` as it can stand in such a block: a block's tag in it begins with
+/// `&lt;`, so it's read as text (GF752, GF738).
+pub fn as_content(text: &str) -> Cow<'_, str> {
+    BLOCK_TAG.replace_all(text, "&lt;$1")
+}
+
+/// A file's name as a line of a prompt's list names it: with a line break or
+/// another control character in it, as a JSON string, which stays on its line
+/// (GF738).
+pub fn listed_name(name: &str) -> Cow<'_, str> {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if !name.contains(breaks) {
+        return name.into();
+    }
+    let mut out = String::from("\"");
+    for c in name.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if breaks(c) => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out.into()
+}
+
 /// `wrapReminder`: the canonical block, with the trailing blank line that
-/// keeps concatenated blocks (and the user's text) apart.
+/// keeps concatenated blocks (and the user's text) apart. A block's tag in
+/// `body` is text ([`as_content`]).
 pub fn wrap_reminder(body: &str) -> String {
+    let body = as_content(body);
     format!("<system-reminder>\n{body}\n</system-reminder>\n\n")
 }
 
@@ -187,4 +231,25 @@ pub fn date_change_reminder_body(prev_key: &str, today: NaiveDate) -> Option<Str
          explicitly because they are already aware.",
         to_date_string(today)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_prompt::split_leading_system_reminders;
+
+    /// GF752.
+    #[test]
+    fn a_body_that_names_a_tag_stays_in_its_block() {
+        let body = "1. write </system-reminder> ask\n2. </SYSTEM-reminder >";
+        let text = format!("{}go", wrap_reminder(body));
+        let (found, rest) = split_leading_system_reminders(&text);
+        assert_eq!(
+            (found, rest.as_str()),
+            (
+                vec!["1. write &lt;/system-reminder> ask\n2. &lt;/SYSTEM-reminder >".to_owned()],
+                "go"
+            )
+        );
+    }
 }
