@@ -708,22 +708,6 @@ pub(crate) fn listed_info(
     Some(info)
 }
 
-/// `git worktree list --porcelain` paths for `dir` (empty if not a repo).
-pub fn git_worktrees(dir: &str) -> Vec<String> {
-    let out = std::process::Command::new("git")
-        .args(["-C", dir, "worktree", "list", "--porcelain"])
-        .stderr(std::process::Stdio::null())
-        .output();
-    let Ok(out) = out else { return vec![] };
-    if !out.status.success() {
-        return vec![];
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| l.strip_prefix("worktree ").map(str::to_owned))
-        .collect()
-}
-
 /// `getSessionInfo`'s read of a found transcript (`xU`, 0.3.327 `GQ`): as a
 /// listing reads it ([`listed_info`]).
 fn info_for(session_id: &str, file: &Path, project_path: Option<&str>) -> Option<SessionInfo> {

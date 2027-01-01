@@ -3,13 +3,14 @@
 //! `isCustomizationCwd` check `POST /api/sessions` needs (the customization
 //! store itself is [`crate::customizations`]).
 
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use claudius_agent::folder;
 use serde_json::Value;
 
-use crate::{customizations, fork_worktrees, node_path, sessions_store, workspaces};
+use crate::{customizations, fork_worktrees, node_path, sessions_list, workspaces};
 
 const CACHE_TTL: Duration = Duration::from_secs(5);
 
@@ -154,6 +155,14 @@ pub fn resolve_trusted_cwd(input: Option<&str>) -> Option<String> {
     if stored_roots(false).contains(&wanted) {
         return Some(wanted);
     }
+    let accepted = || ACCEPTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = accepted().get(&wanted).cloned();
+    if let Some((stored, at)) = known
+        && at.elapsed() < CACHE_TTL
+        && stored_roots(false).contains(&stored)
+    {
+        return Some(wanted);
+    }
     let fresh = stored_roots(true);
     if fresh.contains(&wanted) {
         return Some(wanted);
@@ -162,9 +171,15 @@ pub fn resolve_trusted_cwd(input: Option<&str>) -> Option<String> {
     let root = roots
         .iter()
         .find(|r| r.path == wanted)
-        .or_else(|| roots.iter().find(|r| has_worktree(&r.path, &wanted)))?;
+        .or_else(|| root_of_worktree(&roots, &wanted).0)?;
     // The folders may have taken a while: only if it is still registered.
-    stored_roots(false).contains(&root.stored).then_some(wanted)
+    if !stored_roots(false).contains(&root.stored) {
+        return None;
+    }
+    let mut kept = accepted();
+    kept.retain(|_, (_, at)| at.elapsed() < CACHE_TTL);
+    kept.insert(wanted.clone(), (root.stored.clone(), Instant::now()));
+    Some(wanted)
 }
 
 /// [`resolve_trusted_cwd`] for an async caller.
@@ -173,12 +188,57 @@ pub async fn trust(input: Option<&str>) -> Option<String> {
     crate::off_workers(move || resolve_trusted_cwd(input.as_deref())).await
 }
 
-/// Whether `wanted` is among `git worktree list`'s folders for `root`.
-fn has_worktree(root: &str, wanted: &str) -> bool {
-    sessions_store::git_worktrees(root)
-        .iter()
-        .any(|w| resolve(w) == wanted)
+/// The worktrees of a root, and when git listed them. `None`: it didn't
+/// answer.
+type Listed = Option<(Option<Vec<String>>, Instant)>;
+
+/// Each root's list, kept for [`CACHE_TTL`]. A list is read under its own
+/// lock, so that whoever asks meanwhile gets the same one.
+static WORKTREES: LazyLock<Mutex<HashMap<String, Arc<Mutex<Listed>>>>> =
+    LazyLock::new(Default::default);
+
+/// Whether `wanted` is a worktree of `root`, by a list that was read at
+/// `since` or later; `None` when git doesn't say.
+fn has_worktree(root: &str, wanted: &str, since: Option<Instant>) -> Option<bool> {
+    let list = {
+        let mut all = WORKTREES.lock().unwrap_or_else(PoisonError::into_inner);
+        all.entry(root.to_owned()).or_default().clone()
+    };
+    let mut list = list.lock().unwrap_or_else(PoisonError::into_inner);
+    let good = |at: &Instant| since.map_or(at.elapsed() < CACHE_TTL, |since| *at >= since);
+    if !matches!(&*list, Some((_, at)) if good(at)) {
+        // Only what is known already was asked for.
+        since?;
+        let read = sessions_list::worktrees_as_listed(root).ok();
+        let paths = read.map(|all| all.iter().map(|w| resolve(w)).collect());
+        *list = Some((paths, Instant::now()));
+    }
+    let paths = list.as_ref()?.0.as_ref()?;
+    Some(paths.iter().any(|w| w == wanted))
 }
+
+/// The one of `roots` that has the worktree `wanted`, and whether git said so
+/// of each. A list up to 5 s old is enough to find it, and never to say that
+/// it isn't there: it may be new.
+fn root_of_worktree<'a>(roots: &'a [Root], wanted: &str) -> (Option<&'a Root>, Vec<String>) {
+    let since = Instant::now();
+    let mut silent = Vec::new();
+    for since in [None, Some(since)] {
+        for root in roots {
+            match has_worktree(&root.path, wanted, since) {
+                Some(true) => return (Some(root), vec![]),
+                None if since.is_some() => silent.push(root.stored.clone()),
+                _ => {}
+            }
+        }
+    }
+    (None, silent)
+}
+
+/// The folders accepted in the last 5 s, each with the registered folder it
+/// was accepted for. No refusal is kept.
+static ACCEPTED: LazyLock<Mutex<HashMap<String, (String, Instant)>>> =
+    LazyLock::new(Default::default);
 
 /// `projectConfigRootFor(cwd)` — the trusted root a worktree belongs to.
 /// `Err` is a root that doesn't answer when no other one has `cwd`: it may
@@ -193,6 +253,7 @@ pub fn project_config_root_for(cwd: &str) -> Result<Option<String>, String> {
     }
     let wanted = resolve(cwd);
     let mut ask = stored_roots(false);
+    let mut unsaid = Vec::new();
     if ask.contains(&wanted) {
         return Ok(None);
     }
@@ -201,14 +262,16 @@ pub fn project_config_root_for(cwd: &str) -> Result<Option<String>, String> {
         if roots.known.iter().any(|r| r.path == wanted) {
             return Ok(None);
         }
-        let mut known = roots.known.into_iter();
-        if let Some(root) = known.find(|r| has_worktree(&r.path, &wanted)) {
-            return Ok(Some(root.path));
+        let (root, silent) = root_of_worktree(&roots.known, &wanted);
+        if let Some(root) = root {
+            return Ok(Some(root.path.clone()));
         }
+        unsaid.extend(silent);
         ask = roots.silent;
         if ask.is_empty() {
-            return Ok(None);
+            break;
         }
     }
-    Err(ask.swap_remove(0))
+    unsaid.extend(ask);
+    unsaid.into_iter().next().map_or(Ok(None), Err)
 }
