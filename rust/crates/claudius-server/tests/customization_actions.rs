@@ -994,3 +994,42 @@ fn deactivate_undoes_overlapping_publishes() {
     let kept = Path::new(str_of(&body["keptEdits"][0])).join("a.txt");
     assert_eq!(std::fs::read_to_string(kept).unwrap(), "two, edited");
 }
+
+/// GF499: a published file whose work Rust does itself is named in the
+/// answer. One that Next serves, and a route of one's own, are not.
+#[test]
+fn publish_names_the_files_rust_overrides() {
+    const ANSWERED: &str = "app/api/accounts/route.ts";
+    const OWN: &str = "app/api/my-own/route.ts";
+    const MODULE: &str = "lib/server/accounts.ts";
+    let w = World::new(&fixture());
+    let files = [ANSWERED, OWN, MODULE, "app/page.tsx"];
+    let write = |root: &Path, text: &str| {
+        for rel in files {
+            std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(rel), text).unwrap();
+        }
+    };
+    write(&w.path("live"), "before");
+    let server = w.spawn();
+    let api = "/api/customizations";
+    let got = request(server.port, "POST", api, b"{\"name\":\"n\"}");
+    assert!(got.status < 300, "{}", got.body);
+    let index = js_string::parse(&std::fs::read_to_string(w.index()).unwrap()).unwrap();
+    let id = str_of(&index["customizations"][0]["id"]).to_owned();
+    let src = w.claudius().join(format!("customizations/{id}/src"));
+    let publish = || {
+        let got = request(server.port, "POST", &format!("{api}/{id}/publish"), b"");
+        assert_eq!(got.status, 201, "{}", got.body);
+        js_string::parse(&got.body).unwrap()
+    };
+    write(&src, "after");
+    let record = publish();
+    let named = &record["rustOverrides"];
+    assert_eq!(named["routes"], json!([ANSWERED]), "{record}");
+    assert_eq!(named["modules"], json!([MODULE]));
+    std::thread::sleep(Duration::from_millis(5));
+    std::fs::write(src.join("app/page.tsx"), "again").unwrap();
+    let record = publish();
+    assert_eq!(record.get("rustOverrides"), None, "{record}");
+}

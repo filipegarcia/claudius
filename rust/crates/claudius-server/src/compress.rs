@@ -255,4 +255,32 @@ mod tests {
             assert_eq!(packed, want, "{path} {loopback} {range}");
         }
     }
+
+    /// Through the whole server, as a browser elsewhere asks for the page.
+    #[tokio::test]
+    async fn the_server_packs_its_ui_for_another_machine() {
+        use tower::ServiceExt as _;
+
+        let text = "const a = 1;\n".repeat(1000);
+        let mut files = crate::static_ui::MemoryUi::new();
+        files.insert("_next/static/a.js", text.clone(), None);
+        let ui = crate::static_ui::StaticUi::from_memory(files);
+        let app = crate::app(AppState::new(Default::default(), None, false).with_ui(Some(ui)));
+        for (loopback, packed) in [(false, true), (true, false)] {
+            let mut req = Request::builder()
+                .uri("/_next/static/a.js")
+                .header(header::HOST, "localhost:3000")
+                .header(header::ACCEPT_ENCODING, "gzip, br")
+                .body(Body::empty())
+                .unwrap();
+            let peer = ConnectInfo(Accepted::of(loopback));
+            req.extensions_mut().insert(peer);
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let encoding = res.headers().get(header::CONTENT_ENCODING);
+            assert_eq!(encoding.is_some(), packed, "{loopback}");
+            let sent = bytes(res).await.len();
+            assert_eq!(sent * 10 < text.len(), packed, "{sent}");
+        }
+    }
 }
