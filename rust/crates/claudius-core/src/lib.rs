@@ -190,6 +190,7 @@ pub mod transcript;
 pub mod transcript_cache;
 pub mod transcript_index;
 pub mod trusted_cwd;
+pub mod turn_failure;
 pub mod ultrathink_keyword;
 pub mod unread;
 pub mod updater;

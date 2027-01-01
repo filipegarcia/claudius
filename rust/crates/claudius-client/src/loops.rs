@@ -19,7 +19,8 @@ use crate::text::AsciiCi;
 use crate::types::{JsRecord, num};
 
 pub use claudius_core::session_loops::{
-    is_forked_copy, is_schedule_wakeup_stop, read_cron_next_fire_at, read_ended_loop_wakeup,
+    is_forked_copy, is_schedule_wakeup_stop, read_cron_durable, read_cron_next_fire_at,
+    read_cron_text, read_ended_loop_wakeup,
 };
 
 /// `LOOP_DEFAULT_MAX_AGE_MS` (CC 2.1.330): 7 days in ms, the engine's default

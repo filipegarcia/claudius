@@ -1046,6 +1046,13 @@ impl<'de> Deserialize<'de> for FastSdkMessage {
                                 }
                             }
                         }
+                        // The chat says why, which isn't read here.
+                        if subtype
+                            .as_deref()
+                            .is_some_and(|s| s.starts_with("error") && s != "error_max_budget_usd")
+                        {
+                            return Err(de::Error::custom("bail: a failed turn"));
+                        }
                         Ok(FastSdkMessage::Result(FastResultMsg {
                             uuid,
                             subtype,

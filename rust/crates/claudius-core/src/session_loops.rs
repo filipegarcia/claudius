@@ -267,12 +267,27 @@ pub fn cancel_prompt(l: &SessionLoop) -> String {
     }
 }
 
-/// `/job\s+([a-z0-9]+)\s*\(([^)]+)\)/i` as V8 runs it: `\s` is JS
+/// `tool_use_result.id` / `.humanSchedule` (SDK `CronCreateOutput`). The TS
+/// reads only the text, as a repeated job's (GF795).
+pub fn read_cron_text(tool_use_result: Option<&Value>, key: &str) -> Option<String> {
+    let text = tool_use_result?.get(key)?.as_str()?;
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// `tool_use_result.durable`.
+pub fn read_cron_durable(tool_use_result: Option<&Value>) -> Option<bool> {
+    tool_use_result?.get("durable")?.as_bool()
+}
+
+/// `/(?:job|task)\s+([a-z0-9]+)\s*\(([^)]+)\)/i` (the TS has only `job`) as V8 runs it: `\s` is JS
 /// whitespace (U+FEFF yes, U+0085 no) and, without the `u` flag, case
 /// folding never maps a non-ASCII letter onto ASCII.
 static JOB_RE: LazyLock<Regex> = LazyLock::new(|| {
     const WS: &str = r"[\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}]";
-    Regex::new(&format!(r"[jJ][oO][bB]{WS}+([a-zA-Z0-9]+){WS}*\(([^)]+)\)")).unwrap()
+    Regex::new(&format!(
+        r"(?:[jJ][oO][bB]|[tT][aA][sS][kK]){WS}+([a-zA-Z0-9]+){WS}*\(([^)]+)\)"
+    ))
+    .unwrap()
 });
 
 /// `/session[- ]only/i` (ASCII-only folding, as above).
@@ -559,11 +574,14 @@ impl LoopTracker {
                     }
                     let text = result_text(block.get("content"));
                     let caps = JOB_RE.captures(&text);
-                    let cron_id = caps
-                        .as_ref()
-                        .map_or_else(|| pending.tool_use_id.clone(), |c| c[1].to_owned());
-                    let human_schedule = caps.as_ref().map(|c| c[2].to_owned());
-                    let durable = !says_session_only(&text);
+                    let group = |i: usize| caps.as_ref().map(|c| c[i].to_owned());
+                    let cron_id = read_cron_text(tool_use_result, "id")
+                        .or_else(|| group(1))
+                        .unwrap_or_else(|| pending.tool_use_id.clone());
+                    let human_schedule =
+                        read_cron_text(tool_use_result, "humanSchedule").or_else(|| group(2));
+                    let durable = read_cron_durable(tool_use_result)
+                        .unwrap_or_else(|| !says_session_only(&text));
                     let next_fire_at = read_cron_next_fire_at(tool_use_result);
                     let recurring =
                         read_cron_recurring(tool_use_result, &text).unwrap_or(pending.recurring);
@@ -604,6 +622,11 @@ mod tests {
                 .map(|c| (c[1].to_owned(), c[2].to_owned()))
         };
         assert_eq!(id("job abc (x)"), Some(("abc".into(), "x".into())));
+        // GF795.
+        assert_eq!(
+            id("Scheduled one-shot task ab12 (Jan 5)."),
+            Some(("ab12".into(), "Jan 5".into()))
+        );
         assert_eq!(
             id("JOB AbC1 (Every minute)"),
             Some(("AbC1".into(), "Every minute".into()))
@@ -802,7 +825,7 @@ mod tests {
         );
         assert_eq!(loops[1].to_json()["maxAgeMs"], json!(1_209_600_000i64));
 
-        assert_eq!(loops[2].id, "tu_once");
+        assert_eq!(loops[2].id, "once1");
         assert!(!loops[2].recurring);
         assert_eq!(loops[2].max_age_ms, None);
         assert!(loops[2].to_json().get("maxAgeMs").is_none());

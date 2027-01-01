@@ -69,7 +69,8 @@ use crate::effect::{Action, Effect, FetchOutcome};
 use crate::event::JsObject;
 use crate::loops::{
     ScheduledLoop, ScheduledLoopKind, is_schedule_wakeup_stop, mark_wakeups_stopped,
-    read_cron_max_age_ms, read_cron_next_fire_at, read_cron_recurring,
+    read_cron_durable, read_cron_max_age_ms, read_cron_next_fire_at, read_cron_recurring,
+    read_cron_text,
 };
 use crate::messages::build_subagent_messages;
 use crate::state::{ChatState, Then};
@@ -85,11 +86,14 @@ use crate::{
 /// How many pages `loadUntilTasksFound` loads at most.
 const HUNT_PAGE_CAP: u32 = 200;
 
-/// `/job\s+([a-z0-9]+)\s*\(([^)]+)\)/i`: the cron id and human schedule
-/// in a CronCreate result ("Scheduled recurring job 1545ddb6 (Every
-/// minute). ...").
+/// `/(?:job|task)\s+([a-z0-9]+)\s*\(([^)]+)\)/i`: the cron id and human
+/// schedule in a CronCreate result ("Scheduled recurring job 1545ddb6 (Every
+/// minute). ...", "Scheduled one-shot task ..."). The TS has only `job`, and
+/// loses the id of a one-shot (GF795).
 static CRON_JOB: std::sync::LazyLock<AsciiCi> = std::sync::LazyLock::new(|| {
-    AsciiCi::new(&js_pattern(r"job[{WS}]+([a-z0-9]+)[{WS}]*\(([^)]+)\)"))
+    AsciiCi::new(&js_pattern(
+        r"(?:job|task)[{WS}]+([a-z0-9]+)[{WS}]*\(([^)]+)\)",
+    ))
 });
 
 /// `/session[- ]only/i`: a session-only (not durable) cron.
@@ -650,7 +654,9 @@ impl ChatState {
                         .and_then(|c| c[i])
                         .map(|(s, e)| r.text[s..e].to_owned())
                 };
-                let cron_id = group(1).unwrap_or_else(|| pending.tool_use_id.clone());
+                let cron_id = read_cron_text(tool_use_result, "id")
+                    .or_else(|| group(1))
+                    .unwrap_or_else(|| pending.tool_use_id.clone());
                 let recurring =
                     read_cron_recurring(tool_use_result, &r.text).unwrap_or(pending.recurring);
                 let max_age_ms = if recurring {
@@ -660,8 +666,10 @@ impl ChatState {
                 };
                 let mut promoted = pending;
                 promoted.id = cron_id.clone();
-                promoted.human_schedule = group(2);
-                promoted.durable = !SESSION_ONLY.is_match(&r.text);
+                promoted.human_schedule =
+                    read_cron_text(tool_use_result, "humanSchedule").or_else(|| group(2));
+                promoted.durable = read_cron_durable(tool_use_result)
+                    .unwrap_or_else(|| !SESSION_ONLY.is_match(&r.text));
                 promoted.recurring = recurring;
                 if let Some(at) = read_cron_next_fire_at(tool_use_result) {
                     promoted.next_fire_at = Some(at);

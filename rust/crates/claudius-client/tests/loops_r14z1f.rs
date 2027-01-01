@@ -319,8 +319,8 @@ fn cron_create_defaults_recurring_to_true_and_reads_result_max_age_ms() {
     assert_eq!(l2.max_age_ms, Some(30.0 * DAY_MS));
 
     // One-shot task (via result text overriding omitted recurring): recurring becomes false,
-    // maxAgeMs stays None even if tool_use_result had maxAgeMs. Note: "Scheduled one-shot task"
-    // has no `job <id> (...)`, so the promoted entry keeps its `tool_use_id` key.
+    // maxAgeMs stays None even if tool_use_result had maxAgeMs. It is listed under its own id,
+    // where the TS keeps the `tool_use_id` (GF795).
     feed(
         &mut s,
         &mut env,
@@ -343,7 +343,9 @@ fn cron_create_defaults_recurring_to_true_and_reads_result_max_age_ms() {
             3005.0,
         ),
     );
-    let l3 = &s.scheduled_loops["toolu_c3"];
+    assert!(!s.scheduled_loops.contains_key("toolu_c3"));
+    let l3 = &s.scheduled_loops["job333"];
+    assert_eq!(l3.human_schedule.as_deref(), Some("At 9:00 AM"));
     assert!(!l3.recurring);
     assert_eq!(l3.max_age_ms, None);
     assert_eq!(loop_ends_at(l3), None);

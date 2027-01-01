@@ -72,6 +72,9 @@ const KNOWN: &[(&str, usize, &str)] = &[
     ("odd", 81, "rows: the lone surrogate"),
     // The list reads the rows of #7, #11 and #81 back.
     ("odd", 143, "got: the rows above"),
+    // The turn limit has a title of its own (GF530).
+    ("previews", 7, "envs, rows: the title"),
+    ("previews", 16, "got: the row above"),
 ];
 
 // ───────────────────────── the recorder's world ─────────────────────────
