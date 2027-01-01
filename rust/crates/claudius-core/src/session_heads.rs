@@ -24,13 +24,13 @@ const BUDGET: usize = 16 << 20;
 /// What a listing reads in a transcript's head and tail.
 pub(crate) struct HeadFacts {
     pub(crate) size: u64,
-    pub(crate) programmatic: bool,
     pub(crate) continued_in: Option<String>,
     pub(crate) recorded_cwd: Option<String>,
     pub(crate) info: InfoParts,
-    message_line: bool,
-    /// [`Self::message_line`] of the rest of a long file, once asked.
-    far_message_line: OnceLock<bool>,
+    /// [`Self::programmatic`], once asked.
+    programmatic: OnceLock<bool>,
+    /// [`Self::has_message`], once asked.
+    message: OnceLock<bool>,
     /// [`sessions_archived::last_prompt`], once asked.
     last_prompt: OnceLock<Option<i64>>,
 }
@@ -39,23 +39,30 @@ impl HeadFacts {
     fn of(ht: &HeadTail) -> HeadFacts {
         HeadFacts {
             size: ht.size,
-            programmatic: is_programmatic(&ht.head, &ht.tail),
             continued_in: continued_in(&ht.tail),
             recorded_cwd: recorded_cwd(ht),
             info: InfoParts::of(ht),
-            message_line: has_message_line(ht),
-            far_message_line: OnceLock::new(),
+            programmatic: OnceLock::new(),
+            message: OnceLock::new(),
             last_prompt: OnceLock::new(),
         }
     }
 
-    /// Whether `path`, which these are of, has a message line.
+    /// Whether `path`, which these are of, is a program's chat. No list leaves
+    /// those out by default, so it's looked up when one does.
+    pub(crate) fn programmatic(&self, path: &Path) -> bool {
+        *self.programmatic.get_or_init(|| {
+            read_head_tail(path).is_some_and(|ht| is_programmatic(&ht.head, &ht.tail))
+        })
+    }
+
+    /// Whether `path`, which these are of, has a message line. Only asked of
+    /// a chat that another one continues in, so it's looked up then.
     pub(crate) fn has_message(&self, path: &Path) -> bool {
-        self.message_line
-            || self.size > 65_536
-                && *self
-                    .far_message_line
-                    .get_or_init(|| sessions_list::scan_for_parent_uuid(path).unwrap_or(false))
+        *self.message.get_or_init(|| {
+            read_head_tail(path).as_ref().is_some_and(has_message_line)
+                || self.size > 65_536 && sessions_list::scan_for_parent_uuid(path).unwrap_or(false)
+        })
     }
 
     /// When the user last sent something, as far as `path`'s head and tail
