@@ -23,6 +23,10 @@ pub const ANSWER: Duration = Duration::from_secs(30);
 /// that second spelling and its worktrees aren't known.
 pub const ALIAS: Duration = Duration::from_secs(5);
 
+/// How long a start waits for another workspace's folder, only to learn
+/// whether it is its own under a second spelling.
+const GLANCE: Duration = Duration::from_secs(1);
+
 /// `stat` of `path`, or `ETIMEDOUT` when it doesn't answer within `limit`.
 /// It blocks its thread that long: [`ask_async`] in async code.
 pub fn ask(path: &Path, limit: Duration) -> io::Result<Metadata> {
@@ -51,11 +55,20 @@ pub async fn ready_for_spawn(cwd: &Path, limit: Duration) -> io::Result<()> {
 /// doesn't answer within `limit`. They are asked eight at a time, so one
 /// that is silent doesn't use up the others' time.
 pub fn real_paths(paths: &[String], limit: Duration) -> Vec<io::Result<PathBuf>> {
+    real_paths_by(paths, |p| limit_for(p, limit))
+}
+
+/// [`real_paths`] for folders a start can do without: each has [`GLANCE`].
+pub fn real_paths_at_a_glance(paths: &[String]) -> Vec<io::Result<PathBuf>> {
+    real_paths_by(paths, |_| GLANCE)
+}
+
+fn real_paths_by(paths: &[String], limit: impl Fn(&Path) -> Duration) -> Vec<io::Result<PathBuf>> {
     let mut out = Vec::with_capacity(paths.len());
     for some in paths.chunks(8) {
         let asked: Vec<_> = some.iter().map(|p| ASKER.begin(p.as_ref(), REAL)).collect();
         for (path, ticket) in some.iter().zip(asked) {
-            out.push(ticket.and_then(|t| t.real(limit_for(path.as_ref(), limit))));
+            out.push(ticket.and_then(|t| t.real(limit(path.as_ref()))));
         }
     }
     out

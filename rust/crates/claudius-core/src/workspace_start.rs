@@ -48,14 +48,14 @@ pub fn workspace_of(
 const WORKSPACE_ID: &str = "workspaceId";
 
 /// The workspaces that have the folder `root`, under any spelling, in the
-/// list's order. It can block, as [`Spellings::of`].
+/// list's order. It can block, a second for a folder that doesn't answer.
 fn on_folder(root: &str) -> Vec<Workspace> {
     let all = workspaces::list().unwrap_or_default();
     if all.len() < 2 {
         return all;
     }
     let roots: Vec<String> = all.iter().map(|w| w.root_path.clone()).collect();
-    let asked = || folder::real_paths(&roots, folder::ALIAS);
+    let asked = || folder::real_paths_at_a_glance(&roots);
     let real: Vec<String> = crate::blocking::wait(asked)
         .into_iter()
         .zip(&roots)
