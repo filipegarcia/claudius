@@ -913,3 +913,13 @@ fn a_page_opened_from_a_chat_ranks_it_first() {
         assert_eq!(claudius_core::last_chat::rank(Some(&chat)), 0, "{id}");
     }
 }
+
+#[test]
+fn add_dir_in_a_chat_without_a_folder_asks_for_a_message_first() {
+    for cwd in [Value::Null, json!("")] {
+        let f = SendFacts { cwd, ..facts() };
+        let out = send("/add-dir /some/path", &f);
+        assert_eq!(toasts(&out), [CHAT_NOT_RUNNING]);
+        assert!(!out.iter().any(|a| matches!(a, Action::Fetch { .. })));
+    }
+}
