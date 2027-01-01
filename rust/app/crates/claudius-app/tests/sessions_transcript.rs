@@ -340,6 +340,7 @@ mod screen {
             .unwrap();
         let mut cx = VisualTestContext::from_window(handle, app);
         cx.simulate_resize(size(px(1440.), px(height)));
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let screen = cx.read(|cx| shell.read(cx).sessions_screen().cloned().unwrap());
         let now = data.now();
         cx.update(|_, cx| screen.update(cx, |s, cx| s.set_clock(now, cx)));

@@ -26,7 +26,7 @@ pub(crate) struct ScheduleSlot {
 
 impl Shell {
     /// Puts the Schedule page on `/<ws>/schedule`, over `data` (the screen
-    /// is made on the next render).
+    /// is made on its first visit).
     pub fn set_schedule_data(&mut self, data: Arc<dyn ScheduleData>, cx: &mut Context<Self>) {
         self.schedule = ScheduleSlot {
             data: Some(data),
@@ -50,13 +50,14 @@ pub(crate) fn document_loaded(shell: &mut Shell, cx: &mut Context<Shell>) {
     }
 }
 
-/// Makes the screen if it's due and tells it the route (each frame).
+/// Makes the screen on the page's first visit and tells it the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.schedule.data.clone() else {
         return;
     };
     let screen = match &shell.schedule.screen {
         Some((s, _)) => s.clone(),
+        None if !shell.on_page(|p| matches!(p, WorkspacePage::Schedule { .. })) => return,
         None => {
             let screen = cx.new(|cx| ScheduleScreen::new(data, cx));
             let sub = cx.subscribe(

@@ -35,7 +35,7 @@ pub(crate) struct WorkspacePageSlot {
 
 impl Shell {
     /// Puts the Workspace settings page on `/<ws>/workspace`, over `data`
-    /// (the screen is made on the next render).
+    /// (the screen is made on its first visit).
     pub fn set_workspace_page_data(
         &mut self,
         data: Arc<dyn WorkspacePageData>,
@@ -82,7 +82,7 @@ pub(crate) fn document_loaded(shell: &mut Shell, cx: &mut Context<Shell>) {
     }
 }
 
-/// Makes the screen if it's due and tells it the route and the selected
+/// Makes the screen on the page's first visit and tells it the route and the selected
 /// workspace (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.workspace_page.data.clone() else {
@@ -90,6 +90,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     };
     let screen = match &shell.workspace_page.screen {
         Some((s, _)) => s.clone(),
+        None if !shell.on_page(|p| matches!(p, WorkspacePage::Workspace)) => return,
         None => {
             let screen = cx.new(|cx| WorkspaceScreen::new(data, cx));
             let sub = cx.subscribe(

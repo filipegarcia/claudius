@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::{
-    Context, FocusHandle, KeyDownEvent, Pixels, ScrollDelta, ScrollEvent, ScrollHandle,
+    Context, Entity, FocusHandle, KeyDownEvent, Pixels, ScrollDelta, ScrollEvent, ScrollHandle,
     Subscription, Task, Window, point, px,
 };
 
@@ -349,28 +349,37 @@ impl Shell {
         });
         m.settings = settings;
         m.fallback_cwd = cwd;
-        m.page_seen = None;
-        m._page = self.settings.clone().map(|screen| {
-            cx.observe(&screen, |this: &mut Shell, screen, cx| {
-                // A save shows in the page's copy of the file once its
-                // read-back lands.
-                let Some(forced) = screen
-                    .read(cx)
-                    .saved(Scope::User)
-                    .map(|s| should_force_reduced_motion(s.get("prefersReducedMotion")))
-                else {
-                    return;
-                };
-                let m = &mut this.chrome.motion;
-                if m.page_seen != Some(forced) {
-                    m.page_seen = Some(forced);
-                    m.forced = forced;
-                    apply_motion(this, cx);
-                }
-            })
-        });
+        if let Some(screen) = self.settings.clone() {
+            self.observe_settings_for_motion(&screen, cx);
+        }
         apply_motion(self, cx);
         self.refresh_motion_setting(cx);
+    }
+
+    /// A save on the Settings page counts at once.
+    pub(crate) fn observe_settings_for_motion(
+        &mut self,
+        screen: &Entity<crate::settings::SettingsScreen>,
+        cx: &mut Context<Self>,
+    ) {
+        self.chrome.motion.page_seen = None;
+        self.chrome.motion._page = Some(cx.observe(screen, |this: &mut Shell, screen, cx| {
+            // A save shows in the page's copy of the file once its
+            // read-back lands.
+            let Some(forced) = screen
+                .read(cx)
+                .saved(Scope::User)
+                .map(|s| should_force_reduced_motion(s.get("prefersReducedMotion")))
+            else {
+                return;
+            };
+            let m = &mut this.chrome.motion;
+            if m.page_seen != Some(forced) {
+                m.page_seen = Some(forced);
+                m.forced = forced;
+                apply_motion(this, cx);
+            }
+        }));
     }
 
     pub(crate) fn refresh_motion_setting(&mut self, cx: &mut Context<Self>) {

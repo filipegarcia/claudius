@@ -30,7 +30,7 @@ pub(crate) struct FilesSlot {
 
 impl Shell {
     /// Puts the Files page on `/<ws>/files`, over `data` (the screen is
-    /// made on the next render).
+    /// made on its first visit).
     pub fn set_files_data(&mut self, data: Arc<dyn FilesData>, cx: &mut Context<Self>) {
         self.files = FilesSlot {
             data: Some(data),
@@ -45,13 +45,14 @@ impl Shell {
     }
 }
 
-/// Makes the screen if it's due and tells it the route (each frame).
+/// Makes the screen on the page's first visit and tells it the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(data) = shell.files.data.clone() else {
         return;
     };
     let screen = match &shell.files.screen {
         Some((s, _)) => s.clone(),
+        None if !shell.on_page(|p| matches!(p, WorkspacePage::Files { .. })) => return,
         None => {
             let screen = cx.new(|cx| FilesScreen::new(data, window, cx));
             let sub = cx.subscribe(

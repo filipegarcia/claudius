@@ -26,7 +26,7 @@ pub(crate) struct CommunitySlot {
 
 impl Shell {
     /// Puts the Community page on `/community`, over `data` (the screen is
-    /// made on the next render).
+    /// made on its first visit).
     pub fn set_community_data(&mut self, data: Arc<dyn CommunityData>, cx: &mut Context<Self>) {
         self.community = CommunitySlot {
             data: Some(data),
@@ -41,13 +41,14 @@ impl Shell {
     }
 }
 
-/// Makes the screen if it's due and tells it the route (each frame).
+/// Makes the screen on the page's first visit and tells it the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.community.data.clone() else {
         return;
     };
     let screen = match &shell.community.screen {
         Some((s, _)) => s.clone(),
+        None if !shell.at(|r| matches!(r, Route::Community)) => return,
         None => {
             let local = Local::read(|k| shell.store.get(k).map(str::to_owned));
             let screen = cx.new(|cx| CommunityScreen::new(data, local, cx));

@@ -573,9 +573,6 @@ pub fn install(shell: &mut Shell, scene: &Scene, pages: Pages, cx: &mut Context<
         W1_ROOT.into(),
         cx,
     );
-    if let Some(sessions) = shell.sessions_screen().cloned() {
-        sessions.update(cx, |s, cx| s.set_clock(DEMO_NOW, cx));
-    }
     // The Activity rail and the session header's goal row over the chat
     // shots' replayed chats, as over a live chat (T07b2a).
     shell.set_fixture_rail(cx);
@@ -621,12 +618,14 @@ pub fn still_scrollbars(cx: &mut App) {
 }
 
 /// Opens `scene`'s URL as a link would, the pages' clocks first pinned at
-/// [`DEMO_NOW`] (T07b2e1; the sessions page's is, from [`install`]): the
-/// Cost page's relative times and the chart's last day (which it fixes on
+/// [`DEMO_NOW`] (T07b2e1): the sessions page's, the Cost page's relative times and the chart's last day (which it fixes on
 /// its first frame with data), the Community page's message times. Their
-/// screens are made on the shell's first frame, which [`install`]'s caller
-/// draws before this.
-pub fn open(shell: &mut Shell, scene: &Scene, cx: &mut Context<Shell>) {
+/// screens are made for it.
+pub fn open(shell: &mut Shell, scene: &Scene, window: &mut gpui::Window, cx: &mut Context<Shell>) {
+    shell.make_all_pages(window, cx);
+    if let Some(sessions) = shell.sessions_screen().cloned() {
+        sessions.update(cx, |s, cx| s.set_clock(DEMO_NOW, cx));
+    }
     if let Some(cost) = shell.cost_screen() {
         cost.update(cx, |s, _| s.set_clock(demo_now));
     }

@@ -136,7 +136,7 @@ fn the_community_notifications_run_app_wide_over_a_local_chat_server() {
     shell.update(cx, |s, cx| {
         s.set_os_delivery(delivery, cx);
         s.set_community_notifications_data(community.clone(), cx);
-        s.set_community_data(community, cx);
+        s.set_community_data(community.clone(), cx);
         s.navigate(Route::Community, cx);
     });
 
@@ -289,6 +289,39 @@ fn the_community_notifications_run_app_wide_over_a_local_chat_server() {
         "{marks}"
     );
 
+    // ── the next start, on the chat: a badge and a toast, and the page was
+    // never made (GP27)
+    {
+        let data: Arc<dyn ShellData> = w.data.clone();
+        let store = LocalStore::open(&store_path);
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            Shell::with_store(data, Appearance::Fixed(ThemeName::Light), store, window, cx)
+        });
+        let desk = RecordingDesktop::new();
+        let delivery = Arc::new(OsDelivery::new(Arc::new(desk.clone()), "next"));
+        let streams = fake.requests("GET", "/rooms/help/stream").len();
+        shell.update(cx, |s, cx| {
+            s.set_os_delivery(delivery, cx);
+            s.set_community_notifications_data(community.clone(), cx);
+            s.set_community_data(community, cx);
+        });
+        wait(cx, "the next start's #help stream", |_| {
+            (fake.requests("GET", "/rooms/help/stream").len() > streams).then_some(())
+        });
+        fake.post("help", "grace", "good morning");
+        wait(cx, "its badge and toast", |_| {
+            (toasts(&desk).len() == 1).then_some(())
+        });
+        settle(cx);
+        assert_eq!(unread(cx, &shell), 1);
+        assert!(drawn(cx, "community-notification-badge"));
+        assert_eq!(
+            cx.read(|cx| shell.read(cx).pages_made()),
+            Vec::<&str>::new()
+        );
+    }
+    let toasted = toasts(&desk).len();
+
     // ── the bell off: a post neither counts nor toasts (the bell is in
     // the room's header: a room click closes the restored DM thread)
     wait(cx, "the chat again", |cx| {
@@ -313,11 +346,11 @@ fn the_community_notifications_run_app_wide_over_a_local_chat_server() {
         )
         .ok()?;
         let _ = cx;
-        (marks["help"].as_f64()? >= 1_800_000_000_000. + 5.).then_some(())
+        (marks["help"].as_f64()? >= 1_800_000_000_000. + 6.).then_some(())
     });
     assert!(fake.log().len() >= posts);
     assert_eq!(unread(cx, &shell), before);
-    assert_eq!(toasts(&desk).len(), 3);
+    assert_eq!(toasts(&desk).len(), toasted);
 
     // ── Disconnect: the notifier stops talking to the chat server
     shell.update(cx, |s, cx| s.navigate(Route::Community, cx));

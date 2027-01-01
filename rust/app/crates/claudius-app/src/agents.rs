@@ -21,24 +21,19 @@ use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscr
 use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 
-/// The shell's Agents page: its screen, once it has data.
+/// The shell's Agents page: its data, then its screen.
 #[derive(Default)]
 pub(crate) struct AgentsSlot {
+    data: Option<Arc<dyn AgentsData>>,
     screen: Option<(Entity<AgentsScreen>, Subscription)>,
 }
 
 impl Shell {
     /// Puts the Agents page on `/<ws>/agents`, over `data`.
     pub fn set_agents_data(&mut self, data: Arc<dyn AgentsData>, cx: &mut Context<Self>) {
-        let screen = cx.new(|cx| AgentsScreen::new(data, cx));
-        let sub = cx.subscribe(
-            &screen,
-            |this: &mut Shell, _, ev: &AgentsEvent, cx| match ev {
-                AgentsEvent::Navigate(url) => this.open_url(url, cx),
-            },
-        );
         self.agents = AgentsSlot {
-            screen: Some((screen, sub)),
+            data: Some(data),
+            screen: None,
         };
         cx.notify();
     }
@@ -49,11 +44,25 @@ impl Shell {
     }
 }
 
+/// The page's screen, made on its first visit.
+fn make(
+    shell: &mut Shell,
+    data: Arc<dyn AgentsData>,
+    cx: &mut Context<Shell>,
+) -> Entity<AgentsScreen> {
+    let screen = cx.new(|cx| AgentsScreen::new(data, cx));
+    let sub = cx.subscribe(
+        &screen,
+        |this: &mut Shell, _, ev: &AgentsEvent, cx| match ev {
+            AgentsEvent::Navigate(url) => this.open_url(url, cx),
+        },
+    );
+    shell.agents.screen = Some((screen.clone(), sub));
+    screen
+}
+
 /// Tells the screen the route's workspace and its root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
-    let Some(screen) = shell.agents_screen() else {
-        return;
-    };
     let state = shell.state();
     // The route's page over `useActiveCwd()`: on a workspace the list
     // dropped that the guard keeps, the active workspace's root (U21p6b7).
@@ -66,6 +75,13 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             cwd: p.cwd(),
         }),
         _ => None,
+    };
+    let screen = match (&shell.agents.screen, &shell.agents.data) {
+        (Some((s, _)), _) => s.clone(),
+        (None, Some(data)) if shell.on_page(|p| matches!(p, WorkspacePage::Agents)) => {
+            make(shell, data.clone(), cx)
+        }
+        _ => return,
     };
     let theme = shell.theme;
     screen.update(cx, |s, cx| s.sync(route, theme, cx));

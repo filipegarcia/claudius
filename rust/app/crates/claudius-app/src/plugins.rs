@@ -18,27 +18,19 @@ use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscr
 use crate::route::Route;
 use crate::shell::Shell;
 
-/// The shell's Plugins page: its screen, once it has data.
+/// The shell's Plugins page: its data, then its screen.
 #[derive(Default)]
 pub(crate) struct PluginsSlot {
+    data: Option<Arc<dyn PluginsData>>,
     screen: Option<(Entity<PluginsScreen>, Subscription)>,
 }
 
 impl Shell {
     /// Puts the Plugins page on `/plugins`, over `data`.
     pub fn set_plugins_data(&mut self, data: Arc<dyn PluginsData>, cx: &mut Context<Self>) {
-        let screen = cx.new(|cx| PluginsScreen::new(data, cx));
-        let sub = cx.subscribe(
-            &screen,
-            |this: &mut Shell, _, ev: &PluginsEvent, cx| match ev {
-                PluginsEvent::Navigate(url) => this.open_url(url, cx),
-                PluginsEvent::External(url) => {
-                    crate::link_target::open(url, cx);
-                }
-            },
-        );
         self.plugins = PluginsSlot {
-            screen: Some((screen, sub)),
+            data: Some(data),
+            screen: None,
         };
         cx.notify();
     }
@@ -49,11 +41,28 @@ impl Shell {
     }
 }
 
+/// The page's screen, made on its first visit.
+fn make(
+    shell: &mut Shell,
+    data: Arc<dyn PluginsData>,
+    cx: &mut Context<Shell>,
+) -> Entity<PluginsScreen> {
+    let screen = cx.new(|cx| PluginsScreen::new(data, cx));
+    let sub = cx.subscribe(
+        &screen,
+        |this: &mut Shell, _, ev: &PluginsEvent, cx| match ev {
+            PluginsEvent::Navigate(url) => this.open_url(url, cx),
+            PluginsEvent::External(url) => {
+                crate::link_target::open(url, cx);
+            }
+        },
+    );
+    shell.plugins.screen = Some((screen.clone(), sub));
+    screen
+}
+
 /// Tells the screen the active workspace's root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
-    let Some(screen) = shell.plugins_screen() else {
-        return;
-    };
     let state = shell.state();
     let cwd = match state.route() {
         Route::Plugins if state.is_listed() => Some(
@@ -63,6 +72,13 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
                 .unwrap_or_default(),
         ),
         _ => None,
+    };
+    let screen = match (&shell.plugins.screen, &shell.plugins.data) {
+        (Some((s, _)), _) => s.clone(),
+        (None, Some(data)) if shell.at(|r| matches!(r, Route::Plugins)) => {
+            make(shell, data.clone(), cx)
+        }
+        _ => return,
     };
     let theme = shell.theme;
     screen.update(cx, |s, cx| s.sync(cwd, theme, cx));

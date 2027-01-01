@@ -752,6 +752,7 @@ mod shell {
         // ── Permissions: claudius's page on the Account scope, which the
         // shell's frames keep; Twin's is a new page, and so is claudius's
         // after it
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let perms = cx
             .read(|cx| shell.read(cx).permissions_screen())
             .expect("the Permissions screen");
@@ -774,6 +775,7 @@ mod shell {
         assert_eq!(shown(cx), Some((root.clone(), IaScope::Workspace)));
 
         // ── Hooks: claudius's search, kept by the frames, isn't Twin's
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let hooks = cx
             .read(|cx| shell.read(cx).hooks_screen())
             .expect("the Hooks screen");
@@ -1309,6 +1311,7 @@ mod shell {
 
         // ── Permissions on the Account side: kept, the rules read and the
         // session looked up for the new root, nothing else read
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let perms = cx
             .read(|cx| shell.read(cx).permissions_screen())
             .expect("the Permissions screen");
@@ -1345,6 +1348,7 @@ mod shell {
         );
 
         // ── Hooks with a search: kept, the hooks read for the new root
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let hooks = cx
             .read(|cx| shell.read(cx).hooks_screen())
             .expect("the Hooks screen");
@@ -1402,6 +1406,7 @@ mod shell {
         assert_eq!(entry(&fixture, &twin).root_path, root);
 
         // ── Agents: claudius's Account side isn't Twin's
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let agents = cx
             .read(|cx| shell.read(cx).agents_screen())
             .expect("the Agents screen");
@@ -1428,6 +1433,7 @@ mod shell {
         assert_eq!(agents_side(cx), workspace);
 
         // ── Skills: the same, its own toggle
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let skills = cx
             .read(|cx| shell.read(cx).skills_screen())
             .expect("the Skills screen");
@@ -1450,6 +1456,7 @@ mod shell {
         );
 
         // ── Memory: the same
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let memory = cx
             .read(|cx| shell.read(cx).memory_screen())
             .expect("the Memory screen");
@@ -1472,6 +1479,7 @@ mod shell {
         );
 
         // ── MCP: claudius's open add form isn't Twin's
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let mcp = cx
             .read(|cx| shell.read(cx).mcp_screen())
             .expect("the MCP screen");
@@ -1489,6 +1497,7 @@ mod shell {
         assert_eq!(adding(cx), Some((root.clone(), false)));
 
         // ── Assets: claudius's image filter isn't Twin's
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let assets = cx
             .read(|cx| shell.read(cx).assets_screen())
             .expect("the Assets screen");
@@ -1538,6 +1547,7 @@ mod shell {
         };
 
         // ── Agents on the Account side: kept, read for the new root
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let agents = cx
             .read(|cx| shell.read(cx).agents_screen())
             .expect("the Agents screen");
@@ -1573,6 +1583,7 @@ mod shell {
         );
 
         // ── Assets with the image filter: kept, read for the new root
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let assets = cx
             .read(|cx| shell.read(cx).assets_screen())
             .expect("the Assets screen");
@@ -1605,6 +1616,7 @@ mod shell {
 
         // ── Plugins over the active workspace, on the Local tab: kept, the
         // session looked up and the list read for the new root
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let plugins = cx
             .read(|cx| shell.read(cx).plugins_screen())
             .expect("the Plugins screen");

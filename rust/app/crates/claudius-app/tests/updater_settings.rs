@@ -102,6 +102,7 @@ fn start(
             }
         })
     });
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     Ui {
         shell,
         updater,

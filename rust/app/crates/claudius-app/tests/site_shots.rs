@@ -522,7 +522,7 @@ fn every_chat_scene_shows_its_sessions_status_and_title() {
         cx.simulate_resize(size(px(w as f32), px(h as f32)));
         cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::install(s, &scene, pages, cx)));
         settle(&mut cx);
-        cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, cx)));
+        cx.update(|window, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, window, cx)));
         settle(&mut cx);
         cx.update(|_, cx| shell.update(cx, |s, cx| (scene.act)(s, cx)));
         settle(&mut cx);
@@ -797,7 +797,7 @@ fn no_chat_shot_shows_a_scrollbar() {
         cx.simulate_resize(size(px(w as f32), px(h as f32)));
         cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::install(s, &scene, pages, cx)));
         settle(&mut cx);
-        cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, cx)));
+        cx.update(|window, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, window, cx)));
         settle(&mut cx);
         cx.update(|_, cx| shell.update(cx, |s, cx| (scene.act)(s, cx)));
         settle(&mut cx);
@@ -922,7 +922,7 @@ fn every_scene_draws_its_page() {
         cx.simulate_resize(size(px(w as f32), px(h as f32)));
         cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::install(s, &scene, pages, cx)));
         settle(&mut cx);
-        cx.update(|_, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, cx)));
+        cx.update(|window, cx| shell.update(cx, |s, cx| site_scenes::open(s, &scene, window, cx)));
         settle(&mut cx);
         cx.update(|_, cx| shell.update(cx, |s, cx| (scene.act)(s, cx)));
         settle(&mut cx);

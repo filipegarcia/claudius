@@ -218,6 +218,7 @@ fn the_one_session_page_draws_the_chats_markdown_over_the_engine() {
         cx.read(|cx| shell.read(cx).state().active_workspace().is_some())
             .then_some(())
     });
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).sessions_screen().cloned().unwrap());
 
     // ── the page: the rows, their texts parsed as the chat's markdown

@@ -228,6 +228,7 @@ fn a_change_on_the_settings_page_reaches_the_open_chat() {
     let auto = preview_height(cx);
     assert_eq!(aligned(cx), px(768.));
     let emit = |cx: &mut VisualTestContext, col: Option<f32>, text: Option<f32>| {
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
         let screen = screen.expect("the Settings page");
         cx.update(|_, cx| {
@@ -356,6 +357,7 @@ fn inline_ask_follows_the_saved_and_updated_column_width() {
     assert_eq!(inline_size(cx), (saved_40, saved_40));
 
     let emit = |cx: &mut VisualTestContext, col: Option<f32>| {
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
         let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
         let screen = screen.expect("the Settings page");
         cx.update(|_, cx| {
@@ -468,6 +470,7 @@ fn context_and_resume_banners_follow_the_column_width() {
     assert_eq!(ctx_banner(cx).size.width, px(640.));
 
     // Updating Settings → Chat size resizes the banner immediately.
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
     let screen = screen.expect("the Settings page");
     cx.update(|_, cx| {
@@ -500,6 +503,7 @@ fn chat_size_full_fills_the_pane_and_survives_reload() {
     // Navigate to Settings → Chat size and click Full.
     cx.update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
     settle(cx);
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx
         .read(|cx| shell.read(cx).settings_screen().cloned())
         .unwrap();
@@ -550,6 +554,7 @@ fn chat_size_full_fills_the_pane_and_survives_reload() {
     assert!(aligned(cx2) > auto_w + px(100.));
 
     // A slider move switches back to a fixed rem width (36 rem = 576 px).
+    cx2.update(|window, cx| shell2.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen2 = cx2
         .read(|cx| shell2.read(cx).settings_screen().cloned())
         .unwrap();
@@ -633,6 +638,7 @@ fn the_rate_limit_threshold_reaches_the_open_chat() {
         cx.debug_bounds("rate-limit-pill").is_none(),
         "60% is under 90%"
     );
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx
         .read(|cx| shell.read(cx).settings_screen().cloned())
         .unwrap();

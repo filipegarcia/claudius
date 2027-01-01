@@ -249,6 +249,8 @@ fn the_settings_page_turns_it_on_and_off() {
     });
     settle(cx);
     assert!(!reduced(cx));
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
+    settle(cx);
     let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned().expect("the page"));
     screen.update(cx, |p, cx| {
         p.save_setting(Scope::User, "prefersReducedMotion", json!(true), cx)
@@ -283,6 +285,8 @@ fn the_pages_stale_copy_doesnt_undo_a_fresher_read() {
     ));
     reactivate(cx);
     assert!(reduced(cx));
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
+    settle(cx);
     let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned().expect("the page"));
     screen.update(cx, |_, cx| cx.notify());
     settle(cx);
@@ -323,6 +327,8 @@ fn either_one_is_enough() {
     flag.set(false);
     settle(cx);
     assert!(reduced(cx));
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
+    settle(cx);
     let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned().expect("the page"));
     screen.update(cx, |p, cx| {
         p.save_setting(Scope::User, "prefersReducedMotion", json!(false), cx)

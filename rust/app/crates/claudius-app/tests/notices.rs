@@ -758,6 +758,7 @@ fn the_cap_banner_s_row_is_the_chat_column() {
         )
     });
     cx.settle();
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
     let screen = screen.expect("the Settings page");
     screen.update(cx, |_, cx| {
@@ -806,6 +807,7 @@ fn the_notice_panel_s_row_is_the_chat_column() {
         )
     });
     cx.settle();
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.make_all_pages(window, cx)));
     let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
     let screen = screen.expect("the Settings page");
     screen.update(cx, |_, cx| {
