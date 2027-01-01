@@ -13,6 +13,7 @@
 
 pub mod apply;
 pub mod detect;
+pub mod edits;
 pub mod git;
 pub mod lock;
 pub mod release_changelog;
@@ -21,6 +22,7 @@ pub mod root;
 pub mod scheduler;
 pub mod settings;
 pub mod spawn_env;
+pub mod unfinished;
 
 use serde_json::{Map, Value};
 

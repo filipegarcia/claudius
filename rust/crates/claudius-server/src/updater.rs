@@ -42,7 +42,7 @@ use claudius_core::updater::apply::{self, ApplyOptions};
 use claudius_core::updater::release_changelog::{self, ChangelogCache};
 use claudius_core::updater::restart::{self, RecordingBoundary};
 use claudius_core::updater::settings::{self, SettingsPatch};
-use claudius_core::updater::{detect, git, root};
+use claudius_core::updater::{detect, git, root, unfinished};
 use claudius_core::{js_num, js_string, log, node_path, now_ms};
 use serde_json::{Map, Value, json};
 
@@ -169,6 +169,10 @@ async fn status() -> Response {
         if git::is_ancestor(&root, &sha, head).await {
             state.pending = None;
         }
+    }
+    // While one runs, it isn't unfinished.
+    if apply::in_flight().is_none() {
+        unfinished::overlay(&root, &mut state, head.as_deref()).await;
     }
     let mut install = Map::new();
     install.insert("root".into(), Value::String(root.clone()));

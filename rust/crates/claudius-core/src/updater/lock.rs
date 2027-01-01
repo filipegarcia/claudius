@@ -122,8 +122,16 @@ pub fn lock_dir(root: &str) -> PathBuf {
     Path::new(root).join(".claudius").join("updater")
 }
 
+/// The folder, made when it is missing. It ignores itself in git.
+pub(super) fn make_lock_dir(root: &str) -> bool {
+    let dir = lock_dir(root);
+    let ignore = dir.join(".gitignore");
+    std::fs::create_dir_all(&dir).is_ok()
+        && (ignore.exists() || std::fs::write(&ignore, "*\n").is_ok())
+}
+
 /// Whole or not at all: a temp file, renamed into place.
-fn replace_file(dir: &Path, name: &str, text: &str) -> bool {
+pub(super) fn replace_file(dir: &Path, name: &str, text: &str) -> bool {
     let tmp = dir.join(format!(
         "{name}.{}.{}.tmp",
         std::process::id(),
@@ -149,10 +157,7 @@ fn try_take(root: &str, me: &Holder) -> Take {
         return Take::Taken(None);
     }
     let dir = lock_dir(root);
-    let ignore = dir.join(".gitignore");
-    if std::fs::create_dir_all(&dir).is_err()
-        || (!ignore.exists() && std::fs::write(&ignore, "*\n").is_err())
-    {
+    if !make_lock_dir(root) {
         return Take::Taken(None);
     }
     let record = Record {
