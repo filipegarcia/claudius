@@ -36,7 +36,7 @@ use std::time::Duration;
 
 use claudius_core::{js_string, now_ms};
 use common::Server;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn fixture() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -379,6 +379,27 @@ impl Replay {
     }
 }
 
+/// The mode of an `updater.json` that the recording reads as the default's:
+/// one that can't be used installs nothing by itself
+/// (`updater_settings_io.rs`), and a BOM is no part of the JSON.
+fn mode_read(kind: &str) -> Option<&'static str> {
+    match kind {
+        "a BOM" => Some("ff-only"),
+        "not JSON" | "null" | "an array" | "a string" | "a number" | "true" | "empty"
+        | "whitespace" | "wrong types" => Some("notify-only"),
+        _ => None,
+    }
+}
+
+/// The status without the message about the file, which has to be there.
+fn without_problem(body: &str) -> String {
+    let mut v: Value = serde_json::from_str(body).unwrap();
+    let state = v["state"].as_object_mut().unwrap();
+    let said = state.shift_remove("lastError").unwrap();
+    assert!(said.as_str().unwrap().contains("can't be used"), "{said}");
+    v.to_string()
+}
+
 /// Where git's own error text starts: a recorded answer quoting it compares
 /// its status only on a git other than the recorder's.
 const GIT_TEXT: [&str; 5] = [
@@ -624,10 +645,24 @@ fn updater_routes_replay_the_ts_golden() {
                 u.served.clear();
                 u.queue = s["responses"].as_array().unwrap().clone().into();
             }
-            let got = request(server.port, method, url, &body);
+            let mut got = request(server.port, method, url, &body);
             requests += 1;
-            replay.compare(&label, &s["got"], &got);
-            replay.compare_file(&label, &s["file"]);
+            let (mut want, mut want_file) = (s["got"].clone(), s["file"].clone());
+            let over = label.split_once("file with ").map(|(_, kind)| kind);
+            if let Some(mode) = over.and_then(mode_read) {
+                let read = |v: &Value| match v {
+                    Value::String(t) => json!(t.replace("cc-merge", mode)),
+                    v => v.clone(),
+                };
+                want["body"] = read(&want["body"]);
+                if mode == "ff-only" {
+                    want_file = read(&want_file);
+                } else if url.ends_with("/status") {
+                    got.2 = without_problem(&got.2);
+                }
+            }
+            replay.compare(&label, &want, &got);
+            replay.compare_file(&label, &want_file);
             if scripted {
                 let u = up.lock().unwrap();
                 let wire = s["wire"].as_array().unwrap();
