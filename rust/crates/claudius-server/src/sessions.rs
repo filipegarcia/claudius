@@ -1592,8 +1592,13 @@ async fn queue_delete(
     let Some(row) = row else {
         return err(StatusCode::NOT_FOUND, "queued message not found");
     };
-    if !s.remove_queued(&uuid).unwrap_or(false) {
-        return err(StatusCode::NOT_FOUND, "queued message not found");
+    match s.remove_queued(&uuid) {
+        Ok(true) => {}
+        Ok(false) => return err(StatusCode::NOT_FOUND, "queued message not found"),
+        Err(e) => {
+            tracing::error!(target: claudius_core::log::API, "[api/sessions/queue] {e:#}");
+            return crate::body::thrown();
+        }
     }
     let mut out = json!({"ok": true, "uuid": row.uuid, "text": row.text});
     if let Some(imgs) = row.images.filter(|i| !i.is_empty()) {

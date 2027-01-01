@@ -427,6 +427,24 @@ async fn direct_sends_at_once_keep_the_chat_order() {
     c.settled(800).await;
 }
 
+/// GF919: a delete the database refuses isn't "there's no such message".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_message_that_cannot_be_deleted_is_a_failure() {
+    let c = Chat::new(json!({})).await;
+    assert!(c.input("kept", json!({"forceQueue": true})).await);
+    let db = open_db(&c.cwd(), Mode::ReadWrite).unwrap();
+    let run = |sql: &'static str| db.with(|c| c.execute_batch(sql)).unwrap();
+    run("CREATE TRIGGER no_delete BEFORE DELETE ON queued_messages
+         BEGIN SELECT RAISE(ABORT, 'disk is unhappy'); END");
+    assert_eq!(c.call("DELETE", "/queue/kept", json!({})).await.0, 500);
+    assert_eq!(c.rows(), ["kept"]);
+    assert_eq!(c.strip(), ["kept"]);
+    run("DROP TRIGGER no_delete");
+    assert_eq!(c.call("DELETE", "/queue/other", json!({})).await.0, 404);
+    assert_eq!(c.call("DELETE", "/queue/kept", json!({})).await.0, 200);
+    assert!(c.rows().is_empty());
+}
+
 /// A drain is held between taking the queued message and sending it (its
 /// check of the session lock reads a pipe nobody writes to). A message sent
 /// meanwhile goes after it.
