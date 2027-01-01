@@ -5,6 +5,7 @@
 //! `ServerEvent` union has ~40 members and the browser client consumes them
 //! as raw JSON, so modelling them as Rust enums would only add a lossy layer.
 
+use std::borrow::Borrow;
 use std::sync::LazyLock;
 
 use claudius_agent::js;
@@ -57,13 +58,14 @@ fn at_of(ev: &Event) -> Option<f64> {
 }
 
 /// `computeReplayWindow` → `(start_idx, has_more_above)`.
-pub fn compute_replay_window(buffer: &[Event], tail: Option<usize>) -> (usize, bool) {
+pub fn compute_replay_window<E: Borrow<Event>>(buffer: &[E], tail: Option<usize>) -> (usize, bool) {
     let Some(tail) = tail.filter(|t| *t > 0) else {
         return (0, false);
     };
     let mut turn_idx: Vec<usize> = Vec::new();
     let mut latest_user: Option<(f64, usize)> = None;
     for (i, ev) in buffer.iter().enumerate() {
+        let ev = ev.borrow();
         if ev_type(ev) != "sdk" {
             continue;
         }
@@ -106,18 +108,19 @@ pub fn compute_replay_window(buffer: &[Event], tail: Option<usize>) -> (usize, b
 
 /// `orderSdkEventsChronologically` — stable-sort only the `sdk` events by
 /// `at`, leaving synthetic events in their slots.
-pub fn order_sdk_events_chronologically(events: &[Event]) -> Vec<Event> {
+pub fn order_sdk_events_chronologically<E: Borrow<Event> + Clone>(events: &[E]) -> Vec<E> {
     let positions: Vec<usize> = events
         .iter()
         .enumerate()
-        .filter(|(_, e)| ev_type(e) == "sdk")
+        .filter(|(_, e)| ev_type((*e).borrow()) == "sdk")
         .map(|(i, _)| i)
         .collect();
     if positions.len() <= 1 {
         return events.to_vec();
     }
     let mut sorted = positions.clone();
-    let key = |i: usize| events[i].get("at").and_then(Value::as_f64).unwrap_or(0.0);
+    let at = |i: usize| Borrow::<Event>::borrow(&events[i]).get("at");
+    let key = |i: usize| at(i).and_then(Value::as_f64).unwrap_or(0.0);
     sorted.sort_by(|&a, &b| {
         key(a)
             .partial_cmp(&key(b))

@@ -9,6 +9,7 @@
 //! Rust string can't hold, so that one unit is dropped (the budget arithmetic
 //! still counts it).
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,11 +54,11 @@ fn utf16_head(s: &str, n: usize) -> &str {
 /// newest broadcast `sdk` events, newest first until the budget runs out,
 /// then in order. `None` where the TS throws: an `sdk` event whose
 /// `message` is missing or `null`.
-pub fn extract_transcript_tail(buffer: &[Value]) -> Option<(String, usize)> {
+pub fn extract_transcript_tail<E: Borrow<Value>>(buffer: &[E]) -> Option<(String, usize)> {
     let mut lines = Vec::new();
     let mut budget = TAIL_CHAR_BUDGET;
     let mut turns = 0;
-    for ev in buffer.iter().rev() {
+    for ev in buffer.iter().rev().map(E::borrow) {
         if budget <= 0 {
             break;
         }

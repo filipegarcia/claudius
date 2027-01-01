@@ -339,7 +339,7 @@ async fn spinner_verbs_cached_at_start_and_sent_on_tips() {
 
     let mut sub = s.subscribe(None, None);
     let mut tips_ev = None;
-    while let Ok(ev) = sub.rx.try_recv() {
+    while let Ok(ev) = sub.try_recv() {
         if ev["type"] == "tips" {
             tips_ev = Some(ev);
             break;

@@ -213,7 +213,7 @@ struct Watch {
 fn drain(watches: &mut HashMap<String, Watch>) -> bool {
     let mut any = false;
     for w in watches.values_mut() {
-        while let Ok(e) = w.sub.rx.try_recv() {
+        while let Ok(e) = w.sub.try_recv() {
             w.events.push(e);
             any = true;
         }
@@ -230,7 +230,7 @@ async fn subscribe_once(s: &Arc<Session>, opts: &Value) -> Value {
     let mut sub = s.subscribe_with(tail, tab, std::slice::from_ref(&marker));
     tokio::time::sleep(Duration::from_millis(500)).await;
     let mut all = Vec::new();
-    while let Ok(e) = sub.rx.try_recv() {
+    while let Ok(e) = sub.try_recv() {
         all.push(e);
     }
     drop(sub);

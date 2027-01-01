@@ -592,7 +592,7 @@ async fn stream(
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let body = futures::stream::unfold((sub, ping), |(mut sub, mut ping)| async move {
         let chunk = tokio::select! {
-            ev = sub.recv() => match ev {
+            ev = sub.recv_shared() => match ev {
                 // `JSON.stringify(data)`: JS number text (`1e+21`, `2`).
                 Some(ev) => {
                     let data = claudius_agent::js::stringify(&ev);

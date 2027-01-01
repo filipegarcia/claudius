@@ -365,7 +365,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
     std::fs::write(&gate, "").unwrap();
     let mut live: Vec<Value> = Vec::new();
     let drain = |sub: &mut claudius_core::session::Subscription, live: &mut Vec<Value>| {
-        while let Ok(ev) = sub.rx.try_recv() {
+        while let Ok(ev) = sub.try_recv() {
             if ev["type"] != "sdk" {
                 live.push(ev);
             }
@@ -419,7 +419,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
         }
         let mut join = s.subscribe(None, None);
         let mut seen = Vec::new();
-        while let Ok(e) = join.rx.try_recv() {
+        while let Ok(e) = join.try_recv() {
             if is_prompt(&e) {
                 seen.push(e);
             }

@@ -96,8 +96,13 @@ pub async fn file_sha256_async(path: &str) -> Option<String> {
 
 /// `postWriteSnapshots`: the hash of each written path right after the
 /// write, in first-write order.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PostWriteSnapshots(IndexMap<String, String>);
+
+/// What [`PostWriteSnapshots::check`] found: each path, the hash it was
+/// compared with, and whether the file's bytes are others now.
+#[derive(Debug, Default)]
+pub struct CheckedSnapshots(Vec<(String, String, bool)>);
 
 impl PostWriteSnapshots {
     /// `postWriteSnapshots.set(path, hex)`: the last write wins, and a path
@@ -106,17 +111,31 @@ impl PostWriteSnapshots {
         self.0.insert(path.to_owned(), hex);
     }
 
-    /// `flushLinterModifiedReminder`'s scan: re-hash every path in order,
-    /// keep those whose bytes changed (an unreadable one is skipped), clear
-    /// the map, and return the `linter-modified-file` body for them (`None`
-    /// when none changed).
-    pub fn flush(&mut self) -> Option<String> {
-        let changed: Vec<String> = self
-            .0
-            .drain(..)
-            .filter(|(path, prev)| file_sha256(path).is_some_and(|now| now != *prev))
-            .map(|(path, _)| path)
-            .collect();
+    /// `flushLinterModifiedReminder`'s scan: re-hash every path in order (an
+    /// unreadable one counts as unchanged). It reads every file whole, so
+    /// it's done on a copy, without the chat's lock (GF882).
+    pub fn check(&self) -> CheckedSnapshots {
+        let check = |(path, prev): (&String, &String)| {
+            let changed = file_sha256(path).is_some_and(|now| now != *prev);
+            (path.clone(), prev.clone(), changed)
+        };
+        CheckedSnapshots(self.0.iter().map(check).collect())
+    }
+
+    /// Its end: what was checked leaves the map, and the
+    /// `linter-modified-file` body for the changed ones (`None` when none
+    /// is). A path written again since stays for the next message.
+    pub fn settle(&mut self, checked: CheckedSnapshots) -> Option<String> {
+        let mut changed = Vec::new();
+        for (path, prev, is_changed) in checked.0 {
+            if self.0.get(&path) != Some(&prev) {
+                continue;
+            }
+            self.0.shift_remove(&path);
+            if is_changed {
+                changed.push(path);
+            }
+        }
         linter_modified_reminder_body(&changed)
     }
 }

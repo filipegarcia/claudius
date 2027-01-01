@@ -14,7 +14,7 @@ use crate::permission_mode_record::{
     PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
 };
 use crate::session::{
-    EndIf, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions,
+    EndIf, Ending, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions,
 };
 use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
 use crate::{log, paths, sessions_store, workspaces};
@@ -765,13 +765,19 @@ impl SessionManager {
     /// a request for the id finds the next session or none, never one that
     /// drops what it's sent. `None` when it isn't the one bound, or `when`
     /// no longer holds. The caller spawns [`Self::finish_close`].
+    ///
+    /// `ending` is the session's [`Session::try_ending`], got under the same
+    /// lock. When there is none the caller drops the lock, waits for the
+    /// session and looks again: a chat that is held for long must not hold up
+    /// the others (GF891).
     fn unbind_in(
         self: &Arc<Self>,
         inner: &mut Inner,
         session: &Arc<Session>,
+        ending: Ending<'_>,
         when: EndIf,
     ) -> Option<ClosingGuard> {
-        if !is_bound(inner, session) || !session.mark_ended(when) {
+        if !is_bound(inner, session) || !ending.mark(when) {
             return None;
         }
         let id = &session.id;
@@ -823,7 +829,18 @@ impl SessionManager {
     /// Close this very session, not whichever is bound to its id by now.
     /// False when it wasn't closed ([`Self::unbind_in`]).
     fn close(self: &Arc<Self>, session: &Arc<Session>, when: EndIf) -> bool {
-        let closing = self.unbind_in(&mut self.inner_unpoisoned(), session, when);
+        let closing = loop {
+            let mut inner = self.inner_unpoisoned();
+            if !is_bound(&inner, session) {
+                return false;
+            }
+            let Some(ending) = session.try_ending() else {
+                drop(inner);
+                session.wait_ending();
+                continue;
+            };
+            break self.unbind_in(&mut inner, session, ending, when);
+        };
         let Some(closing) = closing else { return false };
         self.finish_close(session.clone(), closing);
         true
@@ -882,27 +899,34 @@ impl SessionManager {
             }
         };
         loop {
-            let (start, closing, ended) = {
+            let (start, closing, ended, busy) = {
                 let mut inner = self.inner_unpoisoned();
                 if let Some(s) = inner.starting.get(id) {
                     s.cancel.cancel();
-                    (Some(s.done.clone()), None, None)
+                    (Some(s.done.clone()), None, None, None)
                 } else if let Some(s) = inner.sessions.get(id).cloned() {
-                    match self.unbind_in(&mut inner, &s, EndIf::Idle) {
-                        Some(guard) => (None, None, Some((s, guard))),
-                        None => {
+                    let guard = s
+                        .try_ending()
+                        .map(|ending| self.unbind_in(&mut inner, &s, ending, EndIf::Idle));
+                    match guard {
+                        Some(Some(guard)) => (None, None, Some((s, guard)), None),
+                        Some(None) => {
                             // `hold` locks as it drops.
                             drop(inner);
                             return Err(Busy);
                         }
+                        None => (None, None, None, Some(s)),
                     }
                 } else if let Some(c) = inner.closing.get(id) {
-                    (None, Some(c.done.clone()), None)
+                    (None, Some(c.done.clone()), None, None)
                 } else {
                     drop(inner);
                     return Ok(hold);
                 }
             };
+            if let Some(session) = busy {
+                session.wait_ending();
+            }
             if let Some((session, guard)) = ended {
                 // Its tabs connect again, and wait for the hold's end.
                 session.close_streams();
@@ -959,7 +983,8 @@ impl SessionManager {
     /// Replace `old` with a new session under the same id, resumed with
     /// `opts`: the id goes from `old` to the new start in one step, and the
     /// start waits for `old`'s CLI. `None` when `old` is no longer bound, or
-    /// when `admit` (asked in the same step) refuses.
+    /// when `admit` (asked in the same step, once, with both locks held)
+    /// refuses.
     fn rebuild(
         self: &Arc<Self>,
         old: &Arc<Session>,
@@ -972,16 +997,24 @@ impl SessionManager {
             resume: Some(old.id.clone()),
             ..opts
         })?;
-        let (closing, ticket, done) = {
+        let (closing, ticket, done) = loop {
             let mut inner = self.inner_unpoisoned();
-            if !is_bound(&inner, old) || !admit(&mut inner) {
+            if !is_bound(&inner, old) {
                 return Ok(None);
             }
-            let Some(closing) = self.unbind_in(&mut inner, old, EndIf::Always) else {
+            let Some(ending) = old.try_ending() else {
+                drop(inner);
+                old.wait_ending();
+                continue;
+            };
+            if !admit(&mut inner) {
+                return Ok(None);
+            }
+            let Some(closing) = self.unbind_in(&mut inner, old, ending, EndIf::Always) else {
                 return Ok(None);
             };
             match self.starting_in(&mut inner, session, Some(old.clone()), dead) {
-                Ok((ticket, done)) => (closing, ticket, done),
+                Ok((ticket, done)) => break (closing, ticket, done),
                 Err(e) => {
                     drop(inner);
                     self.finish_close(old.clone(), closing);
@@ -1152,6 +1185,9 @@ impl SessionManager {
                 });
             }
             let now = self.dead_now();
+            // (Asked here: `admit` runs with the chat's lock held.)
+            let came_up = existing.came_up_live();
+            let folder_failed = existing.folder_failed();
             let mut refused = None;
             // Counted as the id is taken, so callers that share a rebuild
             // use one attempt between them.
@@ -1160,9 +1196,9 @@ impl SessionManager {
                     Some((count, at)) if now - at < DEAD_RESTART_COOLDOWN_MS => *count,
                     _ => 0,
                 };
-                if passive && (attempts > 0 || !existing.came_up_live()) {
+                if passive && (attempts > 0 || !came_up) {
                     refused = Some(DeadReason::Skipped);
-                } else if existing.folder_failed() {
+                } else if folder_failed {
                     // No CLI ran, so none keeps exiting: once the folder is
                     // back, the next message must get through (GF894).
                 } else if attempts >= MAX_DEAD_RESTARTS {
@@ -1235,7 +1271,8 @@ impl SessionManager {
         // A tab may have subscribed since the check above.
         if keep || !self.close(s, EndIf::Unwatched) {
             let mut inner = self.inner_unpoisoned();
-            if is_bound(&inner, s) && s.subscriber_count() == 0 {
+            // (The watch: not the chat's own lock under the manager's.)
+            if is_bound(&inner, s) && *s.subscriber_count_watch().borrow() == 0 {
                 self.schedule_reap_in(&mut inner, s);
             }
         }
@@ -1967,5 +2004,66 @@ mod reap_background_agent_tests {
         sleep(Duration::from_millis(HOUR_MS)).await;
         assert!(mgr.get(&s.id).is_none());
         assert!(s.is_done());
+    }
+}
+
+#[cfg(test)]
+mod busy_chat_tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// GF891: while one chat is held (a slow step under its lock), closing it
+    /// doesn't hold up the others.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn closing_a_busy_chat_holds_up_no_other() {
+        crate::session::tests::test_home();
+        crate::session::tests::test_config_dir();
+        let cwd = tempfile::tempdir().unwrap();
+        let chat = |mgr: &Arc<SessionManager>| {
+            let opts = SessionOptions {
+                cwd: Some(cwd.path().display().to_string()),
+                ..Default::default()
+            };
+            let s = Session::new(opts).unwrap();
+            mgr.register(s.clone());
+            s
+        };
+        for how in ["remove", "hold", "restart"] {
+            let mgr = Arc::new(SessionManager::default());
+            let (busy, other) = (chat(&mgr), chat(&mgr));
+            let (held, is_held) = std::sync::mpsc::channel();
+            let holder = {
+                let busy = busy.clone();
+                std::thread::spawn(move || {
+                    let it = busy.try_ending().expect("nobody has it");
+                    held.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(1500));
+                    drop(it);
+                })
+            };
+            is_held.recv().unwrap();
+            let closer = {
+                let (mgr, id) = (mgr.clone(), busy.id.clone());
+                tokio::spawn(async move {
+                    match how {
+                        "remove" => mgr.remove(&id).await,
+                        "hold" => drop(mgr.hold(&id).await),
+                        _ => drop(mgr.restart_in_place(&id).await),
+                    }
+                })
+            };
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let at = Instant::now();
+            assert!(mgr.get(&other.id).is_some());
+            assert!(
+                at.elapsed() < Duration::from_millis(500),
+                "{how}: {:?}",
+                at.elapsed()
+            );
+            assert!(mgr.get(&busy.id).is_some(), "{how}: still there");
+            holder.join().unwrap();
+            closer.await.unwrap();
+            assert!(busy.is_done(), "{how}");
+        }
     }
 }

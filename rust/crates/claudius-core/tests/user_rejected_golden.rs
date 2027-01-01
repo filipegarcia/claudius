@@ -115,7 +115,7 @@ fn user_messages(events: &[Value]) -> Value {
 }
 
 fn drain(sub: &mut Subscription, into: &mut Vec<Value>) {
-    while let Ok(ev) = sub.rx.try_recv() {
+    while let Ok(ev) = sub.try_recv() {
         into.push(ev);
     }
 }

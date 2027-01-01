@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 
 use async_trait::async_trait;
 use claudius_agent::{
@@ -274,7 +274,15 @@ fn task_is_live(m: &TaskEntry) -> bool {
 
 struct Sub {
     id: u64,
-    tx: mpsc::UnboundedSender<Value>,
+    tx: EventTx,
+}
+
+/// To one tab: the events every tab gets and the replay buffer keeps, shared
+/// (GF880).
+type EventTx = mpsc::UnboundedSender<Arc<Value>>;
+
+fn send_to(tx: &EventTx, ev: Value) {
+    let _ = tx.send(Arc::new(ev));
 }
 
 #[derive(Default)]
@@ -380,10 +388,12 @@ struct State {
     latest_init: Option<Value>,
     /// The `commands_changed` that stands in for it until then
     /// ([`Session::offer_commands`]).
-    first_commands: Option<Value>,
+    first_commands: Option<Arc<Value>>,
     /// `pluginLoadErrors`: the newest `system/init`'s `plugin_errors`.
     plugin_load_errors: Vec<Value>,
     latest_todos: Option<Vec<Value>>,
+    /// How many times the list was cleared.
+    todo_clears: u64,
     /// The event being broadcast gave a to-do its real id.
     todo_ids_moved: bool,
     /// `latestTodosSnapshotAt`: the newest list write's time. Older
@@ -689,7 +699,7 @@ impl State {
         })
     }
 
-    fn fan_out(&mut self, ev: &Value) {
+    fn fan_out(&mut self, ev: &Arc<Value>) {
         self.subs.retain(|s| s.tx.send(ev.clone()).is_ok());
     }
 
@@ -707,6 +717,7 @@ impl State {
         if ev_type(&ev) == "sdk" && ev.get("at").is_none_or(Value::is_null) {
             ev["at"] = json!(now_ms());
         }
+        let ev = Arc::new(ev);
         if should_buffer_event(&ev) {
             self.sent.note(&ev);
             self.buffer.push(ev.clone());
@@ -1586,7 +1597,7 @@ impl State {
 
     fn announce_holder(&mut self) {
         let ev = json!({"type": "holder_changed", "holderId": self.holder_id});
-        self.fan_out(&ev);
+        self.fan_out(&Arc::new(ev));
     }
 
     /// An internal error in this chat: it ends as one whose CLI is gone, and
@@ -1605,7 +1616,7 @@ impl State {
     /// The time of the oldest message in the buffer.
     fn oldest_message_at(&self) -> Option<i64> {
         let of = |e: &Value| e["at"].as_i64().filter(|_| ev_type(e) == "sdk");
-        self.buffer.iter().find_map(of)
+        self.buffer.iter().find_map(|e| of(e))
     }
 
     /// `drainPendingDecisions(reason)`.
@@ -1826,8 +1837,8 @@ pub struct Session {
     weak: Weak<Session>,
     st: Mutex<State>,
     query: Mutex<Option<QueryHandle>>,
-    input_tx: mpsc::UnboundedSender<Value>,
-    input_rx: Mutex<Option<mpsc::UnboundedReceiver<Value>>>,
+    input_tx: mpsc::UnboundedSender<ToCli>,
+    input_rx: Mutex<Option<mpsc::UnboundedReceiver<ToCli>>>,
     abort: CancellationToken,
     sub_count: watch::Sender<usize>,
     /// Held over each step that the TS runs without serving another request:
@@ -1841,6 +1852,9 @@ pub struct Session {
     /// and its send ([`Self::put_back_queued`]).
     order: Mutex<()>,
     tool_budget_limits: Mutex<[Option<f64>; 2]>,
+    /// Which clear ([`State::todo_clears`]) wrote `todosClearedAt` last, held
+    /// over each write of it.
+    todos_clear_saved: Mutex<u64>,
     /// `jsonlWatcher` + `jsonlResyncTimer`: see [`Session::start_jsonl_watcher`].
     jsonl_watcher: Mutex<WatchSlot>,
     /// Watch starts still running on their thread (whether or not their
@@ -1958,18 +1972,40 @@ enum WatchSlot {
     },
 }
 
+/// What the input pump writes to the CLI, in the order it was sent.
+enum ToCli {
+    Message(Value),
+    /// A Stop: it must not reach the CLI before a message sent before it,
+    /// which would then run (GF918).
+    Interrupt(
+        claudius_agent::InterruptOptions,
+        oneshot::Sender<Result<claudius_agent::SentInterrupt, claudius_agent::AgentError>>,
+    ),
+}
+
 /// A live SSE subscription. Dropping it unsubscribes (and releases the
 /// holder slot if this tab held it).
 pub struct Subscription {
     session: Arc<Session>,
     id: u64,
     tab_id: Option<String>,
-    pub rx: mpsc::UnboundedReceiver<Value>,
+    rx: mpsc::UnboundedReceiver<Arc<Value>>,
 }
 
 impl Subscription {
-    pub async fn recv(&mut self) -> Option<Value> {
+    /// The next event, shared with the chat and its other tabs.
+    pub async fn recv_shared(&mut self) -> Option<Arc<Value>> {
         self.rx.recv().await
+    }
+
+    /// The next event, to change or keep.
+    pub async fn recv(&mut self) -> Option<Value> {
+        self.recv_shared().await.map(Arc::unwrap_or_clone)
+    }
+
+    /// The next event, if one is there already.
+    pub fn try_recv(&mut self) -> Result<Value, mpsc::error::TryRecvError> {
+        self.rx.try_recv().map(Arc::unwrap_or_clone)
     }
 }
 
@@ -1992,6 +2028,39 @@ impl Drop for Subscription {
             st.subs.len()
         };
         self.session.sub_count.send_replace(count);
+    }
+}
+
+/// A chat's state, held to end it: see [`Session::try_ending`].
+pub(crate) struct Ending<'a> {
+    session: &'a Session,
+    st: MutexGuard<'a, State>,
+}
+
+impl Ending<'_> {
+    /// [`Session::mark_ended`].
+    pub(crate) fn mark(mut self, when: EndIf) -> bool {
+        let (st, abort) = (&mut *self.st, &self.session.abort);
+        let go = match when {
+            EndIf::Always => true,
+            EndIf::Unwatched => st.subs.is_empty() && !st.has_pending_user_prompts(),
+            EndIf::Idle => {
+                st.status() == TurnStatus::Idle && !st.has_live_background_agents(st.task_now())
+            }
+        };
+        if !go {
+            return false;
+        }
+        // A death that predates this call is remembered, because the
+        // abort below would otherwise make `is_dead()` read false for a
+        // session `restart_if_dead` replaced and then had to put back
+        // (CC 2.1.311).
+        if st.done && !abort.is_cancelled() {
+            st.died_on_its_own = true;
+        }
+        abort.cancel();
+        st.done = true;
+        true
     }
 }
 
@@ -2062,6 +2131,7 @@ impl Session {
             abort: CancellationToken::new(),
             sub_count,
             order: Mutex::new(()),
+            todos_clear_saved: Mutex::default(),
             tool_budget_limits: Mutex::new([None, None]),
             jsonl_watcher: Mutex::new(WatchSlot::Idle),
             jsonl_watch_pending: AtomicUsize::new(0),
@@ -2086,14 +2156,33 @@ impl Session {
     /// agree with each other, so the chat ends here; its next message starts
     /// it again from the transcript (GF871).
     fn state(&self) -> MutexGuard<'_, State> {
-        crate::blocking::lock(&self.st).unwrap_or_else(|e| {
-            self.st.clear_poison();
-            let mut st = e.into_inner();
-            tracing::error!(target: log::SESSION, "[session] {} ended after a panic", self.id);
-            st.crash();
-            self.close_cli_soon();
-            st
-        })
+        crate::blocking::lock(&self.st).unwrap_or_else(|e| self.crashed(e))
+    }
+
+    fn crashed<'a>(&self, e: PoisonError<MutexGuard<'a, State>>) -> MutexGuard<'a, State> {
+        self.st.clear_poison();
+        let mut st = e.into_inner();
+        tracing::error!(target: log::SESSION, "[session] {} ended after a panic", self.id);
+        st.crash();
+        self.close_cli_soon();
+        st
+    }
+
+    /// The chat's state to end it, without waiting: `None` while something
+    /// else has it. What the manager uses under its own lock, which must not
+    /// wait for one chat (GF891).
+    pub(crate) fn try_ending(&self) -> Option<Ending<'_>> {
+        let st = match self.st.try_lock() {
+            Ok(st) => st,
+            Err(TryLockError::Poisoned(e)) => self.crashed(e),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some(Ending { session: self, st })
+    }
+
+    /// Wait until [`Self::try_ending`] may get it.
+    pub(crate) fn wait_ending(&self) {
+        drop(self.state());
     }
 
     /// End the CLI, but not through `abort`: [`Self::is_dead`] stays true, so
@@ -2228,7 +2317,7 @@ impl Session {
         self.sub_count.subscribe()
     }
     pub fn buffer_snapshot(&self) -> Vec<Value> {
-        self.with(|st| st.buffer.to_vec())
+        self.with(|st| st.buffer.iter().map(|ev| Value::clone(ev)).collect())
     }
     pub fn recent_denials(&self) -> Vec<Value> {
         self.with(|st| st.recent_denials.clone())
@@ -2699,7 +2788,12 @@ impl Session {
                 loop {
                     tokio::select! {
                         m = rx.recv() => match m {
-                            Some(v) => if h.send_user_message(&v).await.is_err() { break },
+                            Some(ToCli::Message(v)) => {
+                                if h.send_user_message(&v).await.is_err() { break }
+                            }
+                            Some(ToCli::Interrupt(opts, sent)) => {
+                                let _ = sent.send(h.send_interrupt(&opts).await);
+                            }
                             None => break,
                         },
                         _ = abort.cancelled() => break,
@@ -2760,6 +2854,7 @@ impl Session {
                 "uuid": uuid::Uuid::new_v4().to_string(),
                 "session_id": self.id,
             }, "at": now_ms()});
+            let ev = Arc::new(ev);
             st.fan_out(&ev);
             st.first_commands = Some(ev);
         });
@@ -3498,8 +3593,9 @@ impl Session {
         // The cutoff, the clear and its broadcast in one step: a list written
         // meanwhile is either cleared by it or shown after it. Saved after
         // that, so a slow database holds up nothing else.
-        let (at, prev_count) = self.with(|st| {
+        let (at, nth, prev_count) = self.with(|st| {
             let at = now_ms();
+            st.todo_clears += 1;
             let prev = st.latest_todos.as_ref().map_or(0, Vec::len);
             st.latest_todos = None;
             st.latest_todos_at = at as f64;
@@ -3514,11 +3610,19 @@ impl Session {
                     json!({"type": "todos_auto_cleared", "reason": reason.as_str(), "count": prev}),
                 );
             }
-            (at, prev)
+            (at, st.todo_clears, prev)
         });
-        let mut patch = Map::new();
-        patch.insert("todosClearedAt".into(), json!(at));
-        let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+        // The database ends with the last clear's time, whichever gets to it
+        // last (GF919).
+        let saved = crate::blocking::lock(&self.todos_clear_saved);
+        let mut saved = saved.unwrap_or_else(PoisonError::into_inner);
+        if nth > *saved {
+            *saved = nth;
+            let mut patch = Map::new();
+            patch.insert("todosClearedAt".into(), json!(at));
+            let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+        }
+        drop(saved);
         tracing::debug!(
             target: log::SESS_LOAD,
             id = %self.id,
@@ -4125,7 +4229,7 @@ impl Session {
         tab_id: Option<String>,
         post_sync: &[Value],
     ) -> Subscription {
-        let (tx, rx) = mpsc::unbounded_channel::<Value>();
+        let (tx, rx) = mpsc::unbounded_channel::<Arc<Value>>();
         let (sub_id, count) = self.with(|st| {
             let (events, start_idx, more) = replay_buffer::window(&st.buffer, tail);
             let has_more = more || st.buffer.trimmed;
@@ -4145,7 +4249,10 @@ impl Session {
                     let _ = tx.send(ev);
                 }
             }
-            let _ = tx.send(json!({"type": "replay_done", "hasMoreAbove": has_more}));
+            send_to(
+                &tx,
+                json!({"type": "replay_done", "hasMoreAbove": has_more}),
+            );
             // Authoritative whenever the session has seen any to-do
             // activity (a finite cutoff): after a clear that's an explicit
             // `[]`, overriding the list a client rebuilt from replayed
@@ -4162,7 +4269,7 @@ impl Session {
                 st.latest_user_prompt.as_ref(),
                 st.latest_init.as_ref(),
             ) {
-                let _ = tx.send(snap);
+                send_to(&tx, snap);
             }
             if let Some(ev) = st
                 .first_commands
@@ -4176,9 +4283,12 @@ impl Session {
                 if let Some(p) = st.resumed_transcript_path() {
                     ready["transcriptPath"] = json!(p);
                 }
-                let _ = tx.send(ready);
+                send_to(&tx, ready);
             }
-            let _ = tx.send(json!({"type": "mode_changed", "mode": st.permission_mode}));
+            send_to(
+                &tx,
+                json!({"type": "mode_changed", "mode": st.permission_mode}),
+            );
             // `this.model ?? this.sdkModel`, re-emitted when truthy: the raw
             // value a switch stored (`5`, `[]`), and none for `""` / `0`.
             let model = match st.model_value() {
@@ -4186,27 +4296,35 @@ impl Session {
                 m => m,
             };
             if js::truthy(&model) {
-                let _ = tx.send(json!({"type": "model_changed", "model": model, "source": "sdk"}));
+                send_to(
+                    &tx,
+                    json!({"type": "model_changed", "model": model, "source": "sdk"}),
+                );
             }
             if let Some(e) = &st.applied_effort {
-                let _ = tx.send(json!({"type": "effort_applied", "effort": e}));
+                send_to(&tx, json!({"type": "effort_applied", "effort": e}));
             }
-            let _ = tx.send(st.turn_status());
-            let _ =
-                tx.send(json!({"type": "usage_snapshot", "usage": st.usage_totals().to_json()}));
+            send_to(&tx, st.turn_status());
+            send_to(
+                &tx,
+                json!({"type": "usage_snapshot", "usage": st.usage_totals().to_json()}),
+            );
             let mut tips_ev = json!({"type": "tips", "tips": st.tips});
             if let Some(sv) = &st.spinner_verbs {
                 tips_ev["spinnerVerbs"] = sv.clone();
             }
-            let _ = tx.send(tips_ev);
+            send_to(&tx, tips_ev);
             if let Some(c) = &st.last_cwd_broadcast {
-                let _ = tx.send(json!({"type": "cwd_changed", "cwd": c, "source": "resync"}));
+                send_to(
+                    &tx,
+                    json!({"type": "cwd_changed", "cwd": c, "source": "resync"}),
+                );
             }
             if st.goal.goal.is_some() {
-                let _ = tx.send(sessions_db::goal_event(&st.goal));
+                send_to(&tx, sessions_db::goal_event(&st.goal));
             }
             for ev in st.pending_prompt_events() {
-                let _ = tx.send(ev);
+                send_to(&tx, ev);
             }
             st.next_sub_id += 1;
             let id = st.next_sub_id;
@@ -4216,11 +4334,14 @@ impl Session {
                     st.holder_id = Some(tab.clone());
                     st.announce_holder();
                 } else {
-                    let _ = tx.send(json!({"type": "holder_changed", "holderId": st.holder_id}));
+                    send_to(
+                        &tx,
+                        json!({"type": "holder_changed", "holderId": st.holder_id}),
+                    );
                 }
             }
             for ev in post_sync {
-                let _ = tx.send(ev.clone());
+                send_to(&tx, ev.clone());
             }
             (id, st.subs.len())
         });
@@ -4261,7 +4382,7 @@ impl Session {
         });
     }
 
-    fn send_fresh_title(&self, sub_id: u64, tx: &mpsc::UnboundedSender<Value>) {
+    fn send_fresh_title(&self, sub_id: u64, tx: &EventTx) {
         // CC 2.1.348 — snapshot before the reads: a rename (or another
         // subscriber's lookup) that starts or lands while we look the title up
         // makes our answer stale.
@@ -4270,13 +4391,7 @@ impl Session {
         self.apply_fresh_title(seq, next, sub_id, tx);
     }
 
-    fn apply_fresh_title(
-        &self,
-        seq: u64,
-        next: Option<String>,
-        sub_id: u64,
-        tx: &mpsc::UnboundedSender<Value>,
-    ) {
+    fn apply_fresh_title(&self, seq: u64, next: Option<String>, sub_id: u64, tx: &EventTx) {
         let decision = self.with(|st| {
             let subscribed = st.subs.iter().any(|s| s.id == sub_id);
             if st.title_seq != seq {
@@ -4326,7 +4441,7 @@ impl Session {
                 );
             }
             (None, Some(title)) => {
-                let _ = tx.send(json!({"type": "session_title", "title": title}));
+                send_to(tx, json!({"type": "session_title", "title": title}));
             }
             (None, None) => {}
         }
@@ -4335,13 +4450,13 @@ impl Session {
     /// `sendTaskSnapshot`: the persisted tasks (counters, status, subagent
     /// conversations), which a session rebuilt from disk can't replay from
     /// its buffer. Nothing stored: nothing sent.
-    fn send_task_snapshot(&self, sub_id: u64, tx: &mpsc::UnboundedSender<Value>) {
+    fn send_task_snapshot(&self, sub_id: u64, tx: &EventTx) {
         let tasks = session_tasks_db::list_session_tasks(&self.cwd, &self.id);
         if tasks.is_empty() || !self.still_subscribed(sub_id) {
             return;
         }
         let tasks: Vec<Value> = tasks.iter().map(TaskEntry::to_json).collect();
-        let _ = tx.send(json!({"type": "task_snapshot", "tasks": tasks}));
+        send_to(tx, json!({"type": "task_snapshot", "tasks": tasks}));
     }
 
     fn load_queue_if_needed(&self) {
@@ -4372,14 +4487,14 @@ impl Session {
         });
     }
 
-    fn send_queue_snapshot(&self, sub_id: u64, tx: &mpsc::UnboundedSender<Value>) {
+    fn send_queue_snapshot(&self, sub_id: u64, tx: &EventTx) {
         self.load_queue_if_needed();
         // Sent under the lock: a newer `queue:updated` must not come first.
         self.with(|st| {
             if (!st.queue.is_empty() || st.sdk_queued_turns > 0.0)
                 && st.subs.iter().any(|s| s.id == sub_id)
             {
-                let _ = tx.send(st.queue_event(&self.id));
+                send_to(tx, st.queue_event(&self.id));
             }
         });
     }
@@ -4426,6 +4541,14 @@ impl Session {
             return Ok(false);
         }
         let uuid = input::uuid_or_new(opts.uuid.clone());
+        // Files Claude wrote are read here, not under the chat's lock: one
+        // may be large, or not answer.
+        let checked = if opts.slash || !text.is_string() {
+            Default::default()
+        } else {
+            let written = self.with(|st| st.post_write_snapshots.clone());
+            crate::blocking::wait(|| written.check())
+        };
         // The chat's bubble and the CLI's copy leave under one lock, so any
         // two sends keep one order. The channel is unbounded: a CLI that
         // doesn't read holds nothing up here.
@@ -4479,13 +4602,13 @@ impl Session {
                 }}));
                 st.turn_in_flight = true;
                 st.broadcast_turn_status_if_changed();
-                let _ = self.input_tx.send(json!({
+                let _ = self.input_tx.send(ToCli::Message(json!({
                     "type": "user",
                     "message": {"role": "user", "content": text},
                     "parent_tool_use_id": null,
                     "session_id": self.id,
                     "uuid": uuid,
-                }));
+                })));
                 st.untaken.push(untaken::Untaken {
                     row,
                     bash: vec![],
@@ -4517,7 +4640,7 @@ impl Session {
             }
             // `flushLinterModifiedReminder`: files rewritten since the
             // model's last write to them.
-            if let Some(b) = st.post_write_snapshots.flush() {
+            if let Some(b) = st.post_write_snapshots.settle(checked) {
                 st.queue_reminder(&b);
             }
             // The stale-TodoWrite nudge: every `STALE_TODO_TURN_THRESHOLD`
@@ -4574,7 +4697,7 @@ impl Session {
             if !opts.inline_pastes.is_empty() {
                 msg["inline_pastes"] = json!(opts.inline_pastes);
             }
-            let _ = self.input_tx.send(msg);
+            let _ = self.input_tx.send(ToCli::Message(msg));
             st.untaken.push(untaken::Untaken {
                 row,
                 bash,
@@ -5408,7 +5531,17 @@ impl Session {
             cancel_loop_wakeups: user_stop,
             ..Default::default()
         };
-        let receipt = h.interrupt_with(&opts).await.ok().flatten();
+        let (tx, sent) = oneshot::channel();
+        let _ = self.input_tx.send(ToCli::Interrupt(opts.clone(), tx));
+        let sent = match sent.await {
+            Ok(sent) => sent,
+            // The pump is gone, and no message comes before this.
+            Err(_) => h.send_interrupt(&opts).await,
+        };
+        let receipt = match sent {
+            Ok(sent) => h.interrupt_receipt(sent).await.ok().flatten(),
+            Err(_) => None,
+        };
         let still_queued = receipt
             .as_ref()
             .map(|r| r.still_queued.clone())
@@ -6374,7 +6507,7 @@ impl Session {
         if self.resync_from_disk() > 0 {
             self.with(|st| {
                 let ev = st.turn_status();
-                st.fan_out(&ev);
+                st.fan_out(&Arc::new(ev));
             });
         }
     }
@@ -6705,31 +6838,10 @@ impl Session {
 
     /// `end()` up to where nothing more gets in: a message or a subscriber
     /// comes either before this or finds the session ended. Takes only the
-    /// state lock (the manager calls it under its own). False when `when`
-    /// doesn't hold, and then nothing changes.
-    pub(crate) fn mark_ended(&self, when: EndIf) -> bool {
-        self.with(|st| {
-            let go = match when {
-                EndIf::Always => true,
-                EndIf::Unwatched => st.subs.is_empty() && !st.has_pending_user_prompts(),
-                EndIf::Idle => {
-                    st.status() == TurnStatus::Idle && !st.has_live_background_agents(st.task_now())
-                }
-            };
-            if !go {
-                return false;
-            }
-            // A death that predates this call is remembered, because the
-            // abort below would otherwise make `is_dead()` read false for a
-            // session `restart_if_dead` replaced and then had to put back
-            // (CC 2.1.311).
-            if st.done && !self.abort.is_cancelled() {
-                st.died_on_its_own = true;
-            }
-            self.abort.cancel();
-            st.done = true;
-            true
-        })
+    /// state lock. False when `when` doesn't hold, and then nothing changes.
+    fn mark_ended(&self, when: EndIf) -> bool {
+        let st = self.state();
+        Ending { session: self, st }.mark(when)
     }
 
     /// The rest of `end()`, once [`Self::mark_ended`] went ahead.
@@ -7129,8 +7241,8 @@ pub(crate) mod tests {
         st.broadcast(sdk(json!({"type": "system", "subtype": "status"}), 2.0));
         st.broadcast(init.clone());
         st.broadcast(init);
-        let live: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-        let types = |evs: &[Value]| {
+        let live: Vec<Arc<Value>> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let types = |evs: &[Arc<Value>]| {
             evs.iter()
                 .map(|e| ev_type(e).to_owned())
                 .collect::<Vec<_>>()
@@ -7144,7 +7256,7 @@ pub(crate) mod tests {
             ["sdk", "sdk", "sdk", "token_expiring_required", "sdk"]
         );
         assert_eq!(
-            live[2],
+            *live[2],
             json!({"type": "token_expiring_required", "expiresAt": crate::js_num(expires_at)})
         );
     }
@@ -7800,7 +7912,7 @@ pub(crate) mod tests {
             st.buffer
                 .iter()
                 .filter(|e| e["type"] == "cwd_changed")
-                .cloned()
+                .map(|e| Value::clone(e))
                 .collect()
         });
         assert_eq!(
@@ -7814,7 +7926,7 @@ pub(crate) mod tests {
         );
         let mut sub = s.subscribe(None, None);
         let mut resync = Vec::new();
-        while let Ok(ev) = sub.rx.try_recv() {
+        while let Ok(ev) = sub.try_recv() {
             if ev["type"] == "cwd_changed" && ev["source"] == "resync" {
                 resync.push(ev);
             }
@@ -7995,6 +8107,120 @@ pub(crate) mod tests {
         assert!(!live(&st, 7));
     }
 
+    fn unstarted(cwd: &tempfile::TempDir) -> Arc<Session> {
+        test_home();
+        test_config_dir();
+        Session::new(SessionOptions {
+            cwd: Some(cwd.path().display().to_string()),
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    /// GF882: a send reads the files Claude wrote. While one doesn't answer
+    /// (a pipe nobody writes to) the chat does.
+    #[cfg(unix)]
+    #[test]
+    fn the_chat_answers_while_a_send_reads_a_written_file() {
+        let cwd = tempfile::tempdir().unwrap();
+        let s = unstarted(&cwd);
+        let (slow, same) = (cwd.path().join("slow"), cwd.path().join("same"));
+        let made = std::process::Command::new("mkfifo").arg(&slow).status();
+        assert!(made.unwrap().success());
+        std::fs::write(&same, "as it was").unwrap();
+        let (slow, same) = (slow.display().to_string(), same.display().to_string());
+        let hash = crate::reminders::file_sha256(&same).unwrap();
+        s.with(|st| {
+            st.post_write_snapshots.record(&slow, "other".into());
+            st.post_write_snapshots.record(&same, hash);
+        });
+        let sender = {
+            let s = s.clone();
+            std::thread::spawn(move || s.send_input("hello", &[], SendOptions::default()))
+        };
+        // Succeeds once the send has opened it.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut pipe = loop {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut opts = std::fs::OpenOptions::new();
+            match opts.write(true).custom_flags(libc::O_NONBLOCK).open(&slow) {
+                Ok(f) => break f,
+                Err(_) => assert!(std::time::Instant::now() < end, "the send didn't read it"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        let (tx, answered) = std::sync::mpsc::channel();
+        let asker = {
+            let s = s.clone();
+            std::thread::spawn(move || tx.send(s.status()))
+        };
+        let answer = answered.recv_timeout(std::time::Duration::from_secs(2));
+        // Written again meanwhile: the next message's business.
+        if answer.is_ok() {
+            s.with(|st| st.post_write_snapshots.record(&same, "newer".into()));
+        }
+        std::io::Write::write_all(&mut pipe, b"changed").unwrap();
+        drop(pipe);
+        sender.join().unwrap();
+        asker.join().unwrap().unwrap();
+        answer.expect("the chat waited for the file");
+        let mut rx = s.input_rx.lock().unwrap().take().unwrap();
+        let Ok(ToCli::Message(m)) = rx.try_recv() else {
+            panic!("nothing was sent");
+        };
+        let text = m["message"]["content"].as_str().unwrap();
+        assert!(text.contains(&format!("{slow} was modified")), "{text}");
+        assert!(!text.contains(&same), "{text}");
+        assert!(text.ends_with("hello"), "{text}");
+        s.send_input("again", &[], SendOptions::default());
+        let Ok(ToCli::Message(m)) = rx.try_recv() else {
+            panic!("nothing was sent");
+        };
+        let text = m["message"]["content"].as_str().unwrap();
+        assert!(text.contains(&format!("{same} was modified")), "{text}");
+        assert!(!text.contains(&slow), "{text}");
+    }
+
+    /// GF919: clears that wait for the database together leave the last
+    /// one's time in it.
+    #[test]
+    fn the_last_clear_of_the_todos_is_the_one_saved() {
+        let cwd = tempfile::tempdir().unwrap();
+        let s = unstarted(&cwd);
+        for round in 0..15 {
+            let db = crate::db::open_db(&s.cwd, crate::db::Mode::ReadWrite).unwrap();
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let (held, is_held) = std::sync::mpsc::channel();
+            let holder = std::thread::spawn(move || {
+                db.with(|_| {
+                    held.send(()).unwrap();
+                    let _ = wait.recv();
+                    Ok(())
+                })
+                .unwrap();
+            });
+            is_held.recv().unwrap();
+            let clears: Vec<_> = (0..8)
+                .map(|_| {
+                    let s = s.clone();
+                    let t = std::thread::spawn(move || s.clear_todos(TodosClearReason::Manual));
+                    std::thread::sleep(std::time::Duration::from_millis(3));
+                    t
+                })
+                .collect();
+            drop(go);
+            holder.join().unwrap();
+            clears.into_iter().for_each(|t| t.join().unwrap());
+            let last = s.with(|st| st.latest_todos_at);
+            let saved = sessions_db::get_session_state(&s.cwd, &s.id);
+            assert_eq!(
+                saved["todosClearedAt"].as_f64(),
+                Some(last),
+                "round {round}"
+            );
+        }
+    }
+
     /// `backgroundTasks` before the query exists: `no active query` (the
     /// route's 503).
     #[tokio::test]
@@ -8165,7 +8391,7 @@ pub(crate) mod tests {
             });
         });
 
-        let drain_titles = |rx: &mut mpsc::UnboundedReceiver<Value>| -> Vec<String> {
+        let drain_titles = |rx: &mut mpsc::UnboundedReceiver<Arc<Value>>| -> Vec<String> {
             let mut out = Vec::new();
             while let Ok(ev) = rx.try_recv() {
                 if ev["type"] == "session_title"
@@ -8242,7 +8468,7 @@ pub(crate) mod tests {
             "stale lookup must not broadcast"
         );
         assert_eq!(
-            sub2_rx.try_recv().unwrap(),
+            *sub2_rx.try_recv().unwrap(),
             json!({"type": "session_title", "title": "Newer TUI title"})
         );
     }
