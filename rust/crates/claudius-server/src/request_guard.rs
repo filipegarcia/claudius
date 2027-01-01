@@ -20,7 +20,8 @@
 //!   without it). `Host` isn't trusted here: a LAN client can send
 //!   `Host: localhost`. `main` refuses a non-loopback `--host` without a token,
 //!   so token mode is the only way off this machine.
-//! - **Local mode** (no token): `Host` must be loopback.
+//! - **Local mode** (no token): `Host` must be loopback, and so must every
+//!   client and host a proxy names in front ([`names_another_machine`]).
 //! - **Both, `/api` only:** refuse `Sec-Fetch-Site: cross-site`, `Origin:
 //!   null`, or an `Origin` whose hostname is neither loopback nor the
 //!   addressed host (`X-Forwarded-Host` when behind a front door, else `Host`).
@@ -166,6 +167,8 @@ pub struct Facts<'a> {
     pub host: Option<&'a str>,
     /// `X-Forwarded-Host`, set by a front door that rewrites `Host`.
     pub forwarded_host: Option<&'a str>,
+    /// [`names_another_machine`].
+    pub from_afar: bool,
     pub origin: Option<&'a str>,
     pub sec_fetch_site: Option<&'a str>,
     pub authorization: Option<&'a str>,
@@ -252,6 +255,7 @@ pub fn decide(f: &Facts, token: Option<&str>) -> Decision {
         .host
         .and_then(hostname_of)
         .is_some_and(|h| is_loopback_hostname(&h))
+        || f.from_afar
     {
         return Decision::Deny(DenyCode::LanNeedsToken);
     }
@@ -259,6 +263,43 @@ pub fn decide(f: &Facts, token: Option<&str>) -> Decision {
         return Decision::Deny(DenyCode::CrossSite);
     }
     Decision::Allow
+}
+
+/// `127.0.0.1:80`, `[::1]:80`, `::1`, `::ffff:127.0.0.1` or a loopback name.
+fn is_this_machine(node: &str) -> bool {
+    let bare = node
+        .strip_prefix('[')
+        .and_then(|n| n.split(']').next())
+        .unwrap_or(node);
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return ip.to_canonical().is_loopback();
+    }
+    hostname_of(node).is_some_and(|h| is_loopback_hostname(&h))
+}
+
+/// Whether a proxy's headers (`X-Forwarded-Host`, `X-Forwarded-For`,
+/// `X-Real-IP`, `Forwarded`) name a client or a host that isn't this machine.
+/// A proxy that adds none of them can't be told from a local client.
+pub fn names_another_machine(h: &HeaderMap) -> bool {
+    let other = |node: &str| {
+        let node = node.trim().trim_matches('"').trim();
+        !node.is_empty() && !is_this_machine(node)
+    };
+    let any = |name: &str, test: &dyn Fn(&str) -> bool| {
+        h.get_all(name)
+            .iter()
+            .any(|v| v.to_str().map_or(true, |v| v.split(',').any(test)))
+    };
+    ["x-forwarded-host", "x-forwarded-for", "x-real-ip"]
+        .iter()
+        .any(|name| any(name, &other))
+        || any("forwarded", &|element| {
+            element.split(';').any(|pair| {
+                let (key, value) = pair.split_once('=').unwrap_or(("", ""));
+                let key = key.trim().to_ascii_lowercase();
+                matches!(key.as_str(), "for" | "host") && other(value)
+            })
+        })
 }
 
 fn header_str<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -357,6 +398,7 @@ pub async fn layer(State(state): State<AppState>, req: Request, next: Next) -> R
         path,
         host: header_str(h, "host"),
         forwarded_host: header_str(h, "x-forwarded-host"),
+        from_afar: token.is_none() && names_another_machine(h),
         origin: header_str(h, "origin"),
         sec_fetch_site: header_str(h, "sec-fetch-site"),
         authorization: header_str(h, "authorization"),
@@ -558,7 +600,10 @@ mod tests {
 
     #[test]
     fn forwarded_host_for_origin_check() {
+        let bearer = format!("Bearer {TOKEN}");
+        let token = Some(TOKEN);
         let via_proxy = Facts {
+            authorization: Some(&bearer),
             method: "POST",
             host: Some("127.0.0.1:3100"),
             forwarded_host: Some("192.168.0.185:3100"),
@@ -566,7 +611,7 @@ mod tests {
             sec_fetch_site: Some("same-origin"),
             ..facts()
         };
-        assert_eq!(decide(&via_proxy, None), Decision::Allow);
+        assert_eq!(decide(&via_proxy, token), Decision::Allow);
         // Comma-separated proxy chain: first entry is the addressed host.
         assert_eq!(
             decide(
@@ -574,7 +619,7 @@ mod tests {
                     forwarded_host: Some("192.168.0.185:3100, 10.0.0.1"),
                     ..via_proxy.clone()
                 },
-                None
+                token
             ),
             Decision::Allow
         );
@@ -585,7 +630,7 @@ mod tests {
                     origin: Some("https://evil.example"),
                     ..via_proxy.clone()
                 },
-                None
+                token
             ),
             Decision::Deny(DenyCode::CrossSite)
         );
@@ -596,7 +641,7 @@ mod tests {
                     forwarded_host: None,
                     ..via_proxy.clone()
                 },
-                None
+                token
             ),
             Decision::Deny(DenyCode::CrossSite)
         );
@@ -608,7 +653,7 @@ mod tests {
                         forwarded_host: Some(blank),
                         ..via_proxy.clone()
                     },
-                    None
+                    token
                 ),
                 Decision::Deny(DenyCode::CrossSite),
                 "blank={blank:?}"
@@ -633,6 +678,7 @@ mod tests {
         assert_eq!(
             decide(
                 &Facts {
+                    authorization: None,
                     cookie: Some(&cookie),
                     ..via_proxy
                 },
@@ -640,6 +686,57 @@ mod tests {
             ),
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn a_proxy_for_other_machines_needs_a_token() {
+        let named = |name: &'static str, value: &str| {
+            let mut h = HeaderMap::new();
+            h.append(name, HeaderValue::from_str(value).unwrap());
+            names_another_machine(&h)
+        };
+        for (name, value) in [
+            ("x-forwarded-host", "claudius.example"),
+            ("x-forwarded-host", "localhost:3000, claudius.example"),
+            ("x-forwarded-for", "192.168.0.7"),
+            ("x-forwarded-for", "127.0.0.1, 2001:db8::7"),
+            ("x-real-ip", "192.168.0.7"),
+            ("forwarded", "proto=http;For=\"[2001:db8::7]:4711\""),
+            ("forwarded", "for=127.0.0.1;host=claudius.example"),
+            ("forwarded", "for=127.0.0.1, for=unknown"),
+        ] {
+            assert!(named(name, value), "{name}: {value}");
+        }
+        for (name, value) in [
+            ("x-forwarded-host", "localhost:3000"),
+            ("x-forwarded-host", "app.localhost, "),
+            ("x-forwarded-for", "127.0.0.1, ::1, ::ffff:127.0.0.1"),
+            ("x-forwarded-for", "127.0.0.1:5000, [::1]:5000"),
+            (
+                "forwarded",
+                "for=\"[::1]:4711\";host=localhost:3000;by=10.0.0.1",
+            ),
+            ("x-forwarded-proto", "https"),
+        ] {
+            assert!(!named(name, value), "{name}: {value}");
+        }
+        let afar = Facts {
+            from_afar: true,
+            ..facts()
+        };
+        for path in ["/", "/api/workspaces"] {
+            let f = Facts {
+                path,
+                ..afar.clone()
+            };
+            assert_eq!(decide(&f, None), Decision::Deny(DenyCode::LanNeedsToken));
+        }
+        let bearer = format!("Bearer {TOKEN}");
+        let f = Facts {
+            authorization: Some(&bearer),
+            ..afar
+        };
+        assert_eq!(decide(&f, Some(TOKEN)), Decision::Allow);
     }
 
     #[test]
