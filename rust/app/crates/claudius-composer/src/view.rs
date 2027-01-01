@@ -1781,7 +1781,18 @@ impl ComposerView {
         if key == "Enter" {
             self.refresh_facts();
         }
-        let outcome = self.model.key(&k, sel, &self.view, now, composing);
+        let selected = sel.start != sel.end;
+        let recalls = rules::is_history_recall_key(key, k.meta, k.ctrl, k.shift, selected);
+        let with_sent = recalls.then(|| {
+            let mut view = self.view.clone();
+            if let Some(id) = self.model.session_id() {
+                let read = &mut |s: &_| view.sent = SessionView::sent_of(s);
+                self.target.read(id, read);
+            }
+            view
+        });
+        let view = with_sent.as_ref().unwrap_or(&self.view);
+        let outcome = self.model.key(&k, sel, view, now, composing);
         let mut handled = outcome.handled;
         self.toast = if outcome.out.iter().any(|o| {
             matches!(
