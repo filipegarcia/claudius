@@ -268,6 +268,38 @@ fn apply_starts_the_swap_then_quits_after_the_delay() {
     assert_eq!(t.cx.opened_url(), None);
 }
 
+/// GF1062: each script would delete the other's copy of the app.
+#[test]
+fn a_second_restart_starts_no_second_script() {
+    let mut t = open(FixtureOps::armed());
+    t.ops.push_check(available(DEMO_LABEL));
+    t.run(|u, cx| u.check(cx));
+    t.run(|u, cx| u.download(cx));
+    t.ops.push_check(available("0.3.331.0"));
+    t.run(|u, cx| u.check(cx));
+    let scripts = |t: &T| {
+        let calls = t.ops.calls();
+        calls.iter().filter(|c| matches!(c, Call::Apply(_))).count()
+    };
+    // While the first one starts, then while the app waits to quit.
+    t.ops.hold();
+    t.run(|u, cx| u.apply(cx));
+    assert!(t.read(Updater::restarting));
+    t.run(|u, cx| u.apply(cx));
+    t.ops.release();
+    t.cx.run_until_parked();
+    assert!(t.read(Updater::quitting));
+    t.run(|u, cx| u.apply(cx));
+    assert_eq!(scripts(&t), 1);
+    // Nor does a download empty the folder that script copies from.
+    let before = t.ops.calls().len();
+    t.run(|u, cx| u.download(cx));
+    assert_eq!(t.ops.calls().len(), before);
+    t.cx.executor().advance_clock(QUIT_DELAY);
+    t.cx.run_until_parked();
+    assert_eq!(t.events(), [UpdaterEvent::Quit]);
+}
+
 #[test]
 fn an_apply_that_cant_start_shows_why_and_stays() {
     let mut t = open(FixtureOps::armed());
@@ -289,6 +321,9 @@ fn an_apply_that_cant_start_shows_why_and_stays() {
     assert!(t.events().is_empty());
     // The staged bundle stays for another try (the TS keeps `customStaged`).
     assert!(t.read(|u| u.staged().is_some()));
+    let before = t.ops.calls().len();
+    t.run(|u, cx| u.apply(cx));
+    assert_eq!(t.ops.calls().len(), before + 1);
 }
 
 #[test]

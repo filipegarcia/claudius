@@ -51,6 +51,8 @@ pub struct Updater {
     pending: Option<UpdateTarget>,
     /// `customStaged`: the bundle the last download staged.
     staged: Option<Staged>,
+    /// An apply runs: another press starts no second swap script (GF1062).
+    applying: bool,
     /// The app is quitting into the swap.
     quitting: bool,
     check_task: Option<Task<()>>,
@@ -71,6 +73,7 @@ impl Updater {
             post_quit_checked: false,
             pending: None,
             staged: None,
+            applying: false,
             quitting: false,
             check_task: None,
             download_task: None,
@@ -107,6 +110,12 @@ impl Updater {
     /// Whether an apply started the swap, so the app quits (or quit).
     pub fn quitting(&self) -> bool {
         self.quitting
+    }
+
+    /// Whether an apply runs or has started the swap: the page's Restart
+    /// buttons are off.
+    pub fn restarting(&self) -> bool {
+        self.applying || self.quitting
     }
 
     fn set_status(&mut self, status: UpdaterStatus, cx: &mut Context<Self>) {
@@ -172,7 +181,8 @@ impl Updater {
     /// kept for [`Updater::apply`] before its `downloaded` shows; a failed
     /// stage forgets the last one (`customStaged = null`).
     pub fn download(&mut self, cx: &mut Context<Self>) {
-        if !self.ops.armed() {
+        // A stage clears the folder the swap script copies from.
+        if !self.ops.armed() || self.restarting() {
             return;
         }
         let Some(target) = self.pending.take() else {
@@ -212,25 +222,33 @@ impl Updater {
     /// why it couldn't (`manual-download` outside a bundle, else the error
     /// classified). Without one (a download that fell back to
     /// `manual-download`) it opens the Releases page in the browser.
+    ///
+    /// One at a time (GF1062): two scripts would delete each other's copy.
     pub fn apply(&mut self, cx: &mut Context<Self>) {
-        if !self.ops.armed() {
+        if !self.ops.armed() || self.restarting() {
             return;
         }
         let Some(staged) = self.staged.clone() else {
             claudius_context_menu::open_app_url(RELEASES_URL, &["https"], cx);
             return;
         };
+        self.applying = true;
+        cx.notify();
         let applying = self.ops.apply(staged);
         self.apply_task = Some(cx.spawn(async move |this, cx| {
             let result = applying.await;
-            this.update(cx, |u, cx| match result {
-                Ok(()) => u.quit_soon(cx),
-                Err(failure) => {
-                    eprintln!(
-                        "claudius-updater: the swap didn't start: {}",
-                        failure.reason
-                    );
-                    u.set_status(failure.status, cx);
+            this.update(cx, |u, cx| {
+                u.applying = false;
+                cx.notify();
+                match result {
+                    Ok(()) => u.quit_soon(cx),
+                    Err(failure) => {
+                        eprintln!(
+                            "claudius-updater: the swap didn't start: {}",
+                            failure.reason
+                        );
+                        u.set_status(failure.status, cx);
+                    }
                 }
             })
             .ok();

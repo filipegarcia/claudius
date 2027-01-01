@@ -321,6 +321,7 @@ fn tone(b: &Banner, shade: u32, pct: f64) -> gpui_kit::Hsla {
 fn button(
     b: &Banner,
     btn: BannerButton,
+    off: bool,
     first: bool,
     theme: ThemeName,
     cx: &mut Context<UpdaterBanner>,
@@ -329,7 +330,7 @@ fn button(
     div()
         .id(btn.id)
         .debug_selector(move || btn.id.into())
-        .pressable(Role::Button, btn.label, theme)
+        .pressable_or_disabled(off, Role::Button, btn.label, theme)
         .flex()
         .flex_none()
         .items_center()
@@ -340,14 +341,16 @@ fn button(
         .when(btn.filled, |d| d.bg(tone(b, 500, 15.)))
         .when(btn.medium, |d| d.font_weight(FontWeight::MEDIUM))
         .when(first && b.layout == Layout::Flat, |d| d.ml_auto())
-        .hover(move |s| s.bg(hover))
+        .when(off, |d| d.opacity(0.5))
         .px(px(8.))
         .py(px(2.))
-        .cursor_pointer()
         .when_some(btn.icon, |d, name| d.child(inherit_icon(name, 12.)))
         .child(btn.label)
-        .on_click(cx.listener(move |this, _, window, cx| this.press(btn.action, window, cx)))
-        .a11y()
+        .when(!off, |d| {
+            d.hover(move |s| s.bg(hover)).cursor_pointer().on_click(
+                cx.listener(move |this, _, window, cx| this.press(btn.action, window, cx)),
+            )
+        })
         .into_any_element()
 }
 
@@ -393,7 +396,8 @@ fn inherit_icon(name: &str, size: f32) -> AnyElement {
 
 impl Render for UpdaterBanner {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = self.updater.read(cx).status().clone();
+        let updater = self.updater.read(cx);
+        let (status, restarting) = (updater.status().clone(), updater.restarting());
         // L428's adjust-during-render, should a status arrive unobserved.
         self.memory.observe(&status);
         let Some(b) = banner::banner(&status, &self.memory) else {
@@ -427,7 +431,10 @@ impl Render for UpdaterBanner {
             .buttons
             .iter()
             .enumerate()
-            .map(|(i, btn)| button(&b, *btn, i == 0, theme, cx))
+            .map(|(i, btn)| {
+                let off = restarting && btn.action == BannerAction::Apply;
+                button(&b, *btn, off, i == 0, theme, cx)
+            })
             .collect();
         let mut root = div()
             .id(b.pane)

@@ -206,6 +206,7 @@ fn styled(spans: &[Span], c: &Colors, window: &Window) -> StyledText {
 /// border px-2 py-1`, its 12 px icon and label, in its kind's colours.
 fn button(
     b: Button,
+    off: bool,
     c: &Colors,
     theme: ThemeName,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -224,8 +225,7 @@ fn button(
     div()
         .id(b.id)
         .debug_selector(move || b.id.into())
-        .pressable(Role::Button, b.label, theme)
-        .a11y()
+        .pressable_or_disabled(off, Role::Button, b.label, theme)
         .flex()
         .flex_none()
         .items_center()
@@ -234,14 +234,17 @@ fn button(
         .border_1()
         .border_color(border)
         .bg(bg)
-        .hover(move |s| s.bg(hover))
+        .when(off, |d| d.opacity(0.5))
         .px(px(8.))
         .py(px(4.))
         .text_color(text)
-        .cursor_pointer()
         .child(icon(b.icon, 12., text))
         .child(b.label)
-        .on_click(on_click)
+        .when(!off, |d| {
+            d.hover(move |s| s.bg(hover))
+                .cursor_pointer()
+                .on_click(on_click)
+        })
 }
 
 impl Render for UpdaterCard {
@@ -249,6 +252,7 @@ impl Render for UpdaterCard {
         let theme = self.theme;
         let c = Colors::of(theme);
         let status = self.status(cx);
+        let restarting = (self.updater.as_ref()).is_some_and(|(u, _)| u.read(cx).restarting());
         let model = card::card(&status);
         let header = div()
             .flex()
@@ -339,8 +343,10 @@ impl Render for UpdaterCard {
             )
             .child(text);
         for b in model.buttons {
+            let off = restarting && b.action == card::Action::Apply;
             row = row.child(button(
                 b,
+                off,
                 &c,
                 theme,
                 cx.listener(move |this, _, _, cx| this.press(b, cx)),

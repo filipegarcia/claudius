@@ -189,13 +189,13 @@ impl Render for UpdateModal {
                 b.changelog(),
             )
         };
-        let (status, size) = {
+        let (status, size, restarting) = {
             let u = self.updater.read(cx);
             let size = u
                 .pending()
                 .and_then(|t| t.zip.as_ref())
                 .and_then(|z| z.size);
-            (u.status().clone(), size)
+            (u.status().clone(), size, u.restarting())
         };
         let m = modal::modal(&status, version.as_deref(), size);
         let c = Colors::of(theme);
@@ -397,7 +397,8 @@ impl Render for UpdateModal {
             .border_color(h(c.border))
             .pt(px(12.));
         for b in m.buttons.iter().copied() {
-            footer = footer.child(footer_button(b, &c, theme, cx));
+            let off = restarting && b.action == ModalAction::Apply;
+            footer = footer.child(footer_button(b, off, &c, theme, cx));
         }
         body = body.child(footer);
 
@@ -428,6 +429,7 @@ impl Render for UpdateModal {
 /// `font-medium`, its 14 px icon).
 fn footer_button(
     b: ModalButton,
+    off: bool,
     c: &Colors,
     theme: ThemeName,
     cx: &mut Context<UpdateModal>,
@@ -449,7 +451,7 @@ fn footer_button(
     div()
         .id(b.id)
         .debug_selector(move || b.id.into())
-        .pressable(Role::Button, b.label, theme)
+        .pressable_or_disabled(off, Role::Button, b.label, theme)
         .flex()
         .flex_none()
         .items_center()
@@ -458,15 +460,17 @@ fn footer_button(
         .border_1()
         .border_color(border)
         .when_some(bg, |d, bg| d.bg(bg).font_weight(FontWeight::MEDIUM))
-        .hover(move |s| s.bg(hover))
+        .when(off, |d| d.opacity(0.5))
         .px(px(12.))
         .py(px(6.))
         .text_size(px(12.))
         .line_height(px(16.))
-        .cursor_pointer()
         .when_some(b.icon, |d, name| d.child(icon(name, 14., fg)))
         .child(b.label)
-        .on_click(cx.listener(move |this, _, window, cx| this.act(b.action, window, cx)))
-        .a11y()
+        .when(!off, |d| {
+            d.hover(move |s| s.bg(hover))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| this.act(b.action, window, cx)))
+        })
         .into_any_element()
 }
