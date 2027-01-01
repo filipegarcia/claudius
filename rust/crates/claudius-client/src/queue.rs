@@ -81,10 +81,10 @@ const UNANSWERED_KEPT: usize = 8;
 
 /// What makes two sends the same message: the session, the text and the
 /// pictures (`ChatState::unanswered`).
-fn send_key(session: &str, text: &str, images: Option<&[SendImage]>, slash: bool) -> u64 {
+fn send_key(session: &str, text: &str, images: Option<&[SendImage]>) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
     let mut h = std::hash::DefaultHasher::new();
-    (session, text, slash).hash(&mut h);
+    (session, text).hash(&mut h);
     for i in images.unwrap_or_default() {
         (&i.data, &i.media_type).hash(&mut h);
     }
@@ -96,11 +96,11 @@ fn send_key(session: &str, text: &str, images: Option<&[SendImage]>, slash: bool
 pub(crate) enum QueueThen {
     /// `send`'s POST: the optimistic bubble's uuid (when it showed one),
     /// whether a network failure raises the banner, and the message's
-    /// [`send_key`], session and uuid.
+    /// [`send_key`] (not a command's), session and uuid.
     Send {
         bubble: Option<String>,
         banner: bool,
-        retry: (u64, String, String),
+        retry: (Option<u64>, String, String),
     },
     Enqueue,
     EditQueued {
@@ -258,14 +258,14 @@ impl ChatState {
                 .collect()
         });
         // The same message again after a send without a good answer: under its
-        // id, which the server takes once (GF827). Not once Claude has
-        // answered it: then the same words are a new message.
-        let key = send_key(&id, text, images, opts.as_slash_command);
-        let again = self
-            .unanswered
-            .shift_remove(&key)
+        // id, which the server takes once (GF827). Not once its turn is
+        // over: then the same words are a new message. A command has no
+        // bubble to tell, so it is always new.
+        let key = (!opts.as_slash_command).then(|| send_key(&id, text, images));
+        let again = key
+            .and_then(|k| self.unanswered.shift_remove(&k))
             .map(|(_, uuid)| uuid)
-            .filter(|uuid| !self.answered(uuid));
+            .filter(|uuid| self.pending || !self.shows(uuid));
         let shown = again
             .as_ref()
             .is_some_and(|u| self.messages.iter().any(|m| &m.uuid == u));
@@ -713,32 +713,27 @@ impl ChatState {
         }
     }
 
-    /// The server showed message `uuid`, in the chat or in its queue.
-    fn arrived(&self, uuid: &str) -> bool {
+    /// The chat shows message `uuid` as the server sent it.
+    fn shows(&self, uuid: &str) -> bool {
         self.messages
             .iter()
             .any(|m| m.uuid == uuid && m.pending != Some(true))
+    }
+
+    /// The server has message `uuid`, in the chat or in its queue.
+    fn arrived(&self, uuid: &str) -> bool {
+        self.shows(uuid)
             || self
                 .queue
                 .iter()
                 .any(|q| prop(Some(q), "id").and_then(Value::as_str) == Some(uuid))
     }
 
-    /// Claude is done with message `uuid`.
-    fn answered(&self, uuid: &str) -> bool {
-        !self.pending
-            && self
-                .messages
-                .iter()
-                .skip_while(|m| m.uuid != uuid)
-                .any(|m| m.role == Role::Assistant)
-    }
-
     fn send_settled(
         &mut self,
         bubble: Option<String>,
         banner: bool,
-        (key, session, uuid): (u64, String, String),
+        (key, session, uuid): (Option<u64>, String, String),
         outcome: &FetchOutcome,
         cx: &mut Cx<'_>,
     ) {
@@ -751,7 +746,7 @@ impl ChatState {
                 .retain(|m| m.uuid != uuid || m.pending != Some(true));
             cx.out.push(resolved(Action::Send, json!({ "ok": true })));
             return;
-        } else {
+        } else if let Some(key) = key {
             if self.unanswered.len() == UNANSWERED_KEPT {
                 self.unanswered.shift_remove_index(0);
             }
@@ -914,23 +909,42 @@ mod tests {
         assert_ne!(post(&mut s, "hi there", &mut env).1, edited);
     }
 
-    /// A message Claude has answered is done: the same words typed later
-    /// must not be taken for it.
+    /// A message whose turn is over is done, with a reply or without one (a
+    /// Stop): the same words typed later must not be taken for it.
     #[test]
-    fn the_same_words_after_the_reply_are_a_new_message() {
+    fn the_same_words_after_the_turn_are_a_new_message() {
         let mut env = FixedEnv::new(1.0);
         let mut s = bound();
         let (id, first) = post(&mut s, "continue", &mut env);
         s.fetch_settled(id, lost(), &mut env);
-        for (uuid, role) in [(first.as_str(), Role::User), ("a1", Role::Assistant)] {
-            let m = DisplayMessage::new(uuid, role, vec![DisplayBlock::text("x")]);
-            s.messages.push(Arc::new(m));
-        }
+        let echo = vec![DisplayBlock::text("continue")];
+        let echo = DisplayMessage::new(first.as_str(), Role::User, echo);
+        s.messages.push(Arc::new(echo));
         s.pending = true;
         let mut mid_turn = s.clone();
         assert_eq!(post(&mut mid_turn, "continue", &mut env).1, first);
         s.pending = false;
         assert_ne!(post(&mut s, "continue", &mut env).1, first);
+    }
+
+    /// Nothing tells whether a command ran, so it is never taken for the
+    /// one before.
+    #[test]
+    fn a_command_sent_again_is_a_new_one() {
+        let mut env = FixedEnv::new(1.0);
+        let mut s = bound();
+        let opts = SendOpts {
+            as_slash_command: true,
+            ..SendOpts::default()
+        };
+        let mut uuids = Vec::new();
+        for _ in 0..2 {
+            let (id, _, body) = fetch_of(&s.send("/compact", None, &opts, &mut env));
+            let body: Value = serde_json::from_str(&body.unwrap()).unwrap();
+            uuids.push(body["uuid"].clone());
+            s.fetch_settled(id, lost(), &mut env);
+        }
+        assert_ne!(uuids[0], uuids[1]);
     }
 
     /// The chat shows the message, or its queue has it: it was sent.
