@@ -363,6 +363,7 @@ fn the_admin_panel_runs_over_the_engine_proxy_and_a_local_chat_server() {
     // ── the X
     click(cx, "community-admin-close");
     assert!(!drawn(cx, "community-admin-panel"));
+    claudius_app::store::flush(std::time::Duration::from_secs(5));
     let stored: Value =
         serde_json::from_str(&std::fs::read_to_string(&store_path).unwrap()).unwrap();
     assert_eq!(stored["claudius.community.consent"], "yes");

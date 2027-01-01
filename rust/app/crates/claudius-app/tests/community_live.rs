@@ -381,6 +381,7 @@ fn the_community_page_runs_over_the_engine_and_a_local_chat_server() {
     // 500 ms debounce runs out) the rooms' messages.
     cx.executor().advance_clock(Duration::from_millis(600));
     settle(cx);
+    claudius_app::store::flush(std::time::Duration::from_secs(5));
     let stored: Value =
         serde_json::from_str(&std::fs::read_to_string(&store_path).unwrap()).unwrap();
     assert_eq!(stored["claudius.community.consent"], "no");

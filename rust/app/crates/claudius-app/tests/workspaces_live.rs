@@ -262,6 +262,7 @@ fn workspaces_are_created_edited_and_removed_over_the_in_process_engine() {
     click(cx, "tcc-heads-up-continue");
     let (_, _, names) = listing(cx, &shell, &format!("{home_s}/Desktop"));
     assert_eq!(names, ["beta"]);
+    claudius_app::store::flush(std::time::Duration::from_secs(5));
     let saved = std::fs::read_to_string(&store_path).unwrap();
     let saved: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["claudius.tcc.ack.v1"], "{\"Desktop\":true}");
