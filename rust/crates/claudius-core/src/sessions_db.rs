@@ -861,6 +861,42 @@ pub fn list_indexed_sessions(cwd: &str) -> anyhow::Result<Vec<SessionRow>> {
     .map_err(|e| anyhow::anyhow!(crate::db::sqlite_message(&e)))
 }
 
+/// The ids among `ids` that [`list_indexed_sessions`] has for `cwd`, as
+/// texts; none when it fails. It names the same columns, so that it fails for
+/// the same databases.
+pub fn indexed_among(cwd: &str, ids: &[&str]) -> std::collections::HashSet<String> {
+    let mut found = std::collections::HashSet::new();
+    let Ok(db) = open_db(cwd, Mode::ReadOnly) else {
+        return found;
+    };
+    // SQLite's limit on a statement's values is higher.
+    for ids in ids.chunks(500) {
+        let marks = vec!["?"; ids.len()].join(", ");
+        let sql = format!(
+            "SELECT id, cwd, title, model, created_at, updated_at, last_seen_at
+             FROM sessions WHERE cwd = ? AND id IN ({marks})"
+        );
+        let texts: Vec<&str> = std::iter::once(cwd).chain(ids.iter().copied()).collect();
+        let rows: rusqlite::Result<Vec<Option<String>>> = db.with(|c| {
+            let mut st = c.prepare(&sql)?;
+            let texts = texts.iter().map(crate::sql_text::JsText::new);
+            st.query_map(rusqlite::params_from_iter(texts), |r| {
+                let cell = |i| r.get_ref(i).map(Cell::read);
+                Ok(match (cell(0)?, cell(1)?) {
+                    (Cell::Text(id), Cell::Text(_)) => Some(id),
+                    _ => None,
+                })
+            })?
+            .collect()
+        });
+        match rows {
+            Ok(rows) => found.extend(rows.into_iter().flatten()),
+            Err(_) => return std::collections::HashSet::new(),
+        }
+    }
+    found
+}
+
 /// Whether `cwd`'s database has a row for the session.
 pub fn is_indexed(cwd: &str, id: &str) -> bool {
     open_db(cwd, Mode::ReadOnly).is_ok_and(|db| {

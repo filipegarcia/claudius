@@ -94,6 +94,7 @@ fn strings(ids: &[String]) -> Value {
 fn tab_titles(cwd: &str, tabs: &[String]) -> Map<String, Value> {
     let pairs: Vec<(Option<&str>, &str)> = tabs.iter().map(|id| (Some(cwd), id.as_str())).collect();
     let stored = sessions_db::get_session_titles_by_cwd(&pairs).unwrap_or_default();
+    let info = sessions_store::infos(cwd);
     let mut titles = Map::new();
     for id in tabs {
         // `titles[id] = …` on a plain object: `__proto__` sets the
@@ -106,7 +107,7 @@ fn tab_titles(cwd: &str, tabs: &[String]) -> Map<String, Value> {
             .or_else(|| stored.get(&format!("*:{id}")));
         let custom = match local {
             Some(_) => None,
-            None => sessions_store::info(id, Some(cwd)).and_then(|i| i.custom_title),
+            None => info(id).and_then(|i| i.custom_title),
         };
         if let Some(t) = resolve_session_title(local.map(String::as_str), custom.as_deref()) {
             titles.insert(id.clone(), Value::String(t));
@@ -116,7 +117,14 @@ fn tab_titles(cwd: &str, tabs: &[String]) -> Map<String, Value> {
 }
 
 async fn get_tabs(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
-    let cwd = match resolve_scope(&headers, query.as_deref()) {
+    // Every workspace's database, transcript reads, and a `git` run.
+    tokio::task::spawn_blocking(move || strip(&headers, query.as_deref()))
+        .await
+        .unwrap_or_else(|_| thrown())
+}
+
+fn strip(headers: &HeaderMap, query: Option<&str>) -> Response {
+    let cwd = match resolve_scope(headers, query) {
         Ok(c) => c,
         Err(msg) => return json_text(StatusCode::NOT_FOUND, &json!({"error": msg})),
     };
@@ -154,13 +162,7 @@ async fn get_tabs(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
         _ => (saved_tabs, saved_pinned, saved_active_id),
     };
     let titles = match cwd.as_ref().and_then(Value::as_str) {
-        Some(cwd) if !tabs.is_empty() => {
-            let (cwd, tabs) = (cwd.to_owned(), tabs.clone());
-            // Transcript reads, and a `git` run for each one not found.
-            tokio::task::spawn_blocking(move || tab_titles(&cwd, &tabs))
-                .await
-                .unwrap_or_default()
-        }
+        Some(cwd) if !tabs.is_empty() => tab_titles(cwd, &tabs),
         _ => Map::new(),
     };
     json_text(

@@ -271,37 +271,48 @@ pub fn set_tab_label_max_width(cwd: &str, width: f64) -> anyhow::Result<()> {
     upsert(cwd, TAB_LABEL_MAX_WIDTH_KEY, &js::number_to_string(v))
 }
 
+/// How many databases [`foreign_tab_ids`] reads at the same time.
+const READERS: usize = 8;
+
 /// `foreignTabIds(cwd, ids)`: saved tab ids that are sessions of a *different*
 /// registered workspace.
 ///
 /// Heals strips an older build contaminated when the strip followed the shared
 /// cookie. Only ids positively indexed under another workspace's root are
-/// returned; unknown or brand-new ids are never dropped.
+/// returned; unknown or brand-new ids are never dropped. The databases are
+/// read side by side: one that is held delays the answer once, not the others.
 pub fn foreign_tab_ids<S: AsRef<str>>(cwd: &str, ids: &[S]) -> std::collections::HashSet<String> {
     let mut foreign = std::collections::HashSet::new();
     if ids.is_empty() {
         return foreign;
     }
     let want: std::collections::HashSet<&str> = ids.iter().map(AsRef::as_ref).collect();
+    let want: Vec<&str> = want.into_iter().collect();
     let workspaces = crate::workspaces::list().unwrap_or_default();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     seen.insert(cwd.to_owned());
-    for ws in workspaces {
-        let root = ws.root_path;
-        if root.is_empty() || !seen.insert(root.clone()) {
-            continue;
+    let roots: Vec<String> = workspaces
+        .into_iter()
+        .map(|ws| ws.root_path)
+        .filter(|root| !root.is_empty() && seen.insert(root.clone()))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let read = || {
+        let mut found = Vec::new();
+        while let Some(root) = roots.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            found.extend(crate::sessions_db::indexed_among(root, &want));
         }
-        let rows = crate::sessions_db::list_indexed_sessions(&root).unwrap_or_default();
-        for r in rows {
-            if let (crate::asset_list::Cell::Text(id), crate::asset_list::Cell::Text(row_cwd)) =
-                (r.id, r.cwd)
-                && want.contains(id.as_str())
-                && row_cwd == root
-            {
-                foreign.insert(id);
-            }
+        found
+    };
+    std::thread::scope(|s| {
+        let threads: Vec<_> = (0..roots.len().min(READERS))
+            .map(|_| s.spawn(read))
+            .collect();
+        for t in threads {
+            let found = t.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            foreign.extend(found);
         }
-    }
+    });
     foreign
 }
 
