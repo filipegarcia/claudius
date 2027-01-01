@@ -490,7 +490,9 @@ struct State {
     post_write_snapshots: crate::reminders::PostWriteSnapshots,
     last_seen_local_date: Option<String>,
     plan_awaiting_verify: bool,
-    tool_budget_used: [u64; 2],
+    /// The calls that count, by [`prompt_events::budget_kind`]: their
+    /// `tool_use_id`s.
+    tool_budget_used: [HashSet<String>; 2],
     /// `thinkingReplayRecoveryScheduled`: one auto-recovery per query
     /// lifetime, however often the 400 is surfaced.
     thinking_replay_recovery_scheduled: bool,
@@ -693,6 +695,17 @@ impl State {
         })
     }
 
+    fn has_counted(&self, id: &str) -> bool {
+        self.tool_budget_used.iter().any(|used| used.contains(id))
+    }
+
+    /// A call that was denied after all doesn't use up a limit.
+    fn uncount_call(&mut self, id: &str) {
+        for used in &mut self.tool_budget_used {
+            used.remove(id);
+        }
+    }
+
     fn fan_out(&mut self, ev: &Value) {
         self.subs.retain(|s| s.tx.send(ev.clone()).is_ok());
     }
@@ -758,6 +771,10 @@ impl State {
                 self.broadcast(nudge);
             }
             if sub == "permission_denied" {
+                if let Some(id) = m.get("tool_use_id").and_then(Value::as_str) {
+                    let id = id.to_owned();
+                    self.uncount_call(&id);
+                }
                 // `??` keeps any non-null value as sent; a non-number `at` is now.
                 let field = |k: &str| m.get(k).filter(|v| !v.is_null()).cloned();
                 let tool = field("tool_name").unwrap_or_else(|| json!("(unknown)"));
@@ -3364,6 +3381,40 @@ impl Session {
                 }
             }))],
         );
+        // The limits on subagents and searches: this hook runs for every call,
+        // whatever the mode and the rules, and one that fails blocks the call.
+        if (0..2).any(|kind| self.tool_budget_cap(kind).is_some()) {
+            let w = self.weak.clone();
+            let limit = HookMatcher {
+                matcher: Some("WebSearch|Task|Agent".into()),
+                block_on_failure: true,
+                ..HookMatcher::new(hook_fn(move |input: Value, id: Option<String>| {
+                    let w = w.clone();
+                    async move {
+                        let tool = input.get("tool_name").and_then(Value::as_str);
+                        let denied = match w.upgrade() {
+                            Some(s) if tool.is_some() => {
+                                let key = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                                s.over_tool_budget(tool.unwrap_or(""), key)
+                            }
+                            _ => Some("This session has ended.".to_owned()),
+                        };
+                        match denied {
+                            None => json!({"continue": true}),
+                            Some(why) => json!({"continue": true, "hookSpecificOutput": {
+                                "hookEventName": "PreToolUse",
+                                "permissionDecision": "deny",
+                                "permissionDecisionReason": why,
+                            }}),
+                        }
+                    }
+                }))
+            };
+            hooks
+                .entry("PreToolUse".into())
+                .or_insert_with(Vec::new)
+                .push(limit);
+        }
         // The post-write snapshot behind the linter-modified-file reminder.
         let w = self.weak.clone();
         hooks.insert(
@@ -4946,7 +4997,69 @@ impl Session {
 
     // ─────────────────────────── permissions ─────────────────────────────
 
+    /// The cap in force for a kind of call.
+    fn tool_budget_cap(&self, kind: usize) -> Option<f64> {
+        let limits = *self
+            .tool_budget_limits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let env = std::env::var_os(prompt_events::BUDGET_ENV[kind]);
+        prompt_events::resolve_cap(
+            limits[kind],
+            env.as_deref().map(|e| e.to_string_lossy()).as_deref(),
+        )
+    }
+
+    /// Counts a call of `tool` under `key`, or says why it may not run. The
+    /// TS counts only what Claude asks for, so a limit doesn't hold where it
+    /// needn't ask (GF819).
+    fn over_tool_budget(&self, tool: &str, key: String) -> Option<String> {
+        let kind = prompt_events::budget_kind(tool)?;
+        let cap = self.tool_budget_cap(kind);
+        self.with(|st| {
+            let used = &mut st.tool_budget_used[kind];
+            let denied = prompt_events::budget_denial(kind, cap, used.len() as u64);
+            if denied.is_none() {
+                used.insert(key);
+            }
+            denied
+        })
+    }
+
+    /// The same chat goes on in `self`, and its limits with it.
+    pub(crate) fn keep_tool_budget(&self, old: &Session) {
+        let used = old.with(|st| st.tool_budget_used.clone());
+        self.with(|st| st.tool_budget_used = used);
+    }
+
     async fn can_use_tool(
+        &self,
+        tool_name: &str,
+        input: Value,
+        ctx: ToolPermissionContext,
+    ) -> PermissionResult {
+        // Counted by the hook, or here, for a CLI without its `onFailure`.
+        let call = prompt_events::tool_use_id(&ctx.raw);
+        let call = call.and_then(|id| id.as_str().map(str::to_owned));
+        let counted = |id: &String| self.with(|st| st.has_counted(id));
+        let key = match call.filter(counted) {
+            Some(id) => id,
+            None => {
+                let key = uuid::Uuid::new_v4().to_string();
+                if let Some(msg) = self.over_tool_budget(tool_name, key.clone()) {
+                    return PermissionResult::deny(msg).host_decided();
+                }
+                key
+            }
+        };
+        let answer = self.ask_permission(tool_name, input, ctx).await;
+        if matches!(answer, PermissionResult::Deny { .. }) {
+            self.with(|st| st.uncount_call(&key));
+        }
+        answer
+    }
+
+    async fn ask_permission(
         &self,
         tool_name: &str,
         input: Value,
@@ -4955,27 +5068,6 @@ impl Session {
         let request_id = uuid::Uuid::new_v4().to_string();
         if tool_name.starts_with("mcp__claudius_goal__") {
             return PermissionResult::allow(input).host_decided();
-        }
-        if let Some(kind) = prompt_events::budget_kind(tool_name) {
-            let limits = *self
-                .tool_budget_limits
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let env = std::env::var_os(prompt_events::BUDGET_ENV[kind]);
-            let cap = prompt_events::resolve_cap(
-                limits[kind],
-                env.as_deref().map(|e| e.to_string_lossy()).as_deref(),
-            );
-            let denied = self.with(|st| {
-                let denied = prompt_events::budget_denial(kind, cap, st.tool_budget_used[kind]);
-                if denied.is_none() {
-                    st.tool_budget_used[kind] += 1;
-                }
-                denied
-            });
-            if let Some(msg) = denied {
-                return PermissionResult::deny(msg).host_decided();
-            }
         }
 
         // CC 2.1.309: a dangerous rm/rmdir safety check in Bypass

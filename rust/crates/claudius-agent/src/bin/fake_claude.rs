@@ -133,7 +133,8 @@
 //! (substring replace); exact-match only: `$UUID` (fresh v4), `$N` (turn
 //! number, as a number), `$LAST` (last control response body),
 //! `$LAST:/json/pointer` and `$HOOK:<Event>` (the host's first callback id
-//! for that hook event, e.g. `$HOOK:PreToolUse`, for a `hook_callback`).
+//! for that hook event, e.g. `$HOOK:PreToolUse`, for a `hook_callback`;
+//! `$HOOK:PreToolUse:1` is the second).
 
 use std::collections::{BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
@@ -489,11 +490,12 @@ impl Fake {
                 _ if s.starts_with("$LAST:") => {
                     self.last.pointer(&s[6..]).cloned().unwrap_or(Value::Null)
                 }
-                _ if s.starts_with("$HOOK:") => self
-                    .hook_ids_by_event
-                    .get(&s[6..])
-                    .and_then(|ids| ids.first())
-                    .map_or(Value::Null, |id| json!(id)),
+                _ if s.starts_with("$HOOK:") => {
+                    let (event, nth) = s[6..].split_once(':').unwrap_or((&s[6..], "0"));
+                    let ids = self.hook_ids_by_event.get(event);
+                    ids.and_then(|ids| ids.get(nth.parse::<usize>().ok()?))
+                        .map_or(Value::Null, |id| json!(id))
+                }
                 _ => json!(
                     s.replace("$SESSION_ID", &self.session_id)
                         .replace("$MODEL", &self.model)

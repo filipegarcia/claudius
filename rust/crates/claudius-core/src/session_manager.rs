@@ -983,6 +983,7 @@ impl SessionManager {
             resume: Some(old.id.clone()),
             ..opts
         })?;
+        session.keep_tool_budget(old);
         let (closing, ticket, done) = {
             let mut inner = self.inner_unpoisoned();
             if !is_bound(&inner, old) || !admit(&mut inner) {

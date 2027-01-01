@@ -650,6 +650,9 @@ impl Query {
                 if let Some(t) = m.timeout {
                     e.insert("timeout".into(), json!(t));
                 }
+                if m.block_on_failure {
+                    e.insert("onFailure".into(), json!("block"));
+                }
                 entries.push(Value::Object(e));
             }
             hooks_payload.insert(event.clone(), Value::Array(entries));
