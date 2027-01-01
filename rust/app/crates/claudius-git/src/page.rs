@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use indexmap::IndexSet;
 
@@ -479,9 +480,24 @@ impl DiffState {
     }
 }
 
-/// The checked set, in insertion order (`Array.from(new Set(...))`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Checked(IndexSet<String>);
+/// A number no state had before: two states with the same one are the same.
+fn next_revision() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// The checked set, in insertion order (`Array.from(new Set(...))`), and its
+/// revision: 0 for a new, empty one.
+#[derive(Clone, Debug, Default)]
+pub struct Checked(IndexSet<String>, u64);
+
+impl PartialEq for Checked {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for Checked {}
 
 impl Checked {
     pub fn contains(&self, p: &str) -> bool {
@@ -490,15 +506,18 @@ impl Checked {
     pub fn insert(&mut self, p: &str) {
         if !self.contains(p) {
             self.0.insert(p.to_owned());
+            self.1 = next_revision();
         }
     }
     pub fn remove(&mut self, p: &str) {
         self.0.shift_remove(p);
+        self.1 = next_revision();
     }
     /// [`Self::remove`] for each of `paths`, in one pass.
     fn remove_all(&mut self, paths: &[String]) {
         let gone: HashSet<&String> = paths.iter().collect();
         self.0.retain(|p| !gone.contains(p));
+        self.1 = next_revision();
     }
     pub fn len(&self) -> usize {
         self.0.len()
@@ -506,11 +525,16 @@ impl Checked {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+    /// Changes with the set.
+    pub fn revision(&self) -> u64 {
+        self.1
+    }
     pub fn paths(&self) -> Vec<String> {
         self.0.iter().cloned().collect()
     }
     pub fn clear(&mut self) {
         self.0.clear();
+        self.1 = next_revision();
     }
 }
 
@@ -527,6 +551,8 @@ pub struct GitPage {
     scope: Scope,
     poll: StatusPoll,
     pub data: Option<GitStatusPayload>,
+    /// Changes with [`Self::data`].
+    data_revision: u64,
     pub status_error: Option<String>,
     pub status_loading: bool,
     pub checked: Checked,
@@ -773,6 +799,7 @@ impl GitPage {
             scope,
             poll: StatusPoll::new(GIT_POLL_INTERVAL_MS),
             data: None,
+            data_revision: 0,
             status_error: None,
             status_loading: false,
             checked: Checked::default(),
@@ -984,6 +1011,10 @@ impl GitPage {
         render_commit_prefix(d.branch.as_deref(), self.scope.commit_prefix.as_ref())
     }
 
+    pub fn data_revision(&self) -> u64 {
+        self.data_revision
+    }
+
     pub fn groups(&self) -> Grouped {
         changes::group_files(self.data.as_ref().map_or(&[][..], |d| &d.files))
     }
@@ -1122,6 +1153,7 @@ impl GitPage {
         match result {
             Ok(payload) => {
                 self.data = Some(payload);
+                self.data_revision = next_revision();
                 self.status_error = None;
                 self.data_changed(&mut out);
             }

@@ -363,7 +363,7 @@ fn a_selection_in_the_diff_is_painted_in_the_themes_selection_color() {
                 .flex()
                 .flex_col()
                 .child(claudius_git::view::diff_viewer(
-                    &format!("@@ -1,1 +1,1 @@\n {}\n", "a".repeat(60)),
+                    format!("@@ -1,1 +1,1 @@\n {}\n", "a".repeat(60)),
                     false,
                     THEME,
                 ))

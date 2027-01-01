@@ -142,6 +142,15 @@ impl Grouped {
         }
     }
 
+    /// [`Self::get`], taken out.
+    pub(crate) fn take(&mut self, key: GroupKey) -> Vec<GitFileChange> {
+        std::mem::take(match key {
+            GroupKey::Staged => &mut self.staged,
+            GroupKey::Unstaged => &mut self.unstaged,
+            GroupKey::Untracked => &mut self.untracked,
+        })
+    }
+
     /// `visibleFiles` (ChangesList.tsx:309): what the header counts and
     /// Select-all reaches.
     pub fn visible(&self) -> impl Iterator<Item = &GitFileChange> {
@@ -156,10 +165,21 @@ impl Grouped {
     }
 }
 
+thread_local! {
+    static GROUPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread has grouped the changed files (tests).
+#[doc(hidden)]
+pub fn times_grouped() -> usize {
+    GROUPED.with(std::cell::Cell::get)
+}
+
 /// `groupFiles` (ChangesList.tsx:154): untracked to Unversioned, `AD`
 /// dropped, any index change to Staged (once, partial or not), a worktree
 /// change alone to Changed, a clean `"  "` nowhere.
 pub fn group_files(files: &[GitFileChange]) -> Grouped {
+    GROUPED.with(|n| n.set(n.get() + 1));
     let mut out = Grouped::default();
     for f in files {
         if f.untracked {

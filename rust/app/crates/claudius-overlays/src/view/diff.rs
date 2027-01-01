@@ -353,7 +353,7 @@ impl DiffOverlayView {
                 .flex_col()
                 .flex_1()
                 .min_h(px(120.))
-                .child(claudius_git::view::diff_viewer(&diff, binary, self.theme))
+                .child(claudius_git::view::diff_viewer(diff, binary, self.theme))
                 .into_any_element(),
         };
         div()

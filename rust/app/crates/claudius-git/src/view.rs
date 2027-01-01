@@ -41,15 +41,15 @@
 //! each tab at Chromium's stop, and stay selectable
 //! ([`crate::selectable_tab_text`]).
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Ring, Role,
-    Toggled, held_row, scroll, tab_leaves,
+    A11yExt as _, FocusScroll as _, Live, LongList, Message, Messages as _, Pressable as _, Ring,
+    Role, Rows, Toggled, scroll, tab_leaves,
 };
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::text_box::TextBox;
@@ -73,19 +73,20 @@ use gpui_kit::{
     Context, CursorStyle, DispatchPhase, Div, ElementId, Empty, Entity, EventEmitter, FocusHandle,
     Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Subscription,
-    Task, WeakEntity, Window, WindowBounds, WindowId, WindowOptions, WindowVisibility, anchored,
-    canvas, deferred, div, point, px, relative, size,
+    RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
+    Subscription, Task, WeakEntity, Window, WindowBounds, WindowId, WindowOptions,
+    WindowVisibility, anchored, canvas, deferred, div, point, px, relative, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
 
 use crate::branches::{self, BranchAction};
-use crate::changes::{self, DiffMode, DiffSelection, DirNode, GROUPS};
+use crate::changes::{self, DiffMode, DiffSelection, GroupKey};
+use crate::changes_rows::{self, ChangesList, What};
 use crate::commit_box::CommitBox;
 use crate::console::{self as git_console, ConsoleStatus};
 use crate::data::GitData;
-use crate::diff::{DiffView, Line, ParsedDiff, diff_rows_view, page_diff_rows, parse_unified_diff};
+use crate::diff::{DiffView, Line, ParsedDiff, diff_rows_view, page_diff_rows};
 use crate::editor::{self as file_editor, shows_split};
 use crate::menu::{self as change_menu, MenuItem};
 use crate::motion;
@@ -615,14 +616,6 @@ impl Marks {
     }
 }
 
-/// The change rows as the last frame painted them: each one's top and
-/// bottom in the window, and the list's scroll offset they were painted at.
-#[derive(Default)]
-struct RowBounds {
-    offset: Pixels,
-    rows: HashMap<DiffSelection, (Pixels, Pixels)>,
-}
-
 /// A file window, its screen, and the subscription to its events.
 struct FileWindow {
     window: AnyWindowHandle,
@@ -661,8 +654,8 @@ pub struct GitScreen {
     /// The changes list's scroll: a control Tab focuses is scrolled into
     /// view (U22k2), as a browser does in the TS's `overflow-y-auto` list.
     changes_scroll: ScrollHandle,
-    /// Where the last frame painted each change row, for ↑ / ↓ (U22k2b).
-    row_bounds: Rc<RefCell<RowBounds>>,
+    /// The changes list's rows (GF881).
+    changes_list: ChangesList,
     /// The entries count / open state the body was last scrolled for;
     /// `None` on a new page, whose first frame scrolls it (GitConsole.tsx:
     /// 102-107, a layout effect that runs on every mount).
@@ -851,7 +844,7 @@ impl GitScreen {
             console_scroll: ScrollHandle::new(),
             branch_scroll: ScrollHandle::new(),
             changes_scroll: ScrollHandle::new(),
-            row_bounds: Rc::default(),
+            changes_list: ChangesList::default(),
             console_scrolled: None,
             menu_focus: None,
             menu_focused: false,
@@ -967,7 +960,7 @@ impl GitScreen {
     /// buttons held are the window's.)
     fn start_over(&mut self) {
         self.drag = None;
-        self.row_bounds = Rc::default();
+        self.changes_list = ChangesList::default();
         self.popover_closed_at = None;
         self.focus_commit = false;
         self.prompt_running = false;
@@ -1646,18 +1639,19 @@ impl GitScreen {
         let Some(selected) = self.page().and_then(|p| p.selected.clone()) else {
             return;
         };
-        let painted = self.row_bounds.borrow();
-        // A row that isn't drawn (its group or folder is folded) has no
-        // bounds, and nothing scrolls.
-        let Some(&(top, bottom)) = painted.rows.get(&selected) else {
+        // A row that isn't in the list (its group or folder is folded) has
+        // no place, and nothing scrolls.
+        let key = changes_rows::file_key(&selected.path, selected.mode);
+        let list = &self.changes_list.list;
+        let Some((top, _)) = list.bounds_of(&key, &self.changes_scroll) else {
             return;
         };
+        // Without the line under a group's last row.
+        let bottom = top + px(changes_rows::ROW_PX);
         let view = self.changes_scroll.bounds();
         let offset = self.changes_scroll.offset();
-        // The row where it is drawn now, if the list scrolled since.
-        let moved = offset.y - painted.offset;
         let to = changes::reveal_offset(
-            (f32::from(top + moved), f32::from(bottom + moved)),
+            (f32::from(top), f32::from(bottom)),
             (f32::from(view.top()), f32::from(view.bottom())),
             f32::from(offset.y),
             f32::from(self.changes_scroll.max_offset().y),
@@ -2741,18 +2735,23 @@ impl GitScreen {
             .into_any_element()
     }
 
-    fn changes(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
-        // The rows drawn from here on record where they are painted.
-        self.row_bounds.borrow_mut().rows.clear();
+    fn changes(
+        &self,
+        p: &GitPage,
+        c: &Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(data) = &p.data else {
             return Self::empty("git-empty", "Loading…", c);
         };
         if !data.is_repo {
             return Self::empty("git-empty", "This workspace isn't a git repository.", c);
         }
-        let groups = p.groups();
-        let n = groups.visible_len();
-        let all = p.all_checked();
+        let mount = self.mounted.as_ref().map_or(0, |m| m.generation);
+        let rows = self.changes_list.rows(p, mount);
+        let n = rows.files;
+        let all = rows.all_checked(&p.checked);
         let muted = h(c.muted);
         let (panel_2, fg) = (h(c.panel_2), h(c.foreground));
         let refreshing = p.status_loading;
@@ -2821,73 +2820,91 @@ impl GitScreen {
                 ))
                 .into_any_element();
         }
-        let mut list = div()
+        let line = a(c.border, 60.);
+        let list =
+            self.changes_list
+                .list
+                .draw(&rows.table, &self.changes_scroll, window, cx, |i, cx| {
+                    let row = &rows.rows[i];
+                    let el = match &row.what {
+                        What::Group { key, title, count } => {
+                            self.group_row(p, *key, title, *count, c, cx)
+                        }
+                        What::Dir {
+                            name,
+                            path,
+                            files,
+                            mode,
+                            depth,
+                        } => {
+                            let state = rows.dir_checked(i, files, &p.checked);
+                            self.dir_row(p, (name, path), files, state, *mode, *depth, c, cx)
+                        }
+                        What::File { file, mode, depth } => {
+                            self.file_row(p, file, *mode, *depth, p.group_by_directory, c, cx)
+                        }
+                    };
+                    if row.last {
+                        // `border-b` of the group's box.
+                        let boxed = div().border_b_1().border_color(line);
+                        boxed.child(el).into_any_element()
+                    } else {
+                        el
+                    }
+                });
+        div()
             .debug_selector(|| "changes-list".into())
             .map(text_px(12., 16.))
-            .child(header);
-        for (key, mode, title) in GROUPS {
-            let items = groups.get(key);
-            if items.is_empty() {
-                continue;
-            }
-            let collapsed = p.collapsed_groups.contains(&key);
-            let fg80 = a(c.foreground, 80.);
-            // The group's `<button>`: named by its text (the title, then
-            // the count), with no `aria-expanded` (ChangesList.tsx:674-685).
-            let mut group = div()
-                .border_b_1()
-                .border_color(a(c.border, 60.))
-                .child(held_row(
-                    format!("group-{}", key.as_str()),
-                    hit(format!("changes-group-{}", key.as_str()))
-                        .pressable(Role::Button, format!("{title} {}", items.len()), c.accent)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(m) = this.mounted.as_mut() {
-                                m.page.toggle_group(key);
-                                cx.notify();
-                            }
-                        }))
-                        .flex()
-                        .w_full()
-                        .items_center()
-                        .gap(px(4.))
-                        .px(px(12.))
-                        .py(px(4.))
-                        .map(text_px(11., 14.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(fg80)
-                        .hover(move |d| d.bg(panel_2))
-                        .child(icon(
-                            if collapsed {
-                                "ChevronRight"
-                            } else {
-                                "ChevronDown"
-                            },
-                            12.,
-                            muted,
-                        ))
-                        .child(title)
-                        .child(
-                            div()
-                                .ml(px(4.))
-                                .text_color(muted)
-                                .child(items.len().to_string()),
-                        )
-                        .a11y(),
-                ));
-            if !collapsed {
-                if p.group_by_directory {
-                    let tree = changes::build_dir_tree(items);
-                    group = group.children(self.dir_children(p, &tree, mode, 0, c, cx));
-                } else {
-                    for f in items {
-                        group = group.child(self.file_row(p, f, mode, 0, false, c, cx));
-                    }
+            .child(header)
+            .child(list)
+            .into_any_element()
+    }
+
+    fn group_row(
+        &self,
+        p: &GitPage,
+        key: GroupKey,
+        title: &'static str,
+        count: usize,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let collapsed = p.collapsed_groups.contains(&key);
+        let (muted, panel_2) = (h(c.muted), h(c.panel_2));
+        let fg80 = a(c.foreground, 80.);
+        // The group's `<button>`: named by its text (the title, then
+        // the count), with no `aria-expanded` (ChangesList.tsx:674-685).
+        hit(format!("changes-group-{}", key.as_str()))
+            .pressable(Role::Button, format!("{title} {count}"), c.accent)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(m) = this.mounted.as_mut() {
+                    m.page.toggle_group(key);
+                    cx.notify();
                 }
-            }
-            list = list.child(group);
-        }
-        list.into_any_element()
+            }))
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(px(4.))
+            .px(px(12.))
+            .py(px(4.))
+            .map(text_px(11., 14.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(fg80)
+            .hover(move |d| d.bg(panel_2))
+            .child(icon(
+                if collapsed {
+                    "ChevronRight"
+                } else {
+                    "ChevronDown"
+                },
+                12.,
+                muted,
+            ))
+            .child(title)
+            .child(div().ml(px(4.)).text_color(muted).child(count.to_string()))
+            .a11y()
+            .into_any_element()
     }
 
     fn view_options(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
@@ -2988,57 +3005,36 @@ impl GitScreen {
             .into_any_element()
     }
 
-    fn dir_children(
-        &self,
-        p: &GitPage,
-        node: &DirNode,
-        mode: DiffMode,
-        depth: usize,
-        c: &Colors,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut out = Vec::new();
-        for d in &node.dirs {
-            out.extend(self.dir_row(p, d, mode, depth, c, cx));
-        }
-        for f in &node.files {
-            out.push(self.file_row(p, f, mode, depth, true, c, cx));
-        }
-        out
-    }
-
+    #[allow(clippy::too_many_arguments)]
     fn dir_row(
         &self,
         p: &GitPage,
-        node: &DirNode,
+        (name, path): (&str, &str),
+        files: &Rc<Vec<String>>,
+        state: Option<bool>,
         mode: DiffMode,
         depth: usize,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let key = changes::dir_key(mode, &node.path);
+    ) -> AnyElement {
+        let key = changes::dir_key(mode, path);
         let collapsed = p.collapsed_dirs.contains(&key);
-        let state = changes::dir_checked(node, |path| p.checked.contains(path));
         let (panel_2, muted) = (h(c.panel_2), h(c.muted));
-        let paths = node.file_paths.clone();
+        let paths = files.clone();
         let next = state != Some(true);
-        let k1 = key.clone();
+        let k1 = key;
         // The folder's row is one click target here (the TS has the chevron
         // and the name as two buttons that both toggle it): it takes the
         // chevron's `aria-label` and `aria-expanded` and the name button's
         // `title` (ChangesList.tsx:748-775).
-        let row = hit(format!("changes-dir-{}-{}", mode.as_str(), node.path))
+        hit(format!("changes-dir-{}-{}", mode.as_str(), path))
             .pressable(
                 Role::Button,
-                format!(
-                    "{} {}",
-                    if collapsed { "Expand" } else { "Collapse" },
-                    node.path
-                ),
+                format!("{} {}", if collapsed { "Expand" } else { "Collapse" }, path),
                 c.accent,
             )
             .disclosure(!collapsed)
-            .aria_description(node.path.clone())
+            .aria_description(path.to_owned())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(m) = this.mounted.as_mut() {
                     m.page.toggle_dir_collapsed(&k1);
@@ -3052,7 +3048,7 @@ impl GitScreen {
             .pr(px(12.))
             .pl(px(ROW_INSET_PX + depth as f32 * INDENT_STEP_PX))
             .hover(move |d| d.bg(panel_2))
-            .tooltip(tooltip(node.path.clone()))
+            .tooltip(tooltip(path.to_owned()))
             .child(icon(
                 if collapsed {
                     "ChevronRight"
@@ -3065,14 +3061,14 @@ impl GitScreen {
             .child(
                 // ChangesList.tsx:757-769: `aria-label`, indeterminate.
                 checkbox(
-                    format!("changes-dir-check-{}-{}", mode.as_str(), node.path),
+                    format!("changes-dir-check-{}-{}", mode.as_str(), path),
                     state,
                     true,
                     c,
                 )
                 .pressable(
                     Role::CheckBox,
-                    format!("Include all files in {} in commit", node.path),
+                    format!("Include all files in {} in commit", path),
                     c.accent,
                 )
                 .toggle(checked(state))
@@ -3091,21 +3087,16 @@ impl GitScreen {
                     .min_w_0()
                     .truncate()
                     .font_family(fonts::MONO)
-                    .child(node.name.clone()),
+                    .child(name.to_owned()),
             )
             .child(
                 div()
                     .flex_none()
                     .text_color(muted)
-                    .child(node.file_paths.len().to_string()),
+                    .child(files.len().to_string()),
             )
-            .a11y();
-        let held = held_row(format!("dir-{}-{}", mode.as_str(), node.path), row);
-        let mut out = vec![held.into_any_element()];
-        if !collapsed {
-            out.extend(self.dir_children(p, node, mode, depth + 1, c, cx));
-        }
-        out
+            .a11y()
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3191,24 +3182,7 @@ impl GitScreen {
         // `<button>` there), `selected` when it is the open one. The arrows
         // walk the rows, so a row is no Tab stop; its checkbox and its
         // actions are.
-        // Where the row is painted, for ↑ / ↓ (`reveal_selected`): an
-        // absolute child the size of the row, which draws nothing.
-        let painted = self.row_bounds.clone();
-        let scroll = self.changes_scroll.clone();
-        let painted_row = selection.clone();
-        let bounds_of_row = canvas(
-            move |bounds, _, _| {
-                let mut painted = painted.borrow_mut();
-                painted.offset = scroll.offset().y;
-                painted
-                    .rows
-                    .insert(painted_row, (bounds.top(), bounds.bottom()));
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0();
-        let row = div()
+        div()
             .id(ElementId::Name(
                 format!("change-row-{}-{}", mode.as_str(), f.path).into(),
             ))
@@ -3240,7 +3214,6 @@ impl GitScreen {
             .hover(move |d| d.bg(panel_2))
             .when(is_sel, |d| d.bg(panel_2))
             .tooltip(tooltip(changes::row_title(f, mode, true)))
-            .child(bounds_of_row)
             .child(
                 // ChangesList.tsx:857-863: `aria-label`.
                 checkbox(
@@ -3355,8 +3328,8 @@ impl GitScreen {
                     });
                 }
             })
-            .a11y();
-        held_row(format!("file-{}-{}", mode.as_str(), f.path), row).into_any_element()
+            .a11y()
+            .into_any_element()
     }
 
     fn open_row_menu(
@@ -3869,7 +3842,12 @@ impl GitScreen {
                 .into_any_element(),
             DiffView::Rows(lines) => {
                 let page = page_diff_rows(lines, d.row_limit);
-                let table = diff_rows(page.shown, c);
+                let table = DiffRows {
+                    diff: d.parsed.clone().unwrap_or_default(),
+                    shown: page.shown.len(),
+                    theme: c.theme,
+                }
+                .into_any_element();
                 if page.hidden == 0 {
                     table
                 } else {
@@ -4024,17 +4002,47 @@ fn centered(id: &'static str, text: &'static str, c: &Colors) -> AnyElement {
 /// `<DiffViewer diff={diff} binary={binary} />` with no loading or error
 /// (the `/diff` overlay's, U10b1): the binary notice, "No textual
 /// changes.", or the table.
-pub fn diff_viewer(diff: &str, binary: bool, theme: ThemeName) -> AnyElement {
-    let c = Colors::of(theme);
-    let lines = if binary {
-        Vec::new()
-    } else {
-        parse_unified_diff(diff)
-    };
-    match diff_rows_view(&lines, binary, false, None) {
-        DiffView::Binary => centered("diff-binary", "Binary file — diff not shown.", &c),
-        DiffView::Rows(lines) => diff_rows(lines, &c),
-        _ => centered("diff-empty", "No textual changes.", &c),
+pub fn diff_viewer(diff: impl Into<SharedString>, binary: bool, theme: ThemeName) -> AnyElement {
+    DiffViewer {
+        diff: diff.into(),
+        binary,
+        theme,
+    }
+    .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct DiffViewer {
+    diff: SharedString,
+    binary: bool,
+    theme: ThemeName,
+}
+
+impl RenderOnce for DiffViewer {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let c = Colors::of(self.theme);
+        if self.binary {
+            return centered("diff-binary", "Binary file — diff not shown.", &c);
+        }
+        // Parsed once for as long as the same diff is drawn.
+        let kept = window.use_keyed_state("diff-viewer", cx, |_, _| {
+            (self.diff.clone(), Arc::new(ParsedDiff::new(&self.diff)))
+        });
+        let diff = kept.update(cx, |kept, _| {
+            if kept.0 != self.diff {
+                *kept = (self.diff.clone(), Arc::new(ParsedDiff::new(&self.diff)));
+            }
+            kept.1.clone()
+        });
+        if diff.lines.is_empty() {
+            return centered("diff-empty", "No textual changes.", &c);
+        }
+        DiffRows {
+            shown: diff.lines.len(),
+            diff,
+            theme: self.theme,
+        }
+        .into_any_element()
     }
 }
 
@@ -4067,89 +4075,143 @@ fn row_colors(line: &Line, c: &Colors) -> (Option<Rgba>, Option<Rgba>) {
     }
 }
 
-/// The `DiffViewer` table (DiffViewer.tsx:96).
-fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
+/// The `DiffViewer` table (DiffViewer.tsx:96): its first `shown` lines, of
+/// which a long diff builds those near the view (GF941).
+#[derive(IntoElement)]
+struct DiffRows {
+    diff: Arc<ParsedDiff>,
+    shown: usize,
+    theme: ThemeName,
+}
+
+/// What a [`DiffRows`] keeps while it draws the same lines.
+struct DiffTable {
+    diff: Arc<ParsedDiff>,
+    shown: usize,
+    rows: Rc<Rows>,
+    /// The gutters' widths.
+    left: Pixels,
+    right: Pixels,
+}
+
+impl DiffTable {
+    fn new(diff: Arc<ParsedDiff>, shown: usize) -> Self {
+        let lines = &diff.lines[..shown];
+        let width = |n: Option<usize>| px(16. + 7. * n.unwrap_or(1).max(1) as f32);
+        let left = width(lines.iter().map(|l| l.gutter_left().len()).max());
+        let right = width(lines.iter().map(|l| l.gutter_right().len()).max());
+        // In a mono font the line of most columns is the widest.
+        let columns = |l: &Line| {
+            l.text().chars().fold(0, |at, ch| match ch {
+                // `tab-size: 8`.
+                '\t' => (at / 8 + 1) * 8,
+                ch if ch.is_ascii() => at + 1,
+                _ => at + 2,
+            })
+        };
+        let widest = (0..shown).max_by_key(|i| columns(&lines[*i])).unwrap_or(0);
+        let rows = Rows::new(lines.iter().map(|_| (SharedString::default(), px(20.))));
+        DiffTable {
+            rows: Rc::new(rows.always(widest)),
+            diff,
+            shown,
+            left,
+            right,
+        }
+    }
+}
+
+fn diff_row(i: usize, l: &Line, (left_w, right_w): (Pixels, Pixels), c: &Colors) -> AnyElement {
     let muted = h(c.muted);
     let gutter_border = a(c.border, 40.);
-    let width = |n: usize| px(16. + 7. * n.max(1) as f32);
-    let left_w = width(
-        lines
-            .iter()
-            .map(|l| l.gutter_left().len())
-            .max()
-            .unwrap_or(1),
-    );
-    let right_w = width(
-        lines
-            .iter()
-            .map(|l| l.gutter_right().len())
-            .max()
-            .unwrap_or(1),
-    );
-    let rows = lines.iter().enumerate().map(|(i, l)| {
-        let (bg, fg) = row_colors(l, c);
-        let (bg, fg) = (bg.map(h), fg.map(h));
-        let gutter = |text: String, w: Pixels| {
+    let (bg, fg) = row_colors(l, c);
+    let (bg, fg) = (bg.map(h), fg.map(h));
+    let gutter = |text: String, w: Pixels| {
+        div()
+            .flex_none()
+            .w(w)
+            .px(px(8.))
+            .flex()
+            .justify_end()
+            .border_r_1()
+            .border_color(gutter_border)
+            .text_size(px(10.))
+            .text_color(muted)
+            .child(text)
+    };
+    div()
+        .debug_selector(sel(format!("diff-row-{i}")))
+        .flex()
+        .min_w_full()
+        .when_some(bg, |d, bg| d.bg(bg))
+        .when_some(fg, |d, fg| d.text_color(fg))
+        .child(gutter(l.gutter_left(), left_w))
+        .child(gutter(l.gutter_right(), right_w))
+        .child(
             div()
                 .flex_none()
-                .w(w)
                 .px(px(8.))
-                .flex()
-                .justify_end()
-                .border_r_1()
-                .border_color(gutter_border)
-                .text_size(px(10.))
                 .text_color(muted)
-                .child(text)
-        };
-        div()
-            .debug_selector(sel(format!("diff-row-{i}")))
-            .flex()
-            .min_w_full()
-            .when_some(bg, |d, bg| d.bg(bg))
-            .when_some(fg, |d, fg| d.text_color(fg))
-            .child(gutter(l.gutter_left(), left_w))
-            .child(gutter(l.gutter_right(), right_w))
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(8.))
-                    .text_color(muted)
-                    .child(l.prefix()),
-            )
-            .child(
-                // U12i: `whitespace-pre`, the row's only selectable cell
-                // (the gutters and the prefix are `select-none`,
-                // DiffViewer.tsx:100-106). U36c2q: its tabs at Chromium's
-                // stops (`tab-size: 8`, from the cell's start), the line
-                // kept whole by the `nowrap`.
-                div()
-                    .debug_selector(sel(format!("diff-text-{i}")))
-                    .flex_none()
-                    .px(px(8.))
-                    .whitespace_nowrap()
-                    .child(
-                        SelectableTabText::new(
-                            ElementId::Name(format!("diff-text-{i}").into()),
-                            l.text().to_owned(),
-                        )
-                        .document_order(DIFF_ORDER + i as u64),
-                    ),
-            )
-    });
-    div()
-        .id("diff-rows")
-        .debug_selector(|| "diff-rows".into())
-        .flex_1()
-        .min_h_0()
-        .overflow_scroll()
-        .bg(h(c.background))
-        .font_family(fonts::MONO)
-        .map(text_px(12., 20.))
-        .children(rows)
-        .a11y()
-        .keyboard_scroll(c.accent)
+                .child(l.prefix()),
+        )
+        .child(
+            // U12i: `whitespace-pre`, the row's only selectable cell
+            // (the gutters and the prefix are `select-none`,
+            // DiffViewer.tsx:100-106). U36c2q: its tabs at Chromium's
+            // stops (`tab-size: 8`, from the cell's start), the line
+            // kept whole by the `nowrap`.
+            div()
+                .debug_selector(sel(format!("diff-text-{i}")))
+                .flex_none()
+                .px(px(8.))
+                .whitespace_nowrap()
+                .child(
+                    SelectableTabText::new(
+                        ElementId::Name(format!("diff-text-{i}").into()),
+                        l.text().to_owned(),
+                    )
+                    .document_order(DIFF_ORDER + i as u64),
+                ),
+        )
         .into_any_element()
+}
+
+impl RenderOnce for DiffRows {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let c = Colors::of(self.theme);
+        let scroll = scroll::area_handle("diff-rows-scroll", window, cx);
+        let list = window.use_keyed_state("diff-rows-list", cx, |_, _| LongList::default());
+        let list = list.read(cx).clone();
+        let table = window.use_keyed_state("diff-rows-table", cx, |_, _| {
+            Rc::new(DiffTable::new(self.diff.clone(), self.shown))
+        });
+        let table = table.update(cx, |t, _| {
+            if !Arc::ptr_eq(&t.diff, &self.diff) || t.shown != self.shown {
+                *t = Rc::new(DiffTable::new(self.diff.clone(), self.shown));
+            }
+            t.clone()
+        });
+        let widths = (table.left, table.right);
+        let rows = list.draw_texts(&table.rows, &scroll, window, cx, |i| {
+            diff_row(i, &self.diff.lines[i], widths, &c)
+        });
+        div()
+            .id("diff-rows")
+            .debug_selector(|| "diff-rows".into())
+            .flex_1()
+            .min_h_0()
+            .overflow_scroll()
+            .bg(h(c.background))
+            .font_family(fonts::MONO)
+            .map(text_px(12., 20.))
+            // As wide as its widest row, which the others fill.
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(div().flex_none().min_w_full().child(rows))
+            .scroll_focus_into_view(&scroll)
+            .keyboard_scroll(c.accent)
+    }
 }
 
 fn pr_badge_element(
@@ -4344,7 +4406,7 @@ impl Render for GitScreen {
         let banner = self.banner(p, &c, cx);
         let operation = self.operation_bar(p, &c, cx);
         let signing = self.signing_bar(p, &c, cx);
-        let changes = self.changes(p, &c, cx);
+        let changes = self.changes(p, &c, window, cx);
         let commit = self.commit_box(p, &c, cx);
         let diff = self.diff_pane(p, &c, cx);
         let dialog = self.dialog(cx);
