@@ -308,3 +308,63 @@ fn transcript_viewer_overlay_renders_filters_toggles_and_closes() {
     settle(cx);
     assert_eq!(closed.get(), 1);
 }
+
+/// GF886: with ten thousand messages a redraw builds only those near the
+/// view; a shorter transcript is built whole.
+#[test]
+fn a_redraw_of_a_long_transcript_builds_the_rows_near_the_view() {
+    let mut app = app();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        claudius_overlays::bind(cx);
+    });
+    let messages: Vec<_> = (0..10_000)
+        .map(|i| {
+            let content = json!([
+                { "type": "text", "text": format!("Message {i}") },
+                { "type": "thinking", "thinking": "Quietly." }
+            ]);
+            json!({ "type": "assistant", "uuid": format!("a{i}"), "message": { "content": content } })
+        })
+        .collect();
+    let model = TranscriptViewerModel::from_json_messages(None, "Long", &messages);
+    let (view, cx) = app.add_window_view(move |window, cx| {
+        TranscriptViewerOverlayView::new(model, ThemeName::Dark, window, cx)
+    });
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    settle(cx);
+    let redraws = |cx: &mut VisualTestContext| {
+        let before = claudius_a11y::rows::built();
+        for _ in 0..10 {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        (claudius_a11y::rows::built() - before) / 10
+    };
+    let built = redraws(cx);
+    eprintln!("10,000 messages: {built} rows a draw");
+    assert!((5..100).contains(&built), "{built}");
+    let body = cx.debug_bounds("transcript-viewer-body").unwrap();
+    assert!(
+        body.size.height > px(500.) && body.bottom() < px(900.),
+        "{body:?}"
+    );
+    // A block opens in place, and the wheel reaches the later ones.
+    click(cx, "transcript-viewer-thinking-2-1");
+    cx.read(|cx| assert!(view.read(cx).model().is_expanded("thinking:2:a2:1")));
+    cx.simulate_event(gpui::ScrollEvent {
+        position: body.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-3_000.))),
+        ..Default::default()
+    });
+    settle(cx);
+    assert!(!shown(cx, "transcript-viewer-thinking-2-1"));
+    // A filter that leaves a few shows those.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.set_query("message 999", window, cx)));
+    settle(cx);
+    assert!(shown(cx, "transcript-viewer-thinking-999-1"));
+    assert_eq!(redraws(cx), 11);
+}

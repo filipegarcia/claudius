@@ -354,6 +354,11 @@ fn quit_is_a_double_press_with_a_hud() {
     assert!(hud(cx));
 }
 
+/// The shell's open question.
+fn asked(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| shell.read(cx).confirm().map(|c| c.message.clone()))
+}
+
 #[test]
 fn help_opens_the_links_the_release_notes_and_about() {
     let mut app = app();
@@ -368,10 +373,16 @@ fn help_opens_the_links_the_release_notes_and_about() {
     settle(cx);
     assert!(cx.read(|cx| shell.read(cx).whats_new().is_none()));
     for about in [&AboutClaudius as &dyn Action, &AboutApp] {
-        assert!(!cx.has_pending_prompt());
+        assert_eq!(asked(&shell, cx), None);
         click(cx, about);
-        assert!(cx.has_pending_prompt());
-        cx.simulate_prompt_answer("OK");
+        // No system sheet: the app can be quit under it (GF870).
+        assert!(!cx.has_pending_prompt());
+        assert_eq!(
+            asked(&shell, cx).as_deref(),
+            Some("Claudius\nVersion 0.3.358.0")
+        );
+        assert!(cx.debug_bounds("confirm-no").is_none(), "only an OK");
+        cx.simulate_keystrokes("enter");
         settle(cx);
     }
     assert_eq!(menu_bar::about_detail(), "Version 0.3.358.0");
@@ -392,14 +403,12 @@ fn the_app_menus_about_is_the_standard_panel_once_installed() {
     // AppKit window opens.
     let mut app = app();
     app.update(|cx| menu_bar::set_about_panel(count_panel, cx));
-    let (_shell, cx) = open(&mut app);
+    let (shell, cx) = open(&mut app);
     click(cx, &AboutApp);
     assert_eq!(PANELS.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert!(!cx.has_pending_prompt(), "the panel, not the dialog");
+    assert_eq!(asked(&shell, cx), None, "the panel, not the dialog");
     click(cx, &AboutClaudius);
-    assert!(cx.has_pending_prompt(), "Help's item is the dialog");
-    cx.simulate_prompt_answer("OK");
-    settle(cx);
+    assert!(asked(&shell, cx).is_some(), "Help's item is the dialog");
     assert_eq!(PANELS.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 

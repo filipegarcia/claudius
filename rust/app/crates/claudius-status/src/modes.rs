@@ -56,7 +56,7 @@ pub const MODE_META: [ModeMeta; 6] = [
     ModeMeta {
         mode: "plan",
         label: "Plan",
-        description: "Read-only \u{2014} produce a plan, no tool side effects",
+        description: "Plan first \u{2014} file edits wait, but shell commands can still run and change files",
         icon: "ListChecks",
         tone: Tone::Violet400,
     },
@@ -240,7 +240,7 @@ mod tests {
         );
         assert_eq!(
             announcement(trigger_meta("plan")),
-            "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+            "Permission mode: Plan \u{2014} Plan first \u{2014} file edits wait, but shell commands can still run and change files"
         );
         // A mode the table doesn't list shows as `default` does.
         assert_eq!(

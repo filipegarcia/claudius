@@ -367,6 +367,12 @@ fn restart_on_downloaded_applies_the_stage() {
     );
     let quitting = ui.cx.update(|_, cx| ui.updater.read(cx).quitting());
     assert!(quitting);
+    // GF1062: it is off while the app restarts.
+    let (_, _, focusable, clickable) = ui.node("electron-update-install").expect("drawn");
+    assert!(!focusable && !clickable);
+    let before = ui.ops.calls().len();
+    ui.click("electron-update-install");
+    assert_eq!(ui.ops.calls().len(), before);
 }
 
 #[test]

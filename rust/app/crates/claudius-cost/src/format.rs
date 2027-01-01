@@ -217,20 +217,6 @@ pub fn to_input_str(n: Option<f64>) -> String {
     }
 }
 
-/// LimitsPanel's `parseUsd`: `parseFloat(s.trim())` when finite and above
-/// 0, else 0.
-pub fn parse_usd(s: &str) -> f64 {
-    let v = claudius_theme::js::parse_float(js::trim(s));
-    if v.is_finite() && v > 0.0 { v } else { 0.0 }
-}
-
-/// LimitsPanel's `parseCount`: `parseInt(s.trim(), 10)` when finite and
-/// above 0, else 0.
-pub fn parse_count(s: &str) -> f64 {
-    let v = js::parse_int(js::trim(s));
-    if v.is_finite() && v > 0.0 { v } else { 0.0 }
-}
-
 /// The footer's `Prices: …` line (page.tsx:233–240).
 pub fn price_line<Tz: TimeZone>(status: Option<&PricingStatus>, tz: &Tz) -> String {
     let mut s = String::from("Prices: ");

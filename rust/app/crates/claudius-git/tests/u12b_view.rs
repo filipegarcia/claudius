@@ -456,6 +456,13 @@ fn the_patch_items_copy_or_save_the_diff() {
     ui.settle();
     assert_eq!(std::fs::read_to_string(&out).unwrap(), want);
     let _ = std::fs::remove_file(&out);
+    // One that can't be written says so (GF877).
+    ui.menu(&row("staged", PAGE), "change-menu-create-patch");
+    let nowhere = out.join("no/such/folder.patch");
+    ui.cx.simulate_new_path_selection(move |_| Some(nowhere));
+    ui.settle();
+    let said = ui.page(|p| p.op_error.clone()).unwrap_or_default();
+    assert!(said.starts_with("Couldn't save the patch:"), "{said}");
     // A binary diff can't be a patch: the error banner says why.
     ui.data.put_diff_payload(
         VIEWER,

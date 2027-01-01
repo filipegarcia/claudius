@@ -139,6 +139,37 @@ fn in_dir(dir: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// Writes `bytes` as `<stem>.<ext>` in `dir`, or as `<stem> (1).<ext>` and so
+/// on when that name is taken: no file is replaced. Returns the name.
+pub(crate) fn write_new(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> std::io::Result<String> {
+    use std::io::{ErrorKind, Write as _};
+    for n in 0..1000 {
+        let name = match n {
+            0 => format!("{stem}.{ext}"),
+            n => format!("{stem} ({n}).{ext}"),
+        };
+        let path = dir.join(&name);
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                if let Err(e) = file.write_all(bytes) {
+                    // Half a backup isn't one.
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e);
+                }
+                return Ok(name);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(ErrorKind::AlreadyExists.into())
+}
+
 impl Shell {
     /// Where downloads go (default: the save panel in `~/Downloads`).
     pub fn set_save_to(&mut self, save: SaveTo) {

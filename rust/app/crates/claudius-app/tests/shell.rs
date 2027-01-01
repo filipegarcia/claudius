@@ -6,6 +6,7 @@
 #![cfg(target_os = "macos")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use claudius_app::data::{ShellChange, ShellData};
 use claudius_app::fixture::FixtureShellData;
@@ -222,6 +223,59 @@ fn tab_clicks_activate_close_and_open() {
     // Pin from the strip: it moves first.
     cx.click("tab-pin-1");
     assert_eq!(tabs(&shell, cx)[0], NEEDS);
+}
+
+/// GF976: without an action of the user's, and with the strip of then.
+#[test]
+fn a_strip_that_couldnt_be_saved_is_saved_later() {
+    let mut app = app();
+    let data = Arc::new(FixtureShellData::builtin());
+    let (shell, cx) = open(&mut app, data.clone(), Appearance::Fixed(ThemeName::Dark));
+    let saved = || data.snapshot().open_tabs[W1].clone();
+    let before = saved();
+    data.fail_tab_saves(true);
+    let close = |cx: &mut VisualTestContext, id: &str| {
+        shell.update(cx, |s, cx| s.update_state(cx, |st| st.close_tab(id)));
+        cx.settle();
+    };
+    close(cx, UNTITLED);
+    cx.advance(Duration::from_secs(5));
+    // It failed again; another tab goes meanwhile, and the labels' width.
+    close(cx, NO_ROW);
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.set_label_width(333.))
+    });
+    cx.settle();
+    assert_eq!(saved(), before);
+    data.fail_tab_saves(false);
+    cx.advance(Duration::from_secs(70));
+    assert_eq!(saved().tabs, tabs(&shell, cx));
+    assert!(!saved().tabs.iter().any(|t| t == UNTITLED || t == NO_ROW));
+    assert_eq!(saved().label_max_width, 333.);
+}
+
+/// GF976: a chat that comes back saves its strip before it reads it.
+#[test]
+fn a_chat_that_comes_back_keeps_a_strip_that_couldnt_be_saved() {
+    for fails in [false, true] {
+        let mut app = app();
+        let data = Arc::new(FixtureShellData::builtin());
+        let (shell, cx) = open(&mut app, data.clone(), Appearance::Fixed(ThemeName::Dark));
+        data.fail_tab_saves(true);
+        shell.update(cx, |s, cx| {
+            s.update_state(cx, |st| st.session_created(W1, "opened"))
+        });
+        cx.settle();
+        cx.click("nav-nav.git");
+        data.fail_tab_saves(fails);
+        cx.click("nav-nav.chat");
+        cx.settle();
+        let shown = tabs(&shell, cx);
+        assert!(shown.iter().any(|t| t == "opened"), "{shown:?}");
+        data.fail_tab_saves(false);
+        cx.advance(Duration::from_secs(70));
+        assert_eq!(data.snapshot().open_tabs[W1].tabs, shown);
+    }
 }
 
 #[test]

@@ -242,11 +242,22 @@ pub fn carry(home: &str, from: &str, to: &str, shared: bool) -> Result<(), Throw
 }
 
 /// What is wrong with `cwd`'s limits file, for its user: until it is repaired
-/// or removed no cap applies.
+/// or removed no cap applies, or not the one it names.
 pub fn problem(home: &str, cwd: &str) -> Option<String> {
-    let err = read_limits(home, cwd).err()?;
     let name = format!("{}.json", paths::encode_project_dir(cwd));
     let file = node_path::resolve(&[&limits_dir(home), &name]);
+    let err = match read_limits(home, cwd) {
+        Ok(state) => {
+            let bad = crate::caps::unread_limits(&state["limits"]);
+            return (!bad.is_empty()).then(|| {
+                format!(
+                    "Cost limits that can't be read don't apply: {} ({file}). Set them again.",
+                    bad.join(", ")
+                )
+            });
+        }
+        Err(err) => err,
+    };
     let why = error_message(&err);
     Some(format!(
         "This workspace's cost limits can't be read, so none of them applies ({file}: {why}). \

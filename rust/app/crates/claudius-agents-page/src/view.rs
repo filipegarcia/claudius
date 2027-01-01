@@ -39,7 +39,8 @@ use std::sync::Arc;
 use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves,
 };
-use claudius_gpui_theme::clamp::{Drawn, clamped_text};
+use claudius_gpui_theme::clamp::{Drawn, clamped_text, collapse_white_space};
+use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -50,7 +51,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window, div, px,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -105,6 +106,8 @@ pub struct AgentsScreen {
     theme: ThemeName,
     mounted: Option<Mounted>,
     generation: u64,
+    /// The list at the left.
+    aside: Part<AgentsScreen>,
     inputs: Option<Inputs>,
     /// The rows' descriptions as the last frame drew them, by row key
     /// (what [`AgentsScreen::drawn_description`] reads).
@@ -114,12 +117,13 @@ pub struct AgentsScreen {
 impl EventEmitter<AgentsEvent> for AgentsScreen {}
 
 impl AgentsScreen {
-    pub fn new(data: Arc<dyn AgentsData>, _cx: &mut Context<Self>) -> Self {
+    pub fn new(data: Arc<dyn AgentsData>, cx: &mut Context<Self>) -> Self {
         AgentsScreen {
             data,
             theme: ThemeName::DEFAULT,
             mounted: None,
             generation: 0,
+            aside: Part::new(Self::draw_aside, cx),
             inputs: None,
             descriptions: RefCell::default(),
         }
@@ -145,13 +149,13 @@ impl AgentsScreen {
     pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
-            cx.notify();
+            self.changed(cx);
         }
         match route {
             None => {
                 if self.mounted.take().is_some() {
                     self.inputs = None;
-                    cx.notify();
+                    self.changed(cx);
                 }
             }
             Some(route) => {
@@ -163,7 +167,7 @@ impl AgentsScreen {
                     let outs = m.page.set_cwd(&route.cwd);
                     if !outs.is_empty() {
                         self.run(outs, cx);
-                        cx.notify();
+                        self.changed(cx);
                     }
                     return;
                 }
@@ -176,7 +180,7 @@ impl AgentsScreen {
                 });
                 self.inputs = None;
                 self.run(outs, cx);
-                cx.notify();
+                self.changed(cx);
             }
         }
     }
@@ -200,7 +204,7 @@ impl AgentsScreen {
         };
         let outs = f(&mut m.page);
         self.run(outs, cx);
-        cx.notify();
+        self.changed(cx);
     }
 
     /// Runs `f` on the page, which asks for nothing.
@@ -337,7 +341,7 @@ impl AgentsScreen {
         if let Some(d) = self.inputs.as_ref().and_then(|i| i.dialog.as_ref()) {
             d.set_text(text, window, cx);
         }
-        cx.notify();
+        self.changed(cx);
     }
 
     /// The create prompt's OK: its field's text.
@@ -543,7 +547,6 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
 impl Render for AgentsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
-        self.descriptions.get_mut().clear();
         let c = Colors::of(self.theme);
         let root = div()
             .id("agents-screen")
@@ -564,24 +567,8 @@ impl Render for AgentsScreen {
         let p = &m.page;
         let header = self.header(p, &c, cx);
         let banner = self.banner(p, &c, cx);
-        let mut aside = div()
-            .id("agents-aside")
-            .debug_selector(|| "agents-aside".into())
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(px(288.))
-            .h_full()
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(h(c.border))
-            .bg(a(c.panel, 60.))
-            // A row Tab focuses is scrolled into view (U22k2a), as a
-            // browser does in the TS's `overflow-auto` aside.
-            .scroll_focus_into_view(&scroll::area_handle("agents-aside-scroll", window, cx));
-        for scope in p.visible_scopes() {
-            aside = aside.child(self.scope_section(p, scope, &c, cx));
-        }
+        let aside = StyleRefinement::default().flex_none().w(px(288.)).h_full();
+        let aside = self.aside.sized(aside);
         let right = div()
             .flex()
             .flex_col()
@@ -605,6 +592,38 @@ impl Render for AgentsScreen {
 }
 
 impl AgentsScreen {
+    /// The page and its list changed.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        self.aside.changed(cx);
+        cx.notify();
+    }
+
+    fn draw_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.descriptions.get_mut().clear();
+        let c = Colors::of(self.theme);
+        let Some(m) = &self.mounted else {
+            return div().into_any_element();
+        };
+        let p = &m.page;
+        let mut aside = div()
+            .id("agents-aside")
+            .debug_selector(|| "agents-aside".into())
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 60.))
+            // A row Tab focuses is scrolled into view (U22k2a), as a
+            // browser does in the TS's `overflow-auto` aside.
+            .scroll_focus_into_view(&scroll::area_handle("agents-aside-scroll", window, cx));
+        for scope in p.visible_scopes() {
+            aside = aside.child(self.scope_section(p, scope, &c, cx));
+        }
+        aside.into_any_element()
+    }
+
     fn header(&self, p: &AgentsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
         let fg = h(c.foreground);
@@ -909,7 +928,7 @@ impl AgentsScreen {
                                             .truncate()
                                             .text_size(px(10.))
                                             .text_color(muted)
-                                            .child(desc),
+                                            .child(collapse_white_space(&desc)),
                                     )
                                 }),
                         );
@@ -1004,6 +1023,7 @@ impl AgentsScreen {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> A11yExtra<Stateful<Div>> {
+        claudius_a11y::rows::count(1);
         let muted = h(c.muted);
         let panel_2 = h(c.panel_2);
         let k = key(f.scope, &f.name);

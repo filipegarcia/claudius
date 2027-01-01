@@ -489,7 +489,7 @@ fn a_new_workspace_sends_its_letter_icon_and_the_defaults() {
     f.set_field(Field::Name, "  Rust ");
     f.set_field(Field::RootPath, " /w/rust ");
     f.set_field(Field::Budget, " 2.50 ");
-    f.set_field(Field::TaskBudget, "50000.9");
+    f.set_field(Field::TaskBudget, "50000");
     f.set_field(Field::MaxTurns, "0");
     f.set_field(Field::Fallback, " haiku ");
     f.set_field(Field::AddlDirs, " /a \n\n /b");
@@ -530,9 +530,7 @@ fn the_number_fields_take_number_semantics() {
             "{budget}"
         );
     }
-    f.set_field(Field::MaxTurns, "0.5");
-    assert_eq!(f.build_defaults().get("maxTurns"), Some(&json!(0)));
-    f.set_field(Field::MaxTurns, "7.9");
+    f.set_field(Field::MaxTurns, "7");
     assert_eq!(f.build_defaults().get("maxTurns"), Some(&json!(7)));
 }
 
@@ -1735,4 +1733,47 @@ fn find_model_entry_matches_exact_and_1m_tagged_models() {
     assert_eq!(find_model_entry(&models, "claude-opus-4-6[1m]"), Some(1));
     // Non-[1m] unknown id does not loosely match.
     assert_eq!(find_model_entry(&models, "claude-opus-4-6"), None);
+}
+
+#[test]
+fn a_cap_that_isnt_an_amount_is_said_and_nothing_is_sent() {
+    let saved = |defaults: Value| {
+        let w = ws(
+            json!({"kind": "letter", "letter": "Q", "color": "#5588dd"}),
+            Some(defaults),
+        );
+        FormModel::new(Some(w)).0
+    };
+    for (field, text, label) in [
+        (Field::Budget, "0,50", "Spend cap"),
+        (Field::Budget, "$5", "Spend cap"),
+        (Field::TaskBudget, "0.5", "Token budget"),
+        (Field::MaxTurns, "0.5", "Max turns"),
+        (Field::MaxTurns, "many", "Max turns"),
+    ] {
+        let mut f = saved(json!({"maxTurns": 3}));
+        f.set_field(field, text);
+        assert!(f.submit().is_empty(), "{text}");
+        assert!(!f.submitting);
+        let said = f.error.clone().unwrap();
+        assert!(said.starts_with(label), "{said}");
+        f.set_field(field, "20");
+        assert_eq!(f.submit().len(), 1);
+    }
+    // One that is stored so and wasn't changed stays as it is.
+    let mut f = saved(json!({"maxTurns": "soon"}));
+    assert_eq!(f.submit().len(), 1);
+    assert_eq!(f.build_defaults()["maxTurns"], "soon");
+}
+
+#[test]
+fn the_sandbox_can_keep_every_command() {
+    let key = "sandboxDisallowUnsandboxedCommands";
+    let mut f = FormModel::new(None).0;
+    f.set_toggle(Toggle::Sandbox, true);
+    assert_eq!(f.build_defaults().get(key), None);
+    f.set_toggle(Toggle::SandboxStayIn, true);
+    assert_eq!(f.build_defaults()[key], true);
+    f.set_toggle(Toggle::Sandbox, false);
+    assert_eq!(f.build_defaults().get(key), None);
 }

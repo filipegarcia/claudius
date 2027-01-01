@@ -25,6 +25,7 @@
 
 pub mod branches;
 pub mod changes;
+mod changes_rows;
 pub mod commit_box;
 pub mod commit_prefix;
 pub mod console;

@@ -157,6 +157,23 @@ fn a_chat_in_the_folder_a_link_or_a_worktree_has_its_limits() {
     std::os::unix::fs::symlink(&root, &link).unwrap();
     f.workspace(&link);
     f.has_its_limits(&chat(&f.world, 1, &root), "link");
+    // On a disk that takes them as one folder.
+    for (n, name) in [(3, "Caf\u{e9}"), (4, "Cafe\u{301}")] {
+        let dir = f.world.root.path().canonicalize().unwrap().join(name);
+        let _ = std::fs::create_dir(&dir);
+        let other = dir
+            .parent()
+            .unwrap()
+            .join(if n == 3 { "cAF\u{e9}" } else { "caf\u{e9}" });
+        if !other.exists() {
+            continue;
+        }
+        if n == 3 {
+            f.workspace(&other);
+        }
+        let real = other.canonicalize().unwrap();
+        f.has_its_limits(&chat(&f.world, n, &real), name);
+    }
     let linked = root.join("linked");
     git(&root, &["worktree", "add", "-q", linked.to_str().unwrap()]);
     f.has_its_limits(&chat(&f.world, 2, &linked), "worktree");
@@ -203,12 +220,24 @@ fn a_chat_has_the_limits_of_its_own_workspace_on_a_shared_folder() {
     let open = call(port, "POST", "/api/workspaces", &body);
     let open = open["id"].as_str().unwrap().to_owned();
     let limited = f.workspace(&link);
+    let body = json!({"defaults": {
+        "restrictedMode": true, "sandboxEnabled": true, "maxTurns": 7, "maxBudgetUsd": 3,
+        "permissionMode": "plan",
+    }});
+    call(port, "PATCH", &format!("/api/workspaces/{limited}"), &body);
     // Started in the second, it goes on with its limits.
     let made = json!({ "workspaceId": limited });
     let made = call(port, "POST", "/api/sessions", &made);
     let id = made["id"].as_str().unwrap();
     http(port, "POST", &format!("/api/sessions/{id}/dev-reap"), "{}");
     let kept = chat_with_id(&f.world, id, &root);
+    let (_, shown) = http(
+        port,
+        "GET",
+        &format!("/api/sessions/{kept}/mode?resume=1"),
+        "",
+    );
+    assert!(shown.contains(r#""mode":"plan""#), "{shown}");
     f.has_its_limits(&kept, "started in it");
     // One without a record: the request says which, else the limits hold.
     let old = chat(&f.world, 1, &root);

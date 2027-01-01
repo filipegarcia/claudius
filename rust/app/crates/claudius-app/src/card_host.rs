@@ -29,7 +29,7 @@ use claudius_client::task_status::find_tool_use_block;
 use claudius_core::fetch::HttpsClient;
 use claudius_transport::Transport;
 use futures::channel::oneshot;
-use gpui_kit::{App, Context, Entity, WeakEntity};
+use gpui_kit::{App, AppContext as _, Context, Entity, Task, WeakEntity};
 use serde_json::Value;
 
 use crate::pane::{Pane, PaneId};
@@ -358,13 +358,15 @@ fn ask_workflow_size(shell: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
 pub(crate) fn on_action(shell: WeakEntity<Shell>, pane: PaneId, tab: String) -> ActionHandler {
     Box::new(move |action, _window, cx| match action {
         CardAction::OpenInEditor(link) => {
-            if let Err(why) = open_in_editor(link, cx) {
-                eprintln!("[cards] {why}");
-                let shell = shell.clone();
-                cx.defer(move |cx| {
+            let opened = open_in_editor(link, cx);
+            let shell = shell.clone();
+            cx.spawn(async move |cx| {
+                if let Err(why) = opened.await {
+                    eprintln!("[cards] {why}");
                     let _ = shell.update(cx, |s, cx| s.pane_toast(pane, why, None, cx));
-                });
-            }
+                }
+            })
+            .detach();
         }
         CardAction::OpenFiles(link) => {
             let (shell, href) = (shell.clone(), link.href.clone());
@@ -395,13 +397,18 @@ pub(crate) fn on_action(shell: WeakEntity<Shell>, pane: PaneId, tab: String) -> 
 ///   of a type the assets' "Open" opens, else shown in its folder
 ///   ([`crate::assets::local_open_plan`]).
 ///
-/// The error says why nothing opened.
-pub(crate) fn open_in_editor(link: &EditorLink, cx: &mut App) -> Result<(), String> {
+/// The error says why nothing opened. The file is looked at off the UI
+/// thread: on a network folder that can take long (GF877).
+pub(crate) fn open_in_editor(link: &EditorLink, cx: &mut App) -> Task<Result<(), String>> {
     let scheme = claudius_chat::tool_text::editor_scheme(&link.editor);
     if scheme == "file" {
-        let (path, mode) = crate::assets::local_open_plan(&link.path)?;
-        crate::assets::hand_to_system(&path, mode, cx);
-        return Ok(());
+        let path = link.path.clone();
+        let plan = cx.background_spawn(async move { crate::assets::local_open_plan(&path) });
+        return cx.spawn(async move |cx| {
+            let (path, mode) = plan.await?;
+            cx.update(|cx| crate::assets::hand_to_system(&path, mode, cx));
+            Ok(())
+        });
     }
     // JetBrains' link holds the path in its query, already escaped.
     let url = if scheme == "jetbrains" {
@@ -409,11 +416,13 @@ pub(crate) fn open_in_editor(link: &EditorLink, cx: &mut App) -> Result<(), Stri
     } else {
         link.url.replace('#', "%23").replace('?', "%3F")
     };
-    if claudius_context_menu::open_app_url(&url, &[scheme], cx) {
-        Ok(())
-    } else {
-        Err(format!("Can't open {} in the editor.", link.path))
-    }
+    Task::ready(
+        if claudius_context_menu::open_app_url(&url, &[scheme], cx) {
+            Ok(())
+        } else {
+            Err(format!("Can't open {} in the editor.", link.path))
+        },
+    )
 }
 
 /// ChatSurface's `onReopenAsk`: the live ask's own row scrolls the inline

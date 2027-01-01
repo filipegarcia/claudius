@@ -7,7 +7,8 @@
 //! survive; a `null` body makes `body.x` throw: Next's empty 500).
 //! - `GET`: the state, `{limits, overrides, audit}`.
 //! - `PUT {projectDailyUsd?, sessionUsd?, maxWebSearches?, maxSubagents?}`:
-//!   the numbers `>= 0` among them, in that order, replace the stored caps.
+//!   in that order, replace the stored caps. One that is there but isn't a
+//!   number of 0 or more is a 400 that names it, and nothing is saved.
 //! - `POST {action: "audit", event}` appends `event` (any value; the newest
 //!   200 kept); `{action: "override", sessionId, on}` sets (truthy `on`) or
 //!   clears `session:${sessionId}:<local date>`; else 400 `unknown action`.
@@ -22,6 +23,7 @@ use axum::extract::RawQuery;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use claudius_core::caps::LIMIT_CAPS;
 use claudius_core::limits_store::{self as store, Thrown};
 use claudius_core::{db_agents, log, paths, trusted_cwd};
 use serde_json::{Map, Value, json};
@@ -94,14 +96,6 @@ async fn get_limits(RawQuery(query): RawQuery) -> Response {
     .await
 }
 
-/// The caps PUT keeps, in the handler's order.
-const CAPS: [&str; 4] = [
-    "projectDailyUsd",
-    "sessionUsd",
-    "maxWebSearches",
-    "maxSubagents",
-];
-
 /// `PUT /api/limits`.
 async fn put_limits(RawQuery(query): RawQuery, body: Bytes) -> Response {
     blocking(move || {
@@ -118,10 +112,16 @@ async fn put_limits(RawQuery(query): RawQuery, body: Bytes) -> Response {
             );
         }
         let mut next = Map::new();
-        for cap in CAPS {
-            if let Some(v) = store::non_negative(b.as_object().and_then(|o| o.get(cap))) {
-                next.insert(cap.into(), v);
-            }
+        for cap in LIMIT_CAPS {
+            let Some(v) = b.as_object().and_then(|o| o.get(cap)) else {
+                continue;
+            };
+            let finite = db_agents::number(v).is_some_and(f64::is_finite);
+            let Some(v) = store::non_negative(Some(v)).filter(|_| finite) else {
+                let why = format!("{cap} must be a number of 0 or more");
+                return error(StatusCode::BAD_REQUEST, &why);
+            };
+            next.insert(cap.into(), v);
         }
         match store::write_limits(&home(), &cwd, Value::Object(next)) {
             Ok(state) => json_text(StatusCode::OK, store::to_text(&state, false)),

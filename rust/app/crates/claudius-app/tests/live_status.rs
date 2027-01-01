@@ -206,7 +206,7 @@ fn the_status_line_runs_over_the_in_process_engine() {
     assert_eq!(
         mode_said(cx).as_deref(),
         Some(
-            "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+            "Permission mode: Plan \u{2014} Plan first \u{2014} file edits wait, but shell commands can still run and change files"
         )
     );
 

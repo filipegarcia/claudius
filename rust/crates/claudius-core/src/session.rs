@@ -41,7 +41,7 @@ use crate::events::{
 };
 use crate::jsonl_watch::{self, Fired, JsonlWatch};
 use crate::model_recognition::{self, JsObject};
-use crate::permission_mode_record::permission_mode_record;
+use crate::permission_mode_record::{permission_mode_record, read_permission_mode_record};
 use crate::prompt_events;
 use crate::queue_db::{self, ImageInput, NewQueued, QueuedRow};
 use crate::session_recap;
@@ -134,6 +134,9 @@ pub struct SessionOptions {
     pub sandbox_network_strict_allowlist: Option<bool>,
     pub sandbox_allow_saved_logins: Option<bool>,
     pub sandbox_allow_new_repositories: Option<bool>,
+    /// Every shell command stays in the sandbox, also where the mode or a
+    /// rule would let one out.
+    pub sandbox_disallow_unsandboxed_commands: Option<bool>,
     #[serde(rename = "enable1mContext")]
     pub enable_1m_context: Option<bool>,
     pub persist_session: Option<bool>,
@@ -360,6 +363,9 @@ struct State {
     /// rolls it back on a refusal (CC 2.1.314) nor records its own mode
     /// over it (CC 2.1.317).
     permission_mode_seq: u64,
+    /// Whether the user picked the mode, in the mode selector or by
+    /// accepting a plan.
+    permission_mode_picked: bool,
     /// `appliedEffort`: the effort the next request will send, as the CLI's
     /// `get_settings` last reported it. `None` = not read yet (`undefined`),
     /// `Some(null)` = no effort parameter.
@@ -1874,7 +1880,7 @@ fn read_tool_budget_limits(cwd: &str) -> [Option<f64>; 2] {
         .and_then(|b| js::json_parse(&String::from_utf8_lossy(&b)).ok())
         .unwrap_or(Value::Null);
     let l = v.get("limits");
-    let g = |k: &str| l.and_then(|l| l.get(k)).and_then(Value::as_f64);
+    let g = |k: &str| crate::caps::stored(l.and_then(|l| l.get(k))).unwrap_or_default();
     [g("maxWebSearches"), g("maxSubagents")]
 }
 
@@ -2319,6 +2325,11 @@ impl Session {
     pub fn advisor_off_at(&self) -> Option<i64> {
         self.with(|st| st.advisor_off_at)
     }
+    /// The mode in use, and whether the user picked it here.
+    pub(crate) fn picked_mode(&self) -> (String, bool) {
+        self.with(|st| (st.permission_mode.clone(), st.permission_mode_picked))
+    }
+
     pub fn permission_mode(&self) -> String {
         self.with(|st| st.permission_mode.clone())
     }
@@ -3025,16 +3036,21 @@ impl Session {
     fn warn_if_limits_unreadable(&self) {
         let home = paths::home_dir().to_string_lossy().into_owned();
         let caps = crate::limits_store::caps_folder(&home, &self.cwd);
-        let Some(problem) = crate::limits_store::problem(&home, &caps) else {
+        let problems = [
+            crate::limits_store::problem(&home, &caps),
+            self.opts.odd.unread_caps.clone(),
+        ];
+        let problems: Vec<String> = problems.into_iter().flatten().collect();
+        if problems.is_empty() {
             return;
-        };
+        }
         self.broadcast(json!({
             "type": "sdk",
             "message": {
                 "type": "system",
                 "subtype": "informational",
                 "level": "warning",
-                "content": problem,
+                "content": problems.join("\n"),
                 "uuid": format!("limits-unreadable-{}", self.id),
                 "session_id": self.id,
             },
@@ -3385,7 +3401,8 @@ impl Session {
         if let Some(t) = o.max_turns.filter(|t| *t > 0.0) {
             opts.max_turns = Some(t);
         }
-        opts.sandbox = create_options::sandbox(o);
+        opts.sandbox =
+            create_options::sandbox(o).map(|sb| create_options::stricter_sandbox(sb, &self.cwd));
         if o.enable_1m_context == Some(true) {
             opts.betas = vec!["context-1m-2025-08-07".into()];
         }
@@ -5345,7 +5362,7 @@ impl Session {
         ctx: ToolPermissionContext,
     ) -> PermissionResult {
         let request_id = uuid::Uuid::new_v4().to_string();
-        if tool_name.starts_with("mcp__claudius_goal__") {
+        if is_goal_tool(tool_name, ctx.mcp_server.as_ref()) {
             return PermissionResult::allow(input).host_decided();
         }
 
@@ -5666,14 +5683,16 @@ impl Session {
                     "priorPlan".into(),
                     json!(edited.map(str::to_owned).unwrap_or_else(|| p.plan.clone())),
                 );
-                patch.extend(permission_mode_record(target_mode, crate::now_ms(), false));
-                self.with(|st| {
+                let record = permission_mode_record(target_mode, crate::now_ms(), true);
+                patch.extend(record.clone());
+                let unsaved = self.with(|st| {
                     // `permissionModeSeq++` with the merge under one lock: a
                     // switch awaiting the engine meanwhile then skips its
                     // own record (TS runs both in one tick).
                     st.permission_mode_seq += 1;
-                    let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+                    let saved = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
                     st.permission_mode = target_mode.into();
+                    st.permission_mode_picked = true;
                     st.plan_awaiting_verify = true;
                     let _ = p.tx.send(PermissionResult::Allow {
                         updated_input: Some(updated_input),
@@ -5684,7 +5703,11 @@ impl Session {
                     });
                     st.broadcast(json!({"type": "mode_changed", "mode": target_mode}));
                     st.broadcast_turn_status_if_changed();
+                    saved.err()
                 });
+                if let Some(e) = unsaved {
+                    self.save_mode_later(record, &e);
+                }
             }
         }
         self.spawn_flush_queue();
@@ -6116,18 +6139,20 @@ impl Session {
         // next prompt still knows it (`resume_permission_mode`). Only here,
         // once the engine took it (a refusal returned above), and not when
         // plan acceptance wrote the mode during the await: `resolve_plan`
-        // recorded its own `acceptEdits`, which is the mode in use. Best
-        // effort, as TS's fire-and-forget. The check and the write under one
+        // recorded its own `acceptEdits`, which is the mode in use. A save
+        // that fails is tried again later. The check and the write under one
         // lock, so plan acceptance can't land between them.
-        self.with(|st| {
-            if st.permission_mode_seq == seq {
-                let _ = sessions_db::merge_session_state(
-                    &self.cwd,
-                    &self.id,
-                    permission_mode_record(&mode, crate::now_ms(), user_picked),
-                );
+        let record = permission_mode_record(&mode, crate::now_ms(), user_picked);
+        let unsaved = self.with(|st| {
+            if st.permission_mode_seq != seq {
+                return None;
             }
+            st.permission_mode_picked = user_picked;
+            sessions_db::merge_session_state(&self.cwd, &self.id, record.clone()).err()
         });
+        if let Some(e) = unsaved {
+            self.save_mode_later(record, &e);
+        }
         // A `set_model` that landed during the awaits above ran its auto
         // check while the mode wasn't `auto` yet, so nothing re-checked the
         // new model against the `auto` just written: do it now (after our
@@ -6145,6 +6170,60 @@ impl Session {
             refused: None,
             substituted: substituted_from.map(|requested| PermissionModeSubstitution { requested }),
         }
+    }
+
+    /// Tries again to save the mode in `record`, unless the chat has moved on
+    /// to another or has a newer record, and says so in the chat when it
+    /// can't.
+    fn save_mode_later(&self, record: Map<String, Value>, why: &anyhow::Error) {
+        tracing::warn!(target: log::API, id = %self.id, err = %why, "the permission mode wasn't saved");
+        let Some(mine) = read_permission_mode_record(&record) else {
+            return;
+        };
+        let weak = self.weak.clone();
+        tokio::spawn(async move {
+            let mut why = String::new();
+            for wait in [200, 800, 3000] {
+                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                let Some(s) = weak.upgrade() else { return };
+                // Under one lock, as the first save: a switch made meanwhile
+                // keeps its own record.
+                let saved = s.with(|st| {
+                    if st.permission_mode != mine.mode {
+                        return None;
+                    }
+                    let state = sessions_db::try_session_state(&s.cwd, &s.id);
+                    Some(state.and_then(|state| {
+                        if read_permission_mode_record(&state).is_some_and(|r| r.at > mine.at) {
+                            return Ok(());
+                        }
+                        sessions_db::merge_session_state(&s.cwd, &s.id, record.clone())
+                    }))
+                });
+                match saved {
+                    None => why.clear(),
+                    Some(Ok(())) => return,
+                    Some(Err(e)) => why = e.to_string(),
+                }
+            }
+            let Some(s) = weak.upgrade().filter(|_| !why.is_empty()) else {
+                return;
+            };
+            s.broadcast(json!({
+                "type": "sdk",
+                "message": {
+                    "type": "system",
+                    "subtype": "informational",
+                    "level": "warning",
+                    "content": format!(
+                        "This chat's permission mode couldn't be saved ({why}). It applies now; \
+                         check it when you open the chat again."
+                    ),
+                    "uuid": uuid::Uuid::new_v4().to_string(),
+                    "session_id": s.id,
+                },
+            }));
+        });
     }
 
     /// `setModel(model, source)` with a string id (`None`: `undefined`, a
@@ -7377,6 +7456,12 @@ fn goal_tool_args(args: &Value) -> Result<(String, sessions_db::GoalEndedBy), St
     ))
 }
 
+/// Whether a call is to Claudius's own goal tool, by its full name. `server`: `{name, source}`, where the CLI sends one.
+fn is_goal_tool(tool_name: &str, server: Option<&Value>) -> bool {
+    let source = server.and_then(|s| s.get("source"));
+    tool_name == GOAL_TOOL_NAME && source.is_none_or(|s| s == "sdk")
+}
+
 /// The goal tool's reply to the model: what changed, truthfully.
 fn goal_tool_reply(changed: bool, ended_by: sessions_db::GoalEndedBy) -> &'static str {
     if !changed {
@@ -7458,6 +7543,17 @@ pub(crate) mod tests {
             json!({"type": "user", "message": {"role": "user", "content": blocks}}),
             at,
         )
+    }
+
+    #[test]
+    fn only_the_goal_tool_itself_needs_no_card() {
+        let from = |source: &str| json!({"name": "claudius_goal", "source": source});
+        assert!(is_goal_tool(GOAL_TOOL_NAME, None));
+        assert!(is_goal_tool(GOAL_TOOL_NAME, Some(&from("sdk"))));
+        assert!(!is_goal_tool(GOAL_TOOL_NAME, Some(&from("project"))));
+        for other in ["mcp__claudius_goal__x__run", "mcp__claudius_goal__other"] {
+            assert!(!is_goal_tool(other, None), "{other}");
+        }
     }
 
     /// CC 2.1.354 goal limit: the tool's `outcome`, checked as the

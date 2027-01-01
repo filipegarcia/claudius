@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use claudius_gpui_theme::picture::{CHIP, Picture};
+use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use gpui::{
     Context, Entity, Image, ImageFormat, IntoElement, ParentElement, PictureFit, Render,
     RenderImage, Styled, TestAppContext, VisualTestContext, Window, div, px,
@@ -85,4 +85,50 @@ fn a_chip_is_decoded_small(cx: &mut TestAppContext) {
     let full = cx.update(|_, cx| chip.full(cx));
     show(cx, &page, Some(full.clone()));
     assert!(full.drawn().unwrap().size(0).height.0 >= 600);
+}
+
+/// GF903: a browser reads a picture's own signature, whatever it is named.
+#[test]
+fn a_picture_is_what_its_bytes_say() {
+    for (bytes, format) in [
+        (&b"\x89PNG\r\n\x1a\n...."[..], ImageFormat::Png),
+        (b"\xff\xd8\xff\xe0....", ImageFormat::Jpeg),
+        (b"GIF89a..", ImageFormat::Gif),
+        (b"RIFF\0\0\0\0WEBPVP8 ", ImageFormat::Webp),
+        (b"BM..", ImageFormat::Bmp),
+        (b"II*\0", ImageFormat::Tiff),
+        (b"\0\0\x01\0", ImageFormat::Ico),
+    ] {
+        for declared in ["image/png", "image/webp", "application/octet-stream", ""] {
+            assert_eq!(picture_format(bytes, &[declared]), Some(format));
+        }
+    }
+    let svg = b"<?xml version=\"1.0\"?><svg></svg>";
+    assert_eq!(picture_format(svg, &["text/xml"]), Some(ImageFormat::Svg));
+    assert_eq!(picture_format(b"<html>404</html>", &["text/html"]), None);
+}
+
+#[test]
+fn bytes_without_a_signature_are_what_they_are_declared_as() {
+    for (ct, ext, f) in [
+        ("image/png", "", Some(ImageFormat::Png)),
+        ("IMAGE/PNG; charset=binary", "", Some(ImageFormat::Png)),
+        ("image/jpeg", "png", Some(ImageFormat::Jpeg)),
+        ("image/jpg", "", Some(ImageFormat::Jpeg)),
+        ("image/webp", "", Some(ImageFormat::Webp)),
+        ("image/gif", "", Some(ImageFormat::Gif)),
+        ("image/svg+xml", "", Some(ImageFormat::Svg)),
+        ("application/octet-stream", "PNG", Some(ImageFormat::Png)),
+        ("", "jpg", Some(ImageFormat::Jpeg)),
+        ("", "jpeg", Some(ImageFormat::Jpeg)),
+        ("", "webp", Some(ImageFormat::Webp)),
+        ("", "gif", Some(ImageFormat::Gif)),
+        ("", "svg", Some(ImageFormat::Svg)),
+        ("", "bmp", Some(ImageFormat::Bmp)),
+        ("image/x-icon", "", Some(ImageFormat::Ico)),
+        ("image/avif", "avif", None),
+        ("text/plain", "", None),
+    ] {
+        assert_eq!(picture_format(b"", &[ct, ext]), f, "{ct:?} {ext:?}");
+    }
 }

@@ -514,7 +514,7 @@ pub fn resolve_bun_in(
 
 /// `buildPreviewEnv(port)`: this process's env without `__NEXT_PRIVATE_*`,
 /// `TURBOPACK`, `CLAUDIUS_PACKAGED`, `CLAUDIUS_ELECTRON`,
-/// `NEXT_DEPLOYMENT_ID` and `CLAUDIUS_ACCESS_TOKEN`, with
+/// `NEXT_DEPLOYMENT_ID` and [`crate::host_env::SERVER_ONLY_ENV_KEYS`], with
 /// `NODE_ENV=development`, `NEXT_TELEMETRY_DISABLED=1`, `PORT=<port>`,
 /// `CLAUDIUS_SCHEDULER_DISABLED=1`, and a `node` dir first on `PATH`.
 pub fn build_preview_env(port: u16) -> Vec<(OsString, OsString)> {
@@ -526,18 +526,19 @@ fn build_preview_env_from(
     port: u16,
     node_dir: Option<String>,
 ) -> Vec<(OsString, OsString)> {
-    const DROPPED: [&str; 5] = [
+    const DROPPED: [&str; 4] = [
         "TURBOPACK",
         "CLAUDIUS_PACKAGED",
         "CLAUDIUS_ELECTRON",
         "NEXT_DEPLOYMENT_ID",
-        "CLAUDIUS_ACCESS_TOKEN",
     ];
     let mut env: Vec<(OsString, OsString)> = vars
         .into_iter()
         .filter(|(k, _)| {
             let k = k.to_string_lossy();
-            !k.starts_with("__NEXT_PRIVATE_") && !DROPPED.contains(&k.as_ref())
+            !k.starts_with("__NEXT_PRIVATE_")
+                && !DROPPED.contains(&k.as_ref())
+                && !crate::host_env::SERVER_ONLY_ENV_KEYS.contains(&k.as_ref())
         })
         .collect();
     let path = env
@@ -1345,6 +1346,7 @@ mod tests {
             ("CLAUDIUS_ELECTRON", "1"),
             ("NEXT_DEPLOYMENT_ID", "dep"),
             ("CLAUDIUS_ACCESS_TOKEN", "secret-token"),
+            ("CLAUDIUS_CHAT_ADMIN_TOKEN", "a-stand-in"),
             ("CLAUDIUS_OTHER", "kept"),
             ("NODE_ENV", "production"),
             ("PORT", "9999"),
@@ -1371,6 +1373,7 @@ mod tests {
             "CLAUDIUS_ELECTRON",
             "NEXT_DEPLOYMENT_ID",
             "CLAUDIUS_ACCESS_TOKEN",
+            "CLAUDIUS_CHAT_ADMIN_TOKEN",
         ] {
             assert!(!got.contains_key(dropped), "{dropped} should be dropped");
         }

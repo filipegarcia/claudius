@@ -560,7 +560,9 @@ fn busy_spawn_error(e: &std::io::Error) -> bool {
 
 /// `execFile(program, args, {timeout: 5000, maxBuffer})`.
 fn run(program: &str, args: &[&OsStr], max_buffer: usize) -> Run {
-    let mut child = match Command::new(program)
+    let mut cmd = Command::new(program);
+    crate::host_env::keep_server_env(&mut cmd);
+    let mut child = match cmd
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

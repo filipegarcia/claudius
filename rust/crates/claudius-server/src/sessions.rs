@@ -1007,9 +1007,12 @@ async fn mode_get(
     State(app): State<AppState>,
     Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
 ) -> Response {
     let Some(s) = session(&app, &id) else {
-        return match q.get("resume").and_then(|_| resume_mode(&app, &id)) {
+        let active = cookie(&headers, "claudius.workspace");
+        let mode = q.get("resume");
+        return match mode.and_then(|_| resume_mode(&app, &id, active.as_deref())) {
             Some(mode) => ok(json!({"mode": mode})),
             None => not_found(),
         };
@@ -1018,17 +1021,16 @@ async fn mode_get(
 }
 
 /// The mode `POST /api/sessions {resume: id}` would start `id` in; `None`
-/// without a transcript.
-fn resume_mode(app: &AppState, id: &str) -> Option<String> {
+/// without a transcript, or when its workspace can't be read. `active`: the
+/// window's workspace.
+fn resume_mode(app: &AppState, id: &str, active: Option<&str>) -> Option<String> {
     if !is_uuid(id) {
         return None;
     }
-    let (cwd, source) = match fork_worktrees::fork_home(id).ok().flatten() {
-        Some((wt, source)) => (wt, source),
-        None => {
-            let cwd = sessions_store::home_cwd(id)?;
-            (cwd.clone(), Some(cwd))
-        }
+    let home = sessions_store::home_cwd(id);
+    let (cwd, source) = match fork_worktrees::fork_home(id).ok()? {
+        Some(fork) => fork,
+        None => (home.clone()?, None),
     };
     if cwd.is_empty() {
         return None;
@@ -1037,10 +1039,11 @@ fn resume_mode(app: &AppState, id: &str) -> Option<String> {
     let default = if trusted_cwd::is_customization_cwd(&cwd) {
         Some("bypassPermissions".to_owned())
     } else {
-        let all = workspaces::list().unwrap_or_default();
-        let spellings = Spellings::read();
-        let at = |root: &String| all.iter().find(|w| w.root_path == spellings.of(root));
-        let origin = source.as_ref().and_then(at).or_else(|| at(&cwd));
+        let origin =
+            workspace_start::workspace_of(&cwd, source.as_deref(), home.as_deref()).ok()?;
+        let chat = Some((id, cwd.as_str()));
+        let origin = origin.map(|w| workspace_start::one_of_folder(w, chat, &[active]));
+        let origin = origin.as_ref();
         restricted = origin
             .and_then(|w| w.default_value("restrictedMode"))
             .is_some_and(|v| v == &json!(true));

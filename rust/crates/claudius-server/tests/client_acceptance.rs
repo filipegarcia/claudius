@@ -138,6 +138,10 @@ impl Sse {
         loop {
             if let Some(i) = self.buf.find("\n\n") {
                 let frame: String = self.buf.drain(..i + 2).collect();
+                // Newer than the log (`session_fake.rs` has it).
+                if frame.contains(r#""type":"prompt_settled","kind":"plan""#) {
+                    continue;
+                }
                 if let Some(data) = frame.strip_prefix("data: ") {
                     return Some(data.trim_end_matches('\n').to_owned());
                 }

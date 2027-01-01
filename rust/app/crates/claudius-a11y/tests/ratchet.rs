@@ -459,3 +459,103 @@ fn every_message_is_made_with_its_text() {
         found.join("\n")
     );
 }
+
+/// The span of the call whose `(` is at `open`, its strings left out of the
+/// count of parentheses.
+fn call(text: &str, open: usize) -> std::ops::Range<usize> {
+    let (mut depth, mut quoted, mut escaped) = (0, false, false);
+    for (i, c) in text[open..].char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => {
+                depth -= 1;
+                if depth == 0 {
+                    return open..open + i + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    open..text.len()
+}
+
+/// The reads and writes of files in the tasks that `source` runs on the UI
+/// thread (`cx.spawn`), not in what they hand to a background one.
+fn files_in_ui_tasks(source: &str) -> Vec<String> {
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect();
+    let mut code = code.join("\n");
+    for off in ["background_spawn(", "background_executor()"] {
+        let mut from = 0;
+        while let Some(at) = code[from..].find(off).map(|i| from + i) {
+            let end = match off.ends_with("()") {
+                // `.spawn(…)` on the next line, or another call.
+                true => code[at + off.len()..].trim_start().starts_with(".spawn("),
+                false => true,
+            };
+            let open = at + off.len() + if off.ends_with("()") { 1 } else { 0 };
+            if end && let Some(paren) = code[open - 1..].find('(').map(|i| open - 1 + i) {
+                let span = call(&code, paren);
+                code.replace_range(span, "");
+            }
+            from = at + off.len() - 1;
+        }
+    }
+    let mut found = Vec::new();
+    for start in ["cx.spawn(", "cx.spawn_in("] {
+        for (at, _) in code.match_indices(start) {
+            let body = &code[call(&code, at + start.len() - 1)];
+            for line in body.lines() {
+                let touches = ["std::fs::", ".canonicalize()", ".is_file()", ".is_dir()"];
+                if touches.iter().any(|t| line.contains(t)) {
+                    found.push(line.trim().to_owned());
+                }
+            }
+        }
+    }
+    found
+}
+
+/// GF877: a file on a slow disk or a network folder that doesn't answer
+/// stops every window while the UI thread waits for it.
+#[test]
+fn no_ui_task_waits_for_a_file() {
+    let bad = "cx.spawn(async move |this, cx| {\n    let _ = std::fs::write(a, \"(\");\n})";
+    assert_eq!(files_in_ui_tasks(bad).len(), 1);
+    let good = "cx.spawn(async move |this, cx| {\n    let w = cx.background_spawn(async move { std::fs::write(a, b) });\n    cx.background_executor()\n        .spawn(async move { std::fs::read(a) })\n        .await;\n})";
+    assert_eq!(files_in_ui_tasks(good), Vec::<String>::new());
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = Vec::new();
+    for e in fs::read_dir(crates).unwrap().flatten() {
+        rs_files(&e.path().join("src"), &mut files);
+    }
+    let found: Vec<String> = files
+        .iter()
+        .flat_map(|f| {
+            let lines = files_in_ui_tasks(&fs::read_to_string(f).unwrap());
+            let at = f.strip_prefix(crates).unwrap().display().to_string();
+            lines.into_iter().map(move |l| format!("{at}: {l}"))
+        })
+        .collect();
+    assert!(
+        found.is_empty(),
+        "read and write files in `cx.background_spawn`:\n{}",
+        found.join("\n")
+    );
+}
+
+/// GF870: macOS doesn't quit an app while a sheet is open on a window.
+#[test]
+fn no_question_is_a_system_sheet() {
+    let found = lines_where(|line| line.contains("window.prompt("));
+    assert!(
+        found.is_empty(),
+        "use `claudius_dialog`:\n{}",
+        found.join("\n")
+    );
+}

@@ -14,8 +14,10 @@
 //! - the limits panel ([`LimitsPanel`], shown on Limits): `useLimits` and
 //!   the four inputs. Switching away unmounts it too.
 
+use claudius_core::caps;
+
 use crate::data::Saved;
-use crate::format::{parse_count, parse_usd, to_input_str};
+use crate::format::to_input_str;
 use crate::types::{BySession, CostReport, LimitsInput, LimitsState, LoopRow, PricingStatus};
 
 /// page.tsx's `view`.
@@ -216,14 +218,20 @@ impl LimitsPanel {
         self.ticket
     }
 
-    /// `onSave`'s body: the inputs parsed.
-    pub fn parsed(&self) -> LimitsInput {
-        LimitsInput {
-            project_daily_usd: parse_usd(&self.inputs[0]),
-            session_usd: parse_usd(&self.inputs[1]),
-            max_web_searches: parse_count(&self.inputs[2]),
-            max_subagents: parse_count(&self.inputs[3]),
-        }
+    /// `onSave`'s body: the inputs read, an empty one as 0 (no cap). `Err`
+    /// says which isn't an amount.
+    pub fn parsed(&self) -> Result<LimitsInput, String> {
+        let read = |i: usize, label: &str, counts: bool| {
+            let n = caps::parse(&self.inputs[i], counts);
+            let n = n.map_err(|why| format!("{label} {why}. Nothing was saved."))?;
+            Ok::<f64, String>(n.unwrap_or(0.0))
+        };
+        Ok(LimitsInput {
+            project_daily_usd: read(0, "The project's daily cap", false)?,
+            session_usd: read(1, "The session cap", false)?,
+            max_web_searches: read(2, "The cap on web searches", true)?,
+            max_subagents: read(3, "The cap on subagents", true)?,
+        })
     }
 
     /// `projectCap`: `state?.limits.projectDailyUsd ?? 0`.
@@ -462,11 +470,19 @@ impl CostPage {
         if l.saving || l.loading {
             return Vec::new();
         }
+        let limits = match l.parsed() {
+            Ok(limits) => limits,
+            Err(why) => {
+                l.error = Some(why);
+                l.saved_tick = 0;
+                return Vec::new();
+            }
+        };
         l.saving = true;
         vec![Req::SaveLimits {
             ticket: l.ticket,
             cwd,
-            limits: l.parsed(),
+            limits,
         }]
     }
 

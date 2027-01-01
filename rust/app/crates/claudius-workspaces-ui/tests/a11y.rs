@@ -626,7 +626,11 @@ fn the_advanced_checkboxes_are_named_by_their_labels_and_say_whether_they_are_ch
         ),
         (
             "workspace-sandbox-strict",
-            "Strict allow-list Deny every domain not listed above (instead of adding to the defaults).",
+            "Strict allow-list Shell commands only: deny every domain not listed above (instead of adding to the defaults).",
+        ),
+        (
+            "workspace-sandbox-stay-in",
+            "Keep every command in the sandbox Claude can't run one outside it. Otherwise it can ask to, and Bypass, Auto or an allow rule answers yes.",
         ),
     ];
     for (id, name) in nested {

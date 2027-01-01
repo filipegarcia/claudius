@@ -118,7 +118,9 @@ pub fn git_release(dir: &Path, version: &str) -> String {
     if version.is_empty() {
         return "0".to_owned();
     }
-    let out = Command::new("git")
+    let mut git = Command::new("git");
+    crate::host_env::keep_server_env(&mut git);
+    let out = git
         .args(["tag", "--list", &format!("v{version}.*")])
         .current_dir(dir)
         .stdin(Stdio::null())

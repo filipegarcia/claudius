@@ -3,8 +3,9 @@
 //! `POST /api/sessions` hands every field of its merged body to
 //! `new Session(...)` untyped (`lib/shared/session-defaults.ts` only picks the
 //! keys), so each read applies its own test rather than a schema:
-//! - numbers (`maxTurns`, `maxBudgetUsd`, `taskBudgetTokens`) need
-//!   `typeof === "number"`, so `"5"` / `true` / `[8]` are dropped;
+//! - caps (`maxTurns`, `maxBudgetUsd`, `taskBudgetTokens`) are numbers, or
+//!   text that reads as one; any other value leaves the workspace's in place,
+//!   and one of the workspace's own is said in the chat;
 //! - flags (`sandboxEnabled`, `restrictedMode`, `enable1mContext`, …) are
 //!   plain truthiness tests, except `persistSession`, which is `=== false`;
 //! - string options (`model`, `agent`, `fallbackModel`, `permissionMode`,
@@ -27,7 +28,9 @@
 use serde_json::{Map, Value, json};
 
 use super::{Session, SessionOptions, State};
+use crate::caps;
 use crate::js_string::{NoPrimitive, code_points, to_js_string};
+use crate::settings::{self, Scope};
 use claudius_agent::js;
 
 /// The raw body values a session hands back as they came, and the error a
@@ -44,11 +47,13 @@ pub struct OddTypes {
     /// What `start()` throws when it reads an option, as `(name, message)`:
     /// TS rejects there, so `sessionManager.create` fails with it.
     pub start_error: Option<(&'static str, String)>,
+    /// What the chat says about caps that can't be read.
+    pub unread_caps: Option<String>,
 }
 
-/// `typeof v === "number" ? v : undefined`.
+/// A cap's number ([`caps::stored`]).
 fn number(v: Option<&Value>) -> Option<f64> {
-    v?.as_f64()
+    caps::stored(v).unwrap_or_default()
 }
 
 /// A flag TS only ever tests for truthiness: `Some(true)` or `None`, so the
@@ -109,7 +114,7 @@ pub fn merge_defaults(
     body: &Map<String, Value>,
     defaults: &Map<String, Value>,
 ) -> Map<String, Value> {
-    const KEYS: [&str; 19] = [
+    const KEYS: [&str; 20] = [
         "model",
         "agent",
         "maxBudgetUsd",
@@ -122,6 +127,7 @@ pub fn merge_defaults(
         "sandboxNetworkStrictAllowlist",
         "sandboxAllowSavedLogins",
         "sandboxAllowNewRepositories",
+        "sandboxDisallowUnsandboxedCommands",
         "enable1mContext",
         "persistSession",
         "additionalDirectories",
@@ -131,11 +137,13 @@ pub fn merge_defaults(
         "restrictedMode",
     ];
     let mut out = Map::new();
+    let unread = |k: &str, v: &Value| {
+        caps::WORKSPACE_CAPS.iter().any(|(cap, ..)| *cap == k) && caps::stored(Some(v)).is_err()
+    };
     for k in KEYS {
-        let v = body
-            .get(k)
-            .filter(|v| !v.is_null())
-            .or_else(|| defaults.get(k).filter(|v| !v.is_null()));
+        let own = body.get(k).filter(|v| !v.is_null());
+        let default = || defaults.get(k).filter(|v| !v.is_null());
+        let v = own.filter(|v| !unread(k, v)).or_else(default).or(own);
         if let Some(v) = v {
             out.insert(k.into(), v.clone());
         }
@@ -197,6 +205,9 @@ pub fn from_create_body(merged: &Map<String, Value>, body: &Map<String, Value>) 
         sandbox_network_strict_allowlist: flag(merged.get("sandboxNetworkStrictAllowlist")),
         sandbox_allow_saved_logins: flag(merged.get("sandboxAllowSavedLogins")),
         sandbox_allow_new_repositories: flag(merged.get("sandboxAllowNewRepositories")),
+        sandbox_disallow_unsandboxed_commands: flag(
+            merged.get("sandboxDisallowUnsandboxedCommands"),
+        ),
         enable_1m_context: flag(merged.get("enable1mContext")),
         // `persistSession === false`: the one read that isn't truthiness.
         persist_session: (merged.get("persistSession") == Some(&Value::Bool(false)))
@@ -218,6 +229,7 @@ pub fn from_create_body(merged: &Map<String, Value>, body: &Map<String, Value>) 
             agent: odd(merged.get("agent")),
             fallback_model: odd(merged.get("fallbackModel")),
             start_error,
+            unread_caps: caps::unread_defaults(merged),
         },
         runtime: super::RuntimeOptions::default(),
     }
@@ -244,6 +256,9 @@ pub(super) fn sandbox(o: &SessionOptions) -> Option<Value> {
     if o.sandbox_allow_new_repositories == Some(true) {
         sb["allowNewRepositories"] = json!(true);
     }
+    if o.sandbox_disallow_unsandboxed_commands == Some(true) {
+        sb["allowUnsandboxedCommands"] = json!(false);
+    }
     let domains = o
         .sandbox_network_allowed_domains
         .as_ref()
@@ -269,15 +284,31 @@ pub(super) fn sandbox_problem(o: &SessionOptions) -> Option<String> {
         .sandbox_network_allowed_domains
         .as_ref()
         .filter(|_| o.sandbox_enabled == Some(true))?;
-    let list = domains
-        .as_array()
-        .is_some_and(|d| d.iter().all(Value::is_string));
-    (!list).then(|| {
+    (!crate::caps::is_texts(domains)).then(|| {
         "The chat wasn't started: its sandbox's network allow-list \
          (sandboxNetworkAllowedDomains) must be a list of domain names. Correct it in the \
          workspace's settings."
             .to_owned()
     })
+}
+
+/// `sb` with what the user's own settings files for `cwd` say more strictly:
+/// sandboxed commands that ask, and no commands where the sandbox can't
+/// start.
+pub(super) fn stricter_sandbox(mut sb: Value, cwd: &str) -> Value {
+    for (key, strict) in [
+        ("autoAllowBashIfSandboxed", false),
+        ("failIfUnavailable", true),
+    ] {
+        let own = [Scope::Local, Scope::Project, Scope::User]
+            .into_iter()
+            .filter_map(|scope| settings::read_settings(scope, cwd).ok())
+            .find_map(|s| s.get("sandbox")?.get(key)?.as_bool());
+        if own == Some(strict) {
+            sb[key] = json!(strict);
+        }
+    }
+    sb
 }
 
 /// The value TS holds for a string option whose text is `text`: the body's
@@ -351,15 +382,18 @@ mod tests {
     }
 
     #[test]
-    fn numbers_need_the_type() {
+    fn caps_are_numbers_or_their_text() {
         let o = opts(json!({"maxTurns": "5", "maxBudgetUsd": true, "taskBudgetTokens": [8]}));
         assert_eq!(
             (o.max_turns, o.max_budget_usd, o.task_budget_tokens),
-            (None, None, None)
+            (Some(5.), None, None)
         );
+        let said = o.odd.unread_caps.unwrap();
+        assert!(said.contains("maxBudgetUsd") && said.contains("taskBudgetTokens"));
+        assert!(!said.contains("maxTurns"), "{said}");
         let o = opts(json!({"maxTurns": 1e21, "maxBudgetUsd": -1.0, "taskBudgetTokens": 0.5}));
         assert_eq!(o.max_turns, Some(1e21));
-        assert_eq!(o.max_budget_usd, Some(-1.0));
+        assert_eq!(o.max_budget_usd, None);
         assert_eq!(o.task_budget_tokens, Some(0.5));
     }
 

@@ -559,6 +559,8 @@ fn parse_mcp_tool_name(name: &str) -> Option<McpToolName<'_>> {
     }
 }
 
+use claudius_core::permission_rule_lint::names_a_parameter;
+
 /// The engine's `GZn`: an allow rule must name the scope it widens.
 fn wildcard_tool_name_refusal(tool_name: &str) -> Option<PermissionRuleCheck> {
     if !tool_name.contains('*') {
@@ -697,8 +699,15 @@ pub fn validate_permission_rule(rule: &str, kind: RuleKind) -> PermissionRuleChe
             // one named tool (no `*` in the tool name, not a server-level
             // rule). Every other parenthesised MCP rule (allow rules included)
             // gets the engine's one refusal.
-            if kind != RuleKind::Allow && non_empty_tool.is_some_and(|t| !t.contains('*')) {
-                return PermissionRuleCheck::Valid;
+            if kind != RuleKind::Allow && non_empty_tool.is_some() && !tool_name.contains('*') {
+                if names_a_parameter(rule_content.as_deref().unwrap_or_default()) {
+                    return PermissionRuleCheck::Valid;
+                }
+                return PermissionRuleCheck::Invalid {
+                    error: "The parentheses need a parameter and a value, as in mcp__server__tool(param:value)".into(),
+                    suggestion: Some("To match every call, remove the parentheses".into()),
+                    examples: Vec::new(),
+                };
             }
             let for_nested_server = non_empty_tool
                 .filter(|t| !t.contains('*'))

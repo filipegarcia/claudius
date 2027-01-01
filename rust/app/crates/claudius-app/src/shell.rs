@@ -57,13 +57,13 @@ use claudius_composer::view::focus_where;
 use claudius_composer::{ComposerTarget, ComposerView};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
-use claudius_gpui_theme::picture::{CHIP, Picture};
+use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_prompts::{ChatPrompts, PromptSource};
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,
-    Task, Window, WindowAppearance, WindowVisibility, div,
+    App, AppContext as _, Context, Entity, FocusHandle, Image, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _, Task, Window,
+    WindowAppearance, WindowVisibility, div,
 };
 
 use crate::chat::{ChatPage, ChatSync, LiveChat, bound_tab_state};
@@ -110,33 +110,6 @@ pub(crate) struct ChatSlot {
 struct IconEntry {
     key: String,
     image: Option<Picture>,
-}
-
-/// The image format for an icon's `Content-Type` (the route's
-/// `mimeFor`), else for its extension.
-pub fn icon_format(content_type: &str, ext: &str) -> Option<ImageFormat> {
-    let mime = content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    let by_mime = match mime.as_str() {
-        "image/png" => Some(ImageFormat::Png),
-        "image/jpeg" | "image/jpg" => Some(ImageFormat::Jpeg),
-        "image/webp" => Some(ImageFormat::Webp),
-        "image/gif" => Some(ImageFormat::Gif),
-        "image/svg+xml" => Some(ImageFormat::Svg),
-        _ => None,
-    };
-    by_mime.or_else(|| match ext.to_ascii_lowercase().as_str() {
-        "png" => Some(ImageFormat::Png),
-        "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
-        "webp" => Some(ImageFormat::Webp),
-        "gif" => Some(ImageFormat::Gif),
-        "svg" => Some(ImageFormat::Svg),
-        _ => None,
-    })
 }
 
 /// Light and dark: the system's, or a palette the user picked.
@@ -200,13 +173,25 @@ impl Appearance {
     }
 }
 
-/// The "Close all tabs" question on screen.
+/// The shell's question on screen. It is the app's own dialog: under a
+/// macOS sheet (`window.prompt`) the app can't be quit (GF870).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Confirm {
-    pub workspace: String,
     pub message: String,
-    /// It is about unsaved text instead (`unsaved.rs`): what a yes does.
-    pub leaving: Option<crate::unsaved::Leaving>,
+    pub yes: OnYes,
+}
+
+/// What a yes to a [`Confirm`] does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OnYes {
+    /// "Close all tabs" of this workspace.
+    CloseAll(String),
+    /// Leaves the unsaved text (`unsaved.rs`).
+    Leave(crate::unsaved::Leaving),
+    /// The header's Clear of this session (`chat_banners.rs`).
+    Clear(String),
+    /// Nothing: About only tells (`menu_bar.rs`).
+    About,
 }
 
 /// Transcript views kept for recently shown tabs (each keeps its scroll
@@ -383,6 +368,9 @@ pub struct Shell {
     /// Per workspace, the last save of its strip sent: saves go out one
     /// after another, and a read after them.
     tab_saves: std::collections::HashMap<String, TabSaves>,
+    /// Per workspace, the saves of its strip that failed since one landed,
+    /// and the wait for the next (GF976).
+    tab_retries: std::collections::HashMap<String, (u32, Task<()>)>,
     /// The mounted chat's `useAwayRecap` (GF07).
     pub(crate) away_recap: crate::away_recap::AwayRecap,
     _tasks: Vec<Task<()>>,
@@ -510,7 +498,7 @@ impl Shell {
                 this.load_workspaces(cx);
                 this.load_customizations(cx);
                 this.refresh_motion_setting(cx);
-                let effects = this.state.retry_unread_tabs();
+                let effects = this.state.retry_tabs();
                 if !effects.is_empty() {
                     this.run(effects, cx);
                 }
@@ -623,6 +611,7 @@ impl Shell {
             session_header_hidden: false,
             confirm: None,
             confirm_dialog: None,
+            tab_retries: HashMap::new(),
             new_chat: None,
             tab_widths: HashMap::new(),
             strip_width: 0.,
@@ -1738,7 +1727,7 @@ impl Shell {
                 let Ok(Some(icon)) = fut.await else {
                     return;
                 };
-                let Some(format) = icon_format(&icon.content_type, &ext) else {
+                let Some(format) = picture_format(&icon.bytes, &[&icon.content_type, &ext]) else {
                     return;
                 };
                 let image = Arc::new(Image::from_bytes(format, icon.bytes));
@@ -1845,6 +1834,24 @@ impl Shell {
             .then(|| saves.clone())
     }
 
+    /// A save of a workspace's strip failed: it is sent again in a while,
+    /// as the strip is by then, later each time (GF976).
+    fn retry_tab_save(&mut self, id: String, cx: &mut Context<Self>) {
+        let failed = self.tab_retries.remove(&id).map_or(0, |(n, _)| n);
+        let wait = TAB_RETRY.saturating_mul(1 << failed.min(4));
+        let timer = cx.background_executor().timer(wait);
+        let ws = id.clone();
+        let task = cx.spawn(async move |this, cx| {
+            timer.await;
+            this.update(cx, |this, cx| {
+                let effects = this.state.save_tabs_again(&ws);
+                this.run(effects, cx);
+            })
+            .ok();
+        });
+        self.tab_retries.insert(id, (failed + 1, task));
+    }
+
     /// Runs what the state asked for.
     pub(crate) fn run(&mut self, effects: Vec<Effect>, cx: &mut Context<Self>) {
         for effect in effects {
@@ -1889,6 +1896,7 @@ impl Shell {
                     .detach();
                 }
                 Effect::PersistTabs(id, body) => {
+                    let width = body.tabs.is_none();
                     let put = match self.tab_saves_out(&id) {
                         None => self.data.put_open_tabs(&id, body),
                         Some(saves) => {
@@ -1900,10 +1908,25 @@ impl Shell {
                         }
                     };
                     let (done, wait) = futures::channel::oneshot::channel::<()>();
-                    self.tab_saves.insert(id, wait.shared());
-                    cx.background_spawn(async move {
-                        let _ = put.await;
+                    let wait = wait.shared();
+                    self.tab_saves.insert(id.clone(), wait.clone());
+                    let landed = cx.background_spawn(async move {
+                        let landed = put.await.is_ok();
                         let _ = done.send(());
+                        landed
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let landed = landed.await;
+                        this.update(cx, |this, cx| {
+                            let last = this.tab_saves.get(&id).is_some_and(|s| s.ptr_eq(&wait));
+                            let unsaved = this.state.tabs_saved(&id, width, landed, last);
+                            if !unsaved {
+                                this.tab_retries.remove(&id);
+                            } else if last {
+                                this.retry_tab_save(id, cx);
+                            }
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -1931,9 +1954,8 @@ impl Shell {
                 }
                 Effect::ConfirmCloseAll { workspace, message } => {
                     self.confirm = Some(Confirm {
-                        workspace,
                         message,
-                        leaving: None,
+                        yes: OnYes::CloseAll(workspace),
                     });
                 }
                 Effect::CheckWorkspace { id, ask } => {
@@ -2627,16 +2649,23 @@ impl Shell {
     }
 
     /// The confirm's answer.
-    pub fn answer_confirm(&mut self, yes: bool, cx: &mut Context<Self>) {
+    pub fn answer_confirm(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.confirm.take()
             && yes
         {
-            match c.leaving {
-                Some(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
-                None => {
-                    let effects = self.state.close_all_confirmed(&c.workspace);
+            match c.yes {
+                OnYes::Leave(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
+                OnYes::CloseAll(workspace) => {
+                    let effects = self.state.close_all_confirmed(&workspace);
                     self.run(effects, cx);
                 }
+                // Another chat may be shown by now.
+                OnYes::Clear(tab) => {
+                    if self.chat_tab().as_ref() == Some(&tab) {
+                        self.clear_confirmed(window, cx);
+                    }
+                }
+                OnYes::About => {}
             }
         }
         cx.notify();
@@ -2954,6 +2983,10 @@ pub(crate) fn on_actions(
     )
     .id("claudius-shell")
 }
+
+/// How long after a failed save of a strip the next one goes out; twice as
+/// long after each one that fails again, up to 16 times.
+const TAB_RETRY: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// Done when the save it was made for is.
 type TabSaves = futures::future::Shared<futures::channel::oneshot::Receiver<()>>;

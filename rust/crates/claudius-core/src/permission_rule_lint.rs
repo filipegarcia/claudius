@@ -161,6 +161,25 @@ fn parse_mcp_tool_name(name: &str) -> Option<McpToolName<'_>> {
     }
 }
 
+/// Whether the parentheses of a rule on an MCP tool hold a parameter and a
+/// value, as `repo:acme*`, and not a URL or a Windows path.
+pub fn names_a_parameter(content: &str) -> bool {
+    let content = js::trim(content);
+    let lower = content.to_ascii_lowercase();
+    let drive = matches!(lower.as_bytes(), [b'a'..=b'z', b':', b'\\', ..]);
+    if drive || lower.starts_with("http://") || lower.starts_with("https://") {
+        return false;
+    }
+    content.split_once(':').is_some_and(|(name, value)| {
+        let name = js::trim(name);
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+            && !js::trim(value).is_empty()
+    })
+}
+
 /// The engine's `GZn`: an allow rule must name the scope it widens.
 fn wildcard_tool_name_refusal(tool_name: &str) -> Option<PermissionRuleCheck> {
     if !tool_name.contains('*') {
@@ -295,9 +314,18 @@ pub fn validate_permission_rule(rule: &str, kind: PermissionRuleKind) -> Permiss
             // parameter load; allow rules and server-level/wildcard rules with
             // parentheses are still skipped.
             let non_empty_tool = mcp.tool_name.filter(|t| !t.is_empty());
-            if kind != PermissionRuleKind::Allow && non_empty_tool.is_some_and(|t| !t.contains('*'))
+            if kind != PermissionRuleKind::Allow
+                && non_empty_tool.is_some()
+                && !value.tool_name.contains('*')
             {
-                return PermissionRuleCheck::Valid;
+                if names_a_parameter(value.rule_content.as_deref().unwrap_or_default()) {
+                    return PermissionRuleCheck::Valid;
+                }
+                return PermissionRuleCheck::Invalid {
+                    error: "The parentheses need a parameter and a value, as in mcp__server__tool(param:value)".into(),
+                    suggestion: Some("To match every call, remove the parentheses".into()),
+                    examples: None,
+                };
             }
             let for_nested_server = non_empty_tool
                 .filter(|t| !t.contains('*'))
