@@ -448,6 +448,29 @@ impl Drop for Replay {
     }
 }
 
+/// The recording with the files of waiting imports readable by their owner
+/// only (GF1114).
+fn private_imports(v: &Value) -> Value {
+    let private = |path: &str, v: &Value| {
+        let mut v = private_imports(v);
+        if path.contains("/.claudius/imports/$IMP") && v["mode"] == 0o644 {
+            v["mode"] = 0o600.into();
+        }
+        v
+    };
+    match v {
+        Value::Array(list) => {
+            let path = list.first().and_then(Value::as_str).unwrap_or_default();
+            list.iter().map(|v| private(path, v)).collect()
+        }
+        Value::Object(m) => {
+            let of = m.iter().map(|(k, v)| (k.clone(), private(k, v)));
+            Value::Object(of.collect())
+        }
+        v => v.clone(),
+    }
+}
+
 /// `place(kind, id)`: the id's `$<KIND><n>`, allocating the next `n`.
 fn place(list: &mut Vec<String>, kind: &str, id: &str) -> String {
     let at = match list.iter().position(|x| x == id) {
@@ -577,6 +600,14 @@ fn replay(name: &str) {
             _ => Vec::new(),
         };
         let port = server.get_or_insert_with(|| r.spawn()).port;
+        // One the recording's setup wrote has the same mode (GF1114).
+        let waiting = std::fs::read_dir(r.abs("home/.claude/.claudius/imports"));
+        for f in waiting.into_iter().flatten().flatten() {
+            if f.file_name().to_string_lossy().starts_with("imp_") {
+                let private = std::fs::Permissions::from_mode(0o600);
+                let _ = std::fs::set_permissions(f.path(), private);
+            }
+        }
         let before = r.snapshot();
         let t0 = now_ms();
         let got = request(port, method, &url, req["type"].as_str(), &body);
@@ -639,19 +670,17 @@ fn replay(name: &str) {
             }
         }
         let changes = r.changes(&before, &after);
-        if changes != step["changes"] {
+        let want = private_imports(&step["changes"]);
+        if changes != want {
             failures.push(format!(
-                "{what}: changes\n      want {}\n      got  {changes}",
-                step["changes"]
+                "{what}: changes\n      want {want}\n      got  {changes}"
             ));
         }
     }
     let fin = r.final_tree();
-    if fin != group["final"] {
-        let (want, got) = (
-            group["final"].as_object().unwrap(),
-            fin.as_object().unwrap(),
-        );
+    let want = private_imports(&group["final"]);
+    if fin != want {
+        let (want, got) = (want.as_object().unwrap(), fin.as_object().unwrap());
         for k in want.keys().chain(got.keys()) {
             if want.get(k) != got.get(k) {
                 failures.push(format!(

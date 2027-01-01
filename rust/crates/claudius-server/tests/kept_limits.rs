@@ -383,3 +383,117 @@ fn an_import_leaves_out_what_claude_code_doesnt_read() {
     );
     server.stop(STOP);
 }
+
+/// GF1114: the file of an import that waits for an answer is its owner's
+/// only, and goes after a day.
+#[test]
+fn an_unfinished_import_is_private_and_kept_for_a_day() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    let dir = world.home.join(".claude/.claudius/imports");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str, age: u64| {
+        let path = dir.join(name);
+        let f = std::fs::File::create(&path).unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(age * 3600))
+            .unwrap();
+        path
+    };
+    let (old, recent, other) = (
+        file("imp_old.json", 25),
+        file("imp_recent.json", 23),
+        file("notes.txt", 99),
+    );
+    let server = Server::spawn(&world, &[]);
+    wait_until("the old import to go", STOP, || !old.exists());
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    wait_until("the recent one to be private", STOP, || {
+        mode(&recent) == 0o600
+    });
+    assert!(other.exists());
+    let again = file("imp_old.json", 25);
+    let bundle = json!({"version": 1, "system": {"userSettings": {"env": {"A": "b"}}},
+        "customizations": [], "workspaces": [{"meta": {"id": "wks_000000000001", "name": "w",
+            "rootPath": world.root.path().join("gone"),
+            "icon": {"kind": "letter", "letter": "W", "color": "#fff"}, "defaults": {}}}]});
+    let progress = call(server.port, "POST", "/api/settings/import", &bundle);
+    let id = progress["importId"].as_str().unwrap_or_default();
+    let waiting = dir.join(format!("{id}.json"));
+    assert!(waiting.exists(), "{progress}");
+    assert_eq!(mode(&waiting), 0o600);
+    assert!(!again.exists());
+    server.stop(STOP);
+}
+
+/// GF220: what a page didn't change keeps its newer value.
+#[test]
+fn a_save_changes_what_its_sender_changed() {
+    let world = World::new();
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    let path = format!("/api/limits?cwd={}", world.project.display());
+    call(
+        port,
+        "PUT",
+        &path,
+        &json!({"projectDailyUsd": 2, "maxSubagents": 3}),
+    );
+    let form = json!({"projectDailyUsd": 5, "sessionUsd": 1, "maxWebSearches": 0, "maxSubagents": 0,
+        "base": {"projectDailyUsd": 5, "sessionUsd": 0, "maxWebSearches": 0, "maxSubagents": 4}});
+    let saved = call(port, "PUT", &path, &form);
+    assert_eq!(
+        saved["limits"],
+        json!({"projectDailyUsd": 2, "sessionUsd": 1, "maxSubagents": 0})
+    );
+
+    let auto = "/api/settings/auto-mode";
+    let list = |l: Value| json!({"patch": { "hard_deny": l }});
+    call(port, "POST", auto, &list(json!(["$defaults", "a", "new"])));
+    let mut edit = list(json!(["$defaults", "b"]));
+    edit["base"] = json!({"hard_deny": ["$defaults", "a"]});
+    let saved = call(port, "POST", auto, &edit);
+    assert_eq!(
+        saved["autoMode"]["hard_deny"],
+        json!(["$defaults", "new", "b"])
+    );
+    // With nothing there any more, the list is the sender's.
+    call(port, "DELETE", auto, &json!({}));
+    let saved = call(port, "POST", auto, &edit);
+    assert_eq!(saved["autoMode"]["hard_deny"], json!(["$defaults", "b"]));
+    server.stop(STOP);
+}
+
+/// GF689.
+#[test]
+fn open_chats_follow_the_setting_for_messages_from_others() {
+    let world = World::new();
+    let log = world.root.path().join("control");
+    let server = Server::spawn(
+        &world,
+        &[("FAKE_CLAUDE_CONTROL_LOG", log.to_str().unwrap())],
+    );
+    server.create_session(&world);
+    let told = || {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let lines = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok());
+        let settings = lines.filter_map(|l| {
+            let of = |v: &Value| v["settings"].get("crossSessionInbound").cloned();
+            of(&l).or_else(|| of(&l["request"]))
+        });
+        settings.collect::<Vec<_>>()
+    };
+    let save = |patch: Value| {
+        let body = json!({"scope": "user", "patch": patch});
+        call(server.port, "PUT", "/api/settings/full", &body);
+    };
+    save(json!({"set": {"crossSessionInbound": "refuse"}}));
+    wait_until("the chat to be told", STOP, || told() == [json!("refuse")]);
+    save(json!({"set": {"language": "en"}}));
+    save(json!({"unset": ["crossSessionInbound"]}));
+    wait_until("the chat to be told again", STOP, || {
+        told() == [json!("refuse"), Value::Null]
+    });
+    server.stop(STOP);
+}

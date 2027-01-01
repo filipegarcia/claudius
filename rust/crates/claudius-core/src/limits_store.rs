@@ -267,10 +267,36 @@ pub fn problem(home: &str, cwd: &str) -> Option<String> {
 
 /// `writeLimits(cwd, limits)`: `limits` replaces the stored caps whole.
 pub fn write_limits(home: &str, cwd: &str, limits: Value) -> Result<Value, Thrown> {
+    write_limits_from(home, cwd, limits, None)
+}
+
+/// [`write_limits`] with the caps the sender started from in `base` (GF220):
+/// one it left as it was keeps its stored value, which can be newer.
+pub fn write_limits_from(
+    home: &str,
+    cwd: &str,
+    mut limits: Value,
+    base: Option<&Value>,
+) -> Result<Value, Thrown> {
     let _g = lock();
     ensure_dir(home)?;
     let _folder = lock_folder(home);
     let mut next = read_unlocked(home, cwd)?;
+    if let (Some(Value::Object(base)), Value::Object(limits)) = (base, &mut limits) {
+        let cap = |m: &Map<String, Value>, k: &str| {
+            let set = m.get(k).and_then(db_agents::number);
+            set.unwrap_or(0.0)
+        };
+        for key in crate::caps::LIMIT_CAPS {
+            if cap(limits, key) != cap(base, key) {
+                continue;
+            }
+            match next["limits"].get(key) {
+                Some(stored) => limits.insert(key.into(), stored.clone()),
+                None => limits.shift_remove(key),
+            };
+        }
+    }
     next["limits"] = limits;
     persist(home, cwd, &next)?;
     Ok(next)

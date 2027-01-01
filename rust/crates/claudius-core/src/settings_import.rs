@@ -9,7 +9,8 @@
 //! customizations), then each workspace is committed in turn, pausing on a
 //! hazard (`missing_root`, `not_a_directory`, `id_collision`,
 //! `path_collision`) until the caller's decision arrives. The file is
-//! removed on `done`, and on `cancelImport`.
+//! removed on `done`, and on `cancelImport`; one left unfinished for a day
+//! goes at the next start or import ([`drop_left_imports`]).
 //!
 //! Faithful details worth naming:
 //! * `advance` reads the session **outside** its `try`, so a session file
@@ -96,9 +97,43 @@ fn write_session(session: &Value) -> Result<(), Thrown> {
     if !tmp.starts_with(&format!("{dir}/")) {
         return Err(Thrown::path_injection("path escapes base directory"));
     }
-    node_fs::sys::write_file(Path::new(&tmp), body.as_bytes())?;
-    node_fs::sys::rename(Path::new(&tmp), Path::new(&file))?;
-    Ok(())
+    // It holds whole settings files, so only its owner may read it (GF1114).
+    let written = node_fs::write_bytes(&tmp, body.as_bytes(), 0o600)
+        .and_then(|()| node_fs::rename(&tmp, &file));
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        Thrown::error(e.message)
+    })
+}
+
+/// How long an import that was left unfinished can still be gone on with.
+const KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Deletes the files of imports nobody finished within [`KEPT_FOR`], and lets
+/// only their owner read the rest. Best effort (GF1114).
+pub fn drop_left_imports() {
+    let dir = imports_dir();
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let target = node_path::resolve(&[&dir, &name]);
+        if !target.starts_with(&format!("{dir}/")) || !name.starts_with("imp_") {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&target) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let age = meta.modified().ok().and_then(|m| m.elapsed().ok());
+        if age.is_some_and(|age| age > KEPT_FOR) {
+            let _ = std::fs::remove_file(&target);
+        } else {
+            let _ = node_fs::chmod(&target, 0o600);
+        }
+    }
 }
 
 /// `deleteSession` — best effort.
@@ -1096,6 +1131,7 @@ pub fn start_import(bundle: &Value) -> Result<Value, Thrown> {
     session.insert("decisions".into(), json!({}));
     session.insert("log".into(), json!([]));
     let _step = STEP.lock().unwrap_or_else(PoisonError::into_inner);
+    drop_left_imports();
     write_session(&Value::Object(session))?;
     advance(&import_id)
 }
