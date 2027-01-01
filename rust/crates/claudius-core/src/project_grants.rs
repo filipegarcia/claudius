@@ -95,8 +95,7 @@ fn note(cwd: &str, key: &str, added: Vec<String>, keep: impl Fn(&str) -> bool) {
     if added.is_empty() && old(&read()).is_empty() {
         return;
     }
-    let _ = std::fs::create_dir_all(&root);
-    let _lock = store_lock::folder(&root);
+    let _lock = store_lock::store(&root);
     let mut all = read();
     let before = old(&all);
     let mut list = before.clone();

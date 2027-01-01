@@ -110,6 +110,30 @@ fn two_processes_lose_no_change() {
     assert_eq!(kept, [2 * CHANGES; 5]);
 }
 
+/// The first save ever, which makes the folder: a save that comes while it
+/// runs waits for it.
+#[test]
+fn the_first_save_holds_its_folder_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new/store");
+    let held = claudius_core::store_lock::store(&root);
+    let (began, free) = (
+        std::sync::Barrier::new(2),
+        std::sync::atomic::AtomicBool::new(false),
+    );
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            began.wait();
+            let _next = claudius_core::store_lock::store(&root);
+            assert!(free.load(std::sync::atomic::Ordering::SeqCst));
+        });
+        began.wait();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        free.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(held);
+    });
+}
+
 /// A TS server takes no lock: what it wrote after we read is still there
 /// after our save.
 #[test]
@@ -119,7 +143,7 @@ fn a_change_made_between_our_read_and_our_save_is_kept() {
     let store = SchedulerStore::new(dir.path().to_owned(), clock);
     store.save_job(json!({"id": "old", "n": 1})).unwrap();
     let file = store.root().join("jobs.json");
-    let _held = claudius_core::store_lock::folder(store.root());
+    let _held = claudius_core::store_lock::store(store.root());
     store.stored_jobs().unwrap();
     std::fs::write(&file, r#"{"jobs":[{"id":"old","n":2},{"id":"theirs"}]}"#).unwrap();
     let merged = claudius_core::store_lock::settle(

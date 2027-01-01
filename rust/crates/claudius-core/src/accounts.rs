@@ -648,7 +648,7 @@ impl AccountsStore {
     /// Not another save, of any process (GF426).
     fn write_lock(&self) -> (crate::store_lock::FolderLock, MutexGuard<'static, ()>) {
         let here = write_lock();
-        (crate::store_lock::folder(Path::new(&self.dir)), here)
+        (crate::store_lock::store(Path::new(&self.dir)), here)
     }
 
     pub fn accounts_path(&self) -> String {
