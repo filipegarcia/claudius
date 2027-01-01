@@ -104,6 +104,45 @@ fn odd(v: Option<&Value>) -> Option<Value> {
     v.filter(|v| !v.is_null() && !v.is_string()).cloned()
 }
 
+/// `mergeSessionDefaults(body, defaults)` — request fields win.
+pub fn merge_defaults(
+    body: &Map<String, Value>,
+    defaults: &Map<String, Value>,
+) -> Map<String, Value> {
+    const KEYS: [&str; 19] = [
+        "model",
+        "agent",
+        "maxBudgetUsd",
+        "taskBudgetTokens",
+        "maxTurns",
+        "fallbackModel",
+        "sandboxEnabled",
+        "sandboxFilesystemDisabled",
+        "sandboxNetworkAllowedDomains",
+        "sandboxNetworkStrictAllowlist",
+        "sandboxAllowSavedLogins",
+        "sandboxAllowNewRepositories",
+        "enable1mContext",
+        "persistSession",
+        "additionalDirectories",
+        "systemPromptAppend",
+        "planModeInstructions",
+        "permissionMode",
+        "restrictedMode",
+    ];
+    let mut out = Map::new();
+    for k in KEYS {
+        let v = body
+            .get(k)
+            .filter(|v| !v.is_null())
+            .or_else(|| defaults.get(k).filter(|v| !v.is_null()));
+        if let Some(v) = v {
+            out.insert(k.into(), v.clone());
+        }
+    }
+    out
+}
+
 /// `new Session({ …mergeSessionDefaults(body, defaults), resume, … })`:
 /// every option of the merged body, read as TS reads it. `cwd` and `resume`
 /// stay with the route (they have their own resolution); `resumeSessionAt`

@@ -209,6 +209,7 @@ pub mod workspace_files;
 pub mod workspace_relocate;
 pub mod workspace_roots;
 pub mod workspaces;
+pub mod workspace_start;
 pub mod worktrees;
 pub mod write_file_replacing;
 pub mod yaml;

@@ -240,6 +240,14 @@ fn root_of_worktree<'a>(roots: &'a [Root], wanted: &str) -> (Option<&'a Root>, V
 static ACCEPTED: LazyLock<Mutex<HashMap<String, (String, Instant)>>> =
     LazyLock::new(Default::default);
 
+/// The one of `folders` that has the worktree `cwd`, as it is given. It
+/// blocks as [`resolve_trusted_cwd`] does.
+pub fn folder_of_worktree(folders: &[String], cwd: &str) -> Option<String> {
+    let roots = with_realpaths(folders, folder::ALIAS).known;
+    let root = root_of_worktree(&roots, &resolve(cwd)).0?;
+    Some(root.stored.clone())
+}
+
 /// `projectConfigRootFor(cwd)` — the trusted root a worktree belongs to.
 /// `Err` is a root that doesn't answer when no other one has `cwd`: it may
 /// be a worktree of that root, and then mustn't run on the settings and
