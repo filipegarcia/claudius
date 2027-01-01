@@ -407,6 +407,10 @@ struct Shared {
     /// The `initialize` outcome, once the init task has it. It always gets
     /// one: the reply, a waiter failed when stdout closed, or the close.
     init: watch::Sender<Option<Result<Value, InitFailure>>>,
+    /// The CLI answered `initialize`. Set where the answer is read, so it is
+    /// there before anything the CLI says or does after it; `init` gets the
+    /// answer from another task, maybe only after the CLI's end.
+    initialized: std::sync::atomic::AtomicBool,
     exit: watch::Receiver<Option<ExitInfo>>,
     /// Cancelled once the host aborts (`close()`) or the reader ends.
     /// In-flight CLI→host callbacks are its children.
@@ -697,6 +701,7 @@ impl Query {
                 sdk_mcp: Mutex::new(options.sdk_mcp_servers()),
             },
             init: init_tx,
+            initialized: std::sync::atomic::AtomicBool::new(false),
             exit: exit_rx,
             closed: CancellationToken::new(),
             aborted: CancellationToken::new(),
@@ -1506,7 +1511,7 @@ impl QueryHandle {
 
     /// Whether the CLI has answered `initialize`, so it did start.
     pub fn initialized(&self) -> bool {
-        matches!(*self.shared.init.borrow(), Some(Ok(_)))
+        self.shared.initialized.load(Ordering::Acquire)
     }
 
     /// The `initialize` response (`commands`, `models`, `agents`, `account`, ...).
@@ -2052,6 +2057,9 @@ impl QueryHandle {
                 // lists. The waiter's continuation runs after those
                 // callbacks started, so it is told last.
                 let keep_reading = if waiter.initialize {
+                    if reply.is_ok() {
+                        self.shared.initialized.store(true, Ordering::Release);
+                    }
                     let faithful = faithful(line, &v);
                     let faithful = faithful.as_ref().and_then(|f| f.get("response"));
                     self.redeliver_prompts(&resp, faithful, cut)
