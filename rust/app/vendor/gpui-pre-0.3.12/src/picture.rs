@@ -148,7 +148,7 @@ pub fn decode_raster(
                     LoopCount::Infinite => None,
                     LoopCount::Finite(plays) => Some(plays),
                 };
-                return decode_frames(decoder.into_frames(), plays, &sized, limits);
+                return decode_frames(decoder.into_frames(), plays, &sized, limits, fit);
             }
             return decode_from(decoder, limits, fit);
         }
@@ -169,7 +169,7 @@ pub fn decode_raster(
                 LoopCount::Infinite => None,
                 LoopCount::Finite(more) => Some(more.saturating_add(1)),
             };
-            return decode_frames(decoder.into_frames(), plays, &sized, limits);
+            return decode_frames(decoder.into_frames(), plays, &sized, limits, fit);
         }
         ImageFormat::Bmp => image::ImageFormat::Bmp,
         ImageFormat::Tiff => image::ImageFormat::Tiff,
@@ -267,13 +267,21 @@ fn decode_from(
 }
 
 /// Claudius GF902: a picture of several frames, up to the first one that can't be read.
-/// Its frames may take half of what one picture may.
+/// Its frames may take half of what one picture may, and a sixteenth when it is
+/// kept for a small box.
 fn decode_frames(
     frames: Frames<'_>,
     plays: Option<NonZeroU32>,
     sized: &Sizes,
     limits: &PictureLimits,
+    fit: &PictureFit,
 ) -> Result<RenderImage> {
+    // Many small ones are shown at once.
+    let most = if *fit == PictureFit::FULL {
+        limits.bytes / 2
+    } else {
+        limits.bytes / 16
+    };
     let mut alone = (sized.total > LARGE).then(one_large_at_a_time);
     let pixels = u64::from(sized.width) * u64::from(sized.height);
     let mut kept: SmallVec<[Frame; 1]> = SmallVec::new();
@@ -297,7 +305,7 @@ fn decode_frames(
         let count = kept.len();
         if count > 1
             && (count > MAX_FRAMES
-                || bytes > limits.bytes / 2
+                || bytes > most
                 || pixels * count as u64 > MAX_FRAME_PIXELS)
         {
             kept.truncate(1);

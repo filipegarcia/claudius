@@ -407,8 +407,8 @@ GF902 plays GIF and WebP animations (`RenderImage::moving`, `assets.rs`;
 `picture.rs`, `elements/img.rs`) on GF836's clock: the finished scene shows the
 next frame's texture, without a new draw, for as often as the file says. A
 frame's texture is made when it first shows, and all go with the picture. A
-picture whose frames take more than half of `PictureLimits::bytes` shows its
-first one, as does every picture under reduced motion. An APNG stays still.
+picture whose frames take more than half of `PictureLimits::bytes`, or a
+sixteenth when it is kept for a small box, shows its first one, as does every picture under reduced motion. An APNG stays still.
 `crates/claudius-gpui-theme/tests/pictures.rs` checks it.
 
 GF906 tells a picture that its metadata turns on its side

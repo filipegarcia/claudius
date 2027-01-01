@@ -69,6 +69,13 @@ fn an_animated_picture_keeps_its_frames_within_the_limits() {
         let picture = decode_raster(&gif, ImageFormat::Gif, &limits, &PictureFit::FULL).unwrap();
         assert_eq!(picture.frame_count(), kept, "{frames} frames");
     }
+    // A sixteenth for a small box: here less than two.
+    let small = PictureFit {
+        short: 64,
+        ..PictureFit::FULL
+    };
+    let picture = decode_raster(&gif(2), ImageFormat::Gif, &limits, &small).unwrap();
+    assert_eq!(picture.frame_count(), 1);
 }
 
 /// GF1124: an SVG is drawn as large as the limits let it, or not at all.
