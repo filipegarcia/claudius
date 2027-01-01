@@ -23,7 +23,8 @@ use claudius_core::session::{
 };
 use claudius_core::worktree_owner::Owners;
 use claudius_core::{
-    fork_worktrees, is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces,
+    fork_worktrees, is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspace_start,
+    workspaces,
 };
 use futures::StreamExt;
 use serde_json::{Map, Value, json};
@@ -253,42 +254,6 @@ fn js_truncate(s: &str, max: usize) -> String {
     }
 }
 
-/// `mergeSessionDefaults(body, defaults)` — request fields win.
-fn merge_defaults(body: &Map<String, Value>, defaults: &Map<String, Value>) -> Map<String, Value> {
-    const KEYS: [&str; 19] = [
-        "model",
-        "agent",
-        "maxBudgetUsd",
-        "taskBudgetTokens",
-        "maxTurns",
-        "fallbackModel",
-        "sandboxEnabled",
-        "sandboxFilesystemDisabled",
-        "sandboxNetworkAllowedDomains",
-        "sandboxNetworkStrictAllowlist",
-        "sandboxAllowSavedLogins",
-        "sandboxAllowNewRepositories",
-        "enable1mContext",
-        "persistSession",
-        "additionalDirectories",
-        "systemPromptAppend",
-        "planModeInstructions",
-        "permissionMode",
-        "restrictedMode",
-    ];
-    let mut out = Map::new();
-    for k in KEYS {
-        let v = body
-            .get(k)
-            .filter(|v| !v.is_null())
-            .or_else(|| defaults.get(k).filter(|v| !v.is_null()));
-        if let Some(v) = v {
-            out.insert(k.into(), v.clone());
-        }
-    }
-    out
-}
-
 async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     // try { body = await req.json() } catch { body = {} }; then `body.resume`
     // (no `?.`), so a literal `null` body throws.
@@ -324,11 +289,11 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
             return not_found();
         }
     }
-    let all = workspaces::list().unwrap_or_default();
     let mut origin: Option<workspaces::Workspace> = None;
+    let mut source = None;
     if cwd.is_none()
         && let Some(r) = &resume
-        && let Some((wt, source)) = match fork_worktrees::fork_home(r) {
+        && let Some((wt, from)) = match fork_worktrees::fork_home(r) {
             Ok(home) => home,
             Err(why) => {
                 let body = json!({"error": why, "name": "Error"});
@@ -337,7 +302,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         }
     {
         cwd = Some(wt);
-        origin = source.and_then(|s| all.iter().find(|w| w.root_path == s).cloned());
+        source = from;
     }
     if cwd.is_none()
         && let Some(r) = &resume
@@ -369,11 +334,24 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
             cwd = Some(ws.root_path.clone());
             origin = Some(ws);
         }
-    } else if !trusted_cwd::is_customization_cwd(cwd.as_deref().unwrap()) && origin.is_none() {
-        origin = all
-            .iter()
-            .find(|w| Some(&w.root_path) == cwd.as_ref())
-            .cloned();
+    }
+    if origin.is_none()
+        && let Some(dir) = cwd.clone()
+        && !trusted_cwd::is_customization_cwd(&dir)
+    {
+        // Off the async workers: it may ask git.
+        let (source, resume) = (source, resume.clone());
+        let find = move || {
+            let home = resume.as_deref().and_then(sessions_store::home_cwd);
+            workspace_start::workspace_of(&dir, source.as_deref(), home.as_deref())
+        };
+        origin = match claudius_core::off_workers(find).await {
+            Ok(ws) => ws,
+            Err(why) => {
+                let body = json!({"error": why, "name": "Error"});
+                return json(StatusCode::INTERNAL_SERVER_ERROR, body);
+            }
+        };
     }
     let defaults: Map<String, Value> = if cwd
         .as_deref()
@@ -391,17 +369,11 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     // TS hands every field to `new Session` untyped: each option has its own
     // test there, and a wrong type is dropped, printed with `${}` or fails
     // the start — never a 400 (S27d).
-    let mut merged = merge_defaults(&body, &defaults);
-    // The chat's own pick, which the TS loses when its process ends (GF551).
+    let mut merged = create_options::merge_defaults(&body, &defaults);
     if let (Some(resume), Some(cwd)) = (&resume, &cwd)
         && body.get("model").is_none_or(Value::is_null)
-        && let Some(model) = claudius_core::session::picked_model(cwd, resume)
     {
-        // The CLI doesn't start with the two alike.
-        if merged.get("fallbackModel") == Some(&json!(model)) {
-            merged.remove("fallbackModel");
-        }
-        merged.insert("model".into(), json!(model));
+        workspace_start::own_model(&mut merged, resume, cwd);
     }
     let mut opts = create_options::from_create_body(&merged, &body);
     // CC 2.1.292 / 2.1.317 / 2.1.352: a resume keeps plan mode (or a
@@ -441,13 +413,8 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
                 &claudius_core::peer_source::default_roots(),
             )
         });
-    // "Ephemeral sessions" is for new chats: one with a transcript goes on
-    // being saved (GF674).
-    if opts.persist_session == Some(false)
-        && let Some(r) = &resume
-        && sessions_store::transcript_file(r, None).is_some()
-    {
-        opts.persist_session = None;
+    if let Some(r) = &resume {
+        workspace_start::keep_saving(&mut opts, r);
     }
     opts.cwd = cwd;
     opts.resume = resume;
@@ -1855,8 +1822,21 @@ async fn advisor_get(State(app): State<AppState>, Path(id): Path<String>) -> Res
     let Some(s) = session(&app, &id) else {
         return not_found();
     };
+    // From the date the advisor turns off, the answer also says whether this
+    // session still has it (`available`).
+    let available = claudius_core::advisor::answer(s.advisor_off_at());
+    let answer = |model: Option<String>| {
+        let mut body = json!({"model": model});
+        if let Some(a) = available {
+            body["available"] = json!(a);
+        }
+        ok(body)
+    };
+    if available == Some(false) {
+        return answer(None);
+    }
     if let Some(cached) = s.advisor_model().filter(|m| !m.is_empty()) {
-        return ok(json!({"model": cached}));
+        return answer(Some(cached));
     }
     // Cache miss → the canonical settings.json; parse error / missing → null.
     let on_disk = settings::read_settings(settings::Scope::User, &s.cwd)
@@ -1866,7 +1846,7 @@ async fn advisor_get(State(app): State<AppState>, Path(id): Path<String>) -> Res
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         });
-    ok(json!({"model": on_disk}))
+    answer(on_disk)
 }
 
 async fn advisor_post(
@@ -1982,7 +1962,7 @@ mod tests {
             .as_object()
             .unwrap()
             .clone();
-        let m = merge_defaults(&body, &defs);
+        let m = create_options::merge_defaults(&body, &defs);
         assert_eq!(m["model"], "a");
         assert_eq!(m["maxTurns"], 3);
         assert_eq!(m["permissionMode"], "auto");

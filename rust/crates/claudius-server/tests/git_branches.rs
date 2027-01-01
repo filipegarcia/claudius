@@ -317,7 +317,12 @@ impl World {
 fn bytes_of(step: &Value) -> Vec<u8> {
     match step["hex"].as_str() {
         Some(h) => hex(h),
-        None => step["text"].as_str().unwrap().as_bytes().to_vec(),
+        // With the flag that the diff against the working tree has.
+        None => step["text"]
+            .as_str()
+            .unwrap()
+            .replace("--no-textconv three", "--no-textconv --no-ext-diff three")
+            .into_bytes(),
     }
 }
 
@@ -571,6 +576,7 @@ fn replays_the_ts_golden() {
             assert!(
                 !arg.starts_with('-')
                     || OPTIONS.contains(&arg.as_str())
+                    || git_env::READING.contains(&arg.as_str())
                     || arg.starts_with("--format=%(refname)"),
                 "an option from input reached git: {call:?}"
             );

@@ -821,6 +821,7 @@ impl ComposerView {
             return;
         }
         let outs = self.model.bind(id);
+        self.clear_password(window, cx);
         self.reread(window, cx);
         self.run(outs, window, cx);
         // Off the chat page the shell binds none: the composer unmounts.
@@ -830,10 +831,16 @@ impl ComposerView {
         self.follow_ready(window, cx);
     }
 
+    /// What is typed in the password card goes with the card.
+    fn clear_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sudo.update(cx, |s, cx| s.set_value("", window, cx));
+    }
+
     /// Lets the session go before another box takes it: what is typed goes to
     /// its draft now. The next [`Self::set_session`] binds as usual.
     pub fn leave_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let outs = self.model.bind(None);
+        self.clear_password(window, cx);
         self.reread(window, cx);
         self.run(outs, window, cx);
         self.follow_ready(window, cx);

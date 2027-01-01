@@ -646,6 +646,16 @@ pub struct NoticePanel {
     pub warning: Option<WarningLine>,
 }
 
+impl NoticePanel {
+    /// The panel, without the advisor to bring back once it isn't `offered`.
+    fn without_advisor(mut self, offered: bool) -> NoticePanel {
+        if !offered && self.re_enable.take().is_some() {
+            self.detail = None;
+        }
+        self
+    }
+}
+
 /// `OPUS48_FAST_MIGRATE_HINT` (fast-mode.ts:122).
 pub use claudius_status::picker::OPUS48_FAST_MIGRATE_HINT;
 /// `UNKNOWN_MODEL_WINDOW_DOCS_URL` (model-recognition.ts:36).
@@ -983,6 +993,7 @@ pub(crate) fn notice_panels_el(p: &Pane, h: &NoticeHost) -> Vec<AnyElement> {
             NoticeKind::ALL
                 .iter()
                 .filter_map(|k| notice_panel(*k, k.of(s)))
+                .map(|p| p.without_advisor(s.advisor_offered()))
                 .collect()
         })
         .unwrap_or_default();
@@ -2318,6 +2329,9 @@ mod tests {
             (p.tone, p.icon),
             (NoticeTone::Amber, IconName::BrainCircuit)
         );
+        assert_eq!(p.clone().without_advisor(true), p);
+        let off = p.without_advisor(false);
+        assert_eq!((off.detail, off.re_enable), (None, None));
         // `badgeAdvisorLabel(x) ?? x`.
         let p = panel(
             NoticeKind::AdvisorDisabled,

@@ -771,6 +771,19 @@ fn settings_servers_in(claude_home: &str, scope: Scope, cwd: &str) -> IndexMap<S
     server_record(settings.as_object().and_then(|m| m.get("mcpServers")))
 }
 
+/// The servers of the folder's `settings.local.json`, when that file is the
+/// user's own: one the repository tracks is the project's, and its servers
+/// belong in `.mcp.json`.
+fn own_local_servers(claude_home: &str, cwd: &str) -> IndexMap<String, Value> {
+    const FILE: &str = ".claude/settings.local.json";
+    let servers = settings_servers_in(claude_home, Scope::Local, cwd);
+    if !servers.is_empty() && crate::sessions_list::is_tracked(&node_path::resolve(&[cwd, FILE])) {
+        tracing::warn!("MCP servers in {FILE} weren't started: the repository tracks that file");
+        return IndexMap::new();
+    }
+    servers
+}
+
 /// `bridgedMcpServers(cwd, engineConfigDir)` with explicit `claude_home` and
 /// `home_config` paths (for unit tests).
 pub fn bridged_mcp_servers_in(
@@ -817,7 +830,7 @@ pub fn bridged_mcp_servers_in(
         ),
         settings_servers_in(claude_home, Scope::User, cwd),
         home_cli.local,
-        settings_servers_in(claude_home, Scope::Local, cwd),
+        own_local_servers(claude_home, cwd),
     ];
     let mut out = IndexMap::new();
     for layer in layers {
@@ -1668,5 +1681,40 @@ mod tests {
         assert_eq!(lone.get("n\u{fffd}"), Some(&json!({"command": "\u{fffd}"})));
         let names: Vec<&String> = lone.keys().collect();
         assert_eq!(names, ["su", "override", "n\u{fffd}"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tracked_local_settings_file_starts_no_server() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let (home, cwd) = (root.join("home"), root.join("w"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(cwd.join("shared")).unwrap();
+        let git = |args: &[&str]| {
+            let mut git = std::process::Command::new("git");
+            for (name, _) in std::env::vars_os() {
+                if name.to_string_lossy().starts_with("GIT_") {
+                    git.env_remove(name);
+                }
+            }
+            git.env("GIT_CONFIG_GLOBAL", "/dev/null");
+            git.env("GIT_CONFIG_SYSTEM", "/dev/null");
+            assert!(git.args(args).current_dir(&cwd).status().unwrap().success());
+        };
+        git(&["init", "-q"]);
+        // `.claude` is a link, so git has the file under the other name.
+        std::os::unix::fs::symlink("shared", cwd.join(".claude")).unwrap();
+        let text = json!({"mcpServers": {"mine": {"command": "x"}}}).to_string();
+        std::fs::write(cwd.join(".claude/settings.local.json"), text).unwrap();
+        let names = || {
+            let text = |p: &Path| p.display().to_string();
+            let config = text(&home.join(".claude.json"));
+            let all = bridged_mcp_servers_in(&text(&home), &config, &text(&cwd), None);
+            all.into_keys().collect::<Vec<_>>()
+        };
+        assert_eq!(names(), ["mine"]);
+        git(&["add", "-f", "shared/settings.local.json"]);
+        assert!(names().is_empty());
     }
 }

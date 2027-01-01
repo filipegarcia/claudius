@@ -99,6 +99,8 @@ pub struct SectionDraft {
     pub draft: String,
     /// `lastSyncedRef`: the list last loaded or committed.
     pub last_synced: String,
+    /// The box was unticked with no rule in the list.
+    pub dropped: bool,
 }
 
 /// `AutoModeTab` and its `useAutoMode`, while the tab is open.
@@ -130,7 +132,7 @@ impl AutoMode {
 
     /// `keepDefaults` of a section (page.tsx:474).
     pub fn keep_defaults(&self, s: Section) -> bool {
-        types::keep_defaults(self.config.get(s.key()))
+        types::keep_defaults(self.config.get(s.key())) && !self.section(s).dropped
     }
 
     /// The `[value]` effect (page.tsx:482-488) after the config changed:
@@ -646,6 +648,9 @@ impl PermissionsPage {
         let d = &mut a.sections[s.index()];
         let lines = types::commit_lines(&d.draft);
         d.last_synced = lines.join("\n");
+        // With no rule listed the built-in ones apply all the same: that the
+        // box was unticked counts from the first rule on.
+        d.dropped = !keep && lines.is_empty();
         let list = types::saved_list(&lines, keep);
         self.update_config(
             s.key(),
@@ -658,6 +663,24 @@ impl PermissionsPage {
         let Some(keep) = self.auto.as_ref().map(|a| a.keep_defaults(s)) else {
             return Vec::new();
         };
+        let Some(a) = self.auto.as_mut() else {
+            return Vec::new();
+        };
+        let d = a.section(s);
+        let blank = types::commit_lines(&d.draft).is_empty();
+        let unset = match a.config.get(s.key()) {
+            Some(Value::Array(list)) => list.is_empty(),
+            value => value.is_none_or(Value::is_null),
+        };
+        if blank && unset {
+            // Nothing was said about this list.
+            let dropped = d.dropped;
+            let outs = self.commit(s, false);
+            if let Some(a) = self.auto.as_mut() {
+                a.sections[s.index()].dropped = dropped;
+            }
+            return outs;
+        }
         self.commit(s, keep)
     }
 

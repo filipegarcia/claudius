@@ -474,6 +474,7 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
                 "\"platform\":\"$PLATFORM\",\"arch\":\"$ARCH\"",
                 1,
             );
+            body = without_settings_rows(body);
         }
         let got = if status == 500 && content_type.is_none() && body.is_empty() {
             json!({"threw": true})
@@ -526,6 +527,20 @@ fn replay(rig: &Rig, case: &Value) -> Vec<String> {
         }
     }
     bad
+}
+
+/// The answer but the rows for settings files that aren't used, which
+/// `config_file_problems` tests.
+fn without_settings_rows(body: String) -> String {
+    if !body.contains("\"config-file:settings:") {
+        return body;
+    }
+    let mut shown = js_string::parse(&body).unwrap();
+    shown["checks"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|c| !s(&c["id"]).starts_with("config-file:settings:"));
+    js_string::stringify(&shown)
 }
 
 #[test]

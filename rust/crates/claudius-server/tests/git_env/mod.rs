@@ -25,6 +25,16 @@ pub const SET: &str = "env GIT_OPTIONAL_LOCKS=0";
 /// The entry a probe logs.
 pub const UNSET: &str = "env GIT_OPTIONAL_LOCKS=unset";
 
+/// The options of the commands that read, and of the question for the
+/// filters of a repository.
+pub const READING: &[&str] = &[
+    "--no-ext-diff",
+    "-z",
+    "--show-scope",
+    "--includes",
+    "--get-regexp",
+];
+
 /// `pr-status.ts`' `currentBranch`: its own `execFileP`, so no env, where
 /// `gitRemote`'s run of the same argv (the push fallback) has it.
 pub const PR_STATUS_BRANCH: &[&str] = &["rev-parse", "--abbrev-ref", "HEAD"];

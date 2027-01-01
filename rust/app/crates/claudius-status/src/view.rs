@@ -280,6 +280,8 @@ pub struct StatusLineView {
     probe_task: Option<Task<()>>,
     /// `session.advisorModel`.
     advisor_model: Option<String>,
+    /// The picker has the advisor's section (`ChatState::advisor_offered`).
+    advisor_offered: bool,
     /// `session.observedPromptCacheTtl` (CC 2.1.347).
     observed_prompt_cache_ttl: Option<PromptCacheTtl>,
     /// Minute-aligned wake-up for the idle prompt-cache countdown (CC 2.1.347).
@@ -355,6 +357,7 @@ impl StatusLineView {
             probe: Probe::default(),
             probe_task: None,
             advisor_model: None,
+            advisor_offered: true,
             observed_prompt_cache_ttl: None,
             cache_timer: None,
             model_search: None,
@@ -898,6 +901,7 @@ impl StatusLineView {
     /// Re-reads the chat, then syncs the polls and the tick to it.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let mut next = None;
+        let mut advisor_offered = true;
         let (mut turn, mut advisor_model, mut observed_ttl) =
             (compact::TurnFacts::default(), None, None);
         self.target.read(&mut |s: &ChatState| {
@@ -908,10 +912,12 @@ impl StatusLineView {
                 completed_at: s.last_turn_completed_at,
             };
             advisor_model = s.advisor_model.clone();
+            advisor_offered = s.advisor_offered();
             observed_ttl = s.observed_prompt_cache_ttl;
         });
         self.turn = turn;
         self.advisor_model = advisor_model;
+        self.advisor_offered = advisor_offered;
         self.observed_prompt_cache_ttl = observed_ttl;
         if let Some(p) = next.as_mut() {
             p.disabled_modes = self.settings.1.disabled_modes();
@@ -2043,7 +2049,9 @@ fn model_panel(
         }
     }
     // The advisor (ModelPicker.tsx:738), whatever the list's state.
-    panel = panel.child(advisor_block(this.advisor_section(), c, cx));
+    if this.advisor_offered {
+        panel = panel.child(advisor_block(this.advisor_section(), c, cx));
+    }
     if let Some(f) = loaded.and_then(|pm| pm.fast) {
         let p = f.pick.clone();
         panel = panel.child(toggle_row(

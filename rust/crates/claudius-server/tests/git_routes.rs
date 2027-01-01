@@ -54,6 +54,14 @@ const KNOWN: &[(&str, u16, Option<&str>)] = &[
             r#"{"error":"git show exited 128: fatal: unrecognized argument: --format=%s:a.txt","code":"git-failed"}"#,
         ),
     ),
+    // The diff is git's own on every route.
+    (
+        "diff.external: diff --cached runs it",
+        200,
+        Some(
+            r#"{"diff":"diff --git a/b.txt b/b.txt\nnew file mode 100644\nindex 0000000..6178079\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+b\n","binary":false}"#,
+        ),
+    ),
 ];
 
 struct World {
@@ -402,6 +410,14 @@ fn replays_the_ts_golden() {
             json!({"status": status, "type": content_type, "body": body})
         };
         let mut want = want.clone();
+        // The place of the path among the arguments of the diffs.
+        if label.ends_with(" NUL")
+            && s["route"] == "diff"
+            && let Some(b) = want["body"].as_str()
+        {
+            let b = b.replace("'args[6]'", "'args[7]'");
+            want["body"] = json!(b.replace("'args[5]'", "'args[6]'"));
+        }
         if !same_git
             && let Some(b) = want["body"].as_str()
             && is_git_message(b)

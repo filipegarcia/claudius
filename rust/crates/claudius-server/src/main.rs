@@ -131,7 +131,7 @@ fn parse_args() -> anyhow::Result<Args> {
                 #[allow(clippy::print_stdout)] // asked for, and nothing runs yet
                 {
                     println!(
-                        "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--sdk-dir DIR] [--no-scheduler] [--boot-tasks] [--exit-on-stdin-eof]"
+                        "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--sdk-dir DIR] [--no-scheduler] [--boot-tasks] [--exit-on-stdin-eof]\n\nOther users of this computer can read --token in the list of processes. Set CLAUDIUS_ACCESS_TOKEN instead."
                     );
                 }
                 std::process::exit(0);
@@ -196,6 +196,7 @@ fn main() -> anyhow::Result<()> {
     unsafe {
         claudius_core::login_path::adopt()
     };
+    claudius_core::advisor::follow_clock();
     let open_files = claudius_agent::fd_limit::raise();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -380,10 +381,11 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
     if dev_routes {
         tracing::info!("dev-only test routes (dev-*) enabled");
     }
+    let on_terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
     let lan_login = token
-        .as_ref()
+        .as_deref()
         .filter(|_| !addr.ip().is_loopback())
-        .map(|t| format!("http://<this-machine>:{}/?token={t}", addr.port()));
+        .map(|t| login_link(addr.port(), t, on_terminal));
     let state = AppState::new(mgr.clone(), proxy, dev_routes)
         .with_access_token(token)
         .with_ui(ui);
@@ -494,9 +496,22 @@ async fn closed(watch: Option<tokio::sync::oneshot::Receiver<()>>) {
     }
 }
 
+/// The link that logs a device in. Only a terminal gets it with the token:
+/// anything else that reads the log may keep it.
+fn login_link(port: u16, token: &str, on_terminal: bool) -> String {
+    let token = if on_terminal {
+        token
+    } else {
+        "<the access token>"
+    };
+    format!("http://<this-machine>:{port}/?token={token}")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Args, access_token_for, boot_tasks_by_env, drain_to_eof, static_ui_for};
+    use super::{
+        Args, access_token_for, boot_tasks_by_env, drain_to_eof, login_link, static_ui_for,
+    };
 
     #[test]
     fn the_ui_comes_from_ui_dir_unless_no_ui() {
@@ -521,6 +536,16 @@ mod tests {
         // Neither: the embedded UI, which only the `embed-ui` build has.
         let embedded = static_ui_for(&args(None, false)).unwrap();
         assert_eq!(embedded.is_some(), cfg!(feature = "embed-ui"));
+    }
+
+    #[test]
+    fn a_log_says_how_to_log_in_without_the_token() {
+        let link = |terminal| login_link(3100, "secret-token", terminal);
+        assert_eq!(link(true), "http://<this-machine>:3100/?token=secret-token");
+        assert_eq!(
+            link(false),
+            "http://<this-machine>:3100/?token=<the access token>"
+        );
     }
 
     #[test]

@@ -19,6 +19,7 @@
 use claudius_agent::js;
 use serde_json::{Map, Value};
 
+use crate::js_string::stringify;
 use crate::settings::{self, Scope};
 use crate::skills::Thrown;
 
@@ -229,9 +230,31 @@ pub fn add_group(scope: Scope, cwd: &str, event: &str, group: &Value) -> Result<
     })
 }
 
+/// What [`remove_group_if`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removal {
+    Removed,
+    /// No group at that index.
+    Missing,
+    /// Another group than the expected one is there, and stays.
+    Changed,
+}
+
 /// `removeGroup(scope, cwd, event, index)`: whether there was a group at
 /// `index` (`splice` truncates a fractional one); an emptied event goes.
 pub fn remove_group(scope: Scope, cwd: &str, event: &str, index: f64) -> Result<bool, Thrown> {
+    Ok(remove_group_if(scope, cwd, event, index, None)? == Removal::Removed)
+}
+
+/// [`remove_group`] of the group `expected`, when that is given. An index
+/// alone can name another group by now than the one that was shown.
+pub fn remove_group_if(
+    scope: Scope,
+    cwd: &str,
+    event: &str,
+    index: f64,
+    expected: Option<&Value>,
+) -> Result<Removal, Thrown> {
     settings::with_settings_lock(scope, cwd, || {
         let mut settings = read_object(scope, cwd, "hooks")?;
         let hooks = read_hooks(&settings);
@@ -242,12 +265,16 @@ pub fn remove_group(scope: Scope, cwd: &str, event: &str, index: f64) -> Result<
         };
         // NaN passes both, and `splice` reads it as 0, as `as usize` does.
         if index < 0.0 || index >= len as f64 {
-            return Ok(false);
+            return Ok(Removal::Missing);
         }
         let Ok(mut arr) = arr else {
             return Err(Thrown::type_error("arr.splice is not a function"));
         };
-        arr.remove(index.trunc() as usize);
+        let at = index.trunc() as usize;
+        if expected.is_some_and(|e| stringify(e) != stringify(&arr[at])) {
+            return Ok(Removal::Changed);
+        }
+        arr.remove(at);
         let mut next_hooks = spread(&hooks);
         if arr.is_empty() {
             next_hooks.shift_remove(event);
@@ -256,7 +283,7 @@ pub fn remove_group(scope: Scope, cwd: &str, event: &str, index: f64) -> Result<
         }
         settings.insert("hooks".into(), Value::Object(next_hooks));
         settings::write_settings(scope, cwd, &settings)?;
-        Ok(true)
+        Ok(Removal::Removed)
     })
 }
 

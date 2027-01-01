@@ -846,3 +846,16 @@ fn a_session_switch_ends_the_settle() {
     assert!(!settling(&view, cx));
     assert_eq!(context(&view, cx), None);
 }
+
+#[test]
+fn the_advisor_section_goes_once_it_is_turned_off() {
+    let mut app = app();
+    let chat = chat_on("claude-sonnet-5-5", json!([]));
+    let (_view, cx) = open(&mut app, &chat, 1200.);
+    click(cx, "status-line-model");
+    settle(cx);
+    assert!(drawn(cx, "model-picker-advisor-section"));
+    chat.update(|s| s.advisor_available = Some(false));
+    settle(cx);
+    assert!(!drawn(cx, "model-picker-advisor-section"));
+}

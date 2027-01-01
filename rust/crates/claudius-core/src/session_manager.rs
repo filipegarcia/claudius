@@ -17,7 +17,7 @@ use crate::session::{
     EndIf, Ending, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions, Wait,
 };
 use crate::session_locks::{self, LockIdentity, SessionOwnedError, SessionOwner};
-use crate::{log, paths, sessions_store, workspaces};
+use crate::{log, paths, sessions_store, trusted_cwd, workspace_start};
 
 const DEFAULT_IDLE_REAP_MS: u64 = 60 * 60 * 1000;
 
@@ -1439,40 +1439,30 @@ impl SessionManager {
         // The TS resumes a worktree fork in the folder its transcript starts
         // in, which is the main checkout (GF498).
         let fork = crate::fork_worktrees::fork_home(id).map_err(CreateError::Start)?;
-        let (cwd, source) = match fork {
-            Some((worktree, source)) => (worktree, source.unwrap_or(home)),
-            None => (home.clone(), home),
-        };
+        let (cwd, source) = fork.unwrap_or_else(|| (home.clone(), None));
         tracing::debug!(target: log::SESS_LOAD, id, cwd = %cwd, "[sess-load] getOrResumeSession: resuming from disk");
-        let all = workspaces::list().unwrap_or_default();
-        let spellings = crate::same_folder::Spellings::read();
-        let origin = all.iter().find(|w| w.root_path == spellings.of(&source));
-        let default_mode = origin
-            .and_then(|w| w.default_str("permissionMode"))
-            .map(str::to_owned);
-        let model = origin
-            .and_then(|w| w.default_str("model"))
-            .map(str::to_owned);
-        let model = crate::session::picked_model(&cwd, id).or(model);
-        let default_agent = origin.and_then(|w| w.default_str("agent"));
+        let (dir, customized) = (cwd.clone(), trusted_cwd::is_customization_cwd(&cwd));
+        let find = move || match customized {
+            true => Ok(None),
+            false => workspace_start::workspace_of(&dir, source.as_deref(), Some(&home)),
+        };
+        let found = crate::off_workers(find).await.map_err(CreateError::Start)?;
+        let defaults = found.and_then(|w| w.defaults).unwrap_or_default();
+        let mut opts = workspace_start::resume_options(id, &cwd, &defaults);
+        let default_mode = opts.permission_mode.take();
         // Off the async workers: it reads the transcript.
         let (me, sid, dir) = (self.clone(), id.to_owned(), cwd.clone());
         let read = move || me.resume_permission_mode(&sid, &dir, default_mode);
         let permission_mode = crate::off_workers(read).await;
         // CC 2.1.334 parity — a reaped `/fork` keeps the agent it was branched
         // under (recorded by the fork route) instead of the workspace default.
-        let agent = resume_agent(id, None, default_agent);
-        let session = match self
-            .create(SessionOptions {
-                resume: Some(id.to_owned()),
-                cwd: Some(cwd),
-                model,
-                agent,
-                permission_mode: permission_mode.clone(),
-                ..Default::default()
-            })
-            .await
-        {
+        let agent = resume_agent(id, None, opts.agent.as_deref());
+        if agent != opts.agent {
+            opts.odd.agent = None;
+        }
+        opts.agent = agent;
+        opts.permission_mode.clone_from(&permission_mode);
+        let session = match self.create(opts).await {
             Ok(s) => s,
             Err(e) => {
                 tracing::debug!(target: log::SESS_LOAD, id, err = %e, "[sess-load] getOrResumeSession FAILED");

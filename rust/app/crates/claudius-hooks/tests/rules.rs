@@ -932,8 +932,8 @@ fn an_http_hook_needs_a_url_and_object_headers() {
         r#"{"hooks":[{"type":"http","url":"https://h","method":"GET","headers":{"2":"true","b":"1","a":"null"},"timeout":5,"async":true}]}"#
     );
     assert_eq!(
-        ok(&f, &t(|t| t.url = "u".into())).1,
-        r#"{"hooks":[{"type":"http","url":"u","method":"GET","async":true}]}"#
+        ok(&f, &t(|t| t.url = "https://u".into())).1,
+        r#"{"hooks":[{"type":"http","url":"https://u","method":"GET","async":true}]}"#
     );
 }
 
@@ -1191,6 +1191,26 @@ fn the_mcp_tool_on_failure_select_is_its_own_choice() {
 }
 
 #[test]
+fn a_hook_claude_code_does_not_read_stops_the_form() {
+    let stop = |handler, f: fn(&mut Texts)| {
+        let mut form = AddForm::new(1);
+        form.set_handler(handler);
+        form.validate(&t(f)).unwrap_err()
+    };
+    assert_eq!(
+        stop(HandlerType::Command, |t| {
+            t.command = "x".into();
+            t.timeout = "0".into();
+        }),
+        Stop::Error("this hook (command) needs a timeout above 0 seconds".into())
+    );
+    assert_eq!(
+        stop(HandlerType::Http, |t| t.url = "example.com/x".into()),
+        Stop::Error("this hook (http) needs a full URL, such as https://example.com/hook".into())
+    );
+}
+
+#[test]
 fn the_timeout_field_is_checked_as_the_browser_does() {
     assert_eq!(timeout_value(""), Ok(None));
     assert_eq!(timeout_value("0"), Ok(Some(0.0)));
@@ -1303,6 +1323,12 @@ fn listing() -> Vec<ScopedHooks> {
         ),
         s(SettingsScope::Local, json!({}), false),
     ]
+}
+
+/// The shown scope's group of `event` at `index`.
+fn group(p: &HooksPage, event: &str, index: usize) -> Option<Value> {
+    let group = p.active().unwrap().groups(event)[index].clone();
+    Some(group)
 }
 
 fn mounted() -> HooksPage {
@@ -1516,7 +1542,8 @@ fn a_new_root_reads_the_hooks_again_and_keeps_the_rest() {
             scope: SettingsScope::Project,
             cwd: CWD.into(),
             event: "PreToolUse",
-            index: 1
+            index: 1,
+            group: group(&p, "PreToolUse", 1),
         }]
     );
     // A write made now goes to the new root.
@@ -1646,17 +1673,33 @@ fn a_late_add_reply_closes_a_reopened_form_but_leaves_its_state() {
 }
 
 #[test]
+fn a_removal_names_the_hook_and_says_which_one_it_means() {
+    let group = json!({"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "guard.sh", "timeout": 5},
+        {"type": "http", "url": "https://x.example/h", "method": "POST"},
+    ]});
+    assert_eq!(
+        types::remove_message("PreToolUse", Some(&group)),
+        "Remove this hook for PreToolUse?\n\nMatcher: Bash\n[command] guard.sh\n[http] POST https://x.example/h"
+    );
+    let r = request::remove(SettingsScope::User, "/w", "Stop", 0, Some(&group));
+    let body: Value = serde_json::from_slice(r.body.as_deref().unwrap()).unwrap();
+    assert_eq!(body["expect"], group);
+}
+
+#[test]
 fn remove_asks_first_and_re_reads_on_ok() {
     let mut p = mounted();
     p.ask_remove("PreToolUse", 1);
     assert_eq!(
         p.confirm,
         Some(Confirm {
-            message: "Remove this hook for PreToolUse?".into(),
+            message: "Remove this hook for PreToolUse?\n\nMatcher: *".into(),
             scope: SettingsScope::Project,
             cwd: CWD.into(),
             event: "PreToolUse",
             index: 1,
+            group: group(&p, "PreToolUse", 1),
         })
     );
     assert!(p.answer_remove(false).is_empty());
@@ -1669,10 +1712,13 @@ fn remove_asks_first_and_re_reads_on_ok() {
             scope: SettingsScope::Project,
             cwd: CWD.into(),
             event: "PreToolUse",
-            index: 0
+            index: 0,
+            group: group(&p, "PreToolUse", 0),
         }]
     );
     assert!(p.write_settled(Reply::Failed(404)).is_empty());
+    // Another hook is there by now: the list is read again.
+    assert_eq!(p.clone().write_settled(Reply::Failed(409)).len(), 1);
     assert!(p.write_settled(Reply::Rejected("x".into())).is_empty());
     assert!(!p.loading);
     assert_eq!(p.write_settled(Reply::Ok).len(), 1);
@@ -1686,7 +1732,8 @@ fn remove_asks_first_and_re_reads_on_ok() {
             scope: SettingsScope::Local,
             cwd: CWD.into(),
             event: "Stop",
-            index: 0
+            index: 0,
+            group: None,
         }]
     );
 }
@@ -1761,7 +1808,7 @@ fn the_requests_are_the_ts_ones() {
         body(&r),
         r#"{"scope":"local","cwd":"/w","event":"Stop","group":{"matcher":"","hooks":[{"type":"command","command":"c","timeout":5}]}}"#
     );
-    let r = request::remove(SettingsScope::User, "/w", "PreToolUse", 2);
+    let r = request::remove(SettingsScope::User, "/w", "PreToolUse", 2, None);
     assert_eq!(
         (r.method.as_str(), r.url.as_str()),
         ("DELETE", "/api/hooks")

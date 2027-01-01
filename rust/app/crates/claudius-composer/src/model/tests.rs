@@ -938,6 +938,19 @@ fn bash_sudo_asks_for_the_password_first() {
 }
 
 #[test]
+fn the_password_card_closes_with_its_session() {
+    for next in [Some("s2"), None] {
+        let mut c = seeded();
+        typed(&mut c, "!sudo whoami");
+        c.submit(&view(false));
+        assert!(c.sudo_prompt().is_some());
+        c.bind(next);
+        assert_eq!(c.sudo_prompt(), None);
+        assert!(c.sudo_submit("hunter2").is_empty());
+    }
+}
+
+#[test]
 fn bash_sudo_cancel_keeps_the_command() {
     let mut c = seeded();
     typed(&mut c, "!sudo ls");

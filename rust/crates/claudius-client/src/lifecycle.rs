@@ -932,6 +932,7 @@ impl ChatState {
                 let Some(body) = outcome.json().filter(claudius_agent::js::truthy) else {
                     return;
                 };
+                self.advisor_available = prop(Some(&body), "available").and_then(Value::as_bool);
                 self.advisor_model = prop(Some(&body), "model")
                     .and_then(Value::as_str)
                     .filter(|m| !m.is_empty())
@@ -1516,6 +1517,7 @@ impl ChatState {
         self.fast_mode = false;
         self.fast_awaiting_engine = false;
         self.advisor_model = None;
+        self.advisor_available = None;
         self.scratch.clear();
         self.scope_message_id.clear();
         self.last_assistant_uuid.clear();
@@ -2211,6 +2213,39 @@ mod tests {
             .pop()
             .unwrap();
         assert_eq!(post.body.as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn the_server_says_whether_the_advisor_is_offered() {
+        use claudius_core::advisor;
+        let mut env = FixedEnv::new(NOW);
+        let (mut s, boot) = booting("http://x/?session=a", &mut env);
+        let fx = s.fetch_settled(boot, ok(r#"{"id":"a"}"#), &mut env);
+        let read = |fx: &[Effect]| {
+            fetches(fx)
+                .into_iter()
+                .find(|r| r.url.ends_with("/advisor"))
+                .unwrap()
+                .id
+        };
+        assert!(s.advisor_offered());
+        // Until it answers, the date decides.
+        advisor::fix_clock(Some(advisor::OFF_AT_MS));
+        assert!(!s.advisor_offered());
+        s.fetch_settled(read(&fx), ok(r#"{"model":"m","available":true}"#), &mut env);
+        assert!(s.advisor_offered());
+        // Another session: its own server's answer, whatever the date here.
+        let wake = fetches(&s.switch_session("b", &mut env)).pop().unwrap();
+        assert!(!s.advisor_offered());
+        advisor::fix_clock(None);
+        let fx = s.fetch_settled(wake.id, ok("{}"), &mut env);
+        s.fetch_settled(
+            read(&fx),
+            ok(r#"{"model":null,"available":false}"#),
+            &mut env,
+        );
+        assert!(!s.advisor_offered());
+        assert_eq!(s.advisor_model, None);
     }
 
     #[test]

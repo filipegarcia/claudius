@@ -1475,7 +1475,7 @@ impl McpScreen {
                         .flex_wrap()
                         .items_center()
                         .gap_x(px(3.))
-                        .child("Pending approval — project .mcp.json servers start only once approved. Add it to enabledMcpjsonServers (or turn on enableAllProjectMcpServers) under MCP in")
+                        .child("Not approved in the settings. Chats in Claudius start a project's .mcp.json servers without asking; to keep this one off, add it to disabledMcpjsonServers under MCP in")
                         .child(settings_link(format!("mcp-pending-settings-{name}"), cx))
                         .child(", then start a new chat."),
                 );

@@ -177,6 +177,8 @@ pub struct SessionView {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub advisor_model: Option<String>,
+    /// The advisor has turned off: no `/advisor` row, no models for it.
+    pub advisor_off: bool,
 }
 
 /// A row of the queue strip (`QueuedMessage`).
@@ -245,6 +247,7 @@ impl SessionView {
             model: state.model.as_str().map(str::to_owned),
             effort: state.effort.as_str().map(str::to_owned),
             advisor_model: state.advisor_model.clone(),
+            advisor_off: !state.advisor_offered(),
         }
     }
 }
@@ -1145,6 +1148,8 @@ impl Composer {
         self.user_typed = false;
         self.reset_history();
         self.cleared_draft = None;
+        // The password card belongs to the session it was opened in.
+        self.sudo_prompt = None;
         // Dictation is the session's it was started in: what is said next
         // isn't for the other one's box (GF411; the TS goes on).
         if left.is_some() {

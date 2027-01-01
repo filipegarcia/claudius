@@ -414,12 +414,17 @@ impl AddForm {
         if !if_rule.is_empty() {
             put(&mut h, "if", if_rule.into());
         }
+        let h = Value::Object(h);
+        // What the server refuses, said in the form.
+        if let Some(why) = claudius_core::settings_check::hook_problem(&h) {
+            return Err(Stop::Error(format!("this hook {why}")));
+        }
         let mut group = Map::new();
         // The matcher as typed, when not empty.
         if !t.matcher.is_empty() {
             group.insert("matcher".into(), t.matcher.clone().into());
         }
-        group.insert("hooks".into(), Value::Array(vec![Value::Object(h)]));
+        group.insert("hooks".into(), Value::Array(vec![h]));
         Ok((self.event, Value::Object(group)))
     }
 

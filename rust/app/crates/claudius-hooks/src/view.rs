@@ -359,8 +359,9 @@ impl HooksScreen {
                     cwd,
                     event,
                     index,
+                    group,
                 } => {
-                    let fut = data.remove(scope, &cwd, event, index);
+                    let fut = data.remove(scope, &cwd, event, index, group.as_ref());
                     self.settle_write(fut, generation, cx);
                 }
                 Out::SetDisabled {

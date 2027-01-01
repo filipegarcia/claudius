@@ -28,11 +28,25 @@ use claudius_core::js_string;
 use common::{Server, free_port, wait_until};
 use serde_json::{Value, json};
 
+/// The recording, with each of its hooks as one Claude Code runs
+/// (`settings_checks.rs`).
 fn fixture() -> Value {
-    js_string::parse(include_str!(
-        "../../claudius-core/tests/fixtures/skills_hooks_golden.json"
-    ))
-    .unwrap()
+    let mut text =
+        include_str!("../../claudius-core/tests/fixtures/skills_hooks_golden.json").to_owned();
+    for (from, to) in [
+        (r#"\"agent\":\"legacy-"#, r#"\"prompt\":\"legacy-"#),
+        (r#"\"agent\": \"legacy-"#, r#"\"prompt\": \"legacy-"#),
+        (r#"\"inf\",\"timeout\":1e400"#, r#"\"inf\",\"timeout\":1"#),
+        (r#"\"inf\",\"timeout\":null"#, r#"\"inf\",\"timeout\":1"#),
+        (
+            r#"\"inf\",\n            \"timeout\": null"#,
+            r#"\"inf\",\n            \"timeout\": 1"#,
+        ),
+    ] {
+        assert!(text.contains(from), "{from}");
+        text = text.replace(from, to);
+    }
+    js_string::parse(&text).unwrap()
 }
 
 /// Requests (group, a substring of the recorded URL or body) where Rust
