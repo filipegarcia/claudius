@@ -1110,8 +1110,8 @@ fn session_loops_endpoint_emits_max_age_ms() {
     };
     assert_eq!(by_id("c30")["maxAgeMs"], json!(2_592_000_000i64));
     assert_eq!(by_id("c14")["maxAgeMs"], json!(1_209_600_000i64));
-    assert_eq!(by_id("tu_once")["recurring"], json!(false));
-    assert!(by_id("tu_once").get("maxAgeMs").is_none());
+    assert_eq!(by_id("once1")["recurring"], json!(false));
+    assert!(by_id("once1").get("maxAgeMs").is_none());
 
     drop(server);
 }

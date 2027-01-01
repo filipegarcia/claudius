@@ -356,3 +356,74 @@ async fn fork_worktree_cwd_handles_non_string_source_cwd() {
     assert_eq!(fork_worktrees::fork_worktree_cwd("bad-cwd"), Ok(None));
     assert_eq!(fork_worktrees::fork_worktree_cwd("missing-dir"), Ok(None));
 }
+
+/// GF216: none of several forks at once loses its record.
+#[tokio::test(flavor = "multi_thread")]
+async fn forks_at_the_same_time_are_all_recorded() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    created(fork(&repo, "aaaa0000-source").await);
+    let threads: Vec<_> = (0..24)
+        .map(|i| {
+            std::thread::spawn(move || {
+                fork_worktrees::inherit_fork_worktree("aaaa0000-source", &format!("copy-{i}"))
+            })
+        })
+        .collect();
+    for t in threads {
+        assert!(t.join().unwrap().is_some());
+    }
+    let index = std::fs::read_to_string(fork_worktrees::index_file()).unwrap();
+    assert_eq!(fork_ids(&index).len(), 25);
+}
+
+/// GF498: a fork's folder is its worktree, also when that is gone or its
+/// record was lost.
+#[tokio::test]
+async fn a_fork_never_falls_back_to_the_main_checkout() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    let info = created(fork(&repo, "abcd0000-fork").await);
+    let home = Ok(Some((
+        info.path.clone(),
+        Some(repo.to_str().unwrap().to_owned()),
+    )));
+    let index = fork_worktrees::index_file();
+    std::fs::rename(&index, format!("{index}.aside")).unwrap();
+    assert_eq!(fork_worktrees::fork_home("abcd0000-fork"), home);
+    assert_eq!(fork_worktrees::fork_home("other000-chat"), Ok(None));
+    std::fs::rename(format!("{index}.aside"), &index).unwrap();
+    std::fs::remove_dir_all(&info.path).unwrap();
+    assert_eq!(fork_worktrees::fork_home("abcd0000-fork"), home);
+}
+
+/// GF498: nothing is started while it can't be known where.
+#[tokio::test]
+async fn an_unreadable_index_says_so_for_a_chat_that_names_a_worktree() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    let info = created(fork(&repo, "abcd1111-fork").await);
+    let id = "0c9d4f52-7a55-4b0f-9b7c-3f0a5f1c2e11";
+    static CONFIG: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let config = CONFIG.get_or_init(|| tempfile::tempdir().unwrap()).path();
+    assert!(paths::set_config_dir_override(config.to_path_buf()));
+    let dir = config.join("projects/-p");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |text: &str| {
+        let line = serde_json::json!({"type": "user", "cwd": repo, "sessionId": id,
+            "message": {"role": "user", "content": text}});
+        std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    };
+    let index = fork_worktrees::index_file();
+    chmod(&index, 0o200);
+    if !read_blocked(&index) {
+        return chmod(&index, 0o644);
+    }
+    write(&format!("edit {}/README.md", info.path));
+    let refused = fork_worktrees::fork_home(id);
+    write("hi");
+    let plain = fork_worktrees::fork_home(id);
+    chmod(&index, 0o644);
+    assert!(refused.unwrap_err().contains("EACCES"));
+    assert_eq!(plain, Ok(None));
+}

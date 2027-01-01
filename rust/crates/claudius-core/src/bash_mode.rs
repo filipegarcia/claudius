@@ -11,6 +11,7 @@
 //! <command>
 //! __claudius_ec=$?
 //! printf '%s\n' '__CLAUDIUS_BASH_END_<id>__' 1>&2
+//! printf '%s@%s\n' '__CLAUDIUS_BASH_END_<id>__' "${PWD-}"; \
 //! printf '%s:%d\n' '__CLAUDIUS_BASH_END_<id>__' "$__claudius_ec"
 //! ```
 //!
@@ -77,6 +78,9 @@ pub struct BashSession {
     destroyed: AtomicBool,
     /// Cloned by each command until it ends.
     running: Arc<()>,
+    /// Where the shell was after its last command. A new one goes on there,
+    /// where the TS starts again in `cwd` (GF707).
+    folder: Arc<Mutex<Option<String>>>,
 }
 
 impl BashSession {
@@ -92,7 +96,11 @@ impl BashSession {
 
     fn spawn_actor(cwd: &str, env: Option<Vec<(String, String)>>) -> BashSession {
         let (tx, rx) = mpsc::unbounded_channel();
+        let folder = Arc::<Mutex<Option<String>>>::default();
         let actor = Actor {
+            folder: folder.clone(),
+            start: cwd.to_owned(),
+            gone: None,
             cwd: cwd.to_owned(),
             env,
             tx: tx.downgrade(),
@@ -116,7 +124,19 @@ impl BashSession {
             tx,
             destroyed: AtomicBool::new(false),
             running: Arc::new(()),
+            folder,
         }
+    }
+
+    /// Before the first command: the shell starts in `folder`.
+    pub fn start_in(&self, folder: Option<String>) {
+        *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = folder;
+    }
+
+    /// The shell's folder after its last command, if one has ended.
+    pub fn folder(&self) -> Option<String> {
+        let folder = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
+        folder.clone()
     }
 
     /// Run one command (≤ `timeout`). Resolves once both streams saw the
@@ -173,12 +193,21 @@ fn bash_sessions() -> MutexGuard<'static, HashMap<String, Arc<BashSession>>> {
 
 /// `getOrCreateBashSession`: one shell per session id, anchored at the cwd
 /// it was first asked for.
-pub fn get_or_create_bash_session(session_id: &str, cwd: &str) -> Arc<BashSession> {
+/// A new one starts in `last`, if there is one.
+pub fn get_or_create_bash_session(
+    session_id: &str,
+    cwd: &str,
+    last: Option<String>,
+) -> Arc<BashSession> {
     let mut all = bash_sessions();
     // One whose task panicked answers nothing any more.
     all.retain(|id, bash| id != session_id || !bash.tx.is_closed());
     all.entry(session_id.to_owned())
-        .or_insert_with(|| Arc::new(BashSession::new(cwd)))
+        .or_insert_with(|| {
+            let bash = BashSession::new(cwd);
+            bash.start_in(last);
+            Arc::new(bash)
+        })
         .clone()
 }
 
@@ -423,6 +452,11 @@ impl Buffer {
 
 struct Actor {
     cwd: String,
+    folder: Arc<Mutex<Option<String>>>,
+    /// Where the next shell starts.
+    start: String,
+    /// The folder it should have started in.
+    gone: Option<String>,
     env: Option<Vec<(String, String)>>,
     /// For the shell's tasks and the timers. Weak, so the actor ends once
     /// the handle and every shell task are gone.
@@ -496,7 +530,7 @@ impl Actor {
                     return;
                 }
             }
-            if std::mem::take(&mut self.next)
+            while std::mem::take(&mut self.next)
                 && let Some(q) = self.queue.pop_front()
             {
                 self.ask_folder(q.timeout).await;
@@ -512,9 +546,24 @@ impl Actor {
             return;
         }
         let limit = folder::ANSWER.min(timeout);
-        self.silent = folder::ready_for_spawn(self.cwd.as_ref(), limit)
+        let last = self.last_folder().clone();
+        if let Some(last) = last.as_ref().filter(|l| **l != self.cwd)
+            // `/.`: it must be a folder that can be entered.
+            && let Err(e) = folder::ask_async(format!("{last}/.").into(), limit).await
+            && !folder::is_silent(&e)
+        {
+            self.gone = Some(last.clone());
+            *self.last_folder() = None;
+            return;
+        }
+        self.start = last.unwrap_or_else(|| self.cwd.clone());
+        self.silent = folder::ready_for_spawn(self.start.as_ref(), limit)
             .await
             .err();
+    }
+
+    fn last_folder(&self) -> MutexGuard<'_, Option<String>> {
+        self.folder.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The listeners' `this.child !== ownChild` gate.
@@ -577,7 +626,7 @@ impl Actor {
     ) -> std::io::Result<Option<u32>> {
         let mut cmd = tokio::process::Command::new(SHELL_PATH);
         cmd.args(["--norc", "--noprofile"])
-            .current_dir(&self.cwd)
+            .current_dir(&self.start)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
@@ -603,7 +652,7 @@ impl Actor {
                 claudius_agent::close_leaked_fds()
             });
         }
-        folder::test_hang(self.cwd.as_ref());
+        folder::test_hang(self.start.as_ref());
         let mut child = cmd.spawn()?;
         let pid = child.id();
         if let Some(pid) = pid {
@@ -688,6 +737,16 @@ impl Actor {
     }
 
     fn run_one(&mut self, command: &str, timeout: Duration, reply: Reply) {
+        if let Some(gone) = self.gone.take() {
+            let mut r = self.result(-1, false);
+            r.stderr = format!(
+                "The shell was started again, and the folder it was in can't be used any more: {gone}. This command wasn't run. The next one runs in {}.",
+                self.cwd
+            );
+            let _ = reply.send(r);
+            self.next = true;
+            return;
+        }
         self.ensure_child();
         let marker = format!("__CLAUDIUS_BASH_END_{}__", uuid::Uuid::new_v4().simple());
         let id = self.next_id;
@@ -701,7 +760,7 @@ impl Actor {
             }
         });
         let wrapped = format!(
-            "{command}\n__claudius_ec=$?\nprintf '%s\\n' '{marker}' 1>&2\nprintf '%s:%d\\n' '{marker}' \"$__claudius_ec\"\n"
+            "{command}\n__claudius_ec=$?\nprintf '%s\\n' '{marker}' 1>&2\nprintf '%s@%s\\n' '{marker}' \"${{PWD-}}\"; printf '%s:%d\\n' '{marker}' \"$__claudius_ec\"\n"
         );
         self.pending = Some(Pending {
             id,
@@ -727,7 +786,15 @@ impl Actor {
         if let Some(idx) = self.stdout.find_after_append(&needle, before) {
             let tail = &self.stdout.text[idx + marker_len + 1..];
             self.captured_exit_code = Some(leading_int(tail).unwrap_or(-1));
-            self.stdout.cut(idx);
+            // `<marker>@<folder>` is the line before it.
+            let folder = format!("{}@", &needle[..marker_len]);
+            let at = self.stdout.text[..idx].rfind(&folder);
+            if let Some(at) = at {
+                let line = self.stdout.text[at + folder.len()..idx].trim_end_matches('\n');
+                let line = (!line.is_empty()).then(|| line.to_owned());
+                *self.last_folder() = line;
+            }
+            self.stdout.cut(at.unwrap_or(idx));
             self.stdout_saw_marker = true;
             self.maybe_resolve();
         }

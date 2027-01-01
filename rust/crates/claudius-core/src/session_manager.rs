@@ -1385,7 +1385,7 @@ impl SessionManager {
             }
             return Ok(s);
         }
-        let Some(cwd) = sessions_store::home_cwd(id) else {
+        let Some(home) = sessions_store::home_cwd(id) else {
             tracing::debug!(
                 target: log::SESS_LOAD,
                 id,
@@ -1393,16 +1393,24 @@ impl SessionManager {
             );
             return Err(CreateError::Start("session not found".into()));
         };
+        // The TS resumes a worktree fork in the folder its transcript starts
+        // in, which is the main checkout (GF498).
+        let fork = crate::fork_worktrees::fork_home(id).map_err(CreateError::Start)?;
+        let (cwd, source) = match fork {
+            Some((worktree, source)) => (worktree, source.unwrap_or(home)),
+            None => (home.clone(), home),
+        };
         tracing::debug!(target: log::SESS_LOAD, id, cwd = %cwd, "[sess-load] getOrResumeSession: resuming from disk");
         let all = workspaces::list().unwrap_or_default();
         let spellings = crate::same_folder::Spellings::read();
-        let origin = all.iter().find(|w| w.root_path == spellings.of(&cwd));
+        let origin = all.iter().find(|w| w.root_path == spellings.of(&source));
         let default_mode = origin
             .and_then(|w| w.default_str("permissionMode"))
             .map(str::to_owned);
         let model = origin
             .and_then(|w| w.default_str("model"))
             .map(str::to_owned);
+        let model = crate::session::picked_model(&cwd, id).or(model);
         let default_agent = origin.and_then(|w| w.default_str("agent"));
         // Off the async workers: it reads the transcript.
         let (me, sid, dir) = (self.clone(), id.to_owned(), cwd.clone());

@@ -821,6 +821,11 @@ impl ChatState {
                 "Session stopped: max budget reached{spent}. Raise the cap in workspace settings to continue."
             )));
         }
+        if !self.pending_compact
+            && let Some(text) = r.and_then(claudius_core::turn_failure::chat_text)
+        {
+            self.errors.push(Value::String(text));
+        }
         // A tracked /compact that ended without a boundary failed.
         if self.pending_compact {
             self.pending_compact = false;
@@ -1323,11 +1328,23 @@ mod tests {
                 "Session stopped: max budget reached. Raise the cap in workspace settings to continue."
             )]
         );
-        // No compact in flight: nothing.
+        // No compact in flight: the limit (GF530), and nothing for a Stop.
         s.errors.clear();
         sdk(
             &mut s,
-            json!({ "type": "result", "subtype": "error_max_turns" }),
+            json!({ "type": "result", "subtype": "error_max_turns",
+                "errors": ["Reached maximum number of turns (5)"] }),
+        );
+        let text = s.errors[0].as_str().unwrap();
+        assert!(
+            text.starts_with("Stopped: reached the limit of 5 turns."),
+            "{text}"
+        );
+        s.errors.clear();
+        sdk(
+            &mut s,
+            json!({ "type": "result", "subtype": "error_during_execution", "is_error": true,
+                "terminal_reason": "aborted_streaming", "errors": ["Request was aborted."] }),
         );
         assert!(s.errors.is_empty());
     }

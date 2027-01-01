@@ -66,14 +66,23 @@ mod replay_buffer;
 /// The transcript-folder check at session start (CC 2.1.354).
 pub mod transcript_dir;
 
+/// What the user picked for this chat alone.
+mod picks;
 mod recovery;
 mod untaken;
 
 pub(crate) use elsewhere::Wait;
+pub use picks::picked_model;
 pub use recovery::Replay;
 
 pub use replay_buffer::BUFFER_CAP;
 use replay_buffer::{ReplayBuffer, Sent};
+
+/// The state bag's key of the `!` shell's folder. Not in the TS.
+const BASH_FOLDER_KEY: &str = "bashFolder";
+/// How long the reader waits for the time of a file that Claude just read.
+const READ_TIME: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// `recentDenials` keeps the last 20 permission denials (`/permissions` → Recent Denials).
 pub const RECENT_DENIALS_CAP: usize = 20;
 pub const TODO_TASK_TOOL_NAMES: [&str; 5] = [
@@ -295,6 +304,9 @@ struct State {
     folder_failed: bool,
     done: bool,
     is_replaying: bool,
+    /// What is replayed came after the list as it was, so after the user's
+    /// edits too ([`Session::resync_from_disk`]).
+    replays_news: bool,
     /// CC 2.1.301 — the resumed transcript's JSONL, as found on disk by
     /// [`crate::resumed_transcript::find_resumed_transcript_path`] during
     /// `start()`. `None` for fresh sessions and when no candidate exists.
@@ -484,6 +496,10 @@ struct State {
     /// `recentReadPaths`: every file the model has Read this session, in
     /// first-read order. Never pruned; re-seeded after each compaction.
     recent_read_paths: indexmap::IndexSet<String>,
+    /// What Claude has seen of each file, for the re-seed.
+    read_times: crate::read_paths::ReadTimes,
+    /// The folder the `!` shell was last in.
+    bash_folder: Option<String>,
     mid_turn_reminders: crate::reminders::ReminderQueue,
     /// `postWriteSnapshots`: post-Edit/Write hashes for the
     /// linter-modified-file reminder.
@@ -1022,6 +1038,10 @@ impl State {
                 let Some(task_id) = str_field("taskId").filter(|t| !t.is_empty()) else {
                     return;
                 };
+                // From before the list as it is, or the user's tick (GF590).
+                if self.is_replaying && at < self.latest_todos_at {
+                    return;
+                }
                 let status = str_field("status");
                 let subject = str_field("subject").filter(|s| !s.is_empty());
                 let list = self.latest_todos.get_or_insert_default();
@@ -1150,7 +1170,9 @@ impl State {
     /// construction one the live model never engaged with, so a replayed
     /// touch predates it.
     fn clear_manual_todo_override_for(&mut self, item_id: &str) {
-        if self.is_replaying || self.manual_todo_overrides.shift_remove(item_id).is_none() {
+        if self.is_replaying && !self.replays_news
+            || self.manual_todo_overrides.shift_remove(item_id).is_none()
+        {
             return;
         }
         self.persist_todo_overrides();
@@ -2472,6 +2494,8 @@ impl Session {
                 .collect();
             self.with(|st| st.manual_todo_overrides = overrides);
         }
+        let bash_folder = persisted.get(BASH_FOLDER_KEY).and_then(Value::as_str);
+        self.with(|st| st.bash_folder = bash_folder.map(str::to_owned));
         self.with(|st| st.is_replaying = true);
         // Off the async workers: a long chat takes a while to read.
         let me = self.arc();
@@ -2718,7 +2742,17 @@ impl Session {
         {
             let h = handle.clone();
             let abort = self.abort.clone();
+            let effort = picks::picked_effort(&persisted);
+            let me = self.arc();
             tokio::spawn(async move {
+                // Before the first message, which would run without it.
+                if let Some(level) = effort {
+                    tokio::select! {
+                        _ = me.apply_picked_effort(&h, &level) => {},
+                        _ = abort.cancelled() => {},
+                    }
+                }
+                drop(me);
                 loop {
                     tokio::select! {
                         m = rx.recv() => match m {
@@ -3530,6 +3564,7 @@ impl Session {
         let Some(h) = self.handle() else {
             return;
         };
+        self.keep_effort_pick(level);
         let settings = effort::build_effort_flag_settings(level, keep_ultracode);
         let _ = h.apply_flag_settings(settings.clone()).await;
         if !settings["effortLevel"].is_null() && !session_only {
@@ -4009,6 +4044,14 @@ impl Session {
             st.track_scheduled_loops(&msg, None, false);
             st.recent_read_paths.extend(read_paths);
         });
+        let seen = self.with(|st| st.read_times.note(&msg));
+        for path in seen {
+            // The time is the file's right after the read: Claude hasn't seen
+            // what is written later (GF820).
+            let modified = tokio::time::timeout(READ_TIME, tokio::fs::metadata(&path)).await;
+            let modified = modified.ok().and_then(|m| m.ok()?.modified().ok());
+            self.with(|st| st.read_times.set(path, modified));
+        }
         let moved_to = self.with(|st| st.keep_root(&mut msg));
         // A live `system/init` runs its hooks inside the broadcast (S28a).
         self.broadcast(json!({"type": "sdk", "message": msg}));
@@ -4047,6 +4090,7 @@ impl Session {
                 st.model = Some(new_model.clone());
                 st.model_raw = None;
             });
+            self.keep_model_pick(Some(&json!(new_model)));
             let off = self
                 .leave_auto_if_model_unsupported(Some(&new_model), None, false)
                 .await;
@@ -4942,7 +4986,8 @@ impl Session {
                     me.release_queue_holds(&order);
                 }
                 if !more {
-                    return me.flush_queue(&order, !theirs);
+                    // Releasing them may have failed (GF66).
+                    return me.flush_queue(&order, true);
                 }
             }
             tokio::time::sleep(NEXT_TURN).await;
@@ -4965,20 +5010,17 @@ impl Session {
         self.with(|st| st.queue.iter_mut().for_each(|r| r.held_by_stop = false));
     }
 
-    /// `reseedReadPathsAfterCompact` (B2.3): replay every Read path through
-    /// `seed_read_state(path, floored mtime)`. Best effort per path: a stat
-    /// failure (deleted, no permission) or a refused or failed seed skips it,
-    /// and so does a missing query (TS returns early, or throws per path).
+    /// `reseedReadPathsAfterCompact` (B2.3): replay every file Claude has read
+    /// whole through `seed_read_state(path, mtime)`, with its time at the
+    /// read: the CLI skips one that changed since, which then needs a new
+    /// read. The TS sends the time of now, and every path it was asked to
+    /// read (GF820). Best effort per path.
     async fn reseed_read_paths_after_compact(&self) {
         // An index walk over the live set: a path Read mid-pass is still
         // visited, as iterating a JS `Set` would.
         let mut i = 0;
-        while let Some(path) = self.with(|st| st.recent_read_paths.get_index(i).cloned()) {
+        while let Some((path, mtime)) = self.with(|st| st.read_times.get(i)) {
             i += 1;
-            let Ok(modified) = tokio::fs::metadata(&path).await.and_then(|m| m.modified()) else {
-                continue;
-            };
-            let mtime = crate::read_paths::floored_mtime_ms(modified);
             if let Some(h) = self.handle() {
                 let _ = h.seed_read_state(&path, mtime).await;
             }
@@ -5268,6 +5310,7 @@ impl Session {
 
     /// `resolvePermission(requestId, decision)`.
     pub fn resolve_permission(&self, request_id: &str, decision: PermissionDecision) -> bool {
+        let mut flush = true;
         let ok = self.with(|st| {
             let Some(p) = st.pending_permissions.shift_remove(request_id) else { return false };
             st.bus.mark_read(request_id);
@@ -5285,10 +5328,15 @@ impl Session {
                     // running, so broadcast the drop to idle.
                     st.broadcast_turn_status_if_changed();
                 }
+                // The turn goes on after any other one.
+                flush = non_blocking;
                 return true;
             }
             let input = if p.input.is_object() { p.input.clone() } else { json!({}) };
+            // The card offers no standing grant for it (SDK 0.3.339).
+            let once = p.meta.get("autoModeUnchecked").is_some_and(js::truthy);
             let destination = match &decision {
+                _ if once => None,
                 PermissionDecision::AllowAlwaysSession => Some("session".to_owned()),
                 PermissionDecision::AllowAlwaysSave { destination } => Some(destination.clone()),
                 _ => None,
@@ -5312,7 +5360,7 @@ impl Session {
             st.broadcast_turn_status_if_changed();
             true
         });
-        if ok {
+        if ok && flush {
             self.spawn_flush_queue();
         }
         ok
@@ -5945,6 +5993,7 @@ impl Session {
             model.as_ref(),
             title.as_deref(),
         );
+        self.keep_model_pick(model.as_ref());
         let is_default_pick = model.as_ref().and_then(Value::as_str) == Some("default");
         // An ended CLI's list is still at hand (its `initialize` reply), and
         // the Default row needs it to keep the saved model.
@@ -6046,7 +6095,7 @@ impl Session {
         // Auto-disable the advisor on any model change: not every model pairs
         // with every advisor (fable rejects them with a 400). Clear the file
         // too — `applyFlagSettings({advisorModel: null})` falls back to it.
-        if let Some(previous_advisor) = self.advisor_model() {
+        if let Some(previous_advisor) = self.advisor_model().filter(|a| !a.is_empty()) {
             if let Err(e) = settings::clear_user_advisor_model(&self.cwd) {
                 tracing::error!(target: log::SESSION, "[session.setModel] advisor settings write failed: {e}");
             }
@@ -6587,12 +6636,18 @@ impl Session {
         self.with(|st| {
             // Looked at again: the CLI may have sent some meanwhile.
             let mut added = 0;
+            // Read, not done by our CLI: the calls don't count as its, and the
+            // user's ticks stay, but for what was changed after them (GF590).
+            let todos = st.latest_todos.clone();
+            let since = st.latest_todos_at;
+            st.is_replaying = true;
             for ((m, by), at) in missing.into_iter().zip(times) {
                 let known = m.get("uuid").and_then(Value::as_str);
                 if known.is_none_or(|uuid| st.sent.has(uuid)) {
                     continue;
                 }
                 let m = crate::fork_lineage::with_forked_from(m, &forked);
+                st.replays_news = at.is_some_and(|a| a as f64 >= since);
                 st.note_outside(&m, at, by.as_deref(), &own);
                 st.track_scheduled_loops(&m, at, true);
                 let mut ev = json!({"type": "sdk", "message": m});
@@ -6601,6 +6656,13 @@ impl Session {
                 }
                 st.broadcast(ev);
                 added += 1;
+            }
+            st.is_replaying = false;
+            st.replays_news = false;
+            st.apply_manual_todo_overrides();
+            // The tabs took the lists they were sent as they stood there.
+            if added > 0 && (st.latest_todos != todos || !st.manual_todo_overrides.is_empty()) {
+                st.broadcast_todos();
             }
             tracing::debug!(
                 target: log::SESS_LOAD,
@@ -6808,7 +6870,11 @@ impl Session {
         sudo_password: Option<&str>,
         uuid: Value,
     ) -> Result<BashRun, &'static str> {
-        let bash = crate::bash_mode::get_or_create_bash_session(&self.id, &self.cwd);
+        let bash = crate::bash_mode::get_or_create_bash_session(
+            &self.id,
+            &self.cwd,
+            self.with(|st| st.bash_folder.clone()),
+        );
         let result = match crate::bash_mode::plan_bash_command(command, sudo_password, &uuid)? {
             crate::bash_mode::BashPlan::CompoundSudo => crate::bash_mode::BashExecResult {
                 stdout: String::new(),
@@ -6821,6 +6887,7 @@ impl Session {
                 bash.exec(&wrapped, crate::bash_mode::DEFAULT_TIMEOUT).await
             }
         };
+        self.keep_bash_folder(bash.folder());
         let block = crate::bash_mode::format_bash_io_block(command, &result.stdout, &result.stderr);
         let output = untaken::BashOutput {
             uuid: uuid.clone(),
@@ -6841,6 +6908,21 @@ impl Session {
             ..result
         };
         Ok(BashRun { uuid, result })
+    }
+
+    /// The `!` shell is in `folder` now.
+    fn keep_bash_folder(&self, folder: Option<String>) {
+        let folder = folder.filter(|f| *f != self.cwd);
+        self.with(|st| {
+            if st.bash_folder == folder {
+                return;
+            }
+            st.bash_folder = folder;
+            if !st.ephemeral {
+                let patch = Map::from_iter([(BASH_FOLDER_KEY.to_owned(), json!(st.bash_folder))]);
+                let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+            }
+        });
     }
 
     /// `end()` — close input, abort the CLI, settle every open prompt. In two

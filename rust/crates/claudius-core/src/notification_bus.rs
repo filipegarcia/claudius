@@ -475,14 +475,20 @@ pub fn map_event_to_kind_with(
             // then the start of Claude's reply, unless the workspace turned
             // previews off.
             let label = ctx.session_title.as_deref().unwrap_or(&ctx.cwd);
-            let body = ndb::session_idle_body(
-                label,
-                js::prop(field("message"), "result"),
-                opts.show_previews != Some(false),
-            );
+            let result = field("message").unwrap_or(&Value::Null);
+            let failed = crate::turn_failure::title(result);
+            let reply = match js::prop(Some(result), "result") {
+                None if failed.is_some() => {
+                    let errors = crate::turn_failure::errors(result);
+                    errors.first().map(|e| json!(e))
+                }
+                reply => reply.cloned(),
+            };
+            let body =
+                ndb::session_idle_body(label, reply.as_ref(), opts.show_previews != Some(false));
             mapped(
                 "session_idle",
-                "Claude finished a turn",
+                failed.unwrap_or("Claude finished a turn"),
                 Some(json!(body)),
                 None,
                 None,
@@ -1285,6 +1291,22 @@ mod tests {
             Ok(true)
         );
         assert!(k("session_idle", json!({"enabledKinds": 5})).is_err());
+    }
+
+    /// GF530.
+    #[test]
+    fn a_turn_that_failed_says_so() {
+        let inputs = HashMap::from([("s".to_owned(), 1.0)]);
+        let title = |message: Value| {
+            let ev = json!({"type": "sdk", "message": message});
+            let m = map_event_to_kind(&ev, &ctx(Some("s")), &inputs);
+            m.unwrap().unwrap().title
+        };
+        assert_eq!(title(json!({"type": "result"})), "Claude finished a turn");
+        assert_eq!(
+            title(json!({"type": "result", "subtype": "error_max_turns", "is_error": true})),
+            "Claude stopped at the turn limit"
+        );
     }
 
     #[test]

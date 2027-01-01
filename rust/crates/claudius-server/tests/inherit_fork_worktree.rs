@@ -135,6 +135,15 @@ fn rewound_fork_inherits_worktree_and_resumes_in_it() {
     let (st, resumed) = post_json(srv.port, "/api/sessions", &json!({ "resume": rewound_id }));
     assert_eq!(st, 200, "resume rewound: {resumed}");
     assert_eq!(resumed["cwd"], wt_path);
+
+    // 5. Nor does it once the worktree is gone (GF498): the start says so.
+    srv.stop(std::time::Duration::from_secs(20));
+    std::fs::remove_dir_all(&wt_path).unwrap();
+    let srv = Server::spawn(&world, &[]);
+    let (st, resumed) = post_json(srv.port, "/api/sessions", &json!({ "resume": rewound_id }));
+    assert_eq!(st, 200, "{resumed}");
+    assert_eq!(resumed["cwd"], wt_path);
+    assert!(!Path::new(&wt_path).exists());
 }
 
 #[test]

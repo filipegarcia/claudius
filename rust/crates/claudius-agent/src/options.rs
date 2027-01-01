@@ -512,8 +512,14 @@ impl Options {
             .filter(|f| !f.as_os_str().is_empty())
         {
             g.push(eq("--debug-file", f.display()));
-        } else if self.debug {
-            g.push("--debug".into());
+        } else {
+            if self.debug {
+                g.push("--debug".into());
+            }
+            if let Some(f) = sdk_debug_file(|k| std::env::var(k).ok()) {
+                // As the SDK, which shares the file (here the CLI makes it).
+                g.push(eq("--debug-file", f));
+            }
         }
         let prompt_tool = truthy(&self.permission_prompt_tool_name);
         if self.can_use_tool.is_some() {
@@ -717,10 +723,7 @@ impl Options {
         }
         // --- ProcessTransport ---
         env.remove("NODE_OPTIONS");
-        let debug_sdk = env
-            .get("DEBUG_CLAUDE_AGENT_SDK")
-            .map(|v| !v.is_empty() && v != "0" && v.to_lowercase() != "false")
-            .unwrap_or(false);
+        let debug_sdk = env.get("DEBUG_CLAUDE_AGENT_SDK").is_some_and(|v| is_on(v));
         if debug_sdk {
             env.insert("DEBUG".into(), "1".into());
         } else {
@@ -840,9 +843,62 @@ impl Options {
     }
 }
 
+/// The SDK's `xe`: how it reads a switch in the environment.
+fn is_on(v: &str) -> bool {
+    matches!(
+        crate::js::trim(&v.to_lowercase()),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+/// The process's SDK debug log, when `DEBUG_CLAUDE_AGENT_SDK` is on.
+fn sdk_debug_file(env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    static STEM: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| format!("sdk-{}.txt", uuid::Uuid::new_v4()));
+    if !env("DEBUG_CLAUDE_AGENT_SDK").is_some_and(|v| is_on(&v)) {
+        return None;
+    }
+    let config = env("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty());
+    let config = config.or_else(|| Some(format!("{}/.claude", env("HOME")?)))?;
+    Some(crate::node_path::join(&[&config, "debug", &STEM]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GF94.
+    #[test]
+    fn the_sdk_debug_switch_reads_as_in_the_sdk() {
+        let on = |v: &str| {
+            let env = HashMap::from([
+                ("DEBUG_CLAUDE_AGENT_SDK".to_owned(), v.to_owned()),
+                ("DEBUG".to_owned(), "mine".to_owned()),
+            ]);
+            let o = Options {
+                env: Some(env),
+                ..Options::default()
+            };
+            o.to_env().get("DEBUG").cloned()
+        };
+        for v in ["1", "true", "YES", " on "] {
+            assert_eq!(on(v).as_deref(), Some("1"), "{v}");
+        }
+        for v in ["", "0", "false", "no", "off", "2"] {
+            assert_eq!(on(v), None, "{v}");
+        }
+        let file = |v: &'static str| {
+            sdk_debug_file(move |k| match k {
+                "DEBUG_CLAUDE_AGENT_SDK" => Some(v.into()),
+                "HOME" => Some("/h".into()),
+                _ => None,
+            })
+        };
+        assert_eq!(file("off"), None);
+        let on = file("on").unwrap();
+        assert!(on.starts_with("/h/.claude/debug/sdk-"), "{on}");
+        assert_eq!(file("1").unwrap(), on);
+    }
 
     /// `query()` sets `process.env.CLAUDE_AGENT_SDK_VERSION` before copying
     /// the process env, so a parent's value never reaches the CLI; a custom

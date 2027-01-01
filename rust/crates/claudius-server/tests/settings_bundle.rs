@@ -54,7 +54,13 @@ fn fixture() -> &'static Value {
     F.get_or_init(|| {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/settings_bundle_golden.json");
-        js_string::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
+        // "Overwrite local" keeps the defaults that the backup doesn't have,
+        // where the TS removes them (GF1041).
+        const GONE: &str = r#"\"updatedAt\": 1700000185000,\n      \"lastOpenedAt\": 1700000143000\n"#;
+        const KEPT: &str = r#"\"updatedAt\": 1700000185000,\n      \"lastOpenedAt\": 1700000143000,\n      \"defaults\": {\n        \"permissionMode\": \"auto\"\n      }\n"#;
+        let text = std::fs::read_to_string(path).unwrap();
+        assert_eq!(text.matches(GONE).count(), 2);
+        js_string::parse(&text.replace(GONE, KEPT)).unwrap()
     })
 }
 

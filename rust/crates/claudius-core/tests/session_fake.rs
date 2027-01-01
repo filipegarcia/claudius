@@ -3358,6 +3358,7 @@ async fn a_compaction_reseeds_every_read_path() {
     }
     let read =
         |id: &str, p: &Path| tool_use(id, "Read", json!({"file_path": p.display().to_string()}));
+    let done = |id: &str| json!({"type": "tool_result", "tool_use_id": id, "content": "1\tx"});
     let compact = json!({"type": "system", "subtype": "compact_boundary",
                          "compact_metadata": {"trigger": "auto", "pre_tokens": 1000}});
     let script = json!({
@@ -3365,12 +3366,20 @@ async fn a_compaction_reseeds_every_read_path() {
         "turns": [
             {"match": "first", "steps": [
                 assistant_blocks(json!([read("t1", &a), tool_use("t2", "Bash", json!({"command": "cat /x"})),
-                                        read("t3", &gone), read("t4", &a)])),
+                                        read("t3", &gone), read("t4", &a),
+                                        // Not read whole, or not at all: Claude hasn't seen the file (GF820).
+                                        tool_use("t7", "Read", json!({"file_path": b.display().to_string(), "limit": 1})),
+                                        read("t8", &c)])),
+                tool_results(json!([done("t1"), done("t3"), done("t4"), done("t7"),
+                    {"type": "tool_result", "tool_use_id": "t8", "is_error": true, "content": "denied"}])),
                 // Only a system message's subtype counts.
                 {"type": "tool_progress", "subtype": "compact_boundary"},
             ]},
-            {"match": "second", "steps": [assistant_blocks(json!([read("t5", &b)])), compact]},
-            {"match": "third", "steps": [assistant_blocks(json!([read("t6", &c)])), compact]},
+            {"match": "alone", "steps": [compact]},
+            {"match": "second", "steps": [assistant_blocks(json!([read("t5", &b)])),
+                                          tool_results(json!([done("t5")])), compact]},
+            {"match": "third", "steps": [assistant_blocks(json!([read("t6", &c)])),
+                                         tool_results(json!([done("t6")])), compact]},
         ],
     });
     let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
@@ -3378,24 +3387,30 @@ async fn a_compaction_reseeds_every_read_path() {
     let mut sub = s.subscribe(None, None);
     until(&mut sub, is("ready")).await;
 
+    let (seed_a, seed_b, seed_c) = (seed_of(&a), seed_of(&b), seed_of(&c));
     turn(&s, &mut sub, "first").await;
-    turn(&s, &mut sub, "second").await;
-    assert_eq!(settled_seeds(&f, 2).await, vec![seed_of(&a), seed_of(&b)]);
+    turn(&s, &mut sub, "alone").await;
+    assert_eq!(settled_seeds(&f, 1).await, vec![seed_a.clone()]);
 
-    // A deleted file drops out; the set keeps growing across compactions.
-    let (seed_b, seed_c) = (seed_of(&b), seed_of(&c));
-    std::fs::remove_file(&a).unwrap();
+    // Someone else writes it: the time stays that of the read, so the CLI
+    // sees that Claude doesn't know the file as it is now.
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    let file = std::fs::File::options().write(true).open(&a).unwrap();
+    file.set_modified(later).unwrap();
+    assert_ne!(seed_of(&a), seed_a);
+    turn(&s, &mut sub, "second").await;
+    let want = vec![seed_a.clone(), seed_b.clone()];
+    assert_eq!(settled_seeds(&f, 3).await[1..], want);
     turn(&s, &mut sub, "third").await;
-    assert_eq!(settled_seeds(&f, 4).await[2..], [seed_b, seed_c]);
+    assert_eq!(settled_seeds(&f, 6).await[3..], [seed_a, seed_b, seed_c]);
     f.mgr.remove(&s.id).await;
 }
 
-/// A path Read while a re-seed pass is under way is still visited, as when
-/// iterating the live JS `Set`. (`d` lands while `b`'s seed is in flight: a
-/// full round trip after the message Reading it, which the consume loop
-/// handles first.)
+/// A path Read while a re-seed pass is under way doesn't upset it. Whether
+/// `d` is sent too depends on when its result lands: the CLI has just read it,
+/// so it knows the file either way.
 #[tokio::test]
-async fn a_read_during_the_reseed_pass_is_seeded_too() {
+async fn a_read_during_the_reseed_pass_is_no_trouble() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path().canonicalize().unwrap();
     let [a, b, d] = ["a.txt", "b.txt", "d.txt"].map(|n| dir.join(n));
@@ -3404,11 +3419,14 @@ async fn a_read_during_the_reseed_pass_is_seeded_too() {
     }
     let read =
         |id: &str, p: &Path| tool_use(id, "Read", json!({"file_path": p.display().to_string()}));
+    let done = |id: &str| json!({"type": "tool_result", "tool_use_id": id, "content": "1\tx"});
     let script = json!({
         // Each seed's answer is followed by a message Reading `d`.
-        "control": {"seed_read_state": {"$emit": [assistant_blocks(json!([read("t9", &d)]))]}},
+        "control": {"seed_read_state": {"$emit": [assistant_blocks(json!([read("t9", &d)])),
+                                                 tool_results(json!([done("t9")]))]}},
         "turns": [{"match": "go", "steps": [
             assistant_blocks(json!([read("t1", &a), read("t2", &b)])),
+            tool_results(json!([done("t1"), done("t2")])),
             {"type": "system", "subtype": "compact_boundary"},
         ]}],
     });
@@ -3417,10 +3435,9 @@ async fn a_read_during_the_reseed_pass_is_seeded_too() {
     let mut sub = s.subscribe(None, None);
     until(&mut sub, is("ready")).await;
     turn(&s, &mut sub, "go").await;
-    assert_eq!(
-        settled_seeds(&f, 3).await,
-        vec![seed_of(&a), seed_of(&b), seed_of(&d)]
-    );
+    let seeds = settled_seeds(&f, 2).await;
+    assert_eq!(seeds[..2], [seed_of(&a), seed_of(&b)]);
+    assert!(seeds[2..].iter().all(|s| *s == seed_of(&d)), "{seeds:?}");
     f.mgr.remove(&s.id).await;
 }
 
@@ -5465,5 +5482,162 @@ async fn deep_lines_show_their_card_and_end_their_turn() {
     assert!(reply("r1").contains(&format!(r#""updatedInput":{{"v":{deep}}}"#)));
     s.send_input("more", &[], SendOptions::default());
     until(&mut sub, |e| assistant_text(e) == Some("echo:more")).await;
+    f.mgr.remove(&s.id).await;
+}
+
+/// GF551: the model and the effort picked for a chat are still its own when
+/// its process comes back.
+#[tokio::test]
+async fn a_chat_comes_back_with_its_own_model_and_effort() {
+    let f = fixture();
+    let id = "6a1e3a1c-2a52-4c3e-9b0e-2f7f1a1c0c51";
+    blocks_transcript(&f, id, claudius_core::now_ms() - 60_000, &[json!([])]);
+    let flags = |f: &Fixture| -> Vec<Value> {
+        f.log()
+            .into_iter()
+            .filter(|m| m["request"]["subtype"] == "apply_flag_settings" || m["type"] == "user")
+            .map(|m| match m["type"] == "user" {
+                true => json!("user"),
+                false => m["request"]["settings"]["effortLevel"].clone(),
+            })
+            .collect()
+    };
+    let s = f.mgr.get_or_resume(id).await.unwrap();
+    s.set_model(Some("picked-model".into()), "picker")
+        .await
+        .unwrap();
+    s.set_effort("low", false, true).await;
+    f.mgr.remove(id).await;
+    assert_eq!(flags(&f), [json!("low")]);
+
+    let s = f.mgr.get_or_resume(id).await.unwrap();
+    let mut sub = s.subscribe(None, None);
+    turn(&s, &mut sub, "go").await;
+    let argv = std::fs::read_to_string(&f.argv).unwrap();
+    assert!(argv.contains("picked-model"), "{argv}");
+    // Before the first message, which then runs with it.
+    assert_eq!(flags(&f)[1..], [json!("low"), json!("user")]);
+
+    // A reset is kept too.
+    s.set_model(None, "picker").await.unwrap();
+    f.mgr.remove(id).await;
+    let s = f.mgr.get_or_resume(id).await.unwrap();
+    let mut sub = s.subscribe(None, None);
+    turn(&s, &mut sub, "again").await;
+    let argv = std::fs::read_to_string(&f.argv).unwrap();
+    assert!(!argv.contains("picked-model"), "{argv}");
+    f.mgr.remove(&s.id).await;
+}
+
+/// GF590: reading again what the transcript holds doesn't undo the user's
+/// ticks, and an old update doesn't change a newer list.
+#[tokio::test]
+async fn a_resync_keeps_the_users_ticks() {
+    let f = fixture();
+    let id = "6a1e3a1c-2a52-4c3e-9b0e-2f7f1a1c0c59";
+    let at = claudius_core::now_ms() - 600_000;
+    let item = |id: &str, status: &str| json!({"id": id, "content": id, "status": status});
+    let write = json!([{"type": "tool_use", "id": "toolu_w", "name": "TodoWrite",
+        "input": {"todos": [item("1", "pending"), item("2", "pending")]}}]);
+    let update = json!([{"type": "tool_use", "id": "toolu_u", "name": "TaskUpdate",
+        "input": {"taskId": "1", "status": "in_progress"}}]);
+    blocks_transcript(&f, id, at, std::slice::from_ref(&write));
+    let s = f.mgr.get_or_resume(id).await.unwrap();
+    s.update_todo_item("1", TodoItemAction::Complete).unwrap();
+    assert_eq!(
+        snapshot_todos(&s).await,
+        json!([item("1", "completed"), item("2", "pending")])
+    );
+    blocks_transcript(&f, id, at, &[write.clone(), update.clone()]);
+    // The watcher may have read it first.
+    s.resync_from_disk();
+    assert_eq!(s.manual_todo_overrides().len(), 1);
+    assert_eq!(
+        snapshot_todos(&s).await,
+        json!([item("1", "completed"), item("2", "pending")])
+    );
+
+    // What a terminal does after the tick counts.
+    let (now, mut last) = (claudius_core::now_ms(), update);
+    last[0]["id"] = json!("toolu_v");
+    let old = transcript_file(&f.cwd(), id);
+    let old = std::fs::read_to_string(old).unwrap();
+    blocks_transcript(&f, id, now + 1000, &[write, json!([]), last]);
+    let new = std::fs::read_to_string(transcript_file(&f.cwd(), id)).unwrap();
+    let last = new.lines().last().unwrap();
+    std::fs::write(transcript_file(&f.cwd(), id), format!("{old}{last}\n")).unwrap();
+    s.resync_from_disk();
+    assert!(s.manual_todo_overrides().is_empty());
+    assert_eq!(
+        snapshot_todos(&s).await,
+        json!([item("1", "in_progress"), item("2", "pending")])
+    );
+    f.mgr.remove(id).await;
+}
+
+/// GF707: the `!` shell of a chat that came back is where the last one was.
+#[tokio::test]
+async fn the_shell_goes_on_in_its_last_folder() {
+    let f = fixture();
+    let id = "6a1e3a1c-2a52-4c3e-9b0e-2f7f1a1c0c77";
+    blocks_transcript(&f, id, claudius_core::now_ms() - 60_000, &[json!([])]);
+    let sub = format!("{}/my folder", f.cwd());
+    std::fs::create_dir(&sub).unwrap();
+    let run = async |s: &Session, command: &str| {
+        let run = s.run_bash_command(command, None, json!("b1")).await;
+        run.unwrap().result
+    };
+    let s = f.mgr.get_or_resume(id).await.unwrap();
+    assert_eq!(run(&s, "cd 'my folder'; printf here").await.stdout, "here");
+    f.mgr.remove(id).await;
+
+    let s = f.mgr.get_or_resume(id).await.unwrap();
+    assert_eq!(run(&s, "pwd -P").await.stdout, sub);
+    // After one that ended the shell, too.
+    run(&s, "exit 3").await;
+    assert_eq!(run(&s, "pwd -P").await.stdout, sub);
+    f.mgr.remove(id).await;
+
+    // No folder any more: the command doesn't run somewhere else.
+    std::fs::remove_dir(&sub).unwrap();
+    std::fs::write(&sub, "a file").unwrap();
+    let s = f.mgr.get_or_resume(id).await.unwrap();
+    let refused = run(&s, "touch ran").await;
+    assert!(refused.stderr.contains("can't be used any more"));
+    assert!(!f.cwd.path().join("ran").exists());
+    assert_eq!(run(&s, "pwd -P").await.stdout, f.cwd());
+    f.mgr.remove(id).await;
+}
+
+/// GF65: a call that auto mode couldn't check is allowed once, whatever the
+/// answer asks for.
+#[tokio::test]
+async fn an_unchecked_call_gets_no_standing_grant() {
+    let ask = json!({"$control": {"subtype": "can_use_tool", "tool_name": "Bash",
+        "input": {"command": "ls"}, "tool_use_id": "toolu_1", "auto_mode_unchecked": true,
+        "permission_suggestions": [{"type": "addRules", "behavior": "allow", "destination": "session",
+            "rules": [{"toolName": "Bash", "ruleContent": "ls:*"}]}]}});
+    let script = json!({"turns": [{"match": "go", "steps": [ask, {"$text": "$LAST"}]}]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    s.send_input("go", &[], SendOptions::default());
+    let ask = until(&mut sub, is("permission_request"))
+        .await
+        .pop()
+        .unwrap();
+    assert_eq!(ask["autoModeUnchecked"], true, "{ask}");
+    let id = ask["requestId"].as_str().unwrap();
+    assert!(s.resolve_permission(id, PermissionDecision::AllowAlwaysSession));
+    until(&mut sub, |e| assistant_text(e).is_some()).await;
+    let answer = |m: &Value| m["response"]["response"]["behavior"] == "allow";
+    let answer = f.log().into_iter().find(answer).unwrap();
+    assert!(
+        answer["response"]["response"]
+            .get("updatedPermissions")
+            .is_none(),
+        "{answer}"
+    );
     f.mgr.remove(&s.id).await;
 }

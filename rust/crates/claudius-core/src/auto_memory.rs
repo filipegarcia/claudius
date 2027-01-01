@@ -871,6 +871,7 @@ pub fn patch_memory_file(
             &dir,
             &input.filename,
             &parsed.name,
+            &parsed.description,
             &string_of(&description)?,
         )?;
     }
@@ -933,45 +934,123 @@ fn read_memory_index_for_edit(index_path: &str) -> Result<Option<(String, Editab
     }
 }
 
-/// `replaceMemoryIndexLine`: the first index line holding `(<filename>)`
-/// rewritten; nothing written when there's none.
+/// The links to `filename` in an index line, `[text](<filename>)`.
+fn links_to(line: &str, filename: &str) -> Vec<std::ops::Range<usize>> {
+    let marker = format!("]({filename})");
+    let mut found: Vec<std::ops::Range<usize>> = Vec::new();
+    for (at, _) in line.match_indices(&marker) {
+        let from = found.last().map_or(0, |l| l.end);
+        // The `[` that the `]` at `at` closes: a name may hold brackets too.
+        let mut depth = 0;
+        let open = line[from..at].char_indices().rev().find(|(_, c)| {
+            match c {
+                ']' => depth += 1,
+                '[' if depth == 0 => return true,
+                '[' => depth -= 1,
+                _ => {}
+            }
+            false
+        });
+        if let Some((open, _)) = open {
+            found.push(from + open..at + marker.len());
+        }
+    }
+    found
+}
+
+/// The text after the link when `line` is an entry of `filename` and of no
+/// other memory: a list item that starts with its link.
+fn entry_text<'a>(line: &'a str, filename: &str) -> Option<&'a str> {
+    let links = links_to(line, filename);
+    let link = links.first()?;
+    let bullet = line[..link.start].trim();
+    (matches!(bullet, "-" | "*" | "+") && line.matches("](").count() == links.len())
+        .then(|| &line[link.end..])
+}
+
+/// `replaceMemoryIndexLine`, for the first entry of the file. The TS writes
+/// over the first line that mentions it, and what was written there by hand
+/// is gone (GF1022): here the line is made anew only if its text is the old
+/// description, and in other text only the old description changes.
 fn replace_memory_index_line(
     dir: &str,
     filename: &str,
     name: &str,
+    was: &str,
     description: &str,
 ) -> Result<(), FsError> {
     let index_path = node_path::join(&[dir, "MEMORY.md"]);
     let Some((existing, encoding)) = read_memory_index_for_edit(&index_path)? else {
         return Ok(());
     };
-    let marker = format!("({filename})");
     let mut lines: Vec<String> = existing.split('\n').map(str::to_owned).collect();
-    let Some(line) = lines.iter_mut().find(|l| l.contains(&marker)) else {
+    let Some((line, text)) = lines.iter_mut().find_map(|l| {
+        let text = entry_text(l, filename)?.to_owned();
+        Some((l, text))
+    }) else {
         return Ok(());
     };
-    *line = format!("- [{name}]({filename}) \u{2014} {description}");
+    let cr = if line.ends_with('\r') { "\r" } else { "" };
+    let bare = text
+        .trim()
+        .trim_start_matches(['\u{2014}', '\u{2013}', '-', ':'])
+        .trim();
+    if bare.is_empty() || bare == was.trim() {
+        *line = format!("- [{name}]({filename}) \u{2014} {description}{cr}");
+    } else if !was.trim().is_empty()
+        && bare
+            .strip_prefix(was.trim())
+            .is_some_and(|more| !more.starts_with(char::is_alphanumeric))
+    {
+        let was = was.trim();
+        let at = line.len() - text.len() + text.find(was).unwrap_or_default();
+        line.replace_range(at..at + was.len(), description);
+    } else {
+        return Ok(());
+    }
     write_encoded(&index_path, &lines.join("\n"), encoding, dir)
 }
 
-/// `removeMemoryIndexLine`: every index line holding `(<filename>)` dropped;
-/// nothing written when there's none.
+/// `line` without its links to `filename`: one in a list goes with its
+/// comma, and of one in a sentence the name stays.
+fn without_links(line: &str, filename: &str) -> String {
+    let links = links_to(line, filename);
+    let listed = line.matches("](").count() > links.len();
+    let mut line = line.to_owned();
+    for link in links.into_iter().rev() {
+        let after = line[link.end..].strip_prefix(',').filter(|_| listed);
+        if let Some(after) = after {
+            let end = line.len() - after.trim_start_matches(' ').len();
+            line.replace_range(link.start..end, "");
+        } else if listed && line[..link.start].trim_end().ends_with(',') {
+            let start = line[..link.start].trim_end().len() - 1;
+            line.replace_range(start..link.end, "");
+        } else {
+            let text = line[link.start + 1..link.end - filename.len() - 3].to_owned();
+            line.replace_range(link, &text);
+        }
+    }
+    line
+}
+
+/// `removeMemoryIndexLine`: the entries of the file dropped. Of any other
+/// line only the link goes, where the TS drops every line that mentions the
+/// file, with its notes and links to other memories (GF1022).
 fn remove_memory_index_line(dir: &str, filename: &str) -> Result<(), FsError> {
     let index_path = node_path::join(&[dir, "MEMORY.md"]);
     let Some((existing, encoding)) = read_memory_index_for_edit(&index_path)? else {
         return Ok(());
     };
-    let marker = format!("({filename})");
-    let lines: Vec<&str> = existing.split('\n').collect();
-    let kept: Vec<&str> = lines
-        .iter()
-        .copied()
-        .filter(|l| !l.contains(&marker))
+    let kept: Vec<String> = existing
+        .split('\n')
+        .filter(|l| entry_text(l, filename).is_none())
+        .map(|l| without_links(l, filename))
         .collect();
-    if kept.len() == lines.len() {
+    let kept = kept.join("\n");
+    if kept == existing {
         return Ok(());
     }
-    write_encoded(&index_path, &kept.join("\n"), encoding, dir)
+    write_encoded(&index_path, &kept, encoding, dir)
 }
 
 /// `text.replace(/^---\n[\s\S]*?\n---\n?/, "")`: a leading `--- … ---`
@@ -1101,6 +1180,18 @@ fn strip_html_comments(text: &str) -> String {
     }
 }
 
+/// Where the comment starts that `text` never closes.
+fn unclosed_comment(text: &str) -> Option<usize> {
+    let mut cursor = 0;
+    loop {
+        let start = cursor + text[cursor..].find("<!--")?;
+        match text[start + 4..].find("-->") {
+            Some(end) => cursor = start + 4 + end + 3,
+            None => return Some(start),
+        }
+    }
+}
+
 /// `appendMemoryIndex(projectCwd, filename, name, description)`: nothing
 /// when a line already names `(<filename>)`; a 413 when the index would
 /// pass the read limit; a 409 when `MEMORY.md` is in an unsupported encoding.
@@ -1122,13 +1213,23 @@ pub fn append_memory_index(
     if existing.contains(&format!("({filename})")) {
         return Ok(Ok(()));
     }
-    let line = format!("- [{name}]({filename}) \u{2014} {description}\n");
-    let sep = if !existing.is_empty() && !existing.ends_with('\n') {
+    let eol = if existing.contains("\r\n") {
+        "\r\n"
+    } else {
         "\n"
+    };
+    let line = format!("- [{name}]({filename}) \u{2014} {description}{eol}");
+    // Not inside a comment that isn't closed (GF1022): before its line.
+    let (head, tail) = existing.split_at(match unclosed_comment(&existing) {
+        Some(at) => existing[..at].rfind('\n').map_or(0, |nl| nl + 1),
+        None => existing.len(),
+    });
+    let sep = if !head.is_empty() && !head.ends_with('\n') {
+        eol
     } else {
         ""
     };
-    let next = format!("{existing}{sep}{line}");
+    let next = format!("{head}{sep}{line}{tail}");
     if measure_memory_index_loaded_bytes(&next) > MEMORY_INDEX_READ_LIMIT_BYTES {
         return Ok(Err(Refusal::new(
             413,
@@ -1490,5 +1591,68 @@ mod tests {
                 .unwrap()
                 .starts_with(&[0xef, 0xbb, 0xbf])
         );
+    }
+
+    /// GF1022: what `MEMORY.md` says besides the file's own entry stays.
+    #[test]
+    fn the_index_keeps_what_was_written_by_hand() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let home = format!("{}/home", root.display());
+        let cwd = format!("{}/project", root.display());
+        let index = format!("{}/MEMORY.md", auto_memory_dir(&home, &cwd));
+        let add = |name: &str| {
+            let input = WriteMemoryInput {
+                filename: format!("{name}.md"),
+                type_: "user".into(),
+                name: name.into(),
+                description: format!("about {name}"),
+                body: "b".into(),
+            };
+            write_memory_file(&home, &cwd, &input, 1_000)
+                .unwrap()
+                .unwrap();
+        };
+        let describe = |name: &str, text: &str| {
+            let input = PatchMemoryInput {
+                filename: format!("{name}.md"),
+                description: Some(Value::String(text.into())),
+                ..Default::default()
+            };
+            patch_memory_file(&home, &cwd, &input, 2_000)
+                .unwrap()
+                .unwrap();
+        };
+        let delete = |name: &str| {
+            delete_memory_file(&home, &cwd, &format!("{name}.md"))
+                .unwrap()
+                .unwrap();
+        };
+        let put = |text: &str| std::fs::write(&index, text).unwrap();
+        let is = |text: &str| assert_eq!(std::fs::read_to_string(&index).unwrap(), text);
+
+        add("x");
+        add("y");
+        is("- [x](x.md) \u{2014} about x\n- [y](y.md) \u{2014} about y\n");
+        put(
+            "- Builds: [x](x.md), [y](y.md) - read both before a release\n\
+             see [x](x.md) first\r\n- [x](x.md) \u{2014} about x (old)\r\n- [y](y.md)\r\n",
+        );
+        describe("x", "new");
+        is(
+            "- Builds: [x](x.md), [y](y.md) - read both before a release\n\
+            see [x](x.md) first\r\n- [x](x.md) \u{2014} new (old)\r\n- [y](y.md)\r\n",
+        );
+        describe("y", "all");
+        delete("x");
+        is("- Builds: [y](y.md) - read both before a release\n\
+            see x first\r\n- [y](y.md) \u{2014} all\r\n");
+        put("- [y](y.md) \u{2014} my own words\n<!-- open\n");
+        describe("y", "other");
+        add("z");
+        is("- [y](y.md) \u{2014} my own words\n- [z](z.md) \u{2014} about z\n<!-- open\n");
+        put("- a: [z](z.md), [y](y.md)");
+        delete("y");
+        is("- a: [z](z.md)");
     }
 }

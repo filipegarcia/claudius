@@ -21,7 +21,9 @@ use claudius_core::session::{
     NewMessage, PermissionDecision, PlanDecision, Session, SetModelError, Submitted, Subscription,
     TodoItemAction, TodosClearReason,
 };
-use claudius_core::{is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces};
+use claudius_core::{
+    fork_worktrees, is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces,
+};
 use futures::StreamExt;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
@@ -308,8 +310,9 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if let Some(r) = &resume
         && app.mgr.wait_closed(r).await
     {
-        cwd = sessions_store::home_cwd(r);
-        if cwd.is_none() {
+        // Looked up again below, a fork's worktree first.
+        cwd = None;
+        if sessions_store::home_cwd(r).is_none() {
             return not_found();
         }
     }
@@ -317,7 +320,13 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     let mut origin: Option<workspaces::Workspace> = None;
     if cwd.is_none()
         && let Some(r) = &resume
-        && let Some((wt, source)) = trusted_cwd::fork_worktree_cwd(r)
+        && let Some((wt, source)) = match fork_worktrees::fork_home(r) {
+            Ok(home) => home,
+            Err(why) => {
+                let body = json!({"error": why, "name": "Error"});
+                return json(StatusCode::INTERNAL_SERVER_ERROR, body);
+            }
+        }
     {
         cwd = Some(wt);
         origin = source.and_then(|s| all.iter().find(|w| w.root_path == s).cloned());
@@ -374,13 +383,24 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     // TS hands every field to `new Session` untyped: each option has its own
     // test there, and a wrong type is dropped, printed with `${}` or fails
     // the start — never a 400 (S27d).
-    let merged = merge_defaults(&body, &defaults);
+    let mut merged = merge_defaults(&body, &defaults);
+    // The chat's own pick, which the TS loses when its process ends (GF551).
+    if let (Some(resume), Some(cwd)) = (&resume, &cwd)
+        && body.get("model").is_none_or(Value::is_null)
+        && let Some(model) = claudius_core::session::picked_model(cwd, resume)
+    {
+        // The CLI doesn't start with the two alike.
+        if merged.get("fallbackModel") == Some(&json!(model)) {
+            merged.remove("fallbackModel");
+        }
+        merged.insert("model".into(), json!(model));
+    }
     let mut opts = create_options::from_create_body(&merged, &body);
     // CC 2.1.292 / 2.1.317 / 2.1.352: a resume keeps plan mode (or a
     // user-picked Manual when the default isn't narrower) unless the request
     // names a mode itself.
     if let (Some(resume), Some(cwd)) = (&resume, &cwd)
-        && body.get("permissionMode").is_none_or(Value::is_null)
+        && !body.contains_key("permissionMode")
     {
         // Off the async workers: it reads the transcript.
         let (mgr, id, dir) = (app.mgr.clone(), resume.clone(), cwd.clone());
@@ -617,6 +637,7 @@ async fn stream(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-cache, no-transform"),
     );
+    h.insert(header::CONNECTION, HeaderValue::from_static("keep-alive"));
     h.insert("x-accel-buffering", HeaderValue::from_static("no"));
     resp
 }
@@ -967,7 +988,7 @@ fn resume_mode(app: &AppState, id: &str) -> Option<String> {
     if !is_uuid(id) {
         return None;
     }
-    let (cwd, source) = match trusted_cwd::fork_worktree_cwd(id) {
+    let (cwd, source) = match fork_worktrees::fork_home(id).ok().flatten() {
         Some((wt, source)) => (wt, source),
         None => {
             let cwd = sessions_store::home_cwd(id)?;
@@ -1857,7 +1878,6 @@ async fn advisor_post(
 
 /// `dev-broadcast`: push an arbitrary event through `Session::broadcast` (the
 /// same funnel as live events: stamp, buffer, snapshot capture, fan out).
-/// TODO S31: TS's broadcast also feeds the notification bus.
 async fn dev_broadcast(
     State(app): State<AppState>,
     Path(id): Path<String>,

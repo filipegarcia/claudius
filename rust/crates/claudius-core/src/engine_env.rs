@@ -18,7 +18,8 @@ pub fn engine_env_from(
 ) -> HashMap<String, String> {
     let settings_path = node_path::join(&[home, ".claude", "settings.json"]);
     if let Ok(bytes) = std::fs::read(Path::new(&settings_path))
-        && let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes)
+        && let Ok(Value::Object(root)) =
+            serde_json::from_slice::<Value>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
         && let Some(Value::Object(user_env)) = root.get("env")
     {
         for (k, v) in user_env {
@@ -47,7 +48,7 @@ mod tests {
         std::fs::create_dir_all(&claude_dir).unwrap();
         std::fs::write(
             claude_dir.join("settings.json"),
-            r#"{"env":{"FOO":"from-settings","ONLY_SETTINGS":"yes","NUM":42}}"#,
+            "\u{feff}{\"env\":{\"FOO\":\"from-settings\",\"ONLY_SETTINGS\":\"yes\",\"NUM\":42}}",
         )
         .unwrap();
 
