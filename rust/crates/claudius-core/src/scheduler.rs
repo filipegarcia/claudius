@@ -1500,6 +1500,26 @@ impl Scheduler {
     /// without its result yet is recorded as [`RUN_INTERRUPTED`]); waits up
     /// to 5 s for them to finish.
     pub async fn shutdown(&self) {
+        // The closes have limits of their own.
+        self.close_runs().await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.runs_ended()).await;
+        // The runs have ended: the next Claudius may take the jobs over.
+        self.release_lock();
+    }
+
+    /// The parts of [`Scheduler::shutdown`] for a caller with one limit for
+    /// everything it stops: this until it has ended or the time is up, then,
+    /// once no CLI is left, [`Scheduler::release_lock`].
+    pub async fn stop(&self) {
+        self.close_runs().await;
+        self.runs_ended().await;
+    }
+
+    pub fn release_lock(&self) {
+        self.lock.release();
+    }
+
+    async fn close_runs(&self) {
         if let Some(t) = lock(&self.retry).take() {
             t.abort();
         }
@@ -1518,20 +1538,18 @@ impl Scheduler {
             st.queries.values().cloned().collect()
         };
         futures::future::join_all(queries.iter().map(|q| q.close())).await;
-        let idle = async {
-            loop {
-                let woken = self.fires.idle.notified();
-                tokio::pin!(woken);
-                woken.as_mut().enable();
-                if self.fires.count.load(Ordering::SeqCst) == 0 {
-                    return;
-                }
-                woken.await;
+    }
+
+    async fn runs_ended(&self) {
+        loop {
+            let woken = self.fires.idle.notified();
+            tokio::pin!(woken);
+            woken.as_mut().enable();
+            if self.fires.count.load(Ordering::SeqCst) == 0 {
+                return;
             }
-        };
-        let _ = tokio::time::timeout(Duration::from_secs(5), idle).await;
-        // The runs have ended: the next Claudius may take the jobs over.
-        self.lock.release();
+            woken.await;
+        }
     }
 
     /// While another process holds the lock, [`Scheduler::boot`] again every

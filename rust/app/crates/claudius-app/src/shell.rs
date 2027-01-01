@@ -66,7 +66,7 @@ use gpui_kit::{
 };
 
 use crate::chat::{ChatPage, ChatSync, LiveChat, bound_tab_state};
-use crate::data::{ActiveSessionState, ShellChange, ShellData, WorkspaceIcon};
+use crate::data::{ActiveSessionState, ShellChange, ShellData, WorkspaceIcon, active_tab_status};
 use crate::nav::FocusLevel;
 use crate::pane::{Claim, PaneId};
 use crate::rail::LiveRail;
@@ -222,6 +222,8 @@ pub struct Shell {
     live_composer: Option<Arc<LiveComposer>>,
     /// One view per recently shown tab, most recent last.
     chat_views: Vec<(String, Entity<TranscriptView>)>,
+    /// The settings the pop-outs' transcripts last got (GF45).
+    pub(crate) display: Option<crate::status::Display>,
     /// What the transcripts' cards read from their host (U06a).
     pub(crate) cards: crate::card_host::CardHost,
     /// What the transcripts' working row and prompts read (U27).
@@ -590,6 +592,7 @@ impl Shell {
             composer_target: live_composer.clone().map(|c| c as Arc<dyn ComposerTarget>),
             live_composer,
             chat_views: Vec::new(),
+            display: None,
             cards: Default::default(),
             row_host: Default::default(),
             live_status,
@@ -662,7 +665,11 @@ impl Shell {
             main_window: window.window_handle(),
             detached_chats: Default::default(),
             claim: None,
-            tab: WindowTab::new(),
+            tab: {
+                let tab = WindowTab::new();
+                crate::quit::watch(tab.lanes(), cx);
+                tab
+            },
             icons: HashMap::new(),
             store,
             window_hidden: false,
@@ -810,10 +817,10 @@ impl Shell {
             return;
         }
         // An open overlay (U10a) is modal: its field keeps the keys. So is
-        // the file-permissions modal (U18f), and "Close all tabs"' confirm
-        // (U35a).
+        // the file-permissions modal (U18f), and a question that stands in
+        // for a `confirm()` (U35a).
         if self.main_overlay_kind().is_some()
-            || self.confirm.is_some()
+            || self.confirm_open(cx)
             || self.file_permissions_modal().is_some()
             || self.bash_viewer().is_some()
         {
@@ -859,12 +866,15 @@ impl Shell {
                 crate::row_host::on_row_action(cx.entity().downgrade(), PaneId::Main);
             let on_pill_action =
                 crate::pill_host::on_pill_action(cx.entity().downgrade(), PaneId::Main);
+            let on_inject_draft =
+                crate::card_host::on_inject_draft(cx.entity().downgrade(), PaneId::Main);
             let id = tab.clone();
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, id, theme, cx);
                 v.set_on_action(on_action);
                 v.set_on_row_action(on_row_action);
                 v.set_on_pill_action(on_pill_action);
+                v.set_on_inject_draft(on_inject_draft);
                 v
             });
             self.chat_views.push((tab, view.clone()));
@@ -950,7 +960,7 @@ impl Shell {
                     |this, _, ev, window, cx| this.on_status_event(ev, window, cx),
                 ));
                 self._subscriptions.push(cx.observe(&view, |this, _, cx| {
-                    crate::status::sync_transcript_clock(this, cx);
+                    crate::status::sync_transcripts(this, cx);
                 }));
                 self.status_view = Some(view);
             }
@@ -1401,8 +1411,41 @@ impl Shell {
             for t in &mut views {
                 t.split = t.id == sid;
             }
+            self.follow_split_tab(sid, &mut views);
         }
         views
+    }
+
+    /// The split pane's tab shows the live state and title that pane has
+    /// (`splitLive`, ChatSurface.tsx:2990), from its own stream.
+    fn follow_split_tab(&self, sid: &str, views: &mut [crate::tabs::TabView]) {
+        let Some(tab) = views.iter_mut().find(|t| t.id == sid) else {
+            return;
+        };
+        let (state, title) = match &self.split.chat {
+            Some(slot) => {
+                let shown = slot.chat.page_state();
+                if shown.session_id.as_deref() != Some(sid) {
+                    return;
+                }
+                let state = (!slot.chat.is_resting()).then(|| crate::chat::tab_state(&shown));
+                (state, shown.session_title.as_str().map(str::to_owned))
+            }
+            None => return,
+        };
+        if let Some(state) = state {
+            tab.status = active_tab_status(state);
+        }
+        let Some(ws) = self.state.chat_workspace().filter(|_| title.is_some()) else {
+            return;
+        };
+        if let (Some(strip), Some(title)) = (self.state.strip(&ws.id), title) {
+            let sessions = self.state.sessions(&ws.id);
+            let live = Some((sid, title.as_str()));
+            tab.label = strip
+                .view_titled(sid, sessions, None, live, self.now_year)
+                .label;
+        }
     }
 
     /// The state, for tests and the screens.
@@ -1669,13 +1712,15 @@ impl Shell {
     fn load_sessions(&mut self, workspace: String, cx: &mut Context<Self>) {
         // The mounted chat's workspace reads the chat's merged list, as
         // `ChatSurface` reads `session.sessions` (U04e); the others ask the
-        // data source. A resting chat is unmounted and has no list of its own.
-        if let Some(slot) = self
+        // data source. A resting chat has none until it polled.
+        let list = self
             .chat
             .as_ref()
-            .filter(|c| c.workspace == workspace && !c.chat.is_resting())
-        {
-            let rows = crate::chat::session_rows(&slot.chat.state().sessions);
+            .filter(|c| c.workspace == workspace)
+            .map(|c| c.chat.snapshot())
+            .filter(|s| s.resting.is_none() || !s.state.sessions.is_empty());
+        if let Some(snap) = list {
+            let rows = crate::chat::session_rows(&snap.state.sessions);
             self.state.sessions_loaded(&workspace, rows);
             cx.notify();
             return;
@@ -2208,6 +2253,13 @@ impl Shell {
         screen.update(cx, |s, cx| s.sync(scope, theme, cx));
     }
 
+    /// Off, focus, zen (`useFocusMode`'s `cycle`).
+    pub(crate) fn cycle_focus(&mut self, cx: &mut Context<Self>) {
+        self.state.cycle_focus();
+        self.persist_ui();
+        cx.notify();
+    }
+
     /// Focus mode and the route memory into the store (`useFocusMode`'s
     /// write, `WorkspaceSwitcher`'s `setLastPath(activeId, pathname)`,
     /// WorkspaceSwitcher.tsx:160-163). No `WorkspaceSwitcher` is mounted
@@ -2368,9 +2420,17 @@ impl Shell {
         let route = self.state.route();
         // The Git page's new chat boots its own session over any tab.
         let new_chat = self.new_chat.take().filter(|(at, _)| at == ws);
-        let href = match &new_chat {
-            Some((_, query)) => format!("{PAGE_ORIGIN}{}?{query}", route.pathname()),
-            None => format!("{PAGE_ORIGIN}{}", route.path()),
+        // A session a pop-out just handed back is named: the boot would read
+        // the saved tabs, and the save with it may still be on its way.
+        let handed_over = self
+            .state
+            .strip(ws)
+            .and_then(|s| s.active())
+            .filter(|id| self.is_handed_over(id, cx));
+        let href = match (&new_chat, handed_over) {
+            (Some((_, query)), _) => format!("{PAGE_ORIGIN}{}?{query}", route.pathname()),
+            (None, Some(id)) => format!("{PAGE_ORIGIN}{}?session={id}", route.pathname()),
+            (None, None) => format!("{PAGE_ORIGIN}{}", route.path()),
         };
         let page = self.tab.page(claudius_core::now_ms() as f64);
         // A restored tab the server doesn't hold rests (U23).
@@ -2388,7 +2448,7 @@ impl Shell {
             return;
         };
         if self.window_hidden {
-            chat.observe(|s, env| s.visibility_changed(true, env));
+            chat.set_hidden(true);
         }
         self.away_recap.mount(self.window_hidden);
         let mut changes = chat.changes();
@@ -2502,12 +2562,10 @@ impl Shell {
         }
         self.window_hidden = hidden;
         if let Some(slot) = &self.chat {
-            slot.chat
-                .observe(move |s, env| s.visibility_changed(hidden, env));
+            slot.chat.set_hidden(hidden);
         }
         if let Some(slot) = &self.split.chat {
-            slot.chat
-                .observe(move |s, env| s.visibility_changed(hidden, env));
+            slot.chat.set_hidden(hidden);
         }
         self.away_recap_visibility(hidden, cx);
         crate::notifications::sync(self, cx);
@@ -2805,9 +2863,7 @@ pub(crate) fn on_actions(
     let el = on!(el, GoForward, |this, cx| this.act(cx, ShellState::forward));
     let el = on!(el, ToggleSplitChat, |this, cx| this.toggle_split(cx));
     let el = on!(el, CycleFocus, |this, cx| {
-        this.state.cycle_focus();
-        this.persist_ui();
-        cx.notify();
+        this.cycle_focus(cx);
     });
     // The overlays (U10a).
     let el = el.on_action(
@@ -2848,8 +2904,6 @@ impl Render for Shell {
         self.refit();
         self.sync_chat_view(cx);
         self.sync_status_view(window, cx);
-        crate::status::sync_transcript_verbose(self, cx);
-        crate::status::sync_transcript_clock(self, cx);
         self.sync_rail_view(window, cx);
         self.hand_over_drafts(window, cx);
         self.sync_composer(window, cx);
@@ -2857,6 +2911,7 @@ impl Render for Shell {
         crate::chat_surface_banners::sync_surface_banners(self, window, cx);
         crate::limits::sync_limits(self, window, cx);
         crate::pill_host::sync(self, cx);
+        crate::status::sync_transcripts(self, cx);
         crate::files::sync(self, window, cx);
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);

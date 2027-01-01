@@ -1322,7 +1322,8 @@ impl TranscriptView {
         html_frame::reply_pane_spec(preview, self.preview_server.clone())
     }
 
-    pub(super) fn inject_draft(&mut self, draft: String, window: &mut Window, cx: &mut App) {
+    /// The Workflow card's Resume was clicked.
+    pub fn inject_draft(&mut self, draft: String, window: &mut Window, cx: &mut App) {
         if let Some(f) = &self.on_inject_draft {
             f(&draft, window, cx);
         }
@@ -1447,6 +1448,18 @@ impl TranscriptView {
     /// The active clock options (`timeFormat` / `timeZone`).
     pub fn clock_options(&self) -> &ClockOptions {
         &self.opts.clock
+    }
+
+    /// What the pills and stamps follow: `showMessageTimestamps`,
+    /// `autoContinueAtUsageLimit` and the session's levers.
+    pub fn pill_options(&self) -> (bool, bool, &Levers) {
+        let o = &self.opts;
+        (o.show_timestamps, o.auto_continue, &o.levers)
+    }
+
+    /// Whether HTML previews have something to fetch from.
+    pub fn has_preview_server(&self) -> bool {
+        self.preview_server.is_some()
     }
 
     /// After an option the view reads as it draws and no row reads

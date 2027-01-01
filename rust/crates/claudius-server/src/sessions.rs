@@ -15,6 +15,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, patch, post};
 use claudius_core::managed_settings;
+use claudius_core::same_folder::Spellings;
 use claudius_core::session::create_options;
 use claudius_core::session::{
     NewMessage, PermissionDecision, PlanDecision, Session, SetModelError, Submitted, Subscription,
@@ -194,18 +195,23 @@ async fn list(State(app): State<AppState>, RawQuery(q): RawQuery) -> Response {
     } else {
         None
     };
-    let out: Vec<Value> = app
-        .mgr
-        .list()
+    let live = app.mgr.list();
+    // A page takes a chat for its workspace's if the two texts are equal.
+    let spellings = Spellings::read();
+    let out: Vec<Value> = live
         .into_iter()
-        .filter(|s| filter.as_ref().is_none_or(|f| *f == s.cwd))
+        .filter(|s| {
+            filter
+                .as_ref()
+                .is_none_or(|f| *f == s.cwd || f == spellings.of(&s.cwd))
+        })
         .map(|s| {
             // `model: s.model` as the body or a switch gave it (left out
             // while unset), then the account the session is pinned to, each
             // only when it's a non-empty string.
             let mut row = Map::new();
             row.insert("id".into(), json!(s.id));
-            row.insert("cwd".into(), json!(s.cwd));
+            row.insert("cwd".into(), json!(spellings.of(&s.cwd)));
             let model = s.model_value();
             if !model.is_null() {
                 row.insert("model".into(), model);
@@ -302,9 +308,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if let Some(r) = &resume
         && app.mgr.wait_closed(r).await
     {
-        cwd = sessions_store::info(r, None)
-            .and_then(|i| i.cwd)
-            .filter(|c| !c.is_empty());
+        cwd = sessions_store::home_cwd(r);
         if cwd.is_none() {
             return not_found();
         }
@@ -321,9 +325,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if cwd.is_none()
         && let Some(r) = &resume
     {
-        cwd = sessions_store::info(r, None)
-            .and_then(|i| i.cwd)
-            .filter(|c| !c.is_empty());
+        cwd = sessions_store::home_cwd(r);
     }
     if cwd.is_none()
         && let Some(ws_id) = body
@@ -411,6 +413,14 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
                 &claudius_core::peer_source::default_roots(),
             )
         });
+    // "Ephemeral sessions" is for new chats: one with a transcript goes on
+    // being saved (GF674).
+    if opts.persist_session == Some(false)
+        && let Some(r) = &resume
+        && sessions_store::transcript_file(r, None).is_some()
+    {
+        opts.persist_session = None;
+    }
     opts.cwd = cwd;
     opts.resume = resume;
     let effective_mode = opts.permission_mode.clone();
@@ -535,7 +545,7 @@ async fn open_stream(
 ) -> Subscription {
     // Off the async workers, which the other requests need.
     let read = s.clone();
-    claudius_core::off_workers(move || read.resync_from_disk()).await;
+    claudius_core::off_workers(move || read.resync()).await;
     // The trailing `ready` lands AFTER the replay, so it carries the resumed
     // transcript path too (CC 2.1.301). The client treats an absent field as
     // "no news", so a `ready` without one must not wipe it.
@@ -725,6 +735,11 @@ async fn input_once(
         inline_pastes,
     });
     let queued = match submitted {
+        // Its queue is in the folder that isn't there.
+        Err(_) if !came_up && s.is_dead() => {
+            let why = claudius_core::session_manager::DeadReason::Failed(s.no_query_error());
+            return Some(dead_session(&why));
+        }
         Err(e) => {
             tracing::error!(target: log::API, "[input] {e}");
             return Some(crate::body::thrown());
@@ -733,6 +748,12 @@ async fn input_once(
         // Its CLI died since the lookup above, which no TS request can see:
         // go through the restart, as a message sent a moment later does.
         Ok(Submitted::NotTaken) if came_up && s.is_dead() => return None,
+        // The CLI couldn't be started, or the folder isn't there. The TS
+        // answers ok and the message is gone (GF673, GF894).
+        Ok(Submitted::NotTaken) => {
+            let why = claudius_core::session_manager::DeadReason::Failed(s.no_query_error());
+            return Some(dead_session(&why));
+        }
         Ok(done) => done == Submitted::Queued,
     };
     Some(js_ok(&json!({"ok": true, "queued": queued, "uuid": uuid})))
@@ -946,7 +967,7 @@ fn resume_mode(app: &AppState, id: &str) -> Option<String> {
     let (cwd, source) = match trusted_cwd::fork_worktree_cwd(id) {
         Some((wt, source)) => (wt, source),
         None => {
-            let cwd = sessions_store::info(id, None)?.cwd?;
+            let cwd = sessions_store::home_cwd(id)?;
             (cwd.clone(), Some(cwd))
         }
     };
@@ -958,7 +979,8 @@ fn resume_mode(app: &AppState, id: &str) -> Option<String> {
         Some("bypassPermissions".to_owned())
     } else {
         let all = workspaces::list().unwrap_or_default();
-        let at = |root: &String| all.iter().find(|w| w.root_path == *root);
+        let spellings = Spellings::read();
+        let at = |root: &String| all.iter().find(|w| w.root_path == spellings.of(root));
         let origin = source.as_ref().and_then(at).or_else(|| at(&cwd));
         restricted = origin
             .and_then(|w| w.default_value("restrictedMode"))
@@ -1656,7 +1678,7 @@ pub(crate) fn resolve_cwd(app: &AppState, id: &str) -> Option<String> {
     if let Some(s) = session(app, id) {
         return Some(s.cwd.clone());
     }
-    sessions_store::info(id, None).and_then(|i| i.cwd)
+    sessions_store::home_cwd(id)
 }
 
 async fn prompt_draft_get(State(app): State<AppState>, Path(id): Path<String>) -> Response {
@@ -1664,8 +1686,10 @@ async fn prompt_draft_get(State(app): State<AppState>, Path(id): Path<String>) -
         return not_found();
     };
     // Empty shape (no `updatedAt`) so the client can seed blindly.
-    ok(sessions_db::get_prompt_draft(&cwd, &id)
-        .unwrap_or_else(|| json!({"text": "", "images": []})))
+    match sessions_db::read_prompt_draft(&cwd, &id) {
+        Ok(draft) => ok(draft.unwrap_or_else(|| json!({"text": "", "images": []}))),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
 }
 
 async fn prompt_draft_put(
@@ -1687,6 +1711,9 @@ async fn prompt_draft_put(
         .as_array()
         .map(|a| a.iter().take(MAX_IMAGES).cloned().collect())
         .unwrap_or_default();
+    if !sessions_db::may_replace_prompt_draft(&cwd, &id) {
+        return err(StatusCode::CONFLICT, claudius_core::unread::REFUSED);
+    }
     match sessions_db::set_prompt_draft(&cwd, &id, &text, &Value::Array(images)) {
         Ok(()) => ok(json!({"ok": true})),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
@@ -1697,7 +1724,9 @@ async fn prompt_draft_delete(State(app): State<AppState>, Path(id): Path<String>
     let Some(cwd) = resolve_cwd(&app, &id) else {
         return not_found();
     };
-    sessions_db::clear_prompt_draft(&cwd, &id);
+    if sessions_db::may_replace_prompt_draft(&cwd, &id) {
+        sessions_db::clear_prompt_draft(&cwd, &id);
+    }
     ok(json!({"ok": true}))
 }
 

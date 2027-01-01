@@ -421,28 +421,36 @@ impl TransportShellData {
     ) -> ChatPage {
         // The chat's session list moving is the shell's cue to re-read the
         // workspace's (see the module docs).
-        let mut changes = chat.changes();
         let subscribers = self.subscribers.clone();
         let ws = workspace_id.to_owned();
-        self.backend.handle().spawn(async move {
-            let mut seen = changes.borrow().state.sessions.clone();
-            while changes.changed().await.is_ok() {
-                let snap = changes.borrow().clone();
-                if snap.resting.is_some() {
-                    continue;
-                }
-                if snap.state.sessions != seen {
-                    seen = snap.state.sessions.clone();
-                    Self::notify(
-                        &subscribers,
-                        ShellChange::Sessions {
-                            workspace_id: ws.clone(),
-                        },
-                    );
-                }
-            }
+        let watch = watch_sessions(&chat, move || {
+            let workspace_id = ws.clone();
+            Self::notify(&subscribers, ShellChange::Sessions { workspace_id });
         });
+        self.backend.handle().spawn(watch);
         ChatPage { chat, ui }
+    }
+}
+
+/// Calls `moved` each time `chat`'s session list changed, until it is gone.
+/// A resting chat has a list once it asked for one (GF140).
+pub fn watch_sessions(
+    chat: &LiveChat,
+    moved: impl Fn() + Send + 'static,
+) -> impl Future<Output = ()> + Send + 'static {
+    let mut changes = chat.changes();
+    async move {
+        let mut seen = changes.borrow().state.sessions.clone();
+        while changes.changed().await.is_ok() {
+            let snap = changes.borrow().clone();
+            if snap.resting.is_some() && snap.state.sessions.is_empty() {
+                continue;
+            }
+            if snap.state.sessions != seen {
+                seen = snap.state.sessions.clone();
+                moved();
+            }
+        }
     }
 }
 

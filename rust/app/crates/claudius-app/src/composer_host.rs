@@ -57,6 +57,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use claudius_chat::TranscriptView;
 use claudius_composer::dispatch::{Host, PickerClaim};
 use claudius_composer::focus::{FocusAt, HostFocus};
 use claudius_composer::view::{AudioSource, DEFAULT_LANGUAGE, VoiceLink, VoiceStream, focus_where};
@@ -267,7 +268,7 @@ pub(crate) fn focus_probe_for_pane(
             let s = s.read(cx);
             HostFocus {
                 permission_up: s.permission_up_for_pane(pane, cx),
-                overlay_open: s.main_overlay_kind().is_some() || !s.is_pane_active(pane),
+                overlay_open: s.modal_open(cx) || !s.is_pane_active(pane),
             }
         })
     })
@@ -344,7 +345,7 @@ pub(crate) fn land_after_cards(
         return;
     }
     shell.slash.cards_closed = None;
-    if shell.main_overlay_kind().is_some() || !shell.is_pane_active(closed.pane) {
+    if shell.modal_open(cx) || !shell.is_pane_active(closed.pane) {
         return;
     }
     let composer = match closed.pane {
@@ -511,6 +512,39 @@ impl Shell {
             } => Some(id.clone()),
             _ => None,
         }
+    }
+
+    /// Whether a dialog that stands in for the page's blocking `confirm()`
+    /// or `prompt()` is on screen: "Close all tabs", the rail's "Stop all",
+    /// the workspace tile menu's.
+    pub(crate) fn confirm_open(&self, cx: &App) -> bool {
+        let stop_all = || {
+            self.card_mounted(cx)
+                && self.rail_view().is_some_and(|r| {
+                    let r = r.read(cx);
+                    !r.is_collapsed() && r.stop_all_dialog().is_some()
+                })
+        };
+        let tile = || {
+            let menu = self.workspace_menu();
+            menu.is_some_and(|m| m.read(cx).model().dialog.is_some())
+        };
+        self.confirm.is_some() || stop_all() || tile()
+    }
+
+    /// Whether something modal has the main window's keys: the composer
+    /// doesn't take the focus from under it (GF636).
+    pub(crate) fn modal_open(&self, cx: &App) -> bool {
+        let restoring =
+            |v: Option<Entity<TranscriptView>>| v.is_some_and(|v| v.read(cx).restore_dialog_open());
+        self.main_overlay_kind().is_some()
+            || self.confirm_open(cx)
+            || self.workspace_menu().is_some()
+            || self.workspace_form().is_some()
+            || self.file_permissions_modal().is_some()
+            || self.bash_viewer().is_some()
+            || restoring(self.pane_transcript(PaneId::Main, cx))
+            || (self.split_open() && restoring(self.pane_transcript(PaneId::Split, cx)))
     }
 
     /// Whether the shown chat has a permission card up.

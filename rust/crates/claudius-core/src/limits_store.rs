@@ -4,7 +4,10 @@
 //!
 //! One file per cwd, `homedir()/.claude/.claudius/limits/<encodeProjectDir(cwd)>.json`,
 //! holding `{limits, overrides, audit}` as `JSON.stringify(state, null, 2)`
-//! (no trailing newline), rewritten in place by `fs.writeFile`. Values stay
+//! (no trailing newline). The TS rewrites it in place by `fs.writeFile`; here a
+//! save that fails or is cut off leaves the old file
+//! ([`crate::write_file_replacing`], GF1056), as a file that can't be read
+//! stops every save and the caps with it. Values stay
 //! JSON as `JSON.parse` reads them ([`db_agents::json_parse_js`]: `±Infinity`
 //! as sentinels, lone surrogates as `js_string` stand-ins), so anything a
 //! foreign writer stored survives a rewrite as TS writes it back:
@@ -19,15 +22,17 @@
 //! - `appendAudit` keeps the newest 200 events, `undefined` written `null`.
 //!
 //! Each fs call has the inline `resolve(base, name)` + `startsWith(base +
-//! "/")` check of the TS. One process-wide lock serialises the calls, so two
-//! concurrent writes can't lose one another's change (TS has no lock).
+//! "/")` check of the TS. One process-wide lock serialises the calls, and a
+//! lock on the folder those of other Rust servers, so two concurrent writes
+//! can't lose one another's change (TS has no lock, and doesn't look at this
+//! one).
 
 use std::sync::{Mutex, MutexGuard};
 
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
-use crate::{db_agents, js_string, node_fs, node_path, paths};
+use crate::{db_agents, js_string, node_fs, node_path, paths, write_file_replacing};
 
 /// `appendAudit`'s cap: the newest events kept.
 pub const AUDIT_CAP: usize = 200;
@@ -120,14 +125,90 @@ fn persist(home: &str, cwd: &str, state: &Value) -> Result<(), Thrown> {
     if !target.starts_with(&format!("{base}/")) {
         return Err(format!("PathInjectionError: {ESCAPES}"));
     }
-    node_fs::write_file(&target, &to_text(state, true), 0o666)
-        .map_err(|e| format!("Error: {}", e.message))
+    write_file_replacing::write(&target, to_text(state, true).as_bytes(), &base)
+        .map_err(|e| format!("Error: {}", e.message()))
+}
+
+/// Keeps other processes' saves out until dropped (closing the folder lets
+/// go of it). Best effort: without it a save still goes ahead.
+struct FolderLock {
+    _dir: Option<std::fs::File>,
+}
+
+fn lock_folder(home: &str) -> FolderLock {
+    #[cfg(unix)]
+    let dir = std::fs::File::open(limits_dir(home)).ok().filter(|d| {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a call on a descriptor that is open for all of it.
+        unsafe { libc::flock(d.as_raw_fd(), libc::LOCK_EX) == 0 }
+    });
+    #[cfg(not(unix))]
+    let dir = None;
+    FolderLock { _dir: dir }
+}
+
+/// The caps, overrides and record of `from` go to `to`, for a workspace whose
+/// folder moves. `to`'s own stay; `from`'s file goes unless it is `shared`.
+/// Not in the TS (GF500).
+pub fn carry(home: &str, from: &str, to: &str, shared: bool) -> Result<(), Thrown> {
+    let _g = lock();
+    let _folder = lock_folder(home);
+    let base = limits_dir(home);
+    let file = |cwd: &str| {
+        let name = format!("{}.json", paths::encode_project_dir(cwd));
+        node_path::resolve(&[&base, &name])
+    };
+    let (src, dst) = (file(from), file(to));
+    if !src.starts_with(&format!("{base}/")) {
+        return Err(format!("PathInjectionError: {ESCAPES}"));
+    }
+    let gone = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    if src == dst
+        || crate::same_folder::same_entry(&src, &dst)
+        || std::fs::symlink_metadata(&src).is_err_and(gone)
+    {
+        return Ok(());
+    }
+    let mut old = read_unlocked(home, from)?;
+    let mut next = read_unlocked(home, to)?;
+    for key in ["limits", "overrides"] {
+        let (Value::Object(own), Value::Object(from)) = (&mut next[key], &old[key]) else {
+            continue;
+        };
+        for (k, v) in from {
+            own.entry(k).or_insert_with(|| v.clone());
+        }
+    }
+    if let (Value::Array(own), Value::Array(from)) = (&mut next["audit"], &mut old["audit"]) {
+        own.splice(0..0, from.drain(..));
+        let over = own.len().saturating_sub(AUDIT_CAP);
+        own.drain(..over);
+    }
+    persist(home, to, &next)?;
+    if !shared {
+        std::fs::remove_file(&src).map_err(|e| format!("Error: {e}"))?;
+    }
+    Ok(())
+}
+
+/// What is wrong with `cwd`'s limits file, for its user: until it is repaired
+/// or removed no cap applies.
+pub fn problem(home: &str, cwd: &str) -> Option<String> {
+    let err = read_limits(home, cwd).err()?;
+    let name = format!("{}.json", paths::encode_project_dir(cwd));
+    let file = node_path::resolve(&[&limits_dir(home), &name]);
+    let why = error_message(&err);
+    Some(format!(
+        "This workspace's cost limits can't be read, so none of them applies ({file}: {why}). \
+         Repair the file, or delete it and set the limits again."
+    ))
 }
 
 /// `writeLimits(cwd, limits)`: `limits` replaces the stored caps whole.
 pub fn write_limits(home: &str, cwd: &str, limits: Value) -> Result<Value, Thrown> {
     let _g = lock();
     ensure_dir(home)?;
+    let _folder = lock_folder(home);
     let mut next = read_unlocked(home, cwd)?;
     next["limits"] = limits;
     persist(home, cwd, &next)?;
@@ -138,6 +219,7 @@ pub fn write_limits(home: &str, cwd: &str, limits: Value) -> Result<Value, Throw
 pub fn append_audit(home: &str, cwd: &str, ev: Option<Value>) -> Result<Value, Thrown> {
     let _g = lock();
     ensure_dir(home)?;
+    let _folder = lock_folder(home);
     let mut next = read_unlocked(home, cwd)?;
     let Value::Array(audit) = &mut next["audit"] else {
         unreachable!("readLimits keeps only an array");
@@ -153,6 +235,7 @@ pub fn append_audit(home: &str, cwd: &str, ev: Option<Value>) -> Result<Value, T
 pub fn set_override(home: &str, cwd: &str, key: &str, on: bool) -> Result<Value, Thrown> {
     let _g = lock();
     ensure_dir(home)?;
+    let _folder = lock_folder(home);
     let mut next = read_unlocked(home, cwd)?;
     let mut overrides = Map::new();
     let cur = &next["overrides"];
@@ -284,6 +367,46 @@ mod tests {
             file,
             "{\n  \"limits\": {\n    \"sessionUsd\": 5\n  },\n  \"overrides\": {},\n  \"audit\": []\n}"
         );
+    }
+
+    /// GF1056: a save that can't be finished leaves the old file, and nothing
+    /// beside it.
+    #[test]
+    fn a_failed_save_keeps_the_limits() {
+        let (_d, h) = home();
+        write_limits(&h, "/p", json!({"sessionUsd": 5})).unwrap();
+        for step in ["write", "size", "rename"] {
+            match step {
+                "write" => write_file_replacing::test_hooks::fail_next_write("ENOSPC", b"{\n"),
+                "size" => write_file_replacing::test_hooks::short_next_size(3),
+                _ => write_file_replacing::test_hooks::refuse_next_rename("ENOSPC"),
+            }
+            let res = write_limits(&h, "/p", json!({"sessionUsd": 6}));
+            assert!(res.is_err(), "{step}");
+            let kept = read_limits(&h, "/p").unwrap();
+            assert_eq!(kept["limits"], json!({"sessionUsd": 5}), "{step}");
+            assert_eq!(std::fs::read_dir(limits_dir(&h)).unwrap().count(), 1);
+        }
+        assert_eq!(problem(&h, "/p"), None);
+        assert_eq!(problem(&h, "/none"), None);
+        std::fs::write(format!("{}/-p.json", limits_dir(&h)), "{").unwrap();
+        assert!(problem(&h, "/p").unwrap().contains("/-p.json: "));
+    }
+
+    /// The lock on the folder is one per open folder, as between processes.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_waits_for_another_process() {
+        let (_d, h) = home();
+        ensure_dir(&h).unwrap();
+        let other = lock_folder(&h);
+        std::thread::scope(|s| {
+            let save = s.spawn(|| write_limits(&h, "/p", json!({"sessionUsd": 5})).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(!save.is_finished());
+            drop(other);
+            save.join().unwrap();
+        });
     }
 
     #[test]

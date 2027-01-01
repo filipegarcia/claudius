@@ -615,7 +615,7 @@ impl Shell {
             return;
         };
         if self.window_hidden {
-            chat.observe(|s, env| s.visibility_changed(true, env));
+            chat.set_hidden(true);
         }
         let mut changes = chat.changes();
         let workspace = ws.to_owned();
@@ -754,12 +754,15 @@ impl Shell {
                 crate::row_host::on_row_action(cx.entity().downgrade(), PaneId::Split);
             let on_pill_action =
                 crate::pill_host::on_pill_action(cx.entity().downgrade(), PaneId::Split);
+            let on_inject_draft =
+                crate::card_host::on_inject_draft(cx.entity().downgrade(), PaneId::Split);
             let id = tab.clone();
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, id, theme, cx);
                 v.set_on_action(on_action);
                 v.set_on_row_action(on_row_action);
                 v.set_on_pill_action(on_pill_action);
+                v.set_on_inject_draft(on_inject_draft);
                 v
             });
             self.split.chat_views.push((tab, view.clone()));
@@ -769,6 +772,7 @@ impl Shell {
             view
         };
         crate::card_host::sync(self, &view, cx);
+        crate::webview_host::sync(self, &view, cx);
         crate::row_host::sync(self, PaneId::Split, &view, cx);
     }
 

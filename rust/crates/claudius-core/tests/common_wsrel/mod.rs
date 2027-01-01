@@ -80,6 +80,23 @@ impl World {
         PathBuf::from(format!("{}/{}", self.root, self.abs(rel)))
     }
 
+    /// The project folders with a `memory` of the CLI.
+    pub fn memories(&self) -> Vec<PathBuf> {
+        let all = std::fs::read_dir(self.path("home/.claude/projects"));
+        let all = all.into_iter().flatten().flatten().map(|e| e.path());
+        all.filter(|p| p.join("memory").is_dir()).collect()
+    }
+
+    /// A known difference: a move copies the memory along (GF500), which the
+    /// TS doesn't. Checks that the old one stays, and takes the copy away.
+    pub fn memory_as_recorded(&self, before: &[PathBuf]) {
+        let now = self.memories();
+        assert!(before.iter().all(|p| now.contains(p)), "{before:?} {now:?}");
+        for new in now.iter().filter(|p| !before.contains(p)) {
+            std::fs::remove_dir_all(new.join("memory")).unwrap();
+        }
+    }
+
     /// `buildWorld(dirs)`: everything in the root removed, the base dirs
     /// (and `dirs`) made.
     pub fn build(&self, dirs: &[&str]) {

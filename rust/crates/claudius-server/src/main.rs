@@ -49,7 +49,7 @@ use claudius_core::scheduler::{self, RunnerOptions};
 use claudius_core::session::RuntimeOptions;
 use claudius_core::session_manager::session_manager;
 use claudius_server::static_ui::{self, StaticUi};
-use claudius_server::{AppState, app, finish, proxy};
+use claudius_server::{AppState, app, exit, finish, proxy};
 
 /// jemalloc, and the purge after requests (F04).
 mod allocator;
@@ -188,7 +188,7 @@ const JOBS_LIMIT: std::time::Duration = std::time::Duration::from_millis(6500);
 /// [`run`] has given requests, chats and jobs their time by then. Without a
 /// limit, a file call that never returns would keep the process alive
 /// (GF936).
-const LEFT_THREADS: std::time::Duration = std::time::Duration::from_secs(1);
+const LEFT_THREADS: std::time::Duration = std::time::Duration::from_millis(300);
 
 fn main() -> anyhow::Result<()> {
     let open_files = claudius_agent::fd_limit::raise();
@@ -201,26 +201,22 @@ fn main() -> anyhow::Result<()> {
     res
 }
 
-/// How long the whole exit may take. Its steps have limits of their own,
-/// under 25 s together; this one is for when no worker is left to run them.
-const EXIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
-
 /// Sees the exit through while calls that never return hold workers. Timers
 /// and sockets are served by whichever worker went to sleep last, and when
 /// that one is stuck, the others sleep on: a task now and then wakes one,
 /// which takes over. With all of them stuck, the process ends after
-/// [`EXIT_LIMIT`].
-fn drive_exit() {
+/// [`exit::HARD`], and nothing it started stays.
+fn drive_exit(asked: std::time::Instant) {
     let rt = tokio::runtime::Handle::current();
     let drive = move || {
-        let end = std::time::Instant::now() + EXIT_LIMIT;
-        while std::time::Instant::now() < end {
+        while asked.elapsed() < exit::HARD {
             rt.spawn(async {});
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        tracing::warn!("still shutting down after {EXIT_LIMIT:?}; exiting anyway");
+        exit::kill_left();
+        tracing::warn!("still shutting down after {:?}; exiting anyway", exit::HARD);
         claudius_server::logging::flush();
-        std::process::exit(0);
+        claudius_agent::exit_now(0);
     };
     let started = std::thread::Builder::new().name("exit".into()).spawn(drive);
     if let Err(e) = started {
@@ -293,6 +289,16 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
             sched.retry_until_owner(std::time::Duration::from_secs(30));
         }
     }
+    // Chats that an earlier move put where nothing looks (GF953).
+    tokio::task::spawn_blocking(|| {
+        for ws in claudius_core::workspaces::list().unwrap_or_default() {
+            match claudius_core::workspace_relocate::gather_misplaced(&ws.root_path) {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("found {n} chats of {} again", ws.root_path),
+                Err(e) => tracing::warn!("chats of {}: {}", ws.root_path, e.message()),
+            }
+        }
+    });
     // `instrumentation.ts`'s boot tasks after the scheduler (G12): the
     // customization upgrade check (auto-revert stale publishes), the
     // workspace reconcile, then `updaterScheduler.boot()`. Next runs them
@@ -374,49 +380,45 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
     // SIGINT (Ctrl-C) or, on unix, SIGTERM: what the Electron shell and
     // process managers send.
     let signal = claudius_core::exit_signal::watch()?;
-    tokio::select! {
-        res = &mut server => return res?.map_err(Into::into),
-        Ok(sig) = signal => tracing::info!("{sig}: shutting down"),
-        () = closed(stdin_closed) => tracing::info!("stdin closed: shutting down"),
-    }
-    let jobs_end = std::time::Instant::now() + JOBS_LIMIT;
-    drive_exit();
-    // As a TS host's exit SIGTERMs its CLIs at once: from here on a closed
-    // CLI gets SIGTERM without the 2 s close grace, SIGKILL 2 s later.
-    claudius_agent::begin_exit();
-    if args.scheduler {
-        scheduler::scheduler().shutdown().await;
-    }
-    // Customization previews (`next dev` children) don't outlive the server.
-    claudius_core::preview_server::shutdown().await;
-    // End every session first, concurrently: each waits for its CLI to exit
-    // (SIGTERM at once → SIGKILL after the exit's kill grace), so no child
-    // is orphaned.
-    mgr.refuse_starts();
-    mgr.close_all().await;
-    // U23a: and drop any session lock still held (TS's exit hook).
-    claudius_core::session_locks::release_all();
+    // The server never ends by itself but for a panic; the rest still has to
+    // be ended then.
+    let ended = tokio::select! {
+        res = &mut server => Some(res),
+        Ok(sig) = signal => {
+            tracing::info!("{sig}: shutting down");
+            None
+        }
+        () = closed(stdin_closed) => {
+            tracing::info!("stdin closed: shutting down");
+            None
+        }
+    };
+    let asked = std::time::Instant::now();
+    let jobs_end = asked + JOBS_LIMIT;
+    drive_exit(asked);
+    // HTTP goes on meanwhile: a page that is still open can save its draft.
+    exit::stop(&mgr, args.scheduler, exit::ENGINE).await;
     // Then stop HTTP. Open SSE streams never finish on their own, so don't let
     // graceful shutdown wait on them forever. Handlers whose client left get
-    // the rest of the same 3 s, so a move isn't cut in half here; what is
+    // the rest of the same time, so a move isn't cut in half here; what is
     // still running then ends with the runtime.
     let _ = stop_http.send(());
     let stopped = async {
-        let _ = (&mut server).await;
+        if ended.is_none() {
+            let _ = (&mut server).await;
+        }
         finish::settled().await;
     };
-    if tokio::time::timeout(std::time::Duration::from_secs(3), stopped)
-        .await
-        .is_err()
-    {
-        tracing::info!("open connections or handlers after 3s; exiting anyway");
+    let limit = exit::http_time(asked.elapsed());
+    if tokio::time::timeout(limit, stopped).await.is_err() {
+        tracing::info!("open connections or handlers after {limit:.1?}; exiting anyway");
     }
     // This is the main thread, so the handlers go on while it waits.
     let left = finish::wait_for_jobs(jobs_end);
     if left > 0 {
         tracing::warn!("file jobs still running: {left}; exiting anyway");
     }
-    Ok(())
+    ended.map_or(Ok(()), |res| res?.map_err(Into::into))
 }
 
 /// `--exit-on-stdin-eof`: a receiver that fires once stdin reaches EOF

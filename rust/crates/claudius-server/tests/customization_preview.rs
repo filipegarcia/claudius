@@ -1018,7 +1018,10 @@ fn wait_ready(run: &Run, id: &str) -> u32 {
 #[test]
 fn shutdown_ends_every_preview() {
     let stubborn = json!({"term": "ignore", "listen": false});
-    let mut run = own_run(&[json!({}), json!({"term": "ignore"}), stubborn], |_| None);
+    let mut run = own_run(
+        &[json!({}), json!({"term": "ignore"}), stubborn, json!({})],
+        |_| None,
+    );
     let mut pids = Vec::new();
     for id in ["c1", "c2", "c3"] {
         post(&run, &format!("/api/customizations/{id}/preview"));
@@ -1030,7 +1033,15 @@ fn shutdown_ends_every_preview() {
     run.previews.push(pids[3]);
     assert_ne!(pids[2], pids[3]);
     assert!(alive(pids[2]), "the replaced c3 outlives its restart");
+    // One asked for while the server stops, which still answers (GF943).
+    let port = run.port;
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        request(port, "POST", "/api/customizations/c4/preview").body
+    });
     let took = run.stop(Duration::from_secs(10)).expect("the server exits");
+    let late = late.join().unwrap();
+    assert!(late.contains("shutting down"), "{late}");
     assert!(
         took >= Duration::from_secs(3),
         "SIGKILL only after the grace: {took:?}"

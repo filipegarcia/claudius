@@ -20,10 +20,60 @@
 //! a detached task, which the runtime drops when it shuts down — the same
 //! reach as TS's `unref()`'d timer, which process exit drops.
 
+use std::collections::BTreeSet;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 /// `KILL_GRACE_MS`.
 pub const KILL_GRACE: Duration = Duration::from_millis(1500);
+
+/// The groups this process started, for its exit.
+struct Groups {
+    /// Their leader runs.
+    running: BTreeSet<u32>,
+    /// Asked to stop, the SIGKILL still to come.
+    stopping: BTreeSet<u32>,
+}
+
+static GROUPS: Mutex<Groups> = Mutex::new(Groups {
+    running: BTreeSet::new(),
+    stopping: BTreeSet::new(),
+});
+
+fn groups() -> MutexGuard<'static, Groups> {
+    GROUPS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A leader that must not outlive this process.
+pub fn started(pid: u32) {
+    groups().running.insert(pid);
+}
+
+/// It has exited.
+pub fn ended(pid: u32) {
+    groups().running.remove(&pid);
+}
+
+/// At the exit: until every group that was asked to stop has gone, or had
+/// its SIGKILL.
+pub async fn finish() {
+    while !groups().stopping.is_empty() {
+        #[cfg(unix)]
+        groups().stopping.retain(|pid| signal_group(*pid, 0));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// SIGKILL to every group left. It needs no runtime and doesn't wait.
+pub fn kill_left() {
+    #[cfg(unix)]
+    {
+        let left = groups();
+        for pid in left.running.union(&left.stopping) {
+            signal_group(*pid, libc::SIGKILL);
+        }
+    }
+}
 
 /// `killProcessGroup(pid)`: SIGTERM the group `pid` leads, then SIGKILL the
 /// survivors [`KILL_GRACE`] later.
@@ -39,12 +89,17 @@ pub fn kill_process_group_after(pid: u32, grace: Duration) {
         if !signal_group(pid, libc::SIGTERM) {
             return;
         }
+        groups().stopping.insert(pid);
+        let kill = move || {
+            signal_group(pid, libc::SIGKILL);
+            groups().stopping.remove(&pid);
+        };
         // TS: `setTimeout(…, graceMs).unref()`.
         match tokio::runtime::Handle::try_current() {
             Ok(handle) => {
                 handle.spawn(async move {
                     tokio::time::sleep(grace).await;
-                    signal_group(pid, libc::SIGKILL);
+                    kill();
                 });
             }
             // Off a runtime (a `Drop` on a plain thread): a detached thread
@@ -54,7 +109,7 @@ pub fn kill_process_group_after(pid: u32, grace: Duration) {
                     .name("kill-group".into())
                     .spawn(move || {
                         std::thread::sleep(grace);
-                        signal_group(pid, libc::SIGKILL);
+                        kill();
                     });
             }
         }

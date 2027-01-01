@@ -183,6 +183,11 @@ fn the_rows_actions_reach_the_server_the_composer_and_the_store() {
         cx.debug_bounds("restore-files-preview").map(|_| ())
     });
     assert!(cx.debug_bounds("restore-files-list").is_some());
+    // Back from another app, the keys are still the dialog's (GF636).
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    assert!(cx.update(|window, cx| v.read(cx).restore_dialog_has_focus(window, cx)));
     click(cx, "restore-confirm");
     wait(cx, "the result", |cx| {
         cx.debug_bounds("restore-files-done").map(|_| ())

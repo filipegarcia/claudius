@@ -68,43 +68,80 @@ fn parse_text(v: ValueRef) -> Option<String> {
 /// for one) reads as its [`js_string`] stand-in, so it is written back as
 /// the same escape.
 fn read_parsed(cwd: &str, key: &str) -> Option<Value> {
-    let db = open_db(cwd, Mode::ReadOnly).ok()?;
-    let row = db.with(|c| {
-        c.query_row(
-            "SELECT value FROM ui_state WHERE key = ?",
-            js_params![key],
-            |r| Ok(parse_text(r.get_ref(0)?)),
-        )
-        .optional()
-    });
-    // The query threw (no table), no row, or a falsy value.
-    let text = row.ok()???;
-    js_string::parse(&text).ok()
+    try_read(cwd, key).ok().flatten()
 }
 
-/// Why the saved strip can't be read, when its DB is there but fails (a
-/// damaged or locked file): [`get_open_tabs`] answers "no tabs" then, which
-/// a page would save over the real ones. No DB yet, and one without the
-/// table, hold no strip.
-pub fn read_error(cwd: &str) -> Option<anyhow::Error> {
-    if !crate::paths::db_path(cwd).exists() {
-        return None;
-    }
+/// Whether a database error says that nothing was ever saved: no such table,
+/// or a file outside WAL mode, until a write switches it.
+pub(crate) fn holds_nothing(e: &anyhow::Error) -> bool {
+    let e = e.to_string();
+    e.starts_with("no such table") || e.contains("readonly database")
+}
+
+/// Whether `cwd` has no database. One that can't be looked at isn't none.
+pub(crate) fn no_database(cwd: &str) -> bool {
+    std::fs::symlink_metadata(crate::paths::db_path(cwd))
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// [`read_parsed`], where a database that is there but fails (damaged, held,
+/// out of file handles) is an error: the TS answers "none" then, which a page
+/// would save over the real ones (GF145, GF895).
+fn try_read(cwd: &str, key: &str) -> anyhow::Result<Option<Value>> {
     let read = open_db(cwd, Mode::ReadOnly).and_then(|db| {
         db.with(|c| {
             c.query_row(
                 "SELECT value FROM ui_state WHERE key = ?",
-                js_params![KEY],
-                |_| Ok(()),
+                js_params![key],
+                |r| Ok(parse_text(r.get_ref(0)?)),
             )
             .optional()
         })
         .map_err(|e| anyhow::anyhow!(crate::db::sqlite_message(&e)))
     });
-    // Nor does one outside WAL mode, until a write switches it.
-    read.err().filter(|e| {
-        let e = e.to_string();
-        !e.starts_with("no such table") && !e.contains("readonly database")
+    match read {
+        Ok(text) => Ok(text.flatten().and_then(|t| js_string::parse(&t).ok())),
+        Err(e) if holds_nothing(&e) || no_database(cwd) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// What a page shows of a saved strip.
+pub struct SavedTabs {
+    pub open: Vec<String>,
+    pub active: Option<String>,
+    pub label_max_width: Option<f64>,
+    pub pinned: Vec<String>,
+}
+
+const STRIP: &str = "tabs";
+
+/// The four getters, for a page: an error is not an empty strip, and until
+/// this works, [`may_replace`] keeps what is saved.
+pub fn read_saved(cwd: &str) -> anyhow::Result<SavedTabs> {
+    let read = || {
+        Ok(SavedTabs {
+            open: strings_of(try_read(cwd, KEY)?),
+            active: active_of(try_read(cwd, ACTIVE_KEY)?),
+            label_max_width: width_of(try_read(cwd, TAB_LABEL_MAX_WIDTH_KEY)?),
+            pinned: strings_of(try_read(cwd, PINNED_KEY)?),
+        })
+    };
+    let saved = read();
+    crate::unread::note(cwd, STRIP, saved.is_ok());
+    saved
+}
+
+/// Whether a page may save `open` and `pinned` (each `None` when it doesn't)
+/// after a read that failed: only when no saved id is lost.
+pub fn may_replace(cwd: &str, open: Option<&[&str]>, pinned: Option<&[&str]>) -> bool {
+    crate::unread::may_save(cwd, STRIP, || {
+        let kept = |saved: Vec<String>, new: Option<&[&str]>| match new {
+            Some(new) => saved.iter().all(|id| new.contains(&id.as_str())),
+            None => saved.is_empty(),
+        };
+        Ok(kept(strings_of(try_read(cwd, KEY)?), open)
+            && kept(strings_of(try_read(cwd, PINNED_KEY)?), pinned))
     })
 }
 
@@ -135,7 +172,11 @@ pub fn get_pinned_tabs(cwd: &str) -> Vec<String> {
 /// `getActiveTab(cwd)`: the stored id when it parses to a string (`""`
 /// included).
 pub fn get_active_tab(cwd: &str) -> Option<String> {
-    match read_parsed(cwd, ACTIVE_KEY) {
+    active_of(read_parsed(cwd, ACTIVE_KEY))
+}
+
+fn active_of(v: Option<Value>) -> Option<String> {
+    match v {
         Some(Value::String(s)) => Some(s),
         _ => None,
     }
@@ -144,11 +185,13 @@ pub fn get_active_tab(cwd: &str) -> Option<String> {
 /// `getTabLabelMaxWidth(cwd)`: a stored finite number, clamped; `None`
 /// when nothing usable is saved.
 pub fn get_tab_label_max_width(cwd: &str) -> Option<f64> {
+    width_of(read_parsed(cwd, TAB_LABEL_MAX_WIDTH_KEY))
+}
+
+fn width_of(v: Option<Value>) -> Option<f64> {
     // `JSON.parse` reads an overflowing literal as ±Infinity, which isn't
     // finite; `json_parse` reads it as `null`, which isn't a number either.
-    read_parsed(cwd, TAB_LABEL_MAX_WIDTH_KEY)?
-        .as_f64()
-        .map(clamp_label_width)
+    v?.as_f64().map(clamp_label_width)
 }
 
 /// `clampLabelWidth`: `Math.round`, then into [60, 600]; not finite → 180.

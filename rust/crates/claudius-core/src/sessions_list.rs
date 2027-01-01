@@ -110,14 +110,14 @@ impl ListEnv {
     }
 
     /// `zr`: the project dir name for `path`.
-    fn name_for(&self, path: &str) -> String {
+    pub(crate) fn name_for(&self, path: &str) -> String {
         self.project_dir_name
             .clone()
             .unwrap_or_else(|| paths::sdk_project_dir_name(path))
     }
 
     /// `Xa`
-    fn dir_for(&self, path: &str) -> PathBuf {
+    pub(crate) fn dir_for(&self, path: &str) -> PathBuf {
         self.projects.join(self.name_for(path))
     }
 }
@@ -745,7 +745,7 @@ fn recorded_cwd(ht: &HeadTail) -> Option<String> {
 // ---- path comparisons (`Ke`, `Ja`, `Mf`, `eD`, `gD`, `mD`) ---------------------
 
 /// `Ke`: NFC on macOS.
-fn ke(s: &str) -> String {
+pub(crate) fn ke(s: &str) -> String {
     if cfg!(target_os = "macos") {
         nfc(s)
     } else {

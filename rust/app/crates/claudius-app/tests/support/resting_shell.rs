@@ -7,7 +7,7 @@
 #[path = "gate.rs"]
 pub mod gate;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use claudius_app::chat::{ChatPage, LiveChat};
@@ -21,7 +21,7 @@ use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_app::tab_store::TabPage;
 use claudius_gpui_theme::ThemeName;
-use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 pub use gate::{Gated, LIMIT};
 use gpui::{Entity, Focusable as _, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
@@ -37,6 +37,8 @@ pub struct Data {
     pub shell: FixtureShellData,
     pub server: Gated,
     pub rt: tokio::runtime::Runtime,
+    /// Who hears that a resting chat's session list changed.
+    lists: Arc<Mutex<Vec<UnboundedSender<ShellChange>>>>,
 }
 
 impl Data {
@@ -60,6 +62,7 @@ impl Data {
             shell: FixtureShellData::new(fixture),
             server: server.clone(),
             rt,
+            lists: Arc::default(),
         })
     }
 }
@@ -118,6 +121,13 @@ impl ShellData for Data {
         let rt = self.rt.handle();
         let (chat, ui) =
             LiveChat::spawn_resting(rt, server, workspace_id, href, pathname, page, session);
+        let (lists, workspace_id) = (self.lists.clone(), workspace_id.to_owned());
+        rt.spawn(claudius_app::live::watch_sessions(&chat, move || {
+            for tx in lists.lock().unwrap().iter() {
+                let workspace_id = workspace_id.clone();
+                let _ = tx.unbounded_send(ShellChange::Sessions { workspace_id });
+            }
+        }));
         Some(ChatPage { chat, ui })
     }
 
@@ -126,7 +136,9 @@ impl ShellData for Data {
     }
 
     fn subscribe(&self) -> UnboundedReceiver<ShellChange> {
-        self.shell.subscribe()
+        let (tx, rx) = unbounded();
+        self.lists.lock().unwrap().push(tx);
+        rx
     }
 }
 

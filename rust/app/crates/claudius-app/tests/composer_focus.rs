@@ -28,7 +28,10 @@ use claudius_composer::model::Menu;
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, FixturePrompts, PromptSource};
-use gpui::{Entity, Focusable as _, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
+use gpui::{
+    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 use gpui_apple::AppleTextSystem;
 
 fn app() -> TestAppContext {
@@ -407,6 +410,55 @@ fn the_help_overlay_keeps_the_focus_until_it_closes() {
     p.keys("escape");
     assert_eq!(p.cx.read(|cx| p.shell.read(cx).overlay_kind()), None);
     assert!(p.box_focused(), "the focus it opened over");
+}
+
+/// GF636: "Close all tabs" and the workspace tile's Delete stand in for the
+/// blocking `confirm()`: back from another app, the keys are still theirs.
+#[test]
+fn a_question_keeps_the_focus_when_the_window_comes_back() {
+    let mut app = app();
+    let mut p = open(&mut app, "");
+    p.shell.update(p.cx, |s, cx| {
+        s.set_workspaces_data(Arc::new(FixtureWorkspacesData::demo()), cx)
+    });
+    p.focus_box();
+    p.typed("half a thought");
+    let ws = p.cx.read(|cx| {
+        let shell = p.shell.read(cx);
+        shell.state().active_workspace().unwrap().id.clone()
+    });
+    for (card, no, open_it) in [
+        ("confirm-card", "confirm-no", None),
+        (
+            "ws-menu-confirm",
+            "ws-menu-confirm-cancel",
+            Some("ws-menu-delete"),
+        ),
+    ] {
+        match open_it {
+            None => p
+                .shell
+                .update(p.cx, |s, cx| s.update_state(cx, |s| s.close_all_tabs())),
+            Some(item) => {
+                p.shell
+                    .update(p.cx, |s, cx| s.open_workspace_menu(&ws, (28., 60.), cx));
+                settle(p.cx);
+                let at = p.cx.debug_bounds(item).expect("the menu item").center();
+                p.cx.simulate_click(at, Modifiers::none());
+            }
+        }
+        settle(p.cx);
+        assert!(p.cx.debug_bounds(card).is_some(), "{card}");
+        p.reactivate();
+        assert!(!p.box_focused(), "{card}");
+        let cancel = p.cx.debug_bounds(no).expect("Cancel").center();
+        p.cx.simulate_click(cancel, Modifiers::none());
+        settle(p.cx);
+        assert!(p.cx.debug_bounds(card).is_none(), "{card} answered");
+        assert_eq!(p.text(), "half a thought");
+        p.reactivate();
+        assert!(p.box_focused(), "after {card}");
+    }
 }
 
 #[test]

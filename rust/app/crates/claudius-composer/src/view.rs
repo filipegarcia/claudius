@@ -70,7 +70,8 @@
 //! ([`ComposerView::set_stored_max_height`]) and takes the writes
 //! ([`ComposerEvent::Store`]).
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -86,8 +87,9 @@ use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::prompt::{ComposerState, PromptColor, composer_frame};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
-use futures::StreamExt as _;
 use futures::channel::oneshot;
+use futures::future::Shared;
+use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -113,7 +115,7 @@ use crate::model::{
 };
 use crate::resize;
 use crate::rules::{self, HintState};
-use crate::target::{ComposerTarget, SessionCall};
+use crate::target::{ComposerTarget, SessionCall, Unsent};
 use crate::wide_drop::WideDrop;
 
 mod fake_audio;
@@ -428,6 +430,10 @@ pub struct HostFacts {
 pub struct ComposerView {
     target: Arc<dyn ComposerTarget>,
     model: Composer,
+    /// The calls on their way, oldest first, by token.
+    outgoing: BTreeMap<u64, Shared<oneshot::Receiver<serde_json::Value>>>,
+    /// The target has them now: it saves what isn't sent.
+    handed_over: Rc<Cell<bool>>,
     view: SessionView,
     editor: Entity<TextareaState>,
     sudo: Entity<InputState>,
@@ -636,6 +642,8 @@ impl ComposerView {
         ComposerView {
             target,
             model,
+            outgoing: BTreeMap::new(),
+            handed_over: Rc::default(),
             view: SessionView::default(),
             editor,
             sudo,
@@ -751,6 +759,24 @@ impl ComposerView {
                 }
                 _ => {}
             }
+        }
+        // The messages without an answer yet: no task of the view's runs any
+        // more on a quit (GF724).
+        let model = &self.model;
+        let sent: Vec<Unsent> = std::mem::take(&mut self.outgoing)
+            .into_iter()
+            .filter_map(|(token, answer)| {
+                let (session, text, images) = model.sent_with(token)?;
+                Some(Unsent {
+                    session,
+                    text,
+                    images,
+                    answer,
+                })
+            })
+            .collect();
+        if !sent.is_empty() && self.target.keep_unsent(sent) {
+            self.handed_over.set(true);
         }
     }
 
@@ -1876,6 +1902,9 @@ impl ComposerView {
     ) {
         let prompt = self.model.sent_with(token);
         let target = self.target.clone();
+        let rx = rx.shared();
+        self.outgoing.insert(token, rx.clone());
+        let handed_over = self.handed_over.clone();
         cx.spawn_in(window, async move |this, cx| {
             if let Some(goal) = goal {
                 let v = goal.await.ok();
@@ -1890,7 +1919,12 @@ impl ComposerView {
                 .as_ref()
                 .map_or_else(rules::undelivered, rules::send_delivery)
                 .is_err();
+            // The target saw it too: saved once.
+            if handed_over.get() {
+                return;
+            }
             let told = this.update_in(cx, |this, window, cx| {
+                this.outgoing.remove(&token);
                 let more = this.model.call_resolved(token, v, epoch_ms());
                 this.run(more, window, cx);
             });

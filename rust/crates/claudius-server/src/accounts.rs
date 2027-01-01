@@ -34,8 +34,8 @@ use claudius_core::account_profile::ProfileInfoResolver;
 use claudius_core::accounts::{AccountsError, AccountsStore, NewAccount};
 use claudius_core::claude_global_config;
 use claudius_core::fetch::HttpsClient;
-use claudius_core::log;
-use claudius_core::session_manager::SessionManager;
+use claudius_core::session_manager::{Hold, SessionManager};
+use claudius_core::{in_use, log};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -232,8 +232,40 @@ pub fn delete_accounts(
     get_accounts(store)
 }
 
+/// Ends the idle chats on the account and keeps them from starting until the
+/// holds are dropped: its folder is what they save through (GF440). `Err`:
+/// why the account can't go now, nothing ended.
+async fn free_account(app: &AppState, id: &str) -> Result<Vec<Hold>, String> {
+    const WORKING: &str = "A chat on this account is still working. Wait for it to finish (or stop it), then remove the account again.";
+    let on_it = |s: &std::sync::Arc<claudius_core::session::Session>| {
+        s.account_pin().id.as_deref() == Some(id)
+    };
+    let mut live = app.mgr.list_with_starting();
+    live.retain(on_it);
+    if live.iter().any(in_use::is_working) {
+        return Err(WORKING.into());
+    }
+    let (account, me) = (id.to_owned(), app.mgr.lock_identity());
+    let other = tokio::task::spawn_blocking(move || in_use::account(&account, &me)).await;
+    if let Some(other) = other.map_err(|e| e.to_string())? {
+        return Err(other.refusal("this account can't be removed"));
+    }
+    let mut holds = Vec::with_capacity(live.len());
+    for s in live {
+        holds.push(app.mgr.hold(&s.id).await.map_err(|_| WORKING)?);
+    }
+    Ok(holds)
+}
+
 async fn remove(State(app): State<AppState>, RawQuery(query): RawQuery) -> Response {
     let store = AccountsStore::from_env();
+    let mut _holds = Vec::new();
+    if let Some(id) = search_param(query.as_deref(), "id").filter(|id| !id.is_empty()) {
+        match free_account(&app, &id).await {
+            Ok(holds) => _holds = holds,
+            Err(why) => return respond("accounts", error(409, why)),
+        }
+    }
     respond(
         "accounts",
         delete_accounts(&store, &app.profile_info, query.as_deref()),

@@ -31,6 +31,7 @@ use claudius_composer::view::focus_where;
 use claudius_composer::{ComposerEvent, ComposerTarget, ComposerView, HostFacts};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts};
+use claudius_overlays::TranscriptSearchView;
 use claudius_prompts::{ChatPrompts, PromptSource};
 use claudius_theme::chat::ChatSize;
 use claudius_transport::Lanes;
@@ -42,7 +43,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
     TitlebarOptions, WeakEntity, Window, WindowBounds, WindowControlArea, WindowId, WindowOptions,
-    div, point, px, size,
+    WindowVisibility, div, point, px, size,
 };
 
 use crate::chat::{ChatPage, ChatSync, LiveChat};
@@ -52,6 +53,7 @@ use crate::limits::CapFacts;
 use crate::menu_bar::{
     CloseWindow, DeleteSelection, Minimize, PasteAndMatchStyle, ToggleFullscreen, ZoomWindow,
 };
+use crate::notice_host::{NoticeFacts, NoticeHost};
 use crate::pane::{Claim, Pane, PaneId};
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{ChatSlot, PAGE_ORIGIN, Shell};
@@ -222,10 +224,18 @@ pub struct DetachedChatWindow {
     /// The session the window was opened for (`requestClaim` on mount).
     claim: Option<Claim>,
     window: AnyWindowHandle,
+    /// The user is in this window: what happens in its session is seen.
+    active: bool,
+    hidden: bool,
+    _window_subs: [Subscription; 2],
     /// The open overlay, which the shell owns ([`crate::overlays`]).
     overlay: Option<AnyView>,
+    /// The find bar, the shell's while it is open here.
+    search: Option<Entity<TranscriptSearchView>>,
     /// The session's cost cap, as the shell worked it out.
     cap: Option<CapFacts>,
+    /// What the shell knows for this chat's notices.
+    notices: NoticeFacts,
     /// `isZen`, the shell's.
     zen: bool,
     lanes: Lanes,
@@ -250,6 +260,11 @@ pub struct DetachedChatWindow {
     store: LocalStore,
 }
 
+/// `document.title` of a chat's own window.
+fn os_title(title: &str) -> String {
+    format!("{title} \u{b7} Claudius")
+}
+
 impl DetachedChatWindow {
     pub(crate) fn new(init: DetachedChatInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let live_transcripts = init.live_chat.then(LiveTranscripts::new);
@@ -262,7 +277,19 @@ impl DetachedChatWindow {
             .map(|(t, c)| Arc::new(LivePromptSource::new(t, c)) as Arc<dyn PromptSource>);
 
         let session_id = init.session_id;
+        let window_subs = [
+            cx.observe_window_activation(window, |this, window, cx| {
+                this.active = window.is_window_active();
+                this.tell_shell(cx);
+            }),
+            cx.observe_window_visibility(window, |this, v, _, cx| {
+                this.set_hidden(v == WindowVisibility::Hidden, cx);
+            }),
+        ];
         let mut view = Self {
+            active: window.is_window_active(),
+            hidden: false,
+            _window_subs: window_subs,
             workspace_id: init.workspace_id,
             session_id: session_id.clone(),
             title: init.title,
@@ -273,7 +300,9 @@ impl DetachedChatWindow {
             claim: Some(Claim::new(&session_id, cx)),
             window: window.window_handle(),
             overlay: None,
+            search: None,
             cap: None,
+            notices: NoticeFacts::default(),
             zen: false,
             lanes: init.lanes,
             focus: cx.focus_handle(),
@@ -334,6 +363,94 @@ impl DetachedChatWindow {
         cx.notify();
     }
 
+    pub(crate) fn set_notices(&mut self, facts: NoticeFacts, cx: &mut Context<Self>) {
+        if self.notices != facts {
+            self.notices = facts;
+            cx.notify();
+        }
+    }
+
+    /// The window's page load: its chat starts over on the same session.
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.teardown_chat();
+        self.transcript = None;
+        self.prompts = None;
+        // The new chat is another page to the server: the lock comes along.
+        self.claim = Some(Claim::new(&self.session_id, cx));
+        self.mount_live_chat(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_search(
+        &mut self,
+        search: Option<Entity<TranscriptSearchView>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.search = search;
+        cx.notify();
+    }
+
+    /// Runs `f` on the shell once this window's update is over: the shell
+    /// reads the window back.
+    fn ask_shell(
+        &self,
+        f: impl FnOnce(&mut Shell, PaneId, &mut Window, &mut Context<Shell>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let (shell, handle) = (self.main_shell.clone(), self.window);
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let pane = PaneId::Window(handle.window_id());
+                let _ = shell.update(cx, |s, cx| f(s, pane, window, cx));
+            });
+        });
+    }
+
+    /// The window's key listener, as the main window's `prompt_key` and
+    /// [`crate::chrome::on_key`]. An open overlay is modal: its field keeps
+    /// the keys.
+    fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A web page's keys are its own (GF847).
+        if focus_where(window, cx, None) == FocusAt::Page {
+            return;
+        }
+        if self.overlay.is_none() {
+            if self
+                .prompts
+                .clone()
+                .is_some_and(|p| p.key_down(e, window, cx))
+            {
+                cx.stop_propagation();
+                return;
+            }
+            if let Some(key) = crate::chrome::find_key(e, self.search.is_some()) {
+                cx.stop_propagation();
+                self.ask_shell(
+                    move |s, pane, window, cx| {
+                        s.find_in(pane, key, window, cx);
+                    },
+                    cx,
+                );
+                return;
+            }
+        }
+        if crate::shortcuts::matches_on(
+            "view.focusMode",
+            &e.keystroke,
+            crate::shortcuts::active(cx),
+            &crate::shortcuts::Layout::current(cx),
+        ) {
+            cx.stop_propagation();
+            self.ask_shell(
+                |s, _, window, cx| {
+                    s.cycle_focus(cx);
+                    s.sync_detached(window, cx);
+                },
+                cx,
+            );
+        }
+    }
+
     pub(crate) fn set_cap(&mut self, cap: CapFacts, cx: &mut Context<Self>) {
         if self.cap.as_ref() != Some(&cap) {
             self.cap = Some(cap);
@@ -348,16 +465,43 @@ impl DetachedChatWindow {
         }
     }
 
+    /// The session the user is looking at, with its workspace.
+    pub(crate) fn attended(&self) -> Option<(String, String)> {
+        (self.active && !self.hidden).then(|| (self.workspace_id.clone(), self.session_id.clone()))
+    }
+
+    /// The window was hidden or shown (`visibilitychange`): its chat's polls
+    /// pause, and a dead stream comes back at once.
+    fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.hidden == hidden {
+            return;
+        }
+        self.hidden = hidden;
+        if let Some(chat) = self.live_chat() {
+            chat.set_hidden(hidden);
+        }
+        self.tell_shell(cx);
+    }
+
+    /// The title, in the window's header and as `{title} · Claudius` in the
+    /// system's window lists (`document.title`, ChatSurface.tsx:3078).
+    fn set_title(&mut self, title: String, cx: &mut Context<Self>) {
+        if self.title == title {
+            return;
+        }
+        let (window, os) = (self.window, os_title(&title));
+        self.title = title;
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, _| window.set_window_title(&os));
+        });
+        cx.notify();
+    }
+
     /// The chat changed: the shell's hosts follow it (its overlay, its cost
     /// cap, what its rows and cards read). Deferred, as they read this
     /// window back; also with no frame, as a covered window gets none.
     fn tell_shell(&self, cx: &mut Context<Self>) {
-        let (shell, handle) = (self.main_shell.clone(), self.window);
-        cx.defer(move |cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                let _ = shell.update(cx, |s, cx| s.sync_detached(window, cx));
-            });
-        });
+        self.ask_shell(|s, _, window, cx| s.sync_detached(window, cx), cx);
     }
 
     /// `switchSession(id)` in this window.
@@ -378,7 +522,7 @@ impl DetachedChatWindow {
             return;
         }
         self.session_id = id.to_owned();
-        self.title = crate::tabs::short_id(id);
+        self.set_title(crate::tabs::short_id(id), cx);
         self.transcript = None;
         self.prompts = None;
         let (shell, window, id) = (
@@ -425,6 +569,21 @@ impl DetachedChatWindow {
             }
             cx.notify();
         }
+    }
+
+    /// Settings → Chat size (GF45).
+    pub(crate) fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size == size {
+            return;
+        }
+        self.chat_size = size;
+        if let Some(c) = &self.composer {
+            c.update(cx, |c, cx| c.set_chat_size(size, cx));
+        }
+        if let Some(p) = &self.prompts {
+            p.set_chat_size(size, cx);
+        }
+        cx.notify();
     }
 
     /// Settings changed the rate-limit warning threshold (GF109).
@@ -585,8 +744,8 @@ impl DetachedChatWindow {
                     && let Some(t) = snap.state.session_title.as_str()
                 {
                     let trimmed = t.trim();
-                    if !trimmed.is_empty() && trimmed != self.title {
-                        self.title = trimmed.to_owned();
+                    if !trimmed.is_empty() {
+                        self.set_title(trimmed.to_owned(), cx);
                     }
                 }
                 if let Some(l) = &self.live_transcripts {
@@ -639,6 +798,7 @@ impl DetachedChatWindow {
                     tab.clone(),
                 ));
                 v.set_on_row_action(crate::row_host::on_row_action(shell.clone(), pane));
+                v.set_on_inject_draft(crate::card_host::on_inject_draft(shell.clone(), pane));
                 v.set_on_pill_action(crate::pill_host::on_pill_action(shell, pane));
                 v
             });
@@ -679,7 +839,10 @@ impl DetachedChatWindow {
                                 .is_some_and(|p| p.overlays.read(cx).permission().is_some());
                             HostFocus {
                                 permission_up: permission,
-                                overlay_open: w.overlay.is_some(),
+                                overlay_open: w.overlay.is_some()
+                                    || w.transcript
+                                        .as_ref()
+                                        .is_some_and(|t| t.read(cx).restore_dialog_open()),
                             }
                         })
                     }));
@@ -769,11 +932,6 @@ impl DetachedChatWindow {
         }
     }
 
-    fn answer_claim(&mut self, act: SurfaceBannerAct, cx: &mut Context<Self>) {
-        crate::chat_surface_banners::answer_claim(&self.pane(self.window.window_id()), act);
-        cx.notify();
-    }
-
     /// The cap banner's "Continue (override)".
     fn override_cap(&mut self, cx: &mut Context<Self>) {
         let (shell, pane) = (
@@ -789,6 +947,10 @@ impl DetachedChatWindow {
 impl Render for DetachedChatWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_views(window, cx);
+        if let Some(find) = &self.search {
+            let theme = self.theme;
+            find.update(cx, |v, cx| v.set_theme(theme, cx));
+        }
         let c = Colors::of(self.theme);
         let draws = !self.live_chat || self.has_transcript();
         let read_only = self
@@ -884,14 +1046,25 @@ impl Render for DetachedChatWindow {
             )
             .child(dock_btn);
 
+        let pane = self.pane(self.window.window_id());
+        let host = NoticeHost {
+            at: pane.id,
+            shell: self.main_shell.clone(),
+            theme: self.theme,
+            chat_size: self.chat_size,
+            width: window.viewport_size().width,
+            facts: self.notices.clone(),
+        };
         let tab_claim_banner = read_only.then(|| {
             crate::chat_surface_banners::tab_claim_banner(
                 owner.as_ref(),
                 self.theme,
                 col,
-                cx.listener(|this, _, _, cx| this.answer_claim(SurfaceBannerAct::TakeOver, cx)),
-                cx.listener(|this, _, _, cx| {
-                    this.answer_claim(SurfaceBannerAct::CreateNewSession, cx)
+                host.on(|s, at, _, cx| {
+                    s.surface_banner_act_in(at, SurfaceBannerAct::TakeOver, cx);
+                }),
+                host.on(|s, at, _, cx| {
+                    s.surface_banner_act_in(at, SurfaceBannerAct::CreateNewSession, cx);
                 }),
             )
         });
@@ -919,17 +1092,22 @@ impl Render for DetachedChatWindow {
                 .flex_1()
                 .min_h_0()
                 .size_full()
+                .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
                 .children(prompts.map(|p| p.banner.clone()))
+                .children(crate::notice_host::above(&pane, &host, cx))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_1()
                         .min_h_0()
+                        .children(self.search.clone())
                         .children(self.transcript.clone()),
                 )
+                .children(crate::chat_surface_banners::error_list_el(&pane, &host))
                 .children(tab_claim_banner)
                 .children(cap_banner)
+                .children(crate::notice_host::recap(&pane, &host))
                 .children(prompts.map(|p| p.docked_permission.clone()))
                 .children(composer)
                 .children(prompts.map(|p| p.ask_overlay.clone()))
@@ -967,23 +1145,7 @@ impl Render for DetachedChatWindow {
                 claudius_context_menu::show_input_menu(at, window, cx);
             })
             // The cards' `window` key listeners, as the main window's.
-            .on_key_down(
-                cx.listener(|this: &mut Self, e: &KeyDownEvent, window, cx| {
-                    // A web page's keys are its own (GF847).
-                    if focus_where(window, cx, None) == FocusAt::Page {
-                        return;
-                    }
-                    // An open overlay is modal: its field keeps the keys.
-                    if this.overlay.is_none()
-                        && this
-                            .prompts
-                            .clone()
-                            .is_some_and(|p| p.key_down(e, window, cx))
-                    {
-                        cx.stop_propagation();
-                    }
-                }),
-            )
+            .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|_: &mut Self, _: &CloseTab, window, _| {
                 window.remove_window();
             }))
@@ -1136,7 +1298,7 @@ impl Shell {
             size(px(CHAT_WINDOW_WIDTH), px(CHAT_WINDOW_HEIGHT)),
             cx,
         )));
-        let options = chat_window_options(Some(title), bounds);
+        let options = chat_window_options(Some(os_title(&title)), bounds);
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| DetachedChatWindow::new(init, window, cx))
         });
@@ -1205,7 +1367,10 @@ impl Shell {
     ) {
         let pane = PaneId::Window(window_id);
         self.limits.drop_pane(pane);
+        self.notices.drop_pane(pane);
+        self.surface_banners.drop_pane(pane);
         self.close_overlay_of(pane, cx);
+        self.close_search_of(pane, cx);
         if self.detached_chats.remove_by_window_id(window_id).is_some() {
             cx.notify();
         }
@@ -1222,12 +1387,21 @@ impl Shell {
         crate::limits::follow(self, at, cx);
         crate::overlays::sync_window(self, at, window, cx);
         crate::card_host::sync_window(self, &pane, cx);
+        crate::status::sync_transcript(self, at, cx);
         if let Some(view) = &pane.view {
             crate::row_host::sync(self, at, view, cx);
         }
+        crate::notifications::sync(self, cx);
+        crate::chat_banners::sync_pane_notices(self, at, cx);
+        let facts = NoticeFacts::of(self, &pane);
         let zen = self.state.focus() == crate::nav::FocusLevel::Zen;
+        let size = self.chat_size();
         if let Some(view) = self.detached_view(id) {
-            view.update(cx, |v, cx| v.set_zen(zen, cx));
+            view.update(cx, |v, cx| {
+                v.set_notices(facts, cx);
+                v.set_zen(zen, cx);
+                v.set_chat_size(size, cx);
+            });
         }
     }
 

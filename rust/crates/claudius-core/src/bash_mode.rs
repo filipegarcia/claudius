@@ -584,6 +584,9 @@ impl Actor {
         folder::test_hang(self.cwd.as_ref());
         let mut child = cmd.spawn()?;
         let pid = child.id();
+        if let Some(pid) = pid {
+            crate::process_group::started(pid);
+        }
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -602,6 +605,9 @@ impl Actor {
         let tx = self.tx.clone();
         tokio::spawn(async move {
             let _ = child.wait().await;
+            if let Some(pid) = pid {
+                crate::process_group::ended(pid);
+            }
             if let Some(tx) = tx.upgrade() {
                 let _ = tx.send(Msg::Exited { shell });
             }

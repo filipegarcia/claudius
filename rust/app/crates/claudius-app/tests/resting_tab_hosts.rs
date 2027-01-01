@@ -501,3 +501,71 @@ fn a_restored_tabs_rows_and_banners_work_without_waking_it() {
     wait(cx, "the fork", |_| server.seen("POST", "/fork").len() == 1);
     assert!(starts(&server).iter().all(|s| s.as_deref() != Some(A)));
 }
+
+/// GF140: a resting chat reads the list on each return of the window, so the
+/// other tabs' dots follow; waking it repeats none of that.
+#[test]
+fn a_resting_tab_keeps_the_other_tabs_dots_current() {
+    let server = server(None);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    let chat = cx.read(|cx| shell.read(cx).live_chat().unwrap().clone());
+    let lists = || {
+        let log = server.log();
+        log.iter()
+            .filter(|r| r.method == "GET" && r.url == "/api/sessions")
+            .count()
+    };
+    let before = lists();
+    for _ in 0..20 {
+        chat.set_hidden(true);
+        chat.set_hidden(false);
+    }
+    wait(cx, "a read for each return", |_| lists() == before + 20);
+    server.answer(|r| {
+        let row = json!([{"id": B, "status": "running", "cwd": "/work", "title": "b"}]);
+        (r.method == "GET" && r.url == "/api/sessions").then_some((200, row))
+    });
+    chat.set_hidden(true);
+    chat.set_hidden(false);
+    wait(cx, "B's dot", |cx| {
+        cx.read(|cx| {
+            let sessions = shell.read(cx).state().sessions(HERE);
+            sessions.iter().any(|s| s.id == B && s.status.is_some())
+        })
+    });
+    assert!(is_resting(&shell, cx));
+    assert_eq!(starts(&server), []);
+    let before = lists();
+    type_in(&shell, cx, "hello");
+    submit(&shell, cx);
+    awake(&shell, cx, A);
+    a_moment(cx);
+    assert!(lists() - before < 5, "{} reads", lists() - before);
+}
+
+/// GF148: on a restored tab with nothing in it the saved suggestions show,
+/// and a click sends, waking the tab once.
+#[test]
+fn an_empty_restored_tabs_suggestions_work() {
+    let server = server(None);
+    let examples = json!({"examples": ["my own"]});
+    server.answer(move |r| {
+        if r.url.starts_with("/api/sessions/transcript/") {
+            return Some((200, json!({"messages": []})));
+        }
+        (r.url == "/api/splash-examples").then(|| (200, examples.clone()))
+    });
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    wait(cx, "the splash", |cx| {
+        cx.debug_bounds("splash-example-0").is_some()
+    });
+    a_moment(cx);
+    assert!(cx.debug_bounds("splash-example-1").is_none(), "only mine");
+    assert_eq!(starts(&server), []);
+    click(cx, "splash-example-0");
+    awake(&shell, cx, A);
+    wait(cx, "the prompt", |_| server.inputs(A) == ["my own"]);
+    assert_eq!(starts(&server), [resumed(A)]);
+}

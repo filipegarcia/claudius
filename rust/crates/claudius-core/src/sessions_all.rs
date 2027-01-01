@@ -139,17 +139,42 @@ pub fn list_all(
         entries.push(Entry::from_row(row));
     }
 
+    // As its workspace spells the folder: the page compares the texts, and
+    // titles are looked up under both (GF803).
+    let recorded: Vec<Option<String>> = entries.iter().map(|e| e.cwd.clone()).collect();
+    let spellings = crate::same_folder::Spellings::read();
+    for e in &mut entries {
+        let Some(cwd) = e.cwd.as_deref() else {
+            continue;
+        };
+        let root = match dir {
+            Some(dir) if dir == cwd => cwd,
+            _ => spellings.of(cwd),
+        };
+        if root != cwd {
+            let root = root.to_owned();
+            e.json.insert("cwd".into(), Value::String(root.clone()));
+            e.cwd = Some(root);
+        }
+    }
+
     let titles = {
         let pairs: Vec<(Option<&str>, &Cell)> =
             entries.iter().map(|e| (e.cwd.as_deref(), &e.id)).collect();
+        let moved = entries.iter().zip(&recorded).filter(|(e, r)| e.cwd != **r);
+        let mut pairs = pairs;
+        pairs.extend(moved.map(|(e, r)| (r.as_deref(), &e.id)));
         sessions_db::get_session_titles_by_cwd_cells(&pairs).map_err(|e| e.to_string())?
     };
-    for e in &mut entries {
+    for (e, recorded) in entries.iter_mut().zip(&recorded) {
         let id = e.id.to_js_string();
-        let title = e
-            .cwd
+        let at = |cwd: &String| titles.get(&format!("{cwd}:{id}"));
+        // The recorded spelling first: it is where a chat that has a row
+        // there goes on saving ([`sessions_store::home_cwd`]).
+        let title = recorded
             .as_ref()
-            .and_then(|cwd| titles.get(&format!("{cwd}:{id}")))
+            .and_then(at)
+            .or_else(|| e.cwd.as_ref().and_then(at))
             .or_else(|| titles.get(&format!("*:{id}")));
         if let Some(t) = title {
             e.json

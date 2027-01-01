@@ -371,7 +371,7 @@ fn write_all(file: &mut File, data: &[u8]) -> Result<(), SaveError> {
 /// One way to ask for a file's data to be on the disk.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Sync {
+pub(crate) enum Sync {
     /// Written out by the drive itself.
     #[cfg(target_vendor = "apple")]
     Full,
@@ -484,7 +484,7 @@ fn rename(tmp: &str, dest: &str) -> Result<(), NodeError> {
 /// after writing part of it, the next stored-size check reads a short size,
 /// the next rename is refused.
 #[cfg(test)]
-mod test_hooks {
+pub(crate) mod test_hooks {
     use std::cell::RefCell;
 
     #[derive(Default)]

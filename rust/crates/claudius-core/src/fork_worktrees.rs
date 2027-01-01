@@ -555,6 +555,35 @@ pub fn inherit_fork_worktree(source_id: &str, fork_id: &str) -> Option<String> {
     }
 }
 
+/// The folder `from_root` is now `to_root`: the forks made from it belong to
+/// the workspace there (GF500). One whose worktree was in the old folder and
+/// is only in the new one now is looked for there. Not in the TS.
+pub fn source_moved(from_root: &str, to_root: &str) -> Result<(), FsError> {
+    let mut forks = read_index()?;
+    let Value::Object(m) = &mut forks else {
+        return Ok(());
+    };
+    let is_dir = |p: &str| std::fs::metadata(p).is_ok_and(|m| m.is_dir());
+    let mut changed = false;
+    for assoc in m.values_mut().filter_map(Value::as_object_mut) {
+        let source = assoc.get("sourceCwd").and_then(Value::as_str);
+        if !source.is_some_and(|s| s != to_root && crate::same_folder::same_folder(s, from_root)) {
+            continue;
+        }
+        assoc.insert("sourceCwd".into(), json!(to_root));
+        changed = true;
+        let cwd = assoc.get("cwd").and_then(Value::as_str).unwrap_or("");
+        let inside = cwd.strip_prefix(&format!("{from_root}/"));
+        if let Some(moved) = inside.map(|rest| node_path::resolve(&[to_root, rest]))
+            && !is_dir(cwd)
+            && is_dir(&moved)
+        {
+            assoc.insert("cwd".into(), json!(moved));
+        }
+    }
+    if changed { write_index(&forks) } else { Ok(()) }
+}
+
 /// `forkWorktreeCwd(sessionId)` → `(cwd, sourceCwd)` when the fork's
 /// worktree still exists (`fs.stat`: a folder). `sourceCwd` is `None` when
 /// absent or not a string (the TS still uses `cwd` and matches no

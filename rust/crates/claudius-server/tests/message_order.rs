@@ -12,7 +12,6 @@ mod test_bins;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Barrier, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -235,11 +234,7 @@ impl Chat {
 }
 
 /// Holds the workspace's database until dropped: a query from the session
-/// waits. Some of them wait on an async worker, and the one that was polling
-/// the runtime's timers and I/O can be among them: until another worker is
-/// woken, no timer fires, and the test's own timeouts never would. So the
-/// holder keeps waking one. The app has no such help: there, timers and I/O
-/// can stall for as long as the database is held.
+/// waits, and nothing else does (GF1121).
 struct HeldDb {
     release: Option<std::sync::mpsc::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -250,15 +245,10 @@ impl HeldDb {
         let db = open_db(cwd, Mode::ReadWrite).unwrap();
         let (release, wait) = std::sync::mpsc::channel::<()>();
         let (held, is_held) = std::sync::mpsc::channel();
-        let runtime = tokio::runtime::Handle::current();
         let thread = std::thread::spawn(move || {
             db.with(|_| {
                 held.send(()).unwrap();
-                while let Err(RecvTimeoutError::Timeout) =
-                    wait.recv_timeout(Duration::from_millis(5))
-                {
-                    runtime.spawn(async {});
-                }
+                let _ = wait.recv();
                 Ok(())
             })
             .unwrap();
@@ -717,12 +707,17 @@ async fn a_message_sent_as_the_cli_dies_reaches_the_next_one() {
 async fn a_recovery_sends_its_prompt_before_the_queue() {
     for round in 0..15 {
         let c = Chat::new(json!({"turns": [
-            {"match": "say failed", "steps": [open_prompt()]},
+            {"match": "say failed", "steps": [{"$text": "API Error"}, open_prompt()]},
             {"match": "again", "steps": [{"$wait_file": "gate"}]},
         ]}))
         .await;
         c.input("failed", json!({})).await;
-        c.until("the failed turn", || c.read() == ["failed"]).await;
+        // A recovery starts from the CLI's own error: it has the prompt.
+        c.until("the failed turn", || {
+            let events = c.live().buffer_snapshot();
+            events.iter().any(|e| e.to_string().contains("API Error"))
+        })
+        .await;
         assert!(c.input("queued", json!({})).await);
         c.mgr
             .recover_in_place(&c.id, "a0", "again", &[])

@@ -93,6 +93,10 @@ use crate::tab_store::{TabPage, TabStore};
 /// How often, at most, a busy chat publishes a snapshot.
 pub const PUBLISH_EVERY: Duration = Duration::from_millis(16);
 
+/// How often a resting chat asks for the session list while one runs, as
+/// the hook's 30 s poll does whether or not its tab is awake.
+const REST_POLL: Duration = Duration::from_secs(30);
+
 /// The machine's clock and uuids are the system's; `sessionStorage` is
 /// the window's (U04f: a browser tab's outlives the page's navigations),
 /// in memory: it lives as long as the window.
@@ -347,6 +351,8 @@ enum Call {
     Bash(Bash),
     /// The page's own: run now, or right after a resting chat's mount.
     Observe(ActFn),
+    /// The window was hidden or shown (`visibilitychange`).
+    Visibility { hidden: bool },
     /// The user's, on what the page shows of one session (a banner's
     /// close): never wakes it.
     Shown { session: String, act: ActFn },
@@ -875,8 +881,14 @@ impl LiveChat {
         self.inner.waiting.load(Ordering::SeqCst)
     }
 
-    /// [`Self::act`] for the page's own calls (`visibilitychange`): a
-    /// resting chat keeps them for its mount and doesn't wake.
+    /// The window was hidden or shown (`visibilitychange`): a resting chat
+    /// reads the session list again on the return, and doesn't wake.
+    pub fn set_hidden(&self, hidden: bool) -> u64 {
+        self.call(Call::Visibility { hidden })
+    }
+
+    /// [`Self::act`] for the page's own calls: a resting chat keeps them for
+    /// its mount and doesn't wake.
     pub fn observe(
         &self,
         f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
@@ -1217,6 +1229,7 @@ async fn host(
     };
     let mut m = make_machine(state);
     let page_load = page.load;
+    let hidden = AtomicBool::new(false);
     // Boots the resting chat's machine at the page's URL with `query`; the
     // page's calls that waited for the mount follow.
     let wake = |m: &mut Machine,
@@ -1232,6 +1245,9 @@ async fn host(
         match seq {
             Some(seq) => m.driver.act_as(seq, boot),
             None => m.driver.act(boot),
+        }
+        if hidden.load(Ordering::Relaxed) {
+            m.driver.act(|s, env| s.visibility_changed(true, env));
         }
         for f in observed.drain(..) {
             m.driver.act(f);
@@ -1295,6 +1311,9 @@ async fn host(
     let (undo_tx, mut undo_rx) = mpsc::unbounded_channel::<(String, Value)>();
     publish(&m, applied, &resting, &waking_picture, &waking);
     let mut due: Option<tokio::time::Instant> = None;
+    let mut poll = tokio::time::Instant::now() + REST_POLL;
+    let mut quitting = std::pin::pin!(io.lanes.quitting());
+    let mut quit = false;
     loop {
         let busy = m.driver.busy();
         tokio::select! {
@@ -1303,6 +1322,15 @@ async fn host(
                     Call::Observe(f) if resting.is_some() => observed.push(f),
                     Call::Observe(f) => {
                         m.driver.act(f);
+                        applied = seq;
+                    }
+                    Call::Visibility { hidden: now } => {
+                        hidden.store(now, Ordering::Relaxed);
+                        if resting.is_none() {
+                            m.driver.act(move |s, env| s.visibility_changed(now, env));
+                        } else if !now {
+                            m.driver.act(|s, env| s.refresh_session_list(env));
+                        }
                         applied = seq;
                     }
                     Call::Sessions => {
@@ -1496,6 +1524,23 @@ async fn host(
                 None => break,
             },
             _ = m.driver.step(), if busy => {}
+            // The app quits before the tab woke: what waits for it isn't
+            // sent, and goes to the draft (GF724, GF727).
+            () = &mut quitting, if waking.is_some() && !quit => {
+                quit = true;
+                give_up(waking.take(), &io);
+            }
+            // The other tabs' dots follow their sessions at rest too.
+            _ = tokio::time::sleep_until(poll) => {
+                poll = tokio::time::Instant::now() + REST_POLL;
+                let list = &m.driver.state.sessions;
+                let ask = list.is_empty() || list.iter().any(|s| s["status"] == "running");
+                if resting.is_some() && !hidden.load(Ordering::Relaxed) && ask {
+                    m.driver.act(|s, env| s.refresh_session_list(env));
+                } else {
+                    continue;
+                }
+            }
             Some((session, picture)) = pic_rx.recv() => {
                 if let Some(r) = resting.as_mut().filter(|r| r.session == session) {
                     r.landed(picture);

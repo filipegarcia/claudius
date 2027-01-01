@@ -344,6 +344,7 @@ fn run_group(g: &Value) -> usize {
         while now_ms() <= last {
             std::thread::sleep(Duration::from_millis(1));
         }
+        let memories = w.memories();
         let t0 = now_ms();
         let (status, ctype, text) = request(port, method, &url, body.as_deref());
         let t1 = now_ms();
@@ -371,15 +372,27 @@ fn run_group(g: &Value) -> usize {
                 ),
                 "{what}: status / type ({text})"
             );
-            assert_eq!(
-                norm.text(&w.rel(&text)),
-                str_of(&want["body"]),
-                "{what}: body"
-            );
+            let mut body = str_of(&want["body"]).to_owned();
+            // A known difference: `old/` is `old`, whose chats it has too
+            // (GF803).
+            if (name, i) == ("validation and the main move", 3) {
+                body = body.replace("\"count\":0", "\"count\":2");
+            }
+            assert_eq!(norm.text(&w.rel(&text)), body, "{what}: body");
         }
+        w.memory_as_recorded(&memories);
         let cur = norm.snapshot(&w);
         let ch = mask_live_rows(&changes(&prev, &cur), &live_ids);
         let want_ch = mask_live_rows(&st["changes"], &live_ids);
+        // A known difference: a move to `link`, which leads to `new`, leaves
+        // the transcripts in `new`'s folder, where the SDK looks, and the
+        // next move takes them from there (GF953).
+        if name == "validation and the main move" && (i == 45 || i == 47) {
+            assert_ne!(ch, want_ch, "{what}: no difference any more");
+            prev = cur;
+            requests += 1;
+            continue;
+        }
         assert_eq!(
             ch,
             want_ch,
@@ -527,4 +540,176 @@ fn move_sessions_http_skips_similar_path_sibling() {
     assert!(!dst_dir.join(format!("{theirs}.jsonl")).exists());
 
     drop(server);
+}
+
+/// A workspace at `root` in the store, and a chat of it.
+fn one_chat(w: &World, root: &str, cwd: &str, id: &str) -> std::path::PathBuf {
+    let store = json!({"version": 1, "workspaces": [{
+        "id": "wks_one", "name": "One", "rootPath": root,
+        "icon": {"kind": "letter", "letter": "O", "color": "#d97757"},
+        "createdAt": 1, "updatedAt": 1, "lastOpenedAt": 1
+    }]});
+    std::fs::write(w.path(STORE), store.to_string()).unwrap();
+    let name = claudius_core::paths::sdk_project_dir_name(cwd);
+    let dir = w.path(&format!("config/projects/{name}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{id}.jsonl"));
+    let line = json!({"type": "user", "cwd": cwd, "sessionId": id, "uuid": "u",
+        "message": {"role": "user", "content": "hello"}});
+    std::fs::write(&file, format!("{line}\n")).unwrap();
+    file
+}
+
+/// Another program, for whose life a session lock holds.
+struct Other(std::process::Child);
+
+impl Other {
+    fn holding(w: &World, id: &str) -> Other {
+        let child = Command::new("sleep").arg("600").spawn().unwrap();
+        let pid = i64::from(child.id());
+        let lock = json!({
+            "pid": pid,
+            "pidStartedAt": claudius_core::session_locks::pid_start_time(pid),
+            "host": claudius_core::settings_export::hostname(),
+            "takenAt": now_ms(),
+        });
+        let dir = w.path("home/.claude/.claudius/session-locks");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{id}.json")), lock.to_string()).unwrap();
+        Other(child)
+    }
+}
+
+impl Drop for Other {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+const CHAT: &str = "77777777-7777-4777-8777-777777777777";
+const MOVE: &str = "/api/workspaces/wks_one/move-sessions";
+
+/// GF422, GF423, GF440: nothing is taken from under another Claudius's chat;
+/// the lock it leaves when it is gone stops nobody.
+#[test]
+fn what_another_claudius_uses_stays() {
+    let w = World::new();
+    w.build(&["project", "r/one", "r/two"]);
+    let (one, two) = (w.abs("$ROOT/r/one"), w.abs("$ROOT/r/two"));
+    let file = one_chat(&w, &one, &one, CHAT);
+    let before = std::fs::read(&file).unwrap();
+    let server = spawn(&w);
+    let port = server.port;
+    let (st, accounts) = json_request(
+        port,
+        "POST",
+        "/api/accounts",
+        &json!({"label": "A", "kind": "api-key", "secret": "FAKE-key"}),
+    );
+    assert_eq!(st, 200, "{accounts}");
+    let account = str_of(&accounts["profileId"]).to_owned();
+    let db = w.db_file(&one);
+    // The account the chat runs on, as its app records it.
+    let c = {
+        let (st, _) = json_request(
+            port,
+            "PUT",
+            &format!("/api/sessions/{CHAT}/prompt-draft"),
+            &json!({"text": "draft", "images": []}),
+        );
+        assert_eq!(st, 200);
+        rusqlite::Connection::open(&db).unwrap()
+    };
+    c.execute(
+        "INSERT INTO sessions(id, cwd, state, created_at, updated_at, last_seen_at)
+         VALUES (?1, ?2, ?3, 1, 1, 1) ON CONFLICT(id) DO UPDATE SET state = ?3",
+        [
+            CHAT,
+            &one,
+            &json!({"accountProfileId": account}).to_string(),
+        ],
+    )
+    .unwrap();
+    drop(c);
+
+    let other = Other::holding(&w, CHAT);
+    let delete = format!("/api/sessions/file/{CHAT}");
+    let account = format!("/api/accounts?id={account}");
+    let asks = [
+        ("POST", MOVE, json!({"to": two})),
+        ("DELETE", delete.as_str(), Value::Null),
+        ("DELETE", account.as_str(), Value::Null),
+    ];
+    for (method, url, body) in &asks {
+        let (st, res) = json_request(port, method, url, body);
+        assert_eq!(st, 409, "{method} {url}: {res}");
+        assert!(str_of(&res["error"]).contains("another Claudius"), "{res}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+    let (_, res) = json_request(port, "GET", "/api/accounts", &Value::Null);
+    assert_eq!(res["profiles"].as_array().unwrap().len(), 1);
+
+    drop(other);
+    for (method, url, body) in asks.iter().rev() {
+        // The chat is moved after all, then deleted where it went.
+        if *method == "POST" {
+            break;
+        }
+        let (st, res) = json_request(port, method, url, body);
+        assert_eq!(st, 200, "{method} {url}: {res}");
+    }
+    assert!(!file.exists());
+    let file = one_chat(&w, &one, &one, CHAT);
+    let (st, res) = json_request(port, "POST", MOVE, &json!({"to": two}));
+    assert_eq!((st, &res["moved"]), (200, &json!(1)), "{res}");
+    assert!(!file.exists());
+}
+
+/// GF1023: chats that can't be counted aren't none.
+#[test]
+fn a_count_that_fails_is_no_zero() {
+    use std::os::unix::fs::PermissionsExt;
+    if !perm_enforced() {
+        return;
+    }
+    let w = World::new();
+    w.build(&["project", "r/one"]);
+    let one = w.abs("$ROOT/r/one");
+    let file = one_chat(&w, &one, &one, CHAT);
+    let dir = file.parent().unwrap();
+    let server = spawn(&w);
+    let count = || json_request(server.port, "GET", MOVE, &Value::Null).1["count"].clone();
+    assert_eq!(count(), 1);
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let hidden = count();
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(hidden, Value::Null);
+}
+
+/// GF803: a workspace opened through a link has the chats that record its
+/// real path, in History, with the draft and title of its own database.
+#[test]
+fn a_workspace_opened_through_a_link_keeps_its_chats() {
+    let w = World::new();
+    w.build(&["project", "r/real"]);
+    let (real, link) = (w.abs("$ROOT/r/real"), w.abs("$ROOT/r/link"));
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    one_chat(&w, &link, &real, CHAT);
+    let server = spawn(&w);
+    let port = server.port;
+    let draft = format!("/api/sessions/{CHAT}/prompt-draft");
+    let put = json!({"text": "draft", "images": []});
+    assert_eq!(json_request(port, "PUT", &draft, &put).0, 200);
+    assert!(w.db_file(&link).exists());
+
+    let url = format!("/api/sessions/all?dir={link}");
+    let (_, all) = json_request(port, "GET", &url, &Value::Null);
+    assert_eq!(all["sessions"][0]["cwd"], link, "{all}");
+    let (st, opened) = json_request(port, "POST", "/api/sessions", &json!({"resume": CHAT}));
+    assert_eq!((st, &opened["cwd"]), (200, &json!(link)), "{opened}");
+    let (_, live) = json_request(port, "GET", "/api/sessions", &Value::Null);
+    assert_eq!(live[0]["cwd"], link);
+    let (_, kept) = json_request(port, "GET", &draft, &Value::Null);
+    assert_eq!(kept["text"], "draft");
 }

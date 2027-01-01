@@ -397,11 +397,7 @@ fn main() -> anyhow::Result<()> {
                     Err(e) => eprintln!("claudius-app: no SIGINT / SIGTERM handler: {e:#}"),
                 }
                 // Every session ends with the app, its CLI with it.
-                cx.on_app_quit(move |_| {
-                    b.shutdown(Duration::from_secs(5));
-                    async {}
-                })
-                .detach();
+                claudius_app::quit::on_quit(move || b.shutdown(Duration::from_secs(5)), cx);
             }
             // The Git page (U12a): the engine's git routes, or the demo
             // repository over the fixture.

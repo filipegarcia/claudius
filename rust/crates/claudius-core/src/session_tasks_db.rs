@@ -157,20 +157,32 @@ pub fn list_session_tasks(cwd: &str, session_id: &str) -> Vec<TaskEntry> {
         return vec![];
     };
     db.with(|c| {
-        let mut st = c.prepare(
-            "SELECT task_id, tool_use_id, subagent_type, description, task_type,
-                    workflow_name, status, total_tokens, tool_uses, duration_ms,
-                    summary, error, inner_messages, is_backgrounded, spawn_depth,
-                    ambient, resource_links, reason, output_file
-               FROM session_tasks
-              WHERE session_id = ?
-              ORDER BY updated_at ASC",
-        )?;
+        let mut st = c.prepare(&format!(
+            "SELECT {COLS} FROM session_tasks WHERE session_id = ? ORDER BY updated_at ASC"
+        ))?;
         let rows = st.query_map(js_params![session_id], row_to_entry)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
     })
     .unwrap_or_default()
 }
+
+/// One saved task.
+pub fn session_task(cwd: &str, session_id: &str, task_id: &str) -> Option<TaskEntry> {
+    let db = open_db(cwd, Mode::ReadOnly).ok()?;
+    db.with(|c| {
+        c.query_row(
+            &format!("SELECT {COLS} FROM session_tasks WHERE session_id = ? AND task_id = ?"),
+            js_params![session_id, task_id],
+            row_to_entry,
+        )
+    })
+    .ok()
+}
+
+const COLS: &str = "task_id, tool_use_id, subagent_type, description, task_type,
+    workflow_name, status, total_tokens, tool_uses, duration_ms,
+    summary, error, inner_messages, is_backgrounded, spawn_depth,
+    ambient, resource_links, reason, output_file";
 
 /// `rowToEntry`. The INTEGER columns are read leniently: a value SQLite
 /// kept as text (TS hands it back raw) reads as no number rather than
@@ -219,7 +231,7 @@ fn row_to_entry(r: &Row) -> rusqlite::Result<TaskEntry> {
 
 /// `parseInnerMessages`: a JSON array, keeping only objects with a
 /// `message` key; anything else reads as `[]`. The TS backend's rows can
-/// hold lone surrogates (U+FFFD here); a row read is never saved again.
+/// hold lone surrogates (U+FFFD here).
 fn parse_inner_messages(raw: &str) -> Vec<Value> {
     match crate::transcript::read_line(raw) {
         Some(Value::Array(items)) => items

@@ -648,3 +648,28 @@ fn sigterm_leaves_a_commit_to_finish() {
         "unstaged\n"
     );
 }
+
+/// GF1116: a stop doesn't wait for them either. Electron ends a server that
+/// takes 8 s.
+#[test]
+fn a_stop_leaves_waiting_starts_and_jobs() {
+    let f = fixture(true);
+    f.hang.hold(&[&f.silent], HELD);
+    let body = json!({"cwd": f.silent});
+    let _chat = f.start("POST", "/api/sessions", body, DEADLINE);
+    let run_now = "/api/schedule/job/run-now";
+    let _job = f.start("POST", run_now, Value::Null, DEADLINE);
+    let end = Instant::now() + DEADLINE;
+    while f.hang.asked(&f.silent) == 0 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let Fixture {
+        hang: _hang,
+        server,
+        world: _world,
+        ..
+    } = f;
+    let (status, log, took) = server.stop(DEADLINE);
+    assert!(status.success(), "{status:?}\n{log}");
+    assert!(took < Duration::from_millis(7900), "{took:?}\n{log}");
+}

@@ -95,6 +95,86 @@ fn a_reconnect_without_a_change_reads_almost_nothing() {
     assert!(reads.bytes < 64 * 1024, "{reads:?}");
 }
 
+/// The messages among what `sub` was sent so far, by their ids.
+fn received(sub: &mut claudius_core::session::Subscription) -> Vec<String> {
+    let mut out = Vec::new();
+    while let Ok(ev) = sub.rx.try_recv() {
+        if ev["type"] == "sdk" && ev["message"]["type"] == "user" {
+            out.push(ev["message"]["uuid"].as_str().unwrap().to_owned());
+        }
+    }
+    out
+}
+
+/// GF556: however long the chat, each connection ends at its last message,
+/// and a tab already there gets only what is new.
+#[tokio::test]
+async fn a_long_chat_ends_at_its_last_message_on_every_connection() {
+    for (n, resumed) in [(1500, true), (2100, true), (1500, false), (2100, false)] {
+        let case = format!("{n} {resumed}");
+        let c = Chat::new(&format!("tail-{n}-{resumed}"), chain(n, 10).as_bytes());
+        let mgr = Arc::new(SessionManager::default());
+        let s = if resumed {
+            mgr.runtime.lock().unwrap().claude_bin = Some("/usr/bin/true".into());
+            let mut opts = c.options();
+            opts.resume = opts.id.take();
+            mgr.create(opts).await.unwrap()
+        } else {
+            c.session()
+        };
+        s.resync_from_disk();
+        let mut first = s.subscribe(None, None);
+        let last = format!("r{}", n - 1);
+        assert_eq!(received(&mut first).last(), Some(&last), "{case}");
+        for i in 0..3 {
+            assert_eq!(s.resync_from_disk(), 0, "{case}");
+            let mut sub = s.subscribe((i > 0).then_some(20), None);
+            let got = received(&mut sub);
+            assert_eq!(got.last(), Some(&last), "{case}");
+            if i > 0 {
+                assert_eq!(got.len(), 20, "{case}");
+            }
+        }
+        assert_eq!(received(&mut first), Vec::<String>::new(), "{case}");
+        c.append(row("new", Some(&last), "hi").as_bytes());
+        // (A watcher may have been there first.)
+        s.resync_from_disk();
+        assert_eq!(received(&mut first), ["new"], "{case}");
+        mgr.close_all().await;
+    }
+}
+
+/// The pieces of the replies push no message out, so the last turns stay
+/// whole for a tab that connects, and an old message never comes again.
+#[tokio::test]
+async fn a_chat_that_streams_keeps_its_messages() {
+    let c = Chat::new("pieces", chain(30, 10).as_bytes());
+    let s = c.session();
+    assert_eq!(s.resync_from_disk(), 30);
+    let mut open = s.subscribe(None, None);
+    let piece = |kind: &str| {
+        json!({"type": "sdk", "message": {"type": "stream_event",
+        "uuid": uuid::Uuid::new_v4().to_string(), "event": {"type": kind}}})
+    };
+    s.broadcast(piece("message_start"));
+    for _ in 0..1500 {
+        s.broadcast(piece("content_block_delta"));
+    }
+    // While it runs, the reply is there from its start.
+    let whole = s.buffer_snapshot();
+    assert!(
+        whole
+            .iter()
+            .any(|e| e["message"]["event"]["type"] == "message_start")
+    );
+    s.broadcast(piece("message_stop"));
+    assert_eq!(s.resync_from_disk(), 0);
+    let ids: Vec<String> = (0..30).map(|i| format!("r{i}")).collect();
+    assert_eq!(received(&mut open), ids);
+    let mut sub = s.subscribe(Some(20), None);
+    assert_eq!(received(&mut sub), ids[10..]);
+}
+
 #[test]
 fn a_write_the_chat_already_has_builds_no_message() {
     let c = Chat::new("known", chain(20, 100).as_bytes());
@@ -283,13 +363,10 @@ fn each_write_to_a_long_chat_reads_only_what_was_written() {
     let last = transcript::reference_session_messages(&String::from_utf8_lossy(&bytes), true);
     let mut parent = last.last().unwrap()["uuid"].as_str().unwrap().to_owned();
     read_meter::take(&c.file);
-    // Fewer than the buffer holds, or what it lost is sent again (GF556).
-    let sent = s.resync_from_disk();
-    read_meter::take(&c.file);
     for i in 0..20 {
         let uuid = format!("new-{i}");
         c.append(row(&uuid, Some(&parent), &"y".repeat(4000)).as_bytes());
-        assert_eq!(s.resync_from_disk(), 1 + sent, "write {i}");
+        assert_eq!(s.resync_from_disk(), 1, "write {i}");
         parent = uuid;
     }
     let reads = read_meter::take(&c.file);

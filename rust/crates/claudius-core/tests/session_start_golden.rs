@@ -58,7 +58,23 @@ fn fixture() -> &'static Value {
 }
 
 /// `(case, field, reason)`: where Rust knowingly differs from the recording.
-const KNOWN: &[(&str, &str, &str)] = &[];
+const KNOWN: &[(&str, &str, &str)] = &[
+    (
+        "binary missing, queued",
+        "events",
+        "nothing is sent, so nothing runs (GF673)",
+    ),
+    (
+        "binary missing, queued",
+        "queueAfter",
+        "the TS loses the first row to a CLI that never started (GF673)",
+    ),
+    (
+        "binary missing, queued",
+        "sent",
+        "the first row stays queued (GF673)",
+    ),
+];
 
 /// The recorder's `TZ`, for the local-time `Date.parse` forms. Every test
 /// sets it first, through one `Once`, before anything reads the environment

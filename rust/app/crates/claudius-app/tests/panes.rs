@@ -12,19 +12,26 @@ mod resting_shell;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_app::data::TabStatus;
+use claudius_app::nav::FocusLevel;
 use claudius_app::pane::PaneId;
 use claudius_app::shell::Shell;
 use claudius_app::split_view::{SplitPaneId, split_session_key};
 use claudius_app::store::LocalStore;
+use claudius_chat::verbose::Verbose;
 use claudius_chat::view::{CardAction, PillAction, RowAction};
-use claudius_client::event::ServerEvent;
+use claudius_client::AgentTodo;
+use claudius_client::event::{JsObject, ServerEvent};
+use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_composer::ComposerView;
 use claudius_composer::model::Incoming;
 use claudius_git::data::TransportGitData;
+use claudius_notifications::fixture::{FixtureNotificationsData, row as note};
 use claudius_overlays::{OverlaySources, TransportOverlayData};
 use claudius_prompts::target::samples;
+use claudius_settings::TransportSettingsData;
 use claudius_status::view::Popup;
-use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext, WindowVisibility};
 use resting_shell::gate::{Gated, Seen};
 use resting_shell::*;
 use serde_json::{Value, json};
@@ -524,6 +531,35 @@ fn a_docked_session_is_claimed() {
     wait(cx, "the main pane's", |_| claims(&server, B) == 2);
 }
 
+/// GF43: "Restart" in a pop-out loads its chat again, which keeps the
+/// session.
+#[test]
+fn a_restarted_pop_out_keeps_its_session() {
+    let server = Gated::new();
+    held_by_another(&server, B);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wait(&mut own_cx, "the window's claim", |_| {
+        claims(&server, B) == 1
+    });
+    own_cx.executor().advance_clock(Duration::from_secs(11));
+    let chat = |cx: &mut VisualTestContext| {
+        cx.read(|cx| shell.read(cx).pane(own, cx).unwrap().chat.unwrap())
+    };
+    let before = chat(&mut own_cx);
+    before.act(|s, _| {
+        s.long_context_credits_nudge = obj(json!({"reason": "billing"}));
+        Vec::new()
+    });
+    wait(&mut own_cx, "the notice", |cx| {
+        cx.debug_bounds("long-context-restart").is_some()
+    });
+    click(&mut own_cx, "long-context-restart");
+    wait(&mut own_cx, "claimed again", |_| claims(&server, B) == 2);
+    assert!(!chat(&mut own_cx).ptr_eq(&before));
+}
+
 /// GF41: too late, or another process's: only the button.
 #[test]
 fn no_late_claim_and_none_from_another_process() {
@@ -763,4 +799,428 @@ fn a_card_leaves_the_focus_in_a_pop_outs_box() {
     settle(&mut own);
     assert!(focused(&shell, &mut own, at));
     assert_eq!(text(&shell, &mut own, at), "half a thought");
+}
+
+/// GF48: the Workflow card's Resume fills the box of its own pane, which
+/// takes the caret, and sends nothing.
+#[test]
+fn a_workflows_resume_fills_its_own_panes_box() {
+    let resume = |shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId| {
+        let view = cx.read(|cx| shell.read(cx).pane_transcript(at, cx).unwrap());
+        view.update_in(cx, |v, window, cx| {
+            v.inject_draft("resume run_1".into(), window, cx)
+        });
+        settle(cx);
+        assert_eq!(text(shell, cx, at), "resume run_1");
+        assert!(focused(shell, cx, at));
+    };
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let sent = server.inputs(A).len() + server.inputs(B).len();
+    resume(&shell, cx, PaneId::Split);
+    assert_eq!(text(&shell, cx, PaneId::Main), "");
+    shell.update(cx, |s, cx| s.focus_pane(SplitPaneId::Primary, cx));
+    settle(cx);
+    resume(&shell, cx, PaneId::Main);
+    write(&shell, cx, PaneId::Split, "");
+    let (own, mut cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut cx, own, B);
+    resume(&shell, &mut cx, own);
+    assert_eq!(server.inputs(A).len() + server.inputs(B).len(), sent);
+}
+
+/// GF45: a display setting reaches every pane's transcript, live.
+#[test]
+fn the_display_settings_reach_every_pane() {
+    let server = Gated::new();
+    server.answer(|r| {
+        let settings = json!({"settings": {
+            "showMessageTimestamps": false, "autoContinueAtUsageLimit": true,
+        }});
+        (r.method == "GET" && r.url.starts_with("/api/settings?")).then_some((200, settings))
+    });
+    let mut app = app();
+    let mut store = LocalStore::in_memory();
+    store.set("claudius.chatTextPx", "18");
+    let data = Data::new(&server);
+    let (shell, cx) = open_stored(&mut app, data.clone(), store);
+    wake(&shell, cx, PaneId::Main, A);
+    shell.update(cx, |s, cx| s.open_in_split(B, cx));
+    wake(&shell, cx, PaneId::Split, B);
+    let check = |cx: &mut VisualTestContext, at: PaneId, level: Verbose| {
+        let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+        chat.act(|s, _| {
+            s.model = json!("claude-opus-5-6");
+            Vec::new()
+        });
+        wait(cx, "the pane's settings", |cx| {
+            cx.read(|cx| {
+                let s = shell.read(cx);
+                let main = s.pane_transcript(PaneId::Main, cx).unwrap();
+                let v = s.pane_transcript(at, cx).unwrap().read(cx);
+                let (stamps, auto, levers) = v.pill_options();
+                !stamps
+                    && auto
+                    && levers.model.as_deref() == Some("claude-opus-5-6")
+                    && v.verbose() == level
+                    && v.chat_size() == main.read(cx).chat_size()
+                    && v.has_preview_server()
+            })
+        });
+    };
+    let settings = TransportSettingsData::new(Arc::new(server.clone()), data.rt.handle().clone());
+    shell.update(cx, |s, cx| s.set_pill_settings(Arc::new(settings), cx));
+    let focus = |cx: &mut VisualTestContext, level| {
+        shell.update(cx, |s, cx| {
+            s.update_state(cx, |st| {
+                st.set_focus(level);
+                Vec::new()
+            })
+        });
+        settle(cx);
+    };
+    focus(cx, FocusLevel::Focus);
+    check(cx, PaneId::Split, Verbose::UltraCompact);
+    focus(cx, FocusLevel::Off);
+    let plain = cx.read(|cx| {
+        let main = shell.read(cx).pane_transcript(PaneId::Main, cx).unwrap();
+        main.read(cx).verbose()
+    });
+    assert_ne!(plain, Verbose::UltraCompact);
+    check(cx, PaneId::Split, plain);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    check(&mut own_cx, own, plain);
+    focus(cx, FocusLevel::Focus);
+    check(cx, own, Verbose::UltraCompact);
+}
+
+/// GF50: the split pane's tab shows what that pane's chat does.
+#[test]
+fn the_split_panes_tab_follows_its_chat() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let chat = cx.read(|cx| {
+        shell
+            .read(cx)
+            .pane(PaneId::Split, cx)
+            .unwrap()
+            .chat
+            .unwrap()
+    });
+    chat.act(|s, _| {
+        s.pending = true;
+        s.session_title = json!("Renamed here");
+        Vec::new()
+    });
+    wait(cx, "the tab's dot and name", |cx| {
+        let views = cx.read(|cx| shell.read(cx).tab_views());
+        let tab = views.iter().find(|t| t.id == B).unwrap();
+        tab.status == TabStatus::Running && tab.label == "Renamed here"
+    });
+}
+
+/// GF50: what happens in the pop-out the user is in is read; its system
+/// title follows the chat's, and its chat knows when it is hidden.
+#[test]
+fn a_pop_outs_session_is_kept_in_step() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let center = FixtureNotificationsData::new(vec![]);
+    let source = Arc::new(center.clone());
+    shell.update(cx, |s, cx| s.set_notifications_data(source, cx));
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    let unread = |id: &str| {
+        let rows = center.rows();
+        rows.iter().find(|r| r.id == id).unwrap().unread()
+    };
+    let turn = |id: &str| center.push(note(id, HERE, Some(B), "result", "Done", None, 1.));
+    let activate = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.activate_window());
+        settle(cx);
+    };
+    activate(&mut own_cx);
+    turn("seen");
+    wait(&mut own_cx, "the watched turn read", |_| !unread("seen"));
+    activate(cx);
+    turn("away");
+    a_moment(cx);
+    assert!(unread("away"), "nobody saw it");
+    activate(&mut own_cx);
+    wait(&mut own_cx, "read on the way back", |_| !unread("away"));
+
+    let chat = cx.read(|cx| shell.read(cx).pane(own, cx).unwrap().chat.unwrap());
+    for (seen, hidden) in [
+        (WindowVisibility::Hidden, true),
+        (WindowVisibility::Visible, false),
+    ] {
+        own_cx.simulate_visibility_change(seen);
+        wait(&mut own_cx, "the chat told", |_| {
+            chat.state().hidden == hidden
+        });
+    }
+    chat.act(|s, _| {
+        s.session_title = json!("Renamed here");
+        Vec::new()
+    });
+    wait(&mut own_cx, "the window's title", |cx| {
+        cx.window_title().as_deref() == Some("Renamed here \u{b7} Claudius")
+    });
+}
+
+fn older_pages(server: &Gated) {
+    server.answer(|r| {
+        let path = format!("/api/sessions/{B}");
+        let rest = r.url.strip_prefix(&path)?;
+        if rest.starts_with("/search?q=quokka") {
+            return Some((200, json!({"hits": [{"messageUuid": "old-1"}]})));
+        }
+        let user = |uuid: String, text: &str| {
+            json!({"type": "user", "uuid": uuid, "timestamp": "2026-10-01T10:00:00.000Z",
+                "message": {"role": "user", "content": text}})
+        };
+        // The list asks for the first page itself, being at its top. Its
+        // rows then fill the pane, and only the search asks for the next.
+        let page = if rest.starts_with("/transcript?before=page-0") {
+            json!({"messages": [user("old-1".into(), "the quokka lives up here")],
+                "hasMore": false})
+        } else {
+            let rows: Vec<Value> = (0..40)
+                .map(|i| user(format!("page-{i}"), "a line"))
+                .collect();
+            json!({"messages": rows, "hasMore": true})
+        };
+        rest.starts_with("/transcript?").then_some((200, page))
+    });
+}
+
+/// Finds "quokka" in `at`, whose only one is on an older page.
+fn finds_an_older_match(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId) {
+    let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+    wait(cx, "the chat read", |_| {
+        let s = chat.state();
+        s.ready && !s.replaying && !s.pending
+    });
+    write(shell, cx, at, "");
+    let has = |uuid: &str| chat.state().messages.iter().any(|m| m.uuid == uuid);
+    wait(cx, "the first older page", |_| {
+        let more = chat.state().has_more_above == Some(json!(true));
+        let read = has("page-0");
+        // The end of a replay clears it, and one may still be on its way.
+        if !more && !read {
+            chat.act(|s, _| {
+                s.has_more_above = Some(json!(true));
+                Vec::new()
+            });
+        }
+        more && read
+    });
+    assert!(!has("old-1"));
+    cx.simulate_keystrokes("cmd-f");
+    settle(cx);
+    assert_eq!(cx.read(|cx| shell.read(cx).transcript_search_pane()), at);
+    cx.simulate_input("quokka");
+    wait(cx, "the older match", |cx| {
+        cx.read(|cx| {
+            let find = shell.read(cx).transcript_search_view().unwrap();
+            find.read(cx).model().count() == 1
+        })
+    });
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!cx.read(|cx| shell.read(cx).transcript_search_open()));
+    assert!(focused(shell, cx, at), "the box has the caret back");
+}
+
+/// GF47: the find bar of the split pane reads that pane's older messages.
+#[test]
+fn find_in_the_split_pane_reaches_its_older_messages() {
+    let server = Gated::new();
+    older_pages(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    finds_an_older_match(&shell, cx, PaneId::Split);
+}
+
+/// GF47: a pop-out has its own find bar, and the focus-mode chord.
+#[test]
+fn a_pop_out_finds_and_cycles_the_focus_mode() {
+    let server = Gated::new();
+    older_pages(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    finds_an_older_match(&shell, &mut own_cx, own);
+
+    // One bar over all the windows.
+    write(&shell, cx, PaneId::Main, "");
+    cx.simulate_keystrokes("cmd-f");
+    settle(cx);
+    own_cx.simulate_keystrokes("cmd-f");
+    settle(&mut own_cx);
+    assert_eq!(cx.read(|cx| shell.read(cx).transcript_search_pane()), own);
+    assert!(own_cx.debug_bounds("transcript-find-close").is_some());
+
+    let level = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).state().focus());
+    assert_eq!(level(cx), FocusLevel::Off);
+    own_cx.simulate_keystrokes("cmd-.");
+    settle(&mut own_cx);
+    assert_eq!(level(cx), FocusLevel::Focus);
+    // Its window goes, and the bar with it.
+    own_cx.update(|window, _| window.remove_window());
+    settle(cx);
+    assert!(!cx.read(|cx| shell.read(cx).transcript_search_open()));
+}
+
+type Put = fn(&mut ChatState);
+
+fn obj(v: Value) -> Option<JsObject> {
+    serde_json::from_value(v).unwrap()
+}
+
+fn in_two_days() -> f64 {
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap();
+    (now + Duration::from_secs(48 * 3600)).as_millis() as f64
+}
+
+/// GF43: each notice, its ×, and what brings it up. `None`: it has none.
+const NOTICES: [(&str, Option<&str>, Put); 12] = [
+    (
+        "todos-auto-cleared-toast",
+        Some("todos-auto-cleared-dismiss"),
+        |s| s.todos_auto_cleared = json!({"id": 7, "reason": "stale", "count": 2}),
+    ),
+    ("opus-overload-nudge", Some("opus-overload-dismiss"), |s| {
+        s.opus_overload_nudge = obj(json!({"model": "claude-opus-4-6"}))
+    }),
+    ("long-context-credits", Some("long-context-dismiss"), |s| {
+        s.long_context_credits_nudge = obj(json!({"reason": "billing"}))
+    }),
+    ("auth-failed", Some("auth-failed-dismiss"), |s| {
+        s.auth_failed_nudge = obj(json!({"reason": "invalid"}))
+    }),
+    (
+        "token-expiring-panel",
+        Some("token-expiring-dismiss"),
+        |s| s.token_expiring_nudge = obj(json!({"expiresAt": in_two_days(), "kind": "sign_in"})),
+    ),
+    (
+        "auto-mode-off-notice",
+        Some("auto-mode-off-notice-dismiss"),
+        |s| s.auto_mode_off_notice = json!({"uuid": "n", "model": "Haiku 4.5"}),
+    ),
+    (
+        "mode-change-refused-notice",
+        Some("mode-change-refused-notice-dismiss"),
+        |s| {
+            s.mode_change_refused_notice =
+                json!({"uuid": "n", "requested": "auto", "mode": "default", "reason": "no"})
+        },
+    ),
+    ("session-recap-banner", Some("session-recap-dismiss"), |s| {
+        s.session_recap = SessionRecap {
+            status: RecapStatus::Ready,
+            text: Some(json!("Where it stands.")),
+            ..SessionRecap::idle()
+        }
+    }),
+    ("todos-banner", None, |s| {
+        s.latest_todos = vec![AgentTodo {
+            id: "t1".into(),
+            content: "Ship it".into(),
+            status: "in_progress".into(),
+            active_form: None,
+        }]
+    }),
+    ("loading-bar-indicator", None, |s| s.pending = true),
+    ("session-error", None, |s| {
+        s.errors = vec![json!("Couldn't send: the network is down")]
+    }),
+    ("session-ended-hint", None, |s| s.process_exited = true),
+];
+
+/// B in `at` shows its own notices, and their buttons act on it alone.
+fn shows_its_own_notices(
+    server: &Gated,
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    at: PaneId,
+) {
+    let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+    wait(cx, "the chat read", |_| {
+        let s = chat.state();
+        s.ready && !s.replaying && !s.pending
+    });
+    // Where the pane starts: its box is the last in its window.
+    let host = match at {
+        PaneId::Split => "split-composer-host",
+        _ => "chat-window-composer",
+    };
+    for (name, close, f) in NOTICES {
+        assert!(cx.debug_bounds(name).is_none(), "{name} before");
+        chat.act(move |s, _| {
+            f(s);
+            Vec::new()
+        });
+        wait(cx, name, |cx| cx.debug_bounds(name).is_some());
+        let left = cx.debug_bounds(host).unwrap().left();
+        assert!(cx.debug_bounds(name).unwrap().left() >= left, "{name}");
+        if let Some(close) = close {
+            click(cx, close);
+            wait(cx, close, |cx| cx.debug_bounds(name).is_none());
+        }
+    }
+    // The to-dos' own buttons.
+    assert!(cx.debug_bounds("todos-banner-list").is_some());
+    click(cx, "todos-banner-chevron");
+    wait(cx, "the list folded", |cx| {
+        cx.debug_bounds("todos-banner-list").is_none()
+    });
+    click(cx, "todos-banner-clear");
+    let cleared = |id: &str| {
+        let url = format!("/api/sessions/{id}/clear-todos");
+        !server.seen("POST", &url).is_empty()
+    };
+    wait(cx, "the to-dos cleared", |_| cleared(B));
+    assert!(!cleared(A));
+    // Asked for the pane's own session, too.
+    wait(cx, "the memory notice", |cx| {
+        cx.debug_bounds("memory-index-limit-notice").is_some()
+    });
+    let left = cx.debug_bounds(host).unwrap().left();
+    let notice = cx.debug_bounds("memory-index-limit-notice").unwrap();
+    assert!(notice.left() >= left);
+}
+
+fn memory_problem(server: &Gated) {
+    server.answer(|r| {
+        let hit = r.url.starts_with("/api/doctor/files?") && r.url.ends_with("kind=memory");
+        let problem = json!({"kind": "memory", "reason": "Only the first 200 lines load."});
+        hit.then(|| (200, json!({"problems": [problem]})))
+    });
+}
+
+#[test]
+fn the_split_pane_shows_its_own_notices() {
+    let server = Gated::new();
+    memory_problem(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    shows_its_own_notices(&server, &shell, cx, PaneId::Split);
+}
+
+#[test]
+fn a_pop_out_shows_its_own_notices() {
+    let server = Gated::new();
+    memory_problem(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    shows_its_own_notices(&server, &shell, &mut own_cx, own);
 }

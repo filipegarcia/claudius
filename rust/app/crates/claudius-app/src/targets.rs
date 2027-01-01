@@ -19,7 +19,7 @@ use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_composer::rules;
-use claudius_composer::target::{ComposerTarget, GoalReceivers, SessionCall, closed};
+use claudius_composer::target::{ComposerTarget, GoalReceivers, SessionCall, Unsent, closed};
 use claudius_prompts::target::Act;
 use claudius_prompts::{PromptSource, PromptTarget};
 use claudius_transport::lanes::lane_of;
@@ -105,7 +105,9 @@ impl LiveComposer {
             return;
         };
         let session = session.to_owned();
+        let saving = io.lanes.saving();
         io.rt.clone().spawn(async move {
+            let _saving = saving;
             let sent = rx.await.ok();
             if sent
                 .as_ref()
@@ -146,7 +148,9 @@ fn save_to_draft(
     let turn = lane_of(read.method, &read.url, None).map(|(key, hold)| (io.lanes.turn(&key), hold));
     let (transport, session) = (io.transport.clone(), session.to_owned());
     let (text, images) = (text.to_owned(), images.to_vec());
+    let saving = io.lanes.saving();
     async move {
+        let _saving = saving;
         let save = async {
             let read = transport.fetch_outcome(&read).await;
             let body = rules::undelivered_draft_body(&read, &text, &images);
@@ -213,6 +217,30 @@ impl ComposerTarget for LiveComposer {
             return false;
         };
         io.rt.spawn(save_to_draft(&io, session_id, text, images));
+        true
+    }
+
+    fn keep_unsent(&self, sent: Vec<Unsent>) -> bool {
+        let sent: Vec<_> = sent
+            .into_iter()
+            .filter_map(|u| Some((self.io(&encode_component(&u.session))?, u)))
+            .collect();
+        let Some((io, _)) = sent.first() else {
+            return false;
+        };
+        let (rt, saving) = (io.rt.clone(), io.lanes.saving());
+        rt.spawn(async move {
+            let _saving = saving;
+            for (io, u) in sent {
+                let answer = u.answer.await.ok();
+                let sent = answer
+                    .as_ref()
+                    .map_or_else(rules::undelivered, rules::send_delivery);
+                if sent.is_err() {
+                    save_to_draft(&io, &u.session, &u.text, &u.images).await;
+                }
+            }
+        });
         true
     }
 

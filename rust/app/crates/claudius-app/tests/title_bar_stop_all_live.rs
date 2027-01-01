@@ -129,6 +129,17 @@ fn stop_all_s_confirm_stays_over_the_bar() {
     assert_eq!(appearance(&shell, cx), dark, "the confirm kept the click");
     assert!(drawn(cx, "stop-all-confirm"));
 
+    // Back from another app, the keys are still the question's (GF636).
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    let focused = cx.update(|window, cx| {
+        let rail = shell.read(cx).rail_view().unwrap();
+        let dialog = rail.read(cx).stop_all_dialog();
+        dialog.is_some_and(|d| d.has_focus(window, cx))
+    });
+    assert!(focused, "not the message box");
+
     click(cx, "stop-all-no");
     assert!(!drawn(cx, "stop-all-confirm"));
     click(cx, "appearance");

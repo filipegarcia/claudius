@@ -40,7 +40,8 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use claudius_agent::js;
-use claudius_core::{compacted_history, log, sessions_all, sessions_db, sessions_store};
+use claudius_core::same_folder::Spellings;
+use claudius_core::{compacted_history, in_use, log, sessions_all, sessions_db, sessions_store};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -99,10 +100,20 @@ async fn info(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
         let mut body = serde_json::to_value(&meta).ok()?;
         let cwd = meta.cwd.clone().or(dir).filter(|c| !c.is_empty());
         if let Some(cwd) = cwd
-            && let Ok(Some(title)) = sessions_db::get_session_title_cell(&cwd, &id)
             && let Value::Object(m) = &mut body
         {
-            m.insert("claudiusTitle".into(), title.to_json());
+            // The page compares it with its workspace's (GF803).
+            let spellings = Spellings::read();
+            let root = spellings.of(&cwd);
+            if root != cwd {
+                m.insert("cwd".into(), json!(root));
+            }
+            let title = [cwd.as_str(), root]
+                .into_iter()
+                .find_map(|cwd| sessions_db::get_session_title_cell(cwd, &id).ok().flatten());
+            if let Some(title) = title {
+                m.insert("claudiusTitle".into(), title.to_json());
+            }
         }
         Some(body)
     })
@@ -206,8 +217,22 @@ async fn remove(
     RawQuery(query): RawQuery,
 ) -> Response {
     let dir = dir_param(query.as_deref());
+    // Another Claudius's `claude` would go on writing to it (GF423).
+    let (chat, me) = (id.clone(), app.mgr.lock_identity());
+    match blocking(move || in_use::chat(&chat, &me)).await {
+        Some(None) => {}
+        Some(Some(other)) => {
+            let error = other.refusal("this one can't be deleted");
+            return json_text(StatusCode::CONFLICT, &json!({ "error": error }));
+        }
+        None => return thrown(),
+    }
     // A chat that's mid-turn or waiting on a prompt isn't killed by a delete
     // (same rule as moving a workspace's sessions).
+    // An agent in the background counts, which the TS's doesn't (GF423).
+    if app.mgr.get(&id).is_some_and(|s| in_use::is_working(&s)) {
+        return json_text(StatusCode::CONFLICT, &json!({ "error": STILL_WORKING }));
+    }
     // CC 2.1.314: end an idle live copy first, so its CLI can't write the
     // transcript again after the unlink. Held until then, so a tab that
     // reconnects meanwhile can't resume the chat.

@@ -21,7 +21,7 @@
 //! state's ([`ChatState::open_elsewhere_notice`],
 //! [`ChatState::dismiss_open_elsewhere`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as A11yRole};
 use claudius_client::effect::FetchOutcome;
@@ -35,8 +35,10 @@ use gpui_kit::{
 use serde_json::Value;
 
 use crate::chat_banners::{
-    Amber, button as banner_button, dismiss as banner_dismiss, read_bound, row as banner_row, runs,
+    Amber, button as banner_button, dismiss as banner_dismiss, row as banner_row, runs,
 };
+use crate::notice_host::NoticeHost;
+use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 use crate::ui::{icon, tooltip};
 
@@ -82,18 +84,14 @@ pub fn open_elsewhere_el(
 }
 
 /// The notice over the tab's session.
-pub(crate) fn open_elsewhere_notice_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
+pub(crate) fn open_elsewhere_notice_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
     // `openElsewhereNotice`: shown only above the session it was reported
     // for (use-session.ts:5979).
-    let info = read_bound(this, tab, |s| s.open_elsewhere_notice().cloned()).flatten();
+    let info = p.read(|s| s.open_elsewhere_notice().cloned()).flatten();
     open_elsewhere_el(
         info.as_ref(),
-        this.theme(),
-        cx.listener(|this, _, _, cx| this.dismiss_open_elsewhere(cx)),
+        h.theme,
+        h.on(|this, at, _, cx| this.dismiss_open_elsewhere_in(at, cx)),
     )
 }
 
@@ -143,49 +141,61 @@ pub fn memory_problem_reason(outcome: &FetchOutcome) -> Option<Option<String>> {
 /// The notice's state on the shell.
 #[derive(Default)]
 pub(crate) struct MemoryNotice {
+    panes: HashMap<PaneId, MemoryCheck>,
+    /// `dismissedThisLoad`: `workspaceId:reason` keys, for every pane.
+    dismissed: HashSet<String>,
+}
+
+/// One pane's check.
+#[derive(Default)]
+struct MemoryCheck {
     /// `fetched`: the `workspaceId:sessionId` key the last answer was for,
     /// and its problem's text.
     fetched: Option<(String, Option<String>)>,
     /// The key the effect last ran for, and its request (dropped to
     /// abort).
     asked: Option<(String, Task<()>)>,
-    /// `dismissedThisLoad`: `workspaceId:reason` keys.
-    dismissed: HashSet<String>,
+}
+
+impl MemoryNotice {
+    pub(crate) fn drop_pane(&mut self, at: PaneId) {
+        self.panes.remove(&at);
+    }
 }
 
 /// `workspaceId && sessionId ? `${workspaceId}:${sessionId}` : null`, over
-/// the chat route's workspace (`activeWorkspaceId`) and bound session.
-fn memory_key(this: &Shell) -> Option<(String, String)> {
-    let tab = this.chat_tab()?;
-    let ws = this.state.route().workspace()?.to_owned();
-    let sid = read_bound(this, &tab, |s| s.session_id.clone())
+/// the pane's workspace (`activeWorkspaceId`) and bound session.
+fn memory_key(p: &Pane) -> Option<(String, String)> {
+    let ws = p.workspace.clone()?;
+    let sid = p
+        .read(|s| s.session_id.clone())
         .flatten()
         .filter(|s| !s.is_empty())?;
     Some((format!("{ws}:{sid}"), ws))
 }
 
-/// Before each render: the effect on `[key, workspaceId]`. A new key
-/// drops (aborts) the request in flight and asks again; off the chat
-/// route the notice is unmounted, so its answer goes with it.
-pub(crate) fn sync_memory_notice(this: &mut Shell, cx: &mut Context<Shell>) {
-    if this.chat_tab().is_none() {
-        this.notices.memory.asked = None;
-        this.notices.memory.fetched = None;
+/// The effect on `[key, workspaceId]`, for `at`. A new key drops (aborts)
+/// the request in flight and asks again; without a session on screen the
+/// notice is unmounted, so its answer goes with it.
+pub(crate) fn sync_memory_notice(this: &mut Shell, at: PaneId, cx: &mut Context<Shell>) {
+    let pane = this.pane(at, cx).filter(|p| p.tab.is_some());
+    let Some(pane) = pane else {
+        this.notices.memory.panes.remove(&at);
         return;
-    }
-    let key = memory_key(this);
-    let asked = this.notices.memory.asked.as_ref().map(|(k, _)| k.as_str());
+    };
+    let key = memory_key(&pane);
+    let check = this.notices.memory.panes.entry(at).or_default();
+    let asked = check.asked.as_ref().map(|(k, _)| k.as_str());
     if asked == key.as_ref().map(|(k, _)| k.as_str()) {
         return;
     }
     let Some((key, ws)) = key else {
-        this.notices.memory.asked = None;
+        check.asked = None;
         return;
     };
-    let Some(target) = this.composer_target.clone() else {
+    let Some(rx) = pane.fetch(claudius_status::target::get(memory_problem_url(&ws))) else {
         return;
     };
-    let rx = target.fetch(claudius_status::target::get(memory_problem_url(&ws)));
     let k = key.clone();
     let task = cx.spawn(async move |this, cx| {
         // Best-effort: a failed check leaves the notice as it was.
@@ -194,26 +204,24 @@ pub(crate) fn sync_memory_notice(this: &mut Shell, cx: &mut Context<Shell>) {
             return;
         };
         this.update(cx, |this, cx| {
-            this.notices.memory.fetched = Some((k, reason));
-            cx.notify();
+            if let Some(check) = this.notices.memory.panes.get_mut(&at) {
+                check.fetched = Some((k, reason));
+            }
+            this.notices_changed(at, cx);
         })
         .ok();
     });
-    this.notices.memory.asked = Some((key, task));
+    check.asked = Some((key, task));
 }
 
-/// The notice's text when it shows: the key's answer has a problem that
-/// wasn't dismissed for this workspace.
-fn memory_reason(this: &Shell) -> Option<(String, String)> {
-    let (key, ws) = memory_key(this)?;
-    let (fetched_key, reason) = this.notices.memory.fetched.as_ref()?;
+/// The notice's workspace and text when it shows: the key's answer has a
+/// problem that wasn't dismissed for this workspace.
+pub(crate) fn memory_reason(this: &Shell, p: &Pane) -> Option<(String, String)> {
+    let (key, ws) = memory_key(p)?;
+    let memory = &this.notices.memory;
+    let (fetched_key, reason) = memory.panes.get(&p.id)?.fetched.as_ref()?;
     let reason = reason.as_ref().filter(|_| *fetched_key == key)?;
-    (!this
-        .notices
-        .memory
-        .dismissed
-        .contains(&format!("{ws}:{reason}")))
-    .then(|| (ws, reason.clone()))
+    (!memory.dismissed.contains(&format!("{ws}:{reason}"))).then(|| (ws, reason.clone()))
 }
 
 /// `<MemoryIndexLimitNotice workspaceId sessionId>` once it has `reason`:
@@ -257,27 +265,27 @@ pub fn memory_el(
         .into_any_element()
 }
 
-/// The notice over the chat route's workspace and bound session.
-pub(crate) fn memory_notice_el(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
-    let (ws, reason) = memory_reason(this)?;
+/// The notice over the pane's workspace and bound session.
+pub(crate) fn memory_notice_el(h: &NoticeHost) -> Option<AnyElement> {
+    let (ws, reason) = h.facts.memory.as_ref()?;
     let href = format!("/{ws}/memory");
     let dismiss_key = format!("{ws}:{reason}");
     Some(memory_el(
-        &reason,
-        this.theme(),
-        cx.listener(move |this, _, _, cx| this.open_url(&href, cx)),
-        cx.listener(move |this, _, _, cx| {
+        reason,
+        h.theme,
+        h.on(move |this, at, _, cx| this.open_page(at, &href, cx)),
+        h.on(move |this, at, _, cx| {
             this.notices.memory.dismissed.insert(dismiss_key.clone());
-            cx.notify();
+            this.notices_changed(at, cx);
         }),
     ))
 }
 
 impl Shell {
-    /// The open-elsewhere notice's × (`dismissOpenElsewhere`).
-    pub fn dismiss_open_elsewhere(&mut self, cx: &mut Context<Self>) {
-        if let Some(tab) = self.chat_tab()
-            && let Some(chat) = self.chat_for_session(&tab)
+    /// The open-elsewhere notice's × (`dismissOpenElsewhere`) in `at`.
+    fn dismiss_open_elsewhere_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        if let Some(pane) = self.pane(at, cx)
+            && let (Some(tab), Some(chat)) = (pane.tab, pane.chat)
         {
             chat.on_shown(&tab, |s, _| {
                 s.dismiss_open_elsewhere();

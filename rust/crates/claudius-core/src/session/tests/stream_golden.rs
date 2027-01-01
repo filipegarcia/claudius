@@ -170,6 +170,7 @@ fn broadcast_matches_ts() {
             }
         };
         let mut burst = None;
+        let mut lists: Vec<Value> = vec![];
         for (i, step) in case["steps"].as_array().unwrap().iter().enumerate() {
             if let Some(set) = step.get("set") {
                 s.with(|st| {
@@ -203,7 +204,13 @@ fn broadcast_matches_ts() {
                 "null".into(),
                 step["threw"].to_string(),
             );
-            let live = drain(&mut rx);
+            let mut live = drain(&mut rx);
+            // Rust sends the list again when a TaskCreate gets its real id
+            // (GF483).
+            let is_list = |e: Option<&Value>| e.is_some_and(|e| e["type"] == "session_snapshot");
+            if is_list(live.last()) && !is_list(step["live"].as_array().and_then(|l| l.last())) {
+                lists.extend(live.pop());
+            }
             let live = if step.get("burst").is_some() {
                 json!(live.len())
             } else {
@@ -221,7 +228,9 @@ fn broadcast_matches_ts() {
                 step["state"].to_string(),
             );
         }
-        let buffer = norm(Value::Array(s.buffer_snapshot()), None);
+        let mut buffer = s.buffer_snapshot();
+        buffer.retain(|e| !lists.contains(e));
+        let buffer = norm(Value::Array(buffer), None);
         let buffer = match burst {
             None => buffer,
             Some(_) => {
@@ -236,7 +245,7 @@ fn broadcast_matches_ts() {
         );
         let (trimmed, mid, rem) = s.with(|st| {
             (
-                st.buffer_trimmed,
+                st.buffer.trimmed,
                 st.mid_turn_reminders.take(),
                 st.reminders.take(),
             )

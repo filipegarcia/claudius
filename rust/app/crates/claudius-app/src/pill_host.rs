@@ -48,7 +48,7 @@ use claudius_settings::{Scope, SettingsData};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, WeakEntity};
 use serde_json::{Map, Value};
 
-use crate::pane::PaneId;
+use crate::pane::{Pane, PaneId};
 use crate::route::{Route, WorkspacePage};
 use crate::settings::SettingsScreen;
 use crate::shell::Shell;
@@ -315,9 +315,8 @@ fn cancel_auto_continue(shell: &mut Shell, cx: &mut Context<Shell>) {
     .detach();
 }
 
-/// On each render: the user-settings read while the chat is on screen, and
-/// syncing `set_auto_continue`, `set_show_timestamps`, and `set_levers` on
-/// the shown transcript.
+/// On each render: the user-settings read while the chat is on screen, which
+/// [`sync_pane`] hands to the transcripts.
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     if !shell.state.on_chat() {
         // MessageList unmounted: auto-continue's state goes with it, and the
@@ -365,18 +364,29 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             .ok();
         }));
     }
-    let auto = shell.pills.enabled;
-    let stamps = shell.pills.show_timestamps;
-    let levers = shell.pill_levers();
-    if let Some(view) = shown_view(shell) {
-        view.update(cx, |v, cx| {
-            v.set_auto_continue(auto, cx);
-            v.set_show_timestamps(stamps, cx);
-            v.set_levers(levers, cx);
-        });
-    }
 }
 
-fn shown_view(shell: &Shell) -> Option<gpui_kit::Entity<TranscriptView>> {
-    shell.chat_view(&shell.chat_tab()?)
+/// Auto-continue and the timestamps, as read from the user settings.
+pub(crate) fn settings(shell: &Shell) -> (bool, bool) {
+    (shell.pills.enabled, shell.pills.show_timestamps)
+}
+
+/// Auto-continue, the timestamps and the pane's own session's levers on its
+/// transcript.
+pub(crate) fn sync_pane(
+    shell: &Shell,
+    pane: &Pane,
+    view: &Entity<TranscriptView>,
+    cx: &mut Context<Shell>,
+) {
+    let (auto, stamps) = settings(shell);
+    let levers = match pane.id {
+        PaneId::Main => shell.pill_levers(),
+        _ => pane.read(levers_from_state).unwrap_or_default(),
+    };
+    view.update(cx, |v, cx| {
+        v.set_auto_continue(auto, cx);
+        v.set_show_timestamps(stamps, cx);
+        v.set_levers(levers, cx);
+    });
 }

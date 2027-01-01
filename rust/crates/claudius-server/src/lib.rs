@@ -19,6 +19,7 @@ pub mod dev;
 pub mod docker;
 pub mod doctor;
 pub mod drain;
+pub mod exit;
 pub mod feedback;
 pub mod files_preview;
 pub mod finish;

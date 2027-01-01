@@ -31,6 +31,7 @@
 //!   recap strip above the composer.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -52,16 +53,17 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle,
-    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
-    px, relative,
+    AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Entity, EntityInputHandler,
+    FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Task, Window, div, px, relative,
 };
 use serde_json::Value;
 
 use crate::chat::AppEnv;
 use crate::chat_banners::{SM_BREAKPOINT_PX, read_bound};
 use crate::nav::FocusLevel;
+use crate::notice_host::NoticeHost;
 use crate::pane::{Pane, PaneId};
 use crate::shell::Shell;
 use crate::shortcuts;
@@ -481,6 +483,9 @@ pub struct SurfaceBanners {
     now_ms: Option<f64>,
     // RecapBanner inline rename state
     recap_editing: bool,
+    /// What the title field was filled with, and what it held last.
+    recap_filled: String,
+    recap_draft: String,
     /// The tab whose title the open editor holds.
     recap_tab: Option<String>,
     /// A rename waiting for its reply (`await onRename(value)`): the editor
@@ -493,8 +498,8 @@ pub struct SurfaceBanners {
     recap_pending_focus_composer: bool,
     recap_focus: Option<RecapFocus>,
     recap_reveal: RecapReveal,
-    // TodosAutoClearedToast auto-dismiss timer (keyed by payload.id)
-    todos_cleared_timer: Option<(i64, Task<()>)>,
+    // TodosAutoClearedToast auto-dismiss timer (per pane, for payload.id)
+    todos_cleared_timer: HashMap<PaneId, (i64, Task<()>)>,
     // FeedbackBanner state
     feedback_active: Option<JsObject>,
     feedback_closed: Option<JsObject>,
@@ -513,7 +518,7 @@ pub struct SurfaceBanners {
     /// point after the result's Dismiss (`rust/scripts/removed-focus.test.mjs`).
     feedback_down: Option<FocusHandle>,
     // TokenExpiringPanel mount timestamp snapshot
-    token_expiring_mounted_at: Option<f64>,
+    token_expiring_mounted_at: HashMap<PaneId, f64>,
 }
 
 /// `RecapBanner`'s row is a `group` (RecapBanner.tsx:171): the pencil, the
@@ -637,12 +642,55 @@ fn in_feedback_cooldown(this: &Shell) -> bool {
     last.is_finite() && (now - last) < FEEDBACK_COOLDOWN_MS
 }
 
+/// The title field's `maxLength`, in UTF-16 units.
+const RECAP_MAX_UNITS: usize = 120;
+
+/// `maxLength` on an edit from `before` to `after`, which left the caret at
+/// `caret`: the text with the inserted part cut so that the whole has at most
+/// `max` UTF-16 units, and the caret behind it. `None` when the edit fits, or
+/// only removes text.
+fn cut_to_fit(before: &str, after: &str, caret: usize, max: usize) -> Option<(String, usize)> {
+    let units = |s: &str| s.encode_utf16().count();
+    if units(after) <= max {
+        return None;
+    }
+    // What is behind the caret was there before; an undo may leave the
+    // caret elsewhere.
+    let tail = after
+        .get(caret..)
+        .filter(|t| before.ends_with(t))
+        .map_or(0, str::len);
+    let head: usize = before[..before.len() - tail]
+        .chars()
+        .zip(after[..after.len() - tail].chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let inserted = &after[head..after.len() - tail];
+    let (start, end) = (&after[..head], &after[after.len() - tail..]);
+    let mut left = max.saturating_sub(units(start) + units(end));
+    let mut fits = inserted.len();
+    for (i, c) in inserted.char_indices() {
+        match left.checked_sub(c.len_utf16()) {
+            Some(rest) => left = rest,
+            None => {
+                fits = i;
+                break;
+            }
+        }
+    }
+    (fits < inserted.len()).then(|| {
+        let caret = head + fits;
+        (format!("{start}{}{end}", &inserted[..fits]), caret)
+    })
+}
+
 fn mark_feedback_cooldown(this: &mut Shell) {
     let now = current_epoch_ms(this.surface_banners.now_ms) as i64;
     this.store.set(FEEDBACK_COOLDOWN_KEY, &now.to_string());
 }
 
-fn todos_expanded(this: &Shell) -> bool {
+pub(crate) fn todos_expanded(this: &Shell) -> bool {
     match this.store.get(TODOS_EXPANDED_KEY) {
         None => true,
         Some(v) => v == "1",
@@ -682,57 +730,12 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
     if this.surface_banners.recap_editing && this.surface_banners.recap_tab != tab {
         this.cancel_recap_edit(cx);
     }
-    let (cleared, survey, has_token_expiring) = tab
+    let survey = tab
         .as_deref()
-        .and_then(|t| {
-            read_bound(this, t, |s| {
-                (
-                    todos_auto_cleared(&s.todos_auto_cleared),
-                    s.feedback_survey.clone(),
-                    s.token_expiring_nudge.is_some(),
-                )
-            })
-        })
-        .unwrap_or((None, None, false));
+        .and_then(|t| read_bound(this, t, |s| s.feedback_survey.clone()))
+        .flatten();
 
-    // 3. TodosAutoClearedToast 6s auto-dismiss timer, re-armed per payload.id.
-    match cleared {
-        Some(payload) => {
-            let armed_for = this
-                .surface_banners
-                .todos_cleared_timer
-                .as_ref()
-                .map(|(id, _)| *id);
-            if armed_for != Some(payload.id) {
-                let id = payload.id;
-                let task = cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(TODOS_AUTO_CLEARED_DISMISS_MS))
-                        .await;
-                    this.update(cx, |this, cx| {
-                        let same = this
-                            .chat_tab()
-                            .and_then(|t| {
-                                read_bound(this, &t, |s| todos_auto_cleared(&s.todos_auto_cleared))
-                            })
-                            .flatten()
-                            .is_some_and(|p| p.id == id);
-                        if same {
-                            this.surface_banners.todos_cleared_timer = None;
-                            this.surface_banner_act(SurfaceBannerAct::DismissTodosAutoCleared, cx);
-                        }
-                    })
-                    .ok();
-                });
-                this.surface_banners.todos_cleared_timer = Some((id, task));
-            }
-        }
-        None => {
-            this.surface_banners.todos_cleared_timer = None;
-        }
-    }
-
-    // 4. FeedbackBanner adoption & auto-dismiss timers.
+    // 3. FeedbackBanner adoption & auto-dismiss timers.
     let should_adopt = survey.as_ref().is_some_and(|s| {
         this.surface_banners.feedback_active.as_ref() != Some(s)
             && this.surface_banners.feedback_closed.as_ref() != Some(s)
@@ -787,15 +790,59 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
         this.surface_banners.feedback_input = Some(input);
         this.surface_banners._feedback_sub = Some(sub);
     }
+}
 
-    // 5. TokenExpiringPanel mount timestamp snapshot.
-    if has_token_expiring {
-        if this.surface_banners.token_expiring_mounted_at.is_none() {
-            this.surface_banners.token_expiring_mounted_at =
-                Some(current_epoch_ms(this.surface_banners.now_ms));
+/// The timers of `at`'s own banners (GF43): `TodosAutoClearedToast`'s, and
+/// when its `TokenExpiringPanel` came up.
+pub(crate) fn sync_pane_banners(this: &mut Shell, at: PaneId, cx: &mut Context<Shell>) {
+    let (cleared, has_token_expiring) = this
+        .pane(at, cx)
+        .and_then(|p| {
+            p.read(|s| {
+                (
+                    todos_auto_cleared(&s.todos_auto_cleared),
+                    s.token_expiring_nudge.is_some(),
+                )
+            })
+        })
+        .unwrap_or((None, false));
+
+    // The 6s auto-dismiss timer, re-armed per payload.id.
+    let banners = &mut this.surface_banners;
+    match cleared.map(|p| p.id) {
+        Some(id) => {
+            if banners.todos_cleared_timer.get(&at).map(|(id, _)| *id) != Some(id) {
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(TODOS_AUTO_CLEARED_DISMISS_MS))
+                        .await;
+                    this.update(cx, |this, cx| {
+                        let shown = this
+                            .pane(at, cx)
+                            .and_then(|p| p.read(|s| todos_auto_cleared(&s.todos_auto_cleared)))
+                            .flatten();
+                        if shown.is_some_and(|p| p.id == id) {
+                            this.surface_banners.todos_cleared_timer.remove(&at);
+                            let act = SurfaceBannerAct::DismissTodosAutoCleared;
+                            this.surface_banner_act_in(at, act, cx);
+                        }
+                    })
+                    .ok();
+                });
+                banners.todos_cleared_timer.insert(at, (id, task));
+            }
         }
+        None => {
+            banners.todos_cleared_timer.remove(&at);
+        }
+    }
+
+    if has_token_expiring {
+        let now = banners.now_ms;
+        let mounted = &mut banners.token_expiring_mounted_at;
+        mounted.entry(at).or_insert_with(|| current_epoch_ms(now));
     } else {
-        this.surface_banners.token_expiring_mounted_at = None;
+        banners.token_expiring_mounted_at.remove(&at);
     }
 }
 
@@ -842,6 +889,18 @@ pub(crate) fn on_action_resolved(this: &mut Shell, effect: &Effect, cx: &mut Con
             this.resolve_feedback_result(res, cx);
         }
         _ => {}
+    }
+}
+
+impl SurfaceBanners {
+    pub(crate) fn token_expiring_at(&self, at: PaneId) -> Option<f64> {
+        self.token_expiring_mounted_at.get(&at).copied()
+    }
+
+    /// The window `at` was in is gone.
+    pub(crate) fn drop_pane(&mut self, at: PaneId) {
+        self.todos_cleared_timer.remove(&at);
+        self.token_expiring_mounted_at.remove(&at);
     }
 }
 
@@ -910,8 +969,19 @@ impl Shell {
     /// Runs a surface banner action on the sink (tests) or bound live chat;
     /// whether there was one to take it.
     pub fn surface_banner_act(&mut self, act: SurfaceBannerAct, cx: &mut Context<Self>) -> bool {
+        self.surface_banner_act_in(PaneId::Main, act, cx)
+    }
+
+    /// [`Self::surface_banner_act`] on `at`'s session.
+    pub(crate) fn surface_banner_act_in(
+        &mut self,
+        at: PaneId,
+        act: SurfaceBannerAct,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let pane = self.pane(at, cx);
+        let tab = pane.as_ref().and_then(|p| p.tab.clone());
         if let Some(sink) = &self.surface_banners.sink {
-            let tab = self.chat_tab();
             if let Some(tab) = &tab {
                 sink(tab, &act);
             }
@@ -919,9 +989,11 @@ impl Shell {
             return tab.is_some();
         }
         let mut taken = false;
-        if let Some(tab) = self.chat_tab()
-            && let Some(chat) = self.chat_for_session(&tab)
-        {
+        let chat = match at {
+            PaneId::Main => tab.as_deref().and_then(|t| self.chat_for_session(t)),
+            _ => pane.and_then(|p| p.chat),
+        };
+        if let (Some(tab), Some(chat)) = (tab, chat) {
             taken = true;
             match &act {
                 SurfaceBannerAct::CreateNewSession => {
@@ -973,13 +1045,14 @@ impl Shell {
                 let sub = cx.subscribe_in(
                     &e,
                     window,
-                    |this: &mut Self, _, ev: &InputEvent, _window, cx| match ev {
+                    |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
                         InputEvent::PressEnter { shift: false, .. } => {
                             this.commit_recap_edit(true, cx);
                         }
                         InputEvent::Blur if this.surface_banners.recap_editing => {
                             this.commit_recap_edit(false, cx);
                         }
+                        InputEvent::Change => this.limit_recap_draft(window, cx),
                         InputEvent::Focus | InputEvent::Blur => cx.notify(),
                         _ => {}
                     },
@@ -989,6 +1062,10 @@ impl Shell {
                 e
             }
         };
+        // As the box shows it: a one-line field drops line breaks.
+        let filled = input.read(cx).value().to_string();
+        self.surface_banners.recap_draft.clone_from(&filled);
+        self.surface_banners.recap_filled = filled;
         self.surface_banners.recap_editing = true;
         self.surface_banners.recap_tab = self.chat_tab();
         self.surface_banners.recap_saving = None;
@@ -997,6 +1074,38 @@ impl Shell {
         self.surface_banners.recap_reveal.goal_hovered = false;
         input.update(cx, |e, cx| e.focus(window, cx));
         cx.notify();
+    }
+
+    /// The title field's `maxLength={120}`: what is typed or pasted is cut
+    /// to fit; a longer title that was already there isn't.
+    fn limit_recap_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.surface_banners.recap_input.clone() else {
+            return;
+        };
+        let (value, caret, composing) = input.update(cx, |e, cx| {
+            let composing = EntityInputHandler::marked_text_range(e, window, cx).is_some();
+            (e.value().to_string(), e.cursor(), composing)
+        });
+        // An input method's text is cut once it is final.
+        if composing {
+            return;
+        }
+        let kept = match cut_to_fit(
+            &self.surface_banners.recap_draft,
+            &value,
+            caret,
+            RECAP_MAX_UNITS,
+        ) {
+            Some((cut, caret)) => {
+                input.update(cx, |e, cx| {
+                    e.set_value(cut.clone(), window, cx);
+                    e.set_selected_range(caret..caret, cx);
+                });
+                cut
+            }
+            None => value,
+        };
+        self.surface_banners.recap_draft = kept;
     }
 
     /// Cancels the inline title editor (`Escape`).
@@ -1022,7 +1131,13 @@ impl Shell {
             .as_ref()
             .map(|i| i.read(cx).value().to_string())
             .unwrap_or_default();
-        let trimmed: String = draft.trim().chars().take(120).collect();
+        // Left as it was: nothing to save, however long or oddly spaced.
+        if draft == self.surface_banners.recap_filled {
+            self.close_recap_edit(focus_composer);
+            cx.notify();
+            return;
+        }
+        let trimmed = claudius_agent::js::trim(&draft).to_owned();
         let current = self
             .chat_tab()
             .and_then(|t| read_bound(self, &t, |s| s.session_title.as_str().map(str::to_owned)))
@@ -1038,6 +1153,12 @@ impl Shell {
         if !self.surface_banner_act(SurfaceBannerAct::RenameTitle(trimmed), cx) {
             self.close_recap_edit(false);
         }
+    }
+
+    /// What the title field holds.
+    pub fn recap_draft(&self, cx: &App) -> String {
+        let input = self.surface_banners.recap_input.as_ref();
+        input.map_or_else(String::new, |i| i.read(cx).value().to_string())
     }
 
     /// Whether `RecapBanner` is currently in inline edit mode.
@@ -1064,6 +1185,7 @@ impl Shell {
     pub fn set_recap_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = &self.surface_banners.recap_input {
             let t = text.to_owned();
+            self.surface_banners.recap_draft.clone_from(&t);
             e.update(cx, |e, cx| e.set_value(t, window, cx));
         }
     }
@@ -1106,6 +1228,11 @@ impl Shell {
         self.store
             .set(TODOS_EXPANDED_KEY, if next { "1" } else { "0" });
         cx.notify();
+    }
+
+    fn toggle_todos_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        self.toggle_todos_banner(cx);
+        self.notices_changed(at, cx);
     }
 
     /// Toggles the `FeedbackBanner` rating (`up` / `down`).
@@ -1175,8 +1302,17 @@ impl Shell {
     /// `LongContextCreditsPanel` "Switch model": dismisses the nudge and
     /// prefills the composer with `"/model "`.
     pub fn switch_model_from_long_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.surface_banner_act(SurfaceBannerAct::DismissLongContextCredits, cx);
-        if let Some(c) = self.composer() {
+        self.switch_model_from_long_context_in(PaneId::Main, window, cx);
+    }
+
+    fn switch_model_from_long_context_in(
+        &mut self,
+        at: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.surface_banner_act_in(at, SurfaceBannerAct::DismissLongContextCredits, cx);
+        if let Some(c) = self.pane(at, cx).and_then(|p| p.composer) {
             c.update(cx, |c, cx| c.inject("/model ", window, cx));
         }
         cx.notify();
@@ -1185,7 +1321,19 @@ impl Shell {
     /// `LongContextCreditsPanel` "Restart": reloads the current chat route
     /// (`window.location.reload()`, a new document: U21p6b4, U21p6b5).
     pub fn restart_from_long_context(&mut self, cx: &mut Context<Self>) {
-        self.surface_banner_act(SurfaceBannerAct::DismissLongContextCredits, cx);
+        self.restart_from_long_context_in(PaneId::Main, cx);
+    }
+
+    /// The split pane is part of the main window's page; a pop-out reloads
+    /// itself.
+    fn restart_from_long_context_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        self.surface_banner_act_in(at, SurfaceBannerAct::DismissLongContextCredits, cx);
+        if let PaneId::Window(id) = at {
+            if let Some(view) = self.detached_view(id) {
+                view.update(cx, |v, cx| v.reload(cx));
+            }
+            return;
+        }
         self.document_load(cx);
         let path = self.state.route().path();
         self.open_url(&path, cx);
@@ -1210,12 +1358,11 @@ fn chat_col(this: &Shell) -> Pixels {
 
 /// `LoadingBar` (`ChatSurface.tsx:2515`). Always reserves 3px height so the
 /// layout doesn't jump as turns start/stop.
-pub(crate) fn loading_bar_el(this: &Shell, tab: &str) -> AnyElement {
-    let state = read_bound(this, tab, |s| {
-        loading_bar_state(s.ready, s.pending, s.replaying)
-    })
-    .unwrap_or(LoadingBarState { active: false });
-    let c = Colors::of(this.theme);
+pub(crate) fn loading_bar_el(p: &Pane, h: &NoticeHost) -> AnyElement {
+    let state = p
+        .read(|s| loading_bar_state(s.ready, s.pending, s.replaying))
+        .unwrap_or(LoadingBarState { active: false });
+    let c = Colors::of(h.theme);
     let mut bar = div()
         .id("loading-bar")
         .debug_selector(|| "loading-bar".into())
@@ -1567,14 +1714,10 @@ pub(crate) fn session_header_el(
 }
 
 /// 3. `TodosAutoClearedToast` (`ChatSurface.tsx:2569`).
-pub(crate) fn todos_auto_cleared_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let payload = read_bound(this, tab, |s| todos_auto_cleared(&s.todos_auto_cleared))??;
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
+pub(crate) fn todos_auto_cleared_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let payload = p.read(|s| todos_auto_cleared(&s.todos_auto_cleared))??;
+    let c = Colors::of(h.theme);
+    let col = h.col();
     let headline = payload.headline();
     let (ic, tone_text, tone_border, tone_bg) = match payload.reason {
         TodosAutoClearedReason::Completed => (
@@ -1631,8 +1774,9 @@ pub(crate) fn todos_auto_cleared_el(
                             })
                             .cursor_pointer()
                             .child(icon(IconName::X, 12., c.muted))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
                                     SurfaceBannerAct::DismissTodosAutoCleared,
                                     cx,
                                 );
@@ -1646,18 +1790,14 @@ pub(crate) fn todos_auto_cleared_el(
 }
 
 /// 4. `TodosBanner` (`ChatSurface.tsx:2573`).
-pub(crate) fn todos_banner_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let (todos, summary) = read_bound(this, tab, |s| {
+pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let (todos, summary) = p.read(|s| {
         let sum = todos_summary(&s.latest_todos, &s.todos_stale)?;
         Some((s.latest_todos.clone(), sum))
     })??;
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
-    let expanded = todos_expanded(this);
+    let c = Colors::of(h.theme);
+    let col = h.col();
+    let expanded = h.facts.todos_expanded;
     let toggle_label = if expanded {
         "Collapse todos"
     } else {
@@ -1677,7 +1817,7 @@ pub(crate) fn todos_banner_el(
         .gap(px(8.))
         .cursor_pointer()
         .tooltip(tooltip(toggle_label.into()))
-        .on_click(cx.listener(|this, _, _, cx| this.toggle_todos_banner(cx)))
+        .on_click(h.on(|this, at, _, cx| this.toggle_todos_in(at, cx)))
         .child(
             div()
                 .debug_selector(|| "todos-banner-progress".into())
@@ -1758,7 +1898,7 @@ pub(crate) fn todos_banner_el(
                     12.,
                     c.muted,
                 ))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_todos_banner(cx)))
+                .on_click(h.on(|this, at, _, cx| this.toggle_todos_in(at, cx)))
                 .a11y(),
         )
         .child(
@@ -1781,8 +1921,8 @@ pub(crate) fn todos_banner_el(
                         .into(),
                 ))
                 .child("Clear")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.surface_banner_act(SurfaceBannerAct::ClearTodos, cx);
+                .on_click(h.on(|this, at, _, cx| {
+                    this.surface_banner_act_in(at, SurfaceBannerAct::ClearTodos, cx);
                 }))
                 .a11y(),
         );
@@ -1859,8 +1999,9 @@ pub(crate) fn todos_banner_el(
                             .cursor_pointer()
                             .tooltip(tooltip(toggle_item_tip.into()))
                             .child(icon(ic, 12., ic_color))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.surface_banner_act(
+                            .on_click(h.on(move |this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
                                     SurfaceBannerAct::UpdateTodoItem {
                                         item_id: item_id_toggle.clone(),
                                         action: next_action.to_owned(),
@@ -1893,8 +2034,9 @@ pub(crate) fn todos_banner_el(
                             .cursor_pointer()
                             .tooltip(tooltip("Delete this item from the list".into()))
                             .child(icon(IconName::X, 12., c.muted))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.surface_banner_act(
+                            .on_click(h.on(move |this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
                                     SurfaceBannerAct::UpdateTodoItem {
                                         item_id: item_id_delete.clone(),
                                         action: "delete".to_owned(),
@@ -2376,17 +2518,13 @@ pub(crate) fn feedback_banner_el(
 }
 
 /// 6. `OpusOverloadNudgePanel` (`ChatSurface.tsx:2598`).
-pub(crate) fn opus_overload_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let shown = read_bound(this, tab, |s| s.opus_overload_nudge.is_some())?;
+pub(crate) fn opus_overload_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let shown = p.read(|s| s.opus_overload_nudge.is_some())?;
     if !shown {
         return None;
     }
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
+    let c = Colors::of(h.theme);
+    let col = h.col();
     let msg = "Opus is experiencing high load \u{2014} use /model to switch to Sonnet.";
     Some(
         div()
@@ -2456,8 +2594,12 @@ pub(crate) fn opus_overload_el(
                                 "Switch this session to {OPUS_OVERLOAD_NUDGE_SONNET_TARGET}"
                             )))
                             .child("Switch to Sonnet")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::SwitchToSonnet, cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
+                                    SurfaceBannerAct::SwitchToSonnet,
+                                    cx,
+                                );
                             }))
                             .a11y(),
                     )
@@ -2472,8 +2614,12 @@ pub(crate) fn opus_overload_el(
                             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
                             .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::DismissOpusOverload, cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
+                                    SurfaceBannerAct::DismissOpusOverload,
+                                    cx,
+                                );
                             }))
                             .a11y(),
                     ),
@@ -2484,17 +2630,13 @@ pub(crate) fn opus_overload_el(
 }
 
 /// 7. `LongContextCreditsPanel` (`ChatSurface.tsx:2609`).
-pub(crate) fn long_context_credits_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let shown = read_bound(this, tab, |s| s.long_context_credits_nudge.is_some())?;
+pub(crate) fn long_context_credits_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let shown = p.read(|s| s.long_context_credits_nudge.is_some())?;
     if !shown {
         return None;
     }
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
+    let c = Colors::of(h.theme);
+    let col = h.col();
     let announcement = "Extra usage is required for long context. Turn on usage credits to keep the 1M window, or switch to a standard-context model. Credits enabled now take effect after restarting the session.";
     Some(
         div()
@@ -2541,7 +2683,7 @@ pub(crate) fn long_context_credits_el(
                                     .underline()
                                     .cursor_pointer()
                                     .child("usage credits")
-                                    .on_click(cx.listener(|_, _, _, cx| {
+                                    .on_click(h.on(|_, _, _, cx| {
                                         crate::link_target::open(USAGE_CREDITS_URL, cx);
                                     }))
                                     .a11y(),
@@ -2569,8 +2711,8 @@ pub(crate) fn long_context_credits_el(
                                     .into(),
                             ))
                             .child("Restart")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.restart_from_long_context(cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.restart_from_long_context_in(at, cx);
                             }))
                             .a11y(),
                     )
@@ -2594,8 +2736,8 @@ pub(crate) fn long_context_credits_el(
                                 "Open the model picker to switch to standard context".into(),
                             ))
                             .child("Switch model")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.switch_model_from_long_context(window, cx);
+                            .on_click(h.on(|this, at, window, cx| {
+                                this.switch_model_from_long_context_in(at, window, cx);
                             }))
                             .a11y(),
                     )
@@ -2610,9 +2752,8 @@ pub(crate) fn long_context_credits_el(
                             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
                             .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(
-                                    SurfaceBannerAct::DismissLongContextCredits,
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(at, SurfaceBannerAct::DismissLongContextCredits,
                                     cx,
                                 );
                             }))
@@ -2635,17 +2776,11 @@ pub(crate) fn auth_failed_text(theme: ThemeName) -> (Hsla, Hsla) {
 }
 
 /// 8. `AuthFailedPanel` (`ChatSurface.tsx:2627`).
-pub(crate) fn auth_failed_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let view = read_bound(this, tab, |s| {
-        auth_failed_view(s.auth_failed_nudge.as_ref())
-    })??;
-    let c = Colors::of(this.theme);
-    let (text, link_text) = auth_failed_text(this.theme);
-    let col = chat_col(this);
+pub(crate) fn auth_failed_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let view = p.read(|s| auth_failed_view(s.auth_failed_nudge.as_ref()))??;
+    let c = Colors::of(h.theme);
+    let (text, link_text) = auth_failed_text(h.theme);
+    let col = h.col();
     let copy_el = if view.oauth_revoked {
         div()
             .debug_selector(|| "auth-failed-oauth-revoked".into())
@@ -2701,9 +2836,13 @@ pub(crate) fn auth_failed_el(
                                 "Open the accounts section to fix your credential".into(),
                             ))
                             .child("Open accounts")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::DismissAuthFailed, cx);
-                                this.open_url(ACCOUNTS_URL, cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
+                                    SurfaceBannerAct::DismissAuthFailed,
+                                    cx,
+                                );
+                                this.open_page(at, ACCOUNTS_URL, cx);
                             }))
                             .a11y(),
                     )
@@ -2718,8 +2857,12 @@ pub(crate) fn auth_failed_el(
                             .hover(|d| d.bg(step_alpha("red-500", 0.2)))
                             .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::DismissAuthFailed, cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
+                                    SurfaceBannerAct::DismissAuthFailed,
+                                    cx,
+                                );
                             }))
                             .a11y(),
                     ),
@@ -2730,20 +2873,14 @@ pub(crate) fn auth_failed_el(
 }
 
 /// 9. `TokenExpiringPanel` (`ChatSurface.tsx:2631`).
-pub(crate) fn token_expiring_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let now_ms = this
-        .surface_banners
-        .token_expiring_mounted_at
-        .unwrap_or_else(|| current_epoch_ms(this.surface_banners.now_ms));
-    let view = read_bound(this, tab, |s| {
-        token_expiring_view(s.token_expiring_nudge.as_ref(), now_ms)
-    })??;
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
+pub(crate) fn token_expiring_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let now_ms = h
+        .facts
+        .token_expiring_at
+        .unwrap_or_else(|| current_epoch_ms(None));
+    let view = p.read(|s| token_expiring_view(s.token_expiring_nudge.as_ref(), now_ms))??;
+    let c = Colors::of(h.theme);
+    let col = h.col();
     Some(
         div()
             .id("token-expiring-panel")
@@ -2789,9 +2926,13 @@ pub(crate) fn token_expiring_el(
                                 "Open the accounts section to re-authenticate".into(),
                             ))
                             .child("Open accounts")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::DismissTokenExpiring, cx);
-                                this.open_url(ACCOUNTS_URL, cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
+                                    SurfaceBannerAct::DismissTokenExpiring,
+                                    cx,
+                                );
+                                this.open_page(at, ACCOUNTS_URL, cx);
                             }))
                             .a11y(),
                     )
@@ -2806,8 +2947,12 @@ pub(crate) fn token_expiring_el(
                             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
                             .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::DismissTokenExpiring, cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(
+                                    at,
+                                    SurfaceBannerAct::DismissTokenExpiring,
+                                    cx,
+                                );
                             }))
                             .a11y(),
                     ),
@@ -2819,12 +2964,10 @@ pub(crate) fn token_expiring_el(
 
 /// Chat error list (`session-error`) and `session-ended-hint`
 /// (`ChatSurface.tsx:2821-2853`, CC 2.1.311 & CC 2.1.216).
-pub(crate) fn error_list_el(this: &Shell, tab: &str) -> Option<AnyElement> {
-    let list = read_bound(this, tab, |s| {
-        session_error_list(&s.errors, s.process_exited)
-    })??;
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
+pub(crate) fn error_list_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let list = p.read(|s| session_error_list(&s.errors, s.process_exited))??;
+    let c = Colors::of(h.theme);
+    let col = h.col();
     let mut wrap = div()
         .debug_selector(|| "session-errors".into())
         .mx_auto()
@@ -2941,43 +3084,13 @@ pub(crate) fn pane_claim_el(
         owner.as_ref(),
         this.theme,
         chat_col(this),
-        cx.listener(move |this, _, _, cx| this.answer_claim(at, SurfaceBannerAct::TakeOver, cx)),
         cx.listener(move |this, _, _, cx| {
-            this.answer_claim(at, SurfaceBannerAct::CreateNewSession, cx)
+            this.surface_banner_act_in(at, SurfaceBannerAct::TakeOver, cx);
+        }),
+        cx.listener(move |this, _, _, cx| {
+            this.surface_banner_act_in(at, SurfaceBannerAct::CreateNewSession, cx);
         }),
     ))
-}
-
-impl Shell {
-    /// The claim banner's "Take over" and "Open as new session" in `at`.
-    pub(crate) fn answer_claim(
-        &mut self,
-        at: PaneId,
-        act: SurfaceBannerAct,
-        cx: &mut Context<Self>,
-    ) {
-        if at == PaneId::Main {
-            self.surface_banner_act(act, cx);
-        } else if let Some(pane) = self.pane(at, cx) {
-            answer_claim(&pane, act);
-            cx.notify();
-        }
-    }
-}
-
-/// [`Shell::answer_claim`] off the main pane.
-pub(crate) fn answer_claim(pane: &Pane, act: SurfaceBannerAct) {
-    match (&pane.chat, act) {
-        (Some(chat), SurfaceBannerAct::CreateNewSession) => {
-            chat.start_fresh();
-        }
-        (Some(chat), act) => {
-            if let Some(tab) = &pane.tab {
-                chat.tell(tab, move |s, env| act.apply(s, env));
-            }
-        }
-        (None, _) => {}
-    }
 }
 
 /// The banner itself, for any window.
@@ -3079,14 +3192,10 @@ pub(crate) fn tab_claim_banner(
 }
 
 /// 12. `SessionRecapBanner` (`ChatSurface.tsx:2903`).
-pub(crate) fn session_recap_el(
-    this: &Shell,
-    tab: &str,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let view = read_bound(this, tab, |s| session_recap_view(&s.session_recap))??;
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
+pub(crate) fn session_recap_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
+    let view = p.read(|s| session_recap_view(&s.session_recap))??;
+    let c = Colors::of(h.theme);
+    let col = h.col();
     let announcement = view.announcement();
 
     let (lead_icon, body) = match view {
@@ -3179,8 +3288,8 @@ pub(crate) fn session_recap_el(
                             })
                             .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.surface_banner_act(SurfaceBannerAct::DismissRecap, cx);
+                            .on_click(h.on(|this, at, _, cx| {
+                                this.surface_banner_act_in(at, SurfaceBannerAct::DismissRecap, cx);
                             }))
                             .a11y(),
                     ),
