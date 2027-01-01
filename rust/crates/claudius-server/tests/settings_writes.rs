@@ -248,8 +248,12 @@ fn odd_json_survives_a_save_as_in_the_ts() {
     let fx: Value =
         serde_json::from_str(include_str!("fixtures/settings_odd_json_golden.json")).unwrap();
     let odd = fx["odd"].as_str().unwrap();
-    let world = World::new();
+    let mut world = World::new();
+    // The recorder's root is a real path, and the answers name the files as
+    // `$HOME` spells them: macOS's temp folder is behind a link (`/var`).
     let root = world.root.path().canonicalize().unwrap();
+    world.home = root.join("home");
+    world.config = root.join("config");
     let files: Vec<(&String, PathBuf)> = fx["files"]
         .as_object()
         .unwrap()

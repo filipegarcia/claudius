@@ -627,8 +627,17 @@ impl SchedulerStore {
 
     #[cfg(debug_assertions)]
     fn write(&self, p: &Path, text: &str, append: bool) -> Result<(), StoreError> {
+        // Counts down to 0 and stays there. Not `fetch_update`: newer
+        // compilers deprecate it for `try_update`, which older ones lack.
         let left = &self.fail_write;
-        if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)) == Ok(1) {
+        let mut n = left.load(SeqCst);
+        while n > 0 {
+            match left.compare_exchange(n, n - 1, SeqCst, SeqCst) {
+                Ok(_) => break,
+                Err(now) => n = now,
+            }
+        }
+        if n == 1 {
             let full = std::io::ErrorKind::StorageFull.into();
             return Err(fs_error(full, "write", None, None));
         }
