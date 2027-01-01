@@ -45,7 +45,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _, Pixels, PromptLevel,
+    InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, StyledText, Task, TextRun, UnderlineStyle,
     Window, div, font, px, relative,
 };
@@ -54,7 +54,7 @@ use serde_json::Value;
 use crate::chat::LiveChat;
 use crate::notice_host::NoticeHost;
 use crate::pane::{Pane, PaneId};
-use crate::shell::Shell;
+use crate::shell::{Confirm, OnYes, Shell};
 use crate::tabs::short_id;
 use crate::ui::{Colors, icon, tooltip};
 
@@ -407,8 +407,7 @@ impl Shell {
     }
 
     /// The status line's Clear (`onClear`, ChatSurface.tsx:2481): with
-    /// messages in the session it asks first (`confirm()`, a native alert
-    /// with OK and Cancel, as Electron shows one), then
+    /// messages in the session it asks first ([`Confirm`]), then
     /// [`Self::clear_confirmed`].
     pub fn clear_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.chat_tab() else {
@@ -419,20 +418,14 @@ impl Shell {
             self.clear_confirmed(window, cx);
             return;
         }
-        let answer = window.prompt(
-            PromptLevel::Info,
-            CLEAR_CONFIRM,
-            None,
-            &["OK", "Cancel"],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            if answer.await.ok() == Some(0) {
-                this.update_in(cx, |this, window, cx| this.clear_confirmed(window, cx))
-                    .ok();
-            }
-        })
-        .detach();
+        // An answer to another question isn't one to this.
+        if self.confirm.is_none() {
+            self.confirm = Some(Confirm {
+                message: CLEAR_CONFIRM.into(),
+                yes: OnYes::Clear(tab),
+            });
+            cx.notify();
+        }
     }
 
     /// Clear, confirmed: the composer's `createNewSession()` (its new

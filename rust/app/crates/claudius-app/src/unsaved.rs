@@ -6,7 +6,7 @@
 
 use gpui_kit::{AnyWindowHandle, App, Context, Global, WeakEntity};
 
-use crate::shell::{Confirm, Shell};
+use crate::shell::{Confirm, OnYes, Shell};
 
 /// What waits for the answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,9 +42,8 @@ pub(crate) fn ask(leaving: Leaving, cx: &mut App) -> bool {
     let message = claudius_dialog::discard_question(&files);
     shell.update(cx, |s, cx| {
         s.confirm = Some(Confirm {
-            workspace: String::new(),
             message,
-            leaving: Some(leaving),
+            yes: OnYes::Leave(leaving),
         });
         cx.notify();
         let window = s.main_window;

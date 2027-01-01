@@ -200,13 +200,25 @@ impl Appearance {
     }
 }
 
-/// The "Close all tabs" question on screen.
+/// The shell's question on screen. It is the app's own dialog: under a
+/// macOS sheet (`window.prompt`) the app can't be quit (GF870).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Confirm {
-    pub workspace: String,
     pub message: String,
-    /// It is about unsaved text instead (`unsaved.rs`): what a yes does.
-    pub leaving: Option<crate::unsaved::Leaving>,
+    pub yes: OnYes,
+}
+
+/// What a yes to a [`Confirm`] does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OnYes {
+    /// "Close all tabs" of this workspace.
+    CloseAll(String),
+    /// Leaves the unsaved text (`unsaved.rs`).
+    Leave(crate::unsaved::Leaving),
+    /// The header's Clear of this session (`chat_banners.rs`).
+    Clear(String),
+    /// Nothing: About only tells (`menu_bar.rs`).
+    About,
 }
 
 /// Transcript views kept for recently shown tabs (each keeps its scroll
@@ -1964,9 +1976,8 @@ impl Shell {
                 }
                 Effect::ConfirmCloseAll { workspace, message } => {
                     self.confirm = Some(Confirm {
-                        workspace,
                         message,
-                        leaving: None,
+                        yes: OnYes::CloseAll(workspace),
                     });
                 }
                 Effect::CheckWorkspace { id, ask } => {
@@ -2660,16 +2671,23 @@ impl Shell {
     }
 
     /// The confirm's answer.
-    pub fn answer_confirm(&mut self, yes: bool, cx: &mut Context<Self>) {
+    pub fn answer_confirm(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.confirm.take()
             && yes
         {
-            match c.leaving {
-                Some(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
-                None => {
-                    let effects = self.state.close_all_confirmed(&c.workspace);
+            match c.yes {
+                OnYes::Leave(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
+                OnYes::CloseAll(workspace) => {
+                    let effects = self.state.close_all_confirmed(&workspace);
                     self.run(effects, cx);
                 }
+                // Another chat may be shown by now.
+                OnYes::Clear(tab) => {
+                    if self.chat_tab().as_ref() == Some(&tab) {
+                        self.clear_confirmed(window, cx);
+                    }
+                }
+                OnYes::About => {}
             }
         }
         cx.notify();

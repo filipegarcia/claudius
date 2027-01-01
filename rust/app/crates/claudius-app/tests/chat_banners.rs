@@ -554,6 +554,48 @@ fn a_user_message_hides_the_banner_and_its_dismiss_forgets_it() {
     assert_eq!(toast(&shell, cx), said);
 }
 
+/// The shell's open question.
+fn asked(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| shell.read(cx).confirm().map(|c| c.message.clone()))
+}
+
+/// GF870: the question is no system sheet, which would keep the app from
+/// quitting, and the quit clears nothing.
+#[test]
+fn the_app_quits_with_the_clear_question_open() {
+    let mut app = app();
+    let (shell, _src, target, cx) = open_clearing(&mut app);
+    let ws = workspace(&shell, cx);
+    let old = bound_tab(&shell, cx);
+    shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
+    settle(cx);
+    assert!(!cx.has_pending_prompt(), "a sheet");
+    assert_eq!(asked(&shell, cx).as_deref(), Some(CLEAR_CONFIRM));
+    for _ in 0..2 {
+        cx.dispatch_action(claudius_app::menu_bar::Quit);
+    }
+    assert_eq!(cx.read(claudius_app::menu_bar::quit_requests), 1);
+    assert_eq!(target.creates(), 0);
+    assert!(tabs(&shell, cx, &ws).contains(&old));
+}
+
+/// A yes is about the chat that was shown when it was asked.
+#[test]
+fn a_clear_asked_for_one_chat_clears_no_other() {
+    let mut app = app();
+    let (shell, _src, target, cx) = open_clearing(&mut app);
+    let ws = workspace(&shell, cx);
+    let old = bound_tab(&shell, cx);
+    shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
+    settle(cx);
+    chat_binds(&shell, cx, &ws, "other");
+    let before = tabs(&shell, cx, &ws);
+    click(cx, "confirm-yes");
+    assert_eq!(target.creates(), 0);
+    assert_eq!(tabs(&shell, cx, &ws), before);
+    assert!(before.contains(&old));
+}
+
 #[test]
 fn the_header_clear_asks_first_then_replaces_the_tab() {
     let mut app = app();
@@ -568,18 +610,15 @@ fn the_header_clear_asks_first_then_replaces_the_tab() {
     // The demo session has messages: `confirm(...)` first; Cancel does
     // nothing.
     clear(&shell, cx);
-    assert_eq!(
-        cx.pending_prompt(),
-        Some((CLEAR_CONFIRM.to_owned(), String::new()))
-    );
-    cx.simulate_prompt_answer("Cancel");
+    assert_eq!(asked(&shell, cx).as_deref(), Some(CLEAR_CONFIRM));
+    click(cx, "confirm-no");
     settle(cx);
     assert_eq!(target.creates(), 0);
     assert!(tabs(&shell, cx, &ws).contains(&old));
 
     // OK: a new session; this tab goes without binding a neighbour.
     clear(&shell, cx);
-    cx.simulate_prompt_answer("OK");
+    click(cx, "confirm-yes");
     settle(cx);
     assert_eq!(target.creates(), 1);
     assert!(!tabs(&shell, cx, &ws).contains(&old));
@@ -607,7 +646,7 @@ fn the_header_clear_asks_first_then_replaces_the_tab() {
 
     // No messages: no question.
     clear(&shell, cx);
-    assert!(!cx.has_pending_prompt());
+    assert!(asked(&shell, cx).is_none());
     assert_eq!(target.creates(), 2);
     assert!(!tabs(&shell, cx, &ws).iter().any(|t| t == "fresh-1"));
     chat_binds(&shell, cx, &ws, "fresh-2");
@@ -666,7 +705,7 @@ fn the_header_clear_marks_the_previous_session_read() {
     // Cancel on the confirmation prompt: nothing marked read.
     shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
     settle(cx);
-    cx.simulate_prompt_answer("Cancel");
+    click(cx, "confirm-no");
     settle(cx);
     assert_eq!(unread_for(&shell, cx, &old), 1);
     assert_eq!(session_reads(&fixture), vec![]);
@@ -675,7 +714,7 @@ fn the_header_clear_marks_the_previous_session_read() {
     // before the next frame's `notifications::sync` sees the tab dropped).
     shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
     settle(cx);
-    cx.simulate_prompt_answer("OK");
+    click(cx, "confirm-yes");
     cx.run_until_parked();
     assert_eq!(
         session_reads(&fixture),
@@ -702,7 +741,7 @@ fn the_header_clear_marks_the_previous_session_read() {
     assert_eq!(unread_for(&shell, cx, "fresh-1"), 1);
 
     shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
-    assert!(!cx.has_pending_prompt());
+    assert!(asked(&shell, cx).is_none());
     assert_eq!(
         session_reads(&fixture),
         vec![(ws.clone(), old.clone()), (ws.clone(), "fresh-1".into())],
