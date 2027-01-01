@@ -464,7 +464,16 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
             assert!(url.starts_with("/api/claudemd"), "{what}");
             continue;
         }
-        assert_eq!(got, want, "{what}");
+        // A Keybindings failure says why (GF295); Next's 500 is empty.
+        if url.starts_with("/api/keybindings") && step["got"]["threw"].is_string() {
+            assert_eq!(got.0, 500, "{what}");
+            let body: Value = serde_json::from_str(&got.2).unwrap();
+            let threw = world.rel(step["got"]["threw"].as_str().unwrap());
+            let error = world.rel(body["error"].as_str().unwrap());
+            assert_eq!(format!("Error: {error}"), threw, "{what}");
+        } else {
+            assert_eq!(got, want, "{what}");
+        }
         if let Some(t) = step["got"]["threw"].as_str() {
             let first = t.lines().next().unwrap();
             let logged = world.rel(&output_since(&out, out_from));

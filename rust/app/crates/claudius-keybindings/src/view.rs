@@ -3,12 +3,11 @@
 //! workspace whenever the route shows the page ([`KeybindingsScreen::sync`]:
 //! `None` unmounts it, as leaving the route does, so coming back reads the
 //! file again; another workspace remounts it, as the React route's new
-//! param does); the page's rules are [`KeybindingsPage`]'s, and this
+//! param does; a page with unsaved text is kept for its return); the page's rules are [`KeybindingsPage`]'s, and this
 //! carries out its [`Out`]s and draws its state.
 //!
 //! The inputs are controlled, as React's are: each frame an input whose
-//! binding changed under it (a re-read, a removed row above it, an args
-//! that isn't JSON yet) is set back to what the binding shows. Rows are
+//! binding changed under it (a re-read, a removed row above it) is set back to what the binding shows. Rows are
 //! keyed by their index, as the TS's `key={i}`.
 //!
 //! Where GPUI draws differently from the browser:
@@ -25,6 +24,7 @@
 //! control or field Tab focuses is scrolled into the page's body, as a
 //! browser scrolls the `overflow-y-auto` body (U22k2d1).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use claudius_gpui_theme::text_box::TextBox;
@@ -80,6 +80,8 @@ pub struct KeybindingsScreen {
     data: Arc<dyn KeybindingsData>,
     theme: ThemeName,
     mounted: Option<Mounted>,
+    /// The pages left with unsaved text, by workspace (GF375).
+    kept: HashMap<String, KeybindingsPage>,
     generation: u64,
     inputs: Option<Inputs>,
 }
@@ -92,6 +94,7 @@ impl KeybindingsScreen {
             data,
             theme: ThemeName::DEFAULT,
             mounted: None,
+            kept: HashMap::new(),
             generation: 0,
             inputs: None,
         }
@@ -107,7 +110,7 @@ impl KeybindingsScreen {
         }
         match workspace {
             None => {
-                if self.mounted.take().is_some() {
+                if self.unmount() {
                     self.inputs = None;
                     cx.notify();
                 }
@@ -116,8 +119,15 @@ impl KeybindingsScreen {
                 if self.mounted.as_ref().is_some_and(|m| m.workspace == ws) {
                     return;
                 }
+                self.unmount();
                 self.generation += 1;
-                let (page, outs) = KeybindingsPage::mount();
+                let (page, outs) = match self.kept.remove(&ws) {
+                    Some(mut page) => {
+                        let outs = page.resume();
+                        (page, outs)
+                    }
+                    None => KeybindingsPage::mount(),
+                };
                 self.mounted = Some(Mounted {
                     page,
                     workspace: ws,
@@ -128,6 +138,23 @@ impl KeybindingsScreen {
                 cx.notify();
             }
         }
+    }
+
+    /// The page goes; one with unsaved text is kept. Whether there was one.
+    fn unmount(&mut self) -> bool {
+        let Some(m) = self.mounted.take() else {
+            return false;
+        };
+        if m.page.unsaved().is_some() {
+            self.kept.insert(m.workspace, m.page);
+        }
+        true
+    }
+
+    /// What has unsaved text, on the page shown and on those left.
+    pub fn unsaved(&self) -> Option<String> {
+        let mut pages = self.page().into_iter().chain(self.kept.values());
+        pages.find_map(KeybindingsPage::unsaved).map(str::to_owned)
     }
 
     /// The mounted page.
@@ -264,7 +291,7 @@ impl KeybindingsScreen {
             self.inputs = None;
             return;
         };
-        let wants: Vec<Vec<String>> = (0..p.bindings.len())
+        let wants: Vec<Vec<String>> = (0..p.total())
             .map(|i| Field::ALL.iter().map(|f| p.text(i, *f)).collect())
             .collect();
         let raw_want = p.show_raw.then(|| p.raw_draft.clone());
@@ -460,10 +487,13 @@ impl Render for KeybindingsScreen {
             .text_color(h(c.muted))
             .when(!p.path.is_empty(), |d| d.child(p.path.clone()));
         let content = if p.show_raw {
-            self.raw(&c)
+            Some(self.raw(&c))
         } else {
-            self.form(p, &c, cx)
+            // Nothing to edit over a file that can't be read (GF295), nor
+            // an empty list before the first read.
+            p.form.is_ok().then(|| self.form(p, &c, cx))
         };
+        let notices = self.notices(p, &c, cx);
         // A control or field Tab focuses is scrolled into view (U22k2d1),
         // as a browser does in the TS's `overflow-y-auto` body
         // (page.tsx:146).
@@ -482,7 +512,8 @@ impl Render for KeybindingsScreen {
                     .max_w(px(768.))
                     .px(px(24.))
                     .py(px(24.))
-                    .child(content),
+                    .child(notices)
+                    .children(content),
             );
         root.child(header).child(path).child(body)
     }
@@ -637,6 +668,44 @@ impl KeybindingsScreen {
             )
     }
 
+    /// What the page has to say about the file, and the way back to it.
+    fn notices(&self, p: &KeybindingsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let amber = h(step("amber-300"));
+        let again = p.changed || (p.error.is_some() && p.form.is_err() && !p.loading);
+        let lines = p.notices();
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(6.))
+            .when(again || !lines.is_empty(), |d| d.mb(px(12.)))
+            .children(lines.into_iter().enumerate().map(|(n, line)| {
+                tag(div(), format!("keybindings-notice-{n}"))
+                    .text_size(px(12.))
+                    .text_color(amber)
+                    .child(line)
+            }))
+            .when(again, |d| {
+                d.child(
+                    hit("keybindings-read-again")
+                        .pressable(Role::Button, types::READ_AGAIN, c.accent)
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(panel_2)
+                        .px(px(8.))
+                        .py(px(2.))
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(panel))
+                        .child(types::READ_AGAIN)
+                        .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.discard(), cx)))
+                        .a11y(),
+                )
+            })
+    }
+
     /// The raw JSON's textarea (page.tsx:150).
     fn raw(&self, c: &Colors) -> AnyElement {
         let area = self
@@ -679,7 +748,7 @@ impl KeybindingsScreen {
     /// The bindings' list (page.tsx:161).
     fn form(&self, p: &KeybindingsPage, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let mut list = div().flex().flex_col().gap(px(6.));
-        if p.bindings.is_empty() {
+        if p.total() == 0 {
             let [before, add, after] = types::EMPTY;
             list = list.child(
                 tag(div(), "keybindings-empty".into())
@@ -699,7 +768,7 @@ impl KeybindingsScreen {
                     .child(after.replace(' ', "\u{a0}")),
             );
         }
-        for i in 0..p.bindings.len() {
+        for i in 0..p.total() {
             list = list.child(self.row(p, i, c, cx));
         }
         list.into_any_element()
@@ -733,8 +802,8 @@ impl KeybindingsScreen {
         let top = div()
             .flex()
             .gap(px(8.))
-            .child(field(Field::Chord, |d| d.w(px(180.)).flex_none()))
-            .child(field(Field::Key, |d| d.w(px(180.)).flex_none()))
+            .child(field(Field::Context, |d| d.w(px(150.)).flex_none()))
+            .child(field(Field::Key, |d| d.w(px(210.)).flex_none()))
             .child(field(Field::Command, |d| d.flex_1().min_w_0()))
             .child(remove);
         let mut card = tag(div(), format!("keybinding-row-{i}"))
@@ -759,14 +828,7 @@ impl KeybindingsScreen {
                     .child(div().min_w_0().child(w)),
             );
         }
-        card.child(
-            div()
-                .mt(px(8.))
-                .flex()
-                .gap(px(8.))
-                .child(field(Field::When, |d| d.flex_1().min_w_0()))
-                .child(field(Field::Args, |d| d.flex_1().min_w_0())),
-        )
+        card
     }
 
     /// One of a row's inputs, in its frame sized by `size`. Tab's focus

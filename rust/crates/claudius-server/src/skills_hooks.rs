@@ -422,10 +422,17 @@ async fn hooks_disabled(bytes: Bytes) -> Response {
 
 // ────────────────────────────── keybindings ───────────────────────────────
 
+/// Next's 500 with the reason, for the page to show (GF295). The TS's has no
+/// body.
+fn keybindings_threw(t: &Thrown) -> Response {
+    tracing::error!(target: log::API, "[{KEYBINDINGS}] {t}");
+    err(StatusCode::INTERNAL_SERVER_ERROR, &t.message)
+}
+
 /// `GET /api/keybindings`.
 async fn keybindings_get() -> Response {
     blocking(|| match keybindings::read_keybindings(&home()) {
-        Err(t) => threw(KEYBINDINGS, &t),
+        Err(t) => keybindings_threw(&t),
         Ok(v) => json_text(StatusCode::OK, js_string::stringify(&v)),
     })
     .await
@@ -442,7 +449,7 @@ async fn keybindings_put(bytes: Bytes) -> Response {
             return bad("data required");
         };
         match keybindings::write_keybindings(&home(), data) {
-            Err(t) => threw(KEYBINDINGS, &t),
+            Err(t) => keybindings_threw(&t),
             Ok(()) => ok(&json!({ "ok": true })),
         }
     })

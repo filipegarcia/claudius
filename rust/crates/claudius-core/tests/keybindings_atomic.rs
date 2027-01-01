@@ -84,3 +84,19 @@ fn concurrent_saves_never_tear_or_collide() {
     left.sort();
     assert_eq!(left, ["keybindings.json"], "no temp file left behind");
 }
+
+/// GF266: Diagnostics names a file in the web page's flat format, which
+/// Claude Code can't read, and not one it can.
+#[test]
+fn a_flat_file_is_a_problem() {
+    use claudius_core::config_file_problems::keybindings_problem;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().to_str().unwrap().to_owned();
+    std::fs::create_dir_all(root.path().join(".claude")).unwrap();
+    let write = |v| keybindings::write_keybindings(&home, &v).unwrap();
+    write(serde_json::json!({"bindings": [{"context": "Chat", "bindings": {"a": null}}]}));
+    assert!(keybindings_problem(&home).is_none());
+    write(serde_json::json!({"bindings": [{"key": "ctrl+k", "command": "chat:submit"}]}));
+    let reason = keybindings_problem(&home).unwrap().reason;
+    assert!(reason.contains("old format"), "{reason}");
+}

@@ -1,8 +1,7 @@
 //! The Keybindings page in a headless window (`TestAppContext`, CoreText)
 //! over the fixture: the read on mount and "loading…", the rows and their
 //! key warnings, the empty, no-file and error states, Add and Remove (the
-//! inputs follow their index), typing (a warning comes and goes, an args
-//! that isn't JSON snaps back), real keystrokes, the raw JSON (Add off, a
+//! inputs follow their index), typing (a warning comes and goes), real keystrokes, the raw JSON (Add off, a
 //! bad draft's error), Save ("Saving…", the PUT, the re-read, a refusal),
 //! the Chat link, and mounting per workspace. macOS (the CoreText text
 //! system).
@@ -14,7 +13,9 @@ use std::sync::{Arc, Mutex};
 use claudius_gpui_theme::ThemeName;
 use claudius_keybindings::KeybindingsData;
 use claudius_keybindings::data::Reply;
-use claudius_keybindings::fixture::{Call, DEMO_PATH, FixtureKeybindingsData, Gate, demo_file};
+use claudius_keybindings::fixture::{
+    Call, DEMO_PATH, FixtureKeybindingsData, Gate, demo_file, flat_file,
+};
 use claudius_keybindings::page::KeybindingsPage;
 use claudius_keybindings::types::Field;
 use claudius_keybindings::view::{KeybindingsEvent, KeybindingsScreen};
@@ -171,14 +172,12 @@ fn mounting_reads_the_file_and_shows_the_rows_with_their_warnings() {
         "keybindings-path",
         "keybinding-row-0",
         "keybinding-row-4",
-        "keybinding-chord-1",
+        "keybinding-context-1",
         "keybinding-key-1",
         "keybinding-command-1",
         "keybinding-remove-1",
-        "keybinding-when-2",
-        "keybinding-args-3",
-        // "ctrl+ m" (the key of row 3) and "ctrl + x" (the chord of row 4).
-        "keybinding-key-warning-3-0",
+        // "ctrl+ m" and "ctrl + x ctrl+e".
+        "keybinding-key-warning-2-0",
         "keybinding-key-warning-4-0",
     ] {
         assert!(ui.drawn(k), "{k}");
@@ -191,18 +190,15 @@ fn mounting_reads_the_file_and_shows_the_rows_with_their_warnings() {
         "keybindings-raw",
         "keybinding-row-5",
         "keybinding-key-warning-0-0",
-        "keybinding-key-warning-3-1",
+        "keybinding-key-warning-2-1",
+        "keybindings-notice-0",
     ] {
         assert!(!ui.drawn(k), "{k}");
     }
     // The inputs hold what the bindings show.
-    assert_eq!(ui.input(1, Field::Chord).as_deref(), Some("ctrl+k"));
-    assert_eq!(ui.input(2, Field::When).as_deref(), Some("input.focused"));
-    assert_eq!(
-        ui.input(3, Field::Args).as_deref(),
-        Some("{\"model\":\"opus\"}")
-    );
-    assert_eq!(ui.input(0, Field::Chord).as_deref(), Some(""));
+    assert_eq!(ui.input(1, Field::Key).as_deref(), Some("ctrl+k ctrl+c"));
+    assert_eq!(ui.input(3, Field::Context).as_deref(), Some("Global"));
+    assert_eq!(ui.input(3, Field::Command).as_deref(), Some("null"));
 }
 
 #[test]
@@ -214,7 +210,7 @@ fn loading_shows_until_the_read_lands_with_no_file_meanwhile() {
     assert!(ui.drawn("keybindings-loading"));
     // `exists` starts false.
     assert!(ui.drawn("keybindings-no-file"));
-    assert!(ui.drawn("keybindings-empty"));
+    assert!(!ui.drawn("keybindings-empty"), "nothing was read yet");
     ui.data.release(Gate::Read);
     ui.settle();
     assert!(!ui.drawn("keybindings-loading"));
@@ -243,8 +239,14 @@ fn a_failed_read_shows_its_error() {
         assert_eq!(p.error.as_deref(), Some("HTTP 500"));
         assert!(!p.loading);
         assert_eq!(p.path, "");
+        assert!(!p.can_add() && !p.can_save());
     });
     assert!(ui.drawn("keybindings-no-file"));
+    assert!(!ui.drawn("keybindings-empty"));
+    // Once the file is put right, it reads again from here.
+    ui.data.fail_read(None);
+    ui.click("keybindings-read-again");
+    assert!(ui.drawn("keybinding-row-4") && !ui.drawn("keybindings-read-again"));
 }
 
 #[test]
@@ -265,8 +267,11 @@ fn add_appends_a_row_and_remove_shifts_the_inputs_up() {
     ui.page(|p| assert_eq!(p.total(), 5));
     assert!(!ui.drawn("keybinding-row-5"));
     // Row 0's inputs now hold what was row 1 (React's `key={i}`).
-    assert_eq!(ui.input(0, Field::Chord).as_deref(), Some("ctrl+k"));
-    assert_eq!(ui.input(0, Field::Command).as_deref(), Some("/clear"));
+    assert_eq!(ui.input(0, Field::Key).as_deref(), Some("ctrl+k ctrl+c"));
+    assert_eq!(
+        ui.input(0, Field::Command).as_deref(),
+        Some("command:clear")
+    );
     assert_eq!(ui.input(4, Field::Key).as_deref(), Some("ctrl+shift+p"));
 }
 
@@ -274,7 +279,7 @@ fn add_appends_a_row_and_remove_shifts_the_inputs_up() {
 fn a_key_warning_follows_the_typing() {
     let mut app = app();
     let data = FixtureKeybindingsData::with_file(json!({
-        "bindings": [{"key": "ctrl+ k", "command": "chat:clear"}, {"key": " ", "command": "chat:submit"}]
+        "bindings": [{"context": "Chat", "bindings": {"ctrl+ k": "chat:clearInput", " ": "chat:submit"}}]
     }));
     let mut ui = open(&mut app, data);
     // Only "ctrl+ k" warns; the lone space is the space key (the e2e's
@@ -289,32 +294,23 @@ fn a_key_warning_follows_the_typing() {
     });
     ui.type_into(0, Field::Key, "ctrl+k");
     assert!(!ui.drawn("keybinding-key-warning-0-0"));
-    ui.type_into(1, Field::Chord, "ctrl + x");
+    ui.type_into(1, Field::Key, "ctrl + x");
     assert!(ui.drawn("keybinding-key-warning-1-0"));
     ui.page(|p| assert!(p.dirty));
 }
 
+/// GF266: the web page's list shows its notice, and Save converts it.
 #[test]
-fn args_that_arent_json_snap_back_and_blank_args_clear() {
+fn a_flat_list_shows_its_notice_until_it_is_saved() {
     let mut app = app();
-    let mut ui = open(&mut app, FixtureKeybindingsData::demo());
-    ui.type_into(3, Field::Args, "{\"model\":");
-    assert_eq!(
-        ui.input(3, Field::Args).as_deref(),
-        Some("{\"model\":\"opus\"}")
-    );
-    ui.page(|p| assert!(!p.dirty));
-    ui.type_into(3, Field::Args, "{ \"model\" : \"haiku\" }");
-    assert_eq!(
-        ui.input(3, Field::Args).as_deref(),
-        Some("{\"model\":\"haiku\"}")
-    );
-    ui.type_into(3, Field::Args, "  ");
-    assert_eq!(ui.input(3, Field::Args).as_deref(), Some(""));
-    ui.page(|p| {
-        assert!(p.dirty);
-        assert_eq!(p.bindings[3].get("args"), None);
-    });
+    let data = FixtureKeybindingsData::with_file(flat_file());
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("keybindings-notice-1"));
+    assert_eq!(ui.input(1, Field::Key).as_deref(), Some("ctrl+k ctrl+c"));
+    ui.click("keybindings-save");
+    assert!(!ui.drawn("keybindings-notice-0"));
+    let file = ui.data.file().unwrap();
+    assert_eq!(file["bindings"][0]["bindings"]["ctrl+s"], "submit");
 }
 
 #[test]
@@ -329,19 +325,6 @@ fn real_keystrokes_reach_the_binding() {
         assert_eq!(p.text(0, Field::Command), "interrupt");
         assert!(p.dirty);
     });
-    // A key that makes args invalid JSON is undone on the next frame.
-    ui.click("keybinding-args-3");
-    ui.cx.simulate_keystrokes("cmd-a");
-    ui.cx.simulate_input("{");
-    ui.settle();
-    assert_eq!(
-        ui.input(3, Field::Args).as_deref(),
-        Some("{\"model\":\"opus\"}")
-    );
-    ui.cx.simulate_keystrokes("cmd-a");
-    ui.cx.simulate_input("7");
-    ui.settle();
-    ui.page(|p| assert_eq!(p.bindings[3].get("args"), Some(&json!(7))));
 }
 
 #[test]
@@ -357,7 +340,9 @@ fn save_sends_the_form_shows_saving_and_rereads() {
         assert_eq!(p.save_label(), "Saving\u{2026}");
     });
     let mut want = demo_file();
-    want["bindings"][0]["key"] = json!("ctrl+t");
+    want["bindings"][0]["bindings"] = json!({
+        "ctrl+t": "chat:submit", "ctrl+k ctrl+c": "command:clear", "ctrl+ m": "chat:modelPicker"
+    });
     assert_eq!(ui.writes(), [want.clone()]);
     // Disabled while saving.
     ui.click("keybindings-save");
@@ -379,9 +364,10 @@ fn save_sends_the_form_shows_saving_and_rereads() {
 fn a_refused_save_shows_its_status() {
     let mut app = app();
     let data = FixtureKeybindingsData::demo();
-    data.set_write_reply(Some(Reply::Failed(500)));
+    data.set_write_reply(Some(Reply::Failed("500".into())));
     let mut ui = open(&mut app, data);
     ui.click("keybindings-add");
+    ui.type_into(5, Field::Command, "chat:newline");
     ui.click("keybindings-save");
     assert!(ui.drawn("keybindings-error"));
     ui.page(|p| {
@@ -423,14 +409,14 @@ fn the_raw_json_edits_and_saves_the_whole_file() {
 
     ui.screen(|s, w, cx| {
         s.type_raw(
-            "{\"bindings\": [{\"key\": \"ctrl+q\", \"command\": \"quit\"}]}",
+            "{\"bindings\": [{\"context\": \"Global\", \"bindings\": {\"ctrl+q\": \"app:exit\"}}]}",
             w,
             cx,
         )
     });
     ui.click("keybindings-save");
-    let want = json!({"bindings": [{"key": "ctrl+q", "command": "quit"}]});
-    assert_eq!(ui.writes(), [want]);
+    let want = json!({"bindings": [{"context": "Global", "bindings": {"ctrl+q": "app:exit"}}]});
+    assert_eq!(ui.writes(), std::slice::from_ref(&want));
     // The re-read clears the error and resets the draft.
     ui.page(|p| {
         assert_eq!(p.error, None);
@@ -438,12 +424,7 @@ fn the_raw_json_edits_and_saves_the_whole_file() {
         assert_eq!(p.total(), 1);
     });
     let raw = ui.cx.read(|cx| ui.screen.read(cx).raw_text(cx));
-    assert_eq!(
-        raw.as_deref(),
-        Some(
-            "{\n  \"bindings\": [\n    {\n      \"key\": \"ctrl+q\",\n      \"command\": \"quit\"\n    }\n  ]\n}"
-        )
-    );
+    assert_eq!(raw, Some(claudius_core::js_string::stringify_pretty(&want)));
     // Back to the form: the re-read's one row.
     ui.click("keybindings-toggle-raw");
     assert!(ui.drawn("keybinding-row-0"));
@@ -480,6 +461,11 @@ fn leaving_unmounts_and_another_workspace_remounts() {
         assert_eq!(p.text(0, Field::Key), "ctrl+s");
     });
     assert_eq!(ui.input(0, Field::Key).as_deref(), Some("ctrl+s"));
+    // The first one is back with its text, over a new read (GF375).
+    ui.screen(|s, _, cx| s.sync(Some(WS.into()), ThemeName::Dark, cx));
+    assert_eq!(ui.reads(), 3);
+    assert_eq!(ui.input(0, Field::Key).as_deref(), Some("ctrl+t"));
+    ui.page(|p| assert!(p.dirty && p.can_save() && !p.changed));
     // Off the route: unmounted; a read held over the unmount is dropped.
     ui.data.hold(Gate::Read);
     ui.screen(|s, _, cx| s.sync(None, ThemeName::Dark, cx));
@@ -500,6 +486,7 @@ fn a_reply_of_an_earlier_mount_is_dropped() {
     let mut ui = open(&mut app, data);
     ui.data.hold(Gate::Write);
     ui.click("keybindings-add");
+    ui.type_into(5, Field::Command, "chat:newline");
     ui.click("keybindings-save");
     ui.page(|p| assert!(p.saving));
     // Another workspace remounts the page while the save is out.
@@ -575,7 +562,7 @@ fn a_row_s_fields_are_the_ts_s_boxes() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureKeybindingsData::demo());
     for sel in [
-        "keybinding-chord-1",
+        "keybinding-context-1",
         "keybinding-key-1",
         "keybinding-command-1",
     ] {

@@ -4,7 +4,7 @@
 //! exist yet", no bindings), Add and typing (the key warning comes and
 //! goes) then Save write the file, the raw JSON saves the whole file and
 //! the form keeps its other keys, a draft the route refuses shows `save
-//! failed: 400`, and a file that isn't JSON reads as `HTTP 500`. macOS (the
+//! failed: data required`, and a file that isn't JSON says so. macOS (the
 //! CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -170,10 +170,7 @@ fn the_keybindings_page_runs_over_the_in_process_engine() {
     });
     assert!(cx.debug_bounds("keybinding-key-warning-0-0").is_none());
     screen_do(cx, &screen, |s, w, cx| {
-        s.type_into(0, Field::Command, "chat:clear", w, cx)
-    });
-    screen_do(cx, &screen, |s, w, cx| {
-        s.type_into(0, Field::Args, "{\"x\":1}", w, cx)
+        s.type_into(0, Field::Command, "chat:clearInput", w, cx)
     });
     click(cx, "keybindings-save");
     let p = saved(cx, &shell);
@@ -181,7 +178,7 @@ fn the_keybindings_page_runs_over_the_in_process_engine() {
     assert_eq!(p.error, None);
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
-        "{\n  \"bindings\": [\n    {\n      \"key\": \"ctrl+k\",\n      \"command\": \"chat:clear\",\n      \"args\": {\n        \"x\": 1\n      }\n    }\n  ]\n}\n"
+        "{\n  \"$schema\": \"https://www.schemastore.org/claude-code-keybindings.json\",\n  \"$docs\": \"https://code.claude.com/docs/en/keybindings\",\n  \"bindings\": [\n    {\n      \"context\": \"Chat\",\n      \"bindings\": {\n        \"ctrl+k\": \"chat:clearInput\"\n      }\n    }\n  ]\n}\n"
     );
     assert!(cx.debug_bounds("keybindings-no-file").is_none());
 
@@ -205,10 +202,7 @@ fn the_keybindings_page_runs_over_the_in_process_engine() {
     // ── back to the form: an edit keeps the other keys, `bindings` last
     click(cx, "keybindings-toggle-raw");
     screen_do(cx, &screen, |s, w, cx| {
-        s.type_into(0, Field::Chord, "", w, cx)
-    });
-    screen_do(cx, &screen, |s, w, cx| {
-        s.type_into(0, Field::When, "input.focused", w, cx)
+        s.type_into(0, Field::Key, "ctrl+e", w, cx)
     });
     click(cx, "keybindings-save");
     saved(cx, &shell);
@@ -216,11 +210,12 @@ fn the_keybindings_page_runs_over_the_in_process_engine() {
         serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(
         on_disk,
-        json!({"version": 2, "bindings": [{"key": "ctrl+c", "command": "/clear", "when": "input.focused"}]})
-    );
-    assert_eq!(
-        claudius_core::js_string::stringify(&on_disk),
-        "{\"version\":2,\"bindings\":[{\"key\":\"ctrl+c\",\"command\":\"/clear\",\"when\":\"input.focused\"}]}"
+        json!({
+            "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+            "$docs": "https://code.claude.com/docs/en/keybindings",
+            "version": 2,
+            "bindings": [{"context": "Chat", "bindings": {"ctrl+e": "command:clear"}}]
+        })
     );
 
     // ── a draft the route refuses: `data required`, 400
@@ -231,18 +226,18 @@ fn the_keybindings_page_runs_over_the_in_process_engine() {
         let p = p?;
         (!p.saving && p.error.is_some()).then(|| p.clone())
     });
-    assert_eq!(p.error.as_deref(), Some("save failed: 400"));
+    assert_eq!(p.error.as_deref(), Some("save failed: data required"));
     assert!(p.dirty);
     assert!(cx.debug_bounds("keybindings-error").is_some());
     // The file is untouched.
-    assert_eq!(
-        claudius_core::js_string::stringify(
-            &serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap()
-        ),
-        "{\"version\":2,\"bindings\":[{\"key\":\"ctrl+c\",\"command\":\"/clear\",\"when\":\"input.focused\"}]}"
-    );
+    let now: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(now, on_disk);
+    // Its text is thrown away, or it would be back with the page (GF375).
+    screen_do(cx, &screen, |s, _, cx| s.act(|p| p.discard(), cx));
+    saved(cx, &shell);
 
-    // ── a file that isn't JSON: the route throws, the page says HTTP 500
+    // ── a file that isn't JSON: the route throws, the page says why
     std::fs::write(&file, "{").unwrap();
     shell.update(cx, |s, cx| {
         s.navigate(Route::page(&ws.id, WorkspacePage::Mcp), cx)
@@ -253,15 +248,20 @@ fn the_keybindings_page_runs_over_the_in_process_engine() {
     let p = wait(cx, &shell, "the failed read", |_, p| {
         p.filter(|p| !p.loading).cloned()
     });
-    assert_eq!(p.error.as_deref(), Some("HTTP 500"));
+    let why = "keybindings.json can't be read: Expected property name or '}' in JSON at position 1 (line 1 column 2)";
+    assert_eq!(p.error.as_deref(), Some(why));
+    assert!(!p.can_add() && !p.can_save());
     assert_eq!(p.path, "");
     assert!(!p.exists);
     assert!(cx.debug_bounds("keybindings-error").is_some());
 
     // ── the route's answers, as the page reads them
     let rt = w.backend.handle();
-    assert_eq!(rt.block_on(kb.write(&json!("x"))), Reply::Failed(400));
-    assert_eq!(rt.block_on(kb.read()), Err("HTTP 500".into()));
+    assert_eq!(
+        rt.block_on(kb.write(&json!("x"))),
+        Reply::Failed("data required".into())
+    );
+    assert_eq!(rt.block_on(kb.read()), Err(why.into()));
     assert_eq!(rt.block_on(kb.write(&json!([]))), Reply::Ok);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "[]\n");
     let d = rt.block_on(kb.read()).unwrap();

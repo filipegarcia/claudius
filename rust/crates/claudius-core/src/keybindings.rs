@@ -57,6 +57,16 @@ pub fn read_keybindings(home: &str) -> Result<Value, Thrown> {
     Ok(json!({ "path": path, "exists": true, "data": data }))
 }
 
+/// Whether the file holds the flat `{key, command}` entries the web page
+/// writes, which Claude Code can't read (GF266).
+pub fn has_flat_entries(data: &Value) -> bool {
+    let text = |v: &Value, k: &str| v.get(k).is_some_and(Value::is_string);
+    let list = data.get("bindings").and_then(Value::as_array);
+    list.into_iter()
+        .flatten()
+        .any(|v| v.get("bindings").is_none() && text(v, "key") && text(v, "command"))
+}
+
 /// `writeSeq`: per process, so concurrent saves never share a temp name.
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 

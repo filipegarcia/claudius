@@ -4,7 +4,7 @@
 //!
 //! | Method | Request | Answer |
 //! |---|---|---|
-//! | [`KeybindingsData::read`] | `GET /api/keybindings` (page.tsx:26) | [`Loaded`], or `HTTP <status>` / the `res.json()` or fetch error's message |
+//! | [`KeybindingsData::read`] | `GET /api/keybindings` (page.tsx:26) | [`Loaded`], or why the file can't be read |
 //! | [`KeybindingsData::write`] | `PUT /api/keybindings {data}` (page.tsx:71) | [`Reply`] |
 //!
 //! [`TransportKeybindingsData`] sends them through a [`Transport`] (the
@@ -25,10 +25,9 @@ use crate::types::Loaded;
 pub enum Reply {
     /// `res.ok`.
     Ok,
-    /// Not ok: `res.status` (the page shows `save failed: <status>`).
-    Failed(u16),
-    /// The fetch rejected: the TS doesn't catch it (`onSave`'s promise
-    /// rejects; only its `finally` runs). Its message.
+    /// Not ok: the answer's `error`, else its status.
+    Failed(String),
+    /// The request was lost: its message.
     Rejected(String),
 }
 
@@ -67,21 +66,28 @@ pub fn res_json(res: &Response) -> Result<Value, String> {
     js_string::parse(text)
 }
 
-/// The effect's read of `GET /api/keybindings` (page.tsx:28-30): `HTTP
-/// <status>` when not ok, else the JSON as [`Loaded`].
+/// A refusal's `error`; the web server's 500 has none.
+fn refusal(res: &Response) -> Option<String> {
+    let body = res_json(res).ok()?;
+    Some(body.get("error")?.as_str()?.to_owned())
+}
+
+/// The read of `GET /api/keybindings`: the JSON as [`Loaded`], or why the
+/// file can't be read (GF295), `HTTP <status>` when the answer doesn't say.
 pub fn read_loaded(res: &Response) -> Result<Loaded, String> {
     if !res.ok() {
-        return Err(format!("HTTP {}", res.status));
+        let why = refusal(res).unwrap_or_else(|| format!("HTTP {}", res.status));
+        return Err(format!("keybindings.json can't be read: {why}"));
     }
     Loaded::from_json(&res_json(res)?)
 }
 
-/// The `PUT`'s answer (page.tsx:76): ok, or its status.
+/// The `PUT`'s answer: ok, or why not.
 pub fn read_reply(res: &Response) -> Reply {
     if res.ok() {
         Reply::Ok
     } else {
-        Reply::Failed(res.status)
+        Reply::Failed(refusal(res).unwrap_or_else(|| res.status.to_string()))
     }
 }
 

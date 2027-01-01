@@ -51,10 +51,29 @@ impl Default for FixtureKeybindingsData {
     }
 }
 
-/// The demo file: a plain binding, a chord, a `when`, one with `args`, a
-/// key with a space next to its `+` (the warning), and a top-level key the
-/// page passes through.
+/// The demo file: two contexts, a chord, a default taken away, two keys with
+/// a space next to their `+` (the warning), and a top-level key the page
+/// passes through.
 pub fn demo_file() -> Value {
+    json!({
+        "version": 1,
+        "bindings": [
+            {"context": "Chat", "bindings": {
+                "ctrl+s": "chat:submit",
+                "ctrl+k ctrl+c": "command:clear",
+                "ctrl+ m": "chat:modelPicker"
+            }},
+            {"context": "Global", "bindings": {
+                "ctrl+t": null,
+                "ctrl + x ctrl+e": "app:toggleTranscript"
+            }}
+        ]
+    })
+}
+
+/// A file the web page wrote: a flat list, one with a chord, one with a
+/// `when`, one with `args`.
+pub fn flat_file() -> Value {
     json!({
         "version": 1,
         "bindings": [
@@ -195,7 +214,7 @@ impl KeybindingsData for FixtureKeybindingsData {
                 }
                 // The route: `data` must be an object (or an array).
                 if !(data.is_object() || data.is_array()) {
-                    return Reply::Failed(400);
+                    return Reply::Failed("data required".into());
                 }
                 s.file = Some(data);
                 Reply::Ok

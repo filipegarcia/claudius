@@ -257,7 +257,9 @@ pub fn keybindings_problem(home: &str) -> Option<ConfigFileProblem> {
             if val.get("exists").and_then(Value::as_bool) != Some(true) {
                 return None;
             }
-            if !val.get("data").is_some_and(Value::is_object) {
+            let data = val.get("data").unwrap_or(&Value::Null);
+            let flat = keybindings::has_flat_entries(data);
+            if flat || !data.is_object() {
                 let path = val
                     .get("path")
                     .and_then(Value::as_str)
@@ -268,7 +270,14 @@ pub fn keybindings_problem(home: &str) -> Option<ConfigFileProblem> {
                     scope: ConfigFileScope::User,
                     name: "keybindings.json".into(),
                     path,
-                    reason: "Expected a JSON object".into(),
+                    // The web page's own format (GF266).
+                    reason: if flat {
+                        "Saved in an old format that Claude Code can't read: open Keybindings \
+                         and save it again"
+                            .into()
+                    } else {
+                        "Expected a JSON object".into()
+                    },
                     workspace: None,
                     project_root: None,
                 });
