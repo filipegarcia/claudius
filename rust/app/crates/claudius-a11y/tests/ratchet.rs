@@ -418,7 +418,9 @@ fn lines_where(refused: impl Fn(&str) -> bool) -> Vec<String> {
     for f in files {
         for (n, line) in fs::read_to_string(&f).unwrap().lines().enumerate() {
             if !line.trim_start().starts_with("//") && refused(line) {
-                let at = f.strip_prefix(crates).unwrap().display();
+                // One spelling on Windows too.
+                let at = f.strip_prefix(crates).unwrap().display().to_string();
+                let at = at.replace('\\', "/");
                 found.push(format!("{at}:{}", n + 1));
             }
         }
