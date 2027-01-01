@@ -67,6 +67,9 @@ cargo build --release -p claudius-server --features embed-ui
   `instrumentation.ts` would: the customization upgrade check, the workspace
   reconcile and the self-updater (`CLAUDIUS_UPDATER_DISABLED=1` keeps the
   updater off). Next isn't there to run them.
+- Behind a proxy that forwards requests for other machines, set
+  `CLAUDIUS_ACCESS_TOKEN` (16 characters or more) or pass `--token`, as for any
+  other access from another machine.
 - The export is its own opt-in build: `bun run build:export` writes `out/`
   (`CLAUDIUS_STATIC_EXPORT=1`, see `next.config.ts`), checks it, and clears
   its working files out of `.next/`, so run `bun run build` before
@@ -107,7 +110,11 @@ still needed:
   `bin/claudius-revert`, on `node`, else `bun`), and the source install's
   self-updater (`bun install`, `bun run build`, then
   `bin/claudiusd build-rust`).
-- `/doctor` still reports a missing `node` as a failed check.
+  The updater's merge run is bounded (about 15 minutes, no MCP servers, no
+  sub-agents, no web tools); Bash is available, so network access isn't
+  blocked.
+- `/doctor` still reports a missing `node` as a failed check, except in the
+  native app.
 
 ## Third-party notices
 

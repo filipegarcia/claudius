@@ -1838,6 +1838,105 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - **The advisor's end date, deliberate difference (2027-01-01).** From 5 January 2027
   the advisor isn't offered and `GET /advisor` adds `available`.
   `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR` keeps it (GF1085).
+- **Saving stores, deliberate difference (2027-01-02).** Workspaces, accounts,
+  jobs, customizations and project grants are saved under a folder lock and
+  merged with what another process wrote; settings are only locked (GF190,
+  GF426). Each database keeps a damaged copy (`.claudius.db.damaged-<ts>`) and
+  two copies from before a migration (`.before-v<N>`) (GF652).
+- **Behind Next, deliberate difference (2027-01-02).** Rust follows Next's
+  notification stream while a client listens, and passes on finished runs
+  (GF428).
+- **Project grants, deliberate difference (2027-01-02).** Rules and folders
+  added in Claudius are kept in `~/.claude/.claudius/project-grants.json` and
+  passed to new chats; removing one there revokes it (GF475).
+- **Queued messages, deliberate difference (2027-01-02).** One whose DELETE
+  answer is lost becomes the draft (GF664). A message posted again under its
+  `uuid` is taken once, with the same answer; the TS takes it twice (GF827).
+- **Agents and plugins, deliberate difference (2027-01-02).** Saving a personal
+  agent reloads the chats of all folders, and `heldSessions` is added when above
+  0 (GF685). An install command sent alone runs the CLI; a failure is a 500 with
+  `{error}` (GF1061).
+- **Doctor, deliberate difference (2027-01-02).** It adds `workspace-db:` and
+  `outside-files:` checks, `managed-settings` when those couldn't be read, and
+  broken commands; rule rows may carry `notLoaded` (GF1086, GF1074, GF1093). The
+  native app reports the built-in agent SDK, and its Node.js row is always ok;
+  `runtime.node` is empty without one (GF358).
+- **Programs Claudius starts, deliberate difference (2027-01-02).** They don't
+  inherit the server's own `NODE_ENV` and port (GF359), nor the variables only
+  the server reads (`SERVER_ONLY_ENV`). A git that ignores SIGTERM gets SIGKILL
+  after 1.5 s (GF1094).
+- **Modes and limits, deliberate difference (2027-01-02).** The mode a user
+  picked is kept over the workspace's default when a chat goes on. `PUT
+  /api/limits` and the workspace routes answer 400 and name a cap that isn't a
+  number; one written as text counts. The stricter of the user's and the
+  workspace's sandbox settings applies (GF238, GF1014, GF239). A chat on a
+  folder that several workspaces share keeps the limits of the one it was
+  started in; its start waits about a second for the other folders. Workspace
+  settings that can't be read answer 500 on session create, and a sandbox
+  allow-list that isn't a list of texts stops the start (GF899, GF703, GF1073).
+- **Permission rules, deliberate difference (2027-01-02).** A deny or ask rule
+  on an MCP tool needs `param:value` inside its brackets. Hook, agent and skill
+  saves refuse, or warn about, limits that would have no effect (GF1072, GF1074,
+  GF1093).
+- **Settings import, deliberate difference (2027-01-02).** It keeps this
+  computer's limits and its updates switched off, and logs what it left out
+  (GF1046, GF262).
+- **Answers to cards, deliberate difference (2027-01-02).** `/pending-prompts`
+  lists `plans` too, and a settled plan sends `prompt_settled`. `POST /mode`
+  accepts `ifPending` and answers 409 once that request is settled; an allow
+  given with a mode goes out after it. A mode change that fails goes back, with
+  a notice (GF419, GF436).
+- **New response fields, deliberate difference (2027-01-02).** `sameName` (MCP)
+  and `managedNotRead` (permissions, plugins) (GF1021, GF1074).
+- **Updater, deliberate difference (2027-01-02).** The remote and branch must be
+  plain names. The merge run is bounded: about 15 minutes, no MCP servers, no
+  sub-agents, no web tools; Bash is available. The native updater needs a
+  checksum (GF410). An `updater.json` that can't be used reads as `notify-only`
+  and is kept; a byte-order mark is ignored (GF655).
+- **A proxy for other machines, deliberate difference (2027-01-02).** One that
+  forwards requests for other machines needs the access token (GF509).
+- **A project's files, deliberate difference (2027-01-02).** Its saves and
+  deletes stay inside its real folder; a worktree's main checkout counts as part
+  of it, except `.git`. A rule file that is itself a link can be edited.
+  Whole-file reads take regular files and `/dev/null` only. Outside folders a
+  project lists are shown once added here or once the project is trusted in
+  Claude Code (GF465).
+- **Deleting a chat, deliberate difference (2027-01-02).** The last transcript
+  takes its rows, the pictures only it used and its replaced copies in the
+  project's other folders along; databases use `secure_delete` (GF159).
+- **Workspaces that share a database, deliberate difference (2027-01-02).** They
+  keep each other's tabs, and the Doctor names them (GF714). A worktree is also
+  looked up by its real path (GF812).
+- **Native app, deliberate differences (2027-01-02).**
+  - Pages prefer the chat last in front; auto-dream goes through unset, on and
+    off; `/add-dir` in a chat that isn't running asks for a message first
+    (GF682, GF228, GF389).
+  - Unsaved text is kept per page and workspace, and replacing it asks first.
+    Displaced drafts come back with the up arrow or go to the saved draft, a
+    refused `!` command returns to the box, and "Edit & retry" brings back
+    pictures and slash commands (GF187, GF373, GF375, GF720, GF756, GF757).
+  - Keybindings writes context blocks and converts flat lists (GF266).
+    "Overwrite local" on import keeps the workspace's folder (GF698).
+  - A tab save that failed is tried again after 4 s, doubling to 64 s. A day's
+    second backup gets a number. A file chosen for a workspace or chat that
+    isn't in front any more isn't used (GF976, GF246, GF202).
+  - Rows out of view aren't in the accessibility tree of lists over 200 rows
+    (GF881, GF886).
+  - A message to a waking tab shows at once, with "Catching up..." (GF912). With
+    no turn running, the session time moves once a minute after the first one
+    (GF948). A window shown again without the focus also reads the workspaces
+    and counts (GF837). A damaged settings file is kept beside the new one, and
+    one that can't be read isn't replaced (GF780).
+  - Dictation ends with a message when there is no account, its stream can't
+    open or uploads keep failing (GF595). Shift+Tab on a focused button moves
+    the focus back (GF631).
+  - GIF and WebP animations play as often as the file says. One whose frames
+    take more than 128 MiB (16 MiB in small boxes) shows its first frame, as
+    does every picture under reduced motion; an APNG stays still. An SVG that
+    takes much work to draw is drawn smaller, or shows its fallback (GF902,
+    GF1124).
+  - HTML previews are shown on macOS only (GF932). `gpui-pre-scheduler` is
+    vendored for the order of its locks, tests only (GF1126).
 
 ## Phases
 
