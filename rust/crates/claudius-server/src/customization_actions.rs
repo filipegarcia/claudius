@@ -398,7 +398,54 @@ async fn build_start(Path(id): Path<String>) -> Response {
 
 // ---- /api/customizations/:id/publish ------------------------------------------------
 
-async fn publish(Path(id): Path<String>) -> Response {
+/// The routes this server answers itself (`rust/scripts/route-coverage.sh`).
+const ROUTES: &str = include_str!("../../../ROUTES.md");
+
+/// The published files whose work this server does itself, so that changes to
+/// them have no effect (GF499): the routes it answers, and the modules under
+/// `lib/server` that they use. A route of the customization's own goes on to
+/// Next, and works.
+fn overridden(record: &Value) -> (Vec<&str>, Vec<&str>) {
+    let rust = ROUTES.split("\n## ").find(|s| s.starts_with("rust "));
+    let rows = rust.unwrap_or_default().lines();
+    let routes: Vec<&str> = rows
+        .filter_map(|l| l.strip_prefix("| `")?.split('`').next())
+        .collect();
+    let files = record["files"].as_array().into_iter().flatten();
+    let (mut answered, mut modules) = (Vec::new(), Vec::new());
+    for path in files.filter_map(|f| f["path"].as_str()) {
+        let route = path
+            .strip_prefix("app")
+            .and_then(|p| p.strip_suffix("/route.ts"));
+        if route.is_some_and(|r| routes.contains(&r)) {
+            answered.push(path);
+        } else if path.starts_with("lib/server/") {
+            modules.push(path);
+        }
+    }
+    (answered, modules)
+}
+
+/// What [`overridden`] found, in words.
+fn override_note(routes: &[&str], modules: &[&str]) -> Option<String> {
+    let mut note = String::new();
+    if !routes.is_empty() {
+        note += &format!(
+            "These published API routes have no effect, because Claudius's Rust server answers them itself: {}. ",
+            routes.join(", ")
+        );
+    }
+    if !modules.is_empty() {
+        note += &format!(
+            "These published server modules only matter to routes and pages that Next still serves, as the Rust server has its own version of them: {}. ",
+            modules.join(", ")
+        );
+    }
+    (!note.is_empty())
+        .then(|| note + "The preview runs without the Rust server, so it does show them.")
+}
+
+async fn publish(State(app): State<AppState>, Path(id): Path<String>) -> Response {
     let store = Store::from_env();
     if let Err(r) = existing(&store, &id, "/[id]/publish", "not found") {
         return *r;
@@ -412,13 +459,28 @@ async fn publish(Path(id): Path<String>) -> Response {
         Ok(c) => c,
         Err(r) => return *r,
     };
+    let src = store.customization_src_dir(&id);
     let done = blocking("/[id]/publish", move || {
         let _change = change;
         customization_publish::publish_customization(&store, &live, &id)
     })
     .await;
     match done {
-        Ok(Ok(rec)) => json_text(StatusCode::CREATED, &rec),
+        Ok(Ok(mut rec)) => {
+            let (routes, modules) = overridden(&rec);
+            // The page shows an answer only when it is an error, so the
+            // customization's chats are told, to pass it on.
+            if let Some(note) = override_note(&routes, &modules) {
+                let told = format!("This customization was just published. {note} Tell the user.");
+                for chat in app.mgr.sessions_by_cwd(&src) {
+                    chat.queue_reminder(&told);
+                }
+                rec["rustOverrides"] = json!({
+                    "routes": routes, "modules": modules, "note": note,
+                });
+            }
+            json_text(StatusCode::CREATED, &rec)
+        }
         Ok(Err(e)) => not_done(&e),
         Err(r) => *r,
     }
@@ -630,5 +692,31 @@ async fn revert(Path((id, pub_id)): Path<(String, String)>) -> Response {
             &json!({"ok": true, "stdout": out.stdout, "stderr": out.stderr}),
         ),
         Err(e) => not_done(&e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_files_this_server_overrides_are_named() {
+        let files = [
+            "app/api/sessions/[id]/input/route.ts",
+            "app/api/my-own/route.ts",
+            "app/page.tsx",
+            "lib/server/accounts.ts",
+            "lib/shared/x.ts",
+        ];
+        let record = json!({"files": files.map(|path| json!({"path": path}))});
+        let (routes, modules) = overridden(&record);
+        assert_eq!(routes, ["app/api/sessions/[id]/input/route.ts"]);
+        assert_eq!(modules, ["lib/server/accounts.ts"]);
+        let note = override_note(&routes, &modules).unwrap();
+        assert!(
+            note.contains(routes[0]) && note.contains(modules[0]),
+            "{note}"
+        );
+        assert_eq!(override_note(&[], &[]), None);
     }
 }
