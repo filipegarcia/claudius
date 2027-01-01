@@ -475,6 +475,19 @@ fn probe_replays_the_ts_golden() {
                         assert!(added.shift_remove(*k).is_some(), "{name} {model}: no {k}");
                     }
                 }
+                // The run has no servers or hooks (GF174).
+                if let Some(argv) = want["argv"].as_array_mut() {
+                    let own = format!("--model={model}");
+                    let at = argv.iter().position(|a| *a == own).unwrap();
+                    argv.insert(at + 1, json!("--strict-mcp-config"));
+                    let settings = argv.last_mut().unwrap();
+                    *settings = json!(
+                        settings
+                            .as_str()
+                            .unwrap()
+                            .replace('}', r#","disableAllHooks":true}"#)
+                    );
+                }
                 let got = wire_of(&env, model, &shell_added);
                 if js::stringify(&got) != js::stringify(&want) {
                     failures.push(format!(

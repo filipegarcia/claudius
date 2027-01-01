@@ -792,9 +792,17 @@ fn routes_match_the_ts_routes() {
         }
         if let Some(cli) = step.get("cli") {
             let have = read_cli(&w);
+            // The run has no servers or hooks (GF174).
+            let mut want = cli.clone();
+            if let Some(argv) = want["argv"].as_array_mut() {
+                let at = argv.iter().position(|a| a == "--tools=").unwrap();
+                argv.insert(at + 1, "--strict-mcp-config".into());
+                argv.push("--settings".into());
+                argv.push(r#"{"disableAllHooks":true}"#.into());
+            }
             assert_eq!(
                 mask_ids(&js_string::stringify(&have)),
-                mask_ids(&js_string::stringify(cli)),
+                mask_ids(&js_string::stringify(&want)),
                 "{ctx}: the CLI's argv, system prompt and prompt"
             );
         }
