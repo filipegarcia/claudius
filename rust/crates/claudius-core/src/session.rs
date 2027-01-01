@@ -2522,6 +2522,8 @@ impl Session {
             self.with(|st| st.start_error = Some(("TypeError", msg)));
             return;
         };
+        let cwd = self.cwd.clone();
+        crate::off_workers(move || crate::output_styles::repair_saved(&cwd)).await;
         // The account this session runs under (its pin, else the active
         // profile) and the CLI's environment for it; a profile whose config
         // dir can't be provisioned fails the start (S30).
@@ -3772,6 +3774,37 @@ impl Session {
         };
         let _ = h.apply_flag_settings(json!({"ultracode": enabled})).await;
         self.refresh_applied_effort();
+    }
+
+    /// The style that `name` means, as Claude Code spells it, or why there is
+    /// none. The TS saves any name, and a wrong one leaves the chat in the
+    /// default style (GF843).
+    pub async fn find_output_style(&self, name: &str) -> Result<String, String> {
+        let names = |v: Result<Value, _>| -> Option<Vec<String>> {
+            let v: Value = v.map_err(|_: claudius_agent::AgentError| ()).ok()?;
+            let list = v.get("available_output_styles")?.as_array()?;
+            let names = list.iter().filter_map(Value::as_str);
+            Some(names.map(str::to_owned).collect())
+        };
+        let mut all = vec![];
+        if let Some(h) = self.handle() {
+            all = names(h.initialization_result().await).unwrap_or_default();
+            if crate::output_styles::resolve(name, &all).is_none()
+                // One may have been written since.
+                && let Some(now) = names(h.reload_output_styles().await)
+            {
+                all = now;
+            }
+        }
+        crate::output_styles::resolve(name, &all).ok_or_else(|| {
+            if all.is_empty() {
+                all = crate::output_styles::BUILT_IN.map(str::to_owned).into();
+            }
+            format!(
+                "There is no output style \"{name}\". Available: {}",
+                all.join(", ")
+            )
+        })
     }
 
     /// `setOutputStyle(name)`: live-apply through

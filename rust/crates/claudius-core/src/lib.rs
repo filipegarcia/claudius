@@ -113,6 +113,7 @@ pub use claudius_agent::node_path;
 pub mod notification_bus;
 pub mod notifications_db;
 pub mod open_tabs;
+pub mod output_styles;
 pub mod paths;
 pub mod peer_source;
 pub mod permission_mode_record;

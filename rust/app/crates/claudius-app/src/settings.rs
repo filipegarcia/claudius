@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_chat::view::{PROMPT_LEADING, PROMPT_LEADING_2XL, REPLY_LEADING, REPLY_LEADING_2XL};
+use claudius_core::output_styles::{BUILT_IN as OUTPUT_STYLES, built_in};
 use claudius_gpui_theme::resize::ResizeY;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, density};
@@ -234,7 +235,7 @@ const EDITORS: [(&str, &str, &str); 6] = [
     ("system", "System default", "file://<path>"),
 ];
 
-/// The React page's `SDK_THEMES` and `STATIC_OUTPUT_STYLES`.
+/// The React page's `SDK_THEMES`.
 /// `LayoutSection.tsx`'s `PLACEMENTS`: each option's description.
 const TAB_PLACEMENTS: [(crate::tabs::TabPlacement, &str); 3] = [
     (
@@ -259,7 +260,6 @@ const SDK_THEMES: [&str; 6] = [
     "light-daltonized",
     "ansi",
 ];
-const OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "developer"];
 
 /// The switches that are on unless the file says `false` (Chat and Plugins).
 const DEFAULT_ON_KEYS: [&str; 7] = [
@@ -3722,7 +3722,8 @@ impl SettingsScreen {
         let style = draft
             .get("outputStyle")
             .and_then(Value::as_str)
-            .map(str::to_owned);
+            // An older Claudius saved it in lowercase.
+            .map(|s| built_in(s).unwrap_or(s).to_owned());
         // page.tsx:670: the refresh interval is `disabled={!(draft.statusLine
         // as StatusLineConfig | undefined)?.command}`, `disabled:opacity-50`
         // (:685), T07b2d6h.

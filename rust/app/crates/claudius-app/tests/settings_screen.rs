@@ -3483,7 +3483,7 @@ fn the_selects_take_the_browsers_keys() {
         ui.read(|s| s
             .draft(Scope::Project)
             .and_then(|d| d.get("outputStyle").cloned())),
-        Some(json!("explanatory"))
+        Some(json!("Proactive"))
     );
 }
 

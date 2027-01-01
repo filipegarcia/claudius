@@ -932,7 +932,7 @@ fn a_disabled_output_style_row_leaves_the_tab_order_and_keeps_its_place() {
     let busy =
         |cx: &mut VisualTestContext| cx.read(|cx| view.read(cx).model().busy().map(str::to_owned));
     let row = press_focus(cx, "output-style-row-default").expect("a row is focusable");
-    let next = press_focus(cx, "output-style-row-explanatory").expect("a row is focusable");
+    let next = press_focus(cx, "output-style-row-Explanatory").expect("a row is focusable");
     let close = press_focus(cx, "output-style-overlay-frame-close").expect("Close is focusable");
     assert_ne!(row, next);
     assert_eq!(back_tab_from(cx, &next), Some(row.clone()));

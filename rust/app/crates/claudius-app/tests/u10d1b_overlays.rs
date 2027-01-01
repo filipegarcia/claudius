@@ -258,7 +258,7 @@ fn output_style_command_opens_lists_picks_and_patches() {
     assert!(cx.debug_bounds("output-style-overlay").is_some());
     assert!(cx.debug_bounds("output-style-row-default").is_some());
     let concise = cx
-        .debug_bounds("output-style-row-concise")
+        .debug_bounds("output-style-row-Concise")
         .expect("concise row rendered");
 
     // Picking a row sends PATCH /api/sessions/<id>/output-style, toasts, and closes.
@@ -268,7 +268,7 @@ fn output_style_command_opens_lists_picks_and_patches() {
     assert_eq!(kind(&h.shell, cx), None);
     assert_eq!(
         toast(&h.shell, cx).as_deref(),
-        Some("Output style set to concise")
+        Some("Output style set to Concise")
     );
     let reqs = h.overlay_data.requests();
     assert!(
@@ -278,12 +278,12 @@ fn output_style_command_opens_lists_picks_and_patches() {
     );
     assert!(
         reqs.iter().any(
-            |r| matches!(r, OverlayRequest::SetOutputStyle { style, .. } if style == "concise")
+            |r| matches!(r, OverlayRequest::SetOutputStyle { style, .. } if style == "Concise")
         ),
         "expected PATCH output-style=concise, got {reqs:?}"
     );
 
-    // Reopening shows "concise" as current, and Escape closes.
+    // Reopening shows "Concise" as current, and Escape closes.
     send(&h.shell, cx, "/output-style");
     assert_eq!(kind(&h.shell, cx), Some(OverlayKind::OutputStyle));
     let current = cx.read(|cx| {
@@ -300,7 +300,7 @@ fn output_style_command_opens_lists_picks_and_patches() {
             _ => None,
         }
     });
-    assert_eq!(current.as_deref(), Some("concise"));
+    assert_eq!(current.as_deref(), Some("Concise"));
     cx.simulate_keystrokes("escape");
     settle(cx);
     assert_eq!(kind(&h.shell, cx), None);
@@ -321,7 +321,7 @@ fn an_open_output_style_follows_the_shown_tab() {
     assert_ne!(first, second);
     assert_eq!(kind(&h.shell, cx), Some(OverlayKind::OutputStyle));
     let concise = cx
-        .debug_bounds("output-style-row-concise")
+        .debug_bounds("output-style-row-Concise")
         .expect("concise row rendered");
     cx.simulate_click(concise.center(), Modifiers::none());
     settle(cx);
@@ -648,8 +648,8 @@ fn mobile_overlay_renders_qr_and_restores_focus_on_escape() {
 }
 
 /// `cc-parity-2.1.269-output-style-command`: `/output-style` lists all four
-/// styles (`default`, `explanatory`, `concise`, `developer`), `/output-style concise`
-/// PATCHes directly and confirms with `"Output style → concise"`, and a 500
+/// styles, `/output-style concise`
+/// PATCHes directly and confirms with `"Output style → Concise"`, and a 500
 /// error reports `"Output style change failed: disk full"`.
 #[test]
 fn cc_parity_2_1_269_output_style_arg_switches_directly_and_reports_failure() {
@@ -659,7 +659,7 @@ fn cc_parity_2_1_269_output_style_arg_switches_directly_and_reports_failure() {
     // 1. No args opens the picker with all 4 styles from the spec.
     send(&h.shell, cx, "/output-style");
     assert_eq!(kind(&h.shell, cx), Some(OverlayKind::OutputStyle));
-    for style in ["default", "explanatory", "concise", "developer"] {
+    for style in ["default", "Proactive", "Concise", "Explanatory", "Learning"] {
         assert!(
             cx.debug_bounds(Box::leak(
                 format!("output-style-row-{style}").into_boxed_str()
@@ -675,7 +675,7 @@ fn cc_parity_2_1_269_output_style_arg_switches_directly_and_reports_failure() {
     // 2. `/output-style concise` switches directly without opening the overlay.
     h.composer.set_output_style_reply(FetchOutcome::Response {
         status: 200,
-        body: json!({ "ok": true, "outputStyle": "concise" }).to_string(),
+        body: json!({ "ok": true, "outputStyle": "Concise" }).to_string(),
     });
     send(&h.shell, cx, "/output-style concise");
     assert_eq!(kind(&h.shell, cx), None);
@@ -688,11 +688,11 @@ fn cc_parity_2_1_269_output_style_arg_switches_directly_and_reports_failure() {
         .expect("PATCH /output-style sent");
     assert_eq!(
         serde_json::from_str::<Value>(patch.2.as_deref().unwrap()).unwrap(),
-        json!({ "outputStyle": "concise" })
+        json!({ "outputStyle": "Concise" })
     );
     assert_eq!(
         toast(&h.shell, cx).as_deref(),
-        Some("Output style \u{2192} concise")
+        Some("Output style \u{2192} Concise")
     );
 
     // 3. A failed PATCH surfaces the server's error message.

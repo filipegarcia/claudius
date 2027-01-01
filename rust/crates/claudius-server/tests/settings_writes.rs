@@ -27,6 +27,7 @@ const ROUNDS: usize = 12;
 /// Padding that makes a read, change and write long enough to overlap.
 const PAD: usize = 300_000;
 const ADVISORS: [&str; 2] = ["claude-opus-4-8", "claude-sonnet-5"];
+const STYLES: [&str; 2] = ["Concise", "Learning"];
 
 fn read(file: &Path) -> Value {
     let text = std::fs::read_to_string(file).unwrap();
@@ -158,7 +159,7 @@ fn parallel_saves_keep_every_change() {
         send(
             "PATCH",
             format!("/api/sessions/{session}/output-style"),
-            json!({ "outputStyle": format!("style{r}") }),
+            json!({ "outputStyle": STYLES[r % 2] }),
         );
         all_at_once(server.port, &reqs);
         // One save of its kind a round, so its value is this round's.
@@ -166,7 +167,7 @@ fn parallel_saves_keep_every_change() {
         for (v, key, want) in [
             (&u, "communityNick", format!("nick{r}")),
             (&u, "advisorModel", ADVISORS[r % 2].to_owned()),
-            (&l, "outputStyle", format!("style{r}")),
+            (&l, "outputStyle", STYLES[r % 2].to_owned()),
         ] {
             if v[key] != json!(want) {
                 lost.push(format!("{key} {r}"));

@@ -892,7 +892,7 @@ async fn front_door_end_to_end() {
         (st, r),
         (
             200,
-            json!({"current": "default", "available": ["default", "explanatory", "concise", "developer"], "source": "session"})
+            json!({"current": "default", "available": ["default", "Proactive", "Concise", "Explanatory", "Learning"], "source": "session"})
         ),
         "the fake's initialize reports no styles"
     );
@@ -931,12 +931,12 @@ async fn front_door_end_to_end() {
     .await;
     assert_eq!(
         (st, r),
-        (200, json!({"ok": true, "outputStyle": "explanatory"}))
+        (200, json!({"ok": true, "outputStyle": "Explanatory"}))
     );
     // Spread semantics: the key keeps its place; 2-space JSON + newline.
     assert_eq!(
         std::fs::read_to_string(&local).unwrap(),
-        "{\n  \"a\": 1,\n  \"outputStyle\": \"explanatory\",\n  \"z\": [\n    2\n  ]\n}\n"
+        "{\n  \"a\": 1,\n  \"outputStyle\": \"Explanatory\",\n  \"z\": [\n    2\n  ]\n}\n"
     );
     let style_sent: Vec<Value> = std::fs::read_to_string(&control_log)
         .unwrap()
@@ -948,7 +948,7 @@ async fn front_door_end_to_end() {
     assert_eq!(
         style_sent,
         vec![
-            json!({"subtype": "update_settings", "source": "localSettings", "settings": {"outputStyle": "explanatory"}})
+            json!({"subtype": "update_settings", "source": "localSettings", "settings": {"outputStyle": "Explanatory"}})
         ]
     );
     // A settings file that doesn't parse is the error, and stays untouched.

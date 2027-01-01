@@ -1248,7 +1248,15 @@ pub fn settle(then: &Then, settled: Settled<'_>) -> Vec<Action> {
                 };
                 toast(&mut out, format!("Output style change failed: {why}"));
             }
-            _ => toast(&mut out, format!("Output style \u{2192} {raw}")),
+            _ => {
+                // As the server spells it (GF843).
+                let set = json_of(o).ok();
+                let set = set.as_ref().and_then(|b| b.get("outputStyle")?.as_str());
+                toast(
+                    &mut out,
+                    format!("Output style \u{2192} {}", set.unwrap_or(raw)),
+                );
+            }
         },
         // :1577.
         (Then::AddDir { dir }, Settled::Fetch(o)) => match o {

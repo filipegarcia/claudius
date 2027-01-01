@@ -251,12 +251,12 @@ fn output_style_overlay_loads_picks_and_handles_failures() {
     settle(cx);
     assert!(!shown(cx, "output-style-loading"));
     assert!(shown(cx, "output-style-row-default"));
-    assert!(shown(cx, "output-style-row-concise"));
+    assert!(shown(cx, "output-style-row-Concise"));
 
     // Failed PATCH emits notice and re-enables rows.
     fx.hold(false);
     fx.set_style_answer(Some(Err(FAILED_TO_FETCH.into())));
-    click(cx, "output-style-row-concise");
+    click(cx, "output-style-row-Concise");
     assert_eq!(
         *events.borrow(),
         vec![OutputStyleEvent::Notice(SET_FAILED.into())]
@@ -268,12 +268,12 @@ fn output_style_overlay_loads_picks_and_handles_failures() {
 
     // Successful PATCH emits Notice + Close.
     fx.set_style_answer(None);
-    click(cx, "output-style-row-concise");
+    click(cx, "output-style-row-Concise");
     assert_eq!(
         *events.borrow(),
         vec![
             OutputStyleEvent::Notice(SET_FAILED.into()),
-            OutputStyleEvent::Notice("Output style set to concise".into()),
+            OutputStyleEvent::Notice("Output style set to Concise".into()),
             OutputStyleEvent::Close,
         ]
     );

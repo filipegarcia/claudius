@@ -1895,6 +1895,12 @@ impl QueryHandle {
         self.request(body).await
     }
 
+    /// `reloadOutputStyles()`: the styles there are now.
+    pub async fn reload_output_styles(&self) -> Result<Value, AgentError> {
+        self.request(json!({"subtype": "reload_output_styles"}))
+            .await
+    }
+
     /// `backgroundTasks(toolUseId?)`: `response.backgrounded ?? true`. Without
     /// a tool use id, every running foreground task is backgrounded.
     pub async fn background_tasks(&self, tool_use_id: Option<&str>) -> Result<bool, AgentError> {

@@ -1209,9 +1209,9 @@ async fn agents_get(State(app): State<AppState>, Path(id): Path<String>) -> Resp
     err(StatusCode::SERVICE_UNAVAILABLE, &message)
 }
 
-/// `STATIC_OUTPUT_STYLES` (lib/shared/output-styles.ts): the list GET falls
-/// back to without a live CLI.
-pub const STATIC_OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "developer"];
+/// The list GET falls back to without a live CLI: Claude Code's own styles,
+/// where `STATIC_OUTPUT_STYLES` (lib/shared/output-styles.ts) has others.
+pub use claudius_core::output_styles::BUILT_IN as STATIC_OUTPUT_STYLES;
 
 /// The GET body from the CLI's `initializationResult()`, or the fallback
 /// when there's none (`None`: no CLI, or the call failed). The CLI's
@@ -1232,6 +1232,16 @@ pub fn output_style_view(init: Option<&Value>) -> Value {
         .filter(|c| !c.is_null())
         .cloned()
         .unwrap_or_else(|| json!("default"));
+    // Saved in another spelling, it is marked in the list all the same.
+    let names: Vec<String> = available.as_array().map_or(vec![], |a| {
+        a.iter()
+            .filter_map(|s| s.as_str().map(str::to_owned))
+            .collect()
+    });
+    let spelled = current
+        .as_str()
+        .and_then(|c| claudius_core::output_styles::resolve(c, &names));
+    let current = spelled.map_or(current, Value::String);
     json!({"current": current, "available": available, "source": "session"})
 }
 
@@ -1276,7 +1286,11 @@ async fn output_style_patch(
     if name.is_empty() {
         return err(StatusCode::BAD_REQUEST, "outputStyle is required");
     }
-    match s.set_output_style(name).await {
+    let name = match s.find_output_style(name).await {
+        Ok(name) => name,
+        Err(why) => return json(StatusCode::BAD_REQUEST, json!({"ok": false, "error": why})),
+    };
+    match s.set_output_style(&name).await {
         Ok(n) => ok(json!({"ok": true, "outputStyle": n})),
         Err(e) => json(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1948,7 +1962,7 @@ mod tests {
         for (init, want) in [
             (
                 json!({"output_style": "concise", "available_output_styles": ["default", "mine"]}),
-                session(json!("concise"), json!(["default", "mine"])),
+                session(json!("Concise"), json!(["default", "mine"])),
             ),
             // Missing, empty or non-array lists fall back to the static one.
             (json!({}), session(json!("default"), statics.clone())),
