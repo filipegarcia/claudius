@@ -2762,6 +2762,11 @@ fn image_size(i: &ImageNode) -> Option<(f32, f32)> {
     let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(&i.bytes), i.format)
         .into_dimensions()
         .ok()?;
+    let (w, h) = if gpui_kit::picture_is_turned(&i.bytes) {
+        (h, w)
+    } else {
+        (w, h)
+    };
     (w > 0 && h > 0).then_some((w as f32, h as f32))
 }
 

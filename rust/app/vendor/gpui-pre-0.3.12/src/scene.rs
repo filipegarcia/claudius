@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
-    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, live::SceneLive, point,
+    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree,
+    live::{Frames, Next, SceneLive},
+    point,
 };
 use scheduler::Instant;
 use smallvec::SmallVec;
@@ -103,7 +105,7 @@ impl Scene {
 
     /// Claudius GF836: what is painted until [`Self::pop_live`] moves.
     pub(crate) fn push_live(&mut self, live: SceneLive) {
-        self.live_stack.push(live);
+        self.live_stack.push(live.clone());
         self.paint_operations.push(PaintOperation::StartLive(live));
     }
 
@@ -118,12 +120,26 @@ impl Scene {
     }
 
     /// Shows what moves as it is at `now` (Claudius GF836), or at rest. Only
-    /// after [`Self::finish`].
-    pub(crate) fn show_live(&mut self, now: Instant, still: bool) {
+    /// after [`Self::finish`]. Returns when something of it changes next.
+    pub(crate) fn show_live(
+        &mut self,
+        now: Instant,
+        still: bool,
+        tile: &mut dyn FnMut(&Frames, usize) -> Option<AtlasTile>,
+    ) -> Option<Next> {
+        let mut next = None;
         for live in &self.live {
             let mut look = live.base.clone();
             for movement in &live.lives {
-                movement.look(now, still).apply(&mut look);
+                let (shown, changes) = movement.look(now, still, tile);
+                if let Some(shown) = shown {
+                    shown.apply(&mut look);
+                }
+                next = match (next, changes) {
+                    (Some(Next::After(a)), Some(Next::After(b))) => Some(Next::After(a.min(b))),
+                    (Some(Next::Beat), _) | (_, Some(Next::Beat)) => Some(Next::Beat),
+                    (next, changes) => next.or(changes),
+                };
             }
             let at = live.at;
             match look {
@@ -137,6 +153,7 @@ impl Scene {
                 Primitive::Surface(p) => self.surfaces[at] = p,
             }
         }
+        next
     }
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
@@ -201,7 +218,7 @@ impl Scene {
                 Primitive::Surface(_) => self.surfaces.len(),
             } - 1;
             self.live.push(LivePrimitive {
-                lives: self.live_stack.iter().rev().copied().collect(),
+                lives: self.live_stack.iter().rev().cloned().collect(),
                 base: primitive.clone(),
                 at,
             });
@@ -216,7 +233,7 @@ impl Scene {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
-                PaintOperation::StartLive(live) => self.push_live(*live),
+                PaintOperation::StartLive(live) => self.push_live(live.clone()),
                 PaintOperation::EndLive => self.pop_live(),
             }
         }
@@ -1074,7 +1091,7 @@ mod live_tests {
     }
 
     fn half(start: Instant) -> SceneLive {
-        SceneLive {
+        SceneLive::Motion {
             live: Motion {
                 wave: Wave::Opacity(|phase| 1. - phase),
                 cycle: Duration::from_secs(2),
@@ -1110,7 +1127,8 @@ mod live_tests {
         scene.finish();
         assert!(scene.has_live());
         for _ in 0..2 {
-            scene.show_live(at(1.), false);
+            let next = scene.show_live(at(1.), false, &mut |_, _| None);
+            assert_eq!(next, Some(Next::Beat));
         }
         let mut seen = alphas(&scene);
         assert_eq!(seen.iter().find(|q| q.0 == 100.), Some(&(100., 0.5)));
@@ -1121,9 +1139,9 @@ mod live_tests {
         next.replay(0..end, &scene);
         next.finish();
         assert!(alphas(&next).iter().all(|q| q.1 == 1.), "the look at rest");
-        next.show_live(at(1.5), false);
+        next.show_live(at(1.5), false, &mut |_, _| None);
         assert!(alphas(&next).contains(&(100., 0.25)));
-        next.show_live(at(1.5), true);
+        next.show_live(at(1.5), true, &mut |_, _| None);
         assert!(alphas(&next).contains(&(100., 1.)), "still");
     }
 }

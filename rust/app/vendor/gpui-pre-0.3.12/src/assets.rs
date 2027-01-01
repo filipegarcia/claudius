@@ -6,8 +6,13 @@ use std::{
     borrow::Cow,
     fmt,
     hash::Hash,
-    sync::atomic::{AtomicUsize, Ordering::SeqCst},
+    num::NonZeroU32,
+    sync::OnceLock,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    time::Duration,
 };
+
+use scheduler::Instant;
 
 /// A source of assets for this app to use.
 pub trait AssetSource: 'static + Send + Sync {
@@ -46,6 +51,19 @@ pub struct RenderImage {
     /// The scale factor of this image on render.
     pub(crate) scale_factor: f32,
     data: SmallVec<[Frame; 1]>,
+    reel: Option<Reel>,
+}
+
+/// Claudius GF902: how the frames of a moving picture follow each other.
+struct Reel {
+    /// When each frame ends, from the start.
+    ends: Vec<Duration>,
+    /// How often it plays, if not for ever.
+    plays: Option<NonZeroU32>,
+    /// When it was first painted.
+    start: OnceLock<Instant>,
+    /// Its textures were given back: it waits to be painted again.
+    gone: AtomicBool,
 }
 
 impl PartialEq for RenderImage {
@@ -65,6 +83,63 @@ impl RenderImage {
             id: ImageId(NEXT_ID.fetch_add(1, SeqCst)),
             scale_factor: 1.0,
             data: data.into(),
+            reel: None,
+        }
+    }
+
+    /// Claudius GF902: a picture whose frames follow each other wherever it is painted,
+    /// `plays` times or for ever, without a draw (see [`crate::Window::with_live`]).
+    pub(crate) fn moving(frames: SmallVec<[Frame; 1]>, plays: Option<NonZeroU32>) -> Self {
+        let mut image = Self::new(frames);
+        if image.data.len() > 1 {
+            let mut end = Duration::ZERO;
+            let ends = image.data.iter().map(|frame| {
+                end += Duration::from(frame.delay());
+                end
+            });
+            image.reel = Some(Reel {
+                ends: ends.collect(),
+                plays,
+                start: OnceLock::new(),
+                gone: AtomicBool::new(false),
+            });
+        }
+        image
+    }
+
+    /// Whether its frames follow each other by themselves.
+    pub(crate) fn moves(&self) -> bool {
+        self.reel.is_some()
+    }
+
+    /// The frame shown at `now`, and how long until the next one.
+    pub(crate) fn frame_at(&self, now: Instant) -> (usize, Option<Duration>) {
+        let Some(reel) = &self.reel else {
+            return (0, None);
+        };
+        let last = self.data.len() - 1;
+        let cycle = reel.ends[last].as_nanos().max(1);
+        let start = *reel.start.get_or_init(|| now);
+        let elapsed = now.saturating_duration_since(start).as_nanos();
+        if reel
+            .plays
+            .is_some_and(|plays| elapsed / cycle >= u128::from(plays.get()))
+        {
+            return (last, None);
+        }
+        let within = Duration::from_nanos((elapsed % cycle) as u64);
+        let frame = reel.ends.partition_point(|end| *end <= within).min(last);
+        (frame, Some(reel.ends[frame].saturating_sub(within)))
+    }
+
+    /// Whether its textures were given back since it was last painted.
+    pub(crate) fn is_gone(&self) -> bool {
+        self.reel.as_ref().is_some_and(|reel| reel.gone.load(SeqCst))
+    }
+
+    pub(crate) fn set_gone(&self, gone: bool) {
+        if let Some(reel) = &self.reel {
+            reel.gone.store(gone, SeqCst);
         }
     }
 

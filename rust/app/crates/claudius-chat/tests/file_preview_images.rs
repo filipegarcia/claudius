@@ -166,6 +166,39 @@ fn a_cards_picture_comes_from_the_server_not_this_disk() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A 400 by 300 photo that its EXIF turns by a quarter (orientation 6).
+fn turned_photo() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(400, 300)
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .unwrap();
+    let mut photo = out.into_inner();
+    let mut exif = b"\xff\xe1\0\x22Exif\0\0MM\0\x2a\0\0\0\x08".to_vec();
+    exif.extend(b"\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0");
+    photo.splice(2..2, exif);
+    photo
+}
+
+/// GF906: a browser lays such a photo out upright.
+#[test]
+fn a_photo_turned_by_its_metadata_has_an_upright_box() {
+    let (loader, asked) = loader();
+    let mut app = app();
+    let ui = open(&mut app, "/nowhere", loader);
+    answer(&asked, 0, Some(turned_photo()), ui.cx);
+    let upright = |b: gpui::Bounds<gpui::Pixels>| {
+        let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+        assert!((w / h - 0.75).abs() < 0.01, "{w} by {h}");
+    };
+    upright(ui.cx.debug_bounds("file-preview-image").unwrap());
+    let zoom = ui.cx.debug_bounds("file-preview-zoom").unwrap().center();
+    ui.cx.simulate_click(zoom, Modifiers::default());
+    settle(ui.cx);
+    let shown = ui.cx.debug_bounds("transcript-lightbox-image").unwrap();
+    upright(shown);
+    assert_eq!(f32::from(shown.size.height), 400.);
+}
+
 #[test]
 fn an_image_edited_again_shows_the_current_picture() {
     let (loader, asked) = loader();

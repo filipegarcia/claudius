@@ -1,6 +1,8 @@
-//! `Picture` (GF669): what it decoded and drew goes with its last holder.
+//! `Picture` (GF669): what it decoded and drew goes with its last holder; and
+//! one that moves (GF902) does so without a draw.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use gpui::{
@@ -8,12 +10,14 @@ use gpui::{
     RenderImage, Styled, TestAppContext, VisualTestContext, Window, div, px,
 };
 
-struct Page(Vec<Picture>);
+/// The pictures, and how far down they are.
+struct Page(Vec<Picture>, gpui::Pixels);
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
+            .pt(self.1)
             .children(self.0.iter().map(|p| p.img().w(px(40.)).h(px(30.))))
     }
 }
@@ -37,7 +41,7 @@ fn has_tile(cx: &mut VisualTestContext, drawn: &RenderImage) -> bool {
 
 #[gpui::test]
 fn a_picture_goes_with_its_last_holder(cx: &mut TestAppContext) {
-    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new()));
+    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new(), px(0.)));
     let a = cx.update(|_, cx| Picture::open(image(800), PictureFit::FULL, cx));
     let b = cx.update(|_, cx| Picture::open(image(800), PictureFit::FULL, cx));
     show(cx, &page, Some(a));
@@ -59,7 +63,7 @@ fn a_picture_goes_with_its_last_holder(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_picture_opened_again_at_once_stays_and_still_goes_later(cx: &mut TestAppContext) {
-    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new()));
+    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new(), px(0.)));
     let first = cx.update(|_, cx| Picture::open(image(400), PictureFit::FULL, cx));
     show(cx, &page, Some(first.clone()));
     let drawn = first.drawn().unwrap();
@@ -77,7 +81,7 @@ fn a_picture_opened_again_at_once_stays_and_still_goes_later(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_chip_is_decoded_small(cx: &mut TestAppContext) {
-    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new()));
+    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new(), px(0.)));
     let chip = cx.update(|_, cx| Picture::open(image(960), CHIP, cx));
     show(cx, &page, Some(chip.clone()));
     let size = chip.drawn().unwrap().size(0);
@@ -85,6 +89,104 @@ fn a_chip_is_decoded_small(cx: &mut TestAppContext) {
     let full = cx.update(|_, cx| chip.full(cx));
     show(cx, &page, Some(full.clone()));
     assert!(full.drawn().unwrap().size(0).height.0 >= 600);
+}
+
+/// A GIF of `frames` frames, 100 ms each, that plays for ever or once.
+fn gif(frames: u8, for_ever: bool) -> Arc<Image> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    let mut out = Vec::new();
+    {
+        let mut encoder = GifEncoder::new(&mut out);
+        if for_ever {
+            encoder.set_repeat(Repeat::Infinite).unwrap();
+        }
+        for shade in 0..frames {
+            let pixel = image::Rgba([shade * 40, 0, 0, 255]);
+            let frame = image::RgbaImage::from_pixel(16, 16, pixel);
+            let delay = image::Delay::from_numer_denom_ms(100, 1);
+            encoder
+                .encode_frame(image::Frame::from_parts(frame, 0, 0, delay))
+                .unwrap();
+        }
+    }
+    Arc::new(Image::from_bytes(ImageFormat::Gif, out))
+}
+
+/// The frames shown while the clock runs `ms`, one for each change.
+fn frames(cx: &mut VisualTestContext, drawn: &RenderImage, ms: u64) -> Vec<usize> {
+    let mut shown = Vec::new();
+    for _ in 0..ms / 10 {
+        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.run_until_parked();
+        let frame = cx.update(|window, _| window.shown_frame(drawn)).unwrap();
+        if shown.last() != Some(&frame) {
+            shown.push(frame);
+        }
+    }
+    shown
+}
+
+#[gpui::test]
+fn a_moving_picture_changes_without_a_draw(cx: &mut TestAppContext) {
+    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new(), px(0.)));
+    let picture = cx.update(|_, cx| Picture::open(gif(3, true), PictureFit::FULL, cx));
+    show(cx, &page, Some(picture.clone()));
+    let drawn = picture.drawn().unwrap();
+    assert_eq!(cx.update(|w, _| w.shown_frame(&drawn)), Some(0));
+    let count = |cx: &mut VisualTestContext| cx.update(|w, _| (w.frames_drawn(), w.live_ticks()));
+    let before = count(cx);
+    let shown = frames(cx, &drawn, 1000);
+    assert_eq!(shown[..7], [0, 1, 2, 0, 1, 2, 0], "{shown:?}");
+    let after = count(cx);
+    assert_eq!(after.0, before.0, "no draws");
+    let ticks = after.1 - before.1;
+    assert!((9..=11).contains(&ticks), "{ticks} changes in a second");
+
+    // Every frame's texture goes with the picture.
+    assert!(has_tile(cx, &drawn));
+    show(cx, &page, None);
+    drop(picture);
+    cx.run_until_parked();
+    for frame in 0..3 {
+        assert_eq!(cx.update(|w, _| w.has_image_frame(&drawn, frame)), false);
+    }
+}
+
+#[gpui::test]
+fn a_moving_picture_stops_out_of_view_and_under_reduced_motion(cx: &mut TestAppContext) {
+    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new(), px(0.)));
+    let picture = cx.update(|_, cx| Picture::open(gif(3, true), PictureFit::FULL, cx));
+    show(cx, &page, Some(picture.clone()));
+    let drawn = picture.drawn().unwrap();
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.run_until_parked();
+    assert_eq!(frames(cx, &drawn, 500), [0]);
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.run_until_parked();
+    assert!(frames(cx, &drawn, 500).len() > 2);
+
+    page.update(cx, |p, cx| {
+        p.1 = px(5000.);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let before = cx.update(|w, _| w.live_ticks());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|w, _| w.live_ticks()), before);
+}
+
+#[gpui::test]
+fn a_picture_that_plays_once_stays_on_its_last_frame(cx: &mut TestAppContext) {
+    let (page, cx) = cx.add_window_view(|_, _| Page(Vec::new(), px(0.)));
+    let picture = cx.update(|_, cx| Picture::open(gif(3, false), PictureFit::FULL, cx));
+    show(cx, &page, Some(picture.clone()));
+    let drawn = picture.drawn().unwrap();
+    assert_eq!(frames(cx, &drawn, 1000), [0, 1, 2]);
+    let before = cx.update(|w, _| w.live_ticks());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|w, _| w.live_ticks()), before);
 }
 
 /// GF903: a browser reads a picture's own signature, whatever it is named.

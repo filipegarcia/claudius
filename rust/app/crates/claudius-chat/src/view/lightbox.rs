@@ -23,7 +23,7 @@ use claudius_gpui_theme::{fonts, icons};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, App, Context, FocusHandle, Image, InteractiveElement as _,
+    AnchoredPositionMode, AnyElement, App, Context, FocusHandle, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored, deferred,
     div, point, px, size,
@@ -124,10 +124,14 @@ pub fn picture_size(intrinsic: Size<Pixels>, viewport: Size<Pixels>) -> Size<Pix
 }
 
 /// An image's intrinsic size from its bytes (claudius-core's `image-size`
-/// port), `None` when it can't tell or a side isn't a positive number.
-fn intrinsic(image: &Image) -> Option<Size<Pixels>> {
-    let s = claudius_core::image_size::image_size(image.bytes()).ok()?;
-    let (w, h) = (s.width?, s.height?);
+/// port), upright, `None` when it can't tell or a side isn't a positive
+/// number.
+fn intrinsic(picture: &Picture) -> Option<Size<Pixels>> {
+    let s = claudius_core::image_size::image_size(picture.image().bytes()).ok()?;
+    let (mut w, mut h) = (s.width?, s.height?);
+    if picture.is_turned() {
+        std::mem::swap(&mut w, &mut h);
+    }
     (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then(|| size(px(w as f32), px(h as f32)))
 }
 
@@ -259,7 +263,7 @@ pub fn image_lightbox(
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(match image {
                                 Some(i) => {
-                                    let fit = intrinsic(i.image()).map(|n| picture_size(n, vp));
+                                    let fit = intrinsic(&i).map(|n| picture_size(n, vp));
                                     i.img()
                                         .max_w(max.width)
                                         .max_h(max.height)

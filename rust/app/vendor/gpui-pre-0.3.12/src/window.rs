@@ -4262,14 +4262,26 @@ impl Window {
         }
         let now = cx.background_executor().now();
         let still = cx.reduce_motion();
-        self.rendered_frame.scene.show_live(now, still);
+        let atlas = self.sprite_atlas.clone();
+        let next = self
+            .rendered_frame
+            .scene
+            .show_live(now, still, &mut |frames, frame| {
+                // Claudius GF902: its texture is made the first time it shows.
+                let image = frames.image.as_ref();
+                if image.is_gone() {
+                    return None;
+                }
+                let tile = image_tile(&*atlas, image, frame).log_err()?;
+                Some(crop_tile(tile, frames.visible, frames.full))
+            });
         self.needs_present.set(true);
-        if still {
+        let Some(next) = next.filter(|_| !still) else {
             return;
-        }
+        };
         let next = cx
             .background_executor()
-            .timer(live::until_next_beat(self.live_origin, now));
+            .timer(live::until(next, self.live_origin, now));
         self.live_task = Some(self.spawn(cx, async move |cx| {
             next.await;
             cx.update(|window, cx| window.live_beat(cx)).ok();
@@ -4297,7 +4309,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         self.next_frame
             .scene
-            .push_live(live::SceneLive { live, scale_factor });
+            .push_live(live::SceneLive::Motion { live, scale_factor });
         let result = f(self);
         self.next_frame.scene.pop_live();
         result
@@ -5860,65 +5872,10 @@ impl Window {
             return Ok(());
         }
 
-        let params = RenderImageParams {
-            image_id: data.id,
-            frame_index,
-        };
-
-        let tile = self
-            .sprite_atlas
-            .get_or_insert_with(params.into(), &mut || {
-                Ok(Some((
-                    data.size(frame_index),
-                    Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
-                    ),
-                )))
-            })?
-            .expect("Callback above only returns Some");
-
+        data.set_gone(false);
+        let tile = image_tile(&*self.sprite_atlas, &data, frame_index)?;
         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
-
-        let sub_tile = if visible_bounds == image_bounds {
-            tile
-        } else {
-            let x_offset_ratio =
-                (visible_bounds.origin.x - image_bounds.origin.x) / image_bounds.size.width;
-            let y_offset_ratio =
-                (visible_bounds.origin.y - image_bounds.origin.y) / image_bounds.size.height;
-            let width_ratio = visible_bounds.size.width / image_bounds.size.width;
-            let height_ratio = visible_bounds.size.height / image_bounds.size.height;
-
-            let tile_origin_x = tile.bounds.origin.x.0;
-            let tile_origin_y = tile.bounds.origin.y.0;
-            let tile_width = tile.bounds.size.width.0;
-            let tile_height = tile.bounds.size.height.0;
-
-            let sub_origin_x = tile_origin_x + (x_offset_ratio * tile_width as f32).round() as i32;
-            let sub_origin_y = tile_origin_y + (y_offset_ratio * tile_height as f32).round() as i32;
-            let sub_width = (width_ratio * tile_width as f32).round() as i32;
-            let sub_height = (height_ratio * tile_height as f32).round() as i32;
-
-            let max_x = tile_origin_x + tile_width;
-            let max_y = tile_origin_y + tile_height;
-
-            let clamped_origin_x = sub_origin_x.clamp(tile_origin_x, max_x);
-            let clamped_origin_y = sub_origin_y.clamp(tile_origin_y, max_y);
-            let clamped_width = sub_width.min(max_x - clamped_origin_x).max(0);
-            let clamped_height = sub_height.min(max_y - clamped_origin_y).max(0);
-
-            AtlasTile {
-                bounds: Bounds {
-                    origin: point(
-                        DevicePixels(clamped_origin_x),
-                        DevicePixels(clamped_origin_y),
-                    ),
-                    size: size(DevicePixels(clamped_width), DevicePixels(clamped_height)),
-                },
-                ..tile
-            }
-        };
+        let sub_tile = crop_tile(tile, visible_bounds, image_bounds);
 
         let content_mask = self.snapped_content_mask();
         let corner_radii = corner_radii
@@ -5926,6 +5883,17 @@ impl Window {
             .scale(self.scale_factor());
         let opacity = self.element_opacity();
 
+        // Claudius GF902: its frames follow each other without a draw.
+        let moves = frame_index == 0 && data.moves();
+        if moves {
+            self.next_frame
+                .scene
+                .push_live(live::SceneLive::Frames(live::Frames {
+                    image: data,
+                    full: image_bounds,
+                    visible: visible_bounds,
+                }));
+        }
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,
             pad: 0,
@@ -5936,6 +5904,9 @@ impl Window {
             tile: sub_tile,
             opacity,
         });
+        if moves {
+            self.next_frame.scene.pop_live();
+        }
         Ok(())
     }
 
@@ -5964,6 +5935,7 @@ impl Window {
 
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+        data.set_gone(true);
         for frame_index in 0..data.frame_count() {
             let params = RenderImageParams {
                 image_id: data.id,
@@ -5974,6 +5946,37 @@ impl Window {
         }
 
         Ok(())
+    }
+
+    /// Claudius GF902: whether a frame of `data` has a texture (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn has_image_frame(&self, data: &RenderImage, frame_index: usize) -> bool {
+        let params = RenderImageParams {
+            image_id: data.id,
+            frame_index,
+        };
+        let tile = self
+            .sprite_atlas
+            .get_or_insert_with(params.into(), &mut || Ok(None));
+        matches!(tile, Ok(Some(_)))
+    }
+
+    /// Claudius GF902: the frame of `data` the window shows (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn shown_frame(&self, data: &RenderImage) -> Option<usize> {
+        let sprites = &self.rendered_frame.scene.polychrome_sprites;
+        (0..data.frame_count()).find(|frame_index| {
+            let params = RenderImageParams {
+                image_id: data.id,
+                frame_index: *frame_index,
+            };
+            let tile = self
+                .sprite_atlas
+                .get_or_insert_with(params.into(), &mut || Ok(None));
+            matches!(tile, Ok(Some(tile)) if sprites.iter().any(|sprite| {
+                sprite.tile.texture_id == tile.texture_id && sprite.tile.tile_id == tile.tile_id
+            }))
+        })
     }
 
     /// Returns whether every frame of an image is present in the sprite atlas.
@@ -8255,6 +8258,77 @@ impl WindowId {
 impl From<u64> for WindowId {
     fn from(value: u64) -> Self {
         WindowId(slotmap::KeyData::from_ffi(value))
+    }
+}
+
+/// The texture of a picture's frame.
+fn image_tile(
+    atlas: &dyn PlatformAtlas,
+    data: &RenderImage,
+    frame_index: usize,
+) -> Result<AtlasTile> {
+    let params = RenderImageParams {
+        image_id: data.id,
+        frame_index,
+    };
+    Ok(atlas
+        .get_or_insert_with(params.into(), &mut || {
+            Ok(Some((
+                data.size(frame_index),
+                Cow::Borrowed(
+                    data.as_bytes(frame_index)
+                        .expect("It's the caller's job to pass a valid frame index"),
+                ),
+            )))
+        })?
+        .expect("Callback above only returns Some"))
+}
+
+/// The part of `tile` that shows, when only `visible_bounds` of a picture at
+/// `image_bounds` does.
+fn crop_tile(
+    tile: AtlasTile,
+    visible_bounds: Bounds<Pixels>,
+    image_bounds: Bounds<Pixels>,
+) -> AtlasTile {
+    if visible_bounds == image_bounds {
+        tile
+    } else {
+        let x_offset_ratio =
+            (visible_bounds.origin.x - image_bounds.origin.x) / image_bounds.size.width;
+        let y_offset_ratio =
+            (visible_bounds.origin.y - image_bounds.origin.y) / image_bounds.size.height;
+        let width_ratio = visible_bounds.size.width / image_bounds.size.width;
+        let height_ratio = visible_bounds.size.height / image_bounds.size.height;
+
+        let tile_origin_x = tile.bounds.origin.x.0;
+        let tile_origin_y = tile.bounds.origin.y.0;
+        let tile_width = tile.bounds.size.width.0;
+        let tile_height = tile.bounds.size.height.0;
+
+        let sub_origin_x = tile_origin_x + (x_offset_ratio * tile_width as f32).round() as i32;
+        let sub_origin_y = tile_origin_y + (y_offset_ratio * tile_height as f32).round() as i32;
+        let sub_width = (width_ratio * tile_width as f32).round() as i32;
+        let sub_height = (height_ratio * tile_height as f32).round() as i32;
+
+        let max_x = tile_origin_x + tile_width;
+        let max_y = tile_origin_y + tile_height;
+
+        let clamped_origin_x = sub_origin_x.clamp(tile_origin_x, max_x);
+        let clamped_origin_y = sub_origin_y.clamp(tile_origin_y, max_y);
+        let clamped_width = sub_width.min(max_x - clamped_origin_x).max(0);
+        let clamped_height = sub_height.min(max_y - clamped_origin_y).max(0);
+
+        AtlasTile {
+            bounds: Bounds {
+                origin: point(
+                    DevicePixels(clamped_origin_x),
+                    DevicePixels(clamped_origin_y),
+                ),
+                size: size(DevicePixels(clamped_width), DevicePixels(clamped_height)),
+            },
+            ..tile
+        }
     }
 }
 

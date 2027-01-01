@@ -1,15 +1,20 @@
 //! Claudius: the one decoder for every picture drawn from bytes.
 //!
-//! It goes by the picture's content rather than its declared type, shows the first frame,
-//! and keeps the picture no larger than it can be drawn.
+//! It goes by the picture's content rather than its declared type, reads the frames of one
+//! that moves up to a limit, and keeps the picture no larger than it can be drawn.
 
 use crate::{ImageFormat, RenderImage, Result};
 use anyhow::{Context as _, ensure};
 use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
-use image::{DynamicImage, Frame, ImageDecoder, Limits, Rgba};
+use image::metadata::{LoopCount, Orientation};
+use image::{
+    AnimationDecoder, Delay, DynamicImage, Frame, Frames, ImageDecoder, Limits, Rgba, RgbaImage,
+};
 use smallvec::SmallVec;
 use std::io::Cursor;
-use std::sync::{Mutex, PoisonError};
+use std::num::NonZeroU32;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// The largest picture that is decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +63,17 @@ impl PictureFit {
 
 /// Pictures larger than this once decoded are decoded one at a time.
 const LARGE: u64 = 32 * 1024 * 1024;
-static LARGE_DECODE: Mutex<()> = Mutex::new(());
+
+/// Held while a large picture is decoded or drawn.
+pub(crate) fn one_large_at_a_time() -> MutexGuard<'static, ()> {
+    static LARGE_DECODE: Mutex<()> = Mutex::new(());
+    LARGE_DECODE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Claudius GF902: the most frames a moving picture has, and the most pixels
+/// of them that are decoded. One with more stays still.
+const MAX_FRAMES: usize = 4096;
+const MAX_FRAME_PIXELS: u64 = 1 << 29;
 
 /// The format `bytes` are in, by their content; `declared` only when the content doesn't say.
 /// `None` for one that isn't drawn.
@@ -88,8 +103,32 @@ pub fn picture_format(bytes: &[u8], declared: Option<ImageFormat>) -> Option<Ima
     }
 }
 
-/// Decodes a picture other than an SVG: its first frame, upright, scaled to `fit`. One over
-/// `limits` is an error, found before it is decoded.
+/// Claudius GF906: whether a picture is shown on its side, its width being the
+/// height its header names: by the orientation in its metadata.
+pub fn picture_is_turned(bytes: &[u8]) -> bool {
+    let format = match picture_format(bytes, None) {
+        Some(ImageFormat::Jpeg) => image::ImageFormat::Jpeg,
+        Some(ImageFormat::Png) => image::ImageFormat::Png,
+        Some(ImageFormat::Webp) => image::ImageFormat::WebP,
+        Some(ImageFormat::Tiff) => image::ImageFormat::Tiff,
+        _ => return false,
+    };
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(own_buffers(LARGE));
+    let orientation = reader
+        .into_decoder()
+        .and_then(|mut decoder| decoder.orientation());
+    matches!(
+        orientation,
+        Ok(Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH)
+    )
+}
+
+/// Decodes a picture other than an SVG: upright, scaled to `fit`, with every frame of
+/// one that moves (GF902). One over `limits` is an error, found before it is decoded.
 #[doc(hidden)]
 pub fn decode_raster(
     bytes: &[u8],
@@ -104,19 +143,33 @@ pub fn decode_raster(
             let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
             if decoder.has_animation() {
                 let _ = decoder.set_background_color(Rgba([0, 0, 0, 0]));
+                let sized = Sizes::of(&mut decoder, limits, fit)?;
+                let plays = match decoder.loop_count() {
+                    LoopCount::Infinite => None,
+                    LoopCount::Finite(plays) => Some(plays),
+                };
+                return decode_frames(decoder.into_frames(), plays, &sized, limits);
             }
             return decode_from(decoder, limits, fit);
         }
         ImageFormat::Gif => {
             let mut decoder = GifDecoder::new(Cursor::new(bytes))?;
-            // A frame has a size of its own, besides the picture's.
-            let frame = if decoder.total_bytes() > LARGE {
+            let sized = Sizes::of(&mut decoder, limits, fit)?;
+            // A frame has a size of its own, besides the picture's, of which there are two.
+            let frame = if sized.total > LARGE {
                 limits.bytes
             } else {
                 limits.bytes.min(LARGE)
             };
-            decoder.set_limits(own_buffers(frame))?;
-            return decode_from(decoder, limits, fit);
+            decoder.set_limits(own_buffers(frame.saturating_add(2 * sized.total)))?;
+            // Browsers play one that names no count once, and else once more than it says.
+            let counted = bytes.windows(11).any(|name| name == b"NETSCAPE2.0");
+            let plays = match decoder.loop_count() {
+                _ if !counted => Some(NonZeroU32::MIN),
+                LoopCount::Infinite => None,
+                LoopCount::Finite(more) => Some(more.saturating_add(1)),
+            };
+            return decode_frames(decoder.into_frames(), plays, &sized, limits);
         }
         ImageFormat::Bmp => image::ImageFormat::Bmp,
         ImageFormat::Tiff => image::ImageFormat::Tiff,
@@ -137,43 +190,125 @@ fn own_buffers(bytes: u64) -> Limits {
     limits
 }
 
+/// A picture's size, and the one it is kept at.
+struct Sizes {
+    width: u32,
+    height: u32,
+    /// Its bytes once decoded.
+    total: u64,
+    orientation: Orientation,
+    /// The kept size, if it is smaller.
+    smaller: Option<(u32, u32)>,
+    /// The part of its sides that is kept.
+    kept: f32,
+}
+
+impl Sizes {
+    fn of(
+        decoder: &mut impl ImageDecoder,
+        limits: &PictureLimits,
+        fit: &PictureFit,
+    ) -> Result<Self> {
+        let (width, height) = decoder.dimensions();
+        let pixels = u64::from(width) * u64::from(height);
+        let total = decoder.total_bytes();
+        ensure!(pixels > 0, "the picture is empty");
+        ensure!(
+            pixels <= limits.pixels && total <= limits.bytes,
+            "a {width} by {height} picture is too large to show"
+        );
+        let orientation = decoder
+            .orientation()
+            .context("reading decoder's orientation")?;
+        let scale = fit.scale(f64::from(width), f64::from(height));
+        let scaled = |side: u32| ((f64::from(side) * scale) as u32).max(1);
+        // The longer side rounds the least.
+        let long = width.max(height);
+        Ok(Self {
+            width,
+            height,
+            total,
+            orientation,
+            smaller: (scale < 1.0).then(|| (scaled(width), scaled(height))),
+            kept: if scale < 1.0 {
+                scaled(long) as f32 / long as f32
+            } else {
+                1.0
+            },
+        })
+    }
+
+    /// What is kept of a frame: scaled, upright, in the order of colors that is drawn.
+    fn keep(&self, mut image: DynamicImage) -> RgbaImage {
+        if let Some((width, height)) = self.smaller {
+            image = image.thumbnail_exact(width, height);
+        }
+        image.apply_orientation(self.orientation);
+        let mut data = image.into_rgba8();
+        for pixel in data.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        data
+    }
+}
+
 fn decode_from(
     mut decoder: impl ImageDecoder,
     limits: &PictureLimits,
     fit: &PictureFit,
 ) -> Result<RenderImage> {
-    let (width, height) = decoder.dimensions();
-    let pixels = u64::from(width) * u64::from(height);
-    let total = decoder.total_bytes();
-    ensure!(pixels > 0, "the picture is empty");
-    ensure!(
-        pixels <= limits.pixels && total <= limits.bytes,
-        "a {width} by {height} picture is too large to show"
-    );
-    let _one_at_a_time =
-        (total > LARGE).then(|| LARGE_DECODE.lock().unwrap_or_else(PoisonError::into_inner));
-
-    let orientation = decoder
-        .orientation()
-        .context("reading decoder's orientation")?;
-    let mut image = DynamicImage::from_decoder(decoder).context("decoding image")?;
-    let scale = fit.scale(f64::from(width), f64::from(height));
-    let mut kept = 1.0;
-    if scale < 1.0 {
-        let scaled = |side: u32| ((f64::from(side) * scale) as u32).max(1);
-        image = image.thumbnail_exact(scaled(width), scaled(height));
-        // The longer side rounds the least.
-        let long = width.max(height);
-        kept = scaled(long) as f32 / long as f32;
-    }
-    image.apply_orientation(orientation);
-
-    let mut data = image.into_rgba8();
-    for pixel in data.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
-    let mut image = RenderImage::new(SmallVec::from_const([Frame::new(data)]));
+    let sized = Sizes::of(&mut decoder, limits, fit)?;
+    let _alone = (sized.total > LARGE).then(one_large_at_a_time);
+    let image = DynamicImage::from_decoder(decoder).context("decoding image")?;
+    let mut image = RenderImage::new(SmallVec::from_const([Frame::new(sized.keep(image))]));
     // Drawn without a size of its own, it takes the original's.
-    image.scale_factor = kept;
+    image.scale_factor = sized.kept;
+    Ok(image)
+}
+
+/// Claudius GF902: a picture of several frames, up to the first one that can't be read.
+/// Its frames may take half of what one picture may.
+fn decode_frames(
+    frames: Frames<'_>,
+    plays: Option<NonZeroU32>,
+    sized: &Sizes,
+    limits: &PictureLimits,
+) -> Result<RenderImage> {
+    let mut alone = (sized.total > LARGE).then(one_large_at_a_time);
+    let pixels = u64::from(sized.width) * u64::from(sized.height);
+    let mut kept: SmallVec<[Frame; 1]> = SmallVec::new();
+    let mut bytes = 0;
+    for frame in frames {
+        let frame = match frame {
+            Ok(frame) => frame,
+            Err(error) if kept.is_empty() => return Err(error).context("decoding image"),
+            Err(_) => break,
+        };
+        let delay = frame.delay();
+        let data = sized.keep(frame.into_buffer().into());
+        bytes += data.as_raw().len() as u64;
+        // Browsers show a frame without a time of its own for 100 ms.
+        let delay = if Duration::from(delay) <= Duration::from_millis(10) {
+            Delay::from_numer_denom_ms(100, 1)
+        } else {
+            delay
+        };
+        kept.push(Frame::from_parts(data, 0, 0, delay));
+        let count = kept.len();
+        if count > 1
+            && (count > MAX_FRAMES
+                || bytes > limits.bytes / 2
+                || pixels * count as u64 > MAX_FRAME_PIXELS)
+        {
+            kept.truncate(1);
+            break;
+        }
+        if alone.is_none() {
+            alone = Some(one_large_at_a_time());
+        }
+    }
+    ensure!(!kept.is_empty(), "the picture is empty");
+    let mut image = RenderImage::moving(kept, plays);
+    image.scale_factor = sized.kept;
     Ok(image)
 }
