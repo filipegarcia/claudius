@@ -394,7 +394,6 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 mod tests {
     use std::ffi::OsStr;
     use std::fs;
-    use std::path::PathBuf;
 
     use tempfile::TempDir;
 
