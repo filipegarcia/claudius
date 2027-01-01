@@ -142,6 +142,7 @@ fn a_thumbnail_s_bytes_say_what_it_is() {
         let (view, cx) = open(&mut app, &source(&lines), 700.);
         show_image_prompt(&view, cx);
         settle(cx);
+        assert_eq!(drawn(cx, "user-thumb-image"), shown);
         assert_eq!(drawn(cx, "user-thumb-broken"), !shown);
         click(cx, "user-thumb-button");
         settle(cx);

@@ -1866,11 +1866,12 @@ fn a_picture_named_as_another_kind_shows() {
         (b"\x89PNG\r\n\x1a\n cut off", false),
     ] {
         let mut app = app();
-        let data = demo().with_binary("primary", "logo.png", 4.0);
-        let data = data.with_image("primary", "logo.png", bytes.to_vec(), "image/png");
+        let data = demo().with_binary("primary", "logo.avif", 4.0);
+        let data = data.with_image("primary", "logo.avif", bytes.to_vec(), "image/avif");
         let mut s = open(&mut app, data);
-        s.open_file("logo.png");
+        s.open_file("logo.avif");
         s.settle();
+        assert!(s.drawn("files-image") || !drawn, "{bytes:?}");
         assert_eq!(s.drawn("files-binary-placeholder"), !drawn, "{bytes:?}");
     }
 }
