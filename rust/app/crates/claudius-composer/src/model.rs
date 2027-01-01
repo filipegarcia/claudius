@@ -165,6 +165,7 @@ pub struct SessionView {
     pub sdk_queued_turns: f64,
     pub suggestions: Vec<String>,
     /// The transcript's user prompts, oldest first (ChatSurface.tsx:2108).
+    /// Only for a key that recalls one ([`Self::sent_of`]): empty otherwise.
     pub sent: Vec<rules::SentPrompt>,
     /// The init's `slash_commands` and `skills` (the slash picker's list).
     pub slash_commands: Vec<String>,
@@ -188,7 +189,29 @@ pub struct QueuedRow {
 }
 
 impl SessionView {
-    /// What `useSession()` hands the composer, read off the state.
+    /// The state's user prompts, with their pictures: a copy of them all.
+    pub fn sent_of(state: &ChatState) -> Vec<rules::SentPrompt> {
+        state
+            .messages
+            .iter()
+            .filter(|m| m.role == Role::User)
+            .map(|m| rules::SentPrompt {
+                text: m
+                    .blocks
+                    .iter()
+                    .map(|b| match b {
+                        DisplayBlock::Text { text, .. } => text.as_str(),
+                        _ => "",
+                    })
+                    .collect(),
+                at: m.created_at,
+                images: m.images.clone().unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// What `useSession()` hands the composer, read off the state, without
+    /// the sent prompts ([`Self::sent`]).
     pub fn of(state: &ChatState) -> SessionView {
         let queue = state
             .queue
@@ -206,23 +229,6 @@ impl SessionView {
                     .unwrap_or(false),
             })
             .collect();
-        let sent = state
-            .messages
-            .iter()
-            .filter(|m| m.role == Role::User)
-            .map(|m| rules::SentPrompt {
-                text: m
-                    .blocks
-                    .iter()
-                    .map(|b| match b {
-                        DisplayBlock::Text { text, .. } => text.as_str(),
-                        _ => "",
-                    })
-                    .collect(),
-                at: m.created_at,
-                images: m.images.clone().unwrap_or_default(),
-            })
-            .collect();
         SessionView {
             session_id: state.session_id.clone(),
             resting: state.resting(),
@@ -232,7 +238,7 @@ impl SessionView {
             queue,
             sdk_queued_turns: state.sdk_queued_turns.as_f64().unwrap_or(0.0),
             suggestions: state.prompt_suggestions.clone(),
-            sent,
+            sent: Vec::new(),
             slash_commands: state.slash_commands.clone(),
             skills: state.skills.clone(),
             cwd: state.cwd.as_str().map(str::to_owned),

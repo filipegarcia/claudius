@@ -178,6 +178,16 @@ async fn export(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     }
 }
 
+/// What `GET /api/sessions/transcript/:id` answers as `messages`, for the app
+/// around this server: as they are, not as JSON.
+pub async fn transcript_messages(id: String) -> Vec<Value> {
+    let read = move || {
+        compacted_history::full_history(&id, None, true)
+            .unwrap_or_else(|_| sessions_store::messages(&id, None, true))
+    };
+    blocking(read).await.unwrap_or_default()
+}
+
 async fn transcript(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     let dir = dir_param(query.as_deref());
     let include_system = search_param(query.as_deref(), "system").as_deref() != Some("0");

@@ -7,6 +7,7 @@
 //! "Catching up…", the errors.
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _, Role, scroll};
+use claudius_chat::TranscriptView;
 use claudius_gpui_theme::fonts;
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -471,6 +472,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
     // ([`prompt_layer`]).
     if draws_transcript(this, &tab.id) {
         let transcript = this.chat_view(&tab.id);
+        let transcript = transcript.map(|v| TranscriptView::kept(&v, cx));
         let prompts = this.chat_prompts(&tab.id);
         let pane = this.pane(PaneId::Main, cx).expect("the main pane");
         let host = NoticeHost::of(this, &pane, cx);
@@ -893,6 +895,7 @@ fn split_chat(
     let draws = !this.state.is_live_chat() || this.has_split_transcript(&tab_id);
     if draws {
         let transcript = this.split_chat_view(&tab_id);
+        let transcript = transcript.map(|v| TranscriptView::kept(&v, cx));
         let prompts = this.split_chat_prompts(&tab_id);
         let composer = this.split_composer().map(|comp| {
             div()

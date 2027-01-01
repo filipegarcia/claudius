@@ -4,7 +4,7 @@
 //! same database interchangeably.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::js;
@@ -207,24 +207,35 @@ pub fn sqlite_message(e: &rusqlite::Error) -> String {
     }
 }
 
+/// What a first open of the database at `path` holds: folders and modes that
+/// share a file share it. One small entry a project, kept.
+fn opening(path: &Path) -> Arc<Mutex<()>> {
+    static OPENING: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
+        LazyLock::new(Mutex::default);
+    let mut all = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+    all.entry(path.to_owned()).or_default().clone()
+}
+
 /// `openDb(cwd, mode)` — cached per (mode, cwd).
 pub fn open_db(cwd: &str, mode: Mode) -> anyhow::Result<Arc<Db>> {
     let key = (mode, cwd.to_owned());
     if let Some(db) = handles().get(&key) {
         return Ok(db.clone());
     }
-    // One first open at a time. Two threads that both missed the cache would
+    // One first open of a file at a time. Two threads that both missed the cache would
     // otherwise both open and migrate the file: the loser's open can fail
     // outright ("database is locked" on the WAL pragma, "duplicate column"
     // from migrating twice) or leave it a second writer of its own, whose
     // deferred transactions can fail with SQLITE_BUSY. TS's one thread runs
-    // each open and transaction to the end, so they never interleave.
-    static OPENING: Mutex<()> = Mutex::new(());
-    let _opening = crate::blocking::lock(&OPENING).unwrap_or_else(|e| e.into_inner());
+    // each open and transaction to the end, so they never interleave. Another
+    // file's open, which can take seconds, doesn't wait for it.
+    let path = crate::paths::db_path(cwd);
+    let one = opening(&path);
+    let _opening = crate::blocking::lock(&one).unwrap_or_else(|e| e.into_inner());
     if let Some(db) = handles().get(&key) {
         return Ok(db.clone());
     }
-    let conn = open_path(&crate::paths::db_path(cwd), mode)?;
+    let conn = open_path(&path, mode)?;
     let db = Arc::new(Db {
         conn: Mutex::new(conn),
     });

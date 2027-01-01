@@ -422,6 +422,11 @@ with nodes above and below the shown ones, outside its clip
 `crates/claudius-a11y/tests/screen_reader.rs` and
 `crates/claudius-chat/tests/screen_reader_rows.rs` check them.
 
+GP33 draws a cached view again when it, or a view drawn inside it, was notified
+while the frame is being drawn (`view.rs`, `Window::changed_in_draw` in
+`window.rs`), as an uncached one shows such a change in that frame.
+`crates/claudius-chat/tests/cached_chat.rs` checks it.
+
 GF924 gives plain texts nodes (`elements/text.rs`, `elements/div.rs`,
 `window.rs`, `window/a11y.rs`): in the part of a window marked with
 `Window::with_a11y_texts`, each text drawn is a label a screen reader reads, in

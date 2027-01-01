@@ -30,6 +30,7 @@
 //! text; each fs call still checks that it stays inside. Symlinks are
 //! followed as the SDK follows them (PORT_PLAN "Mirrored TS bugs", T08a).
 
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
 use crate::node_fs::{self, FsError};
@@ -77,6 +78,16 @@ fn probe(base: &str, dir: &Path, file_name: &str, project_path: Option<&str>) ->
 fn each_dir<T>(
     dir: Option<&str>,
     env: &ListEnv,
+    f: impl FnMut(&Path, Option<&str>) -> Option<T>,
+) -> Option<T> {
+    each_dir_among(dir, env, &OnceCell::new(), f)
+}
+
+/// [`each_dir`], with `dir`'s worktrees kept in `worktrees` once asked for.
+fn each_dir_among<T>(
+    dir: Option<&str>,
+    env: &ListEnv,
+    worktrees: &OnceCell<Vec<String>>,
     mut f: impl FnMut(&Path, Option<&str>) -> Option<T>,
 ) -> Option<T> {
     let Some(dir) = dir.filter(|d| !d.is_empty()) else {
@@ -93,7 +104,8 @@ fn each_dir<T>(
     if let Some(hit) = within(&d) {
         return Some(hit);
     }
-    sessions_list::git_worktrees(&d)
+    worktrees
+        .get_or_init(|| sessions_list::git_worktrees(&d))
         .iter()
         .filter(|w| **w != d)
         .find_map(|w| within(w))
@@ -102,9 +114,20 @@ fn each_dir<T>(
 /// `fs(id, dir)`: the transcript `getSessionInfo` / `getSessionMessages`
 /// read. The caller has checked `session_id` is a UUID.
 pub fn find(session_id: &str, dir: Option<&str>, env: &ListEnv) -> Option<Found> {
+    find_among(session_id, dir, env, &OnceCell::new())
+}
+
+/// [`find`] for one of several chats of `dir`: `worktrees` is shared by their
+/// lookups, so git runs once for all that `dir`'s own folders don't hold.
+pub(crate) fn find_among(
+    session_id: &str,
+    dir: Option<&str>,
+    env: &ListEnv,
+    worktrees: &OnceCell<Vec<String>>,
+) -> Option<Found> {
     let base = projects_base(env);
     let file_name = format!("{session_id}.jsonl");
-    each_dir(dir, env, |d, p| probe(&base, d, &file_name, p))
+    each_dir_among(dir, env, worktrees, |d, p| probe(&base, d, &file_name, p))
 }
 
 /// `XJe(id, dir)` (0.3.358), `forkSession`'s: the first copy that can be read

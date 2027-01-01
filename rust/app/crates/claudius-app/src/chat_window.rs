@@ -1079,6 +1079,8 @@ impl Render for DetachedChatWindow {
 
         let body: AnyElement = if draws {
             let prompts = self.prompts.as_ref();
+            let transcript = self.transcript.as_ref();
+            let transcript = transcript.map(|v| TranscriptView::kept(v, cx));
             let composer = self.composer.clone().map(|comp| {
                 div()
                     .debug_selector(|| "chat-window-composer".into())
@@ -1102,7 +1104,7 @@ impl Render for DetachedChatWindow {
                         .flex_1()
                         .min_h_0()
                         .children(self.search.clone())
-                        .children(self.transcript.clone()),
+                        .children(transcript),
                 )
                 .children(crate::chat_surface_banners::error_list_el(&pane, &host))
                 .children(tab_claim_banner)

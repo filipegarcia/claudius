@@ -14,10 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use claudius_chat::source::TranscriptChange;
-use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
+use claudius_client::{AttachedImage, DisplayMessage, Role};
 use claudius_composer::intake::{self, PasteRange};
 use claudius_composer::{ComposerTarget, ComposerView, SessionCall};
 use claudius_gpui_theme::ThemeName;
@@ -738,4 +738,42 @@ fn cc_2_1_280_the_spec_s_paste_lands_cleaned_with_a_transient_notice() {
     assert!(cx.debug_bounds("composer-invisible-notice").is_none());
     assert_eq!(notice(&view, cx), None);
     assert_eq!(editor_text(&view, cx), "hiddenmessagetest");
+}
+
+/// GP36: a reply's snapshots leave the sent prompts and their pictures where
+/// they are; only a recall copies them.
+#[test]
+fn a_replys_snapshots_dont_copy_the_sent_pictures() {
+    let dir = Scratch::new("sent");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    for i in 0..40 {
+        let text = json!({"kind": "text", "text": format!("look {i} [Image #1]")});
+        let text = serde_json::from_value(text).unwrap();
+        let mut m = DisplayMessage::new(format!("u{i}"), Role::User, vec![text]);
+        m.images = Some(vec![AttachedImage {
+            id: format!("img{i}"),
+            ordinal: 1.,
+            data: PNG_B64.repeat(20_000),
+            media_type: "image/png".into(),
+        }]);
+        t.state.lock().unwrap().messages.push(Arc::new(m));
+    }
+    let begun = std::time::Instant::now();
+    for _ in 0..100 {
+        for feed in t.feed.lock().unwrap().iter() {
+            let session_id = S1.into();
+            feed.unbounded_send(TranscriptChange { session_id })
+                .unwrap();
+        }
+        cx.run_until_parked();
+        let held = cx.update(|_, cx| view.read(cx).session().sent.len());
+        assert_eq!(held, 0, "the box holds a copy of the prompts");
+    }
+    eprintln!("100 snapshots: {:?}", begun.elapsed());
+    cx.simulate_keystrokes("cmd-up");
+    settle(cx);
+    assert_eq!(box_text(&view, cx), "look 39 [Image #1]");
+    assert_eq!(images(&view, cx)[0].data.len(), PNG_B64.len() * 20_000);
 }

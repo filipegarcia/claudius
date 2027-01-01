@@ -1577,6 +1577,7 @@ dependencies = [
  "http",
  "icu_collator",
  "image",
+ "indexmap",
  "serde",
  "serde_json",
  "tempfile",

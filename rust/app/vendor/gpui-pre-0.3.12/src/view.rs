@@ -559,6 +559,9 @@ fn prepaint_view(
                     // Claudius GF920: a reused view leaves no accessibility
                     // nodes in the frame.
                     && !window.is_a11y_active()
+                    // Claudius GP33: what changed it while this frame is
+                    // drawn shows in this frame, as in an uncached view.
+                    && !window.changed_in_draw(entity_id)
                 {
                     let prepaint_start = window.prepaint_index();
                     window.reuse_prepaint(element_state.prepaint_range.clone());

@@ -86,7 +86,7 @@ pub struct AskView {
     pub(crate) form: AskForm,
     mode: AskMode,
     has_minimize: bool,
-    session_label: Option<String>,
+    pub(super) session_label: Option<String>,
     colors: Colors,
     chat_size: ChatSize,
     /// The "Other" field, shared by the questions (it shows the active one's

@@ -186,6 +186,8 @@ pub fn scheduler_mode(raw: Option<&str>) -> SchedulerMode {
 /// manager and the scheduler are process-wide, as in the server.
 pub struct Engine {
     state: AppState,
+    /// The server's router, for every page's transport.
+    pages: InProcessTransport,
     scheduler: bool,
 }
 
@@ -220,8 +222,10 @@ impl Engine {
                 sched.retry_until_owner(opts.scheduler_retry.unwrap_or(SCHEDULER_RETRY));
             }
         }
+        let state = AppState::new(mgr, None, opts.dev_routes).with_local_schedule();
         Engine {
-            state: AppState::new(mgr, None, opts.dev_routes).with_local_schedule(),
+            pages: InProcessTransport::new(state.clone()),
+            state,
             scheduler: on,
         }
     }
@@ -297,9 +301,7 @@ impl Backend {
     /// door, or one workspace's chat).
     pub fn transport(&self, jar: Arc<CookieJar>) -> Arc<dyn Transport> {
         match &self.kind {
-            Kind::InProcess(e) => {
-                Arc::new(InProcessTransport::new(e.state().clone()).with_cookie_jar(jar))
-            }
+            Kind::InProcess(e) => Arc::new(e.pages.clone().with_cookie_jar(jar)),
             Kind::Remote(origin, token) => Arc::new(
                 RemoteTransport::new(origin)
                     .and_then(|t| t.with_access_token(token.as_deref()))

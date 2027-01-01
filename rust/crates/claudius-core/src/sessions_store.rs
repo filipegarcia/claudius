@@ -961,6 +961,19 @@ pub fn info_in(
     info_for(session_id, &found.file, found.project_path.as_deref())
 }
 
+/// [`info`] of several chats of `dir`, with one `git worktree list` for all.
+pub fn infos<'a>(dir: &'a str) -> impl Fn(&str) -> Option<SessionInfo> + 'a {
+    let env = crate::sessions_list::ListEnv::from_process();
+    let worktrees = std::cell::OnceCell::new();
+    move |id| {
+        if !is_uuid(id) {
+            return None;
+        }
+        let found = crate::session_file::find_among(id, Some(dir), &env, &worktrees)?;
+        info_for(id, &found.file, found.project_path.as_deref())
+    }
+}
+
 /// The transcript `getSessionMessages(id, { dir })` reads: the file
 /// [`crate::session_file::find`] picks (read through a symlink).
 pub fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<PathBuf> {

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_client::types::{DisplayBlock, Role};
 use claudius_composer::fixture::FixtureComposer;
-use claudius_composer::{ComposerTarget, ComposerView};
+use claudius_composer::{ComposerTarget, ComposerView, SessionView};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
     Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
@@ -243,8 +243,10 @@ fn the_queue_strip_moves_sends_edits_and_removes() {
     assert_eq!(queued(&fx, S1), ["beta"]);
     assert_eq!(editor_text(&view, cx), "alpha");
     // The lift is in the history.
+    let mut session = cx.update(|_, cx| view.read(cx).session().clone());
+    fx.read(S1, &mut |s| session.sent = SessionView::sent_of(s));
     assert_eq!(
-        cx.update(|_, cx| view.read(cx).model().history(view.read(cx).session())),
+        cx.update(|_, cx| view.read(cx).model().history(&session)),
         vec!["running".to_owned(), "alpha".to_owned()]
     );
     click(cx, "queue-send-now-0");

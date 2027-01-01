@@ -151,7 +151,12 @@ impl AppState {
     }
 }
 
+/// How many routers this process has built (tests).
+#[doc(hidden)]
+pub static ROUTERS_BUILT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub fn app(state: AppState) -> Router {
+    ROUTERS_BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Router::new()
         .route(
             "/api/rust/health",
