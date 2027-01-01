@@ -15,6 +15,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-composer/tests/support/big_copies.rs"]
+mod big_copies;
+
 use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
@@ -2298,4 +2301,25 @@ fn the_search_icon_and_clear_button_sit_where_the_ts_s_do() {
         (6., 3., 20., 20.),
         "the clear button"
     );
+}
+
+/// GP37: drawing the page again copies none of its texts. What is left is the
+/// field's own accessible value, which it gives out only in a test build or
+/// with VoiceOver on: 5 copies a draw.
+#[test]
+fn ten_draws_copy_no_field_text() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    let text = format!("{}\n", "A line of notes. ".repeat(30)).repeat(1_000);
+    ui.type_into(Slot::ClaudeMd, &text);
+    assert_eq!(ui.field(Slot::ClaudeMd).as_deref(), Some(text.as_str()));
+    let copies = big_copies::of_at_least(text.len(), || {
+        for _ in 0..10 {
+            ui.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+    });
+    assert!(copies <= 10 * 5, "{copies} copies of the text");
 }

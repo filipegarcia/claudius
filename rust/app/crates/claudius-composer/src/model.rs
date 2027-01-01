@@ -2597,7 +2597,7 @@ impl Composer {
                     AttachedImage {
                         id: env.random_uuid(),
                         ordinal: self.ordinal_counter,
-                        data,
+                        data: data.into(),
                         media_type,
                     }
                 })

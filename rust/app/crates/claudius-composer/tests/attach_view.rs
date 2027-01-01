@@ -10,6 +10,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "support/big_copies.rs"]
+mod big_copies;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -241,7 +244,7 @@ fn a_pasted_clipboard_image_becomes_a_chip_and_its_x_removes_it() {
     let imgs = images(&view, cx);
     assert_eq!(imgs.len(), 1);
     assert_eq!(imgs[0].media_type, "image/png");
-    assert_eq!(imgs[0].data, PNG_B64);
+    assert_eq!(imgs[0].data.as_ref(), PNG_B64);
     assert!(cx.debug_bounds("composer-images").is_some());
     assert!(cx.debug_bounds("composer-image-0").is_some());
     assert!(cx.debug_bounds("composer-images-count").is_some());
@@ -412,7 +415,7 @@ fn dropped_files_attach_images_inline_and_others_as_mentions() {
     assert_eq!(sends.len(), 1);
     assert_eq!(sends[0].0, "[Image #1] @notes.txt");
     assert_eq!(sends[0].1.len(), 1);
-    assert_eq!(sends[0].1[0].data, PNG_B64);
+    assert_eq!(sends[0].1[0].data.as_ref(), PNG_B64);
     assert_eq!(sends[0].1[0].ordinal, 1.0);
     assert!(images(&view, cx).is_empty());
 }
@@ -755,7 +758,7 @@ fn a_replys_snapshots_dont_copy_the_sent_pictures() {
         m.images = Some(vec![AttachedImage {
             id: format!("img{i}"),
             ordinal: 1.,
-            data: PNG_B64.repeat(20_000),
+            data: PNG_B64.repeat(20_000).into(),
             media_type: "image/png".into(),
         }]);
         t.state.lock().unwrap().messages.push(Arc::new(m));
@@ -776,4 +779,37 @@ fn a_replys_snapshots_dont_copy_the_sent_pictures() {
     settle(cx);
     assert_eq!(box_text(&view, cx), "look 39 [Image #1]");
     assert_eq!(images(&view, cx)[0].data.len(), PNG_B64.len() * 20_000);
+}
+
+/// GF916: ten draws and ten letters with five pictures of 10 MB attached copy
+/// none of them.
+#[test]
+fn drawing_and_typing_dont_copy_the_attached_pictures() {
+    const SIZE: usize = 10 * 1024 * 1024;
+    let dir = Scratch::new("big");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    let mut bytes = png();
+    bytes.resize(SIZE, 0);
+    let files = (0..5)
+        .map(|i| dir.file(&format!("{i}.png"), &bytes))
+        .collect();
+    drop_files(cx, files);
+    assert_eq!(images(&view, cx).len(), 5);
+    let draws = big_copies::of_at_least(SIZE, || {
+        for _ in 0..10 {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+    });
+    let letters = big_copies::of_at_least(SIZE, || {
+        for _ in 0..10 {
+            cx.simulate_keystrokes("a");
+        }
+    });
+    assert!(box_text(&view, cx).contains("aaaaaaaaaa"));
+    assert_eq!((draws, letters), (0, 0), "copies of a picture");
 }

@@ -312,7 +312,8 @@ pub struct AttachedImage {
     pub id: String,
     #[serde(with = "num")]
     pub ordinal: f64,
-    pub data: String,
+    /// Base64, up to 27 MB: a copy of the picture shares it.
+    pub data: Arc<str>,
     pub media_type: String,
 }
 

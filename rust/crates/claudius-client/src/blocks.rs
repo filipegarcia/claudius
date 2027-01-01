@@ -148,7 +148,7 @@ pub fn extract_user_content(content: Option<&Value>) -> UserContent {
                     images.push(AttachedImage {
                         id: format!("replay-{ord}"),
                         ordinal: ord as f64,
-                        data: data.to_owned(),
+                        data: data.into(),
                         media_type: media_type.to_owned(),
                     });
                 }
