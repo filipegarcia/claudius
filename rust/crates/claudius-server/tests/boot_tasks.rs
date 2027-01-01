@@ -20,7 +20,6 @@
 mod common;
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use common::{Server, World};
 use serde_json::{Value, json};
@@ -198,6 +197,7 @@ fn the_updater_boots_with_the_boot_tasks() {
 #[test]
 fn a_bare_path_becomes_the_login_shells() {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
     let world = World::new();
     let shell = world.root.path().join("fakesh");
     let run = "#!/bin/sh\necho hello\nexport PATH=/from/shell:$PATH SECRET=x\nfor last; do :; done\neval \"$last\"\n";
