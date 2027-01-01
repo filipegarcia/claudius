@@ -317,6 +317,27 @@ fn changes(before: &BTreeMap<String, Value>, after: &BTreeMap<String, Value>) ->
     )
 }
 
+/// An index that keeps words of the user's here (GF1022) gets the TS's text,
+/// on disk and in `got`, so the steps after it start from the same tree.
+fn take_ts_index(world: &World, got: &mut Value, want: &Value) {
+    let is_index = |r: &&Value| {
+        r[0].as_str()
+            .is_some_and(|p| p.ends_with("/memory/MEMORY.md"))
+    };
+    let of = |v: &Value| v.as_array().unwrap().iter().find(is_index).cloned();
+    let (ours, theirs) = (of(got), of(want));
+    let Some(theirs) = theirs.filter(|t| t[1]["text"].is_string() && ours.as_ref() != Some(t))
+    else {
+        return;
+    };
+    let rows = got.as_array_mut().unwrap();
+    rows.retain(|r| !is_index(&r));
+    rows.push(theirs.clone());
+    rows.sort_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
+    let path = world.sub(&format!("$ROOT/{}", theirs[0].as_str().unwrap()));
+    std::fs::write(path, world.sub(theirs[1]["text"].as_str().unwrap())).unwrap();
+}
+
 /// A snapshot or `changes` value with its ISO timestamps as `<ISO>`.
 fn iso_deep(v: &Value) -> Value {
     match v {
@@ -637,6 +658,9 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
         }
         let mut changed = iso_deep(&changes(&before, &after));
         let want_changed = iso_deep(&step["changes"]);
+        if matches!(method, "PATCH" | "DELETE") && url.starts_with("/api/memory/auto") {
+            take_ts_index(&world, &mut changed, &want_changed);
+        }
         if method == "PATCH" && url.starts_with("/api/memory/auto") && changed != want_changed {
             // The TS writes every field anew, where only the changed ones are
             // edited here (GF364): the same memory, so the same to read.

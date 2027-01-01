@@ -619,6 +619,43 @@ fn host_platform() -> &'static str {
 /// matter and loses the rest (GF364).
 const EDITED_IN_PLACE: &[&str] = &["extra.md", "bom.md", "quoted.md"];
 
+/// The steps after which the index has words of the user's that the TS wrote
+/// over (GF1022); the lib test `the_index_keeps_what_was_written_by_hand` says
+/// how.
+const INDEX_KEPT: &[&str] = &[
+    "auto patch 14",
+    "auto patch 20",
+    "auto patch 37",
+    "auto patch 42",
+    "auto patch 50",
+    "auto patch 52",
+    "auto delete 8",
+];
+
+/// As [`take_ts_text`], for the index, which may be unchanged here.
+fn take_ts_index(w: &World, got: &mut Value, want: &Value) -> bool {
+    let of = |v: &Value| {
+        let rows = v.as_array().unwrap();
+        let row = rows
+            .iter()
+            .find(|r| str_of(&r[0]).ends_with("/memory/MEMORY.md"));
+        row.cloned()
+    };
+    let (ours, theirs) = (of(got), of(want));
+    let Some(theirs) = theirs.filter(|t| t[1]["text"].is_string() && ours.as_ref() != Some(t))
+    else {
+        return false;
+    };
+    let rows = got.as_array_mut().unwrap();
+    rows.retain(|r| Some(r) != ours.as_ref());
+    rows.push(theirs.clone());
+    rows.sort_by(|a, b| str_of(&a[0]).cmp(&str_of(&b[0])));
+    let path =
+        w.ph.deep_abs(&json!(format!("$ROOT/{}", str_of(&theirs[0]))));
+    std::fs::write(str_of(&path), str_of(&w.ph.deep_abs(&theirs[1]["text"]))).unwrap();
+    true
+}
+
 /// The patched `file` gets the text the TS left, on disk and in `got`, so the
 /// steps after it start from the same tree. Every other difference stays.
 fn take_ts_text(w: &World, file: &str, got: &mut Value, want: &Value) {
@@ -648,6 +685,7 @@ fn module_scenarios_match_the_ts() {
     let perm = perm_enforced();
     let (mut ran, mut calls) = (0, 0);
     let mut edited = Vec::new();
+    let mut index_kept = Vec::new();
     for sc in fx["modules"].as_array().unwrap() {
         let name = str_of(&sc["name"]);
         if sc["skipped"] == true {
@@ -706,6 +744,13 @@ fn module_scenarios_match_the_ts() {
             };
             assert_eq!(text(&got), text(&want), "{name} step {i}: {}", step["call"]);
             let mut changed = changes(&before, &snapshot(&w));
+            if matches!(
+                str_of(&step["call"][0]),
+                "patchMemoryFile" | "deleteMemoryFile"
+            ) && take_ts_index(&w, &mut changed, &step["changes"])
+            {
+                index_kept.push(format!("{name} {i}"));
+            }
             if step["call"][0] == "patchMemoryFile" && changed != step["changes"] {
                 let file = str_of(&step["call"][2]["filename"]);
                 take_ts_text(&w, file, &mut changed, &step["changes"]);
@@ -731,6 +776,7 @@ fn module_scenarios_match_the_ts() {
     assert_eq!(ran, 14 - skipped_os - skipped_perm, "scenarios run");
     assert!(calls >= 200, "{calls} calls");
     assert_eq!(edited, EDITED_IN_PLACE);
+    assert_eq!(index_kept, INDEX_KEPT);
 }
 
 /// The recorder's `.claudius-save-$SAVE`: a safe save's temp name holds the
