@@ -111,11 +111,14 @@ fn pick_mac_zip_matches_the_ts() {
                     .position(|f| std::ptr::eq(f, p))
                     .expect("a file of the list")
             });
-            assert_eq!(
-                got.map(Value::from).unwrap_or(Value::Null),
-                *want,
-                "{arch} {files:?}"
-            );
+            // Deliberate difference (GF403): the TS takes the first zip when
+            // none is for `arch`.
+            let named = |i: u64| {
+                let url = &files[i as usize].url;
+                url.contains(&format!("-{arch}.")) || url.contains(&format!("_{arch}."))
+            };
+            let want = want.as_u64().filter(|i| named(*i));
+            assert_eq!(got.map(|i| i as u64), want, "{arch} {files:?}");
             // The Rust target arch names pick the same zip.
             let rust_arch = match arch.as_str() {
                 "arm64" => Some("aarch64"),
@@ -185,9 +188,17 @@ fn swap_script_is_the_ts_byte_for_byte() {
             str_of(&row["logPath"]),
         )
         .build();
+        // Deliberate difference (GF402): the line of the copy.
+        let but_the_copy = |s: &str| {
+            let (copy, rest): (Vec<_>, Vec<_>) = s
+                .split('\n')
+                .partition(|l| l.contains("/usr/bin/ditto \"$NEW\""));
+            assert_eq!(copy.len(), 1, "{row}");
+            rest.join("\n")
+        };
         assert_eq!(
-            script.as_bytes(),
-            str_of(&row["script"]).as_bytes(),
+            but_the_copy(&script),
+            but_the_copy(str_of(&row["script"])),
             "{row}"
         );
     }

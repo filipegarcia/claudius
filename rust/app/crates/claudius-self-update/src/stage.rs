@@ -148,6 +148,24 @@ pub fn volume_is_read_only(path: &str) -> bool {
     }
 }
 
+/// Whether this user may not write in `folder`, where the swap puts the new
+/// bundle (GF402). One that can't be examined counts as writable.
+fn folder_is_locked(folder: &str) -> bool {
+    #[cfg(unix)]
+    {
+        use rustix::io::Errno;
+        matches!(
+            rustix::fs::access(folder, rustix::fs::Access::WRITE_OK),
+            Err(Errno::ACCESS | Errno::PERM | Errno::ROFS)
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        false
+    }
+}
+
 /// `downloadFile`'s `total` (L993-995): the manifest's `size` unless it is
 /// missing or 0, else the response's `Content-Length`, else 0 (unknown).
 pub fn download_total(expected_size: Option<u64>, content_length: Option<u64>) -> u64 {
@@ -353,6 +371,12 @@ impl<'a> Stager<'a> {
         }
         if on_mounted_volume(bundle) && (opts.read_only_volume)(bundle) {
             return Err(format!("the app runs from a read-only volume ({bundle})"));
+        }
+        let folder = node_path::dirname(bundle);
+        if folder_is_locked(&folder) {
+            return Err(format!(
+                "the app can't be replaced: no permission to change {folder}"
+            ));
         }
         let Some(asset) = target.zip.as_ref() else {
             return Err("the release has no zip for this Mac".to_string());

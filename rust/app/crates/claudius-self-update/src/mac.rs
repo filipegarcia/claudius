@@ -26,19 +26,20 @@ pub struct ReleaseFile {
 }
 
 /// `pickMacZip` (L16-28): the `.zip` asset for `arch`, matched by its
-/// `-<arch>.` or `_<arch>.` token, else the first zip; `None` without a zip.
+/// `-<arch>.` or `_<arch>.` token. `None` without one, which makes the
+/// update a manual download: the TS takes the first zip then, an app that
+/// can't start on this Mac (GF403). `claudius-bundle` always writes the token.
 ///
 /// `arch` is `process.arch`'s name; a Rust target arch (`aarch64`, `x86_64`)
 /// is mapped to it first ([`node_arch`]).
 pub fn pick_mac_zip<'a>(files: &'a [ReleaseFile], arch: &str) -> Option<&'a ReleaseFile> {
     let arch = node_arch(arch);
-    let zips: Vec<&ReleaseFile> = files.iter().filter(|f| f.url.ends_with(".zip")).collect();
     let dash = format!("-{arch}.");
     let under = format!("_{arch}.");
-    zips.iter()
+    files
+        .iter()
+        .filter(|f| f.url.ends_with(".zip"))
         .find(|f| f.url.contains(&dash) || f.url.contains(&under))
-        .or_else(|| zips.first())
-        .copied()
 }
 
 /// `releaseAssetUrl` (L30-53): the GitHub Releases download URL for an asset.
@@ -86,6 +87,11 @@ fn shq(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// Where the swap script whose log is `log_path` leaves why it failed.
+pub fn swap_failure_path(log_path: &str) -> String {
+    format!("{log_path}.failed")
+}
+
 /// The relaunch command the swap script runs. Tests inject a harmless one
 /// ([`SwapScript::open_bin`]) so running the script never opens an app.
 pub const OPEN_BIN: &str = "/usr/bin/open";
@@ -128,6 +134,9 @@ impl<'a> SwapScript<'a> {
     /// swap after the app quits. It waits (at most 20 s) for the old pid,
     /// stages the new bundle next to the target, strips quarantine, swaps it
     /// in and reopens the app, appending all output to `log_path`.
+    ///
+    /// Unlike the TS, a copy that fails is removed, and its reason is kept in
+    /// [`swap_failure_path`] for the next launch (GF402).
     pub fn build(&self) -> String {
         let open = if !self.open_bin.is_empty()
             && self
@@ -153,7 +162,8 @@ impl<'a> SwapScript<'a> {
             "sleep 0.3".to_string(),
             "rm -rf \"$STAGE\"".to_string(),
             format!(
-                "/usr/bin/ditto \"$NEW\" \"$STAGE\" || {{ echo \"[swap] ditto failed\"; {open} \"$TARGET\"; exit 1; }}"
+                "WHY=$(/usr/bin/ditto \"$NEW\" \"$STAGE\" 2>&1) || {{ echo \"[swap] ditto failed\"; echo \"$WHY\"; echo \"$WHY\" | tail -n 1 >{}; rm -rf \"$STAGE\"; {open} \"$TARGET\"; exit 1; }}",
+                shq(&swap_failure_path(self.log_path))
             ),
             "/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true".to_string(),
             "rm -rf \"$TARGET\"".to_string(),

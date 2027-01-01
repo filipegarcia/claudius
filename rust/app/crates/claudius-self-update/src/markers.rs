@@ -23,9 +23,13 @@ use claudius_core::node_fs::{self, FsError};
 use claudius_core::node_path;
 use serde_json::Value;
 
+use crate::mac::swap_failure_path;
 use crate::stage::{EXTRACT_PREFIX, PART_SUFFIX};
 use crate::status::UpdaterStatus;
-use crate::updater::{InstalledRelease, PendingUpdate, SwapCheck, detect_post_quit_swap_failure};
+use crate::updater::{
+    InstalledRelease, PendingUpdate, SwapCheck, classify_updater_error,
+    detect_post_quit_swap_failure,
+};
 
 /// The pending-update marker (updater.ts L422-424's
 /// `claudius-pending-update.json`).
@@ -154,11 +158,42 @@ pub fn bundle_ino(bundle: &str) -> Option<f64> {
     }
 }
 
+/// How old (ms) a `<bundle>.new` can be with its swap script still at work:
+/// a copy takes seconds.
+const SWAP_MS: f64 = 10. * 60_000.;
+
 /// Whether a swap script is still copying into `<bundle>.new` (its
 /// `STAGE`): the app was started by hand while the swap ran. The staged
-/// bundle it copies from must not be cleared then.
-pub fn swap_in_progress(bundle: &str) -> bool {
-    std::fs::symlink_metadata(format!("{bundle}.new")).is_ok()
+/// bundle it copies from must not be cleared then. One that is older than
+/// [`SWAP_MS`] was left by a script that was ended, and is removed (GF402).
+pub fn swap_in_progress(bundle: &str, now: f64) -> bool {
+    let stage = format!("{bundle}.new");
+    let Ok(meta) = std::fs::symlink_metadata(&stage) else {
+        return false;
+    };
+    // Not the mtime: `ditto` copies that one.
+    #[cfg(unix)]
+    let made = std::os::unix::fs::MetadataExt::ctime(&meta) as f64 * 1000.;
+    #[cfg(not(unix))]
+    let made = now;
+    if now - made <= SWAP_MS {
+        return true;
+    }
+    let _ = if meta.is_dir() {
+        std::fs::remove_dir_all(&stage)
+    } else {
+        std::fs::remove_file(&stage)
+    };
+    false
+}
+
+/// Why the last swap's copy failed, as its script left it; read once.
+fn take_swap_failure(dir: &str) -> Option<String> {
+    let path = swap_failure_path(&file_in(dir, SELF_REPLACE_LOG));
+    let why = node_fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let why = why.trim();
+    (!why.is_empty()).then(|| why.to_string())
 }
 
 /// Clears what earlier stages left in `staging_dir`: every
@@ -231,7 +266,8 @@ pub struct LaunchCheck<'a> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LaunchReport {
     /// `blocked-app-management` when the last launch's swap didn't take
-    /// (L654-657): the check shows it instead of checking the feed.
+    /// (L654-657), or the reason its script left: the check shows it instead
+    /// of checking the feed.
     pub status: Option<UpdaterStatus>,
     /// The marker read (and deleted), if any.
     pub consumed: Option<PendingUpdate>,
@@ -264,6 +300,16 @@ pub fn check_after_launch(check: &LaunchCheck<'_>) -> LaunchReport {
         report.consumed = consume_pending_update(check.marker_dir);
         report.consumed.clone()
     });
+    // The script knows better than the guess (App Management).
+    if report.consumed.is_some()
+        && let Some(why) = take_swap_failure(check.marker_dir)
+        && report.status.is_some()
+    {
+        report.status = Some(classify_updater_error(
+            &format!("The update couldn't be copied into place: {why}"),
+            check.platform,
+        ));
+    }
     if report.status.is_none()
         && let Some(done) = &report.consumed
         && let Some(tag) = done.target_tag.as_deref().filter(|t| !t.is_empty())
@@ -279,7 +325,9 @@ pub fn check_after_launch(check: &LaunchCheck<'_>) -> LaunchReport {
         }
     }
     if let Some(staging) = check.staging_dir
-        && !check.running_bundle.is_some_and(swap_in_progress)
+        && !check
+            .running_bundle
+            .is_some_and(|b| swap_in_progress(b, check.now))
     {
         report.cleared = clear_staged_bundles(staging, None);
     }

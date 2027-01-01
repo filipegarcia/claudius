@@ -42,7 +42,7 @@ use std::time::Duration;
 use claudius_core::node_fs::{self, FsError};
 use claudius_core::node_path;
 
-use crate::mac::{OPEN_BIN, SwapScript};
+use crate::mac::{OPEN_BIN, SwapScript, swap_failure_path};
 use crate::markers::{
     PENDING_UPDATE_FILE, PendingTarget, SELF_REPLACE_LOG, bundle_ino, clear_staged_bundles,
     persist_pending_update,
@@ -177,6 +177,8 @@ pub fn apply(staged: &Staged, opts: &ApplyOptions<'_>) -> Result<Applied, ApplyF
     let cleared = clear_staged_bundles(&root, Some(&staged.extract_dir));
 
     let log_path = node_path::join(&[opts.marker_dir, SELF_REPLACE_LOG]);
+    // An earlier swap's reason isn't this one's.
+    let _ = std::fs::remove_file(swap_failure_path(&log_path));
     let script = SwapScript::new(opts.pid, &new_app, target, &log_path)
         .with_open_bin(opts.open_bin)
         .build();

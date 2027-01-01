@@ -670,3 +670,50 @@ fn the_launch_clears_earlier_stages_unless_a_swap_is_copying() {
     assert_eq!(report.status, blocked("0.3.331", "0.3.330"));
     assert_eq!(report.cleared.len(), 5);
 }
+
+/// GF402: what an ended script left goes, and a copy that failed names why.
+#[test]
+fn a_failed_swap_is_cleared_and_names_its_cause() {
+    let h = home();
+    let dir = staging(&h.root);
+    let copy = PathBuf::from(format!("{}.new", s(&h.bundle)));
+    std::fs::create_dir_all(copy.join("Contents")).unwrap();
+    // Real time: the folder was made just now.
+    let made = copy.symlink_metadata().unwrap().ctime() as f64 * 1000.;
+    let launch = |now: f64, why: &str| {
+        persist_pending_update(&h.markers, &target("0.3.331", None, None), now).unwrap();
+        std::fs::write(Path::new(&h.markers).join("self-replace.log.failed"), why).unwrap();
+        check_after_launch(&LaunchCheck {
+            marker_dir: &h.markers,
+            platform: "darwin",
+            current_version: "0.3.330",
+            current_release: None,
+            running_bundle: h.bundle.to_str(),
+            staging_dir: dir.to_str(),
+            now,
+        })
+    };
+    let full = launch(made + 60_000., "ditto: x: No space left on device\n");
+    let Some(UpdaterStatus::Error { message }) = full.status else {
+        panic!("{:?}", full.status);
+    };
+    assert!(message.ends_with("No space left on device"), "{message}");
+    assert!(full.cleared.is_empty() && copy.exists());
+
+    let denied = launch(made + 3_600_000., "ditto: x: Operation not permitted\n");
+    assert!(
+        matches!(
+            denied.status,
+            Some(UpdaterStatus::BlockedAppManagement { .. })
+        ),
+        "{:?}",
+        denied.status
+    );
+    assert_eq!(denied.cleared.len(), 5);
+    assert!(!copy.exists());
+    assert!(
+        !Path::new(&h.markers)
+            .join("self-replace.log.failed")
+            .exists()
+    );
+}
