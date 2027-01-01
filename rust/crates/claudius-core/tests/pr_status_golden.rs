@@ -24,12 +24,6 @@ fn fixture() -> Value {
     js_string::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// More than serde_json's 128 levels of nesting: V8 parses any depth, so TS
-/// has a badge where Rust's parse fails (no badge).
-fn too_deep(stdout: &str) -> bool {
-    stdout.contains(&"[".repeat(129))
-}
-
 #[test]
 fn hosts_match_the_ts() {
     let fx = fixture();
@@ -52,7 +46,7 @@ fn badges_match_the_ts() {
     let badges = fx["badges"].as_array().unwrap();
     assert!(badges.len() >= 150, "{}", badges.len());
     let mut failures = vec![];
-    let (mut deep, mut throws, mut parses, mut better) = (0, 0, 0, 0);
+    let (mut throws, mut parses, mut better) = (0, 0, 0);
     for b in badges {
         let stdout = b["stdout"].as_str().unwrap();
         let host = match b["host"].as_str().unwrap() {
@@ -61,12 +55,6 @@ fn badges_match_the_ts() {
         };
         let badge = pr_status::badge_from_stdout(host, stdout);
         let got = js_string::stringify(&badge.unwrap_or(Value::Null));
-        if too_deep(stdout) {
-            deep += 1;
-            assert_ne!(b["got"], "null", "{stdout:.40}");
-            assert_eq!(got, "null", "{stdout:.40}");
-            continue;
-        }
         // GF1048: a result the TS doesn't know isn't "none", but pending or
         // failed (`only_good_results_pass` in `pr_status.rs`).
         let known = |checks: &str| {
@@ -101,7 +89,6 @@ fn badges_match_the_ts() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(deep, 2);
     assert_eq!(better, 17);
     assert!(throws >= 4 && parses >= 10, "{throws} {parses}");
 }

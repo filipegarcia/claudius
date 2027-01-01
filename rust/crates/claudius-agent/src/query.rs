@@ -1255,8 +1255,9 @@ impl QueryHandle {
         v: &Value,
     ) -> Result<(), AgentError> {
         // `ProcessTransport.write(JSON.stringify(message) + "\n")`: JS number
-        // text (`0.000001`, not serde's `1e-6`) and integer-like keys first.
-        self.write_line_text(guard, js::stringify(v)).await
+        // text (`0.000001`, not serde's `1e-6`) and integer-like keys first,
+        // and half an emoji is its escape (GF745).
+        self.write_line_text(guard, js::stringify_lone(v)).await
     }
 
     async fn write_line_text(

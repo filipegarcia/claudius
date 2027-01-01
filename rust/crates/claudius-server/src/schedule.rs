@@ -84,7 +84,7 @@ use claudius_agent::js;
 use claudius_core::schedule_form::{ScheduleEffort, parse_schedule_effort};
 use claudius_core::scheduler::{self, Scheduler};
 use claudius_core::scheduler_store::{JobPatch, JsValue, StoreError};
-use claudius_core::{cron, js_num, log, now_ms, trusted_cwd};
+use claudius_core::{cron, js_num, js_string, log, now_ms, trusted_cwd};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -176,7 +176,7 @@ pub(crate) fn json_text(status: StatusCode, body: &Value) -> Response {
     (
         status,
         [(header::CONTENT_TYPE, "application/json")],
-        js::stringify(body),
+        js_string::stringify(body),
     )
         .into_response()
 }
@@ -250,7 +250,8 @@ const INFINITE: f64 = f64::MAX;
 /// the second has each Infinity as [`INFINITE`], for the type and truthiness
 /// checks.
 fn read_body(route: &str, bytes: &[u8]) -> Option<(Value, Value)> {
-    let parsed = match JsonBody::parse_or_message(bytes) {
+    let text = JsonBody::text(bytes);
+    let parsed = match js_string::parse(&text) {
         Ok(v) => v,
         Err(msg) => {
             threw(route, &format!("SyntaxError: {msg}"));
@@ -258,8 +259,8 @@ fn read_body(route: &str, bytes: &[u8]) -> Option<(Value, Value)> {
         }
     };
     // Over the text `Body.json()` parses (both BOMs gone).
-    let text = JsonBody::text(bytes);
-    let checked = JsonBody::lenient_overflow(text.as_bytes(), parsed.clone(), &json!(INFINITE));
+    let checked = JsonBody::parse_js_overflow(text.as_bytes(), &json!(INFINITE))
+        .unwrap_or_else(|_| parsed.clone());
     Some((parsed, checked))
 }
 
@@ -284,7 +285,7 @@ async fn list() -> Response {
         Ok(sched) => sched,
         Err(resp) => return *resp,
     };
-    match sched.store().list_jobs() {
+    match sched.store().stored_jobs() {
         Ok(jobs) => json_text(StatusCode::OK, &json!({ "jobs": jobs })),
         Err(e) => failed_or_shape(ROUTE, &e),
     }
@@ -369,7 +370,7 @@ async fn job_get(Path(id): Path<String>) -> Response {
     let Some(sched) = boot(ROUTE) else {
         return thrown();
     };
-    match sched.store().get_job(&key(id)) {
+    match sched.store().stored_job(&key(id)) {
         Ok(Some(job)) => json_text(StatusCode::OK, &job),
         Ok(None) => not_found(),
         Err(e) => failed(ROUTE, &e),

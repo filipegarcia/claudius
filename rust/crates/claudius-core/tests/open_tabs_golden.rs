@@ -221,34 +221,18 @@ fn ids(arg: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// Where Rust is known to differ, and why. Each one must still differ, so
-/// the list can't go stale.
-fn known_difference(s: &Value) -> Option<&'static str> {
-    let lit = s["lit"].as_str().unwrap_or_default();
-    if s["fn"] == "lit" && lit.contains(&"[".repeat(150)) && lit.contains("\"x\"") {
-        // serde_json stops at 127 levels: the deep array doesn't parse, so
-        // the "x" beside it isn't read either.
-        return Some("nesting past 127 levels");
-    }
-    None
-}
-
 #[test]
 fn module_parts_replay_the_ts_in_order() {
     let _ = &*HOME;
     let fx = fixture();
     let mut failures = vec![];
-    let mut known = vec![];
-    let mut check = |part: &str, i: usize, s: &Value, got: Value, why: Option<&str>| {
+    let mut check = |part: &str, i: usize, s: &Value, got: Value| {
         let (want, got) = (js_string::stringify(&s["got"]), js_string::stringify(&got));
-        match (want == got, why) {
-            (true, None) => {}
-            (false, Some(why)) => known.push(format!("{part} #{i}: {why}")),
-            (true, Some(why)) => failures.push(format!("{part} #{i}: listed ({why}) but equal")),
-            (false, None) => failures.push(format!(
+        if want != got {
+            failures.push(format!(
                 "{part} #{i} {}\n  want {want}\n  got  {got}",
                 js_string::stringify(&json!({"fn": s["fn"], "op": s["op"], "cwd": s["cwd"], "arg": s["arg"], "lit": s["lit"], "pairs": s["pairs"], "cust": s["cust"], "ws": s["ws"]}))
-            )),
+            ));
         }
     };
 
@@ -278,7 +262,7 @@ fn module_parts_replay_the_ts_in_order() {
             ),
             other => panic!("fn {other}"),
         };
-        check("db", i, s, got, known_difference(s));
+        check("db", i, s, got);
     }
 
     // ---- clamp ----
@@ -306,7 +290,6 @@ fn module_parts_replay_the_ts_in_order() {
             i,
             &json!({"arg": c["n"], "got": c["stored"]}),
             stored,
-            None,
         );
     }
 
@@ -336,7 +319,7 @@ fn module_parts_replay_the_ts_in_order() {
             Ok(m) => Value::Array(m.iter().map(|(k, v)| json!([sym(k), v])).collect()),
             Err(e) => json!({"threw": e.to_string()}),
         };
-        check("titles", i, s, got, None);
+        check("titles", i, s, got);
     }
 
     // ---- active ----
@@ -353,15 +336,13 @@ fn module_parts_replay_the_ts_in_order() {
             None => json!({"nonString": "undefined"}),
         };
         let got = json!({"cwd": cwd, "customizationId": r.customization_id, "ws": r.workspace});
-        check("active", i, s, got, None);
+        check("active", i, s, got);
     }
 
-    eprintln!("known differences:\n  {}", known.join("\n  "));
     assert!(
         failures.is_empty(),
         "{} differ:\n{}",
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(known.len(), 1, "{known:?}");
 }

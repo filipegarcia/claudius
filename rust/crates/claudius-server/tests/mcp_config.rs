@@ -44,23 +44,6 @@ fn fixture() -> Value {
     .unwrap()
 }
 
-/// Recorded sections (a labelled setup and the requests up to the next
-/// setup) where Rust differs, and why. Each must still differ somewhere, so
-/// a fix shows up here.
-const GAPS: &[(&str, &str, &str)] = &[
-    (
-        "config",
-        "nested past 128 levels",
-        "serde_json refuses nesting past 128 levels, so the settings file doesn't load (500); \
-         V8 parses and rewrites it",
-    ),
-    (
-        "config",
-        "body nested past 128 levels",
-        "serde_json refuses the body (the empty 500); V8 parses it and the server is written",
-    ),
-];
-
 /// Watched paths, as the recorder walks them.
 const WATCH: &[&str] = &[
     "home",
@@ -456,7 +439,6 @@ fn concurrently(world: &World, port: u16, batch: &[Value]) -> Vec<(u16, Option<S
 struct Tally {
     requests: usize,
     matched: usize,
-    gap_sections_differing: Vec<String>,
 }
 
 fn replay_group(fx: &Value, group: &Value) -> Tally {
@@ -499,23 +481,10 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
     let mut tally = Tally {
         requests: 0,
         matched: 0,
-        gap_sections_differing: Vec::new(),
-    };
-    let mut section: Option<&str> = None;
-    let mut section_differs = false;
-    let close_section = |label: Option<&str>, differs: bool, tally: &mut Tally| {
-        if let Some(l) = label
-            && differs
-        {
-            tally.gap_sections_differing.push(l.to_owned());
-        }
     };
     let mut pending_reminders = String::new();
     for (i, step) in group["steps"].as_array().unwrap().iter().enumerate() {
         if let Some(ops) = step.get("setup") {
-            close_section(section, section_differs, &mut tally);
-            section = step["label"].as_str();
-            section_differs = false;
             for op in ops.as_array().unwrap() {
                 world.apply(op);
             }
@@ -615,24 +584,15 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
             want_error,
         );
         tally.requests += 1;
-        let gap = GAPS
-            .iter()
-            .any(|(g, label, _)| *g == name && section == Some(*label));
-        if gap {
-            section_differs |= got != want;
-            tally.matched += usize::from(got == want);
-        } else {
-            assert_eq!(
-                got,
-                want,
-                "{name} step {i}: {method} {} {}",
-                req["url"],
-                req.get("body").unwrap_or(&Value::Null)
-            );
-            tally.matched += 1;
-        }
+        assert_eq!(
+            got,
+            want,
+            "{name} step {i}: {method} {} {}",
+            req["url"],
+            req.get("body").unwrap_or(&Value::Null)
+        );
+        tally.matched += 1;
     }
-    close_section(section, section_differs, &mut tally);
 
     // Without per-request probes, one turn drains whatever was queued.
     if session == Some("live") && !probes {
@@ -676,23 +636,10 @@ fn put_in_place(world: &World, body: &str) -> bool {
 fn the_routes_replay_the_ts_handlers() {
     let fx = fixture();
     let (mut requests, mut matched) = (0, 0);
-    let mut differing = Vec::new();
     for group in fx["groups"].as_array().unwrap() {
         let t = replay_group(&fx, group);
         requests += t.requests;
         matched += t.matched;
-        let name = group["name"].as_str().unwrap();
-        differing.extend(
-            t.gap_sections_differing
-                .into_iter()
-                .map(|l| (name.to_owned(), l)),
-        );
-    }
-    for (g, label, why) in GAPS {
-        assert!(
-            differing.iter().any(|(dg, dl)| dg == g && dl == label),
-            "stale gap {g} / {label}: {why}"
-        );
     }
     assert!(requests >= 500, "{requests} requests");
     println!("{matched} of {requests} recorded requests match");

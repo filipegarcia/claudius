@@ -256,23 +256,6 @@ fn recorded(got: &Value) -> Value {
     }
 }
 
-/// Where Rust is known to differ, and why (each one must still differ): a
-/// body nested past serde_json's 127 levels, which V8 parses, is a 400
-/// "invalid JSON" here, so its chips aren't written until the next PUT.
-fn known_difference(s: &Value, tainted: &mut Option<&'static str>) -> Option<&'static str> {
-    match s["op"].as_str() {
-        Some("req") if s["method"] == "PUT" => {
-            let deep = s["body"]
-                .as_str()
-                .is_some_and(|b| b.contains(&"[".repeat(150)));
-            *tainted = deep.then_some("nesting past 127 levels");
-            *tainted
-        }
-        Some("rows" | "req") => *tainted,
-        _ => None,
-    }
-}
-
 #[test]
 fn replays_the_ts_golden() {
     let fx = fixture("tests/fixtures/splash_examples_route_golden.json");
@@ -280,7 +263,7 @@ fn replays_the_ts_golden() {
     assert_eq!(fx["allow"], "DELETE, GET, HEAD, OPTIONS, PUT");
     let phases = fx["phases"].as_array().unwrap();
     assert_eq!(phases.len(), 3);
-    let (mut failures, mut known, mut requests) = (vec![], vec![], 0);
+    let (mut failures, mut requests) = (vec![], 0);
     for phase in phases {
         let name = phase["name"].as_str().unwrap();
         let world = World::new();
@@ -296,10 +279,7 @@ fn replays_the_ts_golden() {
             world: &world,
             port: server.port,
         };
-        // Set by a PUT Rust is known to answer differently, until the next PUT.
-        let mut tainted: Option<&str> = None;
         for (i, s) in phase["steps"].as_array().unwrap().iter().enumerate() {
-            let why = known_difference(s, &mut tainted);
             requests += match s["op"].as_str() {
                 Some("req") => 1,
                 Some("concurrent") => s["steps"].as_array().unwrap().len(),
@@ -309,18 +289,13 @@ fn replays_the_ts_golden() {
                 continue;
             };
             let what = json!({"op": s["op"], "method": s["method"], "cwd": s["cwd"], "cookie": s["cookie"], "body": s["body"], "hex": s["hex"]});
-            match (js::stringify(&want) == js::stringify(&got), why) {
-                (true, None) => {}
-                (false, Some(why)) => known.push(format!("{name} #{i}: {why}")),
-                (true, Some(why)) => {
-                    failures.push(format!("{name} #{i}: listed ({why}) but equal"))
-                }
-                (false, None) => failures.push(format!(
+            if js::stringify(&want) != js::stringify(&got) {
+                failures.push(format!(
                     "{name} #{i} {}\n  want {}\n  got  {}",
                     js::stringify(&what),
                     js::stringify(&want),
                     js::stringify(&got)
-                )),
+                ));
             }
         }
         server.stop(Duration::from_secs(30));
@@ -331,7 +306,6 @@ fn replays_the_ts_golden() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(known.len(), 2, "{known:?}");
     assert!(requests >= 180, "only {requests} requests");
 }
 

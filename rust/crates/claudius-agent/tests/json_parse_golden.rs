@@ -181,8 +181,13 @@ fn values_match_js() {
         match (&c["message"], &c["value"], got) {
             (Value::String(m), _, Err(e)) if *m == e => {}
             (Value::Null, Value::String(v), Ok(value)) if stringify(&value) == *v => {}
-            // Nesting serde_json can't hold: V8 parses it, Rust says so.
-            (Value::Null, Value::Null, Err(e)) if c["depth"].as_u64() >= Some(128) => {
+            // Past 127 levels the recording has no value, only the depth:
+            // what was read is written back the same. Past 256 Rust stops
+            // (GF383).
+            (Value::Null, Value::Null, Ok(value))
+                if matches!(c["depth"].as_u64(), Some(128..=256)) && stringify(&value) == input => {
+            }
+            (Value::Null, Value::Null, Err(e)) if c["depth"].as_u64() > Some(256) => {
                 assert!(e.starts_with("recursion limit exceeded"), "{e}");
             }
             (_, _, got) => failures.push(format!(

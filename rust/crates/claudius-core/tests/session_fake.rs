@@ -3854,6 +3854,27 @@ async fn consecutive_recoveries_carry_their_dropped_tool_calls_forward() {
     f.mgr.remove(id).await;
 }
 
+/// GF745: a label cut through an emoji reaches the CLI as the TS writes it,
+/// half the pair as its escape.
+#[tokio::test]
+async fn a_cut_label_sends_half_an_emoji_as_its_escape() {
+    let id = "4b2f7f3e-9c1d-4e5a-8b6c-1d2e3f4a5c21";
+    let f = fixture();
+    poisoned_transcript(&f, id);
+    f.mgr.get_or_resume(id).await.expect("resumed");
+    let command = format!("{}\u{1f600} and more", "a".repeat(112));
+    let input = json!({ "command": command });
+    let label = claudius_core::thinking_replay::describe_tool_use("Bash", Some(&input));
+    f.mgr
+        .recover_in_place(id, "a0", "once more", &[label])
+        .await
+        .unwrap();
+    let raw = || std::fs::read_to_string(&f.log).unwrap_or_default();
+    eventually(20, "the re-sent prompt", || raw().contains("aaaa")).await;
+    assert!(raw().contains("aaa\\ud83d\u{2026}"), "{}", raw());
+    f.mgr.remove(id).await;
+}
+
 /// GF705: the failed turn's own message goes again, with its picture, and one
 /// sent while it ran follows it. The request before it stays answered.
 #[tokio::test]

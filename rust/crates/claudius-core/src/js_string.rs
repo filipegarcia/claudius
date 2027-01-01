@@ -280,8 +280,8 @@ pub fn to_js_number(v: Option<&Value>) -> Result<f64, NoPrimitive> {
 /// the message of V8's `SyntaxError` ([`claudius_agent::js::json_parse_lone`]
 /// with the stand-in). As with [`claudius_agent::js::json_parse`], a number
 /// past the `f64` range is `null` (JS `Infinity`, which `JSON.stringify`
-/// writes as `null`), and nesting past serde_json's 128 levels is an `Err`
-/// where V8 parses it.
+/// writes as `null`), and nesting past [`js::MAX_READ_DEPTH`] levels is
+/// an `Err` where V8 parses it.
 pub fn parse(text: &str) -> Result<Value, String> {
     js::json_parse_lone(text, |u, out| out.push(lone(u)))
 }

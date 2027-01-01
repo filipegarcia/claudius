@@ -41,18 +41,11 @@ fn fixture() -> Value {
 
 /// Fallback requests where Rust answers otherwise, and what it answers
 /// instead (from the recorded body).
-const DIFFERENCES: &[(&str, &str)] = &[
-    (
-        "a lone surrogate escape in an id",
-        "`JSON.parse` keeps the lone surrogate, which `JSON.stringify` writes back \
+const DIFFERENCES: &[(&str, &str)] = &[(
+    "a lone surrogate escape in an id",
+    "`JSON.parse` keeps the lone surrogate, which `JSON.stringify` writes back \
          as `\\ud800`; `js::json_parse` reads it as U+FFFD",
-    ),
-    (
-        "nesting past 128 elsewhere",
-        "V8 parses any depth; serde_json stops at 128 levels, so the file doesn't \
-         load and no curation applies",
-    ),
-];
+)];
 
 /// Keys the SDK host adds to the CLI env that the Rust host doesn't.
 const ENV_DIFFERENCES: &[(&str, &str)] = &[(
@@ -263,18 +256,6 @@ fn want_of(got: &Value) -> Value {
     }
 }
 
-/// The plain fallback answer (no settings file): what Rust serves for a
-/// settings file that loads in V8 but not here.
-fn rust_fallback_body(fx: &Value) -> Value {
-    fx["fallback"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["name"] == "no settings.json")
-        .unwrap()["got"]
-        .clone()
-}
-
 #[test]
 fn fallback_replays_the_ts_golden() {
     let fx = fixture();
@@ -290,16 +271,9 @@ fn fallback_replays_the_ts_golden() {
         }
         let got = get(server.port, "/api/models");
         let mut want = want_of(&c["got"]);
-        match name {
-            "a lone surrogate escape in an id" => {
-                let body = want["body"]
-                    .as_str()
-                    .unwrap()
-                    .replace("\\ud800", "\u{fffd}");
-                want["body"] = json!(body);
-            }
-            "nesting past 128 elsewhere" => want = rust_fallback_body(&fx),
-            _ => {}
+        if name == "a lone surrogate escape in an id" {
+            let body = want["body"].as_str().unwrap();
+            want["body"] = json!(body.replace("\\ud800", "\u{fffd}"));
         }
         if got != want {
             failures.push(format!("{name}\n  want {want}\n  got  {got}"));

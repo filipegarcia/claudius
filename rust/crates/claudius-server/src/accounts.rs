@@ -35,7 +35,7 @@ use claudius_core::accounts::{AccountsError, AccountsStore, NewAccount};
 use claudius_core::claude_global_config;
 use claudius_core::fetch::HttpsClient;
 use claudius_core::session_manager::{Hold, SessionManager};
-use claudius_core::{in_use, log};
+use claudius_core::{in_use, js_string, log};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -66,7 +66,7 @@ fn json_text(status: u16, body: &Value) -> Response {
     (
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         [(header::CONTENT_TYPE, "application/json")],
-        js::stringify(body),
+        js_string::stringify(body),
     )
         .into_response()
 }
@@ -119,7 +119,7 @@ pub fn post_accounts(
     profile_info: &ProfileInfoResolver,
     body: &[u8],
 ) -> RouteAnswer {
-    let Ok(b) = JsonBody::parse_or_message(body) else {
+    let Ok(b) = js_string::parse(&JsonBody::text(body)) else {
         return error(400, "invalid JSON");
     };
     if b.is_null() {
@@ -169,7 +169,7 @@ async fn add(State(app): State<AppState>, body: Bytes) -> Response {
 /// (`notifyActiveAccountChanged`). A store error is a 400 with its message;
 /// what was written before it stays.
 pub fn patch_accounts(store: &AccountsStore, mgr: &SessionManager, body: &[u8]) -> RouteAnswer {
-    let Ok(b) = JsonBody::parse_or_message(body) else {
+    let Ok(b) = js_string::parse(&JsonBody::text(body)) else {
         return error(400, "invalid JSON");
     };
     if b.is_null() {

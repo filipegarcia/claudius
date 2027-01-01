@@ -291,12 +291,21 @@ fn parse_definition(v: ValueRef<'_>) -> Option<Value> {
         // `JSON.parse(5)` is 5, `JSON.parse(null)` null: never a definition.
         ValueRef::Integer(_) | ValueRef::Real(_) | ValueRef::Null => return None,
     };
-    json_parse(&text).ok()
+    json_parse_js(&text).ok()
 }
 
 /// `listDbAgents(cwd)`: the valid rows in `name` order; none when the DB or
 /// the table is missing.
 pub fn list_db_agents(cwd: &str) -> Vec<DbAgentRow> {
+    stored_db_agents(cwd)
+        .iter()
+        .map(js_string::lossy_value)
+        .collect()
+}
+
+/// [`list_db_agents`] with half an emoji kept, for [`js_string::stringify`]
+/// (GF763).
+pub fn stored_db_agents(cwd: &str) -> Vec<DbAgentRow> {
     let Ok(handle) = db::open_db(cwd, db::Mode::ReadOnly) else {
         return Vec::new();
     };
@@ -330,7 +339,7 @@ pub fn list_db_agents(cwd: &str) -> Vec<DbAgentRow> {
 /// `loadDbAgentsForOptions(cwd)`: name → definition for `Options.agents`,
 /// `None` when there are no rows.
 pub fn load_db_agents_for_options(cwd: &str) -> Option<Value> {
-    let rows = list_db_agents(cwd);
+    let rows = stored_db_agents(cwd);
     if rows.is_empty() {
         return None;
     }

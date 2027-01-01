@@ -12,9 +12,8 @@
 //! (every file under `~/.claude`, the timers, in-flight jobs, live runs,
 //! bus calls, subscriber events and CLI logs) must match the recording.
 //!
-//! The two recorded differences (`diff` on a step) are checked as such: a
-//! lone surrogate reads as U+FFFD (and is written that way), and a job id
-//! whose run files would land outside the schedule root is refused.
+//! The recorded difference (`diff: "escape"` on a step) is checked as such: a
+//! job id whose run files would land outside the schedule root is refused.
 //!
 //! The recording stubbed `process.pid` as [`REC_PID`] and `process.uptime()`
 //! so each scenario's `processStartedAt` is its `procStart`. Here the
@@ -33,6 +32,7 @@ use std::time::Duration;
 
 use claudius_agent::js;
 use claudius_core::cron::Zone;
+use claudius_core::js_string;
 use claudius_core::scheduler::{
     Clock, RunFinished, RunUnsubscribe, RunnerOptions, Scheduler, SchedulerConfig, TokioClock,
 };
@@ -807,8 +807,9 @@ async fn the_scheduler_matches_the_golden() {
                     "{at}"
                 ),
                 (Some("escape"), "listRuns") => assert_eq!(got, Some(json!({"ok": []})), "{at}"),
+                // Read as the fixture is; the files below hold the escape.
                 _ => assert_eq!(
-                    got.as_ref().map(js::stringify),
+                    got.map(|v| js::stringify(&js_string::lossy_value(&v))),
                     step.get("result").map(js::stringify),
                     "{at}"
                 ),
@@ -817,15 +818,7 @@ async fn the_scheduler_matches_the_golden() {
             // The snapshot: what the recording last saw, updated by this
             // step's when it recorded one.
             if let Some(snap) = step.get("snap") {
-                let mut files = snap["files"].clone();
-                if diff == Some("lone surrogate") {
-                    for e in files["set"].as_array_mut().unwrap() {
-                        if let Some(t) = e[1].as_str() {
-                            e[1] = json!(t.replace("\\ud800", "\u{fffd}"));
-                        }
-                    }
-                }
-                apply(&mut want_files, &files, |p| !escaped(p));
+                apply(&mut want_files, &snap["files"], |p| !escaped(p));
                 apply(&mut want_cli, &snap["cli"], |_| true);
                 let mut state = snap.as_object().unwrap().clone();
                 state.remove("files");

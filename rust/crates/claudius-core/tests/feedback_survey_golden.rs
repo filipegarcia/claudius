@@ -124,12 +124,6 @@ fn decisions_match() {
 
 // ─────────────────────────────── offers ───────────────────────────────
 
-/// Where Rust knowingly differs from the recording.
-const KNOWN: &[(&str, &str)] = &[(
-    "nesting past 128 elsewhere",
-    "serde_json refuses nesting past 128 levels, which JSON.parse reads: the file counts as {}, so the default rate applies",
-)];
-
 /// A [`FeedbackSurvey`] on a pinned clock and roll, counting the reads of
 /// both.
 struct Pinned {
@@ -245,7 +239,7 @@ fn offers_match() {
     let _settings = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
     let scenarios = fixture()["offers"].as_array().unwrap();
     assert!(scenarios.len() >= 15);
-    let (mut checked, mut known_seen) = (0, 0);
+    let mut checked = 0;
     for sc in scenarios {
         let name = sc["name"].as_str().unwrap();
         let p = Pinned::new();
@@ -257,20 +251,6 @@ fn offers_match() {
                 Some(n) => n.as_u64().unwrap() as usize,
                 None => step["events"].as_array().unwrap().len(),
             };
-            if let Some((_, why)) = KNOWN
-                .iter()
-                .find(|(n, _)| Some(*n) == step["name"].as_str())
-            {
-                // The default rate, whatever the file says.
-                let roll = step["mathRandom"].as_f64().unwrap();
-                assert_eq!(
-                    got.offered,
-                    usize::from(roll < DEFAULT_FEEDBACK_SURVEY_RATE),
-                    "{label}: {why}"
-                );
-                known_seen += usize::from(got.offered != want_offered);
-                continue;
-            }
             if step.get("events").is_some() {
                 let want: Vec<String> = step["events"]
                     .as_array()
@@ -293,10 +273,6 @@ fn offers_match() {
         }
     }
     write_settings(&w.home, &Value::Null);
-    assert!(
-        known_seen > 0,
-        "a KNOWN difference matches now: drop it from KNOWN"
-    );
     assert!(checked >= 215, "only {checked} steps matched");
 }
 

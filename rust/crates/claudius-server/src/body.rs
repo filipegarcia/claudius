@@ -35,8 +35,8 @@
 //!   Infinity apart from `null` use [`JsonBody::lenient_overflow`] or
 //!   [`JsonBody::parse_or_message_overflow`]).
 //!
-//! Nesting past `serde_json`'s 127 levels is still rejected where V8 accepts
-//! it.
+//! Nesting past [`claudius_agent::js::MAX_READ_DEPTH`] levels is still rejected
+//! where V8 accepts it.
 
 use std::borrow::Cow;
 

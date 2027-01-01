@@ -57,13 +57,6 @@ const KNOWN: &[(&str, u16, &str)] = &[
         400,
         "{\"error\":\"unknown branch: \u{fffd}x\",\"code\":\"git-failed\"}",
     ),
-    // `JsonBody` (serde_json) stops at 128 levels of nesting, where V8's
-    // `JSON.parse` takes any depth: the body reads as malformed (`{}`).
-    (
-        "200-deep body",
-        400,
-        "{\"error\":\"name (string) required\"}",
-    ),
 ];
 
 /// The options git may see; anything else starting with `-` is a name or a

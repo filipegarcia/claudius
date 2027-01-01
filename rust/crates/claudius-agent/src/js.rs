@@ -536,9 +536,9 @@ pub fn dedupe(items: Vec<Value>) -> Vec<Value> {
 /// (`"\ud800"`) becomes U+FFFD, as it does when the JS string is written out
 /// as UTF-8 (`Buffer.from`, a file, the CLI's stdin). A number out of `f64`
 /// range (`1e400`, JS `Infinity`) becomes `null`, which is what
-/// `JSON.stringify` writes for it. Nesting past serde_json's 127 levels is
-/// still an `Err`, with serde_json's message, where V8 parses it; [`read`]
-/// takes it.
+/// `JSON.stringify` writes for it. Nesting past [`MAX_READ_DEPTH`] levels is
+/// an `Err`, with serde_json's message, where V8 parses it; [`read`] takes
+/// it.
 pub fn json_parse(text: &str) -> Result<Value, String> {
     json_parse_lone(text, |_, out| out.push_str("\\ufffd"))
 }
@@ -552,9 +552,15 @@ pub fn json_parse_lone(text: &str, lone: fn(u16, &mut String)) -> Result<Value, 
     if let Some(message) = json_parse_error(text) {
         return Err(message);
     }
-    serde_json::from_str(text)
-        .or_else(|_| serde_json::from_str(&representable(text, lone)))
-        .map_err(|e| e.to_string())
+    serde_json::from_str(text).or_else(|e| {
+        let read = build(&representable(text, lone));
+        // What is cut must not be written back.
+        if read.cut {
+            Err(e.to_string())
+        } else {
+            Ok(read.value)
+        }
+    })
 }
 
 /// `JSON.parse(line)` for one stream-json line, as the CLI reads its stdin:
@@ -593,7 +599,8 @@ pub struct Read {
 /// line can't hide a chat's history, hang a turn or overflow the stack.
 ///
 /// Files that are written back (settings and the like) and request bodies
-/// use [`json_parse`], which refuses deep nesting instead of cutting it.
+/// use [`json_parse`], which refuses what is nested deeper instead of cutting
+/// it.
 pub fn read(text: &str) -> Result<Read, String> {
     read_with(text, |_, out| out.push_str("\\ufffd"))
 }
@@ -1468,6 +1475,19 @@ mod tests {
             stringify_lone(&read),
             text.replace(r"\ud83d\ude00", "\u{1f600}")
         );
+    }
+
+    /// GF383: what is written back is read whole as deep as [`read`] goes, and
+    /// refused below that, never cut.
+    #[test]
+    fn json_parse_reads_past_127_levels() {
+        for object in [false, true] {
+            for n in [127, 128, 200, MAX_READ_DEPTH] {
+                let text = nested(n, object);
+                assert_eq!(json_parse(&text).map(|v| stringify(&v)), Ok(text));
+            }
+            assert!(json_parse(&nested(MAX_READ_DEPTH + 1, object)).is_err());
+        }
     }
 
     /// Nesting is kept whole down to [`MAX_READ_DEPTH`] and cut below it, and

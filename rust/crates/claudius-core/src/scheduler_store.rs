@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex};
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
+use crate::js_string;
 use crate::scheduler::Clock;
 use crate::settings_load_error::sanitize_json_parse_reason;
 
@@ -405,13 +406,26 @@ impl SchedulerStore {
     /// or one without a `"jobs"` array throws [`StoreError::JobsFileShape`]
     /// (CC 2.1.328) so no write path can silently overwrite the existing jobs.
     pub fn list_jobs(&self) -> Result<Vec<Value>, StoreError> {
+        self.jobs_with(js::json_parse)
+    }
+
+    /// [`Self::list_jobs`] with half an emoji kept ([`js_string`]), to be
+    /// written back or shown by [`js_string::stringify`] (GF763).
+    pub fn stored_jobs(&self) -> Result<Vec<Value>, StoreError> {
+        self.jobs_with(js_string::parse)
+    }
+
+    fn jobs_with(
+        &self,
+        parse: fn(&str) -> Result<Value, String>,
+    ) -> Result<Vec<Value>, StoreError> {
         let jobs_file = self.jobs_file();
         let text = match read_text(&jobs_file) {
             Ok(t) => t,
             Err(e) if e.is_not_found() => return Ok(Vec::new()),
             Err(e) => return Err(e),
         };
-        let parsed = js::json_parse(&text).map_err(|message| {
+        let parsed = parse(&text).map_err(|message| {
             let reason = format!(
                 "it isn't valid JSON ({})",
                 sanitize_json_parse_reason(&message)
@@ -436,7 +450,7 @@ impl SchedulerStore {
         ));
         self.write(
             &tmp,
-            &(js::stringify_pretty(&json!({ "jobs": jobs })) + "\n"),
+            &(js_string::stringify_pretty(&json!({ "jobs": jobs })) + "\n"),
             false,
         )?;
         std::fs::rename(&tmp, &file).map_err(|e| fs_error(e, "rename", Some(&tmp), Some(&file)))
@@ -452,10 +466,16 @@ impl SchedulerStore {
         Ok(find_index(&all, id)?.map(|i| all.swap_remove(i)))
     }
 
+    /// [`Self::get_job`] out of [`Self::stored_jobs`].
+    pub fn stored_job(&self, id: &JsValue) -> Result<Option<Value>, StoreError> {
+        let mut all = self.stored_jobs()?;
+        Ok(find_index(&all, id)?.map(|i| all.swap_remove(i)))
+    }
+
     /// `saveJob(job)`: replace the first job with its id, else append.
     pub fn save_job(&self, job: Value) -> Result<(), StoreError> {
         let _g = self.locked();
-        let mut all = self.list_jobs()?;
+        let mut all = self.stored_jobs()?;
         // `job.id` is only read inside the `findIndex` callback.
         if job.is_null() && !all.is_empty() {
             return Err(StoreError::reading_null("id"));
@@ -468,10 +488,11 @@ impl SchedulerStore {
     }
 
     /// `patchJob(id, patch)`: `{...stored, ...patch, id}` written back and
-    /// returned; `None`, writing nothing, when no job has the id.
+    /// returned (as [`Self::stored_job`] reads it); `None`, writing nothing,
+    /// when no job has the id.
     pub fn patch_job(&self, id: &JsValue, patch: &JobPatch) -> Result<Option<Value>, StoreError> {
         let _g = self.locked();
-        let mut all = self.list_jobs()?;
+        let mut all = self.stored_jobs()?;
         let Some(i) = find_index(&all, id)? else {
             return Ok(None);
         };
@@ -502,7 +523,7 @@ impl SchedulerStore {
     pub fn delete_job(&self, id: &JsValue) -> Result<bool, StoreError> {
         {
             let _g = self.locked();
-            let all = self.list_jobs()?;
+            let all = self.stored_jobs()?;
             let before = all.len();
             let mut kept = Vec::with_capacity(before);
             for j in all {

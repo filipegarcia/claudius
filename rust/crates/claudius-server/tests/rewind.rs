@@ -28,14 +28,6 @@ fn fixture() -> Value {
     .unwrap()
 }
 
-/// Recorded cases where Rust differs, by request body, and why. Each must
-/// still differ, so a fix shows up here.
-const GAPS: &[(&str, &str)] = &[(
-    "{\"userMessageId\":\"u1\",\"deep\":[[[[[[[[[[",
-    "V8 parses nesting past 128 levels; serde_json refuses it, so the body is a 503 \
-         with serde's recursion-limit message instead of a rewind",
-)];
-
 /// How long the `exited` group's CLI stays up after answering `initialize`
 /// before its scripted exit. The recording's fake was node, whose startup
 /// alone outlasted the route's restart, so the rewind always went out to a
@@ -198,13 +190,8 @@ fn replay_group(server: &Server, world: &World, log: &Path, group: &Value) -> us
             lossy += usize::from(wire != want.2);
             want.2 = wire;
         }
-        match GAPS.iter().find(|(prefix, _)| shown.starts_with(prefix)) {
-            Some((_, why)) => assert_ne!(got, want, "{name} case {i}: stale gap: {why}"),
-            None => {
-                assert_eq!(got, want, "{name} case {i}: {shown:?}");
-                matched += 1;
-            }
-        }
+        assert_eq!(got, want, "{name} case {i}: {shown:?}");
+        matched += 1;
     }
     if name == LONE_SURROGATES {
         assert!(
@@ -244,7 +231,7 @@ fn the_route_replays_the_ts_handler() {
         };
         matched += replay_group(&server, &world, &log, group);
     }
-    assert_eq!(matched + GAPS.len(), total);
+    assert_eq!(matched, total);
     assert!(total >= 110, "{total} cases");
     assert!(
         groups.iter().any(|g| g["name"] == LONE_SURROGATES),
