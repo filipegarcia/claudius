@@ -295,6 +295,7 @@ fn the_shift_tab_rule() {
             in_box,
             box_empty,
             in_field,
+            on_control: false,
         })
     };
     // Not the chord, or off the chat page.
@@ -308,4 +309,33 @@ fn the_shift_tab_rule() {
     // No field.
     assert_eq!(t(true, true, false, true, false), ShiftTab::Cycle);
     assert_eq!(t(true, true, false, false, false), ShiftTab::Cycle);
+    // A button, a card, a dialog: back to the control before it.
+    let on_control = ShiftTabTarget {
+        chord: true,
+        on_chat: true,
+        box_empty: true,
+        on_control: true,
+        ..Default::default()
+    };
+    assert_eq!(shift_tab(on_control), ShiftTab::Field);
+}
+
+#[test]
+fn shift_tab_on_a_button_goes_back_to_the_one_before() {
+    let mut app = app();
+    let (shell, _fx, cx) = open(&mut app);
+    focus_box(&shell, cx);
+    let focused = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| window.focused(cx).expect("a focus"))
+    };
+    cx.simulate_keystrokes("tab");
+    settle(cx);
+    let first = focused(cx);
+    cx.simulate_keystrokes("tab");
+    settle(cx);
+    assert_ne!(focused(cx), first);
+    cx.simulate_keystrokes("shift-tab");
+    settle(cx);
+    assert_eq!(focused(cx), first);
+    assert_eq!(mode(&shell, cx), "default");
 }
