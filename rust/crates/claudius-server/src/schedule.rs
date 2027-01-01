@@ -122,6 +122,9 @@ where
     move |State(app): State<AppState>, req: Request| -> Answer {
         let h = h.clone();
         Box::pin(async move {
+            if app.schedule_local && scheduler::enabled() {
+                scheduler::scheduler().started().await;
+            }
             if app.schedule_local && !runs_jobs_here() {
                 return read_only(h, app, req).await;
             }

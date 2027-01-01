@@ -24,6 +24,17 @@ pub(crate) fn watch(lanes: Lanes, cx: &mut App) {
     cx.default_global::<Windows>().0.push(lanes);
 }
 
+/// What the windows keep (`localStorage`) is on disk before the app is gone.
+pub fn save_store(cx: &mut App) {
+    cx.on_app_quit(|_| async {
+        // In the future, not the handler: closing the windows changes it too.
+        if !crate::store::flush(DRAFTS) {
+            eprintln!("claudius-app: the window's settings weren't saved in time");
+        }
+    })
+    .detach();
+}
+
 /// Runs `stop` (the engine's end) when the app quits, once the drafts are
 /// saved. No message leaves its box after that.
 pub fn on_quit(stop: impl Fn() + Clone + 'static, cx: &mut App) {

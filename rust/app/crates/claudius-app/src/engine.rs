@@ -212,15 +212,19 @@ impl Engine {
             });
             sched.set_on_run_finished(Some(Arc::new(scheduler::record_on_bus)));
             sched.set_forced(opts.scheduler == SchedulerMode::On);
-            if let Err(e) = sched.boot() {
-                eprintln!("claudius-app: [scheduler] boot failed: {e}");
-            }
-            if !sched.runs_jobs() && sched.lock().state() == LockState::Elsewhere {
-                eprintln!(
-                    "claudius-app: [scheduler] jobs run in another Claudius process; the Schedule page is read-only until this one takes over"
-                );
-                sched.retry_until_owner(opts.scheduler_retry.unwrap_or(SCHEDULER_RETRY));
-            }
+            // Not on this thread: the window waits for it (GP29).
+            let retry = opts.scheduler_retry.unwrap_or(SCHEDULER_RETRY);
+            sched.boot_in_background(move |sched, booted| {
+                if let Err(e) = booted {
+                    eprintln!("claudius-app: [scheduler] boot failed: {e}");
+                }
+                if !sched.runs_jobs() && sched.lock().state() == LockState::Elsewhere {
+                    eprintln!(
+                        "claudius-app: [scheduler] jobs run in another Claudius process; the Schedule page is read-only until this one takes over"
+                    );
+                    sched.retry_until_owner(retry);
+                }
+            });
         }
         let state = AppState::new(mgr, None, opts.dev_routes).with_local_schedule();
         Engine {
@@ -240,6 +244,8 @@ impl Engine {
     pub async fn shutdown(&self) {
         claudius_agent::begin_exit();
         if self.scheduler {
+            // A boot still under way would arm jobs after the shutdown.
+            scheduler::scheduler().started().await;
             scheduler::scheduler().shutdown().await;
         }
         claudius_core::preview_server::shutdown().await;

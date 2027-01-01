@@ -425,6 +425,8 @@ pub struct Scheduler {
     forced: AtomicBool,
     /// [`Scheduler::retry_until_owner`]'s task.
     retry: Mutex<Option<AbortHandle>>,
+    /// Whether [`Scheduler::boot_in_background`]'s boot isn't over yet.
+    starting: tokio::sync::watch::Sender<bool>,
 }
 
 /// The process-wide scheduler (`globalThis.__claudiusScheduler`), on
@@ -627,6 +629,7 @@ impl Scheduler {
             lock: SchedulerLock::new(root),
             forced: AtomicBool::new(false),
             retry: Mutex::new(None),
+            starting: tokio::sync::watch::Sender::new(false),
         })
     }
 
@@ -706,6 +709,36 @@ impl Scheduler {
             *settled = None;
         }
         r
+    }
+
+    /// [`Self::boot`] on a thread of its own, then `then` with its answer:
+    /// it reads every job's runs, too much for an app's main thread. Until
+    /// both are through [`Self::started`] waits. Call it inside a tokio
+    /// runtime.
+    pub fn boot_in_background(
+        self: &Arc<Self>,
+        then: impl FnOnce(&Arc<Self>, Result<(), StoreError>) + Send + 'static,
+    ) {
+        /// Says so after a panic too.
+        struct Over(Arc<Scheduler>);
+        impl Drop for Over {
+            fn drop(&mut self) {
+                self.0.starting.send_replace(false);
+            }
+        }
+        self.starting.send_replace(true);
+        let over = Over(self.clone());
+        tokio::task::spawn_blocking(move || {
+            let r = over.0.boot();
+            then(&over.0, r);
+        });
+    }
+
+    /// Waits for [`Self::boot_in_background`], if it is under way: before
+    /// that, [`Self::runs_jobs`] says nothing.
+    pub async fn started(&self) {
+        let mut starting = self.starting.subscribe();
+        let _ = starting.wait_for(|s| !*s).await;
     }
 
     fn boot_once(self: &Arc<Self>) -> Result<(), StoreError> {

@@ -339,6 +339,7 @@ fn main() -> anyhow::Result<()> {
             claudius_app::init(ThemeName::DEFAULT, cx);
             // Not in `init`: no test asks macOS for anything.
             claudius_app::app_nap::hold(cx);
+            claudius_app::quit::save_store(cx);
             // The text fields' spelling: macOS's spell checker (U18c1a). Not
             // in `init`, so the tests' screenshots don't depend on the
             // machine's dictionary.

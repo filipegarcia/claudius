@@ -59,7 +59,9 @@ fn child_engine_holds_the_lock() {
     };
     assert!(claudius_core::paths::set_home_override(home.clone()));
     let backend = engine(Duration::from_secs(30));
-    let owner = scheduler::scheduler().runs_jobs();
+    let sched = scheduler::scheduler();
+    backend.handle().block_on(sched.started());
+    let owner = sched.runs_jobs();
     let ready = json!({"owner": owner, "pid": std::process::id()});
     std::fs::write(home.join("child-ready.tmp"), ready.to_string()).unwrap();
     std::fs::rename(home.join("child-ready.tmp"), home.join("child-ready")).unwrap();
@@ -129,6 +131,7 @@ fn two_engines_on_one_home_give_one_owner_and_a_dead_owner_is_taken_over() {
     let backend = engine(Duration::from_millis(200));
     let t = backend.transport(Arc::new(CookieJar::new()));
     let sched = scheduler::scheduler();
+    backend.handle().block_on(sched.started());
     assert!(!sched.runs_jobs(), "both engines run the jobs");
     assert!(sched.debug_state().timers.is_empty());
 

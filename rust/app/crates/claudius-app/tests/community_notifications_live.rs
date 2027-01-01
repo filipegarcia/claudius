@@ -274,6 +274,7 @@ fn the_community_notifications_run_app_wide_over_a_local_chat_server() {
     ));
 
     // ── the store: the bell and the watermarks
+    claudius_app::store::flush(std::time::Duration::from_secs(5));
     let stored: Value =
         serde_json::from_str(&std::fs::read_to_string(&store_path).unwrap()).unwrap();
     assert_eq!(stored["claudius.community.notifications.enabled"], "1");
