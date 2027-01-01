@@ -1664,7 +1664,49 @@ async fn queue_delete(
     if row.from_goal {
         out["fromGoal"] = json!(true);
     }
-    ok(out)
+    let kept = Unread(Some((s.cwd.clone(), s.id.clone(), out.clone())));
+    let (mut head, body) = ok(out).into_parts();
+    let Ok(text) = axum::body::to_bytes(body, usize::MAX).await else {
+        return crate::body::thrown();
+    };
+    head.headers
+        .insert(header::CONTENT_LENGTH, text.len().into());
+    head.extensions.insert(crate::compress::AsItIs);
+    let chunk = futures::stream::once(async move {
+        kept.read();
+        Ok::<_, std::convert::Infallible>(text)
+    });
+    Response::from_parts(head, Body::from_stream(chunk))
+}
+
+/// A message taken out of the queue whose text is only in the answer: Edit
+/// puts it back in the composer. Dropped before the answer is read, as when
+/// the connection is gone, it goes to the chat's draft, in front of what is
+/// there (GF664; the TS loses it). Not back to the queue: a cancelled message
+/// must not be sent.
+struct Unread(Option<(String, String, Value)>);
+
+impl Unread {
+    fn read(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Unread {
+    fn drop(&mut self) {
+        let Some((cwd, id, row)) = self.0.take() else {
+            return;
+        };
+        let save = move || {
+            if let Err(e) = sessions_db::put_back_in_draft(&cwd, &id, &row) {
+                tracing::warn!(target: log::API, "[api/sessions/queue] a message nobody received: {e:#}");
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(rt) => drop(rt.spawn_blocking(save)),
+            Err(_) => save(),
+        }
+    }
 }
 
 async fn queue_move(

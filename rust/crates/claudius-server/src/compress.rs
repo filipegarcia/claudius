@@ -65,6 +65,11 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
     any
 }
 
+/// An answer's extension: its body says when it is read, and the layer must
+/// not be the one that reads it.
+#[derive(Clone)]
+pub struct AsItIs;
+
 /// A whole text answer that isn't compressed yet and sets no cookie.
 fn fits(res: &Response) -> bool {
     let h = res.headers();
@@ -82,6 +87,7 @@ fn fits(res: &Response) -> bool {
             )
     };
     res.status() == StatusCode::OK
+        && res.extensions().get::<AsItIs>().is_none()
         && h.get(header::CONTENT_TYPE).is_some_and(text)
         && !h.contains_key(header::CONTENT_ENCODING)
         && !h.contains_key(header::SET_COOKIE)
