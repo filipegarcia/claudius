@@ -917,15 +917,7 @@ impl AccountsStore {
         &self,
         profile: &AccountProfile,
     ) -> Result<HashMap<String, String>, AccountsError> {
-        let base = std::env::vars_os()
-            .map(|(k, v)| {
-                (
-                    k.to_string_lossy().into_owned(),
-                    v.to_string_lossy().into_owned(),
-                )
-            })
-            .collect();
-        self.build_env_for_profile_from(profile, base)
+        self.build_env_for_profile_from(profile, claudius_agent::process_env())
     }
 
     /// `buildEnvForProfile` over `base` (TS `process.env`): [`SCRUBBED_ENV`]

@@ -1790,7 +1790,7 @@ pub fn build_query_env(
 ) -> HashMap<String, String> {
     let mut env: HashMap<String, String> = env_override
         .cloned()
-        .unwrap_or_else(|| std::env::vars().collect());
+        .unwrap_or_else(claudius_agent::process_env);
     // CC 2.1.331: drop the desktop host's ELECTRON_RUN_AS_NODE (see host_env.rs).
     crate::host_env::scrub_host_env_in_place(&mut env);
     env.insert("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "1".into());

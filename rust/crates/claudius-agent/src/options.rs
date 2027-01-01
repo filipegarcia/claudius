@@ -360,6 +360,15 @@ pub fn tidy_ld_library_path(env: &mut HashMap<String, String>, linux: bool) {
     }
 }
 
+/// This process's environment, as Node's `process.env` reads it: what isn't
+/// UTF-8 in a name or a value becomes U+FFFD. (`std::env::vars` panics.)
+pub fn process_env() -> HashMap<String, String> {
+    let text = |s: std::ffi::OsString| s.to_string_lossy().into_owned();
+    std::env::vars_os()
+        .map(|(k, v)| (text(k), text(v)))
+        .collect()
+}
+
 impl Options {
     /// SDK-hosted MCP servers (split out of `mcp_servers`).
     pub fn sdk_mcp_servers(&self) -> IndexMap<String, Arc<dyn SdkMcpServer>> {
@@ -644,7 +653,7 @@ impl Options {
     /// Linux `LD_LIBRARY_PATH` ([`tidy_ld_library_path`]), and keep Bun's
     /// crash reporter off unless the env chose otherwise.
     pub fn to_env(&self) -> HashMap<String, String> {
-        self.env_over(|| std::env::vars().collect())
+        self.env_over(process_env)
     }
 
     /// [`Self::to_env`] with `inherited` standing in for the process env.
