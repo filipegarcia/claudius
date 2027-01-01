@@ -23,6 +23,8 @@
 //! `tests/worktrees_golden.rs`, `tests/fork_worktree_index_io.rs` and
 //! `claudius-server/tests/worktrees_fork.rs`.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
@@ -282,6 +284,7 @@ pub async fn create_fork_worktree(source_cwd: &str, fork_id: &str) -> Result<For
     // Re-read right before the write (another fork may have landed). A
     // failure skips the record rather than dropping every other fork: the
     // fork runs in its worktree, it just isn't remembered for a resume.
+    let _one = changing_index();
     let recorded = read_index().and_then(|mut forks| {
         if let Value::Object(m) = &mut forks {
             let assoc = json!({"cwd": target, "branch": branch, "sourceCwd": repo_root});
@@ -498,6 +501,13 @@ pub fn read_index() -> Result<Value, FsError> {
     Ok(Value::Object(Map::new()))
 }
 
+/// Held from reading the index to writing it: of two forks at once, the TS
+/// can lose one's record (GF216). Not across an `await`.
+fn changing_index() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// `writeIndex({version: 1, forks})`: the root made, then the index saved
 /// through a temp file ([`atomic_write::replace`]).
 fn write_index(forks: &Value) -> Result<(), FsError> {
@@ -523,6 +533,7 @@ pub fn index_read_failure_reason(e: &FsError) -> String {
 /// transcript's cwd. Returns the inherited worktree `cwd` when one was
 /// copied, or `None`.
 pub fn inherit_fork_worktree(source_id: &str, fork_id: &str) -> Option<String> {
+    let _one = changing_index();
     let copied = (|| -> Result<Option<String>, FsError> {
         let mut forks = read_index()?;
         let Value::Object(m) = &mut forks else {
@@ -609,11 +620,11 @@ pub async fn repair(from: &str, to: &str) -> Result<(), String> {
 /// the workspace there (GF500). One whose worktree was in the old folder and
 /// is only in the new one now is looked for there. Not in the TS.
 pub fn source_moved(from_root: &str, to_root: &str) -> Result<(), FsError> {
+    let _one = changing_index();
     let mut forks = read_index()?;
     let Value::Object(m) = &mut forks else {
         return Ok(());
     };
-    let is_dir = |p: &str| std::fs::metadata(p).is_ok_and(|m| m.is_dir());
     let mut changed = false;
     for assoc in m.values_mut().filter_map(Value::as_object_mut) {
         let source = assoc.get("sourceCwd").and_then(Value::as_str);
@@ -634,6 +645,47 @@ pub fn source_moved(from_root: &str, to_root: &str) -> Result<(), FsError> {
     if changed { write_index(&forks) } else { Ok(()) }
 }
 
+fn is_dir(p: &str) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+/// Where the fork `session_id` runs, `(cwd, sourceCwd)`; `None` when it isn't
+/// a fork with a worktree. The TS takes a worktree that is gone, one whose
+/// record was lost and an index that can't be read for no worktree, and the
+/// fork goes on in the main checkout (GF498). Here a folder that is gone is
+/// still the answer, and the start then says that it is. `Err` says that the
+/// index can't be read, where that matters.
+pub fn fork_home(session_id: &str) -> Result<Option<(String, Option<String>)>, String> {
+    let index = read_index();
+    let assoc = index.as_ref().ok().and_then(|f| f.get(session_id));
+    if let Some(cwd) = assoc.and_then(|a| a.get("cwd")).and_then(Value::as_str) {
+        let source = assoc.and_then(|a| a.get("sourceCwd"));
+        let source = source.and_then(Value::as_str).map(str::to_owned);
+        return Ok(Some((cwd.to_owned(), source)));
+    }
+    // Its own folder has its name.
+    let root = fork_worktrees_root();
+    let own = node_path::join(&[&root, &fork_worktree_ids(session_id).1]);
+    if let Ok(link) = node_fs::read_to_string(&node_path::join(&[&own, ".git"])) {
+        let git_dir = link.trim().strip_prefix("gitdir: ");
+        let source = git_dir.and_then(|g| g.split_once("/.git/worktrees/"));
+        return Ok(Some((own, source.map(|(repo, _)| repo.to_owned()))));
+    }
+    let Err(e) = index else {
+        return Ok(None);
+    };
+    // A rewind of a fork runs in the fork's.
+    let transcript = crate::sessions_store::transcript_file(session_id, None);
+    let text = transcript.and_then(|f| crate::transcript::read_file(&f).ok());
+    if text.is_some_and(|t| t.contains(&format!("{root}/fork-"))) {
+        return Err(format!(
+            "This chat may have its own worktree, but {}. Nothing was started.",
+            index_read_failure_reason(&e)
+        ));
+    }
+    Ok(None)
+}
+
 /// `forkWorktreeCwd(sessionId)` → `(cwd, sourceCwd)` when the fork's
 /// worktree still exists (`fs.stat`: a folder). `sourceCwd` is `None` when
 /// absent or not a string (the TS still uses `cwd` and matches no
@@ -647,7 +699,7 @@ pub fn fork_worktree_cwd(session_id: &str) -> Result<Option<(String, Option<Stri
     let Some(cwd) = assoc.get("cwd").and_then(Value::as_str) else {
         return Ok(None);
     };
-    if !std::fs::metadata(cwd).is_ok_and(|m| m.is_dir()) {
+    if !is_dir(cwd) {
         return Ok(None);
     }
     let source = assoc

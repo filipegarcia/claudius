@@ -225,6 +225,11 @@ fn unstamp_row(text: Option<String>, t0: i64, t1: i64) -> Option<String> {
     let Ok(Value::Object(mut bag)) = js::json_parse(&text) else {
         return Some(text);
     };
+    // Only Rust keeps the chat's own model (GF551).
+    let text = match bag.shift_remove("pickedModel") {
+        Some(_) => js::stringify(&Value::Object(bag.clone())),
+        None => text,
+    };
     match bag.get("permissionModeAt").and_then(Value::as_f64) {
         Some(at) if at >= t0 as f64 && at <= t1 as f64 => {
             bag.insert("permissionModeAt".into(), json!("$NOW"));

@@ -26,7 +26,14 @@ fn fixture() -> Value {
 /// Where Rust answers differently on purpose: (scenario, label, nth result
 /// with that label) → what Rust records. TS never answers a command still
 /// queued at `dispose()`; Rust answers it like a call after the dispose.
+/// After an `exit` TS starts again in the session's folder, Rust in the
+/// shell's last one (GF707).
 fn deviation(scenario: &str, label: &str) -> Option<Value> {
+    if (scenario, label) == ("exit", "fresh") {
+        return Some(
+            json!({"stdout": "$TMP/d", "stderr": "", "exitCode": 0, "truncated": false, "timedOut": false}),
+        );
+    }
     (scenario == "dispose" && label == "b").then(|| {
         json!({"stdout": "", "stderr": "BashSession destroyed", "exitCode": -1, "truncated": false, "timedOut": false})
     })
