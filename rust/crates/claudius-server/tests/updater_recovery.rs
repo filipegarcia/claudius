@@ -603,3 +603,43 @@ fn a_hanging_step_can_be_stopped_and_has_a_limit() {
     assert_eq!(w.apply()["kind"], "applied");
     w.assert_done();
 }
+
+/// GF404: `next build` empties `.next` first; a failed one doesn't leave it so.
+#[test]
+fn a_failed_build_leaves_the_old_one() {
+    let mut w = World::new();
+    for (file, text) in [
+        ("prerender-manifest.json", "old"),
+        ("server/app/page.js", "old page"),
+        ("cache/big", "cache"),
+    ] {
+        w.write(&format!("install/.next/{file}"), text);
+    }
+    std::os::unix::fs::symlink("../gone", w.dir.join("install/.next/link")).unwrap();
+    let build = "[ \"$1\" = run ] || exit 0\nrm -rf .next/server .next/prerender-manifest.json .next/link\nmkdir -p .next/server; echo new > .next/new.js\n";
+    w.write("bun.sh", format!("{build}exit 1\n"));
+    assert_eq!(w.apply()["kind"], "error");
+    assert_eq!(w.read("install/.next/server/app/page.js"), "old page");
+    assert_eq!(w.read("install/.next/prerender-manifest.json"), "old");
+    let link = w.dir.join("install/.next/link");
+    assert_eq!(std::fs::read_link(link).unwrap(), Path::new("../gone"));
+    assert!(!w.dir.join("install/.next/new.js").exists());
+    assert_eq!(w.read("install/.next/cache/big"), "cache");
+
+    // One that was cut off: its copy goes back, but not over a newer build.
+    w.write("bun.sh", "exit 1\n");
+    let copy = "install/.claudius/updater/built-next";
+    w.write(&format!("{copy}/prerender-manifest.json"), "older");
+    assert_eq!(w.apply()["kind"], "error");
+    assert_eq!(w.read("install/.next/prerender-manifest.json"), "old");
+    std::fs::remove_file(w.dir.join("install/.next/prerender-manifest.json")).unwrap();
+    w.write(&format!("{copy}/prerender-manifest.json"), "older");
+    assert_eq!(w.apply()["kind"], "error");
+    assert_eq!(w.read("install/.next/prerender-manifest.json"), "older");
+
+    w.write("bun.sh", build);
+    assert_eq!(w.apply()["kind"], "applied");
+    assert_eq!(w.read("install/.next/new.js"), "new\n");
+    assert!(!w.dir.join("install/.next/server/app").exists());
+    assert!(!w.dir.join("install/.claudius/updater/built-next").exists());
+}

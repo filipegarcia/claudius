@@ -12,6 +12,7 @@
 //! whatever shape they have.
 
 pub mod apply;
+pub mod built;
 pub mod child;
 pub mod detect;
 pub mod edits;

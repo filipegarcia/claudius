@@ -50,6 +50,7 @@ use serde_json::{Map, Value};
 
 use crate::customization_auto_fix::replace_all;
 use crate::customization_files;
+use crate::updater::built;
 use crate::updater::child::{self, Bounds};
 use crate::updater::detect::{self, CheckResult};
 use crate::updater::edits::{self, Back};
@@ -454,6 +455,15 @@ impl Run {
     }
 }
 
+/// A step of [`built`], off the runtime.
+async fn with_build(root: &str, step: fn(&str) -> std::io::Result<()>) -> Result<(), String> {
+    let at = root.to_owned();
+    let done = tokio::task::spawn_blocking(move || step(&at)).await;
+    done.map_err(std::io::Error::other)
+        .and_then(|r| r)
+        .map_err(|e| format!("the current build can't be kept or put back: {e}"))
+}
+
 async fn run_apply(opts: ApplyOptions) -> ApplyResult {
     let root = root::install_root();
     // Both reads are outside the `try`: a file that can't be read escapes.
@@ -464,6 +474,8 @@ async fn run_apply(opts: ApplyOptions) -> ApplyResult {
         });
     }
     let file = settings::read_updater_file().map_err(|e| e.message)?;
+    // An earlier one was cut off while it built.
+    with_build(&root, built::recover).await?;
     let allow = settings.mode == "cc-merge" || opts.allow_cc_merge;
     let mut unfinished = Unfinished::load(&root);
     if let Some(u) = &unfinished
@@ -699,6 +711,12 @@ async fn try_apply(
         &[],
     )
     .await?;
+    with_build(&root, built::keep)
+        .await
+        .map_err(|message| Thrown {
+            message,
+            phase: Some(Phase::Build),
+        })?;
     run_streamed(
         &root,
         "bun",
@@ -727,6 +745,7 @@ async fn try_apply(
     }
 
     let to_sha = git::head_sha(&root).await?;
+    built::forget(&root);
     Unfinished::clear(&root);
     run.unfinished = None;
     settings::patch_updater_state(&StatePatch {
@@ -766,6 +785,9 @@ async fn catch_apply(run: &mut Run, thrown: Thrown) -> ApplyResult {
         &format!("apply failed in {}: {msg}\n", phase.as_str()),
     );
 
+    if let Err(e) = with_build(root, built::put_back).await {
+        append_log(root, &format!("{e}\n"));
+    }
     let head = git::head_sha(root).await.ok();
     run.failed(phase, &msg, head);
 
