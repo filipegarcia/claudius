@@ -254,6 +254,16 @@ fn js_truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// The list of workspaces can't be read, so neither can their settings: no
+/// chat starts without them.
+fn workspaces_unread(why: &str) -> Response {
+    let error = format!("The workspaces' settings can't be read, so nothing was started: {why}");
+    json(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        json!({"error": error, "name": "Error"}),
+    )
+}
+
 async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     // try { body = await req.json() } catch { body = {} }; then `body.resume`
     // (no `?.`), so a literal `null` body throws.
@@ -289,6 +299,11 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
             return not_found();
         }
     }
+    let asked_workspace = body
+        .get("workspaceId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let active_workspace = cookie(&headers, "claudius.workspace");
     let mut origin: Option<workspaces::Workspace> = None;
     let mut source = None;
     if cwd.is_none()
@@ -310,14 +325,16 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         cwd = sessions_store::home_cwd(r);
     }
     if cwd.is_none()
-        && let Some(ws_id) = body
-            .get("workspaceId")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        && let Ok(Some(ws)) = workspaces::get(ws_id)
+        && let Some(ws_id) = asked_workspace
     {
-        cwd = Some(ws.root_path.clone());
-        origin = Some(ws);
+        match workspaces::get(ws_id) {
+            Ok(Some(ws)) => {
+                cwd = Some(ws.root_path.clone());
+                origin = Some(ws);
+            }
+            Ok(None) => {}
+            Err(e) => return workspaces_unread(&e.to_string()),
+        }
     }
     if cwd.is_none() {
         let cust = cookie(&headers, "claudius.customization").filter(|id| {
@@ -328,11 +345,15 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         });
         if let Some(c) = cust {
             cwd = Some(claudius_core::customizations::customization_src_dir(&c));
-        } else if let Ok(Some(ws)) =
-            workspaces::resolve_active(cookie(&headers, "claudius.workspace").as_deref())
-        {
-            cwd = Some(ws.root_path.clone());
-            origin = Some(ws);
+        } else {
+            match workspaces::resolve_active(active_workspace.as_deref()) {
+                Ok(Some(ws)) => {
+                    cwd = Some(ws.root_path.clone());
+                    origin = Some(ws);
+                }
+                Ok(None) => {}
+                Err(e) => return workspaces_unread(&e.to_string()),
+            }
         }
     }
     if origin.is_none()
@@ -341,9 +362,13 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     {
         // Off the async workers: it may ask git.
         let (source, resume) = (source, resume.clone());
+        let asked = [asked_workspace.map(str::to_owned), active_workspace.clone()];
         let find = move || {
             let home = resume.as_deref().and_then(sessions_store::home_cwd);
-            workspace_start::workspace_of(&dir, source.as_deref(), home.as_deref())
+            let found = workspace_start::workspace_of(&dir, source.as_deref(), home.as_deref())?;
+            let chat = resume.as_deref().map(|id| (id, dir.as_str()));
+            let asked = asked.each_ref().map(Option::as_deref);
+            Ok::<_, String>(found.map(|ws| workspace_start::one_of_folder(ws, chat, &asked)))
         };
         origin = match claudius_core::off_workers(find).await {
             Ok(ws) => ws,
@@ -422,7 +447,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         let _ = tokio::task::spawn_blocking(repair).await;
     }
     opts.cwd = cwd;
-    opts.resume = resume;
+    opts.resume = resume.clone();
     let effective_mode = opts.permission_mode.clone();
     // U23a: "Take over" a session another Claudius process owns.
     let takeover = body.get("takeover") == Some(&Value::Bool(true));
@@ -466,6 +491,16 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     }
     if let Some(info) = &open_elsewhere {
         s.opened_elsewhere(info.clone());
+    }
+    // A chat from before the record is tied to a workspace once a request
+    // names it, not by the one picked for it.
+    let named = |ws: &workspaces::Workspace| {
+        resume.is_none() || [asked_workspace, active_workspace.as_deref()].contains(&Some(&ws.id))
+    };
+    if let Some(ws) = origin.filter(named) {
+        let (id, cwd) = (s.id.clone(), s.cwd.clone());
+        let save = move || workspace_start::remember(&id, &cwd, &ws);
+        let _ = tokio::task::spawn_blocking(save).await;
     }
     let mut out = json!({"id": s.id, "cwd": s.cwd});
     // `{ …, model: session.model }`: the body's own value, and no key at all
