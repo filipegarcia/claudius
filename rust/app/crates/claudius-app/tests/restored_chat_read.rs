@@ -19,7 +19,11 @@ use serde_json::{Value, json};
 use world::world;
 
 fn entry(id: &str, n: usize, parent: Option<usize>, text: &str) -> Value {
-    let role = if n % 2 == 0 { "user" } else { "assistant" };
+    let role = if n.is_multiple_of(2) {
+        "user"
+    } else {
+        "assistant"
+    };
     let content = match role {
         "user" => json!(text),
         _ => json!([{ "type": "text", "text": text }, { "type": "tool_use", "id": format!("t{n}"),
