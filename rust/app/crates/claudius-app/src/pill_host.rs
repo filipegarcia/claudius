@@ -286,12 +286,12 @@ pub(crate) fn on_pill_action(shell: WeakEntity<Shell>, pane: PaneId) -> PillActi
                 let _ = shell.update(cx, cancel_auto_continue);
             });
         }
-        PillAction::EditAndRetry(text) => {
+        PillAction::EditAndRetry(text, images) => {
             let shell = shell.clone();
             window.defer(cx, move |window, cx| {
                 let _ = shell.update(cx, |s, cx| {
                     if let Some(c) = s.pane(pane, cx).and_then(|p| p.composer) {
-                        c.update(cx, |c, cx| c.inject_recalled(&text, window, cx));
+                        c.update(cx, |c, cx| c.inject_recalled(&text, images, window, cx));
                     }
                 });
             });

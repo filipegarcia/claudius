@@ -885,7 +885,7 @@ fn a_refusals_edit_and_retry_is_a_button_that_asks_for_the_refused_prompt() {
     click(cx, "model-refusal-edit-retry");
     assert_eq!(
         read(&view, cx, |v| v.pill_actions().to_vec()),
-        [PillAction::EditAndRetry(MENTION_PROMPT.into())]
+        [PillAction::EditAndRetry(MENTION_PROMPT.into(), Vec::new())]
     );
     // And the keyboard: the button is the first tab stop (the refusal is
     // anchored above the prompt), before the prompt's Copy and Rewind here.
@@ -893,7 +893,7 @@ fn a_refusals_edit_and_retry_is_a_button_that_asks_for_the_refused_prompt() {
     assert_eq!(n, 3, "{:?}", stops(cx));
     assert_eq!(
         walk_pill_actions(&view, cx, n),
-        [PillAction::EditAndRetry(MENTION_PROMPT.into())]
+        [PillAction::EditAndRetry(MENTION_PROMPT.into(), Vec::new())]
     );
 }
 
