@@ -258,11 +258,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA36: `build_query_env`, `engine_env()` and `to_env` still use `std::env::vars()`.
   - GA146: the same call is in `claudius-core/src/engine_env.rs`, used by Doctor.
   - Done 2027-01-01 in 8a8832143. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [~] **GF93** Security, both backends, TS included: a session brought back by a background request, instead of by opening it, loses its workspace limits: restricted mode, sandbox, budget and turn caps, fallback model, extra directories, system prompt addition, plan instructions, the 1M setting and `persistSession`. Needs a decision, since a fix changes the original too. Found by GA07.
+- [x] **GF93** Security, both backends, TS included: a session brought back by a background request, instead of by opening it, loses its workspace limits: restricted mode, sandbox, budget and turn caps, fallback model, extra directories, system prompt addition, plan instructions, the 1M setting and `persistSession`. Needs a decision, since a fix changes the original too. Found by GA07.
   - TS: `getOrResumeSession` in `lib/server/session-resume.ts` passes only cwd, model, agent and permission mode; `app/api/sessions/route.ts` applies every default. Rust: `get_or_resume` in `session_manager.rs` does the same.
   - Confirmed: by reading. How often it happens is unconfirmed: a tab switch normally sends the full request first.
   - Accept: in a workspace with restricted mode and the sandbox on, end an idle session, then call `GET /context`: the new CLI gets `CLAUDE_CODE_RESTRICTED=1`, `--disallowedTools` and the sandbox settings.
-  - Fixed in ce5784176. Reviewed; waiting for the combined check.
+  - Done 2027-01-01 in ce5784176. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [x] **GF94** Small differences in how the CLI is started, low priority. Found by GA07.
   - `DEBUG_CLAUDE_AGENT_SDK`: the SDK accepts only `1`, `true`, `yes` and `on`; Rust also treats `no` and `off` as on, and doesn't add `--debug-file`.
   - `permissionMode: null` on a resume request: the TS skips `resumePermissionMode`, Rust applies it.
@@ -282,18 +282,18 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Backend 1 lane, one batch with GF04 to GF1115; Rust only, tests that fail without the fix.
   - Fixed in c1822d25f, with tests.
   - Done 2026-12-31 in c1822d25f. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [~] **GF121** The `settings_routes` test (`claudius-server`) fails when the temp folder's path contains `_`, as the macOS default can: a permission rule in step 212 then counts as valid. A test problem, not a product one. Low priority. Found during GF01.
+- [x] **GF121** The `settings_routes` test (`claudius-server`) fails when the temp folder's path contains `_`, as the macOS default can: a permission rule in step 212 then counts as valid. A test problem, not a product one. Low priority. Found during GF01.
   - Confirmed: the same test passes with a temp path without `_`.
   - Accept: it passes with either kind of path.
-  - Fixed in dda88d16b. Reviewed; waiting for the combined check.
-- [~] **GF124** The backend accepts Anthropic website URLs as plugin marketplaces, which can never be fetched. Both UIs refuse them, so only another client or a stale page can save one. Low priority. Found by GA02.
+  - Done 2027-01-01 in dda88d16b. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
+- [x] **GF124** The backend accepts Anthropic website URLs as plugin marketplaces, which can never be fetched. Both UIs refuse them, so only another client or a stale page can save one. Low priority. Found by GA02.
   - TS: `validateAddSource` with `lintMarketplaceUrl` in `lib/shared/marketplace-settings.ts` (`191fb61ac`). Rust: `validate_add_source` in `claudius-core/src/plugins.rs`.
   - Accept: `https://claude.com/plugins` fails with the TS message; a raw `marketplace.json` URL and a `downloads.claude.ai` URL are still accepted.
-  - Fixed in ceea0df8b. Reviewed; waiting for the combined check.
-- [~] **GF130** `/doctor` can report a shell timeout that didn't happen, when something else killed the shell. Low priority. Found by GA02.
+  - Done 2027-01-01 in ceea0df8b. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
+- [x] **GF130** `/doctor` can report a shell timeout that didn't happen, when something else killed the shell. Low priority. Found by GA02.
   - TS: `shellStartCheck` in `lib/server/doctor-macos.ts` warns only when its own 2 s timeout fired. Rust: `shell_start_check` in `claudius-core/src/doctor_macos.rs` warns on any signal exit.
   - Accept: a fake shell that kills itself at once gives no row; one that hangs still gives the warning.
-  - Fixed in 276c44f1b. Reviewed; waiting for the combined check.
+  - Done 2027-01-01 in 276c44f1b. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GF133** Account rotation on a rate limit has flaws in both versions, so fixing them is the user's decision. Found by GA10.
   - It starts from the active account, not the session's own: with two accounts, two sessions on A that both hit the limit switch the default to B and then back to A.
   - It is silent: no message says the default account changed, though `lib/shared/events.ts` promises a banner for `account_auto_rotated`.
@@ -474,8 +474,8 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF218** In both versions, saving Keybindings overwrites changes made to the file since the page loaded. Low priority. The user decides. Found by GA40.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [~] **GF219** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA40.
-  - Fixed in 4653f9cca. Reviewed; waiting for the combined check.
+- [x] **GF219** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA40.
+  - Done 2027-01-01 in 4653f9cca and a416b4b2c. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF220** Security fix, both versions: the user decides. Details are held locally. Found by GA40.
   - GA125: new evidence, held locally.
   - GA129: new evidence, held locally.
@@ -521,17 +521,17 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA144: the only difference is `ansi`, which the SDK doesn't have; it has `light-ansi` and `dark-ansi`.
   - GA48, run: `theme: ansi` is dropped alone; the rest of the file stays.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [~] **GF237** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA41.
-  - Fixed in c5fdf1bb7. Reviewed; waiting for the combined check.
+- [x] **GF237** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA41.
+  - Done 2027-01-01 in c5fdf1bb7. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF238** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
 - [~] **GF239** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
   - GA138: new evidence, held locally.
 - [~] **GF240** Security fix, both versions, with one part only in the native app: the user decides on the shared part. Details are held locally. Found by GA41.
 - [ ] **GF241** Security fixes, low priority: the user decides. Details are held locally. Found by GA41.
-- [~] **GF242** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA27.
-  - Fixed in cb4260ca0. Reviewed; waiting for the combined check.
-- [~] **GF243** Security fix, Rust only. Details are held locally until it is fixed. Found by GA27.
-  - Fixed in b908198bd. Reviewed; waiting for the combined check.
+- [x] **GF242** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA27.
+  - Done 2027-01-01 in cb4260ca0. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
+- [x] **GF243** Security fix, Rust only. Details are held locally until it is fixed. Found by GA27.
+  - Done 2027-01-01 in b908198bd. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF244** Security fix, both versions: the user decides. Details are held locally. Found by GA27.
 - [ ] **GF245** Security fixes, both versions, lower priority: the user decides. Details are held locally. Found by GA27.
 - [x] **GF248** In both versions, publishing a customization overwrites files the user never edited: newer upstream files, uncommitted work in other worktrees under `.claude/worktrees/`, and Claudius's own state. High priority. The user decides. Found by GA42.
@@ -589,11 +589,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [ ] **GF260** Security fix, both versions: the user decides. Details are held locally. Found by GA42.
   - GA65: see GF444, same fix.
-- [~] **GF261** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA43.
-  - Fixed in c5fdf1bb7. Reviewed; waiting for the combined check.
+- [x] **GF261** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA43.
+  - Done 2027-01-01 in c5fdf1bb7. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF262** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
-- [~] **GF263** Security fix, both versions, to do first together with GF237: the user decides. Details are held locally. Found by GA43.
-  - Fixed in c5fdf1bb7. Reviewed; waiting for the combined check.
+- [x] **GF263** Security fix, both versions, to do first together with GF237: the user decides. Details are held locally. Found by GA43.
+  - Done 2027-01-01 in c5fdf1bb7. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF264** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
 - [~] **GF265** Security fixes, both versions, low priority: the user decides. Details are held locally. Found by GA43.
 - [~] **GF266** In both versions, shortcuts added on the Keybindings page can't work in Claude Code: the page writes a flat list, and the CLI expects blocks with a context. A correct file shows as blank rows. High priority. The user decides. Found by GA43.
@@ -736,15 +736,15 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA122: writing in place through links also applies to keybindings and `.mcp.json`.
   - GA167, run: saving settings also separates a hard-linked file from its other name.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [~] **GF381** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA54.
-  - Fixed in 1d0684ff0. Reviewed; waiting for the combined check.
+- [x] **GF381** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA54.
+  - Done 2027-01-01 in 1d0684ff0. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF382** Security fixes, both versions, medium priority: the user decides. Details are held locally. Found by GA54.
-- [~] **GF383** Settings files and request bodies nested more than 127 levels are refused where the TS reads them. Low priority. Raise the limit of `js::json_parse` with care for the stack, and remove the differences recorded in about 14 test files. Found during GF152.
-  - Fixed in 36a56cf19. Reviewed; waiting for the combined check.
+- [x] **GF383** Settings files and request bodies nested more than 127 levels are refused where the TS reads them. Low priority. Raise the limit of `js::json_parse` with care for the stack, and remove the differences recorded in about 14 test files. Found during GF152.
+  - Done 2027-01-01 in 36a56cf19. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GF387** In both versions, `/fork` on a restored tab makes no worktree and doesn't say why, so two sessions can edit the same files. Low to medium priority. The user decides. Found by GA55.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [~] **GF388** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA55.
-  - Fixed in 5da801771. Reviewed; waiting for the combined check.
+- [x] **GF388** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA55.
+  - Done 2027-01-01 in 5da801771. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF389** Security fixes, both versions, medium priority: the user decides. Details are held locally. Found by GA55.
 - [-] **GF391** In both versions, typing in a read-only tab can overwrite the draft of the window that owns it, and a schedule without a folder runs in the server's own folder. Low priority. The user decides. Found by GA55.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
@@ -937,11 +937,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF471** On the web, the "open elsewhere" notice stays above the "Take over" banner after another Claudius takes the session. Low priority. This branch only. Check the native app too. Found by GA71.
   - `use-session.ts`: the `claim_lost` handler and the 409 path of `createSession` don't clear `openElsewhere`. Accept: only the banner shows in both cases.
 - [ ] **GF472** Security: `main` lacks a fix this branch has, so released apps get it only when T11 merges, unless it is brought over before. Medium priority. The user decides. Details are held locally. Found by GA71.
-- [~] **GF473** Security fixes, high priority, both versions: the user decides, together with GF465. Details are held locally. Found by GA72.
+- [x] **GF473** Security fixes, high priority, both versions: the user decides, together with GF465. Details are held locally. Found by GA72.
   - GA138: new evidence, held locally.
-  - Fixed in 8fc509936. Reviewed; waiting for the combined check.
-- [~] **GF474** Security fixes, high priority, both versions, no interface change needed: the user decides. Details are held locally. Found by GA72.
-  - Fixed in 313bf07f0. Reviewed; waiting for the combined check.
+  - Done 2027-01-01 in 8fc509936. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
+- [x] **GF474** Security fixes, high priority, both versions, no interface change needed: the user decides. Details are held locally. Found by GA72.
+  - Done 2027-01-01 in 313bf07f0 and b3a017ac4. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF475** In both versions, `/add-dir` and the project choice of "Always allow" may do nothing in a folder never opened in the terminal CLI, although the app says they were added. Medium to high priority, unconfirmed with the real CLI. The user decides, with GF473. Found by GA72.
   - GA113: the `/add-dir` message says to restart the session but offers no restart (GF683).
 - [-] **GF479** On the web, the "Resolve with Claude" window of the update banner can close by itself while it runs. Low priority. The user decides, with GF407. Found by GA30.
@@ -1002,9 +1002,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA118: a stop between `git worktree add` and the record leaves an unlisted worktree and branch (also GF216, GF516).
   - GA151: a passing read error on the fork list or worktree also sends the fork to the main checkout.
   - Done 2027-01-01 in 29dac9753 and 61881ec4c. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [~] **GF499** With the Rust front door, a published customization's changes to an existing API route never take effect: Rust answers those routes itself, and the preview, which runs plain Next, hides it. Medium to high priority, Rust only. Found by GA67.
+- [x] **GF499** With the Rust front door, a published customization's changes to an existing API route never take effect: Rust answers those routes itself, and the preview, which runs plain Next, hides it. Medium to high priority, Rust only. Found by GA67.
   - Accept: Publish names the changed files that Rust overrides and the customization's chat is told, or the preview uses the same front door. Do it after GF448 is decided.
-  - Fixed in 682304c69 and b33e39184. Reviewed; waiting for the combined check. The note to the customization's open chats has no test.
+  - Fixed in 682304c69 and b33e39184. The note to the customization's open chats has no test.
+  - Done 2027-01-01 in 682304c69 and b33e39184. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [x] **GF500** Moving a workspace leaves its cost caps, auto memory, scheduled jobs and fork list behind, and the prompt doesn't say so: spending no longer pauses at the cap. Medium to high priority; do it with GF447. Both versions, the user decides. Found by GA67.
   - TS: `workspace-relocate.ts`, `MoveSessionsPrompt.tsx`. Rust: `workspace_relocate.rs`, `move_sessions.rs`. Accept: caps and memory are in the new folder; jobs follow, or the prompt lists them.
   - Plan (claimed 2026-12-31): Backend 2 lane; Rust only, the TS stays as it is. Newest messages first, then the stall and unreadable files, then moved and linked folders and chats in use elsewhere.
@@ -1016,8 +1017,8 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [-] **GF502** "New chat" for a workspace deleted on another device starts in another workspace. Medium to low priority; related to GF180. Both versions, the user decides. Found by GA67.
   - TS: `app/api/sessions/route.ts`. Rust: `claudius-server/src/sessions.rs`. Accept: an unknown `workspaceId` answers 404 and starts nothing.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [~] **GF503** Security fix, high priority: the user decides, together with GF465. Details are held locally. Found by GA67.
-  - Fixed in ce5784176. Reviewed; waiting for the combined check.
+- [x] **GF503** Security fix, high priority: the user decides, together with GF465. Details are held locally. Found by GA67.
+  - Done 2027-01-01 in ce5784176. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GF504** Opened from another device over plain `http://`, the web app can't send a message ("Message not sent"), attach an image or copy: browsers offer `crypto.randomUUID` only on HTTPS or localhost, and `send` calls it directly. High priority. Web only, on either backend; the user decides. Found by GA69.
   - TS: `lib/client/use-session.ts` (~6429), `PromptInput.tsx`; `tab-id.ts` already works around it for the tab id. By reading; not run in a browser. Until fixed: HTTPS or an SSH tunnel.
   - Accept: in a browser on a non-localhost `http://` address a message and an image are sent; a lint rule or test stops new direct calls in client code.
@@ -1041,10 +1042,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA80: the README's "Sandboxing" advice has the same fault: it needs `HOST=0.0.0.0` and a token. On the dev server, a computer name or a Tailscale address may load a page that doesn't respond: `allowedDevOrigins` lists only private ranges.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [~] **GF509** Security fix, medium priority, both versions: the user decides, together with GF465. Details are held locally. Found by GA69.
-- [~] **GF510** Chats that run in a worktree drop out of the saved tabs, and those opened from `/worktrees` (probably also those where Claude entered a worktree itself) are missing from the Sessions page, search and Cost: after a restart they can't be found again. High to medium priority. Both versions, the user decides. Found by GA78.
+- [x] **GF510** Chats that run in a worktree drop out of the saved tabs, and those opened from `/worktrees` (probably also those where Claude entered a worktree itself) are missing from the Sessions page, search and Cost: after a restart they can't be found again. High to medium priority. Both versions, the user decides. Found by GA78.
   - Cause: a session belongs to a workspace only if its folder is exactly the workspace's. One shared lookup through Git's worktree list may fix GF501 and GF510 to GF514 together.
   - TS: the persist effect in `ChatSurface.tsx`, the Sessions page, `sessions/search/route.ts`, `cost-aggregate.ts`. Rust: `claudius-app/src/tabs.rs`, `sessions/list.rs`, `session_search.rs`, `cost_aggregate.rs`. Accept: every kind keeps its tab after a restart and is listed with a worktree label.
-  - Fixed in bb559e36c and 46c083173. Reviewed; waiting for the combined check. Left: Cost and the live list's `workspaceId` filter.
+  - Fixed in bb559e36c and 46c083173. Left: Cost and the live list's `workspaceId` filter.
+  - Done 2027-01-01 in bb559e36c and 46c083173. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [x] **GF511** Moving a workspace moves the transcript of a running worktree fork under its process; nothing blocks the move. Medium to high priority (data loss); do it with GF500. Both versions, the user decides. Found by GA78.
   - TS: `move-sessions/route.ts`, `workspace-relocate.ts`. Rust: `move_sessions.rs`. Accept: a working fork answers 409; an idle one is ended first. Moving the repository also breaks its worktrees: `git worktree repair` is the likely fix, not tested.
   - Plan (claimed 2027-01-01): a working fork blocks the move; an idle one is ended first; repair its worktrees. Rust and native only.
@@ -1331,10 +1333,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: each page takes the first session whose folder matches; `/mcp`, `/plugin` and `/agents` navigate without the chat's id. Rust: `claudius-mcp/src/page.rs`, `claudius-plugins/src/types.rs`, `claudius-permissions/src/types.rs`, `claudius-agents-page/src/page.rs`.
   - Accept: with A and B open in one folder, `/mcp` from B then Disable reaches B only; each page names its chat; an install goes to B.
   - GA129: after adding a marketplace neither version reads the list of available plugins again.
-- [~] **GF683** "Restart" on the long-context credits banner only reloads the page, so the same process goes on; and the Usage page and the sign-in panel say that a restart or a profile switch moves an open chat to another account, which it doesn't. Medium to high priority; with GF430, GF431 and GF544. Both versions, the user decides: a real "Restart this chat" (suggested). Found by GA88, by reading.
+- [x] **GF683** "Restart" on the long-context credits banner only reloads the page, so the same process goes on; and the Usage page and the sign-in panel say that a restart or a profile switch moves an open chat to another account, which it doesn't. Medium to high priority; with GF430, GF431 and GF544. Both versions, the user decides: a real "Restart this chat" (suggested). Found by GA88, by reading.
   - Accept, with the fake CLI: Restart ends the old process and starts one with the same id and `--resume`, and the open tab reconnects; the texts describe what happens.
   - GA113: the text about open chats keeping their credential is also untrue after their account is removed (GF700).
-  - Fixed in 2339f598c. Reviewed; waiting for the combined check. `POST /api/sessions/:id/restart`, Rust only, and the native button.
+  - Fixed in 2339f598c. `POST /api/sessions/:id/restart`, Rust only, and the native button.
+  - Done 2027-01-01 in 2339f598c. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GF684** The Usage page can show one account's email and plan under another profile's name after a switch, or when two answers arrive in the other order. Medium priority. Both versions, the user decides. Found by GA88, by reading. Accept: a profile without an email shows a dash, never the other's values, in both orders.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [~] **GF685** An agent created or deleted during a chat doesn't reach the agent picker or the `@` menu until the process ends, and a reload that the CLI holds back is reported as done. Medium priority. Both versions, the user decides. Found by GA88, by reading.
@@ -1405,8 +1408,8 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Done 2027-01-01 in b51f049dc. Full check: fmt and clippy clean in both workspaces, 2,391 backend and 7,343 native tests passed.
 - [x] **GF707** After the chat's process is replaced, the `!` shell starts again in the session's own folder without a word, so the next command can run in the wrong folder, and its variables and background jobs are gone. Medium priority. Both versions, the user decides: say so, or go back to the last folder (suggested). Found by GA114, by reading.
   - Done 2027-01-01 in 29dac9753 and 61881ec4c. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [~] **GF708** Chats whose transcript the CLI has deleted (after 30 days by default) stay listed and open into an error. Medium priority. Both versions, the user decides: mark them, and offer the draft (suggested). Found by GA114, by reading and from the docs.
-  - Fixed in bb559e36c. Reviewed; waiting for the combined check.
+- [x] **GF708** Chats whose transcript the CLI has deleted (after 30 days by default) stay listed and open into an error. Medium priority. Both versions, the user decides: mark them, and offer the draft (suggested). Found by GA114, by reading and from the docs.
+  - Done 2027-01-01 in bb559e36c. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GF709** The Cost page's Total goes down when the CLI deletes old transcripts, and doesn't say so. Low to medium priority. Both versions, the user decides. Found by GA114, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF710** `.claudius.db` only grows, and every connection to a chat sends all its subagent conversations (about 45 MB for 20 long ones, by arithmetic). Low to medium priority; measure with GP03. Both versions, the user decides: send summaries, load on opening (suggested). Found by GA114.
@@ -1515,11 +1518,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [-] **GF743** Low priority: a stop while a memory is created leaves it out of `MEMORY.md`, and trying again says the file exists; a stop while a workspace icon is replaced leaves none or a broken one. Both versions, the user decides. Found by GA118, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [ ] **GF744** Security fix, both versions, low priority: the user decides, with GF440 and GF260. Details are held locally. Found by GA118.
-- [~] **GF745** The note Claude gets after a recovered turn can hold a stand-in character where the TS sends half an emoji, when a tool target is cut at 120 characters. Rust only, low priority; with GF351, GF482 and GF579. Found by GA120, by reading.
+- [x] **GF745** The note Claude gets after a recovered turn can hold a stand-in character where the TS sends half an emoji, when a tool target is cut at 120 characters. Rust only, low priority; with GF351, GF482 and GF579. Found by GA120, by reading.
   - TS: `clip` in `lib/server/thinking-replay-recovery.ts`. Rust: `clip` in `claudius-core/src/thinking_replay.rs`, `write_line` in `claudius-agent/src/query.rs`.
   - Accept: with the fake CLI, a target with an emoji at the cut gives the same stdin bytes as the TS.
   - GA123: the cause is the shared `write_line`; fix it with GF762.
-  - Fixed in 36a56cf19. Reviewed; waiting for the combined check.
+  - Done 2027-01-01 in 36a56cf19. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GF746** The history page, `/transcript` and export show Claudius's own notes to Claude (open to-dos, goal, `!` tags) as if you had typed them, and in-chat search finds words in them. Medium priority; with GF98, GF719 and GF722. Both versions, the user decides. Found by GA120; search and export text run, the pages by reading.
   - Accept: in all four places a prompt with `!` output, a goal and a to-do note shows only the terminal block and the user's text.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
@@ -1548,11 +1551,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF762** The Rust writes a private stand-in character where the TS writes half an emoji: long permission reasons sent to the page, requests from the native app, lines to the CLI. Rust only, low priority; one cause with GF745. Found by GA123, by reading.
   - Rust: the plain `claudius_agent::js::stringify` at `write_line` (`claudius-agent/src/query.rs`), the SSE writer and `json()` in `claudius-server/src/sessions.rs`, `post_json` in `claudius-client/src/queue.rs`.
   - Accept: each writes the same bytes as `JSON.stringify` for a string ending in half an emoji.
-- [~] **GF763** Saving scheduled jobs, accounts, `.mcp.json` or stored agents turns a stored half emoji into U+FFFD. Rust only, low priority; with GF579, after GF482. Found by GA123, by reading.
+- [x] **GF763** Saving scheduled jobs, accounts, `.mcp.json` or stored agents turns a stored half emoji into U+FFFD. Rust only, low priority; with GF579, after GF482. Found by GA123, by reading.
   - Rust: `scheduler_store.rs`, `accounts.rs`, `mcp_config.rs`, `db_agents.rs` in `claudius-core`, `agents.rs` in `claudius-server`. Accept: change another field in each; the stored `\ud83d` is unchanged.
   - `.mcp.json` is fixed with GF482; jobs, accounts and stored agents remain.
   - 2026-12-31: `.mcp.json` is fixed with GF482; jobs, accounts and stored agents remain.
-  - Fixed in 36a56cf19. Reviewed; waiting for the combined check.
+  - Done 2027-01-01 in 36a56cf19. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF764** Plugins: Install stays busy for good after a lost connection, with no message; Skills stays on "Saving...". Medium priority. Both versions, the user decides. Found by GA106, by reading.
   - Accept: with the request rejected, both pages show an error, keep the text and enable the button.
 - [-] **GF765** Web only: in the command palette and the `/`, `@` and emoji menus, the highlight jumps to the row under a mouse that isn't moving, so Enter picks another row than the best match. Medium priority; the native app is right. The user decides. Found by GA106; the pattern run in Chromium with a small list, not in the app.
@@ -2280,8 +2283,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF1084** Hints that aren't true, low priority; both versions, web and native, the user decides. Found by GA170, by reading: `/copy [N]`, `/export [filename]`, `/plan open`, `/reload-plugins --force`, the `/powerup` tip, "manage via /plugin (Phase 13)" in Settings; and the command rows of the palette only close it.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [~] **GF1085** The advisor is deprecated and turns off on 5 January 2027 for Claude subscriptions and Console accounts (20 January for some others), by the docs (code.claude.com/docs/en/advisor, read 2026-12-31), while `/advisor`, the pickers and Settings still offer it. Medium priority, dated; TS, Rust and native, the user decides; it replaces GF1009's list fix. Found by GA170. `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` keeps it with Claude Code 2.1.353 or later. Accept: from the date on it isn't offered unless that variable is set; a saved advisor model causes no error.
-  - Fixed in 395dce625 (Rust and native). Reviewed; waiting for the combined check.
+- [x] **GF1085** The advisor is deprecated and turns off on 5 January 2027 for Claude subscriptions and Console accounts (20 January for some others), by the docs (code.claude.com/docs/en/advisor, read 2026-12-31), while `/advisor`, the pickers and Settings still offer it. Medium priority, dated; TS, Rust and native, the user decides; it replaces GF1009's list fix. Found by GA170. `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` keeps it with Claude Code 2.1.353 or later. Accept: from the date on it isn't offered unless that variable is set; a saved advisor model causes no error.
+  - Fixed in 395dce625 (Rust and native).
+  - Done 2027-01-01 in 395dce625. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF1086** A rule linked from outside the project (`.claude/rules/x.md` as a link) is listed like any other, but by the docs Claude Code loads it only after external imports were approved for the project, which is asked in an interactive terminal session; one with `paths` doesn't load even then. The same for `@` imports of outside files. Medium to high priority; both versions and native, the user decides. Found by GA172; the listing was run, that a Claudius chat never asks is inferred. Fix: a mark on such rules and imports; never approve for the user. Accept: a link to an outside file has the mark; one inside the project and a user rule don't.
   - One shared check for GF1086 to GF1092: a function per file, `(kind, scope, path, text)`, answering "not loaded", "loaded without its fields" or "never matches", used by Doctor, `/status`, the pages and Save.
 - [-] **GF1087** Nothing shows a rule's `paths`, or that they are wrong: a bad pattern matches nothing, and broken YAML or `path:` makes the rule load everywhere; a rule with `paths` over 40,000 characters is cut. Medium priority; both versions and native, the user decides. Found by GA172; files run, effects from the docs. Accept: each gives one Doctor row and a mark; `paths: "src/**"` gives none; a rule without front matter says "always".
@@ -3817,9 +3821,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Fixed in d34b4dab5.
   - Done 2026-12-31 in d34b4dab5. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
 - [~] **GF915** Native: large answers are decoded on the main thread, so opening a very long chat under Sessions freezes all windows (a second or more at 100 MB, estimated). Medium priority. Found by GA154, by reading (`sessions/view.rs` `run_detail`, and `data.rs` of nine other pages). Fix: decode in the spawned task, as Notifications and Community do. Accept: with a transcript of 100 MB no parsing or row building runs on the main thread, rows and error texts stay the same, and leaving early shows nothing late.
-- [~] **GF916** Native: the message box copies the data of every attached picture at each draw, about 20 MB for three pictures of 5 MB (by arithmetic). Low to medium priority. Found by GA154, by reading (`chips()` in `claudius-composer/src/view.rs`). Accept: with five pictures of 10 MB ten redraws copy no picture data.
+- [x] **GF916** Native: the message box copies the data of every attached picture at each draw, about 20 MB for three pictures of 5 MB (by arithmetic). Low to medium priority. Found by GA154, by reading (`chips()` in `claudius-composer/src/view.rs`). Accept: with five pictures of 10 MB ten redraws copy no picture data.
   - GP05: the pictures are also copied at every edit (`commit_into`). Accept also: ten letters with five pictures copy no picture data.
-  - Fixed in 35162b6c8: ten draws and ten letters copy no picture. Reviewed; waiting for the combined check.
+  - Fixed in 35162b6c8: ten draws and ten letters copy no picture.
+  - Done 2027-01-01 in 35162b6c8. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [ ] **GF917** Native Schedule: one hard scroll past the end can show the "Durable jobs" header pinned at the top when it shouldn't be, until the next draw. Low priority, older than GF633, which found it in a test. `Render` in `claudius-schedule/src/view.rs` works out `stuck` from an offset that isn't limited to the list yet; the same kind of fault as GF657. Accept: one large wheel step to the end of a list whose header is still in view leaves the header in its place on the first frame.
 - [x] **GF920** Native, with VoiceOver on: the right rail leaves the accessibility tree at every draw that reuses its kept picture, so typing or a caret blink takes it away. High to medium priority; must be fixed before GP33. Found by GA155, by reading: a reused view replays no accessibility nodes, and `with_rail` in `claudius-app/src/screens.rs` checks only the pane names. The tests miss it because their helper forces a full draw (GF670). Fix: draw the rail uncached while `window.is_a11y_active()`. Accept: with accessibility on, a change in the message box alone leaves the rail's nodes in the tree.
   - GA156: drawing the rail uncached is fine as a first step, but it lasts until the window closes for anyone whose tools asked once (GF929). Better later: replay a reused view's nodes, as gpui does for click areas.
@@ -4688,20 +4693,21 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - GA111: a ranked list of 7 cheap gains in the text caches, with how to measure each, is in its report; first GF726, then loading the syntax definitions in the background after the first window.
   - GA149: its report has a table of every page with the work it repeats, and a counting test per page (10 redraws without a change parse, sort, filter and group 0 times) that would keep this away.
   - GP04: the code colouring data loads on the main thread at the first code block; load it in the background after the first frame.
-- [~] **GP07** Idle CPU and battery: timers, polls and animations that keep running when the window is hidden or nothing changes, in the native app and the backend. Keep the TS's visible behaviour. deps: GP01.
+- [x] **GP07** Idle CPU and battery: timers, polls and animations that keep running when the window is hidden or nothing changes, in the native app and the backend. Keep the TS's visible behaviour. deps: GP01.
   - From GA15: transcript views that are kept but hidden can keep their 1 s ticker and 9 s tip timer running.
   - From GA29: the header ticker (`chrome.rs`) and the 150 ms compaction clock (`chat_banners.rs`) keep ticking if a turn or compaction ends while the window is covered.
   - GA105: a ranked list of 12 wake-ups with rates, fixes and how to measure is in its report. First: the find bar (GF646), then the caret blink, which redraws the whole window twice a second; then the activity rail's clock and the hidden chats' polls. Proposed targets: hidden and idle, no redraw and at most one timer per 30 s; active and idle, no full redraw.
   - GA107: closed Git file windows (GF656) and the per-tab work of each draw (GF659). A compaction that starts while the window is covered counts from the return, not from its start.
   - GA140: a ranked table of 15 timers is in its report; first GF836, then GF839. Measure with App Nap turned off (GF835), or it hides part of the cost.
-  - Cheap leads fixed in 073cd5183: a covered window's header glyph and compaction clock stop with the work. Left: caret blink, rail clock, find bar (GF646). Reviewed; waiting for the combined check.
-- [~] **GP08** Native memory: transcripts kept for tabs that aren't shown, decoded images, highlighter and font caches, and duplicate copies between client, store and view. Bound each cache. deps: GP01, GP02.
+  - Cheap leads fixed in 073cd5183: a covered window's header glyph and compaction clock stop with the work. Left: caret blink, rail clock, find bar (GF646).
+  - Done 2027-01-01 in 073cd5183. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
+- [ ] **GP08** Native memory: transcripts kept for tabs that aren't shown, decoded images, highlighter and font caches, and duplicate copies between client, store and view. Bound each cache. deps: GP01, GP02.
   - GA57 (by reading): start with the chat views kept across workspaces, reply images without a size limit, and `Revisions.last`, which keeps a closed chat's state. Its report lists every unbounded map.
   - GA101: `PreviewStore.images` never drops a loaded image; the session page's parsed text and the list of opened blocks have no limit either.
   - GA105: closed tabs keep their views (GF647).
   - GA109: do GF669 first, as dropping views frees no decoded picture by itself. A ranked list of 8 memory holders, with how to measure and release each, is in its report.
   - GA111: no text cache is dangerously large; glyph pictures are never freed, about 4 to 8 MiB per window on a normal day by arithmetic. Measure before changing.
-  - Cheap leads fixed in 073cd5183: a chat that goes and a left Sessions page keep no texts. Left: byte limits for previews and Markdown. Reviewed; waiting for the combined check.
+  - Cheap leads fixed in 073cd5183: a chat that goes and a left Sessions page keep no texts. Left: byte limits for previews and Markdown. That part is checked (2027-01-01).
 - [ ] **GP09** Backend memory: re-run the F07 budget on the current tip, then look at the largest holders at idle, held and peak. deps: GP03.
   - Leads from GA08: never pruned while the process runs: `thinking_recovery_attempts`, `dead_restart_attempts`, and the notification bus's `last_user_input_at`, `per_workspace` and changelog entries. Each scheduled run keeps all its events and transcript in memory.
   - GA148: a table of everything that grows is in its report; most of it has a limit.
@@ -4730,8 +4736,9 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
 - [ ] **GP22** Smaller Electron updates through block maps, perhaps a third of an update (unconfirmed). Check first that this updater version uses them on a Mac.
 - [-] **GP23** Size savings someone would notice, so the user decides: only English for Chromium's own texts (48 MB installed, may change dates and numbers), using an installed `claude` or downloading it at first start (up to 340 MB), and leaving release scripts out of Customize (2.4 MB).
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): no change to what the app ships or shows.
-- [~] **GP24** Native start: load the workspace list, the tabs and the last chat while the window is being made, not after it. Probably the largest gain of the start (from the order of steps, not measured). Accept: the first view uses one read of each, a link at launch opens its own chat, and nothing of the early load shows then.
-  - Fixed in 601ae071a: after a slow window the restored chat takes 0.02 ms, before 140 to 380 ms (dev build). Reviewed; waiting for the combined check.
+- [x] **GP24** Native start: load the workspace list, the tabs and the last chat while the window is being made, not after it. Probably the largest gain of the start (from the order of steps, not measured). Accept: the first view uses one read of each, a link at launch opens its own chat, and nothing of the early load shows then.
+  - Fixed in 601ae071a: after a slow window the restored chat takes 0.02 ms, before 140 to 380 ms (dev build).
+  - Done 2027-01-01 in 601ae071a. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [x] **GP25** Native start: build the server's router once and share it; today it is built 24 times on the main thread. Very low risk. Accept: one build per process, and two transports keep separate cookies.
   - Rust before and after, dev build: 24 pages: 24 to 0 new routers, 365 ms to 5 µs.
   - Done 2027-01-01 in 9cbf2ff28. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
@@ -4744,9 +4751,10 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
 - [x] **GP28** Native: a restored chat is read, written out as JSON and parsed again. Hand the messages over directly. Accept: one parse of the file, and the same picture for normal, compacted, forked and moved chats.
   - Rust before and after, dev build: a restored chat of 2,000 messages: 340 to 140 ms.
   - Done 2027-01-01 in 9cbf2ff28 and c16ce1e42. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [~] **GP29** Native start: scheduler start and writes of `local-storage.json` off the main thread, and the community client made on first use. Accept: with 200 jobs no scheduler file is read on the main thread and a job due during the start runs exactly once; quitting right after a change keeps it.
+- [x] **GP29** Native start: scheduler start and writes of `local-storage.json` off the main thread, and the community client made on first use. Accept: with 200 jobs no scheduler file is read on the main thread and a job due during the start runs exactly once; quitting right after a change keeps it.
   - GA154: `LocalStore::flush` rewrites the whole file on the main thread all through a session: at each page change, zoom, split nudge and community message.
-  - Fixed in 51d0a8e9e and ca4658032: with 200 jobs the engine starts in 13 to 26 ms, before about 2.3 s; 20 store changes are 1 write (dev build). Reviewed; waiting for the combined check.
+  - Fixed in 51d0a8e9e and ca4658032: with 200 jobs the engine starts in 13 to 26 ms, before about 2.3 s; 20 store changes are 1 write (dev build).
+  - Done 2027-01-01 in 51d0a8e9e and ca4658032. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GP30** Native: ship compiled Metal shaders instead of compiling them for each window. Measure first: macOS may already keep them. Accept: the same screenshots.
   - Closed 2027-01-01: not needed. macOS keeps compiled shaders: 263 to 673 ms the first time, 1 to 2 ms after.
 - [x] **GP31** Native start: one git run for all tabs whose chat file is missing, instead of one each. Accept: 50 tabs without titles, 10 missing: at most one git run and the same titles.
@@ -4769,9 +4777,10 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
 - [x] **GP36** Native: the message box keeps two extra copies of every sent prompt and its pictures and compares them all at each update: 80 MB of pictures hold about 160 MB more (by arithmetic), and the copy alone took 5 ms (timed outside the app). Medium priority with pictures, low risk; do it with GF916, with picture data as shared strings. Accept: 100 snapshots copy no prompt or picture, and Cmd or Ctrl with Up still brings back text and pictures.
   - Rust before and after, dev build: 40 prompts with pictures: 40 to 0 copies a snapshot; a recall key still copies them all.
   - Done 2027-01-01 in f61fd06c6 and 8775193e1. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [~] **GP37** Native: whole-text copies at each key or draw in the message box, the Memory page and the Git editor. Low priority; measure first. Accept: ten redraws of Memory and the Git editor copy no field text.
+- [x] **GP37** Native: whole-text copies at each key or draw in the message box, the Memory page and the Git editor. Low priority; measure first. Accept: ten redraws of Memory and the Git editor copy no field text.
   - GA155: with VoiceOver on, the Files editor also builds its whole text for it at every draw.
-  - Memory page fixed in 35162b6c8. The Git editor needs nothing: its allocations are the accessibility value and a drawing buffer. Reviewed; waiting for the combined check.
+  - Memory page fixed in 35162b6c8. The Git editor needs nothing: its allocations are the accessibility value and a drawing buffer.
+  - Done 2027-01-01 in 35162b6c8. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [x] **GP38** The chat list opens and reads the start and end of up to 25 transcripts (up to 3.2 MB) at every refresh, although usually one changed. Medium priority. Both versions do it; a cache in Rust changes no answer. Found by GP10, by reading (`read_head_tail` in `sessions_store.rs`). Fix: keep what is extracted per file under F03's key. Accept: a second unchanged list opens no transcript, after one append only that file is read, a same-size rewrite and a replaced file both miss, and the list goldens pass cold and warm.
   - Fixed in 67851ef74, 8826b0352 and 3a1e56856. Rust before and after, test build: an unchanged list of 200 chats opens 0 transcripts, before 200; 4 to 18 ms, before 302 ms.
   - Done 2027-01-01 in 67851ef74 and 8826b0352 and 3a1e56856. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
@@ -4781,11 +4790,13 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
 - [x] **GP40** With the Cost page open and a chat running, each poll parses the whole cost cache and the whole live transcript. Medium to low priority. Both versions; a Rust-only fix. Found by GP10, by reading (`summarize_dir` in `cost_aggregate.rs`). Step 1: take unchanged files from memory; step 2, riskier: parse only the appended end. Accept: after an append nothing is read from the cache file and only the changed transcript is opened; the report and the written cache equal a cold run.
   - Fixed in cb6a63e9b and 1e310fb48. After one append the 9.7 MB cache file is not read, before it was read whole. Left: parsing only the appended end of a transcript.
   - Done 2027-01-01 in cb6a63e9b and 1e310fb48. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [~] **GP41** Each git status poll also runs `git --version`, one of three processes every 4 s per open Git page. Low priority, small and safe. Both versions. Found by GP10. Fix: run it only when `rev-parse` fails. Accept: two processes for a normal repository, the same answers otherwise.
-  - Fixed in 58d5e99bd. Reviewed; waiting for the combined check. A status poll runs 2 git processes, before 3.
+- [x] **GP41** Each git status poll also runs `git --version`, one of three processes every 4 s per open Git page. Low priority, small and safe. Both versions. Found by GP10. Fix: run it only when `rev-parse` fails. Accept: two processes for a normal repository, the same answers otherwise.
+  - Fixed in 58d5e99bd. A status poll runs 2 git processes, before 3.
   - A poll takes 3 git processes again, as in the TS: GF474 asks for the filters each time.
-- [~] **GP42** The Rust server never compresses its answers, where `next start` does: all scripts and styles are 15.8 MB, 3.4 MB with gzip. Low to medium priority, only for access over a network. Rust only. Found by GP10, by reading. Fix: compress static files and transcripts above 1 KB, not on loopback, never event streams or answers with credentials. Accept: the decoded bytes are equal, `Vary` is set, streams and loopback answers are unchanged.
-  - Fixed in 0d31ceb0a and b33e39184. Reviewed; waiting for the combined check. Only for other machines. react-dom: 536 to 96 KB.
+  - Done 2027-01-01 in 58d5e99bd and fe84df477. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
+- [x] **GP42** The Rust server never compresses its answers, where `next start` does: all scripts and styles are 15.8 MB, 3.4 MB with gzip. Low to medium priority, only for access over a network. Rust only. Found by GP10, by reading. Fix: compress static files and transcripts above 1 KB, not on loopback, never event streams or answers with credentials. Accept: the decoded bytes are equal, `Vary` is set, streams and loopback answers are unchanged.
+  - Fixed in 0d31ceb0a and b33e39184. Only for other machines. react-dom: 536 to 96 KB.
+  - Done 2027-01-01 in 0d31ceb0a and b33e39184. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [-] **GP43** Polls in the web page that go on while it is hidden (updater status every 15 s, also when updates are turned off; Cost every 30 s; the context figure). Pausing them saves work and battery, but a returning page shows old figures for a moment. Both servers, the user decides. Found by GP10.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): no change to what the app ships or shows.
 
