@@ -203,11 +203,7 @@ pub async fn put_back(root: &str, u: &mut Unfinished) -> Back {
     };
     edits.sha = Some(sha.clone());
     let mut conflicts = None;
-    if edits.stage == Stage::Conflicts {
-        if git::has_conflicts(root).await {
-            conflicts = Some("conflict markers are left".to_owned());
-        }
-    } else {
+    if edits.stage == Stage::Aside {
         match tracked(root, &sha).await {
             Ok(found) => conflicts = found,
             Err(why) => {
@@ -216,12 +212,14 @@ pub async fn put_back(root: &str, u: &mut Unfinished) -> Back {
                 return kept(&edits, &why);
             }
         }
-        if conflicts.is_some() {
-            // Never a second time, whatever happens next.
-            edits.stage = Stage::Conflicts;
-            u.edits = Some(edits.clone());
-            let _ = u.save(root);
-        }
+        // Never a second time, whatever happens next.
+        edits.stage = Stage::Untracked;
+        u.edits = Some(edits.clone());
+        let _ = u.save(root);
+    } else if git::has_conflicts(root).await {
+        conflicts = Some("conflict markers are left".to_owned());
+    }
+    if edits.stage != Stage::Conflicts {
         match untracked(root, &sha).await {
             Ok((marked, left)) => {
                 if !marked.is_empty() {
@@ -254,12 +252,11 @@ pub async fn put_back(root: &str, u: &mut Unfinished) -> Back {
         return kept(&edits, "");
     }
     // They are back, so an entry that can't be dropped is only a copy.
-    if let Err(e) = drop_entry(root, &sha).await {
-        super::apply::append_log(
-            root,
-            &format!("your edits are back; the stash entry {sha} stays: {e}\n"),
-        );
-    }
+    let log = match drop_entry(root, &sha).await {
+        Ok(()) => format!("your edits are back (they were the stash entry {sha})\n"),
+        Err(e) => format!("your edits are back; the stash entry {sha} stays: {e}\n"),
+    };
+    super::apply::append_log(root, &log);
     u.edits = None;
     let _ = u.save(root);
     Back::Yes

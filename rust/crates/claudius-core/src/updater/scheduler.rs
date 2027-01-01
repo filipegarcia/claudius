@@ -34,7 +34,8 @@ use crate::scheduler::{Clock, SystemClock, wall_sleep};
 use crate::updater::apply::{self, ApplyOptions, ApplyOutcome, Phase, SharedApply};
 use crate::updater::detect::{self, CheckResult};
 use crate::updater::settings;
-use crate::updater::{git, root};
+use crate::updater::unfinished::Unfinished;
+use crate::updater::{git, restart, root};
 use crate::{customize_runtime, log};
 
 /// `BOOT_DELAY_MS`.
@@ -234,8 +235,11 @@ impl UpdaterScheduler {
         };
         // Stuck mid-update: HEAD is at upstream, so the check says
         // up to date while the tree can't be built.
-        let stuck =
-            auto_apply && available.is_none() && git::has_conflicts(&root::install_root()).await;
+        let root = root::install_root();
+        // So does one that only waits for its restart (GF406).
+        let waits =
+            Unfinished::load(&root).is_some_and(|u| u.detail.ends_with(restart::WOULD_STOP));
+        let stuck = auto_apply && available.is_none() && (waits || git::has_conflicts(&root).await);
         let mut next = settings.interval_hours;
         if auto_apply && (available.is_some() || stuck) {
             let what = available.unwrap_or_default();
@@ -265,6 +269,17 @@ impl UpdaterScheduler {
             let done = run.await;
             if let Err(e) = &done {
                 tracing::warn!(target: log::API, "[updater] apply failed: {e}");
+            }
+            // Chats at work: sooner than the next day.
+            if let Ok(
+                ApplyOutcome::Skipped { reason }
+                | ApplyOutcome::Error {
+                    message: reason, ..
+                },
+            ) = &done
+                && reason.ends_with(restart::WOULD_STOP)
+            {
+                me.schedule_next(1.0);
             }
             // The user has to look at these; anything else may work next time.
             let failed = matches!(

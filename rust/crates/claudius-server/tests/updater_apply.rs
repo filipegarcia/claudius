@@ -207,7 +207,7 @@ fn changing(v: &Value) -> Vec<String> {
     lines.map(str::to_owned).collect()
 }
 
-/// `s` without the sentence that names the stash entry.
+/// `s` without the sentence and the log line that name the stash entry.
 fn without_place(s: &str) -> String {
     let mut s = s.to_owned();
     while let Some(at) = s.find("Until this is resolved, your edits are also") {
@@ -215,6 +215,11 @@ fn without_place(s: &str) -> String {
         // With its line break, in a text or in JSON (once more in a log line).
         let start = s[..at].trim_end_matches(['\n', 'n', '\\']).len();
         s.replace_range(start..at + len + 1, "");
+    }
+    let (log, end) = ("your edits are back (they were the stash entry ", ")\n");
+    while let Some(at) = s.find(log) {
+        let Some(len) = s[at..].find(end) else { break };
+        s.replace_range(at..at + len + end.len(), "");
     }
     s
 }

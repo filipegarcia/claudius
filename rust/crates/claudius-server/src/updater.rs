@@ -38,6 +38,7 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
+use claudius_core::session_manager::SessionManager;
 use claudius_core::updater::apply::{self, ApplyOptions};
 use claudius_core::updater::release_changelog::{self, ChangelogCache};
 use claudius_core::updater::restart::{self, RecordingBoundary};
@@ -306,6 +307,15 @@ async fn changelog(State(app): State<AppState>, uri: Uri) -> Response {
     }
 }
 
+/// An update asks this server's chats before it restarts (GF406).
+pub fn watch_work(mgr: &Arc<SessionManager>) {
+    let mgr = mgr.clone();
+    restart::set_at_work(Arc::new(move || {
+        let chats = mgr.list_with_starting();
+        chats.iter().filter(|s| s.is_at_work()).count()
+    }));
+}
+
 /// With the dev routes on, `CLAUDIUS_DEV_RESTART_LOG=<file>` swaps the
 /// restart for a [`RecordingBoundary`] on that file (once per process).
 fn dev_restart_boundary(dev_routes: bool) {
@@ -338,6 +348,7 @@ async fn stop_update() -> Response {
 
 async fn apply_update(State(app): State<AppState>, body: Bytes) -> Response {
     dev_restart_boundary(app.dev_routes);
+    watch_work(&app.mgr);
     let opts = ApplyOptions {
         allow_cc_merge: allow_cc_merge(&body),
         claude_bin: app.mgr.runtime.lock().unwrap().claude_bin.clone(),

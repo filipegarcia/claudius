@@ -11,7 +11,9 @@ use std::time::Duration;
 use tokio::process::{Child, Command};
 use tokio_util::sync::CancellationToken;
 
+use crate::exec_file::{ExecFileOptions, exec_file};
 use crate::process_group;
+use crate::scheduler_lock::process_start_ms;
 use crate::updater::git::Stream;
 
 /// What is read after the program is gone: one of its children may keep the
@@ -147,6 +149,60 @@ pub(super) async fn drive(
 fn end(pid: Option<u32>) {
     if let Some(pid) = pid {
         process_group::kill_process_group(pid);
+    }
+}
+
+/// What `pid` started and that still runs, with its start: Claude's tools run
+/// in sessions of their own, so no group holds them.
+pub(super) async fn descendants(pid: u32) -> Vec<(i32, f64)> {
+    let opts = ExecFileOptions {
+        cwd: None,
+        timeout_ms: 10_000,
+        max_buffer: 16 * 1024 * 1024,
+    };
+    let Ok(out) = exec_file("ps", &["-axo", "pid=,ppid="], opts).await else {
+        return Vec::new();
+    };
+    let rows: Vec<(i32, i32)> = out
+        .stdout
+        .lines()
+        .filter_map(|l| {
+            let mut n = l.split_whitespace().map(str::parse);
+            Some((n.next()?.ok()?, n.next()?.ok()?))
+        })
+        .collect();
+    let mut found = vec![pid as i32];
+    let mut at = 0;
+    while let Some(&parent) = found.get(at) {
+        let kids = rows.iter().filter(|(_, of)| *of == parent);
+        let kids: Vec<i32> = kids.map(|(kid, _)| *kid).collect();
+        found.extend(
+            kids.iter()
+                .filter(|k| !found.contains(k))
+                .collect::<Vec<_>>(),
+        );
+        at += 1;
+    }
+    let started = |p: &i32| Some((*p, process_start_ms(*p)?));
+    found[1..].iter().filter_map(started).collect()
+}
+
+/// End the ones of `descendants` that outlived it, and wait until they have
+/// gone.
+pub(super) async fn end_left(left: Vec<(i32, f64)>) {
+    for _ in 0..40 {
+        // Not another process that got the number since.
+        let same = |(p, at): &&(i32, f64)| process_start_ms(*p) == Some(*at);
+        let alive: Vec<i32> = left.iter().filter(same).map(|(p, _)| *p).collect();
+        if alive.is_empty() {
+            return;
+        }
+        #[cfg(unix)]
+        for pid in alive {
+            // SAFETY: plain kill(2) on a process that Claude started.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

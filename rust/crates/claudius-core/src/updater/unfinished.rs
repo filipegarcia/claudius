@@ -23,6 +23,9 @@ const FILE: &str = "unfinished.json";
 pub enum Stage {
     /// In the stash, not back yet.
     Aside,
+    /// The tracked ones are back, perhaps with conflict markers; the
+    /// untracked ones aren't yet.
+    Untracked,
     /// Back, with conflict markers in some files.
     Conflicts,
 }
@@ -81,6 +84,7 @@ impl Unfinished {
                 sha: text(e, "sha"),
                 stage: match e.get("stage")?.as_str()? {
                     "conflicts" => Stage::Conflicts,
+                    "untracked" => Stage::Untracked,
                     _ => Stage::Aside,
                 },
                 kept: e
@@ -111,6 +115,7 @@ impl Unfinished {
                 "sha": e.sha,
                 "stage": match e.stage {
                     Stage::Aside => "aside",
+                    Stage::Untracked => "untracked",
                     Stage::Conflicts => "conflicts",
                 },
                 "kept": e.kept,

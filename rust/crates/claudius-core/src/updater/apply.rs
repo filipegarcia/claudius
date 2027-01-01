@@ -497,6 +497,10 @@ async fn run_apply(opts: ApplyOptions) -> ApplyResult {
             phase: Phase::Merge,
         });
     }
+    // Before anything else is changed (GF406).
+    if let Some(reason) = restart::would_stop() {
+        return Ok(ApplyOutcome::Skipped { reason });
+    }
     let tree_conflicted = git::has_conflicts(&root).await;
     let recorded_unfinished =
         file.state.conflicts.is_some() || file.state.recovery.is_some() || unfinished.is_some();
@@ -742,6 +746,15 @@ async fn try_apply(
             &[(RUST_FRONT_DOOR_STALE_EXIT, RUST_FRONT_DOOR_STALE)],
         )
         .await?;
+    }
+
+    // Work that began during the build. The old build goes back, as it is
+    // served until the restart; the scheduler tries again.
+    if let Some(why) = restart::would_stop() {
+        return Err(Thrown {
+            message: format!("the update is ready but wasn't started. {why}"),
+            phase: Some(Phase::Build),
+        });
     }
 
     let to_sha = git::head_sha(&root).await?;
@@ -1228,9 +1241,15 @@ async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Resu
             }
         }
     };
-    // It may still write files: the edits come back once it is gone.
+    // It and its tools may still write files: the edits come back once they
+    // are gone.
+    let tools = match q.handle().pid() {
+        Some(pid) => child::descendants(pid).await,
+        None => Vec::new(),
+    };
     q.handle().close().await;
     q.handle().wait_exit().await;
+    child::end_left(tools).await;
     out
 }
 

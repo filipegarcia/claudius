@@ -75,6 +75,8 @@ impl BashExecResult {
 pub struct BashSession {
     tx: mpsc::UnboundedSender<Msg>,
     destroyed: AtomicBool,
+    /// Cloned by each command until it ends.
+    running: Arc<()>,
 }
 
 impl BashSession {
@@ -113,6 +115,7 @@ impl BashSession {
         BashSession {
             tx,
             destroyed: AtomicBool::new(false),
+            running: Arc::new(()),
         }
     }
 
@@ -127,7 +130,11 @@ impl BashSession {
     ) -> impl std::future::Future<Output = BashExecResult> + Send + 'static {
         let rx = (!self.destroyed.load(Ordering::Acquire))
             .then(|| {
-                let (reply, rx) = oneshot::channel();
+                let (to, rx) = oneshot::channel();
+                let reply = Reply {
+                    to,
+                    _running: self.running.clone(),
+                };
                 let msg = Msg::Exec {
                     command: command.to_owned(),
                     timeout,
@@ -173,6 +180,13 @@ pub fn get_or_create_bash_session(session_id: &str, cwd: &str) -> Arc<BashSessio
     all.entry(session_id.to_owned())
         .or_insert_with(|| Arc::new(BashSession::new(cwd)))
         .clone()
+}
+
+/// Whether the session's shell runs a command.
+pub fn bash_is_running(session_id: &str) -> bool {
+    let all = bash_sessions();
+    let bash = all.get(session_id);
+    bash.is_some_and(|b| Arc::strong_count(&b.running) > 1)
 }
 
 /// `dropBashSession`: dispose the session's shell, if it has one.
@@ -283,7 +297,7 @@ enum Msg {
     Exec {
         command: String,
         timeout: Duration,
-        reply: oneshot::Sender<BashExecResult>,
+        reply: Reply,
     },
     /// A decoded chunk from a shell's stream.
     Data {
@@ -317,17 +331,30 @@ struct Child {
     exited: bool,
 }
 
+/// Where a command's result goes. It lives as long as the command, also when
+/// the caller has gone.
+struct Reply {
+    to: oneshot::Sender<BashExecResult>,
+    _running: Arc<()>,
+}
+
+impl Reply {
+    fn send(self, result: BashExecResult) -> Result<(), BashExecResult> {
+        self.to.send(result)
+    }
+}
+
 struct Pending {
     id: u64,
     marker: String,
-    reply: oneshot::Sender<BashExecResult>,
+    reply: Reply,
     timer: tokio::task::JoinHandle<()>,
 }
 
 struct Queued {
     command: String,
     timeout: Duration,
-    reply: oneshot::Sender<BashExecResult>,
+    reply: Reply,
 }
 
 /// A JS string buffer: the text plus its JS `length`. They differ only
@@ -495,12 +522,7 @@ impl Actor {
         self.child.as_ref().is_some_and(|c| c.shell == shell)
     }
 
-    fn on_exec(
-        &mut self,
-        command: String,
-        timeout: Duration,
-        reply: oneshot::Sender<BashExecResult>,
-    ) {
+    fn on_exec(&mut self, command: String, timeout: Duration, reply: Reply) {
         if self.destroyed {
             let _ = reply.send(BashExecResult::destroyed());
         } else if self.pending.is_some() {
@@ -665,12 +687,7 @@ impl Actor {
         }
     }
 
-    fn run_one(
-        &mut self,
-        command: &str,
-        timeout: Duration,
-        reply: oneshot::Sender<BashExecResult>,
-    ) {
+    fn run_one(&mut self, command: &str, timeout: Duration, reply: Reply) {
         self.ensure_child();
         let marker = format!("__CLAUDIUS_BASH_END_{}__", uuid::Uuid::new_v4().simple());
         let id = self.next_id;

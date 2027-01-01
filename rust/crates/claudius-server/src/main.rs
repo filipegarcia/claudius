@@ -335,6 +335,7 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
                     claude_bin: mgr.runtime.lock().unwrap().claude_bin.clone(),
                     ..Default::default()
                 });
+                claudius_server::updater::watch_work(&mgr);
                 updater.boot();
             }
             // `register()` rejects at the first failed `await`, so the TS

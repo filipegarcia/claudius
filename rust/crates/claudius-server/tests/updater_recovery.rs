@@ -643,3 +643,148 @@ fn a_failed_build_leaves_the_old_one() {
     assert!(!w.dir.join("install/.next/server/app").exists());
     assert!(!w.dir.join("install/.claudius/updater/built-next").exists());
 }
+
+/// GF406: the restart stops no chat at work, also not one that began during
+/// the build.
+#[test]
+fn an_update_waits_for_chats_at_work() {
+    let mut w = World::new();
+    w.write("install/.claudius/claudius.pid", "4242\n");
+    w.script(
+        "install/bin/claudiusd",
+        "echo \"claudiusd $*\" >> \"$W/calls\"",
+    );
+    w.write("install/.next/prerender-manifest.json", "old");
+    let turn = |file: &str| json!({"steps": [{"$wait_file": file}, {"$text": "done"}]});
+    let turns = [turn(".claudius/go1"), turn(".claudius/go2")];
+    w.write("claude-script.json", json!({"turns": turns}).to_string());
+    w.write(
+        "bun.sh",
+        "[ \"$1\" = run ] || exit 0\necho new > .next/prerender-manifest.json; echo > \"$W/at-bun\"; while [ ! -e \"$W/gate\" ]; do sleep 0.1; done\n",
+    );
+    let port = w.port();
+    let cwd = json!({"cwd": w.dir.join("install")}).to_string();
+    let (status, body) = http(port, "POST", "/api/sessions", &cwd);
+    assert_eq!(status, 200, "{body}");
+    let id: Value = serde_json::from_str(&body).unwrap();
+    let chat = format!("/api/sessions/{}", text(&id["id"]));
+    let say = || {
+        let (status, body) = http(port, "POST", &format!("{chat}/input"), r#"{"text":"hi"}"#);
+        assert_eq!(status, 200, "{body}");
+    };
+    let apply = || {
+        let (_, body) = http(port, "POST", "/api/updater/apply", "{}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    // Until the first turn has ended.
+    let after_the_turn = || {
+        let mut got = Value::Null;
+        common::wait_until("an update that starts", WAIT, || {
+            got = apply();
+            got["kind"] != "skipped"
+        });
+        got
+    };
+    say();
+    let skipped = apply();
+    assert_eq!(skipped["kind"], "skipped", "{skipped}");
+    assert!(text(&skipped["reason"]).starts_with("1 chat is still at work"));
+    assert_eq!(w.read("install/upstream.txt"), "1\n");
+
+    w.write("install/.claudius/go1", "");
+    // A `!` command counts too.
+    let command =
+        json!({"command": "echo > ../at-bang; while [ ! -e ../bang ]; do sleep 0.1; done"});
+    std::thread::scope(|s| {
+        let bang = s.spawn(|| http(port, "POST", &format!("{chat}/bash"), &command.to_string()));
+        let at_bang = w.dir.join("at-bang");
+        common::wait_until("the command", WAIT, || at_bang.exists());
+        std::thread::sleep(Duration::from_secs(2));
+        assert_eq!(apply()["kind"], "skipped");
+        w.write("bang", "");
+        let (status, body) = bang.join().unwrap();
+        assert_eq!(status, 200, "{body}");
+    });
+    let late = std::thread::scope(|s| {
+        let update = s.spawn(after_the_turn);
+        let at_bun = w.dir.join("at-bun");
+        common::wait_until("the build", WAIT, || at_bun.exists());
+        say();
+        w.write("gate", "");
+        update.join().unwrap()
+    });
+    assert_eq!(late["kind"], "error", "{late}");
+    assert!(
+        text(&late["message"]).contains("1 chat is still at work"),
+        "{late}"
+    );
+    assert_eq!(w.read("install/.next/prerender-manifest.json"), "old");
+    assert!(!w.calls().contains("claudiusd"));
+    assert_eq!(w.state()["recovery"]["phase"], "build");
+
+    w.write("install/.claudius/go2", "");
+    // The scheduler ends it, without a click.
+    w.stop();
+    for (k, v) in &mut w.env {
+        if k == "CLAUDIUS_UPDATER_DISABLED" {
+            *v = "0".into();
+        }
+    }
+    w.env.push(("CLAUDIUS_BOOT_TASKS".into(), "1".into()));
+    w.port();
+    let calls = w.dir.join("calls");
+    common::wait_until("the restart", WAIT, || {
+        // Or it stays as a zombie, which the restarter waits for.
+        let _ = w.server.as_mut().unwrap().0.try_wait();
+        std::fs::read_to_string(&calls).is_ok_and(|c| c.contains("claudiusd up"))
+    });
+}
+
+/// A conflict in one file, and then no way to write the new ones: they are
+/// not forgotten.
+#[test]
+fn untracked_files_come_back_after_a_conflict_too() {
+    let mut w = World::new();
+    w.mode("ff-only");
+    w.push("mine.txt", "theirs\n");
+    w.write("install/mine.txt", "mine\n");
+    w.write("install/new.txt", "new\n");
+    w.write(
+        "git.sh",
+        "[ \"$1\" = read-tree ] && { echo no >&2; exit 1; }\n",
+    );
+    assert_eq!(w.apply()["kind"], "error");
+    let sha = w.stash();
+    let sha = &sha.split_once(' ').unwrap().0[..12];
+    assert!(w.read("install/mine.txt").contains("<<<<<<<"));
+    w.write("install/mine.txt", "both\n");
+    w.git("install", &["reset", "-q"]);
+    assert_eq!(w.apply()["kind"], "error");
+    assert!(text(&w.state()["lastError"]).contains(sha));
+    std::fs::remove_file(w.dir.join("git.sh")).unwrap();
+    assert_eq!(w.apply()["kind"], "applied");
+    assert_eq!(w.read("install/new.txt"), "new\n");
+    assert_eq!(w.read("install/mine.txt"), "both\n");
+    assert_eq!(w.stash(), "");
+    w.assert_done();
+}
+
+/// GF1063: a tool that Claude runs ends with it, before the edits come back.
+#[test]
+fn a_stopped_claude_leaves_nothing_running() {
+    let claude = "sh -c 'echo $$ > \"$W/kid\"; while :; do sleep 1; done' &\n";
+    let mut w = diverged(claude, "");
+    let turn = json!({"steps": [{"$wait_file": "never"}]});
+    w.write("claude-script.json", json!({"turns": [turn]}).to_string());
+    let before = w.edits();
+    let port = w.port();
+    let update = std::thread::spawn(move || http(port, "POST", "/api/updater/apply", "{}"));
+    let kid = w.dir.join("kid");
+    common::wait_until("Claude", WAIT, || common::read_pid(&kid).is_some());
+    http(port, "DELETE", "/api/updater/apply", "");
+    let (_, body) = update.join().unwrap();
+    assert!(body.contains("stopped by you"), "{body}");
+    assert!(!common::process_alive(common::read_pid(&kid).unwrap()));
+    assert_eq!(w.edits(), before);
+    assert_eq!(w.stash(), "");
+}

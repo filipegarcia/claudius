@@ -43,7 +43,9 @@ pub(super) fn keep(root: &str) -> io::Result<()> {
     let half = lock_dir(root).join("built-next.tmp");
     remove(&half)?;
     remove(&kept(root))?;
-    let copied = copy_served(&from, &half).and_then(|()| std::fs::rename(&half, kept(root)));
+    let copied = copy_served(&from, &half)
+        .and_then(|()| copy(&from.join(COMPLETE), &half.join(COMPLETE)))
+        .and_then(|()| std::fs::rename(&half, kept(root)));
     if copied.is_err() {
         let _ = remove(&half);
     }
@@ -57,6 +59,8 @@ pub(super) fn put_back(root: &str) -> io::Result<()> {
         return Ok(());
     }
     let to = live(root);
+    // First gone and last back, so [`recover`] sees one that was cut off.
+    remove(&to.join(COMPLETE))?;
     if to.exists() {
         for entry in std::fs::read_dir(&to)? {
             let entry = entry?;
@@ -66,6 +70,7 @@ pub(super) fn put_back(root: &str) -> io::Result<()> {
         }
     }
     copy_served(&from, &to)?;
+    copy(&from.join(COMPLETE), &to.join(COMPLETE))?;
     remove(&from)
 }
 
@@ -87,11 +92,12 @@ fn served(entry: &std::fs::DirEntry) -> bool {
     !NOT_SERVED.iter().any(|n| entry.file_name() == *n)
 }
 
+/// All of it but [`COMPLETE`].
 fn copy_served(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
-        if served(&entry) {
+        if served(&entry) && entry.file_name() != COMPLETE {
             copy(&entry.path(), &to.join(entry.file_name()))?;
         }
     }
@@ -125,5 +131,36 @@ fn remove(path: &Path) -> io::Result<()> {
     match done {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         done => done,
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_put_back_that_was_cut_off_is_done_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_str().unwrap();
+        let (live, kept) = (live(root), kept(root));
+        for dir in [&live, &kept] {
+            std::fs::create_dir_all(dir.join("z")).unwrap();
+            std::fs::write(dir.join(COMPLETE), "x").unwrap();
+        }
+        std::fs::write(kept.join("z/page"), "old").unwrap();
+        let mode = |m| {
+            let m = std::fs::Permissions::from_mode(m);
+            std::fs::set_permissions(kept.join("z/page"), m).unwrap();
+        };
+        mode(0o000);
+        if std::fs::read(kept.join("z/page")).is_ok() {
+            return; // root reads everything
+        }
+        assert!(put_back(root).is_err());
+        mode(0o644);
+        recover(root).unwrap();
+        assert_eq!(std::fs::read(live.join("z/page")).unwrap(), b"old");
+        assert!(live.join(COMPLETE).exists() && !kept.exists());
     }
 }
