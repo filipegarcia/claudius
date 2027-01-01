@@ -860,6 +860,9 @@ fn summarize_dir(
     }
 
     let (mut cache, read) = read_cache(&cache_path, limits);
+    // Every entry is made here, so what's written is the memory's text
+    // (unless an entry doesn't read back as it is).
+    let mut all_made = read.is_none();
     let seen: HashMap<&str, (f64, f64)> = stats
         .iter()
         .map(|(p, mtime, size)| (p.as_str(), (*mtime, *size)))
@@ -938,6 +941,7 @@ fn summarize_dir(
                     // Unchanged, the file reads back as it was read; written,
                     // as `JSON.stringify` left it.
                     let back = if dirty && !round_trips(&summary) {
+                        all_made = false;
                         reread(v).map(Arc::new)
                     } else {
                         Some(summary.clone())
@@ -992,7 +996,7 @@ fn summarize_dir(
         match keep_files {
             Some(files) => {
                 let text = if dirty { written } else { read };
-                let exact = text.is_some_and(|text| is_cache_text(&files, &text));
+                let exact = text.is_some_and(|text| all_made || is_cache_text(&files, &text));
                 remember(dir, files, exact, stamp);
             }
             None => drop(memos().remove(dir)),
