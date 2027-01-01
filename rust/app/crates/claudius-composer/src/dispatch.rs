@@ -1287,7 +1287,6 @@ pub fn settle(then: &Then, settled: Settled<'_>) -> Vec<Action> {
                 delivered: g.delivered,
             });
         }
-        // :1287, `r.json()` with no `r.ok` check; a throw is "Fork failed".
         (Then::PlanSend { text, started_on }, Settled::Call(v)) => {
             if !result_ok(v) {
                 let why = v.map_or_else(|| "unknown".into(), |_| result_error(v));
@@ -1307,6 +1306,7 @@ pub fn settle(then: &Then, settled: Settled<'_>) -> Vec<Action> {
                 delivered: true,
             });
         }
+        // :1287, `r.json()` with no `r.ok` check; a throw is "Fork failed".
         (Then::Forked { title }, Settled::Fetch(o)) => {
             let d = json_of(o).ok();
             match d.as_ref().and_then(|d| d.get("sessionId")) {

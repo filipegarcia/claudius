@@ -283,9 +283,10 @@ impl ChatState {
         self.resolve_plan(decision, env)
     }
 
-    /// A permission card's "switch to auto mode": the mode, then the
-    /// request allowed once. The mode changes only while the request still
-    /// waits, here and on the server (`ifPending`).
+    /// A permission card's "switch to auto mode": the mode, then, once that
+    /// has settled either way, the request allowed once. The card closes at
+    /// once. The mode changes only while the request still waits, here and
+    /// on the server (`ifPending`).
     pub fn allow_in_auto_mode(&mut self, request_id: &str, env: &mut dyn ClientEnv) -> Vec<Effect> {
         let waits = |p: &Prompt| p.request_id() == request_id;
         let Some(id) = self.bound_session() else {
@@ -294,11 +295,26 @@ impl ChatState {
         if !self.pending_permissions.iter().any(waits) {
             return Vec::new();
         }
+        self.mark_prompt_gone(request_id);
+        drop_prompt(self.prompt_queue(PromptKind::Permission), request_id);
         let mut cx = Cx::new(env);
         self.post_mode(id, "auto", Some(request_id), false, &mut cx);
-        let mut out = cx.out;
-        out.extend(self.resolve_permission(request_id, &json!({ "kind": "allow_once" }), env));
-        out
+        cx.out
+    }
+
+    /// Allows `request_id` of the session `id` once, whichever is bound now.
+    pub(crate) fn allow_once(&mut self, id: &str, request_id: String, cx: &mut Cx<'_>) {
+        let decision = json!({ "kind": "allow_once" });
+        let body = body(Some(Value::String(request_id)), "decision", &decision);
+        self.post_answer(cx, format!("/api/sessions/{id}/permission"), body, true);
+    }
+
+    /// Whether a card's answer still waits for its mode: an unmounted
+    /// machine is kept until it is sent.
+    pub fn owes_answer(&self) -> bool {
+        self.in_flight
+            .values()
+            .any(|t| matches!(t, Then::Mode { allow: Some(_), .. }))
     }
 
     /// `setPermissionMode(mode)`: show the mode now, drop a refusal notice
@@ -378,6 +394,7 @@ impl ChatState {
                 id: id.clone(),
                 mode: mode.to_owned(),
                 for_plan,
+                allow: if_pending.map(str::to_owned),
             },
         );
     }
@@ -858,21 +875,54 @@ mod tests {
             PromptKind::Permission,
             obj(json!({ "requestId": "r1", "toolName": "Bash" })),
         );
-        let bodies: Vec<String> = s
-            .allow_in_auto_mode("r1", &mut env)
-            .into_iter()
-            .filter_map(|e| match e {
-                Effect::Fetch(r) => r.body,
-                _ => None,
-            })
-            .collect();
+        let fx = s.allow_in_auto_mode("r1", &mut env);
+        let mode = only_fetch(&fx);
+        assert_eq!(mode.url, "/api/sessions/s1/mode");
         assert_eq!(
-            bodies,
-            [
-                r#"{"mode":"auto","ifPending":"r1"}"#,
-                r#"{"requestId":"r1","decision":{"kind":"allow_once"}}"#
-            ]
+            mode.body.as_deref(),
+            Some(r#"{"mode":"auto","ifPending":"r1"}"#)
         );
+        // The card is closed already.
         assert!(s.pending_permissions.is_empty());
+    }
+
+    /// The answer goes out once the mode has settled, whatever came of it,
+    /// to the session it was given for.
+    #[test]
+    fn an_answer_waits_for_its_mode() {
+        let reply = |status, body: Value| FetchOutcome::Response {
+            status,
+            body: body.to_string(),
+        };
+        let refused = json!({"ok": false, "mode": "default", "refused": {"reason": "no"}});
+        for (outcome, mode) in [
+            (reply(200, json!({"ok": true, "mode": "auto"})), "auto"),
+            (reply(409, refused), "default"),
+            (reply(500, json!({})), "default"),
+            (FetchOutcome::Failed("TypeError: x".into()), "default"),
+        ] {
+            for now in [Some("s1"), Some("s2"), None] {
+                let mut env = FixedEnv::new(1.0);
+                let mut s = bound();
+                s.on_prompt(
+                    PromptKind::Permission,
+                    obj(json!({ "requestId": "r1", "toolName": "Bash" })),
+                );
+                let id = only_fetch(&s.allow_in_auto_mode("r1", &mut env)).id;
+                assert!(s.owes_answer());
+                s.session_id = now.map(str::to_owned);
+                let fx = s.fetch_settled(id, outcome.clone(), &mut env);
+                let answer = only_fetch(&fx);
+                assert_eq!(answer.url, "/api/sessions/s1/permission");
+                assert_eq!(
+                    answer.body.as_deref(),
+                    Some(r#"{"requestId":"r1","decision":{"kind":"allow_once"}}"#)
+                );
+                assert!(!s.owes_answer());
+                if now == Some("s1") {
+                    assert_eq!(s.permission_mode, Some(json!(mode)));
+                }
+            }
+        }
     }
 }

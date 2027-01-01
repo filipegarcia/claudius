@@ -153,8 +153,13 @@ impl ChatState {
                     id,
                     mode,
                     for_plan,
+                    allow,
                 } => {
+                    let to = id.clone();
                     self.mode_answered((req, id, mode, for_plan), &outcome, &mut cx);
+                    if let Some(request_id) = allow {
+                        self.allow_once(&to, request_id, &mut cx);
+                    }
                 }
                 Then::Status(then) => self.status_settled(then, &outcome, &mut cx),
                 Then::Older(jump) => self.older_settled(jump, &outcome, &mut cx),

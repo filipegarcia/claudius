@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{Role, probe};
+use claudius_client::effect::FetchOutcome;
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::ask::{AskAnswer, AskKey, format_ask_as_prompt, questions_of};
 use claudius_prompts::target::samples;
@@ -300,10 +301,21 @@ fn the_auto_mode_tip_switches_to_auto_and_allows_once() {
     let (_, cx) = open(&mut app, t.clone());
     assert!(drawn(cx, "permission-auto-mode-tip"));
     click(cx, "permission-auto-mode-switch");
+    // The card closes; the answer goes once the mode has settled.
+    assert!(!drawn(cx, "permission-modal"));
+    let mode = || {
+        (
+            "mode".to_owned(),
+            json!({ "mode": "auto", "ifPending": "p1" }),
+        )
+    };
+    assert_eq!(posts(&t), [mode()]);
+    t.settle_last(FetchOutcome::Failed("Failed to fetch".into()));
+    settle(cx);
     assert_eq!(
         posts(&t),
         [
-            ("mode".into(), json!({ "mode": "auto", "ifPending": "p1" })),
+            mode(),
             (
                 "permission".into(),
                 json!({ "requestId": "p1", "decision": { "kind": "allow_once" } })

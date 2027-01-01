@@ -195,12 +195,14 @@ pub(crate) enum Then {
     Answer { uncaught: bool },
     /// `setPermissionMode`'s POST (U01q, `prompts.rs`): the pick's number,
     /// the session it went to and the mode asked for; `for_plan`:
-    /// `enter_plan_mode`'s caller waits for it.
+    /// `enter_plan_mode`'s caller waits for it; `allow`: the request to
+    /// allow once it has settled.
     Mode {
         req: u64,
         id: String,
         mode: String,
         for_plan: bool,
+        allow: Option<String>,
     },
     /// One half of a `refreshSessions` (`disk` is `/api/sessions/all`).
     Sessions { op: u64, disk: bool },

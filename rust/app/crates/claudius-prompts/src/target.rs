@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use claudius_client::effect::{Effect, FetchRequest};
+use claudius_client::effect::{Effect, FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_client::{ClientEnv, FixedEnv};
@@ -218,6 +218,25 @@ impl FixturePrompts {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The last recorded fetch settles.
+    pub fn settle_last(&self, outcome: FetchOutcome) {
+        {
+            let mut i = self.inner.lock().unwrap();
+            let Inner {
+                state,
+                env,
+                effects,
+            } = &mut *i;
+            let last = effects.iter().rev().find_map(|e| match e {
+                Effect::Fetch(r) => Some(r.id),
+                _ => None,
+            });
+            let out = state.fetch_settled(last.expect("a fetch"), outcome, env);
+            effects.extend(out);
+        }
+        self.notify();
     }
 
     /// Forgets the recorded effects.
