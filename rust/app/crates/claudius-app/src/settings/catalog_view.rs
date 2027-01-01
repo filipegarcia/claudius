@@ -534,6 +534,19 @@ impl SettingsScreen {
             .into_any_element()
     }
 
+    /// Whether the advisor is still offered: the date, under this
+    /// environment and the `env` blocks of the loaded settings files.
+    fn advisor_offered(&self) -> bool {
+        let layers: Vec<Value> = [Scope::User, Scope::Project, Scope::Local]
+            .into_iter()
+            .filter_map(|s| self.settings_of(s))
+            .collect();
+        claudius_core::advisor::offered(claudius_core::advisor::off_at(
+            &claudius_agent::process_env(),
+            &layers,
+        ))
+    }
+
     /// `AdvisorCatalogField` (page.tsx:2580): the advisor picker's rows.
     fn advisor_field(
         &self,
@@ -554,11 +567,16 @@ impl SettingsScreen {
             .flex()
             .flex_col()
             .gap(px(6.));
+        // Turned off: what is saved still shows, and can be taken out.
+        let offered = self.advisor_offered();
         for (i, opt) in advisor::advisor_options(state.include_fable)
             .into_iter()
             .enumerate()
         {
             let current = opt.value == state.current && custom.is_none();
+            if !offered && !current && opt.value.is_some() {
+                continue;
+            }
             list = list.child(advisor_row(scope, i, opt, current, c, cx).a11y());
         }
         if let Some(custom) = custom {
@@ -620,6 +638,12 @@ impl SettingsScreen {
                 format!(
                     "Saved advisor {name} isn't available to this account — pick another, or keep No advisor."
                 ),
+            ));
+        }
+        if !offered {
+            return field.child(amber_note(
+                "advisor-setting-off",
+                claudius_core::advisor::OFF_NOTICE.to_owned(),
             ));
         }
         field.child(desc(advisor::ADVISOR_RECOMMENDED, c)).child(

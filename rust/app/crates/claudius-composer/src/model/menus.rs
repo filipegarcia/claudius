@@ -191,7 +191,12 @@ impl Composer {
 
     /// The slash picker's whole list (`mergeSuggestions`).
     pub fn slash_suggestions(&self) -> Vec<SlashSuggestion> {
-        slash::merge_suggestions(&self.slash_commands, &self.skills, self.sdk_commands())
+        let mut all =
+            slash::merge_suggestions(&self.slash_commands, &self.skills, self.sdk_commands());
+        if self.slash_arg_ctx.advisor_off {
+            all.retain(|c| c.name != "advisor");
+        }
+        all
     }
 
     fn slash_visible(&self) -> (Vec<SlashSuggestion>, String) {
@@ -677,7 +682,9 @@ impl Composer {
             || self.skills != view.skills
             || self.slash_arg_ctx.current_model != view.model
             || self.slash_arg_ctx.current_effort != view.effort
-            || self.slash_arg_ctx.current_advisor.as_ref() != Some(&view.advisor_model);
+            || self.slash_arg_ctx.current_advisor.as_ref() != Some(&view.advisor_model)
+            || self.slash_arg_ctx.advisor_off != view.advisor_off;
+        self.slash_arg_ctx.advisor_off = view.advisor_off;
         self.slash_arg_ctx.current_model = view.model.clone();
         self.slash_arg_ctx.current_effort = view.effort.clone();
         self.slash_arg_ctx.current_advisor = Some(view.advisor_model.clone());

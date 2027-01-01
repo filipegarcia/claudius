@@ -1847,8 +1847,21 @@ async fn advisor_get(State(app): State<AppState>, Path(id): Path<String>) -> Res
     let Some(s) = session(&app, &id) else {
         return not_found();
     };
+    // From the date the advisor turns off, the answer also says whether this
+    // session still has it (`available`).
+    let available = claudius_core::advisor::answer(s.advisor_off_at());
+    let answer = |model: Option<String>| {
+        let mut body = json!({"model": model});
+        if let Some(a) = available {
+            body["available"] = json!(a);
+        }
+        ok(body)
+    };
+    if available == Some(false) {
+        return answer(None);
+    }
     if let Some(cached) = s.advisor_model().filter(|m| !m.is_empty()) {
-        return ok(json!({"model": cached}));
+        return answer(Some(cached));
     }
     // Cache miss → the canonical settings.json; parse error / missing → null.
     let on_disk = settings::read_settings(settings::Scope::User, &s.cwd)
@@ -1858,7 +1871,7 @@ async fn advisor_get(State(app): State<AppState>, Path(id): Path<String>) -> Res
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         });
-    ok(json!({"model": on_disk}))
+    answer(on_disk)
 }
 
 async fn advisor_post(

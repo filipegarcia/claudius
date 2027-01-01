@@ -60,6 +60,8 @@ pub struct HelpModel {
     sdk_skills: Vec<String>,
     rich: Option<Vec<SdkCommandInfo>>,
     topic: Option<String>,
+    /// A command that isn't listed ([`Self::without`]).
+    hidden: Option<&'static str>,
     all: Vec<SlashSuggestion>,
     filter: String,
 }
@@ -79,14 +81,25 @@ impl HelpModel {
             sdk_skills,
             rich: None,
             topic,
+            hidden: None,
             all,
         }
+    }
+
+    /// The list without one command, now and after [`Self::set_rich`].
+    pub fn without(mut self, name: &'static str) -> HelpModel {
+        self.hidden = Some(name);
+        self.all.retain(|c| c.name != name);
+        self
     }
 
     /// The rich command list arrived (`useSdkCommands`); `None` while it
     /// loads or when the fetch failed.
     pub fn set_rich(&mut self, rich: Option<Vec<SdkCommandInfo>>) {
         self.all = merge_suggestions(&self.sdk_slash_commands, &self.sdk_skills, rich.as_deref());
+        if let Some(name) = self.hidden {
+            self.all.retain(|c| c.name != name);
+        }
         self.rich = rich;
     }
 
@@ -291,6 +304,16 @@ mod tests {
         m.set_filter("");
         let n: usize = m.groups().iter().map(|g| g.commands.len()).sum();
         assert_eq!(n, m.all().len());
+    }
+
+    #[test]
+    fn a_hidden_command_stays_out_when_the_list_loads() {
+        let all = HelpModel::new(Vec::new(), Vec::new(), None).all().len();
+        let mut m = HelpModel::new(Vec::new(), Vec::new(), None).without("advisor");
+        assert_eq!(m.all().len(), all - 1);
+        m.set_rich(Some(Vec::new()));
+        assert!(m.all().iter().all(|c| c.name != "advisor"));
+        assert_eq!(m.all().len(), all - 1);
     }
 
     #[test]

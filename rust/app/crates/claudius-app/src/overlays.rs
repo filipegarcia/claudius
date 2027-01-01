@@ -1556,9 +1556,18 @@ impl Shell {
         }
         // The workspace in the URL (`workspaceIdFromPathname`).
         let pathname = self.state.route().pathname();
+        let advisor = self
+            .pane(PaneId::Main, cx)
+            .and_then(|p| p.chat.as_ref().map(|c| c.page_state().advisor_offered()))
+            .unwrap_or_else(claudius_core::advisor::offered_here);
+        let commands: Vec<_> = SLASH_COMMANDS
+            .iter()
+            .filter(|c| advisor || c.name != "advisor")
+            .cloned()
+            .collect();
         let items = build_items(
             workspace_id_from_pathname(&pathname),
-            SLASH_COMMANDS,
+            &commands,
             &crate::shortcuts::palette_rows(mac(), crate::shortcuts::active(cx)),
         );
         self.remember_focus(PaneId::Main, window, cx);
@@ -1627,14 +1636,25 @@ impl Shell {
         let Some(pane) = self.pane(at, cx) else {
             return;
         };
-        let (commands, skills) = match &pane.chat {
+        let (commands, skills, advisor) = match &pane.chat {
             Some(chat) => {
                 let s = chat.page_state();
-                (s.slash_commands.clone(), s.skills.clone())
+                (
+                    s.slash_commands.clone(),
+                    s.skills.clone(),
+                    s.advisor_offered(),
+                )
             }
-            None => (Vec::new(), Vec::new()),
+            None => (
+                Vec::new(),
+                Vec::new(),
+                claudius_core::advisor::offered_here(),
+            ),
         };
-        let model = HelpModel::new(commands, skills, topic);
+        let mut model = HelpModel::new(commands, skills, topic);
+        if !advisor {
+            model = model.without("advisor");
+        }
         let content = HelpContent::Commands(model);
         self.open_help_view(at, OverlayKind::Help, content, window, cx);
         self.load_help_commands(&pane, window, cx);

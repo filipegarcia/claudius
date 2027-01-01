@@ -374,6 +374,9 @@ struct State {
     /// so it's cached from settings at start and tracked through
     /// `set_advisor_model`.
     advisor_model: Option<String>,
+    /// When the advisor turns off under this session's environment
+    /// ([`crate::advisor::off_at`]); `None`: it stays.
+    advisor_off_at: Option<i64>,
     last_cwd_broadcast: Option<String>,
     /// The folder of the CLI's first `system/init`.
     root: Option<String>,
@@ -2300,8 +2303,18 @@ impl Session {
         self.with(|st| st.pending_title_mirror.clone())
     }
     /// The cached advisor (`GET /advisor` falls back to settings.json on `None`).
+    /// None once the advisor has turned off: nothing is shown, cleared or
+    /// announced for it any more.
     pub fn advisor_model(&self) -> Option<String> {
-        self.with(|st| st.advisor_model.clone())
+        self.with(|st| {
+            crate::advisor::offered(st.advisor_off_at)
+                .then(|| st.advisor_model.clone())
+                .flatten()
+        })
+    }
+    /// When the advisor turns off for this session (`None`: it stays).
+    pub fn advisor_off_at(&self) -> Option<i64> {
+        self.with(|st| st.advisor_off_at)
     }
     pub fn permission_mode(&self) -> String {
         self.with(|st| st.permission_mode.clone())
@@ -2680,7 +2693,15 @@ impl Session {
         };
         let ultrathink_disabled =
             crate::ultrathink_keyword::is_ultrathink_disabled_for(&query_env, &layers);
-        self.with(|st| st.ultrathink_disabled = ultrathink_disabled);
+        let advisor_off_at = crate::advisor::off_at(&query_env, &layers);
+        self.with(|st| {
+            st.ultrathink_disabled = ultrathink_disabled;
+            st.advisor_off_at = advisor_off_at;
+        });
+        // A saved advisor stays in the file, and isn't passed on.
+        if !crate::advisor::offered(advisor_off_at) {
+            user_settings.shift_remove("advisorModel");
+        }
         // Fable-class request models reject any advisor tool (API 400), so an
         // advisor re-armed from settings.json against a fable model is dropped
         // before `build_options` forwards it to the flag layer.

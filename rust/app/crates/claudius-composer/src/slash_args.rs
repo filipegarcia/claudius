@@ -85,6 +85,8 @@ pub struct SlashArgContext {
     pub max_effort_level: Option<String>,
     pub current_effort: Option<String>,
     pub current_advisor: Option<Option<String>>,
+    /// The advisor has turned off: only `off` is left to pick.
+    pub advisor_off: bool,
     pub current_color: Option<Option<String>>,
 }
 
@@ -332,6 +334,9 @@ fn advisor_arg_options(ctx: &SlashArgContext) -> Vec<SlashArgOption> {
         description: Some("No advisor".into()),
         current: false,
     });
+    if ctx.advisor_off {
+        rows.retain(|r| r.value == "off");
+    }
     if let Some(current_opt) = &ctx.current_advisor {
         let current = current_opt.as_deref().unwrap_or("off");
         for r in &mut rows {

@@ -486,6 +486,8 @@ impl Server {
             .env("CLAUDE_CONFIG_DIR", &world.config)
             // Never the user's own shell files.
             .env("CLAUDIUS_LOGIN_PATH", "0")
+            // The advisor's tests don't depend on the day they run on.
+            .env("CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR", "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for (k, v) in env {

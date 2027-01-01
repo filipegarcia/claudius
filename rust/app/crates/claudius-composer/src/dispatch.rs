@@ -95,6 +95,8 @@ pub struct SendFacts {
     /// `session.effort` / `session.appliedEffort` (`None`: null or unset).
     pub effort: Option<String>,
     pub applied_effort: Option<String>,
+    /// The advisor has turned off: `/advisor` only says so, or clears it.
+    pub advisor_off: bool,
     pub ultracode: bool,
     /// `session.effortChangeWouldWait(level)` for each `/effort` level.
     pub effort_waits: Vec<(String, bool)>,
@@ -149,6 +151,7 @@ impl SendFacts {
             last_assistant_text,
             effort: text(&state.effort),
             applied_effort: state.applied_effort.as_ref().and_then(text),
+            advisor_off: !state.advisor_offered(),
             ultracode: state.ultracode,
             effort_waits: effort_levels()
                 .iter()
@@ -755,6 +758,13 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
         "exit" => push(out, "/sessions"),
         // :1372.
         "advisor" => match resolve_advisor_command_arg(args) {
+            AdvisorCommand::OpenPicker
+            | AdvisorCommand::Invalid(_)
+            | AdvisorCommand::Set(Some(_))
+                if f.advisor_off =>
+            {
+                toast(out, claudius_core::advisor::OFF_NOTICE)
+            }
             AdvisorCommand::OpenPicker => host(out, Host::AdvisorPicker),
             AdvisorCommand::Invalid(raw) => toast(
                 out,

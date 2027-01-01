@@ -45,6 +45,7 @@ fn facts_of(f: &Value) -> SendFacts {
     });
     let waits = strings("effortWaits");
     SendFacts {
+        advisor_off: false,
         session_id: s(&f["sessionId"]),
         pending: f["pending"] == true,
         pending_ask: s(&f["pendingAsk"]),

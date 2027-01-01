@@ -479,6 +479,13 @@ impl ChatState {
         cx.out
     }
 
+    /// Whether to offer the advisor: the session's server says, else the
+    /// date does.
+    pub fn advisor_offered(&self) -> bool {
+        self.advisor_available
+            .unwrap_or_else(claudius_core::advisor::offered_here)
+    }
+
     /// `setAdvisorModel(model)`: `null` clears the per-session override.
     pub fn set_advisor_model(
         &mut self,

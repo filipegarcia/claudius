@@ -4980,3 +4980,26 @@ fn the_auto_compact_buttons_are_22_px_icon_squares() {
         );
     }
 }
+
+#[test]
+fn a_turned_off_advisor_keeps_only_what_is_saved() {
+    use claudius_core::advisor;
+    advisor::fix_clock(Some(advisor::OFF_AT_MS));
+    let mut app = app();
+    let data = fixture(json!({"advisorModel": "claude-opus-4-8"}));
+    let mut ui = open(&mut app, data);
+    ui.query("advisor");
+    // Opus 4.8 (saved) and "No advisor"; not Opus 5.5 or Sonnet 5.
+    assert!(ui.drawn("advisor-setting-option-1") && ui.drawn("advisor-setting-option-3"));
+    assert!(!ui.drawn("advisor-setting-option-0") && !ui.drawn("advisor-setting-option-2"));
+    assert!(ui.drawn("advisor-setting-off"));
+    advisor::fix_clock(None);
+
+    // Kept by the file's own `env` block.
+    advisor::fix_clock(Some(advisor::OFF_AT_MS));
+    let kept = json!({"env": {"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR": "1"}});
+    let mut ui = open(&mut app, fixture(kept));
+    ui.query("advisor");
+    assert!(ui.drawn("advisor-setting-option-0") && !ui.drawn("advisor-setting-off"));
+    advisor::fix_clock(None);
+}

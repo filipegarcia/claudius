@@ -196,6 +196,7 @@ fn main() -> anyhow::Result<()> {
     unsafe {
         claudius_core::login_path::adopt()
     };
+    claudius_core::advisor::follow_clock();
     let open_files = claudius_agent::fd_limit::raise();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

@@ -11,6 +11,7 @@ pub mod account_pinning;
 pub mod account_profile;
 pub mod accounts;
 pub mod active_cwd;
+pub mod advisor;
 pub mod agents;
 pub mod api_connectivity;
 pub mod asset_ingest;

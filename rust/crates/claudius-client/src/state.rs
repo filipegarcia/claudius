@@ -422,6 +422,9 @@ pub struct ChatState {
     /// reported a `fast_mode_state` after yet.
     pub fast_awaiting_engine: bool,
     pub advisor_model: Option<String>,
+    /// Whether the bound session's server still has the advisor; `None`
+    /// until it says ([`ChatState::advisor_offered`]).
+    pub advisor_available: Option<bool>,
     /// The polled list (U01k), as merged from the two endpoints.
     pub sessions: Vec<Value>,
     pub accounts_configured: f64,
@@ -609,6 +612,7 @@ impl ChatState {
             fast_mode: false,
             fast_awaiting_engine: false,
             advisor_model: None,
+            advisor_available: None,
             sessions: Vec::new(),
             accounts_configured: 0.0,
             reconnect_timer: None,

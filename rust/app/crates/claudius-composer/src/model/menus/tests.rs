@@ -749,3 +749,24 @@ fn a_pointer_over_the_argument_menu_does_not_choose_for_enter() {
     press(&mut c, "Enter");
     assert_eq!(c.value(), "", "what was typed ran");
 }
+
+#[test]
+fn a_turned_off_advisor_isnt_listed() {
+    let mut c = ready();
+    let listed = |c: &Composer| c.slash_suggestions().iter().any(|s| s.name == "advisor");
+    assert!(listed(&c));
+    let ctx = SlashArgContext {
+        advisor_off: true,
+        ..SlashArgContext::default()
+    };
+    let rows = slash_args::slash_arg_options(SlashArgCommand::Advisor, "", &ctx);
+    assert_eq!(
+        rows.iter().map(|r| r.value.as_str()).collect::<Vec<_>>(),
+        ["off"]
+    );
+    c.observe(&SessionView {
+        advisor_off: true,
+        ..session()
+    });
+    assert!(!listed(&c));
+}

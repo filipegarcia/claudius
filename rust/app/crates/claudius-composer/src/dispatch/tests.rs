@@ -881,3 +881,21 @@ fn a_command_head_is_named_by_the_sessions_aliases_and_by_one_match_in_any_case(
         assert_eq!(head(t), CommandHead::AsTyped, "{t}");
     }
 }
+
+#[test]
+fn a_turned_off_advisor_only_says_so_or_clears() {
+    let mut state = ChatState::new("tab");
+    state.session_id = Some("s-1".into());
+    state.advisor_available = Some(false);
+    let f = SendFacts::of(&state);
+    for typed in ["/advisor", "/advisor opus", "/advisor nope"] {
+        let a = send(typed, &f);
+        assert_eq!(toasts(&a), [claudius_core::advisor::OFF_NOTICE], "{typed}");
+        assert!(
+            !a.iter()
+                .any(|a| matches!(a, Action::Call { .. } | Action::Host(_))),
+            "{typed}: {a:?}"
+        );
+    }
+    assert_eq!(toasts(&send("/advisor off", &f)), ["Advisor off"]);
+}
