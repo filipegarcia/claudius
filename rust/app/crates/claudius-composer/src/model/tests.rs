@@ -670,14 +670,21 @@ fn a_draft_another_text_took_the_place_of_comes_back() {
     c.submit(&v);
     assert!(up(&mut c));
     assert_eq!(c.value(), "mine");
-    // Leaving the session puts it in the saved draft.
-    let mut c = browsed();
-    c.submit(&v);
-    let outs = c.bind(Some("other"));
-    assert!(
-        outs.iter()
-            .any(|o| matches!(o, Out::SaveToDraft { text, .. } if text == "mine"))
-    );
+    // Leaving the session puts it in the saved draft, sent or cleared.
+    for clear in [false, true] {
+        let mut c = browsed();
+        if clear {
+            press(&mut c, with("c", |k| k.ctrl = true), &v);
+        } else {
+            c.submit(&v);
+        }
+        let outs = c.bind(Some("other"));
+        assert!(
+            outs.iter()
+                .any(|o| matches!(o, Out::SaveToDraft { text, .. } if text == "mine")),
+            "cleared: {clear}"
+        );
+    }
 }
 
 // ------------------------------------------------------------- send

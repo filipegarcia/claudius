@@ -1394,7 +1394,6 @@ impl Composer {
         let kept = self.kept_drafts.len();
         self.keep_browsed_draft();
         if recalled && self.kept_drafts.len() > kept {
-            self.cleared_draft = self.kept_drafts.pop();
             self.pending_draft = None;
             self.delete_draft(out);
             self.user_typed = true;
@@ -2094,8 +2093,11 @@ impl Composer {
     ) {
         let (error, notice) = match outcome {
             FetchOutcome::Response { status, .. } if (200..300).contains(status) => return,
-            FetchOutcome::Response { .. } => ("refused", rules::BASH_REFUSED),
-            FetchOutcome::Failed(_) => ("network", rules::BASH_LOST),
+            FetchOutcome::Response { status, .. } if (400..500).contains(status) => {
+                ("refused", rules::BASH_REFUSED)
+            }
+            // A server error may come after it started.
+            _ => ("network", rules::BASH_LOST),
         };
         self.restore_undelivered(out, origin, sent, error);
         if let Some((_, said)) = &mut self.send_failed {
