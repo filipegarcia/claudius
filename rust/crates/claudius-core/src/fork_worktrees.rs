@@ -28,6 +28,7 @@ use serde_json::{Map, Value, json};
 
 use crate::exec_file::{ErrorCode, ExecFileError, ExecFileOptions, ExecFileOutput, exec_file};
 use crate::node_fs::FsError;
+use crate::workspace_relocate::{SessionKey, list_workspace_session_ids};
 use crate::{atomic_write, git, js_string, log, node_fs, node_path, now_ms, paths};
 
 /// Why a bare repository's root gets no worktree.
@@ -553,6 +554,55 @@ pub fn inherit_fork_worktree(source_id: &str, fork_id: &str) -> Option<String> {
             None
         }
     }
+}
+
+/// The sessions that run in a worktree off the workspace at `root`. Their
+/// transcripts may be in its folder (GF511).
+pub fn forks_of(root: &str) -> Result<Vec<String>, FsError> {
+    let forks = read_index()?;
+    let mut ids = Vec::new();
+    // The index has the repository's top, and the workspace may be below it.
+    let mut chats = None;
+    for (id, assoc) in forks.as_object().into_iter().flatten() {
+        let Some(source) = assoc.get("sourceCwd").and_then(Value::as_str) else {
+            continue;
+        };
+        let of_root = crate::same_folder::same_folder(source, root)
+            || root.starts_with(&format!("{source}/"))
+                && chats
+                    .get_or_insert_with(|| {
+                        list_workspace_session_ids(root, None).unwrap_or_default()
+                    })
+                    .contains(&SessionKey::Str(id.clone()));
+        if of_root {
+            ids.push(id.clone());
+        }
+    }
+    Ok(ids)
+}
+
+/// The repository at `from` was moved to `to`, and its worktrees still name
+/// the old place: git can't run in them. `git worktree repair` tells those
+/// outside of the folder where it is now; of those inside, it must be told.
+/// Nothing while the old one is there too: then `to` is a copy.
+pub async fn repair(from: &str, to: &str) -> Result<(), String> {
+    let there = |root: &str| std::fs::symlink_metadata(node_path::join(&[root, ".git"])).is_ok();
+    if there(from) || !there(to) {
+        return Ok(());
+    }
+    let admin = node_path::join(&[to, ".git", "worktrees"]);
+    let mut args = vec!["worktree".to_owned(), "repair".to_owned()];
+    for name in node_fs::readdir(&admin).unwrap_or_default() {
+        let file = node_path::join(&[&admin, &name, "gitdir"]);
+        let text = node_fs::read_to_string(&file).unwrap_or_default();
+        let inside = text.trim().strip_prefix(&format!("{from}/"));
+        if let Some(rest) = inside.and_then(|p| p.strip_suffix("/.git")) {
+            args.push(node_path::resolve(&[to, rest]));
+        }
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let failed = |stderr: String| worktree_failure_reason(&stderr).to_string();
+    git_c(to, &args, 20_000).await.map(drop).map_err(failed)
 }
 
 /// The folder `from_root` is now `to_root`: the forks made from it belong to

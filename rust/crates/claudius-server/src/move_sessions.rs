@@ -35,7 +35,7 @@ use claudius_core::safe_path::assert_absolute_user_path;
 use claudius_core::session_manager::Hold;
 use claudius_core::workspace_relocate as reloc;
 use claudius_core::workspaces as store;
-use claudius_core::{db, in_use, js_string, log, workspace_carry};
+use claudius_core::{db, fork_worktrees, in_use, js_string, log, workspace_carry};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -101,20 +101,43 @@ fn workspace(id: &str) -> Result<Value, Box<Response>> {
 }
 
 /// The live sessions bound to the root (`sessionsByCwd`; a non-string root
-/// matches none).
+/// matches none), and those of `forks`, which the TS leaves running while
+/// their transcripts move (GF511).
 fn live_in(
     app: &AppState,
     root: Option<&Value>,
+    forks: &[String],
 ) -> Vec<std::sync::Arc<claudius_core::session::Session>> {
-    match root {
-        Some(Value::String(r)) => app.mgr.sessions_by_cwd(r),
-        _ => vec![],
+    let Some(Value::String(r)) = root else {
+        return vec![];
+    };
+    let mut live = app.mgr.sessions_by_cwd(r);
+    for s in forks.iter().filter_map(|id| app.mgr.get(id)) {
+        if !live.iter().any(|l| l.id == s.id) {
+            live.push(s);
+        }
+    }
+    live
+}
+
+/// The worktree forks made from the root.
+async fn forks_of(root: Option<&Value>) -> Result<Vec<String>, String> {
+    let Some(Value::String(root)) = root.cloned() else {
+        return Ok(vec![]);
+    };
+    match tokio::task::spawn_blocking(move || fork_worktrees::forks_of(&root)).await {
+        Ok(Ok(ids)) => Ok(ids),
+        Ok(Err(e)) => Err(e.message),
+        Err(e) => Err(e.to_string()),
     }
 }
 
-/// Holds every chat in `root`; `None` when one is working.
-async fn hold_all(app: &AppState, root: &str) -> Option<Vec<Hold>> {
+/// Holds every chat in `root` and its `forks`; `None` when one is working.
+async fn hold_all(app: &AppState, root: &str, forks: &[String]) -> Option<Vec<Hold>> {
     let mut holds = Vec::new();
+    for id in forks {
+        holds.push(app.mgr.hold(id).await.ok()?);
+    }
     // Again until none is left: another chat may open during the waits.
     loop {
         let ids = app.mgr.ids_in_cwd(root);
@@ -162,7 +185,8 @@ async fn preview(State(app): State<AppState>, Path(id): Path<String>) -> Respons
         }
         _ => Some(0),
     };
-    let busy = live_in(&app, root)
+    let forks = forks_of(root).await.unwrap_or_default();
+    let busy = live_in(&app, root, &forks)
         .iter()
         .filter(|s| in_use::is_working(s))
         .count();
@@ -236,7 +260,16 @@ async fn move_sessions(
     let _job = crate::finish::job();
     // A live CLI appends to its transcript by path: a chat that's working
     // (or waiting on a prompt) blocks the move; idle ones are ended.
-    let live = live_in(&app, root);
+    let forks = match forks_of(root).await {
+        Ok(forks) => forks,
+        Err(e) => {
+            return error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Moving sessions failed: {e}"),
+            );
+        }
+    };
+    let live = live_in(&app, root, &forks);
     let working = |n: usize| {
         let (verb, them) = if n == 1 {
             ("chat is", "it")
@@ -256,8 +289,12 @@ async fn move_sessions(
     }
     // Another Claudius's chats are its own to end (GF422).
     if let Some(Value::String(r)) = root {
-        let (r, me) = (r.clone(), app.mgr.lock_identity());
-        match tokio::task::spawn_blocking(move || in_use::folder(&r, &me)).await {
+        let (r, me, forks) = (r.clone(), app.mgr.lock_identity(), forks.clone());
+        let other = move || {
+            let fork = || forks.iter().find_map(|id| in_use::chat(id, &me));
+            in_use::folder(&r, &me).or_else(fork)
+        };
+        match tokio::task::spawn_blocking(other).await {
             Ok(None) => {}
             Ok(Some(other)) => {
                 return error(
@@ -275,7 +312,7 @@ async fn move_sessions(
         return working(n);
     }
     let holds = match root {
-        Some(Value::String(r)) => hold_all(&app, r).await,
+        Some(Value::String(r)) => hold_all(&app, r, &forks).await,
         _ => Some(vec![]),
     };
     // Their tabs connect again, and wait for the holds' end.
@@ -287,7 +324,7 @@ async fn move_sessions(
     // `encodeProjectDir(fromRoot)` on a non-string root throws.
     let moved = match root {
         Some(Value::String(from)) => {
-            let from = from.clone();
+            let (from, old, new) = (from.clone(), from.clone(), to.clone());
             // The new folder is saved in the same blocking call: nothing the
             // server does to this request comes between the two (GF1112).
             tokio::task::spawn_blocking(move || {
@@ -298,13 +335,19 @@ async fn move_sessions(
             .await
             .map_err(|e| e.to_string())
             .and_then(|r| r.map_err(|e: reloc::Thrown| e.message().to_owned()))
+            .map(|r| (r, old, new))
         }
         Some(Value::Null) => Err("Cannot read properties of null (reading 'replace')".into()),
         None => Err("Cannot read properties of undefined (reading 'replace')".into()),
         Some(_) => Err("absPath.replace is not a function".into()),
     };
     let (result, updated) = match moved {
-        Ok(r) => r,
+        Ok(((mut result, updated), old, new)) => {
+            if let Err(why) = fork_worktrees::repair(&old, &new).await {
+                result.note(format!("git worktrees: {why}"));
+            }
+            (result, updated)
+        }
         Err(msg) => {
             return error(
                 StatusCode::INTERNAL_SERVER_ERROR,
