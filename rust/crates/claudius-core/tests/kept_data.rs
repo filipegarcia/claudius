@@ -126,12 +126,16 @@ fn the_first_save_holds_its_folder_too() {
             began.wait();
             let _next = claudius_core::store_lock::store(&root);
             assert!(free.load(std::sync::atomic::Ordering::SeqCst));
+            // The one before saved nothing and took its folder away.
+            assert!(root.is_dir());
         });
         began.wait();
         std::thread::sleep(std::time::Duration::from_millis(200));
         free.store(true, std::sync::atomic::Ordering::SeqCst);
         drop(held);
     });
+    // Nothing was saved: nothing is left.
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
 /// A TS server takes no lock: what it wrote after we read is still there

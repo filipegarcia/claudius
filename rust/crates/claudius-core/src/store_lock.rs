@@ -26,7 +26,15 @@ const WAIT: Duration = Duration::from_secs(5);
 thread_local! {
     /// The folders this thread holds, by how many [`FolderLock`]s. A second
     /// `flock` of the same folder would wait for the first.
-    static HELD: RefCell<HashMap<PathBuf, (usize, Option<std::fs::File>)>> = RefCell::default();
+    static HELD: RefCell<HashMap<PathBuf, Held>> = RefCell::default();
+}
+
+struct Held {
+    times: usize,
+    /// For a [`store`]'s folder that wasn't there: the nearest one above it
+    /// that was.
+    made_in: Option<PathBuf>,
+    _file: Option<std::fs::File>,
 }
 
 /// Lets go when dropped. It stays on its thread.
@@ -38,9 +46,18 @@ pub struct FolderLock {
 impl Drop for FolderLock {
     fn drop(&mut self) {
         HELD.with_borrow_mut(|held| {
-            if let Some((n, _)) = held.get_mut(&self.dir) {
-                *n -= 1;
-                if *n == 0 {
+            if let Some(h) = held.get_mut(&self.dir) {
+                h.times -= 1;
+                if h.times == 0 {
+                    // Nothing was saved: no folder stays behind. One with
+                    // something in it isn't removed.
+                    if let Some(above) = &h.made_in {
+                        for dir in self.dir.ancestors().take_while(|d| d != above) {
+                            if std::fs::remove_dir(dir).is_err() {
+                                break;
+                            }
+                        }
+                    }
                     // Closing the folder lets go of it.
                     held.remove(&self.dir);
                     READ.with_borrow_mut(|r| {
@@ -55,28 +72,36 @@ impl Drop for FolderLock {
 /// Holds a store's own folder, which is made first: held by a folder above it,
 /// it would be free for the process that comes once it is there.
 pub fn store(dir: &Path) -> FolderLock {
-    // A save that can't make it says so itself.
-    let _ = std::fs::create_dir_all(dir);
-    folder(dir)
+    hold(dir, true)
 }
 
 /// Holds `dir`. One that isn't there yet is held by the nearest folder above
 /// it that is, and by itself from the next save on: a [`store`] makes its own.
 pub fn folder(dir: &Path) -> FolderLock {
+    hold(dir, false)
+}
+
+fn hold(dir: &Path, make: bool) -> FolderLock {
     let lock = FolderLock {
         dir: dir.to_owned(),
         _thread: std::marker::PhantomData,
     };
     let again = HELD.with_borrow_mut(|held| match held.get_mut(dir) {
-        Some((n, _)) => {
-            *n += 1;
+        Some(h) => {
+            h.times += 1;
             true
         }
         None => false,
     });
     if !again {
-        let file = take(dir);
-        HELD.with_borrow_mut(|held| held.insert(dir.to_owned(), (1, file)));
+        let mut made_in = None;
+        let file = take(dir, make.then_some(&mut made_in));
+        let held = Held {
+            times: 1,
+            made_in,
+            _file: file,
+        };
+        HELD.with_borrow_mut(|all| all.insert(dir.to_owned(), held));
     }
     lock
 }
@@ -91,21 +116,40 @@ pub fn of_settings_file(file: &Path) -> FolderLock {
     }
 }
 
+/// Makes `dir`; `made_in` gets the nearest folder above it that was there.
+fn make(dir: &Path, made_in: &mut Option<PathBuf>) {
+    if !dir.exists() {
+        *made_in = dir.ancestors().find(|d| d.exists()).map(Path::to_owned);
+        // A save that can't make it says so itself.
+        let _ = std::fs::create_dir_all(dir);
+    }
+}
+
 #[cfg(unix)]
-fn take(dir: &Path) -> Option<std::fs::File> {
+fn take(dir: &Path, mut made_in: Option<&mut Option<PathBuf>>) -> Option<std::fs::File> {
     use std::os::fd::AsRawFd;
-    let at = dir.ancestors().find(|d| d.is_dir())?;
-    let file = std::fs::File::open(at).ok()?;
+    use std::os::unix::fs::MetadataExt;
     let since = Instant::now();
     loop {
+        if let Some(made_in) = &mut made_in {
+            make(dir, made_in);
+        }
+        let at = dir.ancestors().find(|d| d.is_dir())?;
+        let file = std::fs::File::open(at).ok()?;
         // SAFETY: a call on a descriptor that is open for all of it.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Some(file);
-        }
-        let e = std::io::Error::last_os_error();
-        let held = e.kind() == std::io::ErrorKind::WouldBlock;
-        if !held && e.kind() != std::io::ErrorKind::Interrupted {
-            return None;
+            // Its last holder may have removed it meanwhile (an unused one).
+            let id = |m: std::fs::Metadata| (m.dev(), m.ino());
+            let held = file.metadata().map(id).ok();
+            if held.is_some() && held == std::fs::metadata(at).map(id).ok() {
+                return Some(file);
+            }
+        } else {
+            let e = std::io::Error::last_os_error();
+            let held = e.kind() == std::io::ErrorKind::WouldBlock;
+            if !held && e.kind() != std::io::ErrorKind::Interrupted {
+                return None;
+            }
         }
         if since.elapsed() > WAIT {
             tracing::warn!(
@@ -119,7 +163,10 @@ fn take(dir: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(not(unix))]
-fn take(_dir: &Path) -> Option<std::fs::File> {
+fn take(dir: &Path, made_in: Option<&mut Option<PathBuf>>) -> Option<std::fs::File> {
+    if let Some(made_in) = made_in {
+        make(dir, made_in);
+    }
     None
 }
 
