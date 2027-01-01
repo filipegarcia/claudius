@@ -570,9 +570,10 @@ fn what_a_page_could_not_read_it_does_not_replace() {
     assert_eq!(call("PUT", URL, new).0, 200);
     assert_eq!(call("GET", URL, json!(null)).1["tabs"], json!(["c"]));
     // GF969: one that can't be removed isn't said to be gone.
-    mode(0o444);
+    let busy = open_path(&db, Mode::ReadWrite).unwrap();
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
     assert_eq!(call("DELETE", &draft, json!(null)).0, 500);
-    mode(0o644);
+    drop(busy);
     assert_eq!(call("DELETE", &draft, json!(null)).0, 200);
     assert_eq!(call("GET", &draft, json!(null)).1["text"], "");
     server.stop(Duration::from_secs(30));
