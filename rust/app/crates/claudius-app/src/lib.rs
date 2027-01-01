@@ -82,6 +82,7 @@ pub mod unsaved;
 mod updater;
 mod usage;
 pub mod webview_host;
+pub(crate) mod window_rail;
 mod workspace_page;
 mod workspaces;
 pub mod zoom;

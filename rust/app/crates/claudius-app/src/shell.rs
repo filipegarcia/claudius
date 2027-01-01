@@ -234,13 +234,13 @@ pub struct Shell {
     /// its view once the chat route showed it.
     live_status: Option<LiveStatus>,
     /// Without a live chat, the status line's target (U09e: the fixture's).
-    status_target: Option<Arc<dyn claudius_status::StatusTarget>>,
+    pub(crate) status_target: Option<Arc<dyn claudius_status::StatusTarget>>,
     status_view: Option<Entity<claudius_status::StatusLineView>>,
     /// Over a live chat, the rail's and the goal banner's target (U09b),
     /// and their views, made with the status line's.
     live_rail: Option<Arc<LiveRail>>,
     /// Without a live chat, their target (T07b2a: the fixture's).
-    rail_target: Option<Arc<dyn claudius_panels::RailTarget>>,
+    pub(crate) rail_target: Option<Arc<dyn claudius_panels::RailTarget>>,
     rail_view: Option<Entity<claudius_panels::RailPanel>>,
     goal_view: Option<Entity<claudius_panels::GoalBannerView>>,
     _rail_subs: Vec<gpui_kit::Subscription>,
@@ -250,7 +250,7 @@ pub struct Shell {
     composer: Option<Entity<ComposerView>>,
     /// The chats' prompt cards (U08a), when a source is set.
     pub(crate) prompt_source: Option<Arc<dyn PromptSource>>,
-    prompts: Vec<(String, ChatPrompts)>,
+    pub(crate) prompts: Vec<(String, ChatPrompts)>,
     pub(crate) focus: FocusHandle,
     pub(crate) appearance: Appearance,
     pub(crate) theme: ThemeName,
@@ -2090,6 +2090,9 @@ impl Shell {
         if let Some(rail) = self.rail_view() {
             rail.update(cx, |r, cx| r.set_collapsed(collapsed, cx));
         }
+        for window in self.detached_chats.values().map(|e| e.window) {
+            self.tell_pop_out(window, cx);
+        }
         self.sync_settings(cx);
         cx.notify();
     }
@@ -2587,6 +2590,7 @@ impl Shell {
         if let Some(slot) = &self.split.chat {
             slot.chat.set_hidden(hidden);
         }
+        self.sync_prompt_visibility(cx);
         self.away_recap_visibility(hidden, cx);
         crate::notifications::sync(self, cx);
         cx.notify();
@@ -2968,6 +2972,7 @@ impl Render for Shell {
         self.sync_chat_prompts(cx);
         self.sync_chat_tail(cx);
         self.sync_split_views(window, cx);
+        self.sync_prompt_visibility(cx);
         crate::chrome::sync(self, window, cx);
         crate::close_all::sync(self, window, cx);
         crate::a11y_dump::sync(self, window, cx);

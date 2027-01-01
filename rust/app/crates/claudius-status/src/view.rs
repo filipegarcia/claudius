@@ -721,6 +721,16 @@ impl StatusLineView {
 
     /// Lazily builds and focuses the search input when the open model picker
     /// has more than 25 models (CC 2.1.334).
+    /// What each frame of its window starts with. A host that draws only
+    /// the picker, under the rail's card, calls it itself (a pop-out).
+    pub fn frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A press's click-outside and its trigger have both run by now.
+        self.seams.downed_out = None;
+        self.viewport = f32::from(window.viewport_size().width);
+        self.drawn_in = Some(window.window_handle().window_id());
+        self.ensure_model_search(window, cx);
+    }
+
     fn ensure_model_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wants = self.open == Some(Popup::Model)
             && matches!(&self.models, ModelList::Loaded(list) if picker::needs_model_search(list.len()));
@@ -1112,11 +1122,7 @@ impl StatusLineView {
 
 impl Render for StatusLineView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // A press's click-outside and its trigger have both run by now.
-        self.seams.downed_out = None;
-        self.viewport = f32::from(window.viewport_size().width);
-        self.drawn_in = Some(window.window_handle().window_id());
-        self.ensure_model_search(window, cx);
+        self.frame(window, cx);
         let c = Colors::of(self.theme);
         let Some(m) = self.model() else {
             return div().into_any_element();

@@ -551,7 +551,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
         return chat
             .child(message_list)
             // The whole chat is the composer's drop zone (U07c4).
-            .map(|d| crate::composer_host::drop_zone(this, d, cx))
+            .map(|d| crate::composer_host::drop_zone(this.composer(), d, cx))
             .into_any_element();
     }
     let session = state.sessions(&ws.id).iter().find(|s| s.id == tab.id);
@@ -935,6 +935,7 @@ fn split_chat(
             .children(crate::notice_host::recap(&pane, &host))
             .children(prompts.as_ref().map(|p| p.docked_permission.clone()))
             .children(composer)
+            .map(|d| crate::composer_host::drop_zone(this.split_composer(), d, cx))
             .into_any_element();
     }
     centered()

@@ -168,6 +168,8 @@ pub(crate) struct SplitPaneState {
     pub(crate) live_composer: Option<Arc<LiveComposer>>,
     /// Split pane's composer view (independent draft & focus).
     pub(crate) composer: Option<Entity<ComposerView>>,
+    /// The pane's own dictation.
+    pub(crate) voice: crate::composer_host::PaneVoice,
     /// Subscription to the split composer's slash/host events.
     pub(crate) composer_sub: Option<Subscription>,
     /// Split pane's live prompt source (when over a live backend).
@@ -845,6 +847,9 @@ impl Shell {
             self.split.composer = Some(view);
         }
         let composer = self.split.composer.clone().expect("made above");
+        let mic = self.microphone();
+        let chat = self.split_live_chat().cloned();
+        self.split.voice.sync(&composer, chat, &mic, cx);
         let tab = self.split_chat_tab();
         let host = self.composer_host_facts(PaneId::Split, cx);
         let page = self.chat_page();

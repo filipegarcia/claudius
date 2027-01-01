@@ -593,3 +593,44 @@ fn a_closed_main_window_comes_back_for_a_link_and_the_menu() {
     app.run_until_parked();
     assert_eq!(k.quits.get(), 1);
 }
+
+/// GF49 (GA100): each visit to a tab says which prompt it waits on.
+#[test]
+fn going_to_a_tab_announces_its_waiting_prompt() {
+    let mut app = app();
+    let (shell, _main, mut cx) = open(&mut app);
+    let source = FixturePromptSource::new();
+    let ids = tabs(&shell, &mut cx);
+    let here = primary_tab(&shell, &mut cx).unwrap();
+    let there = ids.iter().find(|id| **id != here).unwrap().clone();
+    let waiting = source.session(&there);
+    source.session(&here);
+    shell.update(&mut cx, |s, cx| s.set_prompt_source(source, cx));
+    cx.settle();
+    let said = |cx: &mut VisualTestContext, id: &str| {
+        cx.read(|cx| {
+            let prompts = shell.read(cx).chat_prompts(id).unwrap();
+            let announcer = prompts.overlays.read(cx).announcer().clone();
+            announcer.read(cx).message().to_owned()
+        })
+    };
+    let go = |cx: &mut VisualTestContext, id: &str| {
+        shell.update(cx, |s, cx| s.select_tab_routed(id, cx));
+        cx.settle();
+        // Each announcement clears the region first.
+        assert_eq!(said(cx, id), "");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(150));
+        said(cx, id)
+    };
+    const SAID: &str = "Claude is waiting for your permission to use Bash.";
+    go(&mut cx, &there);
+    go(&mut cx, &here);
+    // It arrives while another tab is on screen.
+    waiting.event(samples::permission_bash("p1"));
+    cx.settle();
+    for _ in 0..2 {
+        assert_eq!(go(&mut cx, &there), SAID);
+        assert_eq!(go(&mut cx, &here), "");
+    }
+}
