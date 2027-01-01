@@ -207,15 +207,19 @@ fn image_loader(shell: &mut Shell) -> Option<ImageLoader> {
     shell.cards.images.as_ref().map(|(_, l)| l.clone())
 }
 
-/// The id the server knows the folder of `pane`'s chat by, when that isn't in
-/// the workspace: a worktree fork (GF513).
+/// Where the worktrees of forks are (`fork_worktrees_root`).
+const FORKS: &str = "/.claude/.claudius/fork-worktrees/";
+
+/// The id the server knows the folder of `pane`'s chat by, for a worktree
+/// fork outside of the workspace (GF513). Any other chat's is the
+/// workspace's: it may be spelled otherwise here, as the CLI says it.
 pub(crate) fn chat_folder(pane: &Pane, root: &str) -> Option<(String, String)> {
     let chat = |s: &ChatState| Some((s.session_id.clone(), s.cwd.as_str()?.to_owned()));
     let (id, cwd) = pane.read(chat)??;
     let id = id.or_else(|| pane.tab.clone())?;
     let root = root.trim_end_matches('/');
     let inside = cwd.trim_end_matches('/') == root || cwd.starts_with(&format!("{root}/"));
-    (!inside && cwd.starts_with('/')).then(|| (format!("chat_{id}"), cwd))
+    (!inside && cwd.contains(FORKS)).then(|| (format!("chat_{id}"), cwd))
 }
 
 /// Where the files of `pane`'s chat link, in the workspace of `link`. The TS

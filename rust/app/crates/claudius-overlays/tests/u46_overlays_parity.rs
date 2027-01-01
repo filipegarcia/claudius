@@ -1052,4 +1052,16 @@ fn diff_of_a_chat_in_a_worktree_shows_its_folder() {
     assert_eq!(m.active_repo_id(), Some("chat_s1"));
     assert!(m.show_repo_strip());
     assert_eq!(m.pick_repo("primary"), [status("primary", 3)]);
+
+    // The server doesn't have it: the workspace's own are shown.
+    m.pick_repo("chat_s1");
+    let gone = Err("repository not found".into());
+    m.status_settled_with_http(4, 5., gone, Some(404));
+    let next = m.repos_settled(2, Ok(Some(vec![repo("primary", "w", "primary")])));
+    let own = Fetch::Status {
+        ws: "w1".into(),
+        repo: None,
+        generation: 5,
+    };
+    assert_eq!(next, [own]);
 }

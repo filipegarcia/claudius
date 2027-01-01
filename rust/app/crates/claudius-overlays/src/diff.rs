@@ -313,6 +313,8 @@ pub struct DiffModel {
     /// The folder of the chat, when that isn't in the workspace: shown first
     /// (GF513).
     pub chat_repo: Option<String>,
+    /// The server doesn't know that folder (any more).
+    chat_gone: bool,
     pub status_runner: Runner,
     pub diff_runner: Runner,
     /// The refresh token each runner last covered.
@@ -450,6 +452,9 @@ impl DiffModel {
         let prev_query = self.query_repo().map(str::to_owned);
         self.repos_settled = true;
         if let Ok(mut list) = r {
+            if self.chat_gone {
+                self.chat_repo = None;
+            }
             if let (Some(chat), Some(list)) = (&self.chat_repo, &mut list) {
                 let tab = RepoTab {
                     id: chat.clone(),
@@ -560,6 +565,7 @@ impl DiffModel {
                     && self.query_repo().is_some()
                     && let Some(ws) = self.workspace_id.clone()
                 {
+                    self.chat_gone |= self.query_repo() == self.chat_repo.as_deref();
                     self.repos_generation += 1;
                     out.push(Fetch::Repos {
                         ws,
@@ -604,6 +610,7 @@ impl DiffModel {
                     && self.query_repo().is_some()
                     && let Some(ws) = self.workspace_id.clone()
                 {
+                    self.chat_gone |= self.query_repo() == self.chat_repo.as_deref();
                     self.repos_generation += 1;
                     out.push(Fetch::Repos {
                         ws,

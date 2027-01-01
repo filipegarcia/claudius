@@ -599,6 +599,8 @@ fn a_forks_path_opens_its_own_file() {
         ),
         // A folder in the workspace is the workspace's.
         (&*format!("{ROOT}/src"), format!("{ROOT}/src/main.rs"), None),
+        // As is one that the CLI spells otherwise.
+        ("/private/src/claudius", format!("{ROOT}/src/main.rs"), None),
     ] {
         let mut app = app();
         let mut s = Script::new(ids::DEMO, DEMO_START_MS);
