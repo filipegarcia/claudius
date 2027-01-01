@@ -388,6 +388,15 @@ pub fn read_attach(a: Attach) -> Incoming {
 /// clicks go: a double-click on Send isn't a Stop (GF558).
 const END_SWAP_GUARD: Duration = Duration::from_millis(400);
 
+/// Send's and Stop's shared spot, as last drawn (GF558).
+struct EndSwap {
+    /// It was Stop.
+    pending: bool,
+    session: Option<String>,
+    /// When one took the other's place in this chat.
+    at: Option<Instant>,
+}
+
 /// The composer's key context: the focus is in the box or on one of the
 /// composer's controls while `window.context_stack()` holds it.
 pub const KEY_CONTEXT: &str = "Composer";
@@ -513,7 +522,7 @@ pub struct ComposerView {
     voice_link: Option<Arc<dyn VoiceLink>>,
     /// Whether the last button drawn was Stop, and when it took Send's
     /// place or gave it back.
-    end_swap: Option<(bool, Option<Instant>)>,
+    end_swap: Option<EndSwap>,
     audio: Option<Arc<dyn AudioSource>>,
     voice_lang: String,
     /// The open event source's reader (dropping it closes the source).
@@ -1081,7 +1090,7 @@ impl ComposerView {
     /// then was meant for the other one (GF558). A key goes to what the
     /// focus is on.
     fn end_just_swapped(&self, ev: &ClickEvent, cx: &App) -> bool {
-        let swapped = self.end_swap.and_then(|(_, at)| at);
+        let swapped = self.end_swap.as_ref().and_then(|s| s.at);
         let key = matches!(ev, ClickEvent::Keyboard(_));
         !key && swapped
             .is_some_and(|at| cx.background_executor().now().duration_since(at) < END_SWAP_GUARD)
@@ -2734,11 +2743,22 @@ impl ComposerView {
         let wide = self.wide_drop_target;
         let pending = self.view.pending;
         let now = cx.background_executor().now();
-        if self.end_swap.is_none_or(|(was, _)| was != pending) {
-            // (The first draw swaps nothing.)
-            let at = self.end_swap.is_some().then_some(now);
-            self.end_swap = Some((pending, at));
-        }
+        let session = self.model.session_id().map(str::to_owned);
+        // The first draw swaps nothing, nor does another chat's box. (A new
+        // chat gets its id while its first turn starts.)
+        let same_chat = self
+            .end_swap
+            .as_ref()
+            .is_some_and(|s| s.session.is_none() || s.session == session);
+        let at = match &self.end_swap {
+            Some(s) if same_chat && s.pending == pending => s.at,
+            _ => same_chat.then_some(now),
+        };
+        self.end_swap = Some(EndSwap {
+            pending,
+            session,
+            at,
+        });
         let send_disabled = self.model.send_button_disabled(&self.view);
         let amber400 = h(step("amber-400"));
         let chip = bash.then(|| {
