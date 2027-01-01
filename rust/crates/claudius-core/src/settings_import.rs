@@ -984,6 +984,7 @@ fn commit_workspace(
         .map_err(Thrown::type_error)
     };
 
+    let mut stayed = false;
     let (id, action): (String, &str) = if collision == Collision::Update {
         let existing = workspaces::list_raw().map_err(|e| Thrown::error(e.to_string()))?;
         // Not the first with the backup's id or folder, which may be another
@@ -1004,6 +1005,7 @@ fn commit_workspace(
             }
             Some(w) => {
                 let id = text(w.get("id"));
+                stayed = w.get("rootPath") == Some(&root_value);
                 let mut patch: Vec<(&str, Option<Value>)> = vec![
                     ("name", name.clone()),
                     ("rootPath", Some(root_value.clone())),
@@ -1058,7 +1060,12 @@ fn commit_workspace(
     entry.insert("action".into(), json!(action));
     // `rootPath !== meta.rootPath` — the healed path is recorded.
     if !strict_eq(Some(&root_value), member(meta, "rootPath")?) {
-        notes.insert(0, format!("rootPath rewritten to {root_path}"));
+        let what = if stayed {
+            "kept its folder"
+        } else {
+            "rootPath rewritten to"
+        };
+        notes.insert(0, format!("{what} {root_path}"));
     }
     if !notes.is_empty() {
         entry.insert("note".into(), json!(notes.join("; ")));
@@ -1346,17 +1353,26 @@ fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
             hazard,
             Some(Hazard::IdCollision(_) | Hazard::PathCollision(_))
         );
-        // Before anything of this workspace is written (GF1040).
-        let hazard = match hazard {
-            None => bad_settings(ws.as_ref(), &root_path)?,
-            Some(_) if collides && answered => bad_settings(ws.as_ref(), &root_path)?.or(hazard),
-            hazard => hazard,
-        };
-        let blocked = matches!(hazard, Some(Hazard::BadRoot(_) | Hazard::BadSettings(_)));
         let shown = match &hazard {
             Some(Hazard::IdCollision(w) | Hazard::PathCollision(w)) => Some(w.clone()),
             _ => None,
         };
+        // "Overwrite local" updates the workspace here where it is: the
+        // backup's settings go into its own folder, unless another one was
+        // picked (GF698; the TS moves it to the backup's).
+        let own = (shown.as_ref())
+            .filter(|_| kind_is(decision, "overwrite") && opt(decision, "newRootPath").is_none())
+            .and_then(|w| w.get("rootPath")?.as_str().map(str::to_owned));
+        let gone = own.as_ref().is_some_and(|p| !Path::new(p).is_dir());
+        let root_path = own.unwrap_or(root_path);
+        // Before anything of this workspace is written (GF1040).
+        let hazard = match hazard {
+            None => bad_settings(ws.as_ref(), &root_path)?,
+            Some(_) if gone => Some(Hazard::BadRoot(format!("its folder {root_path} is gone"))),
+            Some(_) if collides && answered => bad_settings(ws.as_ref(), &root_path)?.or(hazard),
+            hazard => hazard,
+        };
+        let blocked = matches!(hazard, Some(Hazard::BadRoot(_) | Hazard::BadSettings(_)));
 
         if let Some(hazard) = hazard {
             if blocked {

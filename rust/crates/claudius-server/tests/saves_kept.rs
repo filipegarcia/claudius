@@ -559,11 +559,12 @@ fn an_import_overwrites_the_workspace_it_asked_about() {
         }
     }
     fs::write(&file, stored.to_string()).unwrap();
+    // Its settings go where it is, not in the backup's folder (GF698).
     let meta = json!({ "id": second, "name": "Backup", "rootPath": one,
         "defaults": { "model": "sonnet" } });
     let other = json!({ "id": first, "name": "Third", "rootPath": one });
     let bundle = json!({ "version": 1, "system": {}, "customizations": [],
-        "workspaces": [{ "meta": meta }, { "meta": other }] });
+        "workspaces": [{ "meta": meta, "projectSettings": { "p": 1 } }, { "meta": other }] });
     let (_, asked) = call(port, "POST", "/api/settings/import", &bundle);
     assert_eq!(asked["pause"]["existing"]["id"], *second, "{asked}");
     let url = format!(
@@ -583,7 +584,9 @@ fn an_import_overwrites_the_workspace_it_asked_about() {
         all.iter().find(|w| w["id"] == *id).unwrap().clone()
     };
     // "Pick new folder" and then Overwrite stays with the picked folder.
-    let fourth = add("Fourth", &two);
+    let four = root.join("four");
+    fs::create_dir(&four).unwrap();
+    let fourth = add("Fourth", &four);
     let gone = root.join("gone");
     let lost = json!({ "id": "lost", "name": "Picked", "rootPath": gone });
     let bundle = json!({ "version": 1, "system": {}, "customizations": [],
@@ -594,17 +597,20 @@ fn an_import_overwrites_the_workspace_it_asked_about() {
         "/api/settings/import/{}/resolve",
         asked["importId"].as_str().unwrap()
     );
-    let pick = json!({ "wsIndex": 0, "decision": { "kind": "heal", "newRootPath": two } });
+    let pick = json!({ "wsIndex": 0, "decision": { "kind": "heal", "newRootPath": four } });
     let (_, asked) = call(port, "POST", &url, &pick);
     assert_eq!(asked["pause"]["kind"], "path_collision", "{asked}");
     let (_, done) = call(port, "POST", &url, &answer);
     assert_eq!(done["log"][0]["action"], "updated", "{done}");
     assert_eq!(done["log"][0]["workspaceId"], *fourth, "{done}");
-    assert!(two.join(".claude/settings.json").exists());
+    assert!(four.join(".claude/settings.json").exists());
     assert!(!gone.exists());
     assert_eq!(row(&first)["name"], "First");
     let changed = row(&second);
     assert_eq!(changed["name"], "Backup");
+    assert_eq!(changed["rootPath"], *two.to_str().unwrap());
+    assert!(two.join(".claude/settings.json").exists());
+    assert!(!one.join(".claude").exists());
     assert_eq!(changed["commitPrefix"], "ABC");
     assert_eq!(
         changed["defaults"],

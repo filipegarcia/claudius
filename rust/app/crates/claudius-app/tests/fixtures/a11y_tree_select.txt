@@ -414,7 +414,9 @@ Window
       RadioButton "Right Vertical column on the right, next to the activity panel." toggled=false
     CheckBox "Show the Activity panel The right-hand panel with the session card, context, to-..." toggled=true
     Label value="Backup & restore" live=Off
-    Label value="Export every Claudius setting — install-wide stores under ~/.claude plus each wo..." live=Off
+    Label value="One JSON file with your settings, to restore here or on another machine." live=Off
+    Label value="In the backup: your user settings.json and keybindings.json, the Customize promp..." live=Off
+    Label value="Not in the backup: accounts and sign-ins, chats, drafts, memories and CLAUDE.md ..." live=Off
     Label value="settings.local.json often contains machine-specific absolute paths. Review per-w..." live=Off
     Label value="Export" live=Off
     Label value="Downloads claudius-backup-YYYY-MM-DD.json." live=Off
