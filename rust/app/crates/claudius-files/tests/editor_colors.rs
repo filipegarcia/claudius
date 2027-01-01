@@ -13,8 +13,9 @@ use gpui::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
 };
+use gpui_kit::base::input::a11y_testing::text_runs_built;
 use gpui_kit::component::highlighter::editor_testing::{self, Editor as Parse, lines_parsed};
-use gpui_kit::component::input::{Editor, EditorState, RopeExt as _};
+use gpui_kit::component::input::{Editor, EditorState, InputEvent, RopeExt as _};
 
 /// splitmix64: a small deterministic generator.
 struct Rng(u64);
@@ -411,4 +412,65 @@ fn a_file_that_grows_past_the_limit_and_back_is_colored_again() {
     assert!((1..=100).contains(&next), "{next} lines");
     let after = ui.key("c");
     assert!((1..=8).contains(&after), "{after} lines");
+}
+
+/// GF922: 300 letters taken by held Backspace (or Delete) come back with one
+/// undo, as one change: one event and one parse, not 300.
+#[test]
+fn undoing_many_deletes_is_one_change() {
+    for (key, at) in [("backspace", 30_000), ("delete", 30_000)] {
+        let text = lines(1500);
+        let mut ui = open(text.clone());
+        ui.cursor(at);
+        let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+        let (n, editor) = (changes.clone(), ui.editor.clone());
+        let _events = ui.cx.update(|_, cx| {
+            cx.subscribe(&editor, move |_, e: &InputEvent, _| {
+                n.set(n.get() + usize::from(matches!(e, InputEvent::Change)));
+            })
+        });
+        for _ in 0..300 {
+            ui.cx.simulate_keystrokes(key);
+        }
+        ui.cx.run_until_parked();
+        let value = |ui: &mut Ui| ui.cx.read(|cx| editor.read(cx).value().to_string());
+        let deleted = value(&mut ui);
+        assert_eq!(deleted.len(), text.len() - 300, "{key}");
+        for (stroke, then) in [("cmd-z", &text), ("cmd-shift-z", &deleted)] {
+            changes.set(0);
+            let parsed = lines_parsed();
+            ui.cx.simulate_keystrokes(stroke);
+            ui.cx.run_until_parked();
+            assert!(value(&mut ui) == *then, "{key}, {stroke}");
+            assert_eq!(changes.get(), 1, "{key}, {stroke}");
+            let parsed = lines_parsed() - parsed;
+            assert!(parsed <= 40, "{key}, {stroke}: {parsed} lines");
+        }
+    }
+}
+
+/// GF929: with a screen reader on, the editor's text is described again for
+/// a key, not for each draw.
+#[test]
+fn a_draw_describes_the_text_to_a_screen_reader_once() {
+    let mut ui = open(lines(1500));
+    ui.cursor(30_000);
+    ui.cx.simulate_a11y_activation();
+    let draw = |ui: &mut Ui| {
+        ui.cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        ui.cx.run_until_parked();
+    };
+    draw(&mut ui);
+    let first = text_runs_built();
+    assert!(first > 0, "the screen reader is on");
+    for _ in 0..10 {
+        draw(&mut ui);
+    }
+    assert_eq!(text_runs_built() - first, 0, "draws");
+    ui.cx.simulate_input("x");
+    draw(&mut ui);
+    assert!((1..=2).contains(&(text_runs_built() - first)), "a key");
 }

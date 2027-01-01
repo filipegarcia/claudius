@@ -1054,7 +1054,16 @@
  
  pub(super) const EDITOR_ELEMENT_ID: &str = "input-state";
  
-@@ -484,6 +484,14 @@
+@@ -448,6 +448,8 @@
+     pub(super) replaying_history: bool,
+     pub(super) validated_token_edit: bool,
+     pub(super) document_revision: u64,
++    /// Claudius GF929.
++    pub(super) a11y_kept: super::a11y_text::A11yKept,
+     pub(super) token_presentation: super::InlineTokenPresentation,
+     pub(super) token_layout_cache: Option<Box<super::token_presentation::TokenLayoutCache>>,
+     /// Real per-frame bounds of the placed token elements, keyed by token
+@@ -484,6 +486,14 @@
      pub(super) ime_marked_range: Option<CursorSelection>,
      /// Text before an unannounced IME composition, until the next change.
      ime_original_text: Option<Rope>,
@@ -1069,7 +1078,7 @@
      pub(super) last_layout: Option<LastLayout>,
      /// Fresh caret geometry stashed during prepaint for caret-anchored popups.
      ///
-@@ -509,6 +517,9 @@
+@@ -509,6 +519,9 @@
      /// The selection a long press made, with its handles and edit menu.
      pub(super) touch_selection: super::touch::TouchSelection,
      pub(crate) disabled: bool,
@@ -1079,7 +1088,7 @@
      pub(crate) readonly: bool,
      pub(crate) text_align: TextAlign,
      pub(super) masked: bool,
-@@ -545,6 +556,9 @@
+@@ -545,6 +558,9 @@
      /// The widest measured unwrapped line width and what it was measured for.
      pub(super) longest_line_width: Cell<Option<(LongestLineKey, Pixels)>>,
      pub(super) editor_paddings: Edges<Pixels>,
@@ -1089,7 +1098,7 @@
      /// The style this state paints with: what was projected onto it, with
      /// every colour left unset resolved from the palette that is current. It
      /// is rebuilt at the top of every render, which is what keeps it current
-@@ -569,6 +583,9 @@
+@@ -569,6 +585,9 @@
      /// its default mask when the user has not made an explicit choice.
      pub(super) mask_pattern_set: bool,
      pub(super) placeholder: SharedString,
@@ -1099,7 +1108,7 @@
  
      /// Diagnostic currently requested by pointer hover; applications render it.
      pub(super) diagnostic_popover: Option<Rc<crate::input::DiagnosticEntry>>,
-@@ -578,6 +595,8 @@
+@@ -578,6 +597,8 @@
      >,
      pending_context_menu: Option<(Point<Pixels>, usize)>,
      context_menu_offset: Option<usize>,
@@ -1108,7 +1117,7 @@
  
      /// Whether the context menu that shows on right-click is enabled.
      ///
-@@ -622,6 +641,9 @@
+@@ -622,6 +643,9 @@
      label: Option<SharedString>,
      placeholder: Option<SharedString>,
      accessibility_id: Option<SharedString>,
@@ -1118,7 +1127,7 @@
      value_exposed: bool,
  }
  
-@@ -632,6 +654,7 @@
+@@ -632,6 +656,7 @@
              label: None,
              placeholder: None,
              accessibility_id: None,
@@ -1126,7 +1135,7 @@
              value_exposed: true,
          }
      }
-@@ -651,6 +674,15 @@
+@@ -651,6 +676,15 @@
          self
      }
  
@@ -1142,7 +1151,7 @@
      /// Suppress values for secret content even when the mask is revealed.
      pub fn with_value_exposed(mut self, exposed: bool) -> Self {
          self.value_exposed = exposed;
-@@ -673,11 +705,70 @@
+@@ -673,11 +707,70 @@
          self.accessibility_id.as_ref()
      }
  
@@ -1213,7 +1222,7 @@
  /// Read-only styling data exposed to presentation facades.
  ///
  /// The fields are private and read through the methods below, so that a new
-@@ -807,7 +898,7 @@
+@@ -807,7 +900,7 @@
          if self.last_layout.is_some() {
              return;
          }
@@ -1222,7 +1231,15 @@
          self.display_map.set_font(font, font_size, cx);
          self.display_map
              .set_tab_size(self.mode.tab_size().tab_size, cx);
-@@ -1007,10 +1098,14 @@
+@@ -997,6 +1090,7 @@
+             replaying_history: false,
+             validated_token_edit: false,
+             document_revision: 0,
++            a11y_kept: Default::default(),
+             token_presentation: Default::default(),
+             token_bounds: Default::default(),
+             hovered_token: None,
+@@ -1007,10 +1101,14 @@
              selected_word_range: None,
              ime_marked_range: None,
              ime_original_text: None,
@@ -1237,7 +1254,7 @@
              readonly: false,
              text_align: TextAlign::Left,
              masked: false,
-@@ -1044,8 +1139,10 @@
+@@ -1044,8 +1142,10 @@
              overview_ruler_rows: Default::default(),
              longest_line_width: Cell::new(None),
              editor_paddings: Edges::default(),
@@ -1248,7 +1265,7 @@
              mask_pattern: MaskPattern::default(),
              mask_pattern_set: false,
              editor_style: InputEditorStyle::default(),
-@@ -1058,6 +1155,8 @@
+@@ -1058,6 +1158,8 @@
              context_menu_handler: None,
              pending_context_menu: None,
              context_menu_offset: None,
@@ -1257,17 +1274,20 @@
              enable_context_menu: true,
              completion_inserting: false,
              overlay_action_handler: None,
-@@ -1098,6 +1197,33 @@
-         self
-     }
- 
+@@ -1095,9 +1197,36 @@
+     /// Set placeholder
+     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+         self.placeholder = placeholder.into();
++        self
++    }
++
 +    /// Claudius U43a2: the colour this input paints its placeholder in,
 +    /// instead of the app's [`default_placeholder_color`].
 +    pub fn placeholder_color(mut self, color: PlaceholderColor) -> Self {
 +        self.placeholder_color = Some(color);
-+        self
-+    }
-+
+         self
+     }
+ 
 +    /// Claudius U43a2: sets (or, with `None`, drops) this input's own
 +    /// placeholder colour. See [`Self::placeholder_color`].
 +    pub fn set_placeholder_color(
@@ -1291,15 +1311,15 @@
      /// Set highlighter language for for [`LayoutMode::CodeEditor`] mode.
      pub fn set_highlighter(
          &mut self,
-@@ -1197,7 +1323,20 @@
+@@ -1197,9 +1326,22 @@
      /// Set presentation padding for multi-line text and its scrollbar layout.
      #[doc(hidden)]
      pub fn set_editor_paddings(&mut self, paddings: Edges<Pixels>) {
 -        self.editor_paddings = paddings;
 +        // Claudius U21c2t: a caller's padding wins over the frame's.
 +        self.editor_paddings = self.caller_padding.unwrap_or(paddings);
-+    }
-+
+     }
+ 
 +    /// Claudius U21c2t: what the text keeps clear at its right end, inside
 +    /// its padding: `RIGHT_MARGIN`, or nothing under a caller's padding
 +    /// ([`Self::padding`]), which gives the caret its room as a textarea's
@@ -1310,10 +1330,12 @@
 +        } else {
 +            RIGHT_MARGIN
 +        }
-     }
- 
++    }
++
      /// Supply the element painted in place of the editor's scrollbar, or
-@@ -1436,7 +1575,10 @@
+     /// `None` to keep Base's. The renderer is called where the editor paints
+     /// its scrollbar, with that frame's [`EditorScrollbarContext`]. Like
+@@ -1436,7 +1578,10 @@
      /// See also: [`Self::set_disabled`].
      #[allow(unused)]
      pub(crate) fn disabled(mut self, disabled: bool) -> Self {
@@ -1325,7 +1347,7 @@
          self
      }
  
-@@ -1446,6 +1588,7 @@
+@@ -1446,6 +1591,7 @@
          }
  
          self.disabled = disabled;
@@ -1333,7 +1355,7 @@
          if disabled {
              M::hide_context_menu(self, cx);
              M::clear_inline_completion(self, cx);
-@@ -1453,6 +1596,22 @@
+@@ -1453,6 +1599,22 @@
          cx.notify();
      }
  
@@ -1356,7 +1378,7 @@
      /// Set with read-only mode.
      ///
      /// Unlike [`Self::disabled`], a read-only input keeps the normal appearance,
-@@ -1692,8 +1851,33 @@
+@@ -1692,8 +1854,33 @@
          &self.text
      }
  
@@ -1390,7 +1412,7 @@
          if let Some(original) = self.ime_original_text.take() {
              self.last_input_edits = vec![(
                  Self::full_input_edit(&original, &self.text),
-@@ -2602,9 +2786,10 @@
+@@ -2602,9 +2789,10 @@
          }
  
          self.context_menu_offset = Some(offset);
@@ -1404,7 +1426,7 @@
  
          if self.is_code_editor() {
              M::on_hover_definition(self, offset, window, cx);
-@@ -2870,6 +3055,9 @@
+@@ -2870,6 +3058,9 @@
          // Show Mouse context menu
          if event.button == MouseButton::Right {
              if self.enable_context_menu {
@@ -1414,7 +1436,7 @@
                  if !self.active_selection().contains(offset) {
                      self.move_to(offset, None, cx);
                  }
-@@ -3156,7 +3344,7 @@
+@@ -3156,7 +3347,7 @@
          // For Right alignment use 0 margin: the cursor indicator is clamped inside bounds
          // in layout_cursors, so shifting the text here would cause a first-click visual jump.
          let safety_margin = match last_layout.text_align {
@@ -1423,7 +1445,7 @@
              TextAlign::Right => px(0.),
              TextAlign::Center => CURSOR_WIDTH,
          };
-@@ -3320,7 +3508,7 @@
+@@ -3320,7 +3511,7 @@
      }
  
      /// Inserts the clipboard text the way `Paste` does: one atomic edit,
@@ -1432,7 +1454,7 @@
      /// the counts match on a multi-line one. A clipboard without text (an
      /// image, say) is left alone rather than replacing the selection with
      /// nothing.
-@@ -3337,7 +3525,7 @@
+@@ -3337,7 +3528,7 @@
          self.undo_manager.set_pending_intent(EditIntent::Atomic);
  
          if !self.is_multi_line() {
@@ -1441,7 +1463,7 @@
              self.replace_text_in_range_silent(None, &new_text, window, cx);
              return;
          }
-@@ -3422,6 +3610,8 @@
+@@ -3422,6 +3613,8 @@
          selection_after: Option<CursorSelection>,
      ) -> bool {
          self.document_revision = self.document_revision.wrapping_add(1);
@@ -1450,7 +1472,7 @@
          let token_delta = self.edit_tokens(range, new_text.len());
          if self.undo_manager.is_ignoring() {
              return false;
-@@ -3445,6 +3635,8 @@
+@@ -3445,6 +3638,8 @@
              }
          });
  
@@ -1459,7 +1481,7 @@
          let selection_before = Self::collapse_for_intent(intent, selection_before, &range);
          let selection_after =
              selection_after.unwrap_or_else(|| (new_range.end..new_range.end).into());
-@@ -4075,7 +4267,13 @@
+@@ -4075,7 +4270,13 @@
              && window.is_window_active()
      }
  
@@ -1474,7 +1496,7 @@
          self.blink_cursor.update(cx, |cursor, cx| {
              cursor.start(cx);
          });
-@@ -4721,6 +4919,8 @@
+@@ -4721,6 +4922,8 @@
          if self.ime_original_text.as_ref() == Some(&self.text) {
              self.ime_original_text = None;
          } else if self.ime_original_text.is_some() && self.emit_events {
@@ -1483,7 +1505,7 @@
              self.emit_change(cx);
          }
      }
-@@ -4789,6 +4989,9 @@
+@@ -4789,6 +4992,9 @@
          }
  
          if self.is_multi_line() {
@@ -1493,7 +1515,7 @@
              let multi_cursor = range_utf16.is_none()
                  && self.ime_marked_range.is_none()
                  && !self.selections.is_single();
-@@ -4841,6 +5044,8 @@
+@@ -4841,6 +5047,8 @@
                      );
                  }
              }
@@ -1502,7 +1524,7 @@
              if ends_composition {
                  self.undo_manager.commit_transaction();
              }
-@@ -4979,6 +5184,8 @@
+@@ -4979,6 +5187,8 @@
              M::on_text_typed(self, &range, &new_text, window, cx);
          }
          if self.emit_events {
@@ -1511,7 +1533,7 @@
              self.emit_change(cx);
          }
          cx.notify();
-@@ -5054,7 +5261,10 @@
+@@ -5054,7 +5264,10 @@
              }
          }
  
@@ -1523,32 +1545,53 @@
              self.ime_original_text = Some(old_text.clone());
          }
          M::adjust_annotations(self, &range, new_text.len());
-@@ -5118,6 +5328,13 @@
-         }
+@@ -5119,6 +5332,13 @@
          if new_text.is_empty() {
              self.undo_manager.commit_transaction();
-+        }
+         }
 +        // Claudius U22g1: the preedit edit, as a browser's `input` event.
 +        if reports_preedit && self.text != old_text {
 +            let edit = super::mode::replacement_input_edit(&old_text, &self.text, &range, new_text);
 +            self.last_input_edits = vec![(edit, self.text.clone())];
 +            self.composition_edit = true;
 +            self.emit_change(cx);
-         }
++        }
          cx.notify();
      }
-@@ -5276,6 +5493,10 @@
-                     })
+ 
+@@ -5244,6 +5464,13 @@
+             .resolved(&crate::Theme::global(cx).tokens);
+         let entity = cx.entity();
+         let text_runs = self.accessibility_text_runs(window);
++        let text_value = (self
++            .accessibility
++            .as_ref()
++            .is_some_and(|accessibility| accessibility.value_exposed)
++            && !self.masked
++            && (window.is_a11y_active() || cfg!(feature = "test-support")))
++        .then(|| self.accessibility_value());
+         if self._pending_update {
+             self.mode.update_highlighter::<M>(
+                 super::mode::HighlighterUpdate {
+@@ -5277,12 +5504,11 @@
                      .when_some(accessibility.accessibility_id.clone(), |this, id| {
                          this.accessibility_id(id)
-+                    })
+                     })
+-                    .when(
+-                        accessibility.value_exposed
+-                            && !self.masked
+-                            && (window.is_a11y_active() || cfg!(feature = "test-support")),
+-                        |this| this.aria_value(self.text.to_string()),
+-                    )
 +                    // Claudius U22h3: `aria-controls`.
 +                    .when_some(accessibility.controls.clone(), |this, id| {
 +                        this.aria_controls(id)
++                    })
++                    .when_some(text_value, |this, value| this.aria_value(value))
+                     .when_some(text_runs, |this, runs| {
+                         this.a11y_synthetic_children(move |builder| runs.push(builder))
                      })
-                     .when(
-                         accessibility.value_exposed
-@@ -5320,6 +5541,9 @@
+@@ -5320,6 +5546,9 @@
                      .on_action(window.listener_for(&entity, InputBaseState::cut))
                      .on_action(window.listener_for(&entity, InputBaseState::undo))
                      .on_action(window.listener_for(&entity, InputBaseState::redo))
@@ -1558,7 +1601,7 @@
                      .when(self.is_multi_line(), |this| {
                          this.on_action(window.listener_for(&entity, InputBaseState::indent_inline))
                              .on_action(window.listener_for(&entity, InputBaseState::outdent_inline))
-@@ -5439,8 +5663,11 @@
+@@ -5439,8 +5668,11 @@
  
          // Actions only one mode handles are registered by that mode, where
          // `Self` is concrete enough to name its own entity type.
@@ -1570,7 +1613,7 @@
              .track_focus(&self.focus_handle)
      }
  }
-@@ -9084,7 +9311,7 @@
+@@ -9084,7 +9316,7 @@
              input.update(cx, |state, cx| {
                  state.set_value("", window, cx);
                  state.paste(&Paste, window, cx);
@@ -1579,7 +1622,7 @@
              });
          });
  
-@@ -13304,6 +13531,21 @@
+@@ -13304,6 +13536,21 @@
          }
      }
  
@@ -1913,7 +1956,16 @@
              layout_without_gutter.bounds,
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
-@@ -70,6 +70,9 @@
+@@ -45,6 +45,8 @@
+ };
+ #[path = "base/a11y_text.rs"]
+ mod a11y_text;
++#[cfg(feature = "test-support")]
++pub use a11y_text::testing as a11y_testing;
+ #[path = "base/kind.rs"]
+ mod kind;
+ #[path = "editor/language.rs"]
+@@ -70,6 +72,9 @@
  mod search;
  #[path = "base/selection.rs"]
  mod selection;
@@ -1923,7 +1975,7 @@
  #[path = "base/state.rs"]
  mod state;
  #[path = "base/tab_stops.rs"]
-@@ -131,5 +134,10 @@
+@@ -131,5 +136,10 @@
  pub use rope_ext::{InputEdit, Point, RopeExt, RopeLines};
  pub use ropey::Rope;
  pub use search::{SearchMatcher, SearchSession};
@@ -2764,18 +2816,36 @@
              .size_full(),
 --- a/src/text/text_view.rs
 +++ b/src/text/text_view.rs
-@@ -20,6 +20,10 @@
- /// Type for code block actions generator function.
+@@ -21,6 +21,10 @@
  pub(crate) type CodeBlockActionsFn =
      dyn Fn(&CodeBlock, &mut Window, &mut App) -> AnyElement + Send + Sync;
-+
+ 
 +/// Draws a fenced code block's frame around the block itself.
 +pub(crate) type CodeBlockFrameFn =
 +    dyn Fn(&CodeBlock, AnyElement, &mut Window, &mut App) -> AnyElement + Send + Sync;
- 
++
  pub(crate) type CodeBlockHighlighterFn =
      dyn Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync;
-@@ -246,6 +250,7 @@
+ 
+@@ -57,6 +61,17 @@
+         self.code_block_highlighter.clone()
+     }
+ 
++    /// Claudius GF726: [`Self::with_code_block_highlighter`] with one shared
++    /// by several themes, as `TextView::shared_code_block_highlighter`.
++    #[doc(hidden)]
++    pub fn with_shared_code_block_highlighter(
++        mut self,
++        highlighter: Arc<CodeBlockHighlighterFn>,
++    ) -> Self {
++        self.code_block_highlighter = Some(highlighter);
++        self
++    }
++
+     /// Sets the syntax highlighter used for fenced code blocks.
+     pub fn with_code_block_highlighter<F>(mut self, highlighter: F) -> Self
+     where
+@@ -246,6 +261,7 @@
      scrollable: bool,
      max_lines: Option<usize>,
      code_block_actions: Option<Arc<CodeBlockActionsFn>>,
@@ -2783,7 +2853,7 @@
      code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
      table_actions: Option<Arc<TableActionsFn>>,
      link_click_handler: Option<Arc<LinkClickHandlerFn>>,
-@@ -299,6 +304,7 @@
+@@ -299,6 +315,7 @@
              scrollable: false,
              max_lines: None,
              code_block_actions: None,
@@ -2791,7 +2861,7 @@
              code_block_highlighter: None,
              table_actions: None,
              link_click_handler: None,
-@@ -329,6 +335,7 @@
+@@ -329,6 +346,7 @@
              scrollable: false,
              max_lines: None,
              code_block_actions: None,
@@ -2799,7 +2869,7 @@
              code_block_highlighter: None,
              table_actions: None,
              link_click_handler: None,
-@@ -359,6 +366,7 @@
+@@ -359,6 +377,7 @@
              scrollable: false,
              max_lines: None,
              code_block_actions: None,
@@ -2807,10 +2877,14 @@
              code_block_highlighter: None,
              table_actions: None,
              link_click_handler: None,
-@@ -490,6 +498,21 @@
-         self
-     }
- 
+@@ -486,6 +505,21 @@
+     {
+         self.code_block_actions = Some(Arc::new(move |code_block, window, cx| {
+             f(&code_block, window, cx).into_any_element()
++        }));
++        self
++    }
++
 +    /// Draws every fenced code block inside the element `f` returns, which
 +    /// must hold the block it is given. The frame takes over the block's
 +    /// border, corners and language label (`CodeBlock::lang`). Ids inside it
@@ -2822,14 +2896,10 @@
 +    {
 +        self.code_block_frame = Some(Arc::new(move |code_block, block, window, cx| {
 +            f(code_block, block, window, cx).into_any_element()
-+        }));
-+        self
-+    }
-+
-     /// Adds opt-in syntax highlighting for fenced code blocks.
-     ///
-     /// Returned byte ranges are relative to [`CodeBlock::code`]. Invalid
-@@ -912,6 +935,7 @@
+         }));
+         self
+     }
+@@ -912,6 +946,7 @@
                  state.preserve_selection_for_reflow();
              }
              state.code_block_actions = self.code_block_actions.clone();
@@ -2837,7 +2907,7 @@
              state.code_block_highlighter = code_block_highlighter;
              state.table_actions = self.table_actions.clone();
              state.link_click_handler = self.link_click_handler.clone();
-@@ -1019,7 +1043,14 @@
+@@ -1019,7 +1054,14 @@
          // line spans when `max_lines` is set, and table cells look for the
          // selection anchor.
          GlobalState::global(cx).push_text_view_state(state.clone());
@@ -3979,3 +4049,192 @@
                                      measured_wrap_boundaries(line, width, indent, measure)
                                  });
                                  assert_eq!(
+--- a/src/input/base/a11y_text.rs
++++ b/src/input/base/a11y_text.rs
+@@ -14,18 +14,22 @@
+ //! editor gets one run per line (a line keeps its line break), without character positions:
+ //! its layout covers only the visible, possibly wrapped, lines.
+ use super::{InputBaseState, kind::InputModeKind};
+-use gpui::{Bounds, Pixels, Window, accesskit};
++use gpui::{Bounds, Pixels, SharedString, TextAlign, Window, accesskit};
++use std::rc::Rc;
+ use unicode_segmentation::UnicodeSegmentation as _;
+ 
+ impl<M: InputModeKind> InputBaseState<M> {
+     /// The runs for this frame, or None where the field gives no text: no accessibility
+     /// client, or a masked or unexposed value.
+-    pub(super) fn accessibility_text_runs(&self, window: &Window) -> Option<A11yTextRuns> {
++    ///
++    /// Claudius GF929: the last ones while nothing they are made of changed. A caret blink
++    /// draws the field too, and a client that asked once keeps accessibility on.
++    pub(super) fn accessibility_text_runs(&mut self, window: &Window) -> Option<Rc<A11yTextRuns>> {
+         let accessibility = self.accessibility.as_ref()?;
+         if !window.is_a11y_active() || !accessibility.value_exposed() || self.masked {
++            self.a11y_kept.runs = None;
+             return None;
+         }
+-        let text = self.text.to_string();
+         let range = self.selected_range();
+         let selection = if self.is_selection_reversed() {
+             (range.end, range.start)
+@@ -34,18 +38,95 @@
+         };
+         // The previous frame's layout describes this text only while its one line has
+         // exactly this text's length.
+-        let has_layout = !self.is_multi_line()
+-            && self.last_layout.as_ref().is_some_and(|layout| {
++        let layout = (!self.is_multi_line())
++            .then_some(self.last_layout.as_ref())
++            .flatten()
++            .filter(|layout| {
+                 layout.lines.len() == 1
+                     && layout.visible_line_byte_offsets.first() == Some(&0)
+-                    && layout.lines[0].len() == text.len()
++                    && layout.lines[0].len() == self.text.len()
+             });
+-        A11yTextRuns::capture(&text, selection, window.scale_factor(), |bytes| {
++        let key = RunsKey {
++            revision: self.document_revision,
++            selection,
++            scale: window.scale_factor(),
++            line: layout.zip(self.last_bounds).map(|(layout, bounds)| LineKey {
++                bounds,
++                width: layout.lines[0].longest_width,
++                height: layout.line_height,
++                align: layout.text_align,
++            }),
++        };
++        if let Some((kept, runs)) = &self.a11y_kept.runs
++            && *kept == key
++        {
++            return runs.clone();
++        }
++        #[cfg(feature = "test-support")]
++        testing::BUILT.with(|built| built.set(built.get() + 1));
++        let text = self.text.to_string();
++        let has_layout = layout.is_some();
++        let runs = A11yTextRuns::capture(&text, selection, key.scale, |bytes| {
+             has_layout.then(|| self.range_to_bounds(&bytes)).flatten()
+         })
++        .map(Rc::new);
++        self.a11y_kept.runs = Some((key, runs.clone()));
++        runs
+     }
++
++    /// The field's text as its node's value, copied once per text (Claudius GF929).
++    pub(super) fn accessibility_value(&mut self) -> SharedString {
++        if let Some((revision, value)) = &self.a11y_kept.value
++            && *revision == self.document_revision
++        {
++            return value.clone();
++        }
++        let value = SharedString::from(self.text.to_string());
++        self.a11y_kept.value = Some((self.document_revision, value.clone()));
++        value
++    }
+ }
+ 
++/// What the last frame gave an assistive client (Claudius GF929).
++#[derive(Default)]
++pub(super) struct A11yKept {
++    runs: Option<(RunsKey, Option<Rc<A11yTextRuns>>)>,
++    value: Option<(u64, SharedString)>,
++}
++
++/// All that [`InputBaseState::accessibility_text_runs`] reads.
++#[derive(PartialEq)]
++struct RunsKey {
++    revision: u64,
++    selection: (usize, usize),
++    scale: f32,
++    line: Option<LineKey>,
++}
++
++/// Where a one-line field's text was laid out.
++#[derive(PartialEq)]
++struct LineKey {
++    bounds: Bounds<Pixels>,
++    width: Pixels,
++    height: Pixels,
++    align: TextAlign,
++}
++
++/// Claudius GF929: for tests.
++#[cfg(feature = "test-support")]
++pub mod testing {
++    use std::cell::Cell;
++
++    thread_local! {
++        pub(super) static BUILT: Cell<u64> = const { Cell::new(0) };
++    }
++
++    /// How often this thread built a field's text runs.
++    pub fn text_runs_built() -> u64 {
++        BUILT.with(Cell::get)
++    }
++}
++
+ /// AccessKit's per-run lists hold `u8`s, so a run holds at most this many characters.
+ const RUN_CHARACTERS: usize = u8::MAX as usize;
+ 
+@@ -123,14 +204,14 @@
+         })
+     }
+ 
+-    pub(crate) fn push(self, builder: &mut gpui::A11ySubtreeBuilder) {
++    pub(crate) fn push(&self, builder: &mut gpui::A11ySubtreeBuilder) {
+         let ids: Vec<_> = (0..self.runs.len())
+             .map(|index| builder.synthetic_node_id(("text-run", index)))
+             .collect();
+         let anchor = position(&self.runs, &ids, self.anchor);
+         let focus = position(&self.runs, &ids, self.focus);
+         let mut previous_continues = false;
+-        for (index, run) in self.runs.into_iter().enumerate() {
++        for (index, run) in self.runs.iter().enumerate() {
+             let id = ids[index];
+             let mut node = accesskit::Node::new(accesskit::Role::TextRun);
+             if run.continues {
+@@ -140,12 +221,12 @@
+                 node.set_previous_on_line(ids[index - 1]);
+             }
+             previous_continues = run.continues;
+-            node.set_value(run.text);
+-            node.set_character_lengths(run.character_lengths);
+-            node.set_word_starts(run.word_starts);
+-            if let Some((positions, widths)) = run.geometry {
+-                node.set_character_positions(positions);
+-                node.set_character_widths(widths);
++            node.set_value(run.text.clone());
++            node.set_character_lengths(run.character_lengths.clone());
++            node.set_word_starts(run.word_starts.clone());
++            if let Some((positions, widths)) = &run.geometry {
++                node.set_character_positions(positions.clone());
++                node.set_character_widths(widths.clone());
+             }
+             if let Some(bounds) = run.bounds {
+                 node.set_bounds(bounds);
+--- a/src/input/base/undo_manager.rs
++++ b/src/input/base/undo_manager.rs
+@@ -213,6 +213,22 @@
+                     .truncate(change.old_range.start - last.new_range.start);
+                 last.new_text.push_str(&change.new_text);
+                 last.new_range.end = change.new_range.end;
++                return;
++            }
++            // Claudius GF922: so do single-cursor deletions, or an undo puts
++            // each letter back with its own coloring.
++            if intent != EditIntent::Typing
++                && let [change] = changes.as_slice()
++                && let [last] = previous.changes.as_mut_slice()
++            {
++                if intent == EditIntent::Backspace {
++                    last.old_text.insert_str(0, &change.old_text);
++                    last.old_range.start = change.old_range.start;
++                    last.new_range = change.new_range;
++                } else {
++                    last.old_text.push_str(&change.old_text);
++                    last.old_range.end += change.old_text.len();
++                }
+                 return;
+             }
+             previous.changes.extend(changes);

@@ -198,6 +198,7 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     if !shell.a11y_dump.dumper.is_enabled() || !window.is_a11y_active() {
         return;
     }
+    window.keep_debug_a11y_tree(true);
     if shell.a11y_dump.pending {
         return;
     }

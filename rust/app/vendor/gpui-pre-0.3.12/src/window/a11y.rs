@@ -159,6 +159,8 @@ pub(crate) struct A11y {
     /// Retains the last tree update (and, in debug builds, per-node provenance)
     /// so it can be dumped via [`crate::Window::debug_a11y_tree_json`].
     debug: debug::A11yDebug,
+    /// Claudius GF929: whether `debug` is filled.
+    keep_debug_tree: bool,
     /// Maps a view's [`EntityId`] to its `Render` type name
     #[cfg(debug_assertions)]
     pub(crate) view_type_names: FxHashMap<EntityId, &'static str>,
@@ -181,6 +183,7 @@ impl A11y {
             window_title,
             last_focus_without_node: None,
             debug: debug::A11yDebug::default(),
+            keep_debug_tree: cfg!(any(test, feature = "test-support")),
             #[cfg(debug_assertions)]
             view_type_names: FxHashMap::default(),
         }
@@ -343,15 +346,18 @@ impl A11y {
     /// Finalize the tree and produce a [`TreeUpdate`] for the platform adapter.
     pub(crate) fn end_frame(&mut self, frame: debug::FrameDebugInfo) -> TreeUpdate {
         let update = self.nodes.finalize();
-        self.debug.capture(
-            &update,
-            self.nodes.focus,
-            self.nodes.active_descendant,
-            self.window_title.as_ref(),
-            frame,
-        );
-        #[cfg(debug_assertions)]
-        self.debug.capture_node_info(&self.nodes.node_info);
+        // Claudius GF929: a second copy of every text, for a dump or a test only.
+        if self.keep_debug_tree {
+            self.debug.capture(
+                &update,
+                self.nodes.focus,
+                self.nodes.active_descendant,
+                self.window_title.as_ref(),
+                frame,
+            );
+            #[cfg(debug_assertions)]
+            self.debug.capture_node_info(&self.nodes.node_info);
+        }
         update
     }
 
@@ -368,6 +374,13 @@ impl Window {
     /// accessibility active.
     pub fn debug_a11y_tree_update(&self) -> Option<&TreeUpdate> {
         self.a11y.debug.last_tree_update()
+    }
+
+    /// Claudius GF929: whether each frame's tree is kept for
+    /// [`Self::debug_a11y_tree_json`] and [`Self::debug_a11y_tree_update`].
+    /// Only tests start with it on.
+    pub fn keep_debug_a11y_tree(&mut self, keep: bool) {
+        self.a11y.keep_debug_tree = keep;
     }
 
     /// Claudius GF924: the last frame's texts that a screen reader can't
