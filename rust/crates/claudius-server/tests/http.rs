@@ -957,7 +957,7 @@ async fn front_door_end_to_end() {
         &c,
         "PATCH",
         &style_url,
-        Some(json!({"outputStyle": "developer"})),
+        Some(json!({"outputStyle": "Concise"})),
     )
     .await;
     assert_eq!((st, r["ok"].clone()), (500, json!(false)), "{r}");
