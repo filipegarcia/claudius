@@ -111,6 +111,28 @@ fn expected(section: &str, label: &str, field: &str, text: &str) -> String {
     out
 }
 
+/// The files with updates switched off: an import leaves them off and says
+/// so (GF262).
+const OFF: [&str; 2] = ["nested 140 deep", "duplicate keys"];
+
+/// A recorded import over one of [`OFF`], with updates still off.
+fn still_off(imp: &Value) -> Value {
+    const NOTE: &str = r#""log":[{"wsIndex":-1,"workspaceId":"Updater","action":"settings","note":"updates stay switched off, as they were"}]"#;
+    let mut imp = imp.clone();
+    let mut change = |at: &str, from: &str, to: &str| {
+        let text = imp.pointer(at).and_then(Value::as_str).unwrap();
+        assert_eq!(text.matches(from).count(), 1, "{text}");
+        *imp.pointer_mut(at).unwrap() = json!(text.replace(from, to));
+    };
+    change("/got", r#""log":[]"#, NOTE);
+    change(
+        "/after/text",
+        r#""mode": "notify-only""#,
+        r#""mode": "disabled""#,
+    );
+    imp
+}
+
 struct World {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -300,6 +322,8 @@ fn the_export_and_import_match_the_ts_over_each_file() {
             format!("export over the file with {label}"),
         );
         for (i, imp) in case["imports"].as_array().unwrap().iter().enumerate() {
+            let off = (i == 0 && OFF.contains(&label)).then(|| still_off(imp));
+            let imp = off.as_ref().unwrap_or(imp);
             w.set_up(&case["setup"]);
             let (got, after) = w.imported(imp["bundle"].as_str().unwrap());
             diffs.check(

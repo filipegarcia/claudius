@@ -44,7 +44,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use claudius_agent::{Options, Query, js};
+use claudius_agent::{Options, Query, Tools, js};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use serde_json::{Map, Value};
 
@@ -1182,7 +1182,10 @@ async fn run_cc_conflict_resolve(
 const INSTALL_LIMIT: Duration = Duration::from_secs(30 * 60);
 const BUILD_LIMIT: Duration = Duration::from_secs(60 * 60);
 const RUST_BUILD_LIMIT: Duration = Duration::from_secs(120 * 60);
-const CLAUDE_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// The prompt asks for about ten minutes; the rest is for its last steps.
+const CLAUDE_LIMIT: Duration = Duration::from_secs(15 * 60);
+/// What the merge may use. No sub-agents, no web tools, and no MCP server.
+const CLAUDE_TOOLS: [&str; 6] = ["Bash", "Read", "Edit", "Write", "Grep", "Glob"];
 
 /// `runClaudeAgent(root, prompt)`: one unattended single-prompt session
 /// (bypass permissions, no prompts, the six tools, 40 turns), its text and
@@ -1194,10 +1197,10 @@ async fn run_claude_agent(root: &str, prompt: &str, opts: &ApplyOptions) -> Resu
         cwd: Some(PathBuf::from(root)),
         permission_mode: Some("bypassPermissions".to_owned()),
         permission_prompts: Some("none".to_owned()),
-        allowed_tools: ["Bash", "Read", "Edit", "Write", "Grep", "Glob"]
-            .iter()
-            .map(|t| (*t).to_owned())
-            .collect(),
+        allowed_tools: CLAUDE_TOOLS.map(str::to_owned).into(),
+        // Without permission prompts the list above holds nothing back.
+        tools: Some(Tools::List(CLAUDE_TOOLS.map(str::to_owned).into())),
+        strict_mcp_config: true,
         max_turns: Some(40.0),
         path_to_claude_code_executable: opts.claude_bin.clone(),
         ..Default::default()

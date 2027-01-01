@@ -123,7 +123,36 @@ pub struct SessionDetail {
     copy_error: Option<String>,
     seq: u64,
     info_reply: Option<Result<Reply, String>>,
-    transcript_reply: Option<Result<Reply, String>>,
+    transcript_reply: Option<Result<TranscriptRead, String>>,
+}
+
+/// The transcript's answer, read: the page and its rows, or what the page
+/// shows instead once the metadata is there.
+pub type TranscriptRead = Result<TranscriptRows, String>;
+
+/// A transcript page and its rows.
+pub type TranscriptRows = (TranscriptPage, Arc<[Row]>);
+
+/// Reads the transcript's answer. A long chat's takes seconds: not on the
+/// main thread (GF915).
+pub fn read_transcript(tx: &Reply) -> TranscriptRead {
+    READS.with(|n| n.set(n.get() + 1));
+    if !tx.ok() {
+        return Err(format!("transcript: {}", tx.status));
+    }
+    let page = TranscriptPage::from_json(&tx.parse()?);
+    let rows = transcript::rows(&page.messages).into();
+    Ok((page, rows))
+}
+
+thread_local! {
+    static READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many transcripts this thread has read (tests).
+#[doc(hidden)]
+pub fn transcripts_read_here() -> u64 {
+    READS.with(std::cell::Cell::get)
 }
 
 impl SessionDetail {
@@ -316,22 +345,23 @@ impl SessionDetail {
     /// `transcript: <status>` for an error answer; else the page fills, the
     /// rename box pre-filled from a trusted title only.
     fn loaded(&mut self) {
-        let failed = |r: &Option<Result<Reply, String>>| matches!(r, Some(Err(_)));
         let both = self.info_reply.is_some() && self.transcript_reply.is_some();
-        if !both && !failed(&self.info_reply) && !failed(&self.transcript_reply) {
+        let failed = matches!(self.info_reply, Some(Err(_)))
+            || matches!(self.transcript_reply, Some(Err(_)));
+        if !both && !failed {
             return;
         }
         let result = match (self.info_reply.take(), self.transcript_reply.take()) {
             (Some(Err(e)), _) | (_, Some(Err(e))) => Err(e),
-            (Some(Ok(info)), Some(Ok(tx))) => Self::read(&info, &tx),
+            (Some(Ok(info)), Some(Ok(tx))) => Self::read(&info, tx),
             _ => return,
         };
         match result {
-            Ok((meta, tx)) => {
+            Ok((meta, (tx, rows))) => {
                 self.title_draft = meta.title_draft();
                 self.info = Some(meta);
                 self.messages = tx.messages;
-                self.rows = transcript::rows(&self.messages).into();
+                self.rows = rows;
                 self.revision += 1;
                 self.history_error = tx.history_error;
                 self.error = None;
@@ -341,16 +371,30 @@ impl SessionDetail {
         self.loading = false;
     }
 
-    fn read(info: &Reply, tx: &Reply) -> Result<(StoredSession, TranscriptPage), String> {
+    fn read(info: &Reply, tx: TranscriptRead) -> Result<(StoredSession, TranscriptRows), String> {
         if !info.ok() {
             return Err(format!("info: {}", info.status));
         }
-        if !tx.ok() {
-            return Err(format!("transcript: {}", tx.status));
+        // A refused transcript goes before metadata that doesn't parse, a
+        // transcript that doesn't parse after it.
+        let refused = |e: &String| e.starts_with("transcript: ");
+        if let Err(e) = &tx
+            && refused(e)
+        {
+            return Err(e.clone());
         }
         let meta: StoredSession =
             serde_json::from_value(info.parse()?).map_err(|e| e.to_string())?;
-        Ok((meta, TranscriptPage::from_json(&tx.parse()?)))
+        Ok((meta, tx?))
+    }
+
+    /// [`Self::replied`] for the transcript, read elsewhere
+    /// ([`read_transcript`]).
+    pub fn transcript_replied(&mut self, seq: u64, reply: Result<TranscriptRead, String>) {
+        if seq == self.seq {
+            self.transcript_reply = Some(reply);
+            self.loaded();
+        }
     }
 
     // ---- the header -------------------------------------------------------
@@ -527,10 +571,7 @@ impl SessionDetail {
                 Vec::new()
             }
             DetailCall::Transcript { seq } => {
-                if seq == self.seq {
-                    self.transcript_reply = Some(reply);
-                    self.loaded();
-                }
+                self.transcript_replied(seq, reply.map(|r| read_transcript(&r)));
                 Vec::new()
             }
             DetailCall::Rename => match action_result(&reply) {

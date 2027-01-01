@@ -453,7 +453,7 @@ where
         header,
         plan,
         has_usage: claudius_agent::js::truthy(&s.usage),
-        card: card::card(&ci, v.bound_at, v.now),
+        card: card::card(&ci, v.bound_at, card::shown_now(s, v.bound_at, v.now)),
         context: card::context_bar(v.context),
         tokens: card::token_tiles(&s.usage),
         permission: card::permission_pending(s),

@@ -48,7 +48,7 @@ fn write_lock() -> (
     std::sync::MutexGuard<'static, ()>,
 ) {
     let here = lock();
-    (crate::store_lock::folder(&root_dir()), here)
+    (crate::store_lock::store(&root_dir()), here)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

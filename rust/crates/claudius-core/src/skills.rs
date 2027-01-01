@@ -26,6 +26,7 @@ use serde_json::{Map, Value, json};
 use crate::auto_memory::{self, Refusal};
 use crate::js_string::{self, NoPrimitive};
 use crate::node_fs::{self, NodeError};
+use crate::real_place::{self, Change};
 use crate::write_file_replacing::{self, SaveError};
 use crate::{
     agents, collate, db_agents, fs_list, node_path, safe_path, save_guard, skill_names, yaml,
@@ -435,7 +436,7 @@ pub fn write_skill(
     let creating = raw == TEMPLATE.replacen("name: my-skill", &format!("name: {name}"), 1);
     // The folder counts as well: it may be a link, or hold no readable
     // SKILL.md, and then the page doesn't list it.
-    if creating && std::fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
+    if creating && node_fs::read(&p).is_ok_and(|there| there == raw.as_bytes()) {
         return Ok(());
     }
     if creating && (std::fs::symlink_metadata(&p).is_ok() || std::fs::read_link(&folder).is_ok()) {
@@ -445,7 +446,12 @@ pub fn write_skill(
             "exists",
         ));
     }
-    save_guard::check_file(&guard_key(&p), std::fs::read(&p), raw, base_hash)?;
+    if scope == SkillScope::Project
+        && let Some(why) = real_place::outside_project(project_cwd, &p, Change::Content)
+    {
+        return Err(Refusal::new(400, why));
+    }
+    save_guard::check_file(&guard_key(&p), node_fs::read(&p), raw, base_hash)?;
     node_fs::sys::mkdir_recursive(Path::new(&folder)).map_err(Thrown::from)?;
     if creating {
         auto_memory::write_new(&p, raw).map_err(|e| Refusal::new(400, e.message))?;
@@ -476,6 +482,11 @@ pub fn delete_skill(
     }
     if !inside(&base, &dir) {
         return Err(Thrown::path_injection("path escapes base directory"));
+    }
+    if scope == SkillScope::Project
+        && let Some(why) = real_place::outside_project(project_cwd, &dir, Change::Entry)
+    {
+        return Err(Thrown::error(why));
     }
     match crate::node_fs::rm_recursive(&dir, false) {
         Ok(()) => {

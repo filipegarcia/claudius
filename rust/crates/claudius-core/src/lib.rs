@@ -27,6 +27,7 @@ pub mod bash_mode;
 pub mod blocking;
 pub mod caps;
 mod chain_rules;
+pub mod chat_data;
 pub mod claude_config_dir;
 pub mod claude_global_config;
 pub mod claudemd;
@@ -140,6 +141,7 @@ pub mod queue_db;
 #[doc(hidden)]
 pub mod read_meter;
 pub mod read_paths;
+pub mod real_place;
 pub mod reminders;
 pub mod resumed_transcript;
 pub mod reveal;

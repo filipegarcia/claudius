@@ -37,6 +37,9 @@ use helpers::*;
 
 /// `showToast`'s own time (ChatSurface.tsx).
 pub const TOAST_MS: f64 = 2200.0;
+/// `/add-dir` in a chat whose project isn't known yet.
+pub const CHAT_NOT_RUNNING: &str =
+    "This chat isn't running, so no folder was added. Send a message first, then try again.";
 
 /// `WARNING_TOAST_MS` (ChatSurface.tsx:135).
 pub const WARNING_TOAST_MS: f64 = 6000.0;
@@ -926,6 +929,11 @@ pub fn run_native(id: &str, args: &str, f: &SendFacts, out: &mut Vec<Action>) ->
             let dir = normalize_path_arg(args);
             if dir.is_empty() {
                 toast(out, "Usage: /add-dir <absolute path>");
+                return true;
+            }
+            // Its project is known once the chat runs.
+            if f.cwd.as_str().is_none_or(str::is_empty) {
+                toast(out, CHAT_NOT_RUNNING);
                 return true;
             }
             let body = json!({ "scope": "project", "cwd": f.cwd, "add": [dir] });

@@ -460,7 +460,7 @@ impl SchedulerStore {
     /// Not another save, of any process (GF426).
     fn locked(&self) -> (crate::store_lock::FolderLock, std::sync::MutexGuard<'_, ()>) {
         let here = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        (crate::store_lock::folder(&self.root), here)
+        (crate::store_lock::store(&self.root), here)
     }
 
     /// `getJob(id)`: the first job whose `id` is `=== id`.

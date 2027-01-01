@@ -17,6 +17,7 @@ use crate::auto_memory;
 use crate::auto_memory_enabled;
 use crate::engine_env;
 use crate::keybindings;
+use crate::node_fs;
 use crate::settings_check;
 use crate::skills::{self, SkillScope};
 use crate::telemetry_env;
@@ -377,8 +378,14 @@ pub fn settings_problems(
         .iter()
         .filter_map(|name| {
             let path = format!("{}/.claude/{name}", root.trim_end_matches('/'));
-            let bytes = std::fs::read(&path).ok()?;
-            let reason = settings_check::file_problem(&String::from_utf8_lossy(&bytes))?;
+            let bytes = node_fs::read(&path).ok()?;
+            let text = String::from_utf8_lossy(&bytes);
+            // It reads as no settings at all (GF866).
+            let reason = if text.trim_start_matches('\u{feff}').trim().is_empty() {
+                "is empty, so no setting from it applies".to_owned()
+            } else {
+                settings_check::file_problem(&text)?
+            };
             Some(ConfigFileProblem {
                 kind: ConfigFileKind::Settings,
                 scope: match workspace {
@@ -658,7 +665,7 @@ mod tests {
         }
         let user = home.join(".claude/settings.json");
         std::fs::write(&user, r#"{"cleanupPeriodDays":-1}"#).unwrap();
-        std::fs::write(proj.join(".claude/settings.json"), "{}").unwrap();
+        std::fs::write(proj.join(".claude/settings.json"), "\n").unwrap();
         std::fs::write(proj.join(".claude/settings.local.json"), "{").unwrap();
         let ws = ConfigFileWorkspace {
             id: "w1".into(),
@@ -682,6 +689,10 @@ mod tests {
                     "Claude Code doesn't use settings.json (user)"
                 ),
                 (
+                    "config-file:settings:w1:settings.json",
+                    "Claude Code doesn't use settings.json (W)"
+                ),
+                (
                     "config-file:settings:w1:settings.local.json",
                     "Claude Code doesn't use settings.local.json (W)"
                 ),
@@ -693,6 +704,7 @@ mod tests {
             "{}",
             first.detail
         );
+        assert!(problems[1].reason.contains("is empty"));
     }
 
     #[test]

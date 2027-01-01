@@ -559,6 +559,13 @@ async fn post_additional_dirs(bytes: Bytes) -> Response {
             rejected.join(", ")
         ));
     }
+    // What `/add-dir` sends in a chat that isn't running: it has no folder to
+    // name, and the first workspace isn't the one meant (GF389).
+    if scope == Scope::Project && b.get("cwd") == Some(&Value::Null) {
+        return bad_request(
+            "This chat isn't running, so no folder was added. Send a message first, then try again.",
+        );
+    }
     let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
@@ -622,6 +629,10 @@ fn save_additional_dirs(
             next.shift_remove("permissions");
         }
         project_grants::write(scope, cwd, &settings::plain(&Value::Object(next)))?;
+        if scope == Scope::Project {
+            let kept: Vec<Value> = add.iter().filter(|a| dirs.contains(a)).cloned().collect();
+            project_grants::note_folders(cwd, &kept);
+        }
         Ok(dirs)
     })
 }

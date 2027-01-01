@@ -634,26 +634,23 @@ impl McpPage {
 }
 
 /// The page's session pick (page.tsx:70): of the live sessions, the first
-/// whose `cwd` is this workspace's (`arr[0]` with no cwd), its `id`.
+/// whose `cwd` is this workspace's, its `id`. None with no cwd
+/// (GF389).
 /// Anything but an array is none; a `null` entry before the match throws
 /// (`s.cwd`), which the page reads as none too.
 pub fn pick_session(cwd: &str, arr: &Value) -> Option<String> {
-    let arr = arr.as_array()?;
-    let found = if cwd.is_empty() {
-        arr.first()
-    } else {
-        let mut found = None;
-        for s in arr {
-            if s.is_null() {
-                return None;
-            }
-            if s.get("cwd").and_then(Value::as_str) == Some(cwd) {
-                found = Some(s);
-                break;
-            }
+    let arr = arr.as_array().filter(|_| !cwd.is_empty())?;
+    let mut found = None;
+    for s in arr {
+        if s.is_null() {
+            return None;
         }
-        found
-    }?;
+        if s.get("cwd").and_then(Value::as_str) == Some(cwd) {
+            found = Some(s);
+            break;
+        }
+    }
+    let found = found?;
     // `match?.id ?? null`, then used where only a truthy id counts.
     let id = found
         .get("id")

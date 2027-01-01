@@ -411,8 +411,8 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA171: a hanging scheduled run blocks its job: each later time is skipped until Claudius restarts, and no route stops a run.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [ ] **GF173** Security, both versions: the user decides. Details are held locally. Found by GA28.
-- [ ] **GF174** Security, both versions, not confirmed: the user decides. Details are held locally. Found by GA28.
-- [ ] **GF175** Security, both versions, low priority: the user decides. Details are held locally. Found during GF52.
+- [~] **GF174** Security, both versions, not confirmed: the user decides. Details are held locally. Found by GA28.
+- [~] **GF175** Security, both versions, low priority: the user decides. Details are held locally. Found during GF52.
 - [~] **GF187** Both versions can lose a file's text: if you rename a file, open another before the reply and save, the second file's text is written over the first. A late delete or save reply also closes or marks clean the wrong file; Memory and Agents have the same fault. The user decides. Found by GA37.
   - TS: `app/[workspaceId]/files/page.tsx`, `memory/page.tsx`, `agents/page.tsx`. Rust: `answered` in `claudius-files/src/model.rs`, `claudius-memory/src/page.rs`, `claudius-agents-page/src/page.rs`.
   - Accept: hold the rename, open B, release: B keeps its path, saving writes B, and the renamed file keeps its own text. The same for delete and save, and on Memory and Agents.
@@ -476,7 +476,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [~] **GF219** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA40.
   - Fixed in 4653f9cca. Reviewed; waiting for the combined check.
-- [ ] **GF220** Security fix, both versions: the user decides. Details are held locally. Found by GA40.
+- [~] **GF220** Security fix, both versions: the user decides. Details are held locally. Found by GA40.
   - GA125: new evidence, held locally.
   - GA129: new evidence, held locally.
 - [-] **GF224** TS only, unconfirmed: a reopened question may stay over another tab's session after a switch and send its answer there. Native keeps it with its own tab. The user decides. Found by GA39 (`resurrectedAsk` in `ChatSurface.tsx`).
@@ -798,7 +798,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA64: the late replies are in the Rust client too. Shared fix: each reply carries its session id and a request number and passes one check, as the mode change does.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [~] **GF419** Security fix, both versions, high priority: the user decides, together with GF189 and GF223. Details are held locally. Found by GA60.
-- [ ] **GF420** Security fixes, both versions, medium to high priority: the user decides. Details are held locally. Found by GA60.
+- [~] **GF420** Security fixes, both versions, medium to high priority: the user decides. Details are held locally. Found by GA60.
   - GA62: new evidence, held locally.
 - [x] **GF422** In both versions, moving a workspace's folder ignores chats open in another Claudius on the same home folder: the conversation can split in two, and that app's later todos, queue, drafts and titles are lost. High priority (loses data). The user decides. Found by GA63.
   - TS: `move-sessions/route.ts` checks only `sessionsByCwd` of its own process; the merge is in `workspace-relocate.ts`. Rust: `move_sessions.rs`, `workspace_relocate.rs`. Accept: with a live foreign session lock in that folder the move answers 409 with the owner and nothing changes on disk; a stale lock doesn't block it.
@@ -1326,7 +1326,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA112: raise to medium-low. The unread badge keeps counting a deleted chat, and its notifications, subagent messages, draft, loop ticks and pictures stay too; nothing ever deletes notifications or subagent rows. Accept also: after a delete only the spending record names the chat, and the badge drops at once.
   - GA114: the rows also outlive the CLI's own transcript clean-up.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF681** Security fix, both versions, medium to low priority: the user decides. Details are held locally. Found by GA86.
+- [~] **GF681** Security fix, both versions, medium to low priority: the user decides. Details are held locally. Found by GA86.
 - [~] **GF682** The MCP, Plugins, Permissions and Agents pages act on the folder's oldest open chat, not the one you came from, and don't name it: `/mcp` from chat B then Disable changes chat A, and a plugin install is sent as a message into A. High to medium priority. Both versions, the user decides: use the chat you came from, name it and let it be changed (suggested). Found by GA88, by reading.
   - TS: each page takes the first session whose folder matches; `/mcp`, `/plugin` and `/agents` navigate without the chat's id. Rust: `claudius-mcp/src/page.rs`, `claudius-plugins/src/types.rs`, `claudius-permissions/src/types.rs`, `claudius-agents-page/src/page.rs`.
   - Accept: with A and B open in one folder, `/mcp` from B then Disable reaches B only; each page names its chat; an install goes to B.
@@ -1344,7 +1344,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF688** Electron: with the in-app browser in front, menu items such as New Tab, Close Tab and Settings do nothing. Low priority; with GF350 and GF541. Electron only, the user decides. Found by GA88, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
-- [ ] **GF689** Security fix, both versions, medium priority: the user decides, with GF682 and GF686. Details are held locally. Found by GA88.
+- [~] **GF689** Security fix, both versions, medium priority: the user decides, with GF682 and GF686. Details are held locally. Found by GA88.
 - [x] **GF690** The output of a `!` command disappears from the chat, and Claude never gets it, if the chat's process is replaced before the next message (app restart, idle clean-up, crash, moving to another account, whose tooltip promises that nothing is lost). Medium to high priority. Both versions, the user decides: keep it with the chat until the CLI has taken it (suggested). Found by GA112, by reading.
   - TS: `lib/server/pending-bash-output.ts` keeps it in memory per `Session`; `getRebuildOpts` doesn't carry it. Rust: `bash_blocks` in `claudius-core/src/session.rs`.
   - Accept, with the fake CLI: `!echo x`, then a replacement by clean-up, crash restart and account move: the row still shows and the next prompt carries the output once.
@@ -1489,7 +1489,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF737** Low priority: `/fork` leaves submodule folders empty without saying so; the message after an approved plan says it is complete even if you pressed Stop; `!` output doesn't name the folder it ran in. Both versions, the user decides. Found by GA117.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF738** Security fix, both versions, medium priority: the user decides, with GF174 and GF175. Details are held locally. Found by GA117.
+- [~] **GF738** Security fix, both versions, medium priority: the user decides, with GF174 and GF175. Details are held locally. Found by GA117.
 - [x] **GF739** Quitting ends each Claude process 2 s after asking it to stop, so a `SessionEnd` hook with a longer `timeout` is cut off without a word. Rust server and native app only, medium to low priority; with GF185 and GF725. Found by GA118, from the Claude Code docs and by reading.
   - TS: the SDK's exit handler sends only SIGTERM. Rust: `EXIT_KILL_GRACE` in `claudius-agent/src/query.rs`. PORT_PLAN.md:1017 records the SIGKILL as deliberate, but not its effect on hooks.
   - Accept: with a fake CLI that needs 4 s after SIGTERM and a hook timeout of 30 s, quitting lets it finish or says it was cut; a CLI that never exits is still ended within a stated limit.
@@ -1534,7 +1534,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF751** Low priority: only the first line of a multi-line goal is quoted in the system prompt; a to-do with a line break becomes several; `$&` in a path changes the auto-fix and updater prompts; a paste reads differently with a picture. Both versions, the user decides. Found by GA120.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF752** Security fix, both versions, medium to low priority: the user decides, with GF174, GF175 and GF738. Details are held locally. Found by GA120.
+- [~] **GF752** Security fix, both versions, medium to low priority: the user decides, with GF174, GF175 and GF738. Details are held locally. Found by GA120.
 - [-] **GF755** Text put in the message box during dictation disappears at the next words you say: Edit on a queued message, a restored draft, "Edit & retry", a dropped file's path, a removed picture's mark. Medium priority; with GF54, GF95, GF96 and GF411. Both versions, the user decides. Found by GA96, by reading.
   - TS: `baseRef` in `PromptInput.tsx`. Native: `dictate` in `claudius-composer/src/model/dictation.rs`. Suggested: any change that isn't a transcript stops dictation with the existing notice.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
@@ -1585,7 +1585,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF778** "Permission denied" shows an internal word such as `classifier` or `asyncAgent` instead of the reason, and doesn't say that a subagent was denied. Low to medium priority. Both versions, the user decides. Found by GA127, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF779** Security fix, both versions, medium priority, partly unconfirmed: the user decides, with GF776. Details are held locally. Found by GA127.
+- [~] **GF779** Security fix, both versions, medium priority, partly unconfirmed: the user decides, with GF776. Details are held locally. Found by GA127.
 - [-] **GF781** With a question from Claude open, a local command (`/help`, `/theme dark`), a mistyped one or a message the server refuses answers it as "declined", and your typed "Other" text is lost. Medium priority. Both versions, the user decides. Found by GA126, by reading.
   - TS: `handleSend` in `ChatSurface.tsx` declines first. Native: `DeclineAsk` in `claudius-composer/src/dispatch.rs`. Accept: only a message the server accepted declines it.
   - GA170: the mistyped commands of GF1076 decline an open question too.
@@ -1615,7 +1615,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF789** A subagent can close your `/goal`, and files it read or edited count as the main chat's. Low to medium priority; with GF777. Both versions, the user decides. Found by GA128, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF790** Security fix, both versions, medium priority, partly unconfirmed: the user decides, with GF776 and GF779. Details are held locally. Found by GA128.
+- [~] **GF790** Security fix, both versions, medium priority, partly unconfirmed: the user decides, with GF776 and GF779. Details are held locally. Found by GA128.
 - [x] **GF791** Settings import: a folder picked with "Pick new folder..." is forgotten if a workspace already uses it. "Overwrite local" and rename then create a workspace on the old, missing folder and write its settings there, and the log says it worked. Medium priority; with GF698. Both versions, the user decides. Found by GA129, by reading.
   - TS: `resolve`, `advance`, `commitWorkspace` in `lib/server/settings-import.ts`. Rust: `claudius-core/src/settings_import.rs`. Accept: Overwrite updates the workspace shown; nothing is created or written under the old path.
   - GA131: an import answer names the workspace but not the question it answers, so a late or repeated one can apply to the next question.
@@ -2350,7 +2350,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Done 2026-12-31 in 58af7e669. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
 - [-] **GF1113** Git page: a commit whose connection drops shows no error, although it may have been made. Medium to low priority; web only, the user decides. Found by GA161, by reading (`onCommit` in `git/page.tsx`, `submit` in `CommitBox.tsx`). Accept: with the connection cut, the page says that the commit may have been made and reads the list again.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
-- [ ] **GF1114** A security fix for the settings import, low to medium priority; both versions, the user decides; with GF1046. Details are held locally until it is fixed. Found by GA161.
+- [~] **GF1114** A security fix for the settings import, low to medium priority; both versions, the user decides; with GF1046. Details are held locally until it is fixed. Found by GA161.
 - [x] **GF1115** Rust: a preview's last output line can be logged after its exit, because its output and its end are read by separate tasks. Rare: seen once in `main_group_matches_the_ts_routes` (`customization_preview.rs`). Low priority. Found by GF887.
   - Rust: `claudius-server/src/preview_server.rs`. Accept: read the output that is ready before the exit is logged; the test passes 50 times in a row.
   - Plan (claimed 2026-12-31): Backend 1 lane, one batch with GF04 to GF1115; Rust only, tests that fail without the fix.
@@ -2363,8 +2363,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Cause: database calls run on async workers, and the worker that polls the timers can be one of those waiting. Seen: `spawn_flush_queue` to `flush_queue_if_idle` to `ordered`, and `mcp_notices::note_at_startup` to `sync_notifications`. Fix: those calls go through `off_workers`. Accept: with the database held for 5 s, a request that doesn't need it and a timer both finish at once, in each of 20 runs.
   - Plan (claimed 2026-12-31): Backend 2 lane; Rust only, the TS stays as it is. Newest messages first, then the stall and unreadable files, then moved and linked folders and chats in use elsewhere.
   - Done 2027-01-01 in 0e5a6889b and 9ad78869a. Full check: fmt and clippy clean in both workspaces, 2,391 backend and 7,343 native tests passed.
-- [ ] **GF1124** Security hardening for pictures in the native app, a follow-up to GF911. Medium priority. Details are held locally.
+- [~] **GF1124** Security hardening for pictures in the native app, a follow-up to GF911. Medium priority. Details are held locally.
 - [ ] **GF1125** Native: the split pane and the pop-outs still lack the session header with goal and Cmd+Opt+T rename, the status line, the context warning with resume-from-summary, the feedback survey and the skipped-session notice. Low to medium priority, large; the rest of GF43 and GF47.
+- [~] **GF1126** A native test run can hang: the scheduler the UI tests use (`gpui-pre-scheduler` 0.3.12, `test_scheduler.rs`) takes two locks in one order in `block_until` and in the other when a background thread schedules work. Tests only; the app uses the system's scheduler. Medium priority, as it can stop a CI job. Found by a hung `quit_drafts` on 2027-01-01. Accept: a vendored copy reads `timeout_ticks` before it takes the random generator, and a test that schedules from threads during a blocking wait ends every time.
 - [x] **GF1122** Native: pictures still held after they are gone from view: a chat's own byte limit and release when another tab is shown, workspace icons, and pictures in plain Markdown. Low to medium priority (memory); the rest of GF669, with GF647. Accept: after switching away from a chat with 50 pictures the decoded ones are freed, measured.
   - Plan (claimed 2027-01-01): free the pictures of a chat that is not shown, workspace icons and pictures in plain Markdown. Rust and native only.
   - Fixed in 18cc2aeb5 and df5aa31ed. A chat with 50 pictures that is not shown holds 0, before 96 MB of decoded pictures; the way back fetches nothing again.
@@ -2835,7 +2836,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `components/nav/WorkspaceSwitcher.tsx` (`activeAccountLabel`): the account's initial on the button and `Account — <label>` as its tooltip. Rust: `system_tiles` in `claudius-app/src/nav.rs` and the rail in `ui.rs` use a fixed label.
   - Confirmed: by reading.
   - Accept: with "Work" active, the button shows "W" and is named `Account — Work`; switching to "Personal" on `/usage` and leaving the page shows "P"; with no active account the icon is bare; a failed read keeps the last label.
-- [ ] **GF132** Security fix. Details are held locally until it is fixed. Found by GA10.
+- [~] **GF132** Security fix. Details are held locally until it is fixed. Found by GA10.
 - [ ] **GF134** Right-to-left text (Hebrew, Arabic) starts at the left edge in replies, sent prompts, questions and the composer. Found by GA24.
   - TS: `dir="auto"` in `Markdown.tsx`, `UserMessage.tsx`, `AskUserQuestionPrompt.tsx` and `PromptInput.tsx`: each block takes its direction from its first strong character. Rust: nothing in `claudius-chat`, `claudius-prompts` or `claudius-composer` picks a direction.
   - Confirmed: by reading. Unconfirmed: whether lines mixing both directions draw in the right order.
@@ -3375,7 +3376,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): with GF351.
   - Fixed on a branch and reviewed 2026-12-31 (2,630 targeted tests pass, the new ones fail without the fix); waits for the combined check.
   - Closed 2026-12-31: 8fe8a0b93. Combined check of both workspaces: 2,141 and 7,088 tests passed, none failed.
-- [ ] **GF358** The native Doctor reports two failures that aren't real when the app is opened from Finder: "node not on PATH" and "@anthropic-ai/claude-agent-sdk: package not found". The app needs neither. Medium priority. Found by GA36.
+- [~] **GF358** The native Doctor reports two failures that aren't real when the app is opened from Finder: "node not on PATH" and "@anthropic-ai/claude-agent-sdk: package not found". The app needs neither. Medium priority. Found by GA36.
   - Rust: `node_check` and `sdk_check` in `claudius-core/src/doctor.rs`; the process's folder is `/`. PORT_PLAN.md:1412 mentions only an empty Node value.
   - Accept: with cwd `/` and PATH `/usr/bin:/bin:/usr/sbin:/sbin`, the native report has no failed row for either and shows the bundled CLI's version; the standalone server's rows don't change.
 - [x] **GF362** Unconfirmed: with no workspace known, the native app uses `/` as its folder, so Settings may read and save project settings in `/.claude`. Low priority. Do it with GF351. Found by GA36.
@@ -3393,7 +3394,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `switchSession` asks again and gets the 409. Rust: `sync_chat` in `shell.rs` rests on the tab. Accept: after A, B, A the banner and "Take over" show and Send is disabled.
 - [ ] **GF386** A model, effort, agent, mode or account picked while a restored tab wakes is lost without a message if you leave the tab or the wake fails. Low to medium priority. Do it with GF301. Found by GA55.
   - Rust: `give_up` in `claudius-app/src/chat.rs` drops unnamed calls. Use `act_on` for every caller in GA55's table (`GA55-report.md`). Accept: each pick is applied to its session or reported.
-- [ ] **GF390** Security fix, native only, medium priority. Details are held locally until it is fixed. Found by GA55.
+- [~] **GF390** Security fix, native only, medium priority. Details are held locally until it is fixed. Found by GA55.
 - [x] **GF392** After "+", the tab you came from does nothing when clicked until the new chat starts, and stays dead behind a developer card if the start fails. High priority. Do it with GF326 and GF302. Found by GA57.
   - TS: `createSession` clears `sessionIdRef`, so `switchSession(A)` goes ahead. Rust: the client clears the session, but `TabStrip.bound` and `ChatSync.synced` still say A, so `select` and `on_strip` do nothing. The header's Clear has it too.
   - Accept, with a live chat on A: "+" held back, then a click on A binds and draws A, and the late reply doesn't move the chat; "+" answering 500 shows the error, and one click on A brings it back with one resume. Also through Cmd+1 and a deep link.
@@ -3502,7 +3503,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Accept: a pixel near the top centre of an empty page is pinker than the base colour, or PORT_PLAN.md records it as deliberate.
 - [ ] **GF574** On Permissions, clicking the text of a checkbox does nothing; only the small box reacts (block reads, block writes, deny instead of prompting, classify all shell, the four "keep built-in rules"). Low to medium priority. Found by GA90.
   - TS: input and text share one `<label>`. Rust: `claudius-permissions/src/view.rs`. Accept: clicking the title or the note toggles once and saves once; nothing while loading; one Tab stop per row.
-- [ ] **GF575** Security fix, native only, medium priority; do it with GF563. Details are held locally until it is fixed. Found by GA90.
+- [~] **GF575** Security fix, native only, medium priority; do it with GF563. Details are held locally until it is fixed. Found by GA90.
 - [ ] **GF576** Looks that differ from the web, low priority, one task: the empty chat's "+ New session" (fill, border, hover); no hover on the feedback banner, todos banner, add todos form, `!sudo` Run and the pop-out's "Take over"; no pressed look on Send, Stop and Queue. Found by GA90 (table there).
 - [ ] **GF577** Many plain buttons show the hand cursor, against the rule in TODO.md (U21p11h: only where the web has `cursor-pointer`), and a disabled Send or Queue shows the arrow instead of `not-allowed`. Low priority. Found by GA90.
 - [x] **GF580** Question card in a small window: options below the fold can't be scrolled to, clicking Next can also pick an answer to the following question, and Cancel can be pushed off the card. High priority. Found by GA91; the missing scroller is confirmed in code, the rest by arithmetic.
@@ -3517,7 +3518,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA93, change of plan: multiply on macOS and Windows only, as Linux counts the zoom already; on Linux the page keeps the scale from when it was opened; and `Slot::place` in `pane.rs` must compare the zoom and scale too, or a zoom step is skipped.
   - Plan (claimed 2026-12-31): Native 1 lane; the freeze and the redraw cost first, then VoiceOver, then zoomed web pages.
   - Done 2027-01-01 in 786411905 and d85f5b908 and af1a1eb67. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
-- [ ] **GF582** Security hardening, native only, low to medium priority; do it with GF581. Details are held locally until it is fixed. Found by GA91.
+- [~] **GF582** Security hardening, native only, low to medium priority; do it with GF581. Details are held locally until it is fixed. Found by GA91.
 - [ ] **GF583** Model picker: in a short window the last rows, with the advisor block, can't be reached. Medium priority. Found by GA91.
   - TS: `max-h-[70vh]`; Rust: a fixed 560 px in `claudius-status/src/view.rs` and `claudius-workspaces-ui/src/view/form.rs`. Accept: at 800x600 and 617x395 the last row scrolls fully into view in both.
   - GA97: the status line's picker also doesn't follow the focus (GF613): fix both together.
@@ -3530,7 +3531,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF594** More native rows whose id is their position, so a second Enter or a press held while the list changes acts on the next row: auto-compact and environment Remove in Settings (a draft until Save), worktree "Open session", the folder picker, branch chips. Low priority; do it with GF563 and GF575. Found by GA89.
   - Rule: a row's id comes from its record, the same value the web uses as `key`; a position only in fixed lists. Keep it with a source scan like `claudius-a11y/tests/ratchet.rs`.
   - Accept: with three per-model rows, Enter twice on the first Remove deletes one.
-- [ ] **GF599** Security and privacy fix for voice input, native only, medium priority. Details are held locally until it is fixed. Found by GA11.
+- [~] **GF599** Security and privacy fix for voice input, native only, medium priority. Details are held locally until it is fixed. Found by GA11.
 - [ ] **GF600** Unconfirmed: connecting headphones while dictating may end dictation and lose the last words. Low priority. Settle on a real Mac, in Electron and native. Found by GA11.
 - [ ] **GF601** Cost and Usage tables lose columns in a narrow window: at 800x600 with more than one account the Cost sessions table has no room for the session's name and link, and nothing scrolls sideways; at 617 px Usage shows no project names. Medium priority. Found by GA92, by arithmetic.
   - TS: `SessionCostTable.tsx` and `LoopsBreakdown.tsx` scroll sideways, `SpendOverview.tsx` has one column below 1024 px. Rust: `claudius-cost/src/view.rs`, `claudius-usage/src/view.rs` (always `grid_cols(2)`).
@@ -3593,7 +3594,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Cause: the list keeps a focused row alive only for rows added with `splice_focusable`, which nothing calls. Accept: with the caret in "Other", scroll the card out and type: the field holds the text when it returns.
 - [ ] **GF628** Closing an enlarged image doesn't give the focus back to the thumbnail or the message box. Low to medium priority. Found by GA100.
 - [ ] **GF629** Add to-dos: a row added with Enter can be below the visible part of the activity rail. Low priority; do it with GF613, whose helper reacts only to Tab. Found by GA100.
-- [ ] **GF630** Security fix, native only, medium priority; do it with GF201. Details are held locally until it is fixed. Found by GA100.
+- [~] **GF630** Security fix, native only, medium priority; do it with GF201. Details are held locally until it is fixed. Found by GA100.
 - [x] **GF633** Git page: when another process adds or removes a file above the ones you see, the changes list moves under the pointer, so a click can revert (without asking), tick or open another file. The activity rail's Tools list moves the same way. High priority (uncommitted work can be lost). Found by GA101, by reading.
   - TS: the browser holds the place once the list is scrolled. Rust: plain pixel scrollers in `claudius-git/src/view.rs` (`changes-scroll`, refreshed every 4 s) and `claudius-panels/src/view.rs` (`rail-tools-list`).
   - Fix: one helper that keeps the first visible row by its key. Accept: scrolled 500 px, a refresh that adds or removes a file above leaves the same row in the same place; so does a new call in Tools; a list at the very top stays at the top.
@@ -3801,12 +3802,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch of high-priority native faults outside the restored tabs and the split pane.
   - Fixed in 6eec354b0.
   - Done 2026-12-31 in 6eec354b0. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF902** Animated GIF and WebP pictures don't move in the native app; every frame is still kept in memory. Medium priority. Found by GA152, by reading: gpui animates only elements with an id, and none of the app's `img(...)` calls has one. Use the shared clock of GF836, not ids alone, which would redraw the window at the full rate. Accept: a 3-frame GIF changes in a reply and in the enlarged view, stops out of view or with reduced motion, and one of 10 frames a second causes about 10 redraws a second.
+- [~] **GF902** Animated GIF and WebP pictures don't move in the native app; every frame is still kept in memory. Medium priority. Found by GA152, by reading: gpui animates only elements with an id, and none of the app's `img(...)` calls has one. Use the shared clock of GF836, not ids alone, which would redraw the window at the full rate. Accept: a 3-frame GIF changes in a reply and in the enlarged view, stops out of view or with reduced motion, and one of 10 frames a second causes about 10 redraws a second.
   - GF911's design: pictures in plain markdown do have an id and move, at the full redraw rate; they too will show the first frame until the shared clock (GF836) is in.
 - [~] **GF903** In the native app a picture whose extension doesn't match its content is blank (a JPEG named `.png`), and so are AVIF, ICO on some pages, and broken files, without a message. Medium priority. Found by GA152, by reading. Fix: one shared `picture_format(bytes, declared)` that reads the signature first, and a fallback on every `img`. Accept: JPEG bytes named `.png` show in a reply, tool card, Files, Assets, chip and enlarged view; an ICO shows in Files and Assets; an AVIF and a cut-off PNG show a name or placeholder, never nothing.
 - [~] **GF904** Native MCP tool and agent descriptions with line breaks draw as many lines instead of one, so one tool can fill the page. Medium to low priority. Found by GA152, by reading. Fix: `clamp::collapse_white_space` first. Accept: a description of 10 lines gives a row one line high in both lists.
 - [~] **GF905** The native Skills, Agents and MCP pages wrap every description in full and build or sort every row at each draw: about 40 ms for 300 skills of 1,000 characters (estimated from a timed function). Medium priority with many skills; with GF881 and GF886. Found by GA152. Accept: wrapping 3,000 characters costs about the same as 300, and a caret blink rebuilds no row.
-- [ ] **GF906** Native: a photo with an EXIF rotation tag gets a box of the wrong shape in replies. Low priority. Found by GA152, by reading. Accept: a 400x300 JPEG with orientation 6 gets a 300x400 box in a reply, a tool card and the enlarged view.
+- [~] **GF906** Native: a photo with an EXIF rotation tag gets a box of the wrong shape in replies. Low priority. Found by GA152, by reading. Accept: a 400x300 JPEG with orientation 6 gets a 300x400 box in a reply, a tool card and the enlarged view.
 - [ ] **GF907** Native: long skill names are cut at the column and long MCP server names push under the buttons. Low priority. Found by GA152, by reading. Fix: `min_w_0` on both rows.
 - [~] **GF912** Native: a message sent on a restored tab seems to vanish until the tab has woken: the box empties, but no bubble, "Catching up…" or Stop shows. Medium to low priority; noticeable in long chats or on a slow start. Found by GA153, by reading (`waking.held` in `claudius-app/src/chat.rs`, `shown_state` in `transcripts.rs`). Do it with GF301. Accept: with `POST /api/sessions` held for 2 s the text and a waking sign show within one frame, exactly one bubble after it, and the text returns to the box if waking fails.
 - [x] **GF914** The native spell check freezes every window for 1 to 3 s when a long text has many unknown words, such as a pasted log: at 50,000 characters 1.3 to 3.4 s, timed outside the app on a busy machine. It runs in the message box's draw, again after each pause in typing. High to medium priority. Found by GA154. `System::misspelled` in `claudius-context-menu/src/spelling.rs` asks once per flagged word; one `checkString` call took about 0.1 s. Fix: that first, then the asynchronous request, applied only if the text is unchanged. Accept: with a checker that takes 1 s typing goes on and a late answer for older text is dropped; the marks match today's on a sample.
@@ -3854,14 +3855,14 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF929** Native: once any program asks about accessibility (a text expander may be enough, unconfirmed), its work goes on until the window closes, and every text field builds its whole text again at each draw: at least 20 ms for 1 MB (timed outside the app). Medium priority; decide before GF920 and GP33 go further. Found by GA156. Fix: keep the runs until text, selection or layout changes; make the second copy of the tree only for a dump. Accept: ten caret blinks in a 1 MB file build no run, one letter builds them once.
   - Design: "one letter builds them once" holds for fields of several lines; a field of one line builds twice, as positions come from the frame before.
 - [ ] **GF930** Native, with accessibility on: a very long reply does work that grows with the square of its blocks at each draw, 14.5 ms at 3,000 (timed outside the app; `realize_laid_out` in `claudius-a11y/src/block.rs`). Low priority. Accept: 3,000 blocks allocate one list per draw.
-- [ ] **GF932** A security follow-up in the native previews, medium priority; the published Mac builds are not affected. Details are held locally until it is fixed. Found by GA157.
+- [~] **GF932** A security follow-up in the native previews, medium priority; the published Mac builds are not affected. Details are held locally until it is fixed. Found by GA157.
 - [x] **GF934** Native, with accessibility on: when a chat's automatic scroll is tried again within one draw, its rows are built twice for accessibility; debug builds panic and release builds keep old positions. Medium priority; first commit of the accessibility group. Found by GF925's design, by reading (`Window::transact` in the vendored gpui doesn't roll the accessibility state back). Accept: with accessibility on, a retried scroll leaves each row once in the tree with its last position.
   - Done 2027-01-01 in eea455c45. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
 - [ ] **GF935** Native accessibility leftovers, low to medium priority, after GF924: a waiting prompt comes after all messages in the tree, and controls that are only drawn invisible (the rail's "Delete this item") are offered but do nothing. Found by GF925's design, by reading.
-- [ ] **GF939** Native: a picture in a reply that is fetched again leaves its old texture in memory until the window closes. Medium to low priority; fifth commit of the picture design (GF911). Found by it, by reading (`remove_asset` without `drop_image` in `claudius-chat/src/view/preview_view.rs`). Accept: fetching a picture ten times leaves one texture.
-- [ ] **GF940** Small native picture faults, low priority, closed by the picture design's commits: late answers fill the Assets thumbnails again after the page is left, and an SVG over 4,096 px a side reports too small a size. Found by it, by reading.
+- [~] **GF939** Native: a picture in a reply that is fetched again leaves its old texture in memory until the window closes. Medium to low priority; fifth commit of the picture design (GF911). Found by it, by reading (`remove_asset` without `drop_image` in `claudius-chat/src/view/preview_view.rs`). Accept: fetching a picture ten times leaves one texture.
+- [~] **GF940** Small native picture faults, low priority, closed by the picture design's commits: late answers fill the Assets thumbnails again after the page is left, and an SVG over 4,096 px a side reports too small a size. Found by it, by reading.
 - [~] **GF941** Native Git page and `/diff`: a read-only diff builds a row for every line loaded so far at each draw, up to 2,000, and all of them after "Show all". Medium priority, after GF881. Found by GF875's design, by reading (`diff_rows` in `claudius-git/src/view.rs`). Copying a selection across rows that aren't drawn must keep all its text. Accept: with 20,000 lines shown a caret blink builds only the rows in view, and a copied selection equals the lines.
-- [ ] **GF942** A limit on the size of a kept state in the native code colouring. Medium priority, with GF921; details are held locally. Found by GF875's design.
+- [~] **GF942** A limit on the size of a kept state in the native code colouring. Medium priority, with GF921; details are held locally. Found by GF875's design.
 - [~] **GF945** Native: pressing Edit on a queued message and quitting before the answer arrives loses its text. Medium to low priority; closed by the fifth commit of GF143's design. Found by it, by reading.
 - [ ] **GF946** The native quit's 5 s limit only works while the engine has a free thread; with all of them blocked the quit can hang. Low priority; closed by the second commit of GF143's design. Found by it, by reading.
   - With GF936 done for the server, the native exit (`engine.rs`) still waits for threads stuck in a silent folder (2026-12-31).

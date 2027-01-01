@@ -43,6 +43,12 @@ pub const VOICE_HIDDEN_STOP_MS: f64 = 30_000.0;
 pub const VOICE_SEND_TAIL_TIMEOUT_MS: f64 = 2_500.0;
 /// `VOICE_CLOSE_DRAIN_TIMEOUT_MS` (voice-send-tail.ts:24, CC 2.1.335).
 pub const VOICE_CLOSE_DRAIN_TIMEOUT_MS: f64 = 1_500.0;
+/// Failed chunk uploads in a row after which dictation ends: 2 s of audio.
+pub const MAX_FAILED_UPLOADS: usize = 10;
+/// Chunks kept while the service isn't ready: 30 s of audio.
+pub const MAX_PENDING_CHUNKS: usize = 600;
+/// What the box says when no account can dictate.
+pub const NO_ACCOUNT: &str = "Dictation needs a Claude account that is signed in with a token. Choose one on the Usage page.";
 /// `MAX_REASON_CHARS` (voice-stop-notice.ts:29), UTF-16 units.
 const MAX_REASON_CHARS: usize = 120;
 /// The capture's `NotAllowedError` message (useVoice.ts:439).
@@ -118,6 +124,9 @@ pub enum SelfStop {
     MicEnded,
     /// CC 2.1.332: Claudius stayed hidden for [`VOICE_HIDDEN_STOP_MS`].
     Hidden,
+    /// The audio doesn't reach the server ([`MAX_FAILED_UPLOADS`],
+    /// [`MAX_PENDING_CHUNKS`]).
+    Unsent,
 }
 
 /// `cleanReason` (voice-stop-notice.ts:34): each run of control
@@ -174,6 +183,11 @@ pub fn describe_self_stop(stop: &SelfStop) -> String {
             return format!(
                 "Dictation stopped \u{2014} Claudius was hidden for {} seconds. {VOICE_TEXT_KEPT}",
                 (VOICE_HIDDEN_STOP_MS / 1000.0) as u64
+            );
+        }
+        SelfStop::Unsent => {
+            return format!(
+                "Dictation stopped \u{2014} the audio couldn't be sent. {VOICE_TEXT_KEPT}"
             );
         }
         SelfStop::Close { code, reason } => (*code, clean_reason(reason.as_deref())),
@@ -453,7 +467,8 @@ pub enum VoiceOut {
         url: String,
         bytes: Vec<u8>,
     },
-    /// `POST /api/voice/close?id=…`, fire and forget. With `drain`, only
+    /// `POST /api/voice/close?id=…`; its status goes to
+    /// [`Voice::close_settled`]. With `drain`, only
     /// once this session's chunks have settled, or after
     /// [`VOICE_CLOSE_DRAIN_TIMEOUT_MS`]: a close that overtakes the last one
     /// finalizes without its words.
@@ -476,6 +491,8 @@ pub struct Voice {
     /// `pendingChunks`: the worklet's chunks before `ready`, each its own
     /// POST at `ready`.
     pending: Vec<Vec<u8>>,
+    /// Uploads that failed since the last one that arrived.
+    failed_uploads: usize,
     user_stopped: bool,
     discard_transcript: bool,
     listening: bool,
@@ -585,6 +602,7 @@ impl Voice {
         self.notice = None;
         self.user_stopped = false;
         self.discard_transcript = false;
+        self.failed_uploads = 0;
         self.session_id = Some(session_id.clone());
         self.listening = true;
         self.recording = false;
@@ -762,7 +780,24 @@ impl Voice {
                         self.cleanup(&mut out);
                         return out;
                     }
-                    self.error = Some(nullish(&parsed, &["message", "kind"], "voice error"));
+                    // No session was opened for this stream, so there is
+                    // nothing to record for.
+                    let kind = parsed.get("kind").and_then(Value::as_str);
+                    if kind == Some("no-auth") {
+                        self.notice = Some(NO_ACCOUNT.to_owned());
+                    } else {
+                        self.error = Some(nullish(&parsed, &["message", "kind"], "voice error"));
+                    }
+                    if kind == Some("open-failed") {
+                        let why = self.error.as_ref().map_or("", |e| e.text.as_str());
+                        let why = clean_reason(Some(why)).unwrap_or_default();
+                        self.notice = Some(format!("Dictation couldn't start: {why}."));
+                    }
+                    if matches!(kind, Some("no-auth" | "open-failed")) {
+                        let mut out = Vec::new();
+                        self.cleanup(&mut out);
+                        return out;
+                    }
                 }
             }
         }
@@ -800,6 +835,9 @@ impl Voice {
             self.recording = true;
         }
         if !self.upstream_ready {
+            if self.pending.len() >= MAX_PENDING_CHUNKS {
+                return self.stop_with_notice(&SelfStop::Unsent);
+            }
             self.pending.push(chunk.to_vec());
             return out;
         }
@@ -821,13 +859,34 @@ impl Voice {
 
     /// A chunk POST settled (`flushUpload`, useVoice.ts:223): a 410 for
     /// the current session means the upstream is gone (a straggler from an
-    /// earlier session changes nothing); a failed fetch is retried by the
-    /// next chunk.
+    /// earlier session changes nothing). The audio of a failed fetch is lost,
+    /// and dictation goes on with the next chunk, until
+    /// [`MAX_FAILED_UPLOADS`] in a row failed.
     pub fn chunk_settled(&mut self, session_id: &str, status: Option<u16>) -> Vec<VoiceOut> {
-        if status == Some(410) && self.session_id.as_deref() == Some(session_id) {
-            return self.end_on_its_own(&SelfStop::Gone);
+        if self.session_id.as_deref() != Some(session_id) {
+            return Vec::new();
+        }
+        match status {
+            Some(410) => return self.end_on_its_own(&SelfStop::Gone),
+            Some(200..300) => self.failed_uploads = 0,
+            _ => self.failed_uploads += 1,
+        }
+        if self.failed_uploads >= MAX_FAILED_UPLOADS {
+            return self.stop_with_notice(&SelfStop::Unsent);
         }
         Vec::new()
+    }
+
+    /// The close POST settled. Refused (410: the server has no such session)
+    /// or not delivered, no last words will come, so the session ends here.
+    pub fn close_settled(&mut self, session_id: &str, status: Option<u16>) -> Vec<VoiceOut> {
+        let mut out = Vec::new();
+        if self.session_id.as_deref() == Some(session_id)
+            && !status.is_some_and(|s| (200..300).contains(&s))
+        {
+            self.cleanup(&mut out);
+        }
+        out
     }
 
     /// The microphone failed to start (useVoice.ts:431): unless that

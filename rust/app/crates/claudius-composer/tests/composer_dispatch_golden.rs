@@ -228,7 +228,8 @@ fn the_dispatch_makes_the_calls_the_ts_makes() {
     for c in cases {
         let name = c["name"].as_str().unwrap();
         // Runs here instead of "Unknown command" (GF1076; `dispatch/tests.rs`).
-        if name == "an alias, other case" {
+        // And nothing is asked for a chat without a folder (GF389).
+        if matches!(name, "an alias, other case" | "add-dir, no cwd") {
             continue;
         }
         // The text waits until plan mode is on (`dispatch/tests.rs`).

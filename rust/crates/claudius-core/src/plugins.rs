@@ -1009,7 +1009,7 @@ pub fn list_all(cwd: &str) -> Result<Vec<Value>> {
 /// [`js::json_parse`] and as [`db_agents::json_parse`] (infinities kept);
 /// `None` when either step throws.
 fn read_json(path: &str) -> Option<(Value, Value)> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = node_fs::read(path).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let plain = js::json_parse(&text).ok()?;
     let twin = db_agents::json_parse(&text).ok()?;
@@ -1061,7 +1061,7 @@ fn plugin_has_command_hooks(root: &str, manifest: Option<&Value>) -> bool {
         if !target.starts_with(&prefix) {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&target) else {
+        let Ok(bytes) = node_fs::read(&target) else {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);

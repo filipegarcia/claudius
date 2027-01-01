@@ -517,6 +517,10 @@ pub struct ChatState {
     /// The boot effect's cleanup ran (`cancelled`).
     pub(crate) unmounted: bool,
     pub(crate) next_refresh: u64,
+    /// The messages whose send got no good answer (its reply may be all that
+    /// was lost), with session and uuid, for when they are sent again
+    /// (GF827). By `send_key`.
+    pub(crate) unanswered: IndexMap<u64, (String, String)>,
     pub(crate) in_flight: IndexMap<FetchId, Then>,
     pub(crate) refreshes: IndexMap<u64, Refresh>,
     /// Armed timers: the callback, and whether it repeats (an interval).
@@ -666,6 +670,7 @@ impl ChatState {
             committed: None,
             unmounted: false,
             next_refresh: 0,
+            unanswered: IndexMap::new(),
             in_flight: IndexMap::new(),
             refreshes: IndexMap::new(),
             timers: IndexMap::new(),

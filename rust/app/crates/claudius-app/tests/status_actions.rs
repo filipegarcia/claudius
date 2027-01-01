@@ -21,7 +21,8 @@ use claudius_composer::SessionCall;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+    AppContext as _, Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -295,6 +296,7 @@ fn the_shift_tab_rule() {
             in_box,
             box_empty,
             in_field,
+            on_control: false,
         })
     };
     // Not the chord, or off the chat page.
@@ -308,4 +310,70 @@ fn the_shift_tab_rule() {
     // No field.
     assert_eq!(t(true, true, false, true, false), ShiftTab::Cycle);
     assert_eq!(t(true, true, false, false, false), ShiftTab::Cycle);
+    // A button, a card, a dialog: back to the control before it.
+    let on_control = ShiftTabTarget {
+        chord: true,
+        on_chat: true,
+        box_empty: true,
+        on_control: true,
+        ..Default::default()
+    };
+    assert_eq!(shift_tab(on_control), ShiftTab::Field);
+}
+
+#[test]
+fn shift_tab_on_a_button_goes_back_to_the_one_before() {
+    let app = app();
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let fixture = FixtureShellData::builtin();
+    let status = FixtureShellStatus::new(fixture.clone());
+    let chat = status.chat().clone();
+    let data: Arc<dyn ShellData> = Arc::new(fixture);
+    let src = FixtureTranscripts::builtin();
+    let fx = FixtureComposer::builtin(src.clone(), None);
+    // Under gpui-kit's `Root`, whose Tab it is, as the app's window.
+    let (handle, shell) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    let look = Appearance::Fixed(ThemeName::Dark);
+                    let mut shell = Shell::with_transcripts(data, src, look, window, cx);
+                    shell.set_status_target(status, cx);
+                    shell
+                })
+            })
+        })
+        .unwrap();
+    let mut window = VisualTestContext::from_window(handle, &app);
+    let cx = &mut window;
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    shell.update(cx, |s, cx| s.set_composer_target(fx, cx));
+    settle(cx);
+    chat.update(|s| s.pending = false);
+    settle(cx);
+
+    focus_box(&shell, cx);
+    let focused =
+        |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx).expect("a focus"));
+    cx.simulate_keystrokes("tab");
+    settle(cx);
+    let first = focused(cx);
+    cx.simulate_keystrokes("tab");
+    settle(cx);
+    assert_ne!(focused(cx), first);
+    cx.simulate_keystrokes("shift-tab");
+    settle(cx);
+    assert_eq!(focused(cx), first);
+    assert_eq!(mode(&shell, cx), "default");
+
+    // With nothing focused, and in the empty box, it is the mode's.
+    cx.update(|window, cx| window.blur(cx));
+    settle(cx);
+    cx.simulate_keystrokes("shift-tab");
+    settle(cx);
+    assert_eq!(chat.posts().len(), 1, "{:?}", chat.posts());
+    focus_box(&shell, cx);
+    cx.simulate_keystrokes("shift-tab");
+    settle(cx);
+    assert_eq!(chat.posts().len(), 2, "{:?}", chat.posts());
 }

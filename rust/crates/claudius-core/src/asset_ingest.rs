@@ -226,6 +226,10 @@ pub fn record_send_uses(
             tracing::warn!(target: log::API, "[asset-ingest] failed: TypeError: mediaType.toLowerCase is not a function");
             continue;
         };
+        // Until its use is recorded, it must not look unused.
+        let _held = crate::chat_data::PICTURES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let written = match asset_store::write_if_absent(cwd, &buf, media_type) {
             Ok(w) => w,
             Err(e) => {
@@ -291,7 +295,7 @@ pub struct BackfillProgress {
 }
 
 /// `metaKey(sessionId)`.
-fn meta_key(session_id: &str) -> String {
+pub(crate) fn meta_key(session_id: &str) -> String {
     format!("last_jsonl_scan_{session_id}")
 }
 

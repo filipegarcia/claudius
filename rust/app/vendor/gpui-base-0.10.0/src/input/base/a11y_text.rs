@@ -14,18 +14,22 @@
 //! editor gets one run per line (a line keeps its line break), without character positions:
 //! its layout covers only the visible, possibly wrapped, lines.
 use super::{InputBaseState, kind::InputModeKind};
-use gpui::{Bounds, Pixels, Window, accesskit};
+use gpui::{Bounds, Pixels, SharedString, TextAlign, Window, accesskit};
+use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 impl<M: InputModeKind> InputBaseState<M> {
     /// The runs for this frame, or None where the field gives no text: no accessibility
     /// client, or a masked or unexposed value.
-    pub(super) fn accessibility_text_runs(&self, window: &Window) -> Option<A11yTextRuns> {
+    ///
+    /// Claudius GF929: the last ones while nothing they are made of changed. A caret blink
+    /// draws the field too, and a client that asked once keeps accessibility on.
+    pub(super) fn accessibility_text_runs(&mut self, window: &Window) -> Option<Rc<A11yTextRuns>> {
         let accessibility = self.accessibility.as_ref()?;
         if !window.is_a11y_active() || !accessibility.value_exposed() || self.masked {
+            self.a11y_kept.runs = None;
             return None;
         }
-        let text = self.text.to_string();
         let range = self.selected_range();
         let selection = if self.is_selection_reversed() {
             (range.end, range.start)
@@ -34,15 +38,92 @@ impl<M: InputModeKind> InputBaseState<M> {
         };
         // The previous frame's layout describes this text only while its one line has
         // exactly this text's length.
-        let has_layout = !self.is_multi_line()
-            && self.last_layout.as_ref().is_some_and(|layout| {
+        let layout = (!self.is_multi_line())
+            .then_some(self.last_layout.as_ref())
+            .flatten()
+            .filter(|layout| {
                 layout.lines.len() == 1
                     && layout.visible_line_byte_offsets.first() == Some(&0)
-                    && layout.lines[0].len() == text.len()
+                    && layout.lines[0].len() == self.text.len()
             });
-        A11yTextRuns::capture(&text, selection, window.scale_factor(), |bytes| {
+        let key = RunsKey {
+            revision: self.document_revision,
+            selection,
+            scale: window.scale_factor(),
+            line: layout.zip(self.last_bounds).map(|(layout, bounds)| LineKey {
+                bounds,
+                width: layout.lines[0].longest_width,
+                height: layout.line_height,
+                align: layout.text_align,
+            }),
+        };
+        if let Some((kept, runs)) = &self.a11y_kept.runs
+            && *kept == key
+        {
+            return runs.clone();
+        }
+        #[cfg(feature = "test-support")]
+        testing::BUILT.with(|built| built.set(built.get() + 1));
+        let text = self.text.to_string();
+        let has_layout = layout.is_some();
+        let runs = A11yTextRuns::capture(&text, selection, key.scale, |bytes| {
             has_layout.then(|| self.range_to_bounds(&bytes)).flatten()
         })
+        .map(Rc::new);
+        self.a11y_kept.runs = Some((key, runs.clone()));
+        runs
+    }
+
+    /// The field's text as its node's value, copied once per text (Claudius GF929).
+    pub(super) fn accessibility_value(&mut self) -> SharedString {
+        if let Some((revision, value)) = &self.a11y_kept.value
+            && *revision == self.document_revision
+        {
+            return value.clone();
+        }
+        let value = SharedString::from(self.text.to_string());
+        self.a11y_kept.value = Some((self.document_revision, value.clone()));
+        value
+    }
+}
+
+/// What the last frame gave an assistive client (Claudius GF929).
+#[derive(Default)]
+pub(super) struct A11yKept {
+    runs: Option<(RunsKey, Option<Rc<A11yTextRuns>>)>,
+    value: Option<(u64, SharedString)>,
+}
+
+/// All that [`InputBaseState::accessibility_text_runs`] reads.
+#[derive(PartialEq)]
+struct RunsKey {
+    revision: u64,
+    selection: (usize, usize),
+    scale: f32,
+    line: Option<LineKey>,
+}
+
+/// Where a one-line field's text was laid out.
+#[derive(PartialEq)]
+struct LineKey {
+    bounds: Bounds<Pixels>,
+    width: Pixels,
+    height: Pixels,
+    align: TextAlign,
+}
+
+/// Claudius GF929: for tests.
+#[cfg(feature = "test-support")]
+pub mod testing {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(super) static BUILT: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// How often this thread built a field's text runs.
+    pub fn text_runs_built() -> u64 {
+        BUILT.with(Cell::get)
     }
 }
 
@@ -123,14 +204,14 @@ impl A11yTextRuns {
         })
     }
 
-    pub(crate) fn push(self, builder: &mut gpui::A11ySubtreeBuilder) {
+    pub(crate) fn push(&self, builder: &mut gpui::A11ySubtreeBuilder) {
         let ids: Vec<_> = (0..self.runs.len())
             .map(|index| builder.synthetic_node_id(("text-run", index)))
             .collect();
         let anchor = position(&self.runs, &ids, self.anchor);
         let focus = position(&self.runs, &ids, self.focus);
         let mut previous_continues = false;
-        for (index, run) in self.runs.into_iter().enumerate() {
+        for (index, run) in self.runs.iter().enumerate() {
             let id = ids[index];
             let mut node = accesskit::Node::new(accesskit::Role::TextRun);
             if run.continues {
@@ -140,12 +221,12 @@ impl A11yTextRuns {
                 node.set_previous_on_line(ids[index - 1]);
             }
             previous_continues = run.continues;
-            node.set_value(run.text);
-            node.set_character_lengths(run.character_lengths);
-            node.set_word_starts(run.word_starts);
-            if let Some((positions, widths)) = run.geometry {
-                node.set_character_positions(positions);
-                node.set_character_widths(widths);
+            node.set_value(run.text.clone());
+            node.set_character_lengths(run.character_lengths.clone());
+            node.set_word_starts(run.word_starts.clone());
+            if let Some((positions, widths)) = &run.geometry {
+                node.set_character_positions(positions.clone());
+                node.set_character_widths(widths.clone());
             }
             if let Some(bounds) = run.bounds {
                 node.set_bounds(bounds);

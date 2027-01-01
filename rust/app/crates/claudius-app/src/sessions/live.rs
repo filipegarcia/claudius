@@ -46,6 +46,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::FutureExt as _;
 
 use super::data::{Reply, SessionsChange, SessionsData, SessionsRequest};
+use super::detail::{TranscriptRead, read_transcript};
 use crate::data::DataFuture;
 
 type Subscribers = Arc<Mutex<Vec<UnboundedSender<SessionsChange>>>>;
@@ -197,6 +198,14 @@ impl SessionsData for TransportSessionsData {
             }
         }
         .boxed()
+    }
+
+    fn transcript(&self, request: SessionsRequest) -> DataFuture<TranscriptRead> {
+        let reply = self.send(request);
+        let task = self
+            .rt
+            .spawn(async move { Ok(read_transcript(&reply.await?)) });
+        async move { task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}"))) }.boxed()
     }
 
     fn subscribe(&self) -> UnboundedReceiver<SessionsChange> {
@@ -659,5 +668,51 @@ mod tests {
                 .iter()
                 .all(|r| !r.url.starts_with("/api/notifications"))
         );
+    }
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::super::detail::transcripts_read_here;
+    use super::*;
+    use async_trait::async_trait;
+    use bytes::Bytes;
+    use claudius_transport::StreamResponse;
+    use futures::executor::block_on;
+
+    /// Answers each request with a page of one prompt.
+    struct One;
+
+    #[async_trait]
+    impl Transport for One {
+        async fn send(&self, _: Request) -> Result<StreamResponse, TransportError> {
+            let body = Bytes::from_static(
+                br#"{"messages":[{"type":"user","uuid":"u1","message":{"role":"user","content":"hi"}}]}"#,
+            );
+            Ok(StreamResponse {
+                status: 200,
+                headers: http::HeaderMap::new(),
+                body: Box::pin(futures::stream::iter([Ok(body)])),
+            })
+        }
+
+        fn shared(&self) -> Arc<dyn Transport> {
+            Arc::new(One)
+        }
+    }
+
+    /// GF915: a long transcript is read on the runtime, not by who asks.
+    #[test]
+    fn a_transcript_is_read_off_the_callers_thread() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let data = TransportSessionsData::new(Arc::new(One), rt.handle().clone());
+        let before = transcripts_read_here();
+        let request = SessionsRequest::Transcript {
+            id: "s".into(),
+            dir: None,
+        };
+        let (page, rows) = block_on(data.transcript(request)).unwrap().unwrap();
+        assert_eq!((page.messages.len(), rows.len()), (1, 1));
+        assert_eq!(transcripts_read_here() - before, 0);
     }
 }

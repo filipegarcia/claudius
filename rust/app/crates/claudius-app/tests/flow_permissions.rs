@@ -1815,9 +1815,14 @@ fn auto_mode_tab_flow() {
         json!({"allow": ["$defaults", "Deploying to the staging namespace is allowed"]}),
     );
     // 5. "Keep built-in rules" adds and drops the `$defaults` sentinel
-    // (:123-126).
+    // (:123-126). With no rule listed the built-in ones apply, so the box
+    // starts checked (GF219).
     let auto = auto_mode(&shell, cx, "the saved Allow list", |a| !a.loading);
-    assert!(!auto.keep_defaults(Section::SoftDeny));
+    assert!(auto.keep_defaults(Section::SoftDeny));
+    click_at(cx, "auto-mode-soft-deny-keep-defaults");
+    auto_mode(&shell, cx, "the box, unchecked", |a| {
+        !a.keep_defaults(Section::SoftDeny)
+    });
     click_at(cx, "auto-mode-soft-deny-keep-defaults");
     wait_patch(cx, &last, json!({"soft_deny": ["$defaults"]}));
     auto_mode(&shell, cx, "the box, checked", |a| {

@@ -202,7 +202,14 @@ impl ComposerTarget for LiveComposer {
             return closed();
         }
         let unsent = call.unsent();
-        chat.act_on(session_id, move |s, env| call.apply(s, env), unsent)
+        let show =
+            matches!(&call, SessionCall::Send { opts, .. } if !opts.as_slash_command).then(|| {
+                let call = call.clone();
+                Arc::new(move |s: &mut ChatState| {
+                    call.apply(s, &mut crate::chat::AppEnv::default());
+                }) as _
+            });
+        chat.act_shown(session_id, move |s, env| call.apply(s, env), unsent, show)
     }
 
     fn start_goal(
@@ -245,11 +252,8 @@ impl ComposerTarget for LiveComposer {
             let _saving = saving;
             for (io, u) in sent {
                 let answer = u.answer.await.ok();
-                let sent = answer
-                    .as_ref()
-                    .map_or_else(rules::undelivered, rules::send_delivery);
-                if sent.is_err() {
-                    save_to_draft(&io, &u.session, &u.text, &u.images).await;
+                if let Some((text, images)) = u.what.to_save(answer.as_ref()) {
+                    save_to_draft(&io, &u.session, &text, &images).await;
                 }
             }
         });

@@ -73,9 +73,8 @@ pub(crate) fn install_text_view_defaults(theme: &crate::Theme, cx: &mut gpui::Ap
         .with_inherit_text_color(true);
 
     #[cfg(any(feature = "tree-sitter", feature = "syntect"))]
-    let defaults = defaults.with_code_block_highlighter(component_code_block_highlighter(
-        theme.highlight_theme.clone(),
-    ));
+    let defaults = defaults
+        .with_shared_code_block_highlighter(shared_code_block_highlighter(&theme.highlight_theme));
 
     defaults.install(cx);
 }
@@ -154,6 +153,10 @@ pub(crate) type SharedCodeBlockHighlighter = dyn Fn(&gpui_base::text::CodeBlock)
 /// The [`component_code_block_highlighter`] for `highlight_theme`, built once
 /// and handed out again for the same theme.
 ///
+/// Claudius GF726: "the same" goes by the syntax colors, all it reads of a
+/// theme. Themes that differ only in the editor's background, or that were
+/// built twice, share one.
+///
 /// A code block reuses its highlights only while the highlighter is the same
 /// `Arc`, and a text view with a custom theme is laid out every frame, so a
 /// fresh highlighter per frame reparsed every code block with tree-sitter on
@@ -202,10 +205,10 @@ fn shared_code_block_highlighter_at(
             *cached_generation = generation;
             shared.clear();
         }
-        if let Some((_, highlighter)) = shared
-            .iter()
-            .find(|(theme, _)| Arc::ptr_eq(theme, highlight_theme))
-        {
+        if let Some((_, highlighter)) = shared.iter().find(|(theme, _)| {
+            Arc::ptr_eq(theme, highlight_theme)
+                || theme.style.syntax == highlight_theme.style.syntax
+        }) {
             return highlighter.clone();
         }
 

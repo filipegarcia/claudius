@@ -664,8 +664,8 @@ fn the_catalog_and_sessions_read_as_the_page_does() {
     // The first match wins, even without an id.
     assert_eq!(types::pick_session(Some(&rows), "/w"), None);
     assert_eq!(types::pick_session(Some(&rows), "/none"), None);
-    // No workspace: the first session.
-    assert_eq!(types::pick_session(Some(&rows), "").as_deref(), Some("a"));
+    // No workspace, no session.
+    assert_eq!(types::pick_session(Some(&rows), ""), None);
     assert_eq!(types::pick_session(None, "/x"), None);
 }
 

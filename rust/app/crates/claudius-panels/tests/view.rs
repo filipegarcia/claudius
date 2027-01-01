@@ -2427,3 +2427,28 @@ fn a_goal_set_while_the_session_changed_is_not_sent_to_the_new_one() {
         "send refused: another session is bound"
     );
 }
+
+/// GF948: each new time on the card draws the window, so with nothing
+/// running it moves once a minute after the first; a turn's moves each
+/// second.
+#[gpui::test]
+fn an_idle_chats_time_moves_once_a_minute() {
+    let mut app = app();
+    let chat = chat();
+    let mut o = open(&mut app, &chat, Prefs::new());
+    for _ in 0..60 {
+        advance(o.cx, 1000);
+    }
+    assert_eq!(model(&mut o).card.elapsed, "1m");
+    let before = o.notifies.load(Ordering::SeqCst);
+    for _ in 0..180 {
+        advance(o.cx, 1000);
+    }
+    assert_eq!(o.notifies.load(Ordering::SeqCst) - before, 3);
+    assert_eq!(model(&mut o).card.elapsed, "4m");
+    advance(o.cx, 1000);
+    update(&chat, |s| s.pending = true);
+    settle(o.cx);
+    advance(o.cx, 1000);
+    assert_eq!(model(&mut o).card.elapsed, "4m 2s");
+}

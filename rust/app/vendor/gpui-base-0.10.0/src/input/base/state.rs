@@ -448,6 +448,8 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) replaying_history: bool,
     pub(super) validated_token_edit: bool,
     pub(super) document_revision: u64,
+    /// Claudius GF929.
+    pub(super) a11y_kept: super::a11y_text::A11yKept,
     pub(super) token_presentation: super::InlineTokenPresentation,
     pub(super) token_layout_cache: Option<Box<super::token_presentation::TokenLayoutCache>>,
     /// Real per-frame bounds of the placed token elements, keyed by token
@@ -1088,6 +1090,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             replaying_history: false,
             validated_token_edit: false,
             document_revision: 0,
+            a11y_kept: Default::default(),
             token_presentation: Default::default(),
             token_bounds: Default::default(),
             hovered_token: None,
@@ -5461,6 +5464,13 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
             .resolved(&crate::Theme::global(cx).tokens);
         let entity = cx.entity();
         let text_runs = self.accessibility_text_runs(window);
+        let text_value = (self
+            .accessibility
+            .as_ref()
+            .is_some_and(|accessibility| accessibility.value_exposed)
+            && !self.masked
+            && (window.is_a11y_active() || cfg!(feature = "test-support")))
+        .then(|| self.accessibility_value());
         if self._pending_update {
             self.mode.update_highlighter::<M>(
                 super::mode::HighlighterUpdate {
@@ -5498,12 +5508,7 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
                     .when_some(accessibility.controls.clone(), |this, id| {
                         this.aria_controls(id)
                     })
-                    .when(
-                        accessibility.value_exposed
-                            && !self.masked
-                            && (window.is_a11y_active() || cfg!(feature = "test-support")),
-                        |this| this.aria_value(self.text.to_string()),
-                    )
+                    .when_some(text_value, |this, value| this.aria_value(value))
                     .when_some(text_runs, |this, runs| {
                         this.a11y_synthetic_children(move |builder| runs.push(builder))
                     })

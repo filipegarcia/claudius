@@ -647,6 +647,18 @@ fn unseen_loss_checks(home: &str) -> Vec<Map<String, Value>> {
                 json!(problem),
             ));
         }
+        let others = crate::open_tabs::sharing_data(&ws.root_path);
+        if !others.is_empty() {
+            checks.push(check(
+                format!("shared-data:{}", ws.id),
+                &format!("Shared data \u{2014} {}", ws.name),
+                "warn",
+                json!(format!(
+                    "Claudius keeps this workspace's data together with that of {}, because the paths differ only in punctuation. They share spend limits, saved agents, notifications and the cost history. Rename one of the folders to separate them.",
+                    others.join(", ")
+                )),
+            ));
+        }
         let left_out = crate::outside_files::not_loaded(home, &ws.root_path);
         if !left_out.is_empty() {
             let detail = format!(

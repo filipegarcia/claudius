@@ -9,6 +9,7 @@ use claudius_agent::js;
 
 use crate::exec_file::ExecFileOutput;
 use crate::updater::child::{self, Bounds};
+use crate::updater::settings::is_ref_name;
 use crate::updater::spawn_env;
 use crate::{js_string, paths};
 
@@ -232,8 +233,24 @@ pub async fn merge_in_progress(cwd: &str) -> bool {
         .is_ok()
 }
 
+/// The error for a remote or branch that isn't a name ([`is_ref_name`]).
+fn named(remote: &str, branch: &str) -> Result<(), UpdaterGitError> {
+    for (what, value) in [("remote", remote), ("branch", branch)] {
+        if !is_ref_name(value) {
+            return Err(UpdaterGitError {
+                message: format!("the updater's {what} isn't a name: {value}"),
+                stderr: String::new(),
+                exit_code: None,
+                stdout: String::new(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// `fetch(cwd, remote, branch)`.
 pub async fn fetch(cwd: &str, remote: &str, branch: &str) -> Result<(), UpdaterGitError> {
+    named(remote, branch)?;
     git(
         &["fetch", "--quiet", "--no-tags", remote, branch],
         cwd,
@@ -389,6 +406,7 @@ pub async fn pull_fast_forward(
     remote: &str,
     branch: &str,
 ) -> Result<(), UpdaterGitError> {
+    named(remote, branch)?;
     git(
         &["pull", "--ff-only", "--quiet", remote, branch],
         cwd,

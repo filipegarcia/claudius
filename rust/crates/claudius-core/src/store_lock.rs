@@ -4,7 +4,7 @@
 //! save at the same moment both write what they read before, and one of the
 //! changes is gone.
 //!
-//! [`folder`] holds an advisory `flock` on a folder, as the limits store does:
+//! [`store`] holds an advisory `flock` on a folder, as the limits store does:
 //! it leaves no file behind, and it ends with the process. Every Rust process
 //! takes it; the TS doesn't, so against the TS only [`merge`] helps: what the
 //! file holds right before it is replaced is compared with what was read, and
@@ -52,8 +52,16 @@ impl Drop for FolderLock {
     }
 }
 
+/// Holds a store's own folder, which is made first: held by a folder above it,
+/// it would be free for the process that comes once it is there.
+pub fn store(dir: &Path) -> FolderLock {
+    // A save that can't make it says so itself.
+    let _ = std::fs::create_dir_all(dir);
+    folder(dir)
+}
+
 /// Holds `dir`. One that isn't there yet is held by the nearest folder above
-/// it that is, and by itself from the next save on.
+/// it that is, and by itself from the next save on: a [`store`] makes its own.
 pub fn folder(dir: &Path) -> FolderLock {
     let lock = FolderLock {
         dir: dir.to_owned(),

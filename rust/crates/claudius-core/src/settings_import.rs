@@ -504,6 +504,17 @@ fn merge_system(bundle: Option<&Value>) -> Result<Vec<(&'static str, String)>, T
                 "updates stay switched off, as they were".to_owned(),
             ));
         }
+        for (what, value) in [("remote", &mut patch.remote), ("branch", &mut patch.branch)] {
+            if value
+                .take_if(|v| !updater::settings::is_ref_name(v))
+                .is_some()
+            {
+                notes.push((
+                    "Updater",
+                    format!("the {what} isn't a name and was left out"),
+                ));
+            }
+        }
         updater::settings::patch_updater_settings(&patch).map_err(|e| Thrown::error(e.message))?;
     }
 

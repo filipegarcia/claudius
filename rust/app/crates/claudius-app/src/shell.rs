@@ -198,6 +198,18 @@ pub enum OnYes {
 /// position and parsed markdown while you switch away and back).
 const KEPT_CHAT_VIEWS: usize = 8;
 
+/// How the user came back to the window ([`Shell::returned`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Return {
+    /// `focus`.
+    Active,
+    /// `visibilitychange`.
+    Seen,
+}
+
+/// A window that is shown and focused within this came back once.
+pub(crate) const RETURN_PAIR: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub struct Shell {
     pub(crate) state: ShellState,
     pub(crate) data: Arc<dyn ShellData>,
@@ -363,6 +375,8 @@ pub struct Shell {
     /// The reads the shell was made with have no answer yet.
     starting: bool,
     pub(crate) window_hidden: bool,
+    /// How and when the user last came back ([`Self::returned`]).
+    last_return: Option<(Return, std::time::Instant)>,
     /// Whether the window is the active one, as last told or drawn.
     pub(crate) window_active: bool,
     /// Per workspace, the last save of its strip sent: saves go out one
@@ -495,7 +509,7 @@ impl Shell {
             crate::notifications::sync(this, cx);
             // The start's own reads are still out: these are the same.
             if this.window_active && !this.starting {
-                this.load_workspaces(cx);
+                this.returned(Return::Active, cx);
                 this.load_customizations(cx);
                 this.refresh_motion_setting(cx);
                 let effects = this.state.retry_tabs();
@@ -668,6 +682,7 @@ impl Shell {
             store,
             starting: true,
             window_hidden: false,
+            last_return: None,
             window_active: window.is_window_active(),
             tab_saves: Default::default(),
             away_recap: Default::default(),
@@ -709,10 +724,7 @@ impl Shell {
         ) {
             return None;
         }
-        let ws = state.chat_workspace()?;
-        let bound = self.data.active_session_state(&ws.id);
-        let views = state.tab_views(bound, self.now_year);
-        views.into_iter().find(|t| t.active).map(|t| t.id)
+        state.active_tab_id().map(str::to_owned)
     }
 
     /// The session whose prompts the chat page shows: the shown tab's, or
@@ -2630,6 +2642,20 @@ impl Shell {
         }
     }
 
+    /// The user is back (`onMaybeRefresh`, useWorkspaces.ts): the workspace
+    /// list again, once for a window that shows and gets the focus together.
+    fn returned(&mut self, by: Return, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if let Some((last, at)) = self.last_return.take()
+            && last != by
+            && now.duration_since(at) < RETURN_PAIR
+        {
+            return;
+        }
+        self.last_return = Some((by, now));
+        self.load_workspaces(cx);
+    }
+
     /// The window was hidden or shown (`document.hidden`).
     fn set_window_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         if self.window_hidden == hidden {
@@ -2645,6 +2671,12 @@ impl Shell {
         self.sync_prompt_visibility(cx);
         self.away_recap_visibility(hidden, cx);
         crate::notifications::sync(self, cx);
+        if !hidden && !self.starting {
+            self.returned(Return::Seen, cx);
+            if !self.window_active {
+                crate::notifications::seen_inactive(self, cx);
+            }
+        }
         cx.notify();
     }
 

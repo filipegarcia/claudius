@@ -215,3 +215,21 @@ fn writes_replace_the_file_whole_and_leave_no_temp_files() {
         .collect();
     assert_eq!(names, ["updater.json"]);
 }
+
+#[tokio::test]
+async fn git_is_only_started_with_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    for (remote, branch, what) in [("-x", "main", "remote"), ("origin", " -x", "branch")] {
+        for result in [
+            claudius_core::updater::git::fetch(cwd, remote, branch).await,
+            claudius_core::updater::git::pull_fast_forward(cwd, remote, branch).await,
+        ] {
+            let why = result.unwrap_err().message;
+            assert!(
+                why.contains(&format!("the updater's {what} isn't a name")),
+                "{why}"
+            );
+        }
+    }
+}

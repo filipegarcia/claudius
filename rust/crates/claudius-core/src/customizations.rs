@@ -291,7 +291,7 @@ impl Store {
     /// Not another save, of any process (GF426).
     fn write_lock(&self) -> (crate::store_lock::FolderLock, MutexGuard<'static, ()>) {
         let here = lock();
-        (crate::store_lock::folder(Path::new(&self.root)), here)
+        (crate::store_lock::store(Path::new(&self.root)), here)
     }
 
     fn index_file(&self) -> String {

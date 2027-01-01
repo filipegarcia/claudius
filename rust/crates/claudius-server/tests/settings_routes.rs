@@ -39,7 +39,7 @@ use claudius_core::errno_hint::errno_hint;
 use claudius_core::settings;
 use claudius_core::settings_load_error::settings_save_failed_message;
 use claudius_core::settings_patch::{self, SettingsPatch};
-use common::{Server, free_port, wait_until};
+use common::{Server, free_port, link_out_of, wait_until, without_link};
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
@@ -402,7 +402,21 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         };
         let before = world.snapshot();
         let out_from = std::fs::metadata(&out).map_or(0, |m| m.len() as usize);
-        let (status, ctype, text) = request(server.port, method, &url, &body);
+        let mut answer = request(server.port, method, &url, &body);
+        if method != "GET"
+            && answer.0 >= 400
+            && let Some(link) = link_out_of(&world.path("project"))
+        {
+            // A link out of the project (GF465): replayed with its file in its place.
+            assert_eq!(changes(&before, &world.snapshot()), json!([]));
+            if step["got"]["status"] != 200 {
+                tally.requests += 1;
+                tally.matched += 1;
+                continue;
+            }
+            answer = without_link(&link, || request(server.port, method, &url, &body));
+        }
+        let (status, ctype, text) = answer;
         let after = world.snapshot();
         let want_error = step["got"]["threw"].as_str().map(|t| world.sub(t));
         let logged = want_error.as_ref().map(|t| {

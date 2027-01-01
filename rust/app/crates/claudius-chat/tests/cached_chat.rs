@@ -309,3 +309,26 @@ fn a_running_card_out_of_view_draws_nothing() {
     ui.cx.run_until_parked();
     assert!(ten_seconds(&mut ui) >= 10, "in view it counts");
 }
+
+/// GF726: the seven themes color code alike, so a new theme draws the code
+/// blocks with the colors they have and parses none again.
+#[test]
+fn a_new_theme_parses_no_code_again() {
+    use gpui_kit::component::highlighter::code_block_testing::lines_parsed;
+    let blocks: String = (0..12)
+        .map(|b| format!("Block {b}:\n\n```rust\nlet a{b} = {b};\nlet b = 2;\n```\n\n"))
+        .collect();
+    let frames = claudius_chat::script::turn("code", DEMO_START_MS, "show me", &blocks);
+    let source = FixtureTranscripts::new();
+    source.insert("code", &frames);
+    let mut app = app();
+    let mut ui = open(&mut app, Arc::new(source), "code");
+    let before = lines_parsed();
+    assert!(before >= 24, "{before} lines: the blocks are colored");
+    for theme in [ThemeName::Light, ThemeName::Midnight, ThemeName::Dark] {
+        ui.cx.update(|_, cx| claudius_gpui_theme::apply(theme, cx));
+        ui.draw(|h| h.change = Some(Box::new(move |v, cx| v.set_theme(theme, cx))));
+        ui.draw(|_| {});
+        assert_eq!(lines_parsed() - before, 0, "{theme:?}");
+    }
+}

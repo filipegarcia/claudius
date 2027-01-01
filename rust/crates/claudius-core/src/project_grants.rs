@@ -85,6 +85,20 @@ pub fn note_rules(cwd: &str, rules: &[Value]) {
     );
 }
 
+/// Folders added to the project here. The project may list them already.
+pub fn note_folders(cwd: &str, dirs: &[Value]) {
+    let dirs = dirs.iter().filter_map(|d| d.as_str().map(str::to_owned));
+    note(cwd, KEYS[1], dirs.collect(), |_| true);
+}
+
+/// Whether `dir`, as the project lists it, was added here.
+pub fn has_folder(cwd: &str, dir: &str) -> bool {
+    let all = read();
+    let list = all.get(cwd).and_then(|p| p.get(KEYS[1]));
+    list.and_then(Value::as_array)
+        .is_some_and(|l| l.iter().any(|d| d == dir))
+}
+
 /// Adds to what was granted in `cwd`, and keeps of it what `keep` says.
 fn note(cwd: &str, key: &str, added: Vec<String>, keep: impl Fn(&str) -> bool) {
     let root = paths::claudius_root();
@@ -95,8 +109,7 @@ fn note(cwd: &str, key: &str, added: Vec<String>, keep: impl Fn(&str) -> bool) {
     if added.is_empty() && old(&read()).is_empty() {
         return;
     }
-    let _ = std::fs::create_dir_all(&root);
-    let _lock = store_lock::folder(&root);
+    let _lock = store_lock::store(&root);
     let mut all = read();
     let before = old(&all);
     let mut list = before.clone();

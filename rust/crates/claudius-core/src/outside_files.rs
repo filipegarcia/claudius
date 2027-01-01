@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::claudemd::{self, ClaudeMdScope};
+use crate::node_fs;
 use crate::node_path;
 use crate::rules::{self, RuleScope};
 
@@ -58,7 +59,7 @@ pub fn not_loaded(home: &str, cwd: &str) -> Vec<String> {
                 }
                 if outside(&path).is_some() {
                     found.push(format!("@{import}"));
-                } else if let Ok(bytes) = std::fs::read(&path) {
+                } else if let Ok(bytes) = node_fs::read(&path) {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     todo.push((text, node_path::dirname(&path), hops + 1));
                 }
@@ -85,14 +86,7 @@ fn has_paths(text: &str) -> bool {
 /// Whether someone agreed to this project's outside files:
 /// `hasClaudeMdExternalIncludesApproved` in Claude Code's own config.
 fn approved(home: &str, cwd: &str) -> bool {
-    let dir = std::env::var("CLAUDE_CONFIG_DIR")
-        .ok()
-        .filter(|d| !d.is_empty());
-    let file = node_path::join(&[dir.as_deref().unwrap_or(home), ".claude.json"]);
-    let config: serde_json::Value = std::fs::read(file)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let config = global_config(home);
     // Claude Code names a project by its repository's top folder.
     let mut names = vec![cwd.to_owned()];
     names.extend(real(cwd));
@@ -104,4 +98,26 @@ fn approved(home: &str, cwd: &str) -> bool {
     names
         .iter()
         .any(|n| config["projects"][n.as_str()]["hasClaudeMdExternalIncludesApproved"] == true)
+}
+
+/// Whether someone told Claude Code to trust the project at `cwd`, or a
+/// folder it is in: `hasTrustDialogAccepted`.
+pub(crate) fn trusted(home: &str, cwd: &str) -> bool {
+    let config = global_config(home);
+    let says = |p: &Path| {
+        config["projects"][p.to_string_lossy().as_ref()]["hasTrustDialogAccepted"] == true
+    };
+    Path::new(cwd).ancestors().any(says)
+        || real(cwd).is_some_and(|r| Path::new(&r).ancestors().any(says))
+}
+
+fn global_config(home: &str) -> serde_json::Value {
+    let dir = std::env::var("CLAUDE_CONFIG_DIR")
+        .ok()
+        .filter(|d| !d.is_empty());
+    let file = node_path::join(&[dir.as_deref().unwrap_or(home), ".claude.json"]);
+    node_fs::read(file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }

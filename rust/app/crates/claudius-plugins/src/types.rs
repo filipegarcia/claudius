@@ -372,14 +372,10 @@ pub fn sessions_from_json(v: &Value) -> Option<Vec<SessionRow>> {
 }
 
 /// The session the page binds (page.tsx:73): the first whose `cwd` is the
-/// workspace's, or with no workspace (`cwd` empty) the first one.
+/// workspace's. With no workspace (`cwd` empty) there is none (GF389).
 pub fn pick_session(rows: Option<&[SessionRow]>, cwd: &str) -> Option<String> {
-    let rows = rows?;
-    let found = if cwd.is_empty() {
-        rows.first()
-    } else {
-        rows.iter().find(|r| r.cwd.as_deref() == Some(cwd))
-    };
+    let mut rows = rows?.iter().filter(|_| !cwd.is_empty());
+    let found = rows.find(|r| r.cwd.as_deref() == Some(cwd));
     found.and_then(|r| r.id.clone())
 }
 

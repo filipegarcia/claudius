@@ -22,8 +22,11 @@
 //!   thrown), the file goes with `rm(…, {force})` (a directory is
 //!   `ERR_FS_EISDIR`; a link is unlinked, not followed), then `<id>` with
 //!   `rm(…, {recursive, force})` (Node's rimraf, a link again unlinked).
-//!   Database rows and live sessions are left alone. Errors are the thrown
-//!   `message`s.
+//!   Before it, each dir looked in loses its `<id>.jsonl.superseded-rc-*`;
+//!   after it, once no project has a transcript of the chat, those dirs lose
+//!   `<id>` and `<id>.superseded-<n>`, unless a link leads there. Database
+//!   rows and live sessions are left alone (`chat_data` has the rows). Errors
+//!   are the thrown `message`s.
 //!
 //! Every path is `<projects>/<name>/<id>…`, with `id` a UUID and `name` an
 //! encoded cwd or a directory entry, so none leaves `<projects>` by its
@@ -211,17 +214,93 @@ fn delete_dirs(dir: Option<&str>, env: &ListEnv) -> Vec<PathBuf> {
     dirs
 }
 
-/// `deleteSession(id, { dir })`: `Err` is the thrown error's `message`.
+/// `Obt`: the copies of a transcript that another one took the place of.
+fn remove_replaced(base: &str, dir: &str, session_id: &str) -> Result<(), String> {
+    let prefix = format!("{session_id}.jsonl.superseded-rc-");
+    for name in node_fs::readdir(dir).unwrap_or_default() {
+        let file = node_path::resolve(&[dir, &name]);
+        if name.starts_with(&prefix) && file.starts_with(base) {
+            node_fs::rm_force(&file).map_err(|e| e.message)?;
+        }
+    }
+    Ok(())
+}
+
+/// The chat's own folders left in `dirs`, `<id>` and `<id>.superseded-<n>`.
+/// None while a project has a transcript of it, or can't be read.
+fn leftover_folders(dirs: &[String], session_id: &str, env: &ListEnv) -> Vec<String> {
+    let projects = env.projects.to_string_lossy();
+    let Ok(all) = node_fs::readdir(&projects) else {
+        return Vec::new();
+    };
+    let own = |name: &str| {
+        name == session_id
+            || name
+                .strip_prefix(session_id)
+                .and_then(|n| n.strip_prefix(".superseded-"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let prefix = format!("{session_id}.").to_ascii_lowercase();
+    let transcript = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        name.strip_prefix(&prefix)
+            .is_some_and(|rest| rest.contains("jsonl"))
+    };
+    let mut found = Vec::new();
+    let others = all.iter().map(|n| node_path::join(&[&projects, n]));
+    let others: Vec<String> = others.filter(|d| !dirs.contains(d)).collect();
+    for (i, dir) in dirs.iter().chain(&others).enumerate() {
+        let searched = i < dirs.len();
+        if !searched && found.is_empty() {
+            break;
+        }
+        let names = match node_fs::readdir(dir) {
+            Ok(names) => names,
+            Err(e) if node_fs::code(&e).as_deref() == Some("ENOTDIR") => continue,
+            Err(_) => return Vec::new(),
+        };
+        if names.iter().any(|n| transcript(n)) {
+            return Vec::new();
+        }
+        if searched {
+            let own = names.iter().filter(|n| own(n));
+            found.extend(own.map(|n| node_path::join(&[dir, n])));
+        }
+    }
+    found
+}
+
+/// Whether `folder` is `<config>/projects/<project>/<name>` without a link on
+/// the way.
+fn is_in_place(folder: &str) -> bool {
+    let project = node_path::dirname(folder);
+    let projects = node_path::dirname(&project);
+    let plain = |p: &str| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_dir());
+    let real = |p: &str| std::fs::canonicalize(p).ok();
+    let config = real(&node_path::dirname(&projects));
+    plain(&project)
+        && plain(&projects)
+        && real(&project)
+            .and_then(|p| Some(p.parent()?.parent()?.to_owned()))
+            .is_some_and(|p| Some(p) == config)
+}
+
+/// `deleteSession(id, { dir })` (`Gde`, 0.3.358): `Err` is the thrown error's
+/// `message`.
 pub fn delete(session_id: &str, dir: Option<&str>, env: &ListEnv) -> Result<(), String> {
     if !is_uuid(session_id) {
         return Err(format!("Invalid sessionId: {session_id}"));
     }
     let base = projects_base(env);
     let file_name = format!("{session_id}.jsonl");
-    let dirs = delete_dirs(dir, env);
+    let dirs: Vec<String> = delete_dirs(dir, env)
+        .iter()
+        .map(|d| d.to_string_lossy().into_owned())
+        .collect();
+    let mut deleted = false;
     for d in &dirs {
-        let d = d.to_string_lossy();
-        let file = node_path::resolve(&[&d, &file_name]);
+        remove_replaced(&base, d, session_id)?;
+        let file = node_path::resolve(&[d, &file_name]);
         if !file.starts_with(&base) {
             continue;
         }
@@ -235,30 +314,50 @@ pub fn delete(session_id: &str, dir: Option<&str>, env: &ListEnv) -> Result<(), 
         }
         record_deleted_transcript(&file, env);
         node_fs::rm_force(&file).map_err(|e| e.message)?;
-        let sidecar = node_path::resolve(&[&d, session_id]);
+        let sidecar = node_path::resolve(&[d, session_id]);
         if sidecar.starts_with(&base) {
             node_fs::rm_recursive(&sidecar, true).map_err(|e| e.message)?;
         }
-        return Ok(());
+        deleted = true;
+        break;
     }
     // SDK 0.3.352: if `.jsonl` is already gone but its tombstone exists (`Hie`),
     // retry removing any leftover sidecar directory.
-    let mut removed_sidecar = false;
-    for d in &dirs {
-        let d = d.to_string_lossy();
-        let file = node_path::resolve(&[&d, &file_name]);
-        if !file.starts_with(&base) || !has_deleted_tombstone(&file, env) {
-            continue;
-        }
-        let sidecar = node_path::resolve(&[&d, session_id]);
-        if sidecar.starts_with(&base)
-            && std::fs::symlink_metadata(&sidecar).is_ok_and(|m| m.file_type().is_dir())
-        {
-            node_fs::rm_recursive(&sidecar, true).map_err(|e| e.message)?;
-            removed_sidecar = true;
+    let mut left: Vec<String> = Vec::new();
+    for d in dirs.iter().filter(|_| !deleted) {
+        let file = node_path::resolve(&[d, &file_name]);
+        if file.starts_with(&base) && has_deleted_tombstone(&file, env) {
+            left.push(node_path::join(&[d, session_id]));
         }
     }
-    if removed_sidecar {
+    if deleted || !left.is_empty() {
+        // The dirs after the one it was deleted from weren't looked in.
+        for d in &dirs {
+            let file = node_path::resolve(&[d, &file_name]);
+            if std::fs::symlink_metadata(&file).is_err() {
+                remove_replaced(&base, d, session_id)?;
+            }
+        }
+        for folder in leftover_folders(&dirs, session_id, env) {
+            if !left.contains(&folder) {
+                left.push(folder);
+            }
+        }
+    }
+    for folder in left {
+        let folder = node_path::resolve(&[&folder]);
+        if !folder.starts_with(&base) || !is_in_place(&folder) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&folder) else {
+            continue;
+        };
+        if meta.file_type().is_dir() {
+            node_fs::rm_recursive(&folder, true).map_err(|e| e.message)?;
+        }
+        deleted = true;
+    }
+    if deleted {
         return Ok(());
     }
     Err(match dir {

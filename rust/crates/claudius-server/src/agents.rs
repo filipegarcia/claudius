@@ -202,6 +202,9 @@ async fn remove(State(app): State<AppState>, Path(name): Path<String>, uri: Uri)
     let Some(scope) = scope.as_deref().and_then(AgentScope::parse) else {
         return err(StatusCode::BAD_REQUEST, "invalid scope");
     };
+    if let Some(why) = agents::delete_refused(scope, &cwd, &name) {
+        return err(StatusCode::BAD_REQUEST, &why);
+    }
     match agents::delete_agent(scope, &cwd, &name) {
         Err(e) => failed("api/agents/[name]", &e.0),
         Ok(false) => err(StatusCode::NOT_FOUND, "not found"),

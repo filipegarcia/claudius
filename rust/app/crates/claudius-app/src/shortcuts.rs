@@ -2016,8 +2016,8 @@ pub fn bindable(id: &str, binding: Binding) -> bool {
 pub enum ShiftTab {
     /// Not the chord, or no chat page: the key goes on.
     Ignore,
-    /// A text field with text has it (the box's list outdent, or the
-    /// field's own): the key goes on to it.
+    /// What has the focus has it (the box's list outdent, a field's own, or
+    /// back to the control before it): the key goes on.
     Field,
     /// The page takes it (`preventDefault()`) and cycles the mode.
     Cycle,
@@ -2035,17 +2035,20 @@ pub struct ShiftTabTarget {
     pub box_empty: bool,
     /// Another text field has focus (its value unknown here).
     pub in_field: bool,
+    /// Something else has the focus: a button, a card, a dialog.
+    pub on_control: bool,
 }
 
 /// The handler's rule: a text field (`INPUT` / `TEXTAREA`) with a value
 /// keeps the key; anything else is the page's. A field other than the box
 /// is treated as holding text: the native field's value isn't readable
-/// from the key's path.
+/// from the key's path. Anything else with the focus keeps the key too, so
+/// it moves the focus back.
 pub fn shift_tab(t: ShiftTabTarget) -> ShiftTab {
     if !t.chord || !t.on_chat {
         return ShiftTab::Ignore;
     }
-    if (t.in_box && !t.box_empty) || (!t.in_box && t.in_field) {
+    if (t.in_box && !t.box_empty) || (!t.in_box && (t.in_field || t.on_control)) {
         return ShiftTab::Field;
     }
     ShiftTab::Cycle

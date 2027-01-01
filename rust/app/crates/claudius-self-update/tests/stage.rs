@@ -481,8 +481,7 @@ async fn without_a_total_there_is_no_percent_past_zero() {
 }
 
 #[tokio::test]
-async fn a_manifest_without_a_digest_skips_the_check() {
-    // L937: `if (asset.sha512)`; an empty digest is falsy too.
+async fn a_manifest_without_a_digest_is_manual_download() {
     for sha in [None, Some(String::new())] {
         let w = world();
         let zip = good_zip(w.root());
@@ -491,9 +490,9 @@ async fn a_manifest_without_a_digest_skips_the_check() {
             sha512: sha,
             ..zip_file(FILE, &zip, false, true)
         };
-        let (result, seen) = stage(&client(&base), &target(Some(file)), &w.opts()).await;
-        assert!(result.is_ok(), "{result:?}");
-        assert_download_then(&seen, &[INSTALLING, DOWNLOADED]);
+        let (result, _) = stage(&client(&base), &target(Some(file)), &w.opts()).await;
+        let why = format!("{result:?}");
+        assert!(why.contains("no checksum"), "{why}");
     }
 }
 

@@ -1186,7 +1186,8 @@ pub fn home_cwd(id: &str) -> Option<String> {
 ///    ([`crate::sessions_db::delete_indexed_session`], which
 ///    `/api/sessions/all` would list as a title-only stub), and the saved
 ///    tab strips ([`crate::open_tabs::remove_session_from_saved_tabs`],
-///    whose active tab the next chat boot would resume and re-index).
+///    whose active tab the next chat boot would resume and re-index), and the
+///    rest Claudius keeps of the chat ([`crate::chat_data`]).
 pub fn delete_session(session_id: &str, dir: Option<&str>) -> Result<(), String> {
     if let Err(e) = remove(session_id, dir)
         && (!is_transcript_not_found(&e) || info(session_id, None).is_some())
@@ -1195,6 +1196,11 @@ pub fn delete_session(session_id: &str, dir: Option<&str>) -> Result<(), String>
     }
     let _ = crate::sessions_db::delete_legacy_title(session_id);
     let _ = crate::sessions_db::delete_indexed_session(session_id);
+    // Another project can have a copy of the chat: that one keeps its data.
+    let env = crate::sessions_list::ListEnv::from_process();
+    if crate::session_file::find(session_id, None, &env).is_none() {
+        crate::chat_data::remove_all(session_id, dir);
+    }
     let _ = crate::open_tabs::remove_session_from_saved_tabs(session_id);
     Ok(())
 }

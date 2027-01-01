@@ -336,3 +336,49 @@ fn a_prompt_shows_and_is_answered_with_every_tab_closed() {
         wait(cx, "the card closed", |cx| cx.debug_bounds(card).is_none());
     }
 }
+
+/// GF912: a message sent to a waking tab is in the chat at once, with a line
+/// that says what it waits for; once, when the tab is up, and back in the
+/// box alone when it doesn't come up.
+#[test]
+fn a_message_sent_in_a_waking_tab_shows_at_once() {
+    for up in [true, false] {
+        let server = Gated::new();
+        if !up {
+            server.answer(|r| {
+                (r.url == "/api/sessions" && r.body.get("resume").is_some())
+                    .then(|| (500, json!({"error": "no CLI"})))
+            });
+        }
+        let wake = server.hold_wake(A);
+        let mut app = app();
+        let (shell, cx) = open(&mut app, Data::new(&server));
+        let shown = |cx: &mut VisualTestContext| {
+            let chat = cx.read(|cx| shell.read(cx).live_chat().unwrap().clone());
+            let st = chat.snapshot().shown_state().expect("a transcript");
+            let texts = st.messages.iter().map(|m| (m.pending, m.blocks.len()));
+            texts.collect::<Vec<_>>()
+        };
+        assert_eq!(shown(cx), []);
+        type_in(&shell, cx, "wake up");
+        submit(&shell, cx);
+        wait(cx, "the message", |cx| shown(cx).len() == 1);
+        assert_eq!(shown(cx), [(Some(true), 1)]);
+        assert!(cx.debug_bounds("user-row").is_some(), "drawn");
+        assert!(cx.debug_bounds("waking").is_some(), "the waking line");
+        assert_eq!(server.seen("POST", "/input"), []);
+        wake.open();
+        if up {
+            wait(cx, "the message out", |_| server.inputs(A) == ["wake up"]);
+            a_moment(cx);
+            assert_eq!(shown(cx).len(), 1, "one bubble");
+        } else {
+            wait(cx, "the message in the box", |cx| {
+                cx.read(|cx| box_of(shell.read(cx), cx)).1 == "wake up"
+            });
+            a_moment(cx);
+            assert_eq!(shown(cx), []);
+        }
+        assert!(cx.debug_bounds("waking").is_none());
+    }
+}

@@ -435,6 +435,10 @@ the order drawn, unless the control it is in speaks for it. Tests read
 `crates/claudius-prompts/tests/a11y.rs` and
 `crates/claudius-app/tests/a11y_tree.rs` check the cards and Settings.
 
+GF929 keeps the copy of the accessibility tree that only inspectors read
+(`window/a11y.rs`) out of the app: tests have it, and a window that asks
+(`Window::keep_debug_a11y_tree`).
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -476,6 +480,13 @@ GF914 lets a spell check answer later (`input/base/spelling.rs`):
 `SpellChecker::check` returns a receiver, one check is out at a time, the marks
 follow the edits meanwhile, and an answer for a text that has changed since is
 dropped. `crates/claudius-context-menu/tests/field_menu.rs` checks it.
+
+GF922 joins deletes one after another into one change
+(`input/base/undo_manager.rs`), so undoing 300 of them is one edit, one event
+and one parse. GF929 keeps what a field tells a screen reader
+(`input/base/a11y_text.rs`) until its text, selection, scale or line moves: it
+was built for every draw. `crates/claudius-files/tests/editor_colors.rs` checks
+both.
 
 ### Why
 
@@ -838,6 +849,12 @@ from the last kept state before the edit to the first one after it that comes
 out the same (11 ms). `crates/claudius-files/tests/editor_colors.rs` compares
 it with a whole parse over random edits, through the
 `#[doc(hidden)] highlighter::editor_testing` hooks.
+
+GF726: two themes that color code alike share one highlighter for the chat's
+code blocks (`src/text/mod.rs`), which would else all be parsed again on a theme
+switch. The app's defaults use it too
+(`TextViewDefaults::with_shared_code_block_highlighter` in gpui-base).
+`crates/claudius-chat/tests/cached_chat.rs` checks it.
 
 U18c1b, U18c3: every text field's right-click menu is the app's. The
 `Input` element popped up gpui-kit's built-in Cut / Copy / Paste / Select

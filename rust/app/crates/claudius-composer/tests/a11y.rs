@@ -130,7 +130,15 @@ fn presses_keep_the_focus(cx: &mut VisualTestContext) -> Vec<String> {
         probe::all(window)
             .into_iter()
             .filter(|s| s.focusable())
-            .filter_map(|s| Some((s.path.last()?.clone(), s.bounds?.center())))
+            .filter_map(|s| {
+                // With the queued row it is in.
+                let row = s.path.len().saturating_sub(2);
+                let from = match s.path.get(row) {
+                    Some(p) if p.starts_with("queue-item-") => row,
+                    _ => s.path.len() - 1,
+                };
+                Some((s.path[from..].join("/"), s.bounds?.center()))
+            })
             .collect()
     });
     let before = cx.update(|window, cx| window.focused(cx));
@@ -154,10 +162,22 @@ fn presses_keep_the_focus(cx: &mut VisualTestContext) -> Vec<String> {
     ids
 }
 
-/// The drawn node with the element id `id`.
+/// The drawn node with the element id `id`; `<id>-<n>` for the one in the
+/// n-th queued row, whose ids are its message's.
 fn node(cx: &mut VisualTestContext, id: &str) -> Snapshot {
-    cx.update(|window, _| probe::find(window, id))
-        .unwrap_or_else(|| panic!("{id} is probed"))
+    let in_row = id
+        .rsplit_once('-')
+        .filter(|(name, _)| name.starts_with("queue-"))
+        .and_then(|(name, n)| Some((name, n.parse::<usize>().ok()?)));
+    let found = cx.update(|window, _| match in_row {
+        Some((name, n)) => {
+            let mut rows = probe::find_all(window, name);
+            rows.sort_by_key(|s| s.bounds.map(|b| b.top()));
+            rows.into_iter().nth(n)
+        }
+        None => probe::find(window, id),
+    });
+    found.unwrap_or_else(|| panic!("{id} is probed"))
 }
 
 fn gone(cx: &mut VisualTestContext, id: &str) -> bool {
@@ -1352,4 +1372,27 @@ fn the_strip_shows_sdk_queued_turns_beside_our_own_rows_until_both_drain() {
         cx.debug_bounds("composer-send").is_some(),
         "the composer is up"
     );
+}
+
+/// GF563: a queued row's buttons are its message's: when a row above goes,
+/// the focus stays with the message, so Enter never acts on another one.
+#[test]
+fn a_rows_focus_follows_its_message() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    for text in ["running", "alpha", "beta", "gamma"] {
+        send(cx, text);
+    }
+    let remove = press_focus(cx, "queue-remove-1").expect("Remove is focusable");
+    click(cx, "queue-remove-0");
+    assert_eq!(queued(&fx), ["beta", "gamma"]);
+    assert_eq!(press_focus(cx, "queue-remove-0"), Some(remove.clone()));
+    cx.update(|window, cx| window.focus(&remove, cx));
+    settle(cx);
+    press(cx, "enter");
+    assert_eq!(queued(&fx), ["gamma"], "beta's own button");
+    press(cx, "enter");
+    assert_eq!(queued(&fx), ["gamma"], "its row is gone");
 }

@@ -255,7 +255,8 @@ async fn token_link_sets_the_cookie_and_strips_the_param() {
 
 #[tokio::test]
 async fn forwarded_host_allows_same_origin_api_calls_behind_a_front_door() {
-    let base = serve(None).await;
+    let bearer = format!("Bearer {}", token());
+    let base = serve(Some(token())).await;
     // Matching X-Forwarded-Host lets a same-origin API call through even when
     // Host was rewritten to 127.0.0.1:<port>.
     let ok = send(
@@ -263,6 +264,7 @@ async fn forwarded_host_allows_same_origin_api_calls_behind_a_front_door() {
         "GET",
         HEALTH,
         &[
+            ("authorization", &bearer),
             ("x-forwarded-host", "192.168.0.185:3100"),
             ("origin", "http://192.168.0.185:3100"),
             ("sec-fetch-site", "same-origin"),
@@ -277,6 +279,7 @@ async fn forwarded_host_allows_same_origin_api_calls_behind_a_front_door() {
         "GET",
         HEALTH,
         &[
+            ("authorization", &bearer),
             ("x-forwarded-host", "192.168.0.185:3100, 10.0.0.1"),
             ("origin", "http://192.168.0.185:3100"),
             ("sec-fetch-site", "same-origin"),
@@ -291,6 +294,7 @@ async fn forwarded_host_allows_same_origin_api_calls_behind_a_front_door() {
         "GET",
         HEALTH,
         &[
+            ("authorization", &bearer),
             ("x-forwarded-host", "192.168.0.185:3100"),
             ("origin", "https://evil.example"),
         ],
@@ -305,6 +309,7 @@ async fn forwarded_host_allows_same_origin_api_calls_behind_a_front_door() {
         "GET",
         HEALTH,
         &[
+            ("authorization", &bearer),
             ("origin", "http://192.168.0.185:3100"),
             ("sec-fetch-site", "same-origin"),
         ],
@@ -312,4 +317,24 @@ async fn forwarded_host_allows_same_origin_api_calls_behind_a_front_door() {
     .await;
     assert_eq!(missing.status, 403);
     assert_eq!(missing.json()["code"], "cross-site");
+}
+
+#[tokio::test]
+async fn without_a_token_a_proxy_serves_only_this_machine() {
+    let base = serve(None).await;
+    for header in [
+        ("x-forwarded-for", "192.168.0.7"),
+        ("x-forwarded-host", "claudius.example"),
+        ("forwarded", "for=192.168.0.7"),
+    ] {
+        for path in [HEALTH, "/"] {
+            let a = send(&base, "GET", path, &[header]).await;
+            assert_eq!(a.status, 403, "{header:?} {path}");
+        }
+    }
+    let local = [
+        ("x-forwarded-for", "127.0.0.1"),
+        ("x-forwarded-host", "localhost:3000"),
+    ];
+    assert_eq!(send(&base, "GET", HEALTH, &local).await.status, 200);
 }
