@@ -797,7 +797,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [-] **GF418** Low priority, the user decides: in both versions a tab drag can move another tab if one closes meanwhile; on the web, late replies show one session's model, title, idle or compacting state on another. Found by GA60.
   - GA64: the late replies are in the Rust client too. Shared fix: each reply carries its session id and a request number and passes one check, as the mode change does.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF419** Security fix, both versions, high priority: the user decides, together with GF189 and GF223. Details are held locally. Found by GA60.
+- [~] **GF419** Security fix, both versions, high priority: the user decides, together with GF189 and GF223. Details are held locally. Found by GA60.
 - [ ] **GF420** Security fixes, both versions, medium to high priority: the user decides. Details are held locally. Found by GA60.
   - GA62: new evidence, held locally.
 - [x] **GF422** In both versions, moving a workspace's folder ignores chats open in another Claudius on the same home folder: the conversation can split in two, and that app's later todos, queue, drafts and titles are lost. High priority (loses data). The user decides. Found by GA63.
@@ -843,7 +843,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF435** Low priority, the user decides: a cleared goal can come back after a reconnect; late recap, send and model replies change small things in another session (both versions); on the web, a tab clicked during start-up can be overridden. Found by GA64.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF436** Security fixes, medium to high priority, both versions: the user decides. Details are held locally. Found by GA64.
+- [~] **GF436** Security fixes, medium to high priority, both versions: the user decides. Details are held locally. Found by GA64.
 - [ ] **GF437** Security fixes, medium to low priority, mostly on the web: the user decides. Details are held locally. Found by GA64.
 - [-] **GF438** In both versions: opening a customization preview that adds a database migration upgrades the real databases, and a later release with the same number then skips its own migration. High priority. The user decides. Found by GA65.
   - TS: `MIGRATIONS_DIR` and the version check in `lib/server/db.ts`. Rust: `apply_migrations` in `claudius-core/src/db.rs`. Accept: a preview leaves every real database unchanged (for example by using copies), and a later official migration with that number still runs.
@@ -1278,7 +1278,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
 - [-] **GF654** One damaged `session-titles.json` makes the next save wipe the other old titles in it. Low priority. TS only, the user decides. Found by GA47.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
-- [ ] **GF655** Security fix, both versions, medium priority: the user decides, with GF262. Details are held locally. Found by GA47.
+- [~] **GF655** Security fix, both versions, medium priority: the user decides, with GF262. Details are held locally. Found by GA47.
 - [-] **GF660** The updater's status never shows "applying", because reading the settings resets it, so the Resolve window can't attach to an update that is running. Low to medium priority. Both versions, the user decides. Found while fixing GF401.
   - GA162: a run that is joined ignores "with Claude merge", so Resolve can end "Skipped".
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
@@ -1386,9 +1386,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF702** An image deleted from Assets can come back after a Re-index when its chat went on. Low priority. Both versions, the user decides. Found by GA113, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF703** Security fix, both versions, medium to high priority: the user decides, with GF503. Details are held locally. Found by GA113.
+- [~] **GF703** Security fix, both versions, medium to high priority: the user decides, with GF503. Details are held locally. Found by GA113.
   - GA46: new evidence, held locally.
-- [ ] **GF704** Security fix, both versions, medium priority: the user decides. Details are held locally. Found by GA113.
+- [~] **GF704** Security fix, both versions, medium priority: the user decides. Details are held locally. Found by GA113.
 - [x] **GF705** Automatic recovery from the thinking-block error can run an older, finished request again: when the failed turn was opened by a picture alone, a finished background task or a command record, it re-sends the prompt before it; a prompt with a picture is sent without the picture, and messages sent after the failure are dropped. High priority; with GF52, GF53 and GF62. Both versions, the user decides. Found by GA114: the TS planner was run on made-up transcripts, the Rust read.
   - TS: `planThinkingReplayRecovery`, `extractUserPromptText`, `recoverInPlace`. Rust: `plan_thinking_replay_recovery` in `claudius-core/src/thinking_replay.rs`, `classify` in `user_prompt.rs`, `recover_in_place`.
   - Accept, with the fake CLI: the input that opened the failed turn is sent again whole, or recovery stops with a message; an older prompt is never sent; later messages are kept or named.
@@ -1566,7 +1566,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA108: the server also swallows a failed to-do clear or edit and answers `ok`, so the old list returns after a restart; the page ignores a failed save of the prompt colour.
   - GA162: a marketplace or switch error can show under another scope after changing tab; with updates "disabled", Resolve and its Retry only answer "updater disabled".
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF769** Security fix, both versions, medium to high priority: the user decides. Details are held locally. Found by GA106.
+- [~] **GF769** Security fix, both versions, medium to high priority: the user decides. Details are held locally. Found by GA106.
 - [-] **GF771** Settings: editing a list or value damages the parts you didn't touch: an item with a comma is split, a value with line breaks is joined. Low to medium priority; with GF232. Both versions, the user decides. Found by GA125, by reading.
   - Accept: adding an item keeps the others exactly; a value with line breaks gets a multi-line box or is read-only with a pointer to Raw JSON.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
@@ -1888,7 +1888,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF898** A transcript that can't be read once is counted as free in Cost from then on, and its older pictures never appear in Assets. Medium to low priority. Both versions, the user decides. Found by GA151, cost run in the TS. Accept: after one failed read the next count includes the chat and its pictures.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF899** Security fixes, both versions, medium to high and low priority: the user decides, with GF503 and GF862. Details are held locally. Found by GA151.
+- [~] **GF899** Security fixes, both versions, medium to high and low priority: the user decides, with GF503 and GF862. Details are held locally. Found by GA151.
 - [ ] **GF900** A security fix in the release workflow, both branches, medium to high priority: the user decides. Details are held locally. Found by GP13.
 - [?] **GF901** The last three releases lack Mac files: v0.3.358.0 has none, v0.3.357.0 only Intel, v0.3.356.0 only Apple Silicon, so "Latest" is still v0.3.355.1 and Mac users get no newer version. In v0.3.358.0 both Mac jobs were cancelled after 15 minutes. High priority, `main`: the user decides. Found by GP13; the cause isn't known yet.
 - [-] **GF908** Folder picker: Refresh can show "Loading…" for good, and a folder that failed to load can't be tried again. Medium priority. Both versions, the user decides. Found by GA152, by reading (`DirectoryPicker.tsx`, `claudius-workspaces-ui/src/picker.rs`). Accept: a folder created outside the app appears after Refresh, and a failed one can be retried.
@@ -2113,7 +2113,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
 - [-] **GF1020** Names that can never work are accepted without a warning (a variable called `FOO=bar`, MCP names with a space or a dot, agents called `123` or `-`), "Add key" accepts names that have their own section, and the MCP and hook JSON boxes drop repeated names and turn `null` or an object into text. Low priority; both versions, the user decides. Found by GA95, partly run. Accept: each is refused with a reason.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF1021** A security fix on the MCP page, medium to high priority; both versions, the user decides. Details are held locally until it is fixed. Found by GA95.
+- [~] **GF1021** A security fix on the MCP page, medium to high priority; both versions, the user decides. Details are held locally until it is fixed. Found by GA95.
 - [x] **GF1022** Memory page: deleting a memory removes every line of `MEMORY.md` that mentions its file, and changing a description replaces the first such line, so links to other memories and hand-written notes go and Claude no longer finds those memories. High to medium priority (loses text); both versions, the user decides. Found by GA59; run on the TS.
   - TS: `removeMemoryIndexLine`, `replaceMemoryIndexLine` in `auto-memory.ts`. Rust: `auto_memory.rs`. Fix: change a line only if it is a plain entry for that file; else remove just that link, or leave the line alone on an edit.
   - Accept: from "- Builds: [x](x.md), [y](y.md) - read both before a release" deleting x keeps y's link and the note; editing a description keeps hand-written text in the line.
@@ -2255,9 +2255,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF1071** The Agents and Skills pages don't show fields that decide whether Claude uses the file (`disable-model-invocation`, `paths`, `disallowedTools` and others) and don't flag fields Claude Code doesn't know. Low priority; web and native, the user decides. Found by GA48, by reading. Accept: a skill with `disable-model-invocation: true` has a badge; `maxturns:` is flagged.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF1072** A security fix for hooks, high to medium priority; both versions and native, the user decides. Found by GA48; with GF261. Details are held locally until it is fixed.
-- [ ] **GF1073** A security fix for the sandbox settings, medium priority; both versions, the user decides. Found by GA48; with GF239 and GF262. Details are held locally until it is fixed.
-- [ ] **GF1074** Two small security fixes (policy and agent limits), low priority; both versions, the user decides. Found by GA48. Details are held locally until they are fixed.
+- [~] **GF1072** A security fix for hooks, high to medium priority; both versions and native, the user decides. Found by GA48; with GF261. Details are held locally until it is fixed.
+- [~] **GF1073** A security fix for the sandbox settings, medium priority; both versions, the user decides. Found by GA48; with GF239 and GF262. Details are held locally until it is fixed.
+- [~] **GF1074** Two small security fixes (policy and agent limits), low priority; both versions, the user decides. Found by GA48. Details are held locally until they are fixed.
 - [x] **GF1075** Your own skills and plugin commands are refused as "Unknown command" until a chat's first turn, and on a restored tab that is asleep, though the menu offers them; the typed text is lost. High priority; both versions, web and native, the user decides. Found by GA170; the refusal with an empty list was run; that the list is empty in a new chat needs GA173. Web `handleSend` in `ChatSurface.tsx`, native `claudius-composer/src/dispatch.rs`. Fix: accept a name from either list; while neither has loaded, wake the chat, wait for `/commands`, then decide, and keep the text. Accept: with a fake CLI that sends `init` only with a turn, `/deploy x` as first message, and on a sleeping tab, reaches the CLI once.
   - Plan (claimed 2026-12-31): Backend 1 lane; the Rust server only, the TS and the web pages stay as they are. Repeated and stuck requests first, then chats that lose their process, then loops.
   - Done 2027-01-01 in 0be5d3957 and 0b83cf74e. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
@@ -2296,7 +2296,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF1092** The prompt audit calls a working `/deploy` unknown when the name comes from a skill's `name:` field. Low priority; both versions, the user decides. Found by GA172; run. Accept: not reported; `/nosuch` still is.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF1093** A security fix for skills and commands, medium priority; both versions and native, the user decides. Found by GA172. Details are held locally until it is fixed.
+- [~] **GF1093** A security fix for skills and commands, medium priority; both versions and native, the user decides. Found by GA172. Details are held locally until it is fixed.
 - [~] **GF1094** A time limit doesn't end the wait when the program ignores SIGTERM: the web Git page stops updating, Commit, Pull and Push stay busy until a reload, and stuck `docker` processes pile up. Medium to high priority; with GF887; both versions and native, the user decides. Found by GA171; run on the TS with a fake git (`git()` in `git.ts`, `spawn_run_with` in `git.rs`).
   - One fix for GF1094 and GF1096 to GF1101, also for GF661 and GF1063: a spawn helper per language with its own process group, input closed unless given, SIGTERM then SIGKILL to the group, an answer 2 s after that and 2 s after the program itself ended, an abort signal, and a list to end at shutdown. Cost: no terminal, so prompts there fail at once.
   - Accept: with such a `git`, status answers within its limit plus 2 s and the process is gone.
