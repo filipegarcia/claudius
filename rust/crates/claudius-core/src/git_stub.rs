@@ -13,7 +13,9 @@
 //!   `/usr/bin/git`;
 //! - and no `/Library/Developer/CommandLineTools` (`statSync`), no
 //!   `/var/db/xcode_select_link` (`lstatSync`), and no `/^Xcode.*\.app$/i`
-//!   entry in `/Applications`.
+//!   entry in `/Applications`;
+//! - and (0.3.358) no `/var/select/developer_dir` (`statSync`), where newer
+//!   systems keep the chosen developer dir.
 //!
 //! Any other fs error (a stat that fails other than "not there", an
 //! unreadable `/Applications`) lands in the SDK's `catch` and means "not the
@@ -82,6 +84,7 @@ pub fn is_git_stub_with(
     }
     fs.read_dir("/Applications")
         .is_some_and(|names| !names.iter().any(|n| XCODE_APP.is_match(n)))
+        && fs.stat("/var/select/developer_dir") == Probe::Missing
 }
 
 struct RealFs;
@@ -123,4 +126,42 @@ pub fn is_git_stub() -> bool {
         var("DEVELOPER_DIR").as_deref(),
         &RealFs,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Mac with only the stub, and what `chosen` says of
+    /// `/var/select/developer_dir`.
+    struct Mac {
+        chosen: Probe,
+    }
+
+    impl StubFs for Mac {
+        fn exists(&self, path: &str) -> bool {
+            path == "/usr/bin/git"
+        }
+        fn stat(&self, path: &str) -> Probe {
+            match path {
+                "/var/select/developer_dir" => self.chosen,
+                _ => Probe::Missing,
+            }
+        }
+        fn lstat(&self, _: &str) -> Probe {
+            Probe::Missing
+        }
+        fn read_dir(&self, _: &str) -> Option<Vec<String>> {
+            Some(vec!["Safari.app".into()])
+        }
+    }
+
+    /// GF163: a developer dir chosen the new way means git is there.
+    #[test]
+    fn a_chosen_developer_dir_is_not_the_stub() {
+        let stub = |chosen| is_git_stub_with(true, Some("/usr/bin"), None, &Mac { chosen });
+        assert!(stub(Probe::Missing));
+        assert!(!stub(Probe::Present));
+        assert!(!stub(Probe::Error));
+    }
 }

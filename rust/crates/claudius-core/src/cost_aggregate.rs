@@ -425,6 +425,8 @@ fn summarize_file(
         Ok(file) => limits.read_utf8(file).ok(),
         Err(_) => None,
     };
+    let read = text.as_ref().map_or(0, String::len);
+    crate::read_meter::whole(Path::new(path), read);
     match text {
         Some(text) => {
             for (row, ts) in parse_lines(&text, tz)? {
@@ -442,15 +444,21 @@ fn summarize_file(
         }
         None => s.first_seen_ms = 0.0,
     }
-    let value = json!({
-        "path": path,
+    let value = entry_json(&s, mtime_ms, size);
+    Ok((s, value))
+}
+
+/// A summary as the cache file has it, for a transcript of this `mtimeMs`
+/// and `size`.
+fn entry_json(s: &FileSummary, mtime_ms: f64, size: f64) -> Value {
+    json!({
+        "path": s.path,
         "mtimeMs": js_num(mtime_ms),
         "size": js_num(size),
         "firstSeenMs": js_num(s.first_seen_ms),
         "lastSeenMs": js_num(s.last_seen_ms),
         "rows": s.rows.iter().map(row_json).collect::<Vec<_>>(),
-    });
-    Ok((s, value))
+    })
 }
 
 /// A cached token field: missing is `undefined` (NaN in the sums), `null`
@@ -526,29 +534,31 @@ fn is_hit(cached: Option<&Value>, mtime_ms: f64, size: f64) -> bool {
 /// when its `version` is 3 and its `files` truthy, else a fresh
 /// `{version: 3, files: {}}`. The file is read as node's
 /// `readFile(path, "utf8")` reads it under `limits`, inside the same `try`.
-fn read_cache(path: &str, limits: Limits) -> Map<String, Value> {
+/// With the file's text, when that's what it gives.
+fn read_cache(path: &str, limits: Limits) -> (Map<String, Value>, Option<String>) {
     if let Ok(file) = std::fs::File::open(path)
         && let Ok(text) = limits.read_utf8(file)
+        && {
+            crate::read_meter::whole(Path::new(path), text.len());
+            true
+        }
         && let Ok(Value::Object(m)) = db_agents::json_parse_js(&text)
         && m.get("version").and_then(Value::as_f64) == Some(CACHE_VERSION)
         && m.get("files").is_some_and(js::truthy)
     {
-        return m;
+        return (m, Some(text));
     }
     let mut m = Map::new();
     m.insert("version".into(), json!(3));
     m.insert("files".into(), json!({}));
-    m
+    (m, None)
 }
 
 /// `writeCache(dir, cache)` to the dir's cache file at `path`, best effort:
-/// whether it was written.
-fn write_cache(path: &str, cache: &Value) -> bool {
-    if node_fs::mkdir_recursive(&node_path::dirname(path), 0o777).is_err() {
-        return false;
-    }
-    let text = js_string::stringify(&settings::plain(cache));
-    node_fs::write_file(path, &text, 0o666).is_ok()
+/// whether it was written. `text` is the cache's `JSON.stringify`.
+fn write_cache(path: &str, text: &str) -> bool {
+    node_fs::mkdir_recursive(&node_path::dirname(path), 0o777).is_ok()
+        && node_fs::write_file(path, text, 0o666).is_ok()
 }
 
 /// `String(v)` of a primitive, for V8's `Cannot create property` message.
@@ -582,6 +592,11 @@ fn primitive_text(v: &Value) -> (&'static str, String) {
 // removed; the cache file edited, replaced or removed, even with its mtime
 // and size put back) takes the TS's path, and remembers what it read or
 // wrote. Prices aren't kept: they're applied per call.
+//
+// When only transcripts changed, and the cache file is byte for byte what
+// the memory would write (as it is when Claudius wrote it), the file isn't
+// read either: the changed transcripts are parsed, and the same text is
+// written as the TS's path would write (GP40).
 
 /// A file as `stat` sees it. A write, a replace, a `touch` or a `utimes`
 /// changes one of these; the ctime can't be set from user space.
@@ -631,6 +646,34 @@ struct MemoFile {
 struct DirMemo {
     stamp: Stamp,
     files: IndexMap<String, MemoFile>,
+    /// The cache file is exactly [`cache_text`]`(files)`.
+    exact: bool,
+}
+
+/// `JSON.stringify(cache)` with these `files`, in pieces.
+fn cache_text(files: &IndexMap<String, MemoFile>) -> impl Iterator<Item = String> {
+    let start = format!("{{\"version\":{CACHE_VERSION},\"files\":{{");
+    let entries = files.iter().enumerate().map(|(i, (path, f))| {
+        let entry = entry_json(&f.summary, f.mtime_ms, f.size);
+        let comma = if i == 0 { "" } else { "," };
+        let path = js_string::stringify(&Value::String(path.clone()));
+        format!("{comma}{path}:{}", js_string::stringify(&entry))
+    });
+    std::iter::once(start)
+        .chain(entries)
+        .chain(std::iter::once("}}".to_owned()))
+}
+
+/// Whether `text` is exactly [`cache_text`]`(files)`.
+fn is_cache_text(files: &IndexMap<String, MemoFile>, text: &str) -> bool {
+    let mut rest = text;
+    for piece in cache_text(files) {
+        let Some(after) = rest.strip_prefix(piece.as_str()) else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
 }
 
 impl DirMemo {
@@ -647,6 +690,53 @@ impl DirMemo {
             }
         }
         Some(self.files.values().map(|f| f.summary.clone()).collect())
+    }
+
+    /// The entries once `stats` are the transcripts: the unchanged ones from
+    /// memory, the others parsed, in the order the TS's path leaves them in.
+    /// `None` when one of them doesn't read back as it is, or when the cache
+    /// file isn't what the entries say.
+    fn updated(
+        &self,
+        stats: &[(String, f64, f64)],
+        tz: &TimeZone,
+        limits: Limits,
+    ) -> Result<Option<IndexMap<String, MemoFile>>, Thrown> {
+        if !self.exact {
+            return Ok(None);
+        }
+        let mut now: HashMap<&str, MemoFile> = HashMap::with_capacity(stats.len());
+        let mut added = Vec::new();
+        for (path, mtime_ms, size) in stats {
+            let (mtime_ms, size) = (*mtime_ms, *size);
+            let old = self.files.get(path);
+            let summary = match old {
+                Some(f) if f.mtime_ms == mtime_ms && f.size == size => f.summary.clone(),
+                _ => {
+                    let (summary, _) = summarize_file(path, mtime_ms, size, tz, limits)?;
+                    if !round_trips(&summary) {
+                        return Ok(None);
+                    }
+                    Arc::new(summary)
+                }
+            };
+            if old.is_none() {
+                added.push(path);
+            }
+            let file = MemoFile {
+                mtime_ms,
+                size,
+                summary,
+            };
+            now.insert(path, file);
+        }
+        let mut files = IndexMap::with_capacity(stats.len());
+        for path in self.files.keys().chain(added) {
+            if let Some(f) = now.remove(path.as_str()) {
+                files.insert(path.clone(), f);
+            }
+        }
+        Ok(Some(files))
     }
 }
 
@@ -750,13 +840,29 @@ fn summarize_dir(
         let remembered = memos().get(dir).cloned();
         if let Some(m) = remembered
             && m.stamp == stamp
-            && let Some(out) = m.hit(&stats)
         {
-            return Ok(Some(out));
+            if let Some(out) = m.hit(&stats) {
+                return Ok(Some(out));
+            }
+            if let Some(files) = m.updated(&stats, tz, limits)? {
+                let out = files.values().map(|f| f.summary.clone()).collect();
+                let text: String = cache_text(&files).collect();
+                let wrote = write_cache(&cache_path, &text);
+                remember(
+                    dir,
+                    files,
+                    true,
+                    wrote.then(|| Stamp::of(&cache_path)).flatten(),
+                );
+                return Ok(Some(out));
+            }
         }
     }
 
-    let mut cache = read_cache(&cache_path, limits);
+    let (mut cache, read) = read_cache(&cache_path, limits);
+    // Every entry is made here, so what's written is the memory's text
+    // (unless an entry doesn't read back as it is).
+    let mut all_made = read.is_none();
     let seen: HashMap<&str, (f64, f64)> = stats
         .iter()
         .map(|(p, mtime, size)| (p.as_str(), (*mtime, *size)))
@@ -807,7 +913,7 @@ fn summarize_dir(
     }
 
     // What to remember: every entry, as the next read of the file gives it.
-    let mut remember: Option<IndexMap<String, MemoFile>> = None;
+    let mut keep_files: Option<IndexMap<String, MemoFile>> = None;
     let out: Vec<Arc<FileSummary>> = match &mut files {
         Value::Object(m) => {
             let gone: Vec<String> = js::own_keys_order(m)
@@ -835,6 +941,7 @@ fn summarize_dir(
                     // Unchanged, the file reads back as it was read; written,
                     // as `JSON.stringify` left it.
                     let back = if dirty && !round_trips(&summary) {
+                        all_made = false;
                         reread(v).map(Arc::new)
                     } else {
                         Some(summary.clone())
@@ -855,7 +962,7 @@ fn summarize_dir(
                 }
                 out.push(summary);
             }
-            remember = keep;
+            keep_files = keep;
             out
         }
         Value::Array(items) => {
@@ -876,7 +983,8 @@ fn summarize_dir(
         *slot = files;
     }
 
-    let wrote = dirty && write_cache(&cache_path, &Value::Object(cache));
+    let written = dirty.then(|| js_string::stringify(&settings::plain(&Value::Object(cache))));
+    let wrote = (written.as_ref()).is_some_and(|text| write_cache(&cache_path, text));
     if memo {
         // Unchanged, the file is as stamped before the read; written, as
         // stamped now. A failed write leaves nothing to remember.
@@ -885,16 +993,31 @@ fn summarize_dir(
             (true, true) => Stamp::of(&cache_path),
             (true, false) => None,
         };
-        match (remember, stamp) {
-            (Some(files), Some(stamp)) => {
-                memos().insert(dir.to_owned(), Arc::new(DirMemo { stamp, files }));
+        match keep_files {
+            Some(files) => {
+                let text = if dirty { written } else { read };
+                let exact = text.is_some_and(|text| all_made || is_cache_text(&files, &text));
+                remember(dir, files, exact, stamp);
             }
-            _ => {
-                memos().remove(dir);
-            }
+            None => drop(memos().remove(dir)),
         }
     }
     Ok(Some(out))
+}
+
+/// Keeps `dir`'s memo, or drops it when its cache file has no `stamp`.
+fn remember(dir: &str, files: IndexMap<String, MemoFile>, exact: bool, stamp: Option<Stamp>) {
+    match stamp {
+        Some(stamp) => {
+            let memo = DirMemo {
+                stamp,
+                files,
+                exact,
+            };
+            memos().insert(dir.to_owned(), Arc::new(memo));
+        }
+        None => drop(memos().remove(dir)),
+    }
 }
 
 /// The sort key `(a, b) => a.firstSeenMs - b.firstSeenMs ||

@@ -10,10 +10,12 @@
 //!   which a tab pages (`hasMoreAbove`);
 //! * the pieces of a running reply don't take the messages' places, and those
 //!   of a finished one, which the messages repeat, go first;
-//! * it is limited by size too: a picture is an event like any other.
+//! * it is limited by size too: a picture is an event like any other;
+//! * the tabs are sent its own events, not copies (GF880).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -27,7 +29,7 @@ pub const BUFFER_BYTES: usize = 32 << 20;
 
 #[derive(Default)]
 pub(super) struct ReplayBuffer {
-    events: Vec<Value>,
+    events: Vec<Arc<Value>>,
     bytes: usize,
     /// The pieces (`stream_event`) held of each reply still running, by the
     /// tool use it answers ("" is the chat's own).
@@ -39,8 +41,8 @@ pub(super) struct ReplayBuffer {
 }
 
 impl Deref for ReplayBuffer {
-    type Target = [Value];
-    fn deref(&self) -> &[Value] {
+    type Target = [Arc<Value>];
+    fn deref(&self) -> &[Arc<Value>] {
         &self.events
     }
 }
@@ -78,7 +80,7 @@ fn size_of(v: &Value) -> usize {
 /// it cuts in two made whole. A tab that gets a reply from its middle can't
 /// tell that the pieces belong to the message that follows, and shows both
 /// (GF557). The TS sends the half.
-pub(super) fn window(buffer: &[Value], tail: Option<usize>) -> (Vec<Value>, usize, bool) {
+pub(super) fn window(buffer: &[Arc<Value>], tail: Option<usize>) -> (Vec<Arc<Value>>, usize, bool) {
     let events = order_sdk_events_chronologically(buffer);
     let (start, more) = compute_replay_window(&events, tail);
     // The replies that run on past `start`, and where they begin.
@@ -91,7 +93,7 @@ pub(super) fn window(buffer: &[Value], tail: Option<usize>) -> (Vec<Value>, usiz
             _ => {}
         }
     }
-    let mut out: Vec<Value> = events[..start]
+    let mut out: Vec<Arc<Value>> = events[..start]
         .iter()
         .enumerate()
         .filter(|(i, ev)| piece(ev).is_some_and(|(of, _)| open.get(of).is_some_and(|at| i >= at)))
@@ -113,11 +115,11 @@ pub(super) fn window(buffer: &[Value], tail: Option<usize>) -> (Vec<Value>, usiz
 }
 
 impl ReplayBuffer {
-    pub(super) fn push(&mut self, ev: Value) {
+    pub(super) fn push(&mut self, ev: Arc<Value>) {
         self.push_within(ev, BUFFER_CAP, BUFFER_BYTES);
     }
 
-    fn push_within(&mut self, ev: Value, cap: usize, max_bytes: usize) {
+    fn push_within(&mut self, ev: Arc<Value>, cap: usize, max_bytes: usize) {
         match piece(&ev) {
             Some((of, "message_start")) => {
                 self.finished += self.running.insert(of.to_owned(), 1).unwrap_or(0);
@@ -277,7 +279,7 @@ mod tests {
 
     /// The counts say what a look at every event says.
     fn check(b: &ReplayBuffer) {
-        assert_eq!(b.bytes, b.iter().map(size_of).sum::<usize>());
+        assert_eq!(b.bytes, b.iter().map(|e| size_of(e)).sum::<usize>());
         let pieces = b.iter().filter(|e| piece(e).is_some()).count();
         assert_eq!(b.finished + b.running.values().sum::<usize>(), pieces);
     }
@@ -285,8 +287,8 @@ mod tests {
     #[test]
     fn the_pieces_of_a_reply_never_push_a_message_out() {
         let mut b = ReplayBuffer::default();
-        let push = |b: &mut ReplayBuffer, ev| {
-            b.push_within(ev, 4, usize::MAX);
+        let push = |b: &mut ReplayBuffer, ev: Value| {
+            b.push_within(ev.into(), 4, usize::MAX);
             check(b);
         };
         for i in 0..3 {
@@ -336,7 +338,7 @@ mod tests {
         all.push(part(None, "content_block_delta"));
         let mut b = ReplayBuffer::default();
         for (i, ev) in all.into_iter().enumerate() {
-            b.push(at(ev, i));
+            b.push(at(ev, i).into());
         }
         let (got, _, more) = window(&b, Some(1));
         assert!(more);
@@ -344,11 +346,11 @@ mod tests {
         assert_eq!(got[0]["message"]["event"]["type"], "message_start");
         assert_eq!(got[1501]["message"]["uuid"], "new");
         // Whole already: nothing is added.
-        b.push(at(part(None, "message_stop"), 2000));
-        b.push(at(prompt("next"), 2001));
+        b.push(at(part(None, "message_stop"), 2000).into());
+        b.push(at(prompt("next"), 2001).into());
         assert_eq!(window(&b, Some(1)).0.len(), 1);
         // Its start is gone.
-        let cut = [at(part(None, "content_block_start"), 1), at(message(1), 2)];
+        let cut = [at(part(None, "content_block_start"), 1), at(message(1), 2)].map(Arc::new);
         assert_eq!(window(&cut, None).0, cut[1..]);
     }
 
@@ -358,12 +360,12 @@ mod tests {
         let mut b = ReplayBuffer::default();
         let two = 2 * size_of(&big(0));
         for i in 0..9 {
-            b.push_within(big(i), 100, two);
+            b.push_within(big(i).into(), 100, two);
             check(&b);
         }
         assert_eq!(held(&b), ["m7", "m8"]);
         assert!(b.trimmed);
-        b.push_within(big(9), 100, 10);
+        b.push_within(big(9).into(), 100, 10);
         assert_eq!(held(&b), ["m9"]);
         check(&b);
     }

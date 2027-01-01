@@ -304,7 +304,7 @@ async fn until(sub: &mut Subscription, notices: &mut Vec<Value>, pred: impl Fn(&
 
 /// The notices already queued on `sub`.
 fn drain(sub: &mut Subscription, notices: &mut Vec<Value>) {
-    while let Ok(e) = sub.rx.try_recv() {
+    while let Ok(e) = sub.try_recv() {
         if is_notice(&e) {
             notices.push(e);
         }

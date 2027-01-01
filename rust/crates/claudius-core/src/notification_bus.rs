@@ -648,6 +648,12 @@ impl State {
 
 struct Shared {
     st: Mutex<State>,
+    /// workspace id → held from the count of its rows to the version the
+    /// count gets, so the newest version never has an older count (GF938).
+    /// Taken before `st`, which is never held while a database is read: one
+    /// project's database can be held by something else for a long time, and
+    /// the other workspaces' notifications go on meanwhile (GF891).
+    counting: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     opts: BusOptions,
 }
 
@@ -656,15 +662,50 @@ impl Shared {
         crate::blocking::lock(&self.st).unwrap_or_else(|e| e.into_inner())
     }
 
+    /// See [`Shared::counting`].
+    fn counting(&self, workspace_id: &str) -> Arc<Mutex<()>> {
+        let mut all = self.counting.lock().unwrap_or_else(|e| e.into_inner());
+        all.entry(workspace_id.to_owned()).or_default().clone()
+    }
+
+    /// The next version of `workspace_id`'s state, kept as its last one and
+    /// sent to the subscribers when `send`. The caller holds its
+    /// [`Shared::counting`] since before it counted.
+    fn store(
+        &self,
+        workspace_id: &str,
+        total_unread: i64,
+        per_session: Map<String, Value>,
+        send: bool,
+    ) -> WorkspaceUnreadState {
+        let mut st = self.lock();
+        let state = WorkspaceUnreadState {
+            workspace_id: workspace_id.to_owned(),
+            version: st.next_version(workspace_id),
+            total_unread,
+            per_session,
+        };
+        st.per_workspace
+            .insert(workspace_id.to_owned(), state.clone());
+        if send {
+            st.fan_out(&StreamEvent::State(state.clone()));
+        }
+        state
+    }
+
     /// The timer callback: `emitStateSync` if the flush is still pending.
     /// The flag is cleared first, so a write during the read schedules a
     /// fresh flush.
     fn fire(&self, timer: &Timer) -> Result<(), String> {
-        let mut st = self.lock();
-        if st.pending_flush.get(&timer.workspace_id) != Some(&timer.id) {
-            return Ok(());
+        let counting = self.counting(&timer.workspace_id);
+        let _counting = crate::blocking::lock(&counting).unwrap_or_else(|e| e.into_inner());
+        {
+            let mut st = self.lock();
+            if st.pending_flush.get(&timer.workspace_id) != Some(&timer.id) {
+                return Ok(());
+            }
+            st.pending_flush.remove(&timer.workspace_id);
         }
-        st.pending_flush.remove(&timer.workspace_id);
         let Some(db) = cached_db(&timer.cwd, Mode::ReadWrite)
             .or_else(|| cached_db(&timer.cwd, Mode::ReadOnly))
         else {
@@ -678,15 +719,7 @@ impl Shared {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        let state = WorkspaceUnreadState {
-            workspace_id: timer.workspace_id.clone(),
-            version: st.next_version(&timer.workspace_id),
-            total_unread,
-            per_session,
-        };
-        st.per_workspace
-            .insert(timer.workspace_id.clone(), state.clone());
-        st.fan_out(&StreamEvent::State(state));
+        self.store(&timer.workspace_id, total_unread, per_session, true);
         Ok(())
     }
 }
@@ -727,6 +760,7 @@ impl NotificationBus {
         NotificationBus {
             shared: Arc::new(Shared {
                 st: Mutex::new(State::default()),
+                counting: Mutex::default(),
                 opts,
             }),
         }
@@ -1002,6 +1036,8 @@ impl NotificationBus {
     /// `computeAndStoreState`: fresh counts (0 / `{}` when they can't be
     /// read), one version up.
     fn compute_and_store_state(&self, ws: &Workspace) -> WorkspaceUnreadState {
+        let counting = self.shared.counting(&ws.id);
+        let _counting = crate::blocking::lock(&counting).unwrap_or_else(|e| e.into_inner());
         let (total_unread, per_session) = match &ws.root {
             Ok(cwd) => (
                 ndb::unread_count(cwd).unwrap_or(0),
@@ -1009,15 +1045,7 @@ impl NotificationBus {
             ),
             Err(_) => (0, Map::new()),
         };
-        let mut st = self.shared.lock();
-        let state = WorkspaceUnreadState {
-            workspace_id: ws.id.clone(),
-            version: st.next_version(&ws.id),
-            total_unread,
-            per_session,
-        };
-        st.per_workspace.insert(ws.id.clone(), state.clone());
-        state
+        self.shared.store(&ws.id, total_unread, per_session, false)
     }
 
     // ── consumers ──

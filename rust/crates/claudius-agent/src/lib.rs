@@ -55,7 +55,7 @@ mod stream;
 pub use error::{AgentError, ErrorResult, signal_name};
 pub use hooks::{HookCallback, HookMatcher, hook_fn};
 pub use mcp::{SdkMcpServer, SdkServerSettings, ToolDef, ToolOutput, ToolServer};
-pub use options::{McpServerConfig, Options, SystemPrompt, ThinkingConfig, Tools};
+pub use options::{McpServerConfig, Options, SystemPrompt, ThinkingConfig, Tools, process_env};
 pub use permission::{
     CanUseTool, ComputerFolder, ElicitationRequest, OnElicitation, PermissionResult,
     ToolPermissionContext,
@@ -64,7 +64,7 @@ pub use permission::{
 pub use query::close_leaked_fds;
 pub use query::{
     ExitInfo, FeedbackOptions, InterruptOptions, InterruptReceipt, Query, QueryHandle, QueryId,
-    all_gone, begin_exit, begin_exit_within, end_rest, exit_now, kill_left, oneshot, prepare_fork,
-    run_end_ceiling_ms,
+    SentInterrupt, all_gone, begin_exit, begin_exit_within, end_rest, exit_now, kill_left, oneshot,
+    prepare_fork, run_end_ceiling_ms,
 };
 pub use stream::Utf8Decoder;

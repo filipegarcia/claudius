@@ -2518,6 +2518,47 @@ async fn a_goal_write_that_fails_is_a_tool_error() {
     f.mgr.remove(&s.id).await;
 }
 
+/// GF918: a Stop pressed right after a message reaches the CLI after it, and
+/// before the next one.
+#[tokio::test]
+async fn a_stop_goes_out_after_the_message_before_it() {
+    let tap = tempfile::NamedTempFile::new().unwrap();
+    let path = tap.path().display().to_string();
+    let f = fixture_with(&[("FAKE_CLAUDE_STDIN_TAP", path)]);
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, is("tips")).await;
+    turn(&s, &mut sub, "zero").await;
+    // Nothing else runs on this runtime's one thread before the first await.
+    s.send_input("one", &[], SendOptions::default());
+    let stop = s.interrupt_with(true);
+    let next = async { s.send_input("two", &[], SendOptions::default()) };
+    tokio::join!(stop, next);
+    let sent = || -> Vec<String> {
+        let text = std::fs::read_to_string(tap.path()).unwrap();
+        let lines = text
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap());
+        lines
+            .filter_map(|m| match m["type"].as_str()? {
+                "user" => Some(m["message"]["content"].as_str()?.to_owned()),
+                _ => (m["request"]["subtype"] == "interrupt").then(|| "stop".to_owned()),
+            })
+            .map(|t| t.split('\n').next_back().unwrap().to_owned())
+            .collect()
+    };
+    for _ in 0..500 {
+        if sent().len() == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let got = sent();
+    let at = |what: &str| got.iter().position(|t| t.ends_with(what)).unwrap();
+    assert!(at("one") < at("stop") && at("stop") < at("two"), "{got:?}");
+    f.mgr.remove(&s.id).await;
+}
+
 /// Ctrl+B end to end: a foreground subagent keeps the session running past
 /// its turn; `background_tasks` sends the request (with the tool use id),
 /// the CLI's `task_updated` patch moves the task to the background, and
@@ -4526,7 +4567,7 @@ async fn an_opus_overload_streak_nudges_once() {
         Vec::<Value>::new()
     );
     // The other tab got everything as it was broadcast.
-    let seen_b: Vec<Value> = std::iter::from_fn(|| b.rx.try_recv().ok()).collect();
+    let seen_b: Vec<Value> = std::iter::from_fn(|| b.try_recv().ok()).collect();
     assert_eq!(nudges_in(&seen_b), std::slice::from_ref(&want));
     let mut late = s.subscribe(None, None);
     let replay = until(&mut late, is("replay_done")).await;

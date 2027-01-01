@@ -98,7 +98,7 @@ fn a_reconnect_without_a_change_reads_almost_nothing() {
 /// The messages among what `sub` was sent so far, by their ids.
 fn received(sub: &mut claudius_core::session::Subscription) -> Vec<String> {
     let mut out = Vec::new();
-    while let Ok(ev) = sub.rx.try_recv() {
+    while let Ok(ev) = sub.try_recv() {
         if ev["type"] == "sdk" && ev["message"]["type"] == "user" {
             out.push(ev["message"]["uuid"].as_str().unwrap().to_owned());
         }

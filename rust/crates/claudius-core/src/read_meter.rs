@@ -14,6 +14,8 @@ pub struct Reads {
     pub bytes: u64,
     /// Messages built from their lines.
     pub built: u64,
+    /// Reads of its first and last 64 KiB, as a list of the chats does.
+    pub heads: u64,
 }
 
 #[cfg(debug_assertions)]

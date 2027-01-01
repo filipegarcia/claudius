@@ -1032,7 +1032,10 @@ fn main() {
         let _ = std::fs::write(p, serde_json::to_string(&argv).unwrap());
     }
     if let Ok(p) = std::env::var("FAKE_CLAUDE_ENV") {
-        let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        let text = |s: std::ffi::OsString| s.to_string_lossy().into_owned();
+        let env: std::collections::BTreeMap<String, String> = std::env::vars_os()
+            .map(|(k, v)| (text(k), text(v)))
+            .collect();
         let _ = std::fs::write(p, serde_json::to_string(&env).unwrap());
     }
     if let Ok(p) = std::env::var("FAKE_CLAUDE_PID") {

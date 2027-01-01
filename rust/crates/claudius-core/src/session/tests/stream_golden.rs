@@ -135,8 +135,10 @@ fn state_row(cwd: &str, id: &str) -> Value {
     json!(row.flatten())
 }
 
-fn drain(rx: &mut mpsc::UnboundedReceiver<Value>) -> Vec<Value> {
-    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+fn drain(rx: &mut mpsc::UnboundedReceiver<Arc<Value>>) -> Vec<Value> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .map(Arc::unwrap_or_clone)
+        .collect()
 }
 
 fn burst_event(i: u64) -> Value {

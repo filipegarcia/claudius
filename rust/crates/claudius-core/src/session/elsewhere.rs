@@ -139,7 +139,7 @@ impl Session {
             }
             st.elsewhere.open = Some(info);
             if let Some(ev) = st.open_elsewhere_event() {
-                st.fan_out(&ev);
+                st.fan_out(&std::sync::Arc::new(ev));
             }
         });
     }

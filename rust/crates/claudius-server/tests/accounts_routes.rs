@@ -629,7 +629,7 @@ fn route_answer(a: RouteAnswer) -> Value {
 /// The `account_changed` events delivered since the last call.
 fn account_events(sub: &mut Subscription) -> Vec<String> {
     let mut out = Vec::new();
-    while let Ok(ev) = sub.rx.try_recv() {
+    while let Ok(ev) = sub.try_recv() {
         if ev["type"] == "account_changed" {
             out.push(js::stringify(&ev));
         }

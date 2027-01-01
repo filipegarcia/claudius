@@ -565,7 +565,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
             // A late subscriber's `ready`s: the replay is sent synchronously.
             let mut late = s.subscribe(None, None);
             let mut late_ready = Vec::new();
-            while let Ok(e) = late.rx.try_recv() {
+            while let Ok(e) = late.try_recv() {
                 if e["type"] == "ready" {
                     late_ready.push(e);
                 }

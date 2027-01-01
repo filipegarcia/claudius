@@ -647,7 +647,7 @@ async fn a_panic_under_the_lock_ends_that_chat_once() {
     // The reader has ended too by the time a rebuild is over.
     let new = w.mgr.restart_if_dead(&id, false).await.unwrap().session;
     let mut ended = 0;
-    while let Ok(ev) = sub.rx.try_recv() {
+    while let Ok(ev) = sub.try_recv() {
         ended += usize::from(ev["sessionEnded"] == true);
         assert!(ev["type"] != "error" || ev["sessionEnded"] == true, "{ev}");
     }

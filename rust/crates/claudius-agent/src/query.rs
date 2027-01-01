@@ -338,6 +338,12 @@ pub struct InterruptOptions {
     pub interrupted_by: Option<Value>,
 }
 
+/// An interrupt the CLI has been sent and hasn't answered yet.
+pub struct SentInterrupt {
+    id: String,
+    rx: oneshot::Receiver<ControlReply>,
+}
+
 /// The interrupt receipt `interrupt()` resolves with: `None` unless the
 /// reply's `still_queued` is an array (older CLIs).
 #[derive(Clone, Debug, PartialEq)]
@@ -1610,6 +1616,16 @@ impl QueryHandle {
         &self,
         opts: &InterruptOptions,
     ) -> Result<Option<InterruptReceipt>, AgentError> {
+        let sent = self.send_interrupt(opts).await?;
+        self.interrupt_receipt(sent).await
+    }
+
+    /// The write of [`Self::interrupt_with`] alone: what is sent after it
+    /// comes after the interrupt. The answer is [`Self::interrupt_receipt`]'s.
+    pub async fn send_interrupt(
+        &self,
+        opts: &InterruptOptions,
+    ) -> Result<SentInterrupt, AgentError> {
         let mut body = Map::new();
         body.insert("subtype".into(), json!("interrupt"));
         if opts.cancel_queued {
@@ -1621,7 +1637,15 @@ impl QueryHandle {
         let (id, rx) = self
             .write_control_request(Value::Object(body), opts.interrupted_by.clone())
             .await?;
-        let r = self.await_reply(&id, rx).await?;
+        Ok(SentInterrupt { id, rx })
+    }
+
+    /// The CLI's answer to a [`Self::send_interrupt`].
+    pub async fn interrupt_receipt(
+        &self,
+        sent: SentInterrupt,
+    ) -> Result<Option<InterruptReceipt>, AgentError> {
+        let r = self.await_reply(&sent.id, sent.rx).await?;
         let strings = |a: &Vec<Value>| -> Vec<String> {
             a.iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))

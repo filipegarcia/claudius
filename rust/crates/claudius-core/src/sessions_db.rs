@@ -585,6 +585,10 @@ pub fn delete_indexed_session(id: &str) -> Result<u64, String> {
 /// The TS module reads the file once per process and keeps it; this reads
 /// it on every call.
 pub fn delete_legacy_title(id: &str) -> Result<(), String> {
+    // From the read to the rename: two deletes at once would each put the
+    // other's title back (GF211).
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let file = legacy_titles_path();
     let path = file.to_string_lossy();
     let store = std::fs::read(&file)

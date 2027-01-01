@@ -87,7 +87,7 @@ fn register(c: &Chat, pid: u32, started_at: i64) {
 }
 
 fn events(sub: &mut Subscription) -> Vec<Value> {
-    std::iter::from_fn(|| sub.rx.try_recv().ok()).collect()
+    std::iter::from_fn(|| sub.try_recv().ok()).collect()
 }
 
 fn said(c: &Chat, what: &str) -> usize {

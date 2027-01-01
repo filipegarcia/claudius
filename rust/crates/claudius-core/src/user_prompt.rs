@@ -1,6 +1,7 @@
 //! Port of `lib/shared/user-prompt.ts` — deciding which `user` SDK messages
 //! are real human prompts (vs. tool results, CLI plumbing, reminders).
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -15,7 +16,7 @@ static TASK_NOTIFICATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&r"^\s*<task-notification[\s>]".replace(r"\s", JS_SPACE)).unwrap());
 /// `/^\s*<(?:command-name|…)[\s>]/i`. Without the `u` flag `/i` folds
 /// ASCII only (`ſ` is not `s`, `K` not `k`), so the lowercase pattern runs
-/// on the ASCII-lowercased text.
+/// on ASCII-lowercased text.
 static CLI_PLUMBING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&r"^\s*<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat)[\s>]".replace(r"\s", JS_SPACE)).unwrap()
 });
@@ -36,33 +37,48 @@ fn is_compact_summary(t: &str) -> bool {
         .starts_with(COMPACT_SUMMARY_PREFIX)
 }
 fn is_cli_plumbing(t: &str) -> bool {
-    CLI_PLUMBING.is_match(&t.to_ascii_lowercase())
+    // The pattern ends well within this, and a message can be very long.
+    let t = t.trim_start_matches(claudius_agent::js::is_whitespace);
+    let start: String = t.chars().take(32).collect();
+    CLI_PLUMBING.is_match(&start.to_ascii_lowercase())
+}
+
+fn without_goal_reminder(text: &str) -> &str {
+    GOAL_REMINDER
+        .find(text)
+        .map_or(text, |goal| &text[goal.end()..])
 }
 
 pub fn strip_goal_reminder(text: &str) -> String {
-    GOAL_REMINDER.replace(text, "").into_owned()
+    without_goal_reminder(text).to_owned()
+}
+
+/// Calls `each` with every leading reminder's text, and returns the rest.
+fn skip_system_reminders<'t>(text: &'t str, mut each: impl FnMut(&'t str)) -> &'t str {
+    let mut rest = text;
+    while let Some(c) = SYSTEM_REMINDER_LEADING.captures(rest) {
+        let (all, body) = (c.get(0).unwrap(), c.get(1).unwrap());
+        each(claudius_agent::js::trim(body.as_str()));
+        rest = &rest[all.end()..];
+    }
+    rest
 }
 
 pub fn split_leading_system_reminders(text: &str) -> (Vec<String>, String) {
     let mut reminders = Vec::new();
-    let mut rest = text.to_owned();
-    while let Some(c) = SYSTEM_REMINDER_LEADING.captures(&rest) {
-        reminders.push(claudius_agent::js::trim(&c[1]).to_owned());
-        let end = c.get(0).unwrap().end();
-        rest = rest[end..].to_owned();
-    }
-    (reminders, rest)
+    let rest = skip_system_reminders(text, |r| reminders.push(r.to_owned()));
+    (reminders, rest.to_owned())
 }
 
 pub fn strip_system_reminders(text: &str) -> String {
-    split_leading_system_reminders(text).1
+    skip_system_reminders(text, |_| {}).to_owned()
 }
 
-fn strip_leading_reminders(text: &str) -> String {
-    strip_system_reminders(&strip_goal_reminder(text))
+fn strip_leading_reminders(text: &str) -> &str {
+    skip_system_reminders(without_goal_reminder(text), |_| {})
 }
 
-fn classify(text: &str) -> Option<String> {
+fn classify(text: &str) -> Option<&str> {
     if text.is_empty()
         || is_task_notification(text)
         || is_compact_summary(text)
@@ -70,36 +86,42 @@ fn classify(text: &str) -> Option<String> {
     {
         return None;
     }
-    let stripped = strip_leading_reminders(text);
-    (!stripped.is_empty()).then_some(stripped)
+    Some(strip_leading_reminders(text)).filter(|t| !t.is_empty())
 }
 
-/// `extractUserPromptText`.
-pub fn extract_user_prompt_text(content: Option<&Value>) -> Option<String> {
-    match content? {
-        Value::String(s) => classify(s),
+/// A message's text, its blocks' joined; `None` for no kind of content.
+fn text_of(content: &Value) -> Option<Cow<'_, str>> {
+    match content {
+        Value::String(s) => Some(s.into()),
         Value::Array(blocks) => {
-            let mut text = String::new();
+            let mut text = Cow::Borrowed("");
             for b in blocks {
                 if b.get("type").and_then(Value::as_str) == Some("text")
                     && let Some(t) = b.get("text").and_then(Value::as_str)
                 {
-                    text.push_str(t);
+                    text += t;
                 }
             }
-            classify(&text)
+            Some(text)
         }
         _ => None,
     }
 }
 
+/// `extractUserPromptText`.
+pub fn extract_user_prompt_text(content: Option<&Value>) -> Option<String> {
+    classify(&text_of(content?)?).map(str::to_owned)
+}
+
 pub fn is_real_user_prompt(content: Option<&Value>) -> bool {
-    extract_user_prompt_text(content).is_some()
+    content
+        .and_then(text_of)
+        .is_some_and(|text| classify(&text).is_some())
 }
 
 /// `isAnchorableUserPrompt` — real prompts plus image-only turns.
 pub fn is_anchorable_user_prompt(content: Option<&Value>) -> bool {
-    if extract_user_prompt_text(content).is_some() {
+    if is_real_user_prompt(content) {
         return true;
     }
     let Some(Value::Array(blocks)) = content else {

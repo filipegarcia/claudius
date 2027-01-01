@@ -140,6 +140,66 @@ pub async fn head_sha(cwd: &str) -> Result<String, UpdaterGitError> {
     Ok(js::trim(&out.stdout).to_owned())
 }
 
+/// What the status page shows of the install root.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checkout {
+    /// [`is_git_checkout`].
+    pub is_repo: bool,
+    /// [`head_sha`], `None` when it fails.
+    pub head: Option<String>,
+    /// [`current_branch`], `None` when it fails too.
+    pub branch: Option<String>,
+}
+
+/// [`is_git_checkout`], [`head_sha`] and [`current_branch`] in one process,
+/// where the TS starts three on every poll (GP39). When git doesn't give all
+/// three answers, those still open are asked on their own.
+pub async fn checkout(cwd: &str) -> Checkout {
+    const ALL: [&str; 5] = [
+        "rev-parse",
+        "--is-inside-work-tree",
+        "HEAD",
+        "--abbrev-ref",
+        "HEAD",
+    ];
+    let inside = |line: &str| matches!(line, "true" | "false");
+    let is_repo = match run(&ALL, cwd).await {
+        Ok(out) => {
+            let lines: Vec<&str> = js::trim(&out.stdout).split('\n').collect();
+            if let [first, head, branch] = lines[..]
+                && inside(first)
+            {
+                let (head, branch) = (js::trim(head), js::trim(branch));
+                return Checkout {
+                    is_repo: true,
+                    head: Some(head.to_owned()),
+                    branch: (branch != "HEAD").then(|| branch.to_owned()),
+                };
+            }
+            None
+        }
+        // It answers in order: no commit yet, when only the first is there,
+        // and no repository at all when none is.
+        Err(e) if e.exit_code == Some(128) => match e.stdout.split('\n').next() {
+            Some("") | None => Some(false),
+            Some(first) => inside(first).then_some(true),
+        },
+        Err(_) => None,
+    };
+    let is_repo = match is_repo {
+        Some(known) => known,
+        None => is_git_checkout(cwd).await,
+    };
+    if !is_repo {
+        return Checkout::default();
+    }
+    Checkout {
+        is_repo,
+        head: head_sha(cwd).await.ok(),
+        branch: current_branch(cwd).await.unwrap_or(None),
+    }
+}
+
 /// `revParse(cwd, ref)`.
 pub async fn rev_parse(cwd: &str, reference: &str) -> Result<String, UpdaterGitError> {
     let out = run(&["rev-parse", reference], cwd).await?;

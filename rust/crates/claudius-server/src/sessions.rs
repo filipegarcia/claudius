@@ -615,7 +615,7 @@ async fn stream(
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let body = futures::stream::unfold((sub, ping), |(mut sub, mut ping)| async move {
         let chunk = tokio::select! {
-            ev = sub.recv() => match ev {
+            ev = sub.recv_shared() => match ev {
                 // `JSON.stringify(data)`: JS number text (`1e+21`, `2`).
                 Some(ev) => {
                     let data = claudius_agent::js::stringify(&ev);
@@ -1630,8 +1630,13 @@ async fn queue_delete(
     let Some(row) = row else {
         return err(StatusCode::NOT_FOUND, "queued message not found");
     };
-    if !s.remove_queued(&uuid).unwrap_or(false) {
-        return err(StatusCode::NOT_FOUND, "queued message not found");
+    match s.remove_queued(&uuid) {
+        Ok(true) => {}
+        Ok(false) => return err(StatusCode::NOT_FOUND, "queued message not found"),
+        Err(e) => {
+            tracing::error!(target: claudius_core::log::API, "[api/sessions/queue] {e:#}");
+            return crate::body::thrown();
+        }
     }
     let mut out = json!({"ok": true, "uuid": row.uuid, "text": row.text});
     if let Some(imgs) = row.images.filter(|i| !i.is_empty()) {

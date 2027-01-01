@@ -29,7 +29,7 @@ fn ok_result(queued: u32) -> Value {
 }
 
 fn drain(sub: &mut Subscription) -> Vec<Value> {
-    std::iter::from_fn(|| sub.rx.try_recv().ok()).collect()
+    std::iter::from_fn(|| sub.try_recv().ok()).collect()
 }
 
 fn of_type<'a>(events: &'a [Value], kind: &str) -> Vec<&'a Value> {

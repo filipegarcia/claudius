@@ -34,7 +34,7 @@ pub fn engine_env_from(
 /// Process env + user-scope `~/.claude/settings.json` `env` block.
 pub fn engine_env() -> HashMap<String, String> {
     let home = paths::home_dir().to_string_lossy().into_owned();
-    engine_env_from(std::env::vars().collect(), &home)
+    engine_env_from(claudius_agent::process_env(), &home)
 }
 
 #[cfg(test)]
