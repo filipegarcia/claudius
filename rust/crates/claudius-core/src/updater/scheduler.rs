@@ -4,15 +4,18 @@
 //! [`UpdaterScheduler::boot`] does nothing inside a customization preview
 //! mirror or with `CLAUDIUS_UPDATER_DISABLED=1` (exactly `"1"`; the packaged
 //! desktop app sets it, because there Electron owns updates). Otherwise it
-//! drops a `recovery` that an earlier process left (this one booted, so the
-//! build it serves works) and ticks after 5 s, then every `intervalHours`
-//! (at least an hour). A tick checks (sharing a check in flight, see
+//! ticks after 5 s, then every `intervalHours` (at least an hour). A tick checks (sharing a check in flight, see
 //! [`detect::check_for_updates`]) and, in `cc-merge` / `ff-only` mode,
 //! starts an apply when an update is waiting or the tree is stuck mid-update
-//! (markers or unmerged entries the check can't see). An automatic tick that
-//! starts an apply doesn't re-arm: the apply restarts the process, or its
-//! failure is in the state for the next boot. A check that throws re-arms at
-//! 24 h. `disabled` mode still re-arms, so a later settings change is seen.
+//! (markers or unmerged entries the check can't see). A check that throws
+//! re-arms at 24 h. `disabled` mode still re-arms, so a later settings change
+//! is seen.
+//!
+//! Deliberate differences from the TS (GF405): a tick that starts an apply
+//! re-arms too, so a failed or skipped one doesn't end the checks; the same
+//! update isn't given to Claude every day after a merge that failed; and
+//! `boot` keeps the `recovery` and `lastError` of an earlier process: that it
+//! runs doesn't say that the update it was started from is built.
 //!
 //! Timers go through [`Timers`]; [`TokioTimers`] is the real one, with
 //! Node's `setTimeout` clamp ([`node_delay_ms`]). It counts the time the
@@ -28,9 +31,9 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use crate::scheduler::{Clock, SystemClock, wall_sleep};
-use crate::updater::apply::{self, ApplyOptions, SharedApply};
+use crate::updater::apply::{self, ApplyOptions, ApplyOutcome, Phase, SharedApply};
 use crate::updater::detect::{self, CheckResult};
-use crate::updater::settings::{self, StatePatch};
+use crate::updater::settings;
 use crate::updater::{git, root};
 use crate::{customize_runtime, log};
 
@@ -135,6 +138,8 @@ pub struct UpdaterScheduler {
     timers: Arc<dyn Timers>,
     launch: Launcher,
     apply_options: Mutex<ApplyOptions>,
+    /// The upstream commit whose merge failed last (see `launch_apply`).
+    failed: Mutex<Option<String>>,
 }
 
 impl UpdaterScheduler {
@@ -151,6 +156,7 @@ impl UpdaterScheduler {
             timers,
             launch,
             apply_options: Mutex::new(ApplyOptions::default()),
+            failed: Mutex::new(None),
         })
     }
 
@@ -184,7 +190,6 @@ impl UpdaterScheduler {
         if inside_mirror || disabled_env == Some("1") {
             return;
         }
-        clear_stale_recovery();
         let me = self.clone();
         self.timers.set(
             BOOT_DELAY_MS,
@@ -223,31 +228,54 @@ impl UpdaterScheduler {
             }
         };
         let auto_apply = settings.mode == "cc-merge" || settings.mode == "ff-only";
-        let available = matches!(result, CheckResult::UpdateAvailable { .. });
+        let available = match &result {
+            CheckResult::UpdateAvailable { pending } => Some(pending["remoteSha"].to_string()),
+            _ => None,
+        };
         // Stuck mid-update: HEAD is at upstream, so the check says
         // up to date while the tree can't be built.
-        let stuck = auto_apply && !available && git::has_conflicts(&root::install_root()).await;
-        if auto_apply && (available || stuck) {
-            self.launch_apply();
-            if source != Source::Manual {
-                return;
+        let stuck =
+            auto_apply && available.is_none() && git::has_conflicts(&root::install_root()).await;
+        let mut next = settings.interval_hours;
+        if auto_apply && (available.is_some() || stuck) {
+            let what = available.unwrap_or_default();
+            let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+            let again = failed.as_ref() == Some(&what);
+            drop(failed);
+            if !again || source == Source::Manual {
+                self.launch_apply(what);
             }
+            // Past Node's limit it would be a tick each millisecond.
+            next = next.min(TIMEOUT_MAX / HOUR_MS);
         }
-        self.schedule_next(settings.interval_hours);
+        self.schedule_next(next);
     }
 
-    /// `void applyUpdate().catch(…)`.
-    fn launch_apply(&self) {
+    /// `void applyUpdate().catch(…)`, for the upstream commit `what` (empty: a
+    /// stuck tree).
+    fn launch_apply(self: &Arc<Self>, what: String) {
         let opts = self
             .apply_options
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let run = (self.launch)(opts);
+        let me = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = run.await {
+            let done = run.await;
+            if let Err(e) = &done {
                 tracing::warn!(target: log::API, "[updater] apply failed: {e}");
             }
+            // The user has to look at these; anything else may work next time.
+            let failed = matches!(
+                done,
+                Ok(ApplyOutcome::Conflicts { .. }
+                    | ApplyOutcome::Error {
+                        phase: Phase::Merge,
+                        ..
+                    })
+            );
+            *me.failed.lock().unwrap_or_else(PoisonError::into_inner) = failed.then_some(what);
         });
     }
 
@@ -267,20 +295,6 @@ impl UpdaterScheduler {
                 .set(delay, Box::pin(async move { me.tick(Source::Daily).await })),
         );
     }
-}
-
-/// `clearStaleRecovery()`: a `recovery` (and `lastError`) left by an
-/// earlier process goes; nothing else is touched. Best effort: a file that
-/// can't be read is left alone.
-fn clear_stale_recovery() {
-    if settings::read_updater_file().map_or(true, |f| f.state.recovery.is_none()) {
-        return;
-    }
-    let _ = settings::patch_updater_state(&StatePatch {
-        recovery: Some(None),
-        last_error: Some(None),
-        ..Default::default()
-    });
 }
 
 static SCHEDULER: LazyLock<Arc<UpdaterScheduler>> =
