@@ -3295,11 +3295,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 2 lane, one batch on the split pane and pop-outs; GF35 first, the others build on it.
   - Fixed in d11901725 and ab1f7a580 (tests in `tab_reopen.rs`).
   - Done 2026-12-31 in d11901725 and ab1f7a580. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF327** Back and Forward between two conversations of one workspace change the address but not the chat. Medium priority. Do it with GF304 and GF316. Found by GA56.
+- [~] **GF327** Back and Forward between two conversations of one workspace change the address but not the chat. Medium priority. Do it with GF304 and GF316. Found by GA56.
   - Rust: `traverse` and `arrive` in `claudius-app/src/state.rs`; `sync_chat` compares only the workspace and the strip. Suggested: one rule in the shell, "the route's session differs from the bound one, so switch", for all three.
   - Not confirmed on the web: `ChatSurface.tsx` says its own watcher may miss such a change. Press Back between two `?session=` entries in a browser first; if it fails there too, the user decides.
   - Accept: open B from A by link; Back shows A and Forward shows B, one switch each, and route, tab and transcript agree.
-- [ ] **GF328** "Close all" with pinned tabs replaces the running chat with "No session open." when the open tab isn't pinned. Low to medium priority. Do it with GF307. Found by GA56.
+- [~] **GF328** "Close all" with pinned tabs replaces the running chat with "No session open." when the open tab isn't pinned. Low to medium priority. Do it with GF307. Found by GA56.
   - TS: the empty state needs an empty strip (`ChatSurface.tsx`). Rust: `chat` in `screens.rs` draws it whenever the bound session isn't in the strip. Accept: the pinned tab stays in the strip and the chat stays drawn; with no tabs left the empty state shows.
 - [ ] **GF329** Unconfirmed: popping out the only tab may open a chat in the main window again, on the same session or a new one. Low to medium priority. Settle it with GF41 and GF307. Found by GA56.
   - Settle: pop out the only live tab, count the sessions, and check which window is read-only.
@@ -3327,7 +3327,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF335** On macOS, Ctrl+\ doesn't toggle the split view. Low priority. Found by GA16 (`binds_ctrl_on_mac` in `claudius-app/src/shortcuts.rs`).
 - [ ] **GF336** In multi-line boxes other than the composer, Cmd+[ and Cmd+] change the indentation instead of going back or forward. Low priority. Found by GA16. Decide which one wins, then test it.
   - GA58: also Ctrl+[ and Ctrl+] on Linux and Windows.
-- [ ] **GF342** Picking a suggested prompt, or Compact in the status line, also sends the images attached in the message box. Medium priority. Found during GF176.
+- [~] **GF342** Picking a suggested prompt, or Compact in the status line, also sends the images attached in the message box. Medium priority. Found during GF176.
   - TS: both call `handleSend` with no images (`ChatSurface.tsx`). Rust: `pick_suggestion` and `send_from_page` in `claudius-composer/src/model.rs`. Confirmed: by reading. Accept: with an image attached, each sends only its text and the image stays in the box.
 - [x] **GF344** On Linux and Windows, Enter with Cancel focused confirms the question, in every in-app dialog: delete a file, roll back, delete a session, log out. High priority on those platforms. Found by GA58.
   - Rust: the Enter binding in `claudius-dialog/src/lib.rs` has no platform check; PORT_PLAN.md:1444 records it for macOS only. Test `confirm_enter_is_ok_even_on_cancel_as_on_macos` runs everywhere and fixes the wrong result in place.
@@ -3394,9 +3394,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 2 lane; the native app only. Lost or misplaced text first, then prompts and notifications that lead nowhere, then keys.
   - Fixed in 2063c4735 (test; an earlier commit had fixed it).
   - Done 2027-01-01 in 2063c4735. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
-- [ ] **GF385** A tab owned by another window loses its read-only banner when you leave it and come back: Send is enabled and there is no "Take over". Medium priority. Do it with GF301. Found by GA55.
+- [~] **GF385** A tab owned by another window loses its read-only banner when you leave it and come back: Send is enabled and there is no "Take over". Medium priority. Do it with GF301. Found by GA55.
   - TS: `switchSession` asks again and gets the 409. Rust: `sync_chat` in `shell.rs` rests on the tab. Accept: after A, B, A the banner and "Take over" show and Send is disabled.
-- [ ] **GF386** A model, effort, agent, mode or account picked while a restored tab wakes is lost without a message if you leave the tab or the wake fails. Low to medium priority. Do it with GF301. Found by GA55.
+- [~] **GF386** A model, effort, agent, mode or account picked while a restored tab wakes is lost without a message if you leave the tab or the wake fails. Low to medium priority. Do it with GF301. Found by GA55.
   - Rust: `give_up` in `claudius-app/src/chat.rs` drops unnamed calls. Use `act_on` for every caller in GA55's table (`GA55-report.md`). Accept: each pick is applied to its session or reported.
 - [~] **GF390** Security fix, native only, medium priority. Details are held locally until it is fixed. Found by GA55.
 - [x] **GF392** After "+", the tab you came from does nothing when clicked until the new chat starts, and stays dead behind a developer card if the start fails. High priority. Do it with GF326 and GF302. Found by GA57.
@@ -3415,9 +3415,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `paneOverlays` and `BackgroundTasksPanel` sit outside the no-tabs branch of `ChatSurface.tsx`. Rust: `active_prompts` in `screens.rs` needs an active tab, and `rail_mounted` a chat tab. Accept: with no tabs, a permission, a plan and an elicitation each show and can be answered, and the Activity panel stays.
   - Plan (claimed 2026-12-31): Native 2 lane; the native app only. Lost or misplaced text first, then prompts and notifications that lead nowhere, then keys.
   - Done 2027-01-01 in 0b3c9a8da. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
-- [ ] **GF395** A new split chat that never started is asked for again on every return to the chat, in any workspace. Medium priority. Do it with GF393. Found by GA57.
+- [~] **GF395** A new split chat that never started is asked for again on every return to the chat, in any workspace. Medium priority. Do it with GF393. Found by GA57.
   - Rust: `sync_split_chat` drops the chat without clearing `split.new_pending`. Accept: after leaving, no split shows on return and no second create is sent.
-- [ ] **GF396** Closing the last tab doesn't reset the main message box: after `!sleep 60`, a new chat's box stays locked until the command ends. Low to medium priority. Do it with GF393. Found by GA57.
+- [~] **GF396** Closing the last tab doesn't reset the main message box: after `!sleep 60`, a new chat's box stays locked until the command ends. Low to medium priority. Do it with GF393. Found by GA57.
   - Rust: `Composer::bind(None)`. Accept: the new chat's box is empty and usable at once.
 - [ ] **GF397** Small leftovers: the output viewer of a background command and a "feedback failed" strip come back after leaving the page, and the old workspace's spending cap applies after a switch. Low priority. Do it with GF194 and GF197. Found by GA57.
 - [ ] **GF398** Unconfirmed: a tab may return at its old scroll position with an old "Restore files" preview open. Low priority. Found by GA57.
@@ -4024,7 +4024,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - Plan (claimed 2026-12-31): Native 2 lane, one batch on the split pane and pop-outs; GF35 first, the others build on it.
   - Fixed in 2a5f55f35 (tests in `panes.rs`).
   - Done 2026-12-31 in 2a5f55f35. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF521** "Open in split view" on the only tab opens a new chat but no split. Medium priority. Found by GA61.
+- [~] **GF521** "Open in split view" on the only tab opens a new chat but no split. Medium priority. Found by GA61.
   - Rust: `open_in_split` and the cleanup in `sync_split_views` (`split_view.rs`). Accept: with the create held back the choice survives; then the original is on the right and the new chat on the left.
 - [x] **GF522** Resizing the message box in a pop-out can put back settings changed since it opened (link target, chat width, shortcuts, split) after a restart. Medium priority. Found by GA61.
   - Rust: `pop_out_session` clones `LocalStore`, and `flush` writes the whole map. Accept: change a setting in the main window, resize in the pop-out, reopen the store: both are there; also with two pop-outs.
@@ -4034,13 +4034,13 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - Plan (claimed 2026-12-31): Native 2 lane, one batch with GF193 to GF101; Rust only, tests that fail without the fix.
   - Fixed in 2686a7d4e, with tests.
   - Done 2026-12-31 in 2686a7d4e. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF523** "Move to main window" pulls the main window off another page or workspace, and unsaved text there can go with it. Medium priority; decide with GF519. Found by GA61.
+- [~] **GF523** "Move to main window" pulls the main window off another page or workspace, and unsaved text there can go with it. Medium priority; decide with GF519. Found by GA61.
   - TS: only a main chat of the same workspace takes the session (`useDockTarget`). Accept: docking never drops unsaved text in the main window.
   - GA82: see the design in GF536.
 - [ ] **GF524** "Start New Chat With...", "Explain This" and "Summarize This" in a pop-out can start the chat in another workspace; the web does nothing there. Medium to low priority. Found by GA61.
   - Accept: the new chat is in the pop-out's workspace, or the items are absent there.
-- [ ] **GF525** The split keeps the active-pane mark after you leave the chat or switch workspace, so a tab click or Cmd+W acts on the right pane. Low to medium priority; do it with GF105 and GF395. Found by GA61.
-- [ ] **GF526** Popping out a chat that already has a window leaves its tab in the main window. Low to medium priority. Found by GA61.
+- [~] **GF525** The split keeps the active-pane mark after you leave the chat or switch workspace, so a tab click or Cmd+W acts on the right pane. Low to medium priority; do it with GF105 and GF395. Found by GA61.
+- [~] **GF526** Popping out a chat that already has a window leaves its tab in the main window. Low to medium priority. Found by GA61.
   - Accept: one window, and no tab in the main strip.
   - GA82: once GF316 is fixed, an alert for a popped-out chat opens a second copy: focus its pop-out instead.
 - [x] **GF536** Closing the main window while a pop-out, Git file window or in-app browser stays open stops alerts, `claudius://` links and updates, and nothing opens a main window again. High priority; do it with GF519 and GF523. Found by GA82.
@@ -4054,9 +4054,9 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - Plan (claimed 2026-12-31): Native 1 lane, one batch of high-priority native faults outside the restored tabs and the split pane.
   - Fixed in e40fc4b21.
   - Done 2026-12-31 in e40fc4b21 and d7060d22b. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF537** With a pop-out in front on macOS, Settings, Open Workspace, Command Palette, What's New and About are greyed out and their shortcuts do nothing. Low to medium priority. Found by GA82.
+- [~] **GF537** With a pop-out in front on macOS, Settings, Open Workspace, Command Palette, What's New and About are greyed out and their shortcuts do nothing. Low to medium priority. Found by GA82.
   - Accept: from a pop-out each works in the main window, which opens if needed.
-- [ ] **GF538** Cmd+Q in a pop-out shows no "Press again to quit". Low to medium priority. Found by GA82.
+- [~] **GF538** Cmd+Q in a pop-out shows no "Press again to quit". Low to medium priority. Found by GA82.
   - GA85: the notice is missing in Git file and browser windows too.
 - [ ] **GF569** With the split open, wide overlays (`/context`, `/help`, `/diff`) are cut off at both sides and lose their Close button. Medium priority. Found by GA23, by reading and arithmetic.
   - Rust: `claudius-overlays/src/view/frame.rs` sizes the panel from the window, not the pane. Accept: at 1440 px with the split open, the overlay and its Close lie inside the pane, also at the smallest ratio; without a split the width is still `min(760, 92%)`.
@@ -4066,7 +4066,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
 - [ ] **GF571** Minimize, Zoom, Full Screen, Paste and Match Style and Delete do nothing in a Git file window or the in-app browser on macOS. Low to medium priority; do it with GF350 and GF537. Found by GA23.
   - Fix: app-wide handlers acting on the active window, as Quit and zoom have. Accept: each works on the Git file window, not on the main one.
 - [ ] **GF572** No update banner in a pop-out. Low priority; do it with GF536. Pane labels there can be recorded as deliberately left out. Found by GA23.
-- [ ] **GF671** Split pane: HTML previews in its chat have no server, so they stay empty: only the main chat calls `webview_host::sync`. Medium priority; with GF301. Found while fixing GF459, confirmed in code.
+- [~] **GF671** Split pane: HTML previews in its chat have no server, so they stay empty: only the main chat calls `webview_host::sync`. Medium priority; with GF301. Found while fixing GF459, confirmed in code.
   - Accept: an HTML preview in the split pane shows its page, with the same limits as in the main chat.
 - [x] **GF1120** Native: the live `/transcript` overlay shows no tool input at all: `extract_viewer_rows` in `claudius-app/src/overlays.rs` passes an empty string. Medium to low priority. Found by GF98, by reading.
   - Accept: a tool call's input shows there as on the web, with the pasted-content tags removed.
