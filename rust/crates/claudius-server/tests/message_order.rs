@@ -468,8 +468,18 @@ async fn a_message_sent_during_a_drain_waits_its_turn() {
     std::fs::rename(&pipe, &lock).unwrap();
     c.open_gate("gate");
     c.until("the drain", || c.strip().is_empty()).await;
-    // The drain has opened the pipe; everyone else reads the real lock.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Once the drain has opened the pipe (only then does this succeed),
+    // everyone else reads the real lock.
+    let opened = Mutex::new(None);
+    c.until("the drain to read its lock", || {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut opts = std::fs::OpenOptions::new();
+        let end = opts.write(true).custom_flags(libc::O_NONBLOCK).open(&lock);
+        *opened.lock().unwrap() = end.ok();
+        opened.lock().unwrap().is_some()
+    })
+    .await;
+    let mut end = opened.into_inner().unwrap().unwrap();
     std::fs::rename(&lock, &pipe).unwrap();
     std::fs::rename(&saved, &lock).unwrap();
 
@@ -478,9 +488,8 @@ async fn a_message_sent_during_a_drain_waits_its_turn() {
         tokio::spawn(async move { c.input("new", json!({})).await })
     };
     tokio::time::sleep(Duration::from_millis(300)).await;
-    tokio::task::spawn_blocking(move || std::fs::write(pipe, text).unwrap())
-        .await
-        .unwrap();
+    std::io::Write::write_all(&mut end, &text).unwrap();
+    drop(end);
     assert!(sender.await.unwrap(), "it was sent ahead of the queued one");
     c.open_gate("end");
     c.settled(3).await;
