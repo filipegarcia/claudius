@@ -3612,8 +3612,19 @@ impl Session {
             }
             (at, st.todo_clears, prev)
         });
-        // The database ends with the last clear's time, whichever gets to it
-        // last (GF919).
+        self.save_todos_cleared(nth, at);
+        tracing::debug!(
+            target: log::SESS_LOAD,
+            id = %self.id,
+            reason = reason.as_str(),
+            prevCount = prev_count,
+            "[sess-load] clearTodos"
+        );
+    }
+
+    /// The time of the `nth` clear. The database ends with the last one's,
+    /// whichever gets to it last (GF919).
+    fn save_todos_cleared(&self, nth: u64, at: i64) {
         let saved = crate::blocking::lock(&self.todos_clear_saved);
         let mut saved = saved.unwrap_or_else(PoisonError::into_inner);
         if nth > *saved {
@@ -3622,14 +3633,6 @@ impl Session {
             patch.insert("todosClearedAt".into(), json!(at));
             let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
         }
-        drop(saved);
-        tracing::debug!(
-            target: log::SESS_LOAD,
-            id = %self.id,
-            reason = reason.as_str(),
-            prevCount = prev_count,
-            "[sess-load] clearTodos"
-        );
     }
 
     /// `updateTodoItem(itemId, action)`: the user marks one item done,
@@ -8181,44 +8184,19 @@ pub(crate) mod tests {
         assert!(!text.contains(&slow), "{text}");
     }
 
-    /// GF919: clears that wait for the database together leave the last
-    /// one's time in it.
+    /// GF919: of two clears of the to-dos, the one that reaches the database
+    /// late doesn't put its older time back.
     #[test]
     fn the_last_clear_of_the_todos_is_the_one_saved() {
         let cwd = tempfile::tempdir().unwrap();
         let s = unstarted(&cwd);
-        for round in 0..15 {
-            let db = crate::db::open_db(&s.cwd, crate::db::Mode::ReadWrite).unwrap();
-            let (go, wait) = std::sync::mpsc::channel::<()>();
-            let (held, is_held) = std::sync::mpsc::channel();
-            let holder = std::thread::spawn(move || {
-                db.with(|_| {
-                    held.send(()).unwrap();
-                    let _ = wait.recv();
-                    Ok(())
-                })
-                .unwrap();
-            });
-            is_held.recv().unwrap();
-            let clears: Vec<_> = (0..8)
-                .map(|_| {
-                    let s = s.clone();
-                    let t = std::thread::spawn(move || s.clear_todos(TodosClearReason::Manual));
-                    std::thread::sleep(std::time::Duration::from_millis(3));
-                    t
-                })
-                .collect();
-            drop(go);
-            holder.join().unwrap();
-            clears.into_iter().for_each(|t| t.join().unwrap());
-            let last = s.with(|st| st.latest_todos_at);
-            let saved = sessions_db::get_session_state(&s.cwd, &s.id);
-            assert_eq!(
-                saved["todosClearedAt"].as_f64(),
-                Some(last),
-                "round {round}"
-            );
-        }
+        let saved = || sessions_db::get_session_state(&s.cwd, &s.id)["todosClearedAt"].as_i64();
+        s.clear_todos(TodosClearReason::Manual);
+        let first = s.with(|st| st.latest_todos_at) as i64;
+        assert_eq!(saved(), Some(first));
+        s.save_todos_cleared(3, first + 20);
+        s.save_todos_cleared(2, first + 10);
+        assert_eq!(saved(), Some(first + 20));
     }
 
     /// `backgroundTasks` before the query exists: `no active query` (the
