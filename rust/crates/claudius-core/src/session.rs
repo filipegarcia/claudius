@@ -734,12 +734,13 @@ impl State {
                 self.plugin_load_errors =
                     crate::plugins::plugin_error_array(m.get("plugin_errors"));
             }
-            if sub == "commands_changed"
-                && let Some(init) = self.latest_init.as_mut()
-            {
+            if sub == "commands_changed" {
                 let names = events::command_names_from_changed(m.get("commands"));
                 if !names.is_empty() {
-                    init["slashCommands"] = Value::Array(names);
+                    match self.latest_init.as_mut() {
+                        Some(init) => init["slashCommands"] = Value::Array(names),
+                        None => self.first_commands = Some(ev.clone()),
+                    }
                 }
             }
             // The token-expiry nudge goes out from inside this broadcast, as
@@ -2742,7 +2743,7 @@ impl Session {
         // One that sends its `init` at once needs no stand-in.
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         self.with(|st| {
-            if st.done || st.latest_init.is_some() {
+            if st.done || st.latest_init.is_some() || st.first_commands.is_some() {
                 return;
             }
             let ev = json!({"type": "sdk", "message": {
@@ -4437,7 +4438,7 @@ impl Session {
                 created_at_ms: now_ms(),
                 held_by_stop: false,
             };
-            let input = recovery::TurnInput {
+            let mut input = recovery::TurnInput {
                 row: row.clone(),
                 inline_pastes: opts.inline_pastes.clone(),
                 bash: vec![],

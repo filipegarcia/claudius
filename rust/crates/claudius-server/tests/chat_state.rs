@@ -439,4 +439,11 @@ async fn a_tab_knows_the_commands_before_the_first_turn() {
     assert_eq!(list["message"]["commands"], commands);
     let late = drain(&mut session.subscribe(Some(1), None));
     assert_eq!(late.iter().filter(is_list).count(), 1);
+    // One the CLI sends itself is newer.
+    let changed = json!([{"name": "deploy"}, {"name": "new"}]);
+    let of_cli = json!({"type": "system", "subtype": "commands_changed", "commands": changed});
+    session.broadcast(json!({"type": "sdk", "message": of_cli}));
+    let late = drain(&mut session.subscribe(None, None));
+    let last = late.iter().rfind(is_list).unwrap();
+    assert_eq!(last["message"]["commands"], changed);
 }
