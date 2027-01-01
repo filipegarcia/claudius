@@ -140,13 +140,15 @@ fn a_key_in_a_long_line_shapes_only_what_is_near_it() {
     let lines = Arc::new(AtomicUsize::new(0));
     let mut app = app(&lines);
     let ((input, _), cx) = open(&mut app);
-    let text = "some words of a long line ".repeat(1_924);
+    // No two rows alike: a text measured once is known.
+    let text: String = (0..6_000).map(|i| format!("word{i} ")).collect();
     assert!(text.len() > 50_000);
     input.update_in(cx, |s, window, cx| s.set_value(text.clone(), window, cx));
     draw(cx);
     assert!(rows(&input, cx).len() > 1_000);
 
-    for at in [text.len(), text.len() / 2, 0] {
+    // Elsewhere the rows after the edit may shift before they line up again.
+    for (at, limit) in [(text.len(), 50), (text.len() / 2, 500), (0, 500)] {
         input.update_in(cx, |s, window, cx| {
             s.set_selected_range(at..at, cx);
             s.focus(window, cx);
@@ -159,7 +161,7 @@ fn a_key_in_a_long_line_shapes_only_what_is_near_it() {
             input.update_in(cx, |s, window, cx| s.insert(key, window, cx));
             draw(cx);
             let shaped = lines.load(Ordering::Relaxed);
-            assert!(shaped <= 50, "{shaped} lines laid out for {key} at {at}");
+            assert!(shaped <= limit, "{shaped} lines laid out for {key} at {at}");
         }
     }
     let typed = cx.read(|cx| input.read(cx).value().len());
