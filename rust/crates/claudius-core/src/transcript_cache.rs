@@ -52,7 +52,7 @@ const PARALLEL_BYTES: usize = 2 << 20;
 
 /// What `stat` says of a file: a plan is only reused for the same answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FileKey {
+pub(crate) struct FileKey {
     dev: u64,
     ino: u64,
     size: u64,
@@ -62,7 +62,7 @@ struct FileKey {
 
 impl FileKey {
     /// `None` for anything but a regular file (never cached).
-    fn of(meta: &std::fs::Metadata) -> Option<FileKey> {
+    pub(crate) fn of(meta: &std::fs::Metadata) -> Option<FileKey> {
         if !meta.is_file() {
             return None;
         }

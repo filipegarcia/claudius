@@ -46,10 +46,10 @@ use claudius_agent::folder;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::paths;
 use crate::sessions_store::{
     self, HeadTail, SessionInfo, first_string_field, last_json_field, last_string_field, parse_line,
 };
+use crate::{paths, session_heads};
 
 /// `listSessions` options (`ListSessionsOptions` minus `sessionStore`).
 /// Numbers are JS numbers: `limit` and `offset` only count when `> 0`.
@@ -365,14 +365,14 @@ fn holds_cwd(dir: &Path, path: &str, ci: bool) -> bool {
         if !e.file_type().is_ok_and(|t| t.is_file()) || !name.ends_with(".jsonl") {
             continue;
         }
-        let Some(ht) = sessions_store::read_head_tail(&dir.join(&name)) else {
+        let Some(facts) = session_heads::facts(&dir.join(&name)) else {
             continue;
         };
         // `hD`
-        let Some(cwd) = recorded_cwd(&ht) else {
+        let Some(cwd) = &facts.recorded_cwd else {
             continue;
         };
-        let got = ja(&ke(&cwd));
+        let got = ja(&ke(cwd));
         if if ci {
             got.eq_ignore_ascii_case(&want)
         } else {
@@ -564,20 +564,20 @@ pub(crate) fn git_worktrees(cwd: &str) -> Vec<String> {
 
 /// `TU`
 fn session_info(c: &Candidate, include_programmatic: bool) -> Option<SessionInfo> {
-    let ht = sessions_store::read_head_tail(&c.file)?;
-    if !include_programmatic && is_programmatic(&ht.head, &ht.tail) {
+    let facts = session_heads::facts(&c.file)?;
+    if !include_programmatic && facts.programmatic {
         return None;
     }
-    if let Some(next) = continued_in(&ht.tail)
-        && continuation_exists(&c.file, &next)
+    if let Some(next) = &facts.continued_in
+        && continuation_exists(&c.file, next)
     {
         return None;
     }
     let mut info =
-        sessions_store::listed_info(&c.session_id, &c.file, &ht, c.project_path.as_deref())?;
-    if let (Some(cwd), Some(project)) = (recorded_cwd(&ht), &c.project_path)
-        && !inside_worktree(&cwd, c.own_worktrees.as_deref(), CASE_INSENSITIVE)
-        && belongs_elsewhere(&cwd, project, CASE_INSENSITIVE)
+        sessions_store::listed_info(&c.session_id, &c.file, &facts, c.project_path.as_deref())?;
+    if let (Some(cwd), Some(project)) = (&facts.recorded_cwd, &c.project_path)
+        && !inside_worktree(cwd, c.own_worktrees.as_deref(), CASE_INSENSITIVE)
+        && belongs_elsewhere(cwd, project, CASE_INSENSITIVE)
     {
         return None;
     }
@@ -592,7 +592,7 @@ const CASE_INSENSITIVE: bool = cfg!(any(target_os = "macos", windows));
 
 /// `lD`: started through the SDK (`entrypoint`) or by a daemon
 /// (`sessionKind` on the first message line).
-fn is_programmatic(head: &str, tail: &str) -> bool {
+pub(crate) fn is_programmatic(head: &str, tail: &str) -> bool {
     let entry =
         first_string_field(head, "entrypoint").or_else(|| last_string_field(tail, "entrypoint"));
     if entry.is_some_and(|e| matches!(e.as_str(), "sdk-cli" | "sdk-ts" | "sdk-py")) {
@@ -613,7 +613,7 @@ const CONTINUED_IN: &str = "\"type\":\"continued-in\"";
 /// `CU`: the session id the tail's last `continued-in` record names, unless
 /// a real turn follows it (a user prompt, or an assistant message that
 /// finished with a `stop_reason` and isn't an API error).
-fn continued_in(tail: &str) -> Option<String> {
+pub(crate) fn continued_in(tail: &str) -> Option<String> {
     if !tail.contains(CONTINUED_IN) {
         return None;
     }
@@ -672,20 +672,16 @@ fn continuation_exists(file: &Path, id: &str) -> bool {
         return false;
     };
     let next = dir.join(format!("{id}.jsonl"));
-    let Some(ht) = sessions_store::read_head_tail(&next) else {
-        return false;
-    };
-    let pat = std::str::from_utf8(PARENT_UUID).unwrap();
-    if ht.head.contains(pat) || ht.tail.contains(pat) {
-        return true;
-    }
-    if ht.size <= 65_536 {
-        return false;
-    }
-    scan_for_parent_uuid(&next).unwrap_or(false)
+    session_heads::facts(&next).is_some_and(|f| f.has_message(&next))
 }
 
-fn scan_for_parent_uuid(path: &Path) -> std::io::Result<bool> {
+/// A message line in the head or tail.
+pub(crate) fn has_message_line(ht: &HeadTail) -> bool {
+    let pat = std::str::from_utf8(PARENT_UUID).unwrap();
+    ht.head.contains(pat) || ht.tail.contains(pat)
+}
+
+pub(crate) fn scan_for_parent_uuid(path: &Path) -> std::io::Result<bool> {
     const CHUNK: usize = 1 << 20;
     const LIMIT: u64 = 16 << 20;
     let f = sessions_store::open_no_follow(path)?;
@@ -727,7 +723,7 @@ fn read_at(mut f: &std::fs::File, buf: &mut [u8], pos: u64) -> std::io::Result<u
 
 /// The cwd `TU` checks: the tail's `relocated` stamp, else the first head
 /// line that parses with a string `cwd` (`pE`).
-fn recorded_cwd(ht: &HeadTail) -> Option<String> {
+pub(crate) fn recorded_cwd(ht: &HeadTail) -> Option<String> {
     last_json_field(&ht.tail, "relocatedCwd", Some("relocated")).or_else(|| {
         let key = "\"cwd\":";
         ht.head.split('\n').find_map(|line| {

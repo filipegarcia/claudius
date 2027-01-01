@@ -149,6 +149,7 @@ pub mod session_accounts;
 pub mod session_consume;
 pub mod session_file;
 pub mod session_fork;
+mod session_heads;
 pub mod session_history;
 pub mod session_locks;
 pub mod session_loops;

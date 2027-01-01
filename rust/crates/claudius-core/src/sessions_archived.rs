@@ -86,8 +86,12 @@ fn parse_mark(v: &Value) -> Option<ArchiveMark> {
     })
 }
 
-/// `$B(mark, headTail)`: the session's `archived` field.
-pub fn state(mark: Option<&ArchiveMark>, ht: &HeadTail) -> Option<bool> {
+/// `$B(mark, headTail)`: the session's `archived` field, with the head and
+/// tail's [`last_prompt`].
+pub fn state(
+    mark: Option<&ArchiveMark>,
+    last_prompt: impl FnOnce() -> Option<i64>,
+) -> Option<bool> {
     let mark = mark?;
     if !mark.archived {
         return Some(false);
@@ -96,22 +100,23 @@ pub fn state(mark: Option<&ArchiveMark>, ht: &HeadTail) -> Option<bool> {
         // `o > NaN` is never true: nothing unarchives it.
         return Some(true);
     };
-    let active = |text: &str| has_prompt_after(text, at);
-    Some(!(active(&ht.tail) || ht.head != ht.tail && active(&ht.head)))
+    Some(last_prompt().is_none_or(|t| t <= at))
 }
 
-/// `HB`: a line of `text` that is a prompt the user sent after `at`.
-fn has_prompt_after(text: &str, at: i64) -> bool {
-    text.split('\n').any(|line| {
+/// The time of the last prompt the user sent in `ht`: `HB` (one after a
+/// given time) for any time.
+pub fn last_prompt(ht: &HeadTail) -> Option<i64> {
+    let head = if ht.head == ht.tail { "" } else { &ht.head };
+    let time = |line: &str| {
         if !(line.contains("\"user\"") || line.contains("\"queued_command\""))
             || line.contains("\"tool_result\"")
         {
-            return false;
+            return None;
         }
-        parse_line(line)
-            .and_then(|v| prompt_time(&v))
-            .is_some_and(|t| t > at)
-    })
+        parse_line(line).and_then(|v| prompt_time(&v))
+    };
+    let lines = ht.tail.split('\n').chain(head.split('\n'));
+    lines.filter_map(time).max()
 }
 
 /// `fNe(entry)`: the time of a prompt the user sent, read from a `user`
@@ -281,16 +286,17 @@ mod tests {
     #[test]
     fn a_prompt_after_the_mark_unarchives() {
         let m = mark(true, "2026-01-01T00:00:10Z");
+        let state = |m: Option<&ArchiveMark>, ht: HeadTail| super::state(m, || last_prompt(&ht));
         let line = |extra: &str| {
             format!(
                 r#"{{"type":"user","timestamp":"2026-01-01T00:00:11Z","message":{{"content":"hi"}}{extra}}}"#
             )
         };
-        assert_eq!(state(Some(&m), &ht("", &line(""))), Some(false));
-        assert_eq!(state(Some(&m), &ht("", "")), Some(true));
-        assert_eq!(state(None, &ht("", &line(""))), None);
+        assert_eq!(state(Some(&m), ht("", &line(""))), Some(false));
+        assert_eq!(state(Some(&m), ht("", "")), Some(true));
+        assert_eq!(state(None, ht("", &line(""))), None);
         assert_eq!(
-            state(Some(&mark(false, "2026-01-01T00:00:10Z")), &ht("", "")),
+            state(Some(&mark(false, "2026-01-01T00:00:10Z")), ht("", "")),
             Some(false)
         );
         // Not a prompt the user sent.
@@ -301,18 +307,14 @@ mod tests {
             r#","persist":null"#,
             r#","toolUseResult":"x""#,
         ] {
-            assert_eq!(
-                state(Some(&m), &ht("", &line(extra))),
-                Some(true),
-                "{extra}"
-            );
+            assert_eq!(state(Some(&m), ht("", &line(extra))), Some(true), "{extra}");
         }
         assert_eq!(
-            state(Some(&m), &ht("", &line(r#","origin":{"kind":"human"}"#))),
+            state(Some(&m), ht("", &line(r#","origin":{"kind":"human"}"#))),
             Some(false)
         );
         // Only the head has it: read only when the head isn't the tail.
-        assert_eq!(state(Some(&m), &ht(&line(""), "{}")), Some(false));
+        assert_eq!(state(Some(&m), ht(&line(""), "{}")), Some(false));
         let same = line("");
         assert_eq!(
             state(
@@ -320,7 +322,7 @@ mod tests {
                     archived: true,
                     at_ms: Some(i64::MAX)
                 }),
-                &ht(&same, &same)
+                ht(&same, &same)
             ),
             Some(true)
         );

@@ -18,6 +18,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use crate::session_heads::HeadFacts;
+use crate::transcript_cache::FileKey;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -120,7 +122,14 @@ pub(crate) fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
 /// `_i()` — first and last 64 KiB of a regular file (not through a symlink).
 /// Each read fills its 64 KiB unless the file ends first (SDK 0.3.327 `X0`).
 pub fn read_head_tail(path: &Path) -> Option<HeadTail> {
+    read_head_tail_keyed(path).map(|(ht, _)| ht)
+}
+
+/// [`read_head_tail`], and the file's key when it's the same before the read
+/// and after it.
+pub(crate) fn read_head_tail_keyed(path: &Path) -> Option<(HeadTail, Option<FileKey>)> {
     let mut f = open_no_follow(path).ok()?;
+    crate::read_meter::note(path, |r| r.heads += 1);
     let meta = f.metadata().ok()?;
     if !meta.is_file() {
         return None;
@@ -137,18 +146,21 @@ pub fn read_head_tail(path: &Path) -> Option<HeadTail> {
     let tail = if tail_start > 0 {
         f.seek(SeekFrom::Start(tail_start)).ok()?;
         let mut t = Vec::with_capacity(HEAD_TAIL);
-        f.take(HEAD_TAIL as u64).read_to_end(&mut t).ok()?;
+        (&mut f).take(HEAD_TAIL as u64).read_to_end(&mut t).ok()?;
         lossy(&t)
     } else {
         head.clone()
     };
     let mtime_ms = meta.modified().ok().map(node_ms).unwrap_or(0);
-    Some(HeadTail {
+    let after = f.metadata().ok().as_ref().and_then(FileKey::of);
+    let key = FileKey::of(&meta).filter(|k| Some(*k) == after);
+    let read = HeadTail {
         head,
         tail,
         mtime_ms,
         size,
-    })
+    };
+    Some((read, key))
 }
 
 /// `JSON.parse(line)` for a transcript line or a file beside it.
@@ -642,49 +654,122 @@ pub fn info_from_head_tail(
     project_path: Option<&str>,
     sidecar: Option<String>,
 ) -> Option<SessionInfo> {
-    let first_line = ht.head.split('\n').next().unwrap_or("");
-    if first_line.contains("\"isSidechain\":true") || first_line.contains("\"isSidechain\": true") {
-        return None;
+    InfoParts::of(ht).info(session_id, project_path, sidecar)
+}
+
+/// What [`info_from_head_tail`] takes from the head and tail.
+pub(crate) struct InfoParts {
+    /// The tail has a `custom-title` entry, so the sidecar isn't read.
+    title_in_tail: bool,
+    /// `None`: a sidechain, which isn't listed.
+    read: Option<InfoRead>,
+}
+
+struct InfoRead {
+    mtime_ms: i64,
+    size: u64,
+    tail_title: Option<String>,
+    /// The head's title, or a generated one.
+    other_title: Option<String>,
+    /// The summary of a chat without a title.
+    untitled: Option<String>,
+    first_prompt: Option<String>,
+    git_branch: Option<String>,
+    cwd: Option<String>,
+    tag: Option<String>,
+    created_at: Option<i64>,
+}
+
+impl InfoParts {
+    pub(crate) fn of(ht: &HeadTail) -> InfoParts {
+        let (h, t) = (&ht.head, &ht.tail);
+        let tail_title = last_typed_field(t, "custom-title");
+        InfoParts {
+            title_in_tail: tail_title.is_some(),
+            read: InfoRead::of(ht, h, t, tail_title),
+        }
     }
-    let (h, t) = (&ht.head, &ht.tail);
-    // `a || b || …`: an empty string falls through.
-    let some = |v: Option<String>| v.filter(|s| !s.is_empty());
-    let typed = |text: &str, entry_type: &str| some(last_typed_field(text, entry_type));
-    let custom_title = typed(t, "custom-title")
-        .or(sidecar)
-        .or_else(|| typed(h, "custom-title"))
-        .or_else(|| typed(t, "ai-title"))
-        .or_else(|| typed(h, "ai-title"));
-    let first_prompt = some(Some(first_prompt(h)));
-    let created_at =
-        some(first_string_field(h, "timestamp")).and_then(|ts| crate::js_date::date_parse(&ts));
-    let summary = custom_title
-        .clone()
-        .or_else(|| some(last_json_field(t, "lastPrompt", None)))
-        .or_else(|| some(last_json_field(t, "summary", None)))
-        .or_else(|| first_prompt.clone())
-        .or_else(|| some(Some(media_fallback(h))))
-        .or_else(|| some(cross_session_fallback(h)))
-        .or_else(|| voice_call_fallback(h, t))?;
-    let git_branch = some(last_string_field(t, "gitBranch"))
-        .or_else(|| some(first_string_field(h, "gitBranch")));
-    let cwd = some(last_json_field(t, "relocatedCwd", Some("relocated")))
-        .or_else(|| some(first_string_field(h, "cwd")))
-        .or_else(|| some(project_path.map(str::to_owned)));
-    let tag = typed(t, "tag");
-    Some(SessionInfo {
-        session_id: session_id.to_owned(),
-        summary,
-        last_modified: ht.mtime_ms,
-        file_size: Some(ht.size),
-        custom_title,
-        first_prompt,
-        git_branch,
-        cwd,
-        tag,
-        created_at,
-        archived: None,
-    })
+
+    pub(crate) fn bytes(&self) -> usize {
+        let len = |s: &Option<String>| s.as_ref().map_or(0, String::len);
+        self.read.as_ref().map_or(0, |r| {
+            [
+                &r.tail_title,
+                &r.other_title,
+                &r.untitled,
+                &r.first_prompt,
+                &r.git_branch,
+                &r.cwd,
+                &r.tag,
+            ]
+            .into_iter()
+            .map(len)
+            .sum()
+        })
+    }
+
+    fn info(
+        &self,
+        session_id: &str,
+        project_path: Option<&str>,
+        sidecar: Option<String>,
+    ) -> Option<SessionInfo> {
+        let r = self.read.as_ref()?;
+        let custom_title = (r.tail_title.clone())
+            .or(sidecar)
+            .or_else(|| r.other_title.clone());
+        let project = || project_path.filter(|p| !p.is_empty()).map(str::to_owned);
+        Some(SessionInfo {
+            session_id: session_id.to_owned(),
+            summary: custom_title.clone().or_else(|| r.untitled.clone())?,
+            last_modified: r.mtime_ms,
+            file_size: Some(r.size),
+            custom_title,
+            first_prompt: r.first_prompt.clone(),
+            git_branch: r.git_branch.clone(),
+            cwd: r.cwd.clone().or_else(project),
+            tag: r.tag.clone(),
+            created_at: r.created_at,
+            archived: None,
+        })
+    }
+}
+
+impl InfoRead {
+    fn of(ht: &HeadTail, h: &str, t: &str, tail_title: Option<String>) -> Option<InfoRead> {
+        let first_line = h.split('\n').next().unwrap_or("");
+        if first_line.contains("\"isSidechain\":true")
+            || first_line.contains("\"isSidechain\": true")
+        {
+            return None;
+        }
+        // `a || b || …`: an empty string falls through.
+        let some = |v: Option<String>| v.filter(|s| !s.is_empty());
+        let typed = |text: &str, entry_type: &str| some(last_typed_field(text, entry_type));
+        let first_prompt = some(Some(first_prompt(h)));
+        Some(InfoRead {
+            mtime_ms: ht.mtime_ms,
+            size: ht.size,
+            tail_title: some(tail_title),
+            other_title: typed(h, "custom-title")
+                .or_else(|| typed(t, "ai-title"))
+                .or_else(|| typed(h, "ai-title")),
+            untitled: some(last_json_field(t, "lastPrompt", None))
+                .or_else(|| some(last_json_field(t, "summary", None)))
+                .or_else(|| first_prompt.clone())
+                .or_else(|| some(Some(media_fallback(h))))
+                .or_else(|| some(cross_session_fallback(h)))
+                .or_else(|| voice_call_fallback(h, t)),
+            first_prompt,
+            git_branch: some(last_string_field(t, "gitBranch"))
+                .or_else(|| some(first_string_field(h, "gitBranch"))),
+            cwd: some(last_json_field(t, "relocatedCwd", Some("relocated")))
+                .or_else(|| some(first_string_field(h, "cwd"))),
+            tag: typed(t, "tag"),
+            created_at: some(first_string_field(h, "timestamp"))
+                .and_then(|ts| crate::js_date::date_parse(&ts)),
+        })
+    }
 }
 
 /// One session as `listSessions` (`TU` / 0.3.327 `YB`) and `getSessionInfo`
@@ -694,17 +779,17 @@ pub fn info_from_head_tail(
 pub(crate) fn listed_info(
     session_id: &str,
     file: &Path,
-    ht: &HeadTail,
+    facts: &HeadFacts,
     project_path: Option<&str>,
 ) -> Option<SessionInfo> {
-    let sidecar = if last_typed_field(&ht.tail, "custom-title").is_none() {
-        sidecar_title(file, session_id)
-    } else {
+    let sidecar = if facts.info.title_in_tail {
         None
+    } else {
+        sidecar_title(file, session_id)
     };
     let mark = crate::sessions_archived::read_mark(file, session_id);
-    let mut info = info_from_head_tail(session_id, ht, project_path, sidecar)?;
-    info.archived = crate::sessions_archived::state(mark.as_ref(), ht);
+    let mut info = facts.info.info(session_id, project_path, sidecar)?;
+    info.archived = crate::sessions_archived::state(mark.as_ref(), || facts.last_prompt(file));
     Some(info)
 }
 
@@ -727,7 +812,8 @@ pub fn git_worktrees(dir: &str) -> Vec<String> {
 /// `getSessionInfo`'s read of a found transcript (`xU`, 0.3.327 `GQ`): as a
 /// listing reads it ([`listed_info`]).
 fn info_for(session_id: &str, file: &Path, project_path: Option<&str>) -> Option<SessionInfo> {
-    listed_info(session_id, file, &read_head_tail(file)?, project_path)
+    let facts = crate::session_heads::facts(file)?;
+    listed_info(session_id, file, &facts, project_path)
 }
 
 /// `lib/server/sessions-store.ts` `list({ dir, limit, includeWorktrees })`:

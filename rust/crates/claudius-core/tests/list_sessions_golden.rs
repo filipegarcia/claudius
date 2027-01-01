@@ -435,7 +435,9 @@ fn replay_all(parent: Option<&Path>) {
                 case["env"]["CLAUDE_CODE_PROJECT_DIR_NAME"].as_str(),
             ),
         };
-        for c in case["calls"].as_array().unwrap() {
+        // The second time from what the first one kept (GP38).
+        let calls = case["calls"].as_array().unwrap();
+        for c in calls.iter().chain(calls) {
             checked += 1;
             let got = call(&root.path, &env, c);
             let want = want_here(case, c, &root.path);
@@ -460,7 +462,7 @@ fn replay_all(parent: Option<&Path>) {
         failures.join("\n")
     );
     assert!(
-        checked >= 80,
+        checked >= 160,
         "only {checked} calls replayed ({skipped} cases skipped)"
     );
 }
