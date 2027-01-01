@@ -154,7 +154,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Backend 2 lane, one batch on transcripts, by the two designs.
   - Fixed on the batch branch (picked from dfea49cae).
   - Done 2026-12-31 in 4dad2d436 and 1a3382f89. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF22** Transcripts with host-run tool calls are read differently: the SDK hides calls in `hostHiddenToolUseIds`, shows the calls they ran, and adds `isVirtual` and `host-row` rows; Rust shows the hidden call and omits the rest. Found by GA03 (from TODO.md R15).
+- [~] **GF22** Transcripts with host-run tool calls are read differently: the SDK hides calls in `hostHiddenToolUseIds`, shows the calls they ran, and adds `isVirtual` and `host-row` rows; Rust shows the hidden call and omits the rest. Found by GA03 (from TODO.md R15).
   - TS: SDK `getSessionMessages` (`HZ`, `qy`, `Zy`, `Jy`).
   - Rust: `reference_session_messages` in `claudius-core/src/transcript.rs`, and `transcript_index.rs`.
   - Confirmed: by reading. Unconfirmed: whether Claudius sessions ever contain these rows; check that first, since it sets the priority.
@@ -369,7 +369,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Backend 2 lane, one batch on transcripts, by the two designs.
   - Fixed on the batch branch (picked from 3e9a7e619).
   - Done 2026-12-31 in 96c80ac71 and 1a3382f89. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF161** Security hardening, low priority. Details are held locally until it is done. Found by GA21.
+- [~] **GF161** Security hardening, low priority. Details are held locally until it is done. Found by GA21.
 - [x] **GF162** A CLI message with JSON nested past 127 levels is dropped: a permission card never appears and the CLI waits, or a turn never ends. Rare. Do it with GF152. Found by GA33.
   - The SDK uses plain `JSON.parse`. Rust: `dispatch_line` in `claudius-agent/src/query.rs` logs the line and returns; the limit comes from `json_parse_lone` in `claudius-agent/src/js.rs`, used by every lenient reader.
   - Confirmed: by reading. PORT_PLAN.md records the dropped line, not the hang.
@@ -419,7 +419,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA38: the Git page's file editor has the same fault: a late save of A makes A's text the "original" of B, so Discard and save write it to B (`components/git/FileEditor.tsx`, `claudius-git/src/editor.rs`).
   - From GF182: the native Delete and Rename replies already leave the open file alone when it wasn't the one asked about (`behind` in `model.rs`); extend that. In both versions, a confirmed New file also opens over what is open, so text typed there meanwhile is lost.
   - GA175: a Save that never answers in the Git file editor also blocks Save for every file opened there afterwards (web and native).
-- [ ] **GF188** In both versions, an answer to a permission, question, plan or MCP prompt whose request fails is lost without notice: the card disappears and Claude keeps waiting until a reload. The user decides. Found by GA37.
+- [~] **GF188** In both versions, an answer to a permission, question, plan or MCP prompt whose request fails is lost without notice: the card disappears and Claude keeps waiting until a reload. The user decides. Found by GA37.
   - GA64: a short reconnect doesn't bring the card back either (`promptGoneRef`).
   - GA126: still so in both versions: the card goes before the request, whose result is ignored.
 - [-] **GF189** In both versions, a plan answered in another window stays on screen, and accepting it there shows "Plan accepted" although it was refused. Low priority. The user decides. Found by GA37.
@@ -427,7 +427,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA137: also in one window: when Stop or the CLI cancels a waiting plan, no client is told, so the card stays and Accept does nothing.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [~] **GF190** In both versions, an upload cut by a quit or a full disk stays broken for good, because later uploads of the same file count as already stored. The user decides. Found by GA37.
-- [ ] **GF191** Security, both versions, low priority: the user decides. Details are held locally. Found by GA37.
+- [~] **GF191** Security, both versions, low priority: the user decides. Details are held locally. Found by GA37.
 - [-] **GF198** TS only: while offline with the top of a chat in view, the web app asks for older messages non-stop and the label flickers. The Rust app waits for the next scroll. Low priority. The user decides. Found by GF138, by reading.
   - TS: `loadOlder` in `lib/client/use-session.ts` and the observer in `MessageList.tsx`. Suggested: wait for a scroll after a rejected fetch.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
@@ -527,13 +527,13 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF239** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
   - GA138: new evidence, held locally.
 - [~] **GF240** Security fix, both versions, with one part only in the native app: the user decides on the shared part. Details are held locally. Found by GA41.
-- [ ] **GF241** Security fixes, low priority: the user decides. Details are held locally. Found by GA41.
+- [~] **GF241** Security fixes, low priority: the user decides. Details are held locally. Found by GA41.
 - [x] **GF242** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA27.
   - Done 2027-01-01 in cb4260ca0. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [x] **GF243** Security fix, Rust only. Details are held locally until it is fixed. Found by GA27.
   - Done 2027-01-01 in b908198bd. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
 - [~] **GF244** Security fix, both versions: the user decides. Details are held locally. Found by GA27.
-- [ ] **GF245** Security fixes, both versions, lower priority: the user decides. Details are held locally. Found by GA27.
+- [~] **GF245** Security fixes, both versions, lower priority: the user decides. Details are held locally. Found by GA27.
 - [x] **GF248** In both versions, publishing a customization overwrites files the user never edited: newer upstream files, uncommitted work in other worktrees under `.claude/worktrees/`, and Claudius's own state. High priority. The user decides. Found by GA42.
   - `computeDiff` never compares with the base version. TS: `lib/server/customization-publish.ts`, `customization-hash.ts`. Rust: `customizations.rs`, `customization_publish.rs`. Confirmed: by running the TS on test files, and by reading the Rust.
   - Accept: change one file in the copy, another in the live checkout and a third in a worktree: publish writes only the first; the same file changed on both sides is a conflict; worktrees and state files are never copied or written.
@@ -587,7 +587,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF258** Maintenance scripts act on things outside this checkout: `update-pipeline.sh` kills old Playwright runs of any project, the Makefile's cron targets match other checkouts, and others. Low priority. The user decides. Found by GA42.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF260** Security fix, both versions: the user decides. Details are held locally. Found by GA42.
+- [~] **GF260** Security fix, both versions: the user decides. Details are held locally. Found by GA42.
   - GA65: see GF444, same fix.
 - [x] **GF261** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA43.
   - Done 2027-01-01 in c5fdf1bb7. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
@@ -676,7 +676,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF361** Started from inside a Claude session, the native app and Electron pass that session's `CLAUDE_*` variables on to every new chat, which may then use another profile's folder. Low priority. The user decides. Found by GA36.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF363** Security hardening, low priority, partly not confirmed: the user decides. Details are held locally. Found by GA36.
+- [~] **GF363** Security hardening, low priority, partly not confirmed: the user decides. Details are held locally. Found by GA36.
 - [x] **GF364** In both versions, editing an auto memory on the Memory page drops fields Claude Code wrote: a nested `metadata:` block (type, session id) is lost and the type becomes "user". High priority (loses data). The user decides. Found by GA54.
   - TS: `parseMemoryFrontmatter`, `patchMemoryFile` in `lib/server/auto-memory.ts`. Rust: `claudius-core/src/auto_memory.rs`, `front_matter_get` in `claudius-memory/src/types.rs`. Accept: change only the body of such a file: only the body and the modified time differ, and the nested type is shown.
   - GA59, run: any edit also destroys other valid YAML: a `>-` text is lost, `'it''s fine'` keeps its quotes, an empty `description:` takes the next line. The fix must change only the edited keys.
@@ -844,7 +844,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [-] **GF435** Low priority, the user decides: a cleared goal can come back after a reconnect; late recap, send and model replies change small things in another session (both versions); on the web, a tab clicked during start-up can be overridden. Found by GA64.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [~] **GF436** Security fixes, medium to high priority, both versions: the user decides. Details are held locally. Found by GA64.
-- [ ] **GF437** Security fixes, medium to low priority, mostly on the web: the user decides. Details are held locally. Found by GA64.
+- [~] **GF437** Security fixes, medium to low priority, mostly on the web: the user decides. Details are held locally. Found by GA64.
 - [-] **GF438** In both versions: opening a customization preview that adds a database migration upgrades the real databases, and a later release with the same number then skips its own migration. High priority. The user decides. Found by GA65.
   - TS: `MIGRATIONS_DIR` and the version check in `lib/server/db.ts`. Rust: `apply_migrations` in `claudius-core/src/db.rs`. Accept: a preview leaves every real database unchanged (for example by using copies), and a later official migration with that number still runs.
   - GA47: only the highest number is stored, so a lower or equal one added later is skipped.
@@ -976,8 +976,8 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF489** The goal card looks for `ProposeGoal`, now `SetGoal`, and for a JSON result that is a sentence. Low priority. Both versions, the user decides. Found by GA73.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF490** Security hardening, low priority, both versions: the user decides, with GF465. Details are held locally. Found by GA73.
-- [ ] **GF491** One test that checks our tool names, message subtypes, task statuses and result phrases against each new SDK, so that renames like GF466, GF487 and GF489 fail at the update. Medium to low priority. Found by GA73.
+- [~] **GF490** Security hardening, low priority, both versions: the user decides, with GF465. Details are held locally. Found by GA73.
+- [~] **GF491** One test that checks our tool names, message subtypes, task statuses and result phrases against each new SDK, so that renames like GF466, GF487 and GF489 fail at the update. Medium to low priority. Found by GA73.
   - Accept: a manifest read by one Vitest test; each exception gives its reason; the CLI binary is read once, with time and memory limits.
 - [-] **GF494** Schedule shows the previous job's runs under the next job's name until the new list arrives, and for good if that read fails. Medium to low priority. Both versions, the user decides. Found by GA49.
   - Accept: hold the second job's read: the first job's runs go at once; fail it: an error shows, not "No runs yet."
@@ -1072,7 +1072,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [-] **GF516** Fork worktrees are never removed and nothing says so: each `/fork` leaves a full checkout and a branch after its chat is deleted. Low to medium priority. Both versions, the user decides. Found by GA78.
   - Accept: deleting such a chat names the worktree and offers to remove it; uncommitted work is never removed without asking.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF517** Rust only, low priority: a running fork may show as resting after you leave the chat and return (`load_sessions` in `claudius-app/src/shell.rs`, unconfirmed); and reopening a fork while its delete fails resumes it in the main checkout (`claudius-server/src/sessions.rs`, with GF498). Found by GA78.
+- [~] **GF517** Rust only, low priority: a running fork may show as resting after you leave the chat and return (`load_sessions` in `claudius-app/src/shell.rs`, unconfirmed); and reopening a fork while its delete fails resumes it in the main checkout (`claudius-server/src/sessions.rs`, with GF498). Found by GA78.
 - [-] **GF527** Popped-out chats come back nowhere after a restart, neither as a window nor as a tab; only Sessions lists them. Low to medium priority. Both versions, the user decides. Found by GA61.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF528** On a machine without Node, the installed web app starts but its per-workspace database can't open: titles, drafts and notifications are lost and may just look empty. The README asks only for `git`. High priority. TS only (installer, scripts, README), the user decides. Found by GA80.
@@ -1517,7 +1517,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
 - [-] **GF743** Low priority: a stop while a memory is created leaves it out of `MEMORY.md`, and trying again says the file exists; a stop while a workspace icon is replaced leaves none or a broken one. Both versions, the user decides. Found by GA118, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF744** Security fix, both versions, low priority: the user decides, with GF440 and GF260. Details are held locally. Found by GA118.
+- [~] **GF744** Security fix, both versions, low priority: the user decides, with GF440 and GF260. Details are held locally. Found by GA118.
 - [x] **GF745** The note Claude gets after a recovered turn can hold a stand-in character where the TS sends half an emoji, when a tool target is cut at 120 characters. Rust only, low priority; with GF351, GF482 and GF579. Found by GA120, by reading.
   - TS: `clip` in `lib/server/thinking-replay-recovery.ts`. Rust: `clip` in `claudius-core/src/thinking_replay.rs`, `write_line` in `claudius-agent/src/query.rs`.
   - Accept: with the fake CLI, a target with an emoji at the cut gives the same stdin bytes as the TS.
@@ -1548,7 +1548,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF759** Removing the only picture of a restored draft isn't saved, so it comes back. Low priority. Both versions, the user decides. Found by GA62, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF762** The Rust writes a private stand-in character where the TS writes half an emoji: long permission reasons sent to the page, requests from the native app, lines to the CLI. Rust only, low priority; one cause with GF745. Found by GA123, by reading.
+- [~] **GF762** The Rust writes a private stand-in character where the TS writes half an emoji: long permission reasons sent to the page, requests from the native app, lines to the CLI. Rust only, low priority; one cause with GF745. Found by GA123, by reading.
   - Rust: the plain `claudius_agent::js::stringify` at `write_line` (`claudius-agent/src/query.rs`), the SSE writer and `json()` in `claudius-server/src/sessions.rs`, `post_json` in `claudius-client/src/queue.rs`.
   - Accept: each writes the same bytes as `JSON.stringify` for a string ending in half an emoji.
 - [x] **GF763** Saving scheduled jobs, accounts, `.mcp.json` or stored agents turns a stored half emoji into U+FFFD. Rust only, low priority; with GF579, after GF482. Found by GA123, by reading.
