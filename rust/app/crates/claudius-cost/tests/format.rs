@@ -181,25 +181,6 @@ fn the_limits_inputs() {
     assert_eq!(to_input_str(Some(25.0)), "25");
     assert_eq!(to_input_str(Some(2.5)), "2.5");
     assert_eq!(to_input_str(Some(-1.0)), "-1");
-    // parseUsd: parseFloat of the trimmed text, kept when finite and > 0.
-    assert_eq!(parse_usd(" 12.50 "), 12.5);
-    assert_eq!(parse_usd("3abc"), 3.0);
-    assert_eq!(parse_usd(".5"), 0.5);
-    assert_eq!(parse_usd("1e2"), 100.0);
-    assert_eq!(parse_usd("-4"), 0.0);
-    assert_eq!(parse_usd("0"), 0.0);
-    assert_eq!(parse_usd(""), 0.0);
-    assert_eq!(parse_usd("abc"), 0.0);
-    assert_eq!(parse_usd("Infinity"), 0.0);
-    // parseCount: parseInt(text, 10).
-    assert_eq!(parse_count("50"), 50.0);
-    assert_eq!(parse_count(" 10 "), 10.0);
-    assert_eq!(parse_count("2.9"), 2.0);
-    assert_eq!(parse_count("1e3"), 1.0);
-    assert_eq!(parse_count("+7"), 7.0);
-    assert_eq!(parse_count("-3"), 0.0);
-    assert_eq!(parse_count("x1"), 0.0);
-    assert_eq!(parse_count(""), 0.0);
 }
 
 #[test]

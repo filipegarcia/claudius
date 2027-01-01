@@ -26,7 +26,7 @@ use claudius_agent::{folder, js};
 use claudius_core::js_string::{self, lossy};
 use claudius_core::safe_path::assert_absolute_user_path;
 use claudius_core::workspaces::{self as store, CreateInput};
-use claudius_core::{log, now_ms};
+use claudius_core::{caps, log, now_ms};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -282,6 +282,9 @@ async fn create(body: Bytes) -> Response {
         icon: b.get("icon").cloned(),
         defaults: b.get("defaults").cloned(),
     };
+    if let Some(why) = defaults_refusal(None, b.get("defaults")) {
+        return bad(&why);
+    }
     match store::create_raw(input) {
         Ok(ws) => json_text(StatusCode::CREATED, &ws),
         Err(e) => failed("", e),
@@ -312,6 +315,13 @@ async fn get_one(Path(id): Path<String>) -> Response {
         Ok(None) => not_found("not found"),
         Err(e) => failed("/[id]", e),
     }
+}
+
+/// Why `next` can't be a workspace's defaults: a limit it changes that isn't
+/// one ([`caps::defaults_problems`]).
+fn defaults_refusal(now: Option<&Value>, next: Option<&Value>) -> Option<String> {
+    let found = caps::defaults_problems(now, next);
+    found.into_iter().next().map(|(_, why)| why)
 }
 
 /// `navOrder`: an array of at most 64 strings, each 1–64 UTF-16 units.
@@ -347,6 +357,15 @@ async fn patch_one(Path(id): Path<String>, body: Bytes) -> Response {
         }
         // `body.rootPath = assertAbsoluteUserPath(body.rootPath)`: in place.
         b["rootPath"] = Value::String(root);
+    }
+    if b.get("defaults").is_some_and(Value::is_object) {
+        let now = match store::get_raw(&id) {
+            Ok(ws) => ws.and_then(|w| w.get("defaults").cloned()),
+            Err(e) => return failed("/[id]", e),
+        };
+        if let Some(why) = defaults_refusal(now.as_ref(), b.get("defaults")) {
+            return bad(&why);
+        }
     }
     match store::update_raw(&id, &b) {
         Ok(Some(ws)) => json_text(StatusCode::OK, &ws),

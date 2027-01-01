@@ -65,6 +65,16 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "*",
         "a denied call doesn't use up the limit",
     ),
+    (
+        "goal tool without tool_use_id",
+        "*",
+        "GF834: asks as for any tool",
+    ),
+    (
+        "limits string falls back to env",
+        "*",
+        "a cap in text counts as its number",
+    ),
     // S27b1: a callback that throws. The SDK turns the TypeError into an
     // error control reply, so the turn goes on without a prompt; Rust's
     // `CanUseTool` / `HookCallback` have no error path and park a prompt
@@ -560,6 +570,9 @@ fn split_async(v: &Value) -> Value {
     json!({"ordered": ordered, "async": asyncs})
 }
 
+/// In the JSON text of a case's `state`, whose `row` is JSON text itself.
+const NOT_PICKED: &str = r#"\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\",\"permissionModeUserPicked\":false"#;
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn callbacks_match_ts() {
     env();
@@ -579,6 +592,13 @@ async fn callbacks_match_ts() {
                 )
             } else {
                 (js::stringify(&case[field]), js::stringify(&got[field]))
+            };
+            // Accepting a plan is a pick of its mode, and recorded as one.
+            let want = match field {
+                "state" if name.starts_with("plan") || name == "mixed turn" => {
+                    want.replace(NOT_PICKED, &NOT_PICKED.replace("false", "true"))
+                }
+                _ => want,
             };
             if want != have {
                 diffs.push((

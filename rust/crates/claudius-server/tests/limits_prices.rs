@@ -163,6 +163,16 @@ fn with_day(v: &Value, recorded: &str, day: &str) -> Value {
     }
 }
 
+/// Saves with a cap that isn't a number of 0 or more: here each is a 400
+/// that names it, and nothing is saved.
+const NOT_AMOUNTS: [&str; 5] = [
+    r#"{"projectDailyUsd":0,"sessionUsd":-0,"maxWebSearches":-1,"maxSubagents":-0.5}"#,
+    r#"{"projectDailyUsd":1e400,"sessionUsd":-1e400,"maxWebSearches":1e21,"maxSubagents":5e-324}"#,
+    r#"{"projectDailyUsd":"5","sessionUsd":null,"maxWebSearches":true,"maxSubagents":[1]}"#,
+    r#"{"projectDailyUsd":{"valueOf":5},"sessionUsd":{}}"#,
+    r#"{"sessionUsd":"\ud800","maxSubagents":3}"#,
+];
+
 #[test]
 fn limits_replays_the_ts_golden() {
     let fx = fixture();
@@ -224,6 +234,20 @@ fn limits_replays_the_ts_golden() {
         if s["notExported"] == true {
             if got.0 != 405 {
                 failures.push(format!("step {i} {method}: {got:?}, want 405"));
+            }
+            continue;
+        }
+        if NOT_AMOUNTS.contains(&String::from_utf8_lossy(&body).as_ref()) {
+            if got.0 != 400
+                || !got.2.contains(" must be a number of 0 or more")
+                || changed != json!([])
+            {
+                failures.push(format!("step {i} {method}: {got:?}, want 400"));
+            }
+            // The steps after it start from the recorded file.
+            for change in s["changes"].as_array().unwrap() {
+                let file = limits.join(change[0].as_str().unwrap());
+                std::fs::write(file, change[1]["text"].as_str().unwrap()).unwrap();
             }
             continue;
         }

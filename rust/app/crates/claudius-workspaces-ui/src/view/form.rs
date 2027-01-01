@@ -80,6 +80,9 @@ impl FormSelect {
 
 /// The selects' classes: `px-2 py-1.5 text-xs` (WorkspaceForm.tsx:535,
 /// :554).
+/// What the sandbox does beside its own options.
+const SANDBOX_NOTE: &str = "Sandboxed commands run without asking, and where the sandbox can't start, commands run without it. In Bypass, other domains are reached without asking unless the allow-list is strict. Stricter values in your Claude Code settings win.";
+
 const SELECT_BOX: TextBox = TextBox::XS.pad(8., 6.);
 
 /// The model list's state (`GET /api/models`, ModelPicker.tsx `source="global"`).
@@ -1766,9 +1769,23 @@ impl WorkspaceForm {
                             "workspace-sandbox-strict",
                             Toggle::SandboxStrict,
                             "Strict allow-list",
-                            "Deny every domain not listed above (instead of adding to the defaults).",
+                            "Shell commands only: deny every domain not listed above (instead of adding to the defaults).",
                             cx,
                         )),
+                )
+                .child(check(
+                    "workspace-sandbox-stay-in",
+                    Toggle::SandboxStayIn,
+                    "Keep every command in the sandbox",
+                    "Claude can't run one outside it. Otherwise it can ask to, and Bypass, Auto or an allow rule answers yes.",
+                    cx,
+                ))
+                .child(
+                    hit("workspace-sandbox-note")
+                        .mt(px(8.))
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .child(SANDBOX_NOTE),
                 )
         });
         div()

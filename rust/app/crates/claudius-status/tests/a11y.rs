@@ -254,12 +254,12 @@ fn mode_live_region_announces_picker_and_shift_tab_changes() {
     assert_eq!(
         node(&mut cx, MODE_LIVE_ID).value(),
         Some(
-            "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+            "Permission mode: Plan \u{2014} Plan first \u{2014} file edits wait, but shell commands can still run and change files"
         )
     );
     assert_eq!(
         cx.update(|_, cx| view.read(cx).mode_announcement().to_owned()),
-        "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+        "Permission mode: Plan \u{2014} Plan first \u{2014} file edits wait, but shell commands can still run and change files"
     );
 
     // Shift+Tab's cycle (`cycle_mode`) moves `plan` -> `dontAsk`, and the
@@ -332,7 +332,7 @@ fn mode_live_region_unmounts_in_zen_and_starts_silent_on_remount() {
     assert_eq!(
         node(&mut cx, MODE_LIVE_ID).value(),
         Some(
-            "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+            "Permission mode: Plan \u{2014} Plan first \u{2014} file edits wait, but shell commands can still run and change files"
         )
     );
 }
