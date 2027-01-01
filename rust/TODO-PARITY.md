@@ -523,16 +523,16 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [~] **GF237** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA41.
   - Fixed in c5fdf1bb7. Reviewed; waiting for the combined check.
-- [ ] **GF238** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
-- [ ] **GF239** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
+- [~] **GF238** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
+- [~] **GF239** Security fix, both versions: the user decides. Details are held locally. Found by GA41.
   - GA138: new evidence, held locally.
-- [ ] **GF240** Security fix, both versions, with one part only in the native app: the user decides on the shared part. Details are held locally. Found by GA41.
+- [~] **GF240** Security fix, both versions, with one part only in the native app: the user decides on the shared part. Details are held locally. Found by GA41.
 - [ ] **GF241** Security fixes, low priority: the user decides. Details are held locally. Found by GA41.
 - [~] **GF242** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA27.
   - Fixed in cb4260ca0. Reviewed; waiting for the combined check.
 - [~] **GF243** Security fix, Rust only. Details are held locally until it is fixed. Found by GA27.
   - Fixed in b908198bd. Reviewed; waiting for the combined check.
-- [ ] **GF244** Security fix, both versions: the user decides. Details are held locally. Found by GA27.
+- [~] **GF244** Security fix, both versions: the user decides. Details are held locally. Found by GA27.
 - [ ] **GF245** Security fixes, both versions, lower priority: the user decides. Details are held locally. Found by GA27.
 - [x] **GF248** In both versions, publishing a customization overwrites files the user never edited: newer upstream files, uncommitted work in other worktrees under `.claude/worktrees/`, and Claudius's own state. High priority. The user decides. Found by GA42.
   - `computeDiff` never compares with the base version. TS: `lib/server/customization-publish.ts`, `customization-hash.ts`. Rust: `customizations.rs`, `customization_publish.rs`. Confirmed: by running the TS on test files, and by reading the Rust.
@@ -591,11 +591,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA65: see GF444, same fix.
 - [~] **GF261** Security fix, both versions, high priority: the user decides. Details are held locally. Found by GA43.
   - Fixed in c5fdf1bb7. Reviewed; waiting for the combined check.
-- [ ] **GF262** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
+- [~] **GF262** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
 - [~] **GF263** Security fix, both versions, to do first together with GF237: the user decides. Details are held locally. Found by GA43.
   - Fixed in c5fdf1bb7. Reviewed; waiting for the combined check.
-- [ ] **GF264** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
-- [ ] **GF265** Security fixes, both versions, low priority: the user decides. Details are held locally. Found by GA43.
+- [~] **GF264** Security fix, both versions: the user decides. Details are held locally. Found by GA43.
+- [~] **GF265** Security fixes, both versions, low priority: the user decides. Details are held locally. Found by GA43.
 - [ ] **GF266** In both versions, shortcuts added on the Keybindings page can't work in Claude Code: the page writes a flat list, and the CLI expects blocks with a context. A correct file shows as blank rows. High priority. The user decides. Found by GA43.
   - TS: `app/[workspaceId]/keybindings/page.tsx`, `lib/server/keybindings.ts`. Rust: `claudius-keybindings/src/types.rs`, `claudius-core/src/keybindings.rs`. Confirmed: from the CLI's own help and error text. Unconfirmed: that adding a row to a correct file disables the rest.
   - Accept: a file with two contexts shows every binding with its context; adding one keeps the others and writes the block format; a flat file is reported in Doctor and on the page.
@@ -1669,7 +1669,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Done 2027-01-01 in 5ca25dd23 and efc5bcf3c. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
 - [-] **GF805** The cost overview lists a workspace stored in another letter case as an unregistered folder. Low priority; with GF803. Both versions, the user decides. Found by GA46, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF806** Security fix, both versions, high to medium priority: the user decides, with GF503 and GF803. Details are held locally. Found by GA46.
+- [~] **GF806** Security fix, both versions, high to medium priority: the user decides, with GF503 and GF803. Details are held locally. Found by GA46.
 - [x] **GF807** Git page: Rollback or Delete can remove a file it shouldn't when git and the disk disagree on its name (an accented name committed in its decomposed form, or `A.txt` and `a.txt` in one repository on a Mac). Rollback reports an error, yet the file with your edit is gone. Medium to high priority (loses work); with GF252. Both versions, the user decides. Found by GA133, run with the TS functions in throwaway repositories.
   - Cause: `git clean` runs although the `checkout` before it failed. TS: `stagePaths` in `lib/server/git.ts`. Rust: `stage_paths` in `claudius-core/src/git.rs`.
   - Accept: Rollback restores the committed text or fails and leaves the file; Delete on a second name of a tracked file is refused or says so; no action on one name changes the other's edit without saying so.
@@ -1743,7 +1743,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF833** Bypass is offered in chats that weren't started in it, where Claude Code always refuses the switch. Medium to low priority; with GF68. Both versions, the user decides. Found by GA138, by reading. Don't simply pass `allowDangerouslySkipPermissions` always: it also widens plan mode.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF834** Security fixes, both versions, medium to high and low to medium priority: the user decides, with GF239 and GF779. Details are held locally. Found by GA138.
+- [~] **GF834** Security fixes, both versions, medium to high and low to medium priority: the user decides, with GF239 and GF779. Details are held locally. Found by GA138.
 - [-] **GF838** The Mac can go to sleep in the middle of a turn, which pauses it and can break its connection. Medium priority. Both desktop versions, the user decides: leave it, add a setting "Keep the Mac awake while Claude works", or do so only on mains power. Found by GA140, by reading; whether the CLI keeps the Mac awake itself is unknown.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [x] **GF843** The output styles Claudius offers don't match Claude Code's: "explanatory" and "concise" are saved in lowercase, "developer" doesn't exist, and Proactive and Learning are missing, so the chat probably stays in the default style although the choice is saved. Medium to high priority. Both versions, the user decides. Found by GA142, by reading and in the public docs; one recorded chat would settle it for 2.1.358.
@@ -1755,7 +1755,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF845** Some Settings rows do nothing in Claudius chats or have a wrong text (`showThinkingSummaries`, `idleCompaction`, `respectGitignore`, `defaultShell`, `prUrlTemplate`, the status line, `skipAutoPermissionPrompt`, `dialogExpiry`, `forceLoginGatewayUrl`); the status line refresh accepts 0 and 0.5, and `maxProseWidth` accepts less than 40. Low priority; with GF230. Both versions, the user decides. Found by GA142, by reading.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF846** A security fix, both versions, medium priority: the user decides. Details are held locally. Found by GA142.
+- [~] **GF846** A security fix, both versions, medium priority: the user decides. Details are held locally. Found by GA142.
 - [ ] **GF854** Logging out, shutting down, Quit in the Dock and closing the last window stop running work without a question or a note. Medium priority; with GF406. Both desktop versions, the user decides: leave it, ask only while something runs, or say at the next start which turns were cut. Found by GA143, by reading.
 - [x] **GF856** When the Rust server can write neither stdout nor stderr (full disk under `make up`, Electron gone, terminal closed), every log line panics: a failing route drops the connection, a background task ends, and a shutdown can skip its whole clean-up, so locks, `!` shells and previews can stay. High priority, Rust only. Found by GA122, by reading and with a small stand-in program.
   - Cause: `logging.rs` leaves tracing-subscriber's `log_internal_errors` on, which calls `eprintln!`; `main.rs` logs "shutting down" before `begin_exit()`. Node ignores such errors. Fix: turn it off, no bare `eprintln!` in the server, and `begin_exit()` before the log line.
@@ -1993,7 +1993,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [x] **GF974** Rust: when saving "goal achieved" fails, Claude is told there is no active goal, where the TS returns a tool error. Low priority, Rust only. Found by GA108, by reading. Accept: a failing write gives a tool error with SQLite's message.
   - Fixed in 2c16a90b9 (an earlier batch). `a_goal_write_that_fails_is_a_tool_error` passes.
   - Done 2027-01-01. Full check: fmt and clippy clean in both workspaces, 2,518 backend and 7,423 native tests passed.
-- [ ] **GF975** Security fix, medium priority; both versions, the user decides; with GF971. Details are held locally until it is fixed. Found by GA108.
+- [~] **GF975** Security fix, medium priority; both versions, the user decides; with GF971. Details are held locally until it is fixed. Found by GA108.
 - [x] **GF977** A crash inside a Rust route closes the connection without an answer, and on a reused connection the browser then sends the request again by itself: a fork, job, `!` command or publish can run twice. Medium priority, Rust only; after GF856, with GF871. Found by GA141: the browser's repeat was run in Chromium and Firefox with a stand-in, the crash path is by reading (`finish.rs`, `tests/client_gone.rs`). Fix: catch it in `finish::layer` and answer Next's empty 500; this reverses GF76's "a panic answers as today". Accept: a route that counts and then panics answers 500 on a reused connection, also with stdout and stderr closed, and the count is 1.
   - Plan (claimed 2026-12-31): Backend 1 lane, one batch on a server that keeps running; tests that fail without the fix.
   - Fixed in b7d7f80da.
@@ -2098,7 +2098,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
 - [-] **GF1013** "Account on hold" is shown as a temporary error while retrying. Low priority; TS and native, the user decides. Found by GA144, by reading (`lib/client/api-retry.ts`, `claudius-chat/src/spinner.rs`). Also trivial: old model names in examples and placeholders on ten pages.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF1014** Security fix for limits, medium to high priority. Both versions, the user decides. Found by GA144; with GF240. Details are held locally until it is fixed.
+- [~] **GF1014** Security fix for limits, medium to high priority. Both versions, the user decides. Found by GA144; with GF240. Details are held locally until it is fixed.
 - [x] **GF1015** A price row saved without a model name applies to every model that has no earlier match: "+ Add model rate" and Save makes the Cost page show $0 for all of them, as an empty name is contained in every id. Medium to high priority; TS, Rust and native, the user decides; with GF592, GF663 and GF1011. Found by GA95; the matching was run (`matchModelPricingRate`, `match_model_pricing_rate`). Accept: `{"": {}}` in the file leaves the list prices; an unnamed row with prices blocks Save; an unnamed empty row isn't written.
   - One shared rule covers GF1015, GF1016, GF1018, most of GF1020, GF592 and GF663: edit name-keyed lists as rows with their own id, build the object only on Save, and keep Save off while a name is blank, double or invalid.
   - Plan (claimed 2026-12-31): Backend 2 lane; the Rust server only, the TS and the web pages stay as they are. Saves that lose data first, then imports, then prices and caps.
@@ -2184,7 +2184,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [-] **GF1045** Cancelling an import that is working is answered "ok", but the import still finishes. Low priority, as both apps disable the button then; both versions, the user decides. Found by GA168; run on the TS. Accept: nothing more is written after Cancel.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF1046** Security fixes for the settings import, medium priority; partly both versions, partly TS only, the user decides. Found by GA168. Details are held locally until they are fixed.
+- [~] **GF1046** Security fixes for the settings import, medium priority; partly both versions, partly TS only, the user decides. Found by GA168. Details are held locally until they are fixed.
 - [x] **GF1047** Shelve on a staged rename leaves neither file on disk and keeps the old name staged as deleted; with GF958 the next commit of any file then deletes it. High priority. Both versions, the user decides. Found by GA164; reproduced with plain git 2.50.1. `git stash pop` brings the content back, but with a rename/delete conflict.
   - Web `git/page.tsx` (`git stash push ... -- <path>`), native `claudius-git/src/menu.rs`. Fix: `git reset -q -- <old> <new>`, then `git stash push --include-untracked` on both names (tested; naming both without the reset fails). Accept: after Shelve on a staged rename the old file is back, nothing is staged, and the stash holds the change.
   - Plan (claimed 2026-12-31): Backend 2 lane, one batch with GF730 to GF731; Rust only, tests that fail without the fix.
