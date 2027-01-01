@@ -607,3 +607,27 @@ fn task_orphan_hunt_pages_once_per_cursor_and_recovers_on_unreadable_page() {
         other => panic!("expected ToolUse, got {other:?}"),
     }
 }
+
+/// GF510: the workspace of a chat in a git worktree, which only the Rust
+/// server names, reaches the session list, live or only on disk.
+#[test]
+fn the_session_list_keeps_the_workspace_of_a_worktree_chat() {
+    let mut env = FixedEnv::new(NOW);
+    let mut s = ChatState::new("tab-worktree");
+    let fx = s.refresh_session_list(&mut env);
+    for r in fetches(&fx) {
+        let body = if r.url.starts_with("/api/sessions/all") {
+            r#"{"sessions":[{"sessionId":"disk","cwd":"/t","workspaceRoot":"/w"},{"sessionId":"own","cwd":"/w"}]}"#
+        } else {
+            r#"[{"id":"live","cwd":"/t","workspaceRoot":"/w"}]"#
+        };
+        s.fetch_settled(r.id, ok(body), &mut env);
+    }
+    let root = |id: &str| {
+        let row = s.sessions.iter().find(|r| r["id"] == id).unwrap();
+        row.get("workspaceRoot").cloned()
+    };
+    assert_eq!(root("disk"), Some(json!("/w")));
+    assert_eq!(root("live"), Some(json!("/w")));
+    assert_eq!(root("own"), None);
+}

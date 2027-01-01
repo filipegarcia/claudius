@@ -627,8 +627,12 @@ pub fn respond(
     let projects = node_path::resolve(&[&node_path::join(&[home, ".claude", "projects"])]);
     let mut all = project_folders::of(&projects, dir).unwrap_or_default();
     // The chats in its git worktrees too (GF510). Like the SDK's list, this
-    // leaves out those of a deleted one.
-    for worktree in sessions_list::git_worktrees(dir) {
+    // leaves out those of a deleted one. No workspace is a relative folder,
+    // which would be looked up from the server's own.
+    let worktrees = dir
+        .starts_with('/')
+        .then(|| sessions_list::git_worktrees(dir));
+    for worktree in worktrees.into_iter().flatten() {
         let more = project_folders::of(&projects, &worktree).unwrap_or_default();
         all.extend(
             more.into_iter()
