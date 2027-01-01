@@ -372,8 +372,11 @@ mod tests {
         t.set_chat(None);
         assert!(held.upgrade().is_none());
         let next = Arc::new(base());
-        let (_, c) = t.inner.lock().unwrap().revisions.read(&next, Some(r1));
-        assert_eq!(c, Changed::Everything);
+        // Also for the second reader, once the new chat has a revision.
+        for _ in 0..2 {
+            let (_, c) = t.inner.lock().unwrap().revisions.read(&next, Some(r1));
+            assert_eq!(c, Changed::Everything);
+        }
     }
 
     #[test]
