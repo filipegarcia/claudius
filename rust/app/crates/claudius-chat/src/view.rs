@@ -638,6 +638,8 @@ pub struct TranscriptView {
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
+    /// Whether the last draw had a row that the tick changes ([`ticks`]).
+    tick_drawn: bool,
     rows_built: usize,
     /// The thumbnail open in the lightbox (U05h).
     lightbox: Option<lightbox::Zoom>,
@@ -809,6 +811,7 @@ impl TranscriptView {
             tab_slot: TabSlot::default(),
             ticker: None,
             ticks: 0,
+            tick_drawn: false,
             rows_built: 0,
             lightbox: None,
             lightbox_picture: None,
@@ -1569,7 +1572,11 @@ impl TranscriptView {
                     cx.background_executor().timer(Duration::from_secs(1)).await;
                     let alive = this.update(cx, |this, cx| {
                         this.ticks += 1;
-                        cx.notify();
+                        // A row scrolled out of the list shows the time
+                        // when it is next drawn.
+                        if this.tick_drawn {
+                            cx.notify();
+                        }
                         this.sync_ticker(cx);
                     });
                     if alive.is_err() {
@@ -2791,6 +2798,7 @@ impl TranscriptView {
         let Some(row) = self.transcript.rows.get(ix).cloned() else {
             return self.render_tail(ix);
         };
+        self.tick_drawn |= ticks(&row, self.clock_ms());
         let c = Colors::of(self.theme);
         let (col, text) = self.chat_column(window);
         let key = row.key();
@@ -2971,6 +2979,8 @@ impl TranscriptView {
         let c = Colors::of(self.theme);
         let (col, text) = self.chat_column(window);
         let rows: Vec<Row> = self.transcript.rows[g.row..g.pills_end].to_vec();
+        let now = self.clock_ms();
+        self.tick_drawn |= rows.iter().any(|r| ticks(r, now));
         let mut inner = div().flex().flex_col().py(px(8.));
         let mut key = String::new();
         self.in_pin = true;
@@ -4758,6 +4768,7 @@ impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
         preview_view::lock(&self.previews).page_drawn = false;
+        self.tick_drawn = false;
         // The rows render after this, in this frame's layout.
         self.a11y_on = self.a11y_always || window.is_a11y_active();
         self.a11y_log.borrow_mut().clear();

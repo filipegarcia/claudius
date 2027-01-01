@@ -6,6 +6,7 @@
 #![cfg(target_os = "macos")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use claudius_chat::cards::FileLink;
 use claudius_chat::find_highlight::FindHighlight;
@@ -270,4 +271,41 @@ fn a_chat_with_a_web_page_is_drawn_each_time() {
     toggle(&mut ui);
     assert!(ui.cx.debug_bounds("html-preview-frame").is_none());
     assert_eq!(ui.draw(|_| {}).0, 0, "its page is closed");
+}
+
+/// A running card's timer draws the chat while the card is in view only.
+#[test]
+fn a_running_card_out_of_view_draws_nothing() {
+    let mut app = app();
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Build it.");
+    s.tool("msg_1", "toolu_1", "Bash", json!({"command": "make"}));
+    for i in 0..40 {
+        s.user(&format!("Prompt number {i}, long enough to take a line."));
+    }
+    let src = FixtureTranscripts::new();
+    src.insert("s", &s.lines());
+    let mut ui = open(&mut app, Arc::new(src), "s");
+    assert!(
+        ui.chat.read_with(ui.cx, |v, _| v.ticking()),
+        "its timer runs"
+    );
+    let ten_seconds = |ui: &mut Ui| {
+        let drawn = |ui: &mut Ui| ui.cx.update(|window, _| window.frames_drawn());
+        let before = drawn(ui);
+        for _ in 0..10 {
+            ui.cx.executor().advance_clock(Duration::from_secs(1));
+            ui.cx.run_until_parked();
+        }
+        drawn(ui) - before
+    };
+    let away = ten_seconds(&mut ui);
+    // (The scrollbar, shown as the chat opened, draws a few.)
+    assert!(away < 10, "{away} draws in ten seconds");
+    let list = ui.chat.read_with(ui.cx, |v, _| v.list_state().clone());
+    list.scroll_to(gpui::ListOffset::default());
+    ui.chat.update(ui.cx, |_, cx| cx.notify());
+    ui.cx.run_until_parked();
+    assert!(ten_seconds(&mut ui) >= 10, "in view it counts");
 }
