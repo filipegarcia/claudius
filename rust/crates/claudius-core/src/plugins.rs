@@ -598,6 +598,84 @@ pub fn lint_marketplace_name(name: &str, source: &Value) -> Option<String> {
     None
 }
 
+/// The official marketplace's GitHub source.
+pub const OFFICIAL_MARKETPLACE_REPO: &str = "anthropics/claude-plugins-official";
+
+/// Anthropic's website hosts: the apex domains and these subdomains. Not every
+/// subdomain: one such as `downloads.claude.ai` can serve a catalog.
+const ANTHROPIC_WEB_APEXES: [&str; 3] = ["claude.com", "claude.ai", "anthropic.com"];
+const ANTHROPIC_WEB_SUBDOMAINS: [&str; 5] = ["www", "docs", "code", "support", "help"];
+
+/// Classification of an Anthropic web URL (plugin-ref-lint.ts:265).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnthropicUrlKind {
+    Website,
+    OfficialRepo,
+}
+
+/// `anthropicWebUrlKind(url)` (CC 2.1.346): a page of an Anthropic website, or
+/// the official repository's HTML pages (its root, `/tree/…`, `/blob/…`
+/// without `?raw=true`). `None` for anything else, raw catalog URLs included.
+pub fn anthropic_web_url_kind(url: &str) -> Option<AnthropicUrlKind> {
+    let parsed = url::Url::parse(js::trim(url)).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let host = host.strip_suffix('.').unwrap_or(&host);
+    for apex in ANTHROPIC_WEB_APEXES {
+        let sub = host.strip_suffix(apex).map(|p| p.strip_suffix('.'));
+        if host == apex
+            || sub
+                .flatten()
+                .is_some_and(|s| ANTHROPIC_WEB_SUBDOMAINS.contains(&s))
+        {
+            return Some(AnthropicUrlKind::Website);
+        }
+    }
+    if host != "github.com" && host != "www.github.com" {
+        return None;
+    }
+    let path = parsed.path().to_ascii_lowercase();
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let [owner, repo, rest @ ..] = segments.as_slice() else {
+        return None;
+    };
+    if *owner != "anthropics"
+        || repo.strip_suffix(".git").unwrap_or(repo) != "claude-plugins-official"
+    {
+        return None;
+    }
+    let raw = || {
+        parsed
+            .query_pairs()
+            .find(|(k, _)| k == "raw")
+            .is_some_and(|(_, v)| v == "true")
+    };
+    let html = match rest.first() {
+        None => true,
+        Some(view) => matches!(*view, "tree" | "blob") && !raw(),
+    };
+    html.then_some(AnthropicUrlKind::OfficialRepo)
+}
+
+/// `lintMarketplaceUrl(url)` (CC 2.1.346): why this URL can't be a
+/// marketplace, or `None`.
+pub fn lint_marketplace_url(url: &str) -> Option<String> {
+    let trimmed = js::trim(url);
+    let what = match anthropic_web_url_kind(trimmed)? {
+        AnthropicUrlKind::Website => {
+            "is an Anthropic website, so it can't be used as a plugin marketplace"
+        }
+        AnthropicUrlKind::OfficialRepo => {
+            "is the official marketplace's GitHub page, not a marketplace.json URL"
+        }
+    };
+    Some(format!(
+        "{trimmed} {what}. To add the official marketplace, use the GitHub source {OFFICIAL_MARKETPLACE_REPO}."
+    ))
+}
+
 // ─── marketplace-settings.ts ─────────────────────────────────────────────
 
 /// `sourceKind(source)`: an object's string `source`.
@@ -754,11 +832,11 @@ pub fn validate_add_source(source: &Value) -> std::result::Result<(), String> {
             }
         }
         Some("url") => {
-            if field("url").is_some_and(|u| u.starts_with("http://") || u.starts_with("https://")) {
-                Ok(())
-            } else {
-                Err("URL source needs an http(s) marketplace.json URL.".into())
-            }
+            let http = |u: &&str| u.starts_with("http://") || u.starts_with("https://");
+            let Some(url) = field("url").filter(http) else {
+                return Err("URL source needs an http(s) marketplace.json URL.".into());
+            };
+            lint_marketplace_url(url).map_or(Ok(()), Err)
         }
         _ => Err("Unsupported source kind for add; edit settings.json directly.".into()),
     }
@@ -1330,6 +1408,37 @@ pub fn remove_policy_marketplace_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GF124: a page of an Anthropic website is no marketplace.
+    #[test]
+    fn an_anthropic_page_is_refused_as_a_marketplace() {
+        let add = |url: &str| validate_add_source(&json!({"source": "url", "url": url}));
+        let official = "To add the official marketplace, use the GitHub source anthropics/claude-plugins-official.";
+        assert_eq!(
+            add("https://claude.com/plugins"),
+            Err(format!(
+                "https://claude.com/plugins is an Anthropic website, so it can't be used as a plugin marketplace. {official}"
+            ))
+        );
+        let repo = "https://github.com/anthropics/claude-plugins-official";
+        for page in [repo.to_owned(), format!("{repo}/tree/main")] {
+            assert_eq!(
+                add(&page),
+                Err(format!(
+                    "{page} is the official marketplace's GitHub page, not a marketplace.json URL. {official}"
+                ))
+            );
+        }
+        for url in [
+            "https://raw.githubusercontent.com/anthropics/claude-plugins-official/main/.claude-plugin/marketplace.json",
+            "https://downloads.claude.ai/marketplace.json",
+            "https://github.com/anthropics/claude-plugins-official/blob/main/m.json?raw=true",
+            "https://claude.com@example.org/marketplace.json",
+            "https://claude.com.example.org/marketplace.json",
+        ] {
+            assert_eq!(add(url), Ok(()), "{url}");
+        }
+    }
 
     #[test]
     fn proto_assignment_adds_no_key() {
