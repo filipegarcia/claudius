@@ -110,11 +110,56 @@ fn measured_wrap_boundaries(
     result
 }
 
+/// Claudius GP34: how a line wrapped before one edit within it. Only the rows
+/// near the edit are measured again.
+#[derive(Clone, Copy)]
+struct Edited<'a> {
+    line: &'a LineItem,
+    /// Where the edit starts in the line, and how much it took and put.
+    start: usize,
+    removed: usize,
+    inserted: usize,
+}
+
+impl Edited<'_> {
+    /// Whether the line's rows can be kept for `text` at this width and indent.
+    fn applies(&self, text: &str, width: Pixels, indent: usize) -> bool {
+        self.line.lines_len() > 1
+            && self.line.indent as usize == indent
+            && self.line.valid_widths.contains(width)
+            && self.line.len + self.inserted == text.len() + self.removed
+    }
+
+    /// The rows up to one before the edit's: a word it changed may now end
+    /// on the row above.
+    fn rows_before(&self) -> &[Range<usize>] {
+        let rows = &self.line.wrapped_lines;
+        let row = rows.partition_point(|row| row.end <= self.start);
+        &rows[..row.min(rows.len() - 1).saturating_sub(1)]
+    }
+
+    /// The breaks after `end`, if the line also broke there before the edit.
+    fn breaks_after(&self, end: usize) -> Option<impl Iterator<Item = usize>> {
+        if end <= self.start + self.inserted {
+            return None;
+        }
+        let rows = &self.line.wrapped_lines;
+        let old_end = end - self.inserted + self.removed;
+        let row = rows.binary_search_by_key(&old_end, |row| row.end).ok()?;
+        let after = rows[row + 1..]
+            .split_last()
+            .map_or(&[][..], |(_, rows)| rows);
+        let (removed, inserted) = (self.removed, self.inserted);
+        Some(after.iter().map(move |row| row.end - removed + inserted))
+    }
+}
+
 /// Preserve the measured comparisons that make these breaks valid at nearby widths.
 fn measured_wrap(
     text: &str,
     width: Pixels,
     wrapping_indent: WrappingIndent,
+    edited: Option<Edited>,
     mut measure: impl FnMut(&str) -> Pixels,
 ) -> MeasuredWrap {
     #[cfg(test)]
@@ -147,6 +192,19 @@ fn measured_wrap(
     let mut result = Vec::new();
     let mut first = 0;
     let mut start = 0;
+    let edited = edited.filter(|e| e.applies(text, width, indent));
+    if let Some(edited) = &edited
+        && let Some(row) = edited.rows_before().last()
+        && let Ok(ix) = ends.binary_search(&row.end)
+    {
+        valid_widths = edited.line.valid_widths;
+        result.extend(edited.rows_before().iter().map(|row| gpui::Boundary {
+            ix: row.end,
+            next_indent: indent as u32,
+        }));
+        first = ix + 1;
+        start = row.end;
+    }
     while first < ends.len() {
         let available = if start == 0 {
             width
@@ -220,6 +278,16 @@ fn measured_wrap(
             ix: end,
             next_indent: indent as u32,
         });
+        if let Some(edited) = &edited
+            && let Some(breaks) = edited.breaks_after(end)
+        {
+            valid_widths.intersect(edited.line.valid_widths);
+            result.extend(breaks.map(|ix| gpui::Boundary {
+                ix,
+                next_indent: indent as u32,
+            }));
+            break;
+        }
         first = ends.partition_point(|&ix| ix <= end);
         start = end;
     }
@@ -567,7 +635,7 @@ impl TextWrapper {
             range,
             new_text,
             reuse_widths,
-            &mut |line_str, wrap_width, line_start| {
+            &mut |line_str, wrap_width, line_start, edited| {
                 let mut fragments = Vec::new();
                 let mut offset = 0;
                 let first = metrics.partition_point(|(r, _)| r.end <= line_start);
@@ -591,7 +659,7 @@ impl TextWrapper {
                     offset = range.end;
                 }
                 if fragments.is_empty() {
-                    return measured_wrap(line_str, wrap_width, wrapping_indent, |text| {
+                    return measured_wrap(line_str, wrap_width, wrapping_indent, edited, |text| {
                         measurements.borrow_mut().measure(text, || {
                             let layout = text_system.layout_line(
                                 text,
@@ -716,7 +784,7 @@ impl TextWrapper {
             range,
             new_text,
             false,
-            &mut |text, width, start| MeasuredWrap::uncached(wrap_line(text, width, start)),
+            &mut |text, width, start, _| MeasuredWrap::uncached(wrap_line(text, width, start)),
         );
     }
 
@@ -729,7 +797,7 @@ impl TextWrapper {
         reuse_widths: bool,
         wrap_line: &mut F,
     ) where
-        F: FnMut(&str, Pixels, usize) -> MeasuredWrap,
+        F: FnMut(&str, Pixels, usize, Option<Edited>) -> MeasuredWrap,
     {
         // Remove the old changed lines.
         let buffer_line_count = self.lines_count();
@@ -747,6 +815,15 @@ impl TextWrapper {
         let mut new_lines = Vec::with_capacity(new_end_row.saturating_sub(new_start_row) + 1);
         let wrap_width = self.wrap_width;
         let mut previous = self.lines.iter();
+        let edited = (start_row == end_row && new_start_row == new_end_row)
+            .then(|| self.line(start_row))
+            .flatten()
+            .map(|line| Edited {
+                line,
+                start: range.start - self.text.line_start_offset(start_row),
+                removed: range.len(),
+                inserted: new_text.len(),
+            });
         debug_assert!(!reuse_widths || (new_start_row == 0 && range == &(0..self.text.len())));
 
         // line not contains `\n`.
@@ -773,8 +850,12 @@ impl TextWrapper {
                     WrappingIndent::Same => {
                         // Here only have wrapped line, if there is no wrap meet, the `line_wraps`
                         // result will empty.
-                        let measured =
-                            wrap_line(&line_str, wrap_width, changed_text.line_start_offset(row));
+                        let measured = wrap_line(
+                            &line_str,
+                            wrap_width,
+                            changed_text.line_start_offset(row),
+                            edited,
+                        );
                         valid_widths.intersect(measured.valid_widths);
                         for boundary in measured.boundaries {
                             wrapped_lines.push(prev_boundary_ix..boundary.ix);
@@ -785,8 +866,12 @@ impl TextWrapper {
                     WrappingIndent::None => {
                         // The first visual line keeps the line's leading indentation, so it is
                         // wrapped as is.
-                        let boundaries =
-                            wrap_line(&line_str, wrap_width, changed_text.line_start_offset(row));
+                        let boundaries = wrap_line(
+                            &line_str,
+                            wrap_width,
+                            changed_text.line_start_offset(row),
+                            None,
+                        );
                         valid_widths.intersect(boundaries.valid_widths);
                         if let Some(first_ix) = boundaries.boundaries.first().map(|b| b.ix) {
                             wrapped_lines.push(prev_boundary_ix..first_ix);
@@ -796,6 +881,7 @@ impl TextWrapper {
                                 &line_str[first_ix..],
                                 wrap_width,
                                 changed_text.line_start_offset(row) + first_ix,
+                                None,
                             );
                             valid_widths.intersect(continuation.valid_widths);
                             for boundary in continuation.boundaries {

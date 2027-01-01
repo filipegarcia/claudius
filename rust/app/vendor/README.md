@@ -670,6 +670,18 @@ path, a URL, a bash-mode path, a long path, a hyphen and a space) in the
 composer at Chromium's widths. This part can go once gpui-kit's input breaks
 lines as Blink does; that test must still pass.
 
+GP34: a key in a long line costs what is near it, not the whole line.
+`measured_wrap` measures from one row before the edit until a break falls
+where the line already broke, and keeps the rows around
+(`src/input/editor/display_map/text_wrapper.rs`, `Edited`); a line with inline
+elements, or whose indent changed, is wrapped whole as before. `layout_lines`
+(`src/input/base/element.rs`) shapes the rows in view, a few around them, and
+those around a caret that is out of view; the others only hold their text's
+place (`InputLine::unshaped`). Tested in
+`claudius-composer/tests/long_line.rs`, which counts the lines CoreText lays
+out and compares random edits with a full wrap. It can go once gpui-kit does
+the same; that test must still pass.
+
 U22a, U22f3: a markdown `TextView`'s laid-out text for an accessibility
 tree. gpui-base kept no layout an app could read, so the transcript's
 accessibility nodes had only their text block's bounds and no text runs for

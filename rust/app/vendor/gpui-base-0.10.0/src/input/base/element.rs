@@ -1414,23 +1414,24 @@ impl<M: InputModeKind> TextElement<M> {
     /// - visible_range: The visible range is based on unwrapped lines (Zero based).
     /// - visible_buffer_lines: Indices of non-hidden buffer lines within the visible range.
     /// - visible_top: The top position of the first visible line in the scroll viewport.
+    /// - display rows: the wrapped rows in the viewport.
     fn calculate_visible_range(
         &self,
         state: &InputBaseState<M>,
         line_height: Pixels,
         input_height: Pixels,
-    ) -> (Range<usize>, Vec<usize>, Pixels) {
+    ) -> (Range<usize>, Vec<usize>, Pixels, Range<usize>) {
         // Add extra rows to avoid showing empty space when scroll to bottom.
         let extra_rows = 1;
         if state.is_single_line() {
-            return (0..1, vec![0], px(0.));
+            return (0..1, vec![0], px(0.), 0..1);
         }
 
         let total_lines = state.display_map.wrap_row_count();
         let display_count = state.display_map.display_row_count();
         let buffer_line_count = state.display_map.buffer_line_count();
         if display_count == 0 || buffer_line_count == 0 {
-            return (0..0, Vec::new(), px(0.));
+            return (0..0, Vec::new(), px(0.), 0..0);
         }
 
         let mut scroll_top = if let Some(deferred_scroll_offset) = state.deferred_scroll_offset {
@@ -1491,7 +1492,12 @@ impl<M: InputModeKind> TextElement<M> {
             }
         }
 
-        (visible_range, visible_buffer_lines, visible_top)
+        (
+            visible_range,
+            visible_buffer_lines,
+            visible_top,
+            first_display..last_display + 1,
+        )
     }
 
     /// Return (line_number_width, line_number_len)
@@ -2279,7 +2285,7 @@ impl<M: InputModeKind> TextElement<M> {
                     .iter()
                     .any(|span| !cache.widths.contains_key(span.token()))
         });
-        let (visible, _, _) = self.calculate_visible_range(state, line_height, viewport);
+        let (visible, _, _, _) = self.calculate_visible_range(state, line_height, viewport);
         let start = state.text.line_start_offset(visible.start);
         let end = state.text.line_end_offset(visible.end.saturating_sub(1));
         let spans = state.token_spans();
@@ -2652,12 +2658,14 @@ impl<M: InputModeKind> TextElement<M> {
         state: &InputBaseState<M>,
         display_text: &Rope,
         last_layout: &LastLayout,
+        display_rows: Range<usize>,
         font_size: Pixels,
         runs: &[TextRun],
         bg_segments: &[(Range<usize>, Hsla)],
         whitespace_indicators: Option<WhitespaceIndicators>,
         window: &mut Window,
     ) -> Vec<LineLayout> {
+        use crate::input::display_map::InputLine;
         let is_single_line = state.is_single_line();
         if state.tokens_visible() {
             return Self::layout_token_lines(state, last_layout, font_size, runs, window);
@@ -2717,6 +2725,25 @@ impl<M: InputModeKind> TextElement<M> {
         // only cover visible (non-folded) lines.
         let mut run_offset = 0;
 
+        // Claudius GP34: a long line has many rows out of view, which aren't
+        // shaped. A few around the viewport are, for a drag past its edge,
+        // and while the caret is out of view what it scrolls to. Aligned text
+        // needs every row's width.
+        const AROUND: usize = 3;
+        let caret = state
+            .display_map
+            .offset_to_display_row(state.cursor(), state.cursor_line_end_affinity);
+        let page = if display_rows.contains(&caret) {
+            1
+        } else {
+            display_rows.len()
+        };
+        let in_view = |row: usize| {
+            last_layout.text_align != TextAlign::Left
+                || row + AROUND >= display_rows.start && row < display_rows.end + AROUND
+                || row.abs_diff(caret) <= page
+        };
+
         for (vi, &buffer_line) in last_layout.visible_buffer_lines.iter().enumerate() {
             let line_text: String = display_text.slice_line(buffer_line).into();
             let line_item = state
@@ -2726,10 +2753,17 @@ impl<M: InputModeKind> TextElement<M> {
 
             debug_assert_eq!(line_item.len(), line_text.len());
 
-            let mut wrapped_lines: SmallVec<[ShapedLine; 1]> = SmallVec::with_capacity(1);
+            let mut wrapped_lines: SmallVec<[InputLine; 1]> = SmallVec::with_capacity(1);
+            let first_row = state.display_map.buffer_line_to_display_row(buffer_line);
             let mut line_has_background = false;
 
-            for range in &line_item.wrapped_lines {
+            for (ix, range) in line_item.wrapped_lines.iter().enumerate() {
+                // The first row's indent is every row's.
+                if ix > 0 && !in_view(first_row + ix) {
+                    let text = line_text[range.clone()].to_string();
+                    wrapped_lines.push(InputLine::unshaped(text.into()));
+                    continue;
+                }
                 let line_runs = runs_for_range(runs, run_offset, &range);
                 let line_runs = if bg_segments.is_empty() {
                     line_runs
@@ -2750,7 +2784,7 @@ impl<M: InputModeKind> TextElement<M> {
                 expand_tabs(&mut shaped_line, tab_stop);
 
                 line_has_background |= has_background(&line_runs);
-                wrapped_lines.push(shaped_line);
+                wrapped_lines.push(shaped_line.into());
             }
 
             // Use the first visual line's indentation width for continuation lines.
@@ -2766,7 +2800,7 @@ impl<M: InputModeKind> TextElement<M> {
             };
 
             let line_layout = LineLayout::new()
-                .lines(wrapped_lines)
+                .inline_lines(wrapped_lines)
                 .wrap_indent(wrap_indent)
                 .with_background(line_has_background)
                 .with_whitespaces(whitespace_indicators.clone());
@@ -3293,7 +3327,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
         );
         let state = self.state.read(cx);
 
-        let (visible_range, visible_buffer_lines, visible_top) =
+        let (visible_range, visible_buffer_lines, visible_top, display_rows) =
             self.calculate_visible_range(&state, line_height, bounds.size.height);
         let visible_start_offset = state.text.line_start_offset(visible_range.start);
         let visible_end_offset = state
@@ -3414,6 +3448,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
             &state,
             &display_text,
             &last_layout,
+            display_rows,
             text_size,
             &runs,
             &document_colors,

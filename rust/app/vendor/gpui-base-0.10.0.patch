@@ -1638,7 +1638,35 @@
                              TextAlign::Right => px(0.),
                              TextAlign::Center => CURSOR_WIDTH,
                          };
-@@ -1451,6 +1454,15 @@
+@@ -1411,23 +1414,24 @@
+     /// - visible_range: The visible range is based on unwrapped lines (Zero based).
+     /// - visible_buffer_lines: Indices of non-hidden buffer lines within the visible range.
+     /// - visible_top: The top position of the first visible line in the scroll viewport.
++    /// - display rows: the wrapped rows in the viewport.
+     fn calculate_visible_range(
+         &self,
+         state: &InputBaseState<M>,
+         line_height: Pixels,
+         input_height: Pixels,
+-    ) -> (Range<usize>, Vec<usize>, Pixels) {
++    ) -> (Range<usize>, Vec<usize>, Pixels, Range<usize>) {
+         // Add extra rows to avoid showing empty space when scroll to bottom.
+         let extra_rows = 1;
+         if state.is_single_line() {
+-            return (0..1, vec![0], px(0.));
++            return (0..1, vec![0], px(0.), 0..1);
+         }
+ 
+         let total_lines = state.display_map.wrap_row_count();
+         let display_count = state.display_map.display_row_count();
+         let buffer_line_count = state.display_map.buffer_line_count();
+         if display_count == 0 || buffer_line_count == 0 {
+-            return (0..0, Vec::new(), px(0.));
++            return (0..0, Vec::new(), px(0.), 0..0);
+         }
+ 
+         let mut scroll_top = if let Some(deferred_scroll_offset) = state.deferred_scroll_offset {
+@@ -1451,6 +1455,15 @@
          // directly to a display-row range.
          let viewport_top = (-scroll_top).max(px(0.));
          let viewport_bottom = viewport_top + input_height;
@@ -1654,7 +1682,109 @@
          let line_height_f = f32::from(line_height);
          let first_display =
              ((f32::from(viewport_top) / line_height_f).floor() as usize).min(display_count - 1);
-@@ -3222,10 +3234,12 @@
+@@ -1479,7 +1492,12 @@
+             }
+         }
+ 
+-        (visible_range, visible_buffer_lines, visible_top)
++        (
++            visible_range,
++            visible_buffer_lines,
++            visible_top,
++            first_display..last_display + 1,
++        )
+     }
+ 
+     /// Return (line_number_width, line_number_len)
+@@ -2267,7 +2285,7 @@
+                     .iter()
+                     .any(|span| !cache.widths.contains_key(span.token()))
+         });
+-        let (visible, _, _) = self.calculate_visible_range(state, line_height, viewport);
++        let (visible, _, _, _) = self.calculate_visible_range(state, line_height, viewport);
+         let start = state.text.line_start_offset(visible.start);
+         let end = state.text.line_end_offset(visible.end.saturating_sub(1));
+         let spans = state.token_spans();
+@@ -2640,12 +2658,14 @@
+         state: &InputBaseState<M>,
+         display_text: &Rope,
+         last_layout: &LastLayout,
++        display_rows: Range<usize>,
+         font_size: Pixels,
+         runs: &[TextRun],
+         bg_segments: &[(Range<usize>, Hsla)],
+         whitespace_indicators: Option<WhitespaceIndicators>,
+         window: &mut Window,
+     ) -> Vec<LineLayout> {
++        use crate::input::display_map::InputLine;
+         let is_single_line = state.is_single_line();
+         if state.tokens_visible() {
+             return Self::layout_token_lines(state, last_layout, font_size, runs, window);
+@@ -2705,6 +2725,25 @@
+         // only cover visible (non-folded) lines.
+         let mut run_offset = 0;
+ 
++        // Claudius GP34: a long line has many rows out of view, which aren't
++        // shaped. A few around the viewport are, for a drag past its edge,
++        // and while the caret is out of view what it scrolls to. Aligned text
++        // needs every row's width.
++        const AROUND: usize = 3;
++        let caret = state
++            .display_map
++            .offset_to_display_row(state.cursor(), state.cursor_line_end_affinity);
++        let page = if display_rows.contains(&caret) {
++            1
++        } else {
++            display_rows.len()
++        };
++        let in_view = |row: usize| {
++            last_layout.text_align != TextAlign::Left
++                || row + AROUND >= display_rows.start && row < display_rows.end + AROUND
++                || row.abs_diff(caret) <= page
++        };
++
+         for (vi, &buffer_line) in last_layout.visible_buffer_lines.iter().enumerate() {
+             let line_text: String = display_text.slice_line(buffer_line).into();
+             let line_item = state
+@@ -2714,10 +2753,17 @@
+ 
+             debug_assert_eq!(line_item.len(), line_text.len());
+ 
+-            let mut wrapped_lines: SmallVec<[ShapedLine; 1]> = SmallVec::with_capacity(1);
++            let mut wrapped_lines: SmallVec<[InputLine; 1]> = SmallVec::with_capacity(1);
++            let first_row = state.display_map.buffer_line_to_display_row(buffer_line);
+             let mut line_has_background = false;
+ 
+-            for range in &line_item.wrapped_lines {
++            for (ix, range) in line_item.wrapped_lines.iter().enumerate() {
++                // The first row's indent is every row's.
++                if ix > 0 && !in_view(first_row + ix) {
++                    let text = line_text[range.clone()].to_string();
++                    wrapped_lines.push(InputLine::unshaped(text.into()));
++                    continue;
++                }
+                 let line_runs = runs_for_range(runs, run_offset, &range);
+                 let line_runs = if bg_segments.is_empty() {
+                     line_runs
+@@ -2738,7 +2784,7 @@
+                 expand_tabs(&mut shaped_line, tab_stop);
+ 
+                 line_has_background |= has_background(&line_runs);
+-                wrapped_lines.push(shaped_line);
++                wrapped_lines.push(shaped_line.into());
+             }
+ 
+             // Use the first visual line's indentation width for continuation lines.
+@@ -2754,7 +2800,7 @@
+             };
+ 
+             let line_layout = LineLayout::new()
+-                .lines(wrapped_lines)
++                .inline_lines(wrapped_lines)
+                 .wrap_indent(wrap_indent)
+                 .with_background(line_has_background)
+                 .with_whitespaces(whitespace_indicators.clone());
+@@ -3222,10 +3268,12 @@
          let dim = |color: Hsla| if disabled { color.opacity(0.5) } else { color };
          let fg = dim(text_style.color);
          let (display_text, text_color) = if is_empty {
@@ -1671,7 +1801,7 @@
          } else if state.masked {
              (
                  &Rope::from(MASK_CHAR.to_string().repeat(text.chars().count())),
-@@ -3240,8 +3254,11 @@
+@@ -3240,8 +3288,11 @@
              Self::layout_line_numbers(&state, &text, text_size, &text_style, window);
  
          let mut bounds = bounds;
@@ -1684,7 +1814,7 @@
          } else {
              None
          };
-@@ -3268,7 +3285,7 @@
+@@ -3268,7 +3319,7 @@
  
          let line_height = window.line_height();
          let token_elements = self.measure_tokens(
@@ -1693,7 +1823,24 @@
              line_height,
              bounds.size.height,
              window,
-@@ -3499,8 +3516,8 @@
+@@ -3276,7 +3327,7 @@
+         );
+         let state = self.state.read(cx);
+ 
+-        let (visible_range, visible_buffer_lines, visible_top) =
++        let (visible_range, visible_buffer_lines, visible_top, display_rows) =
+             self.calculate_visible_range(&state, line_height, bounds.size.height);
+         let visible_start_offset = state.text.line_start_offset(visible_range.start);
+         let visible_end_offset = state
+@@ -3397,6 +3448,7 @@
+             &state,
+             &display_text,
+             &last_layout,
++            display_rows,
+             text_size,
+             &runs,
+             &document_colors,
+@@ -3499,8 +3551,8 @@
          // last content row, so take the max rather than summing — summing
          // left a band of empty space the cursor could never reach.
          let mut scroll_size = size(
@@ -1704,10 +1851,12 @@
              } else {
                  longest_line_width
              },
-@@ -3994,6 +4011,24 @@
+@@ -3992,6 +4044,24 @@
+         for (path, color) in prepaint.document_color_paths.iter() {
+             let color = if disabled { color.opacity(0.5) } else { *color };
              window.paint_path(path.clone(), color);
-         }
- 
++        }
++
 +        // Claudius U18c1b: the misspelt words' underlines, under the glyphs
 +        // as Blink paints a spelling error's.
 +        let spelling_origin = origin
@@ -1724,12 +1873,10 @@
 +        });
 +        for mark in spelling_marks {
 +            window.paint_quad(mark.quad());
-+        }
-+
+         }
+ 
          // Paint text with inline completion ghost line support
-         let mut offset_y = invisible_top_padding;
-         let ghost_lines = &prepaint.ghost_lines;
-@@ -6496,8 +6531,13 @@
+@@ -6496,8 +6566,13 @@
              left: px(7.),
          };
  
@@ -1745,7 +1892,7 @@
  
          assert_eq!(
              layout.bounds,
-@@ -6506,8 +6546,13 @@
+@@ -6506,8 +6581,13 @@
          assert_eq!(layout.scroll_size, size(px(972.), px(200.)));
          assert_eq!(layout.scroll_viewport_size, size(px(262.), px(80.)));
  
@@ -1786,10 +1933,14 @@
  pub use textarea::{Textarea, TextareaState};
 --- a/src/input/editor/display_map/inline_line.rs
 +++ b/src/input/editor/display_map/inline_line.rs
-@@ -42,6 +42,15 @@
+@@ -42,6 +42,19 @@
              content: Content::Inline(fragments),
          }
      }
++    /// Claudius GP34: a row out of view, which keeps its text's place only.
++    pub(crate) fn unshaped(text: SharedString) -> Self {
++        Self::inline(text, Vec::new())
++    }
 +    /// Claudius U18c1b: the font ascent and descent the row's text paints
 +    /// with (a token row's first shaped fragment's), for its baseline.
 +    pub(crate) fn ascent_descent(&self) -> (Pixels, Pixels) {
@@ -1802,7 +1953,7 @@
      pub(crate) fn x_for_index(&self, ix: usize) -> Pixels {
          match &self.content {
              Content::Text(line) => line.x_for_index(ix),
---- a/src/input/base/spelling.rs
+--- /dev/null
 +++ b/src/input/base/spelling.rs
 @@ -0,0 +1,680 @@
 +//! Claudius U18c1b: spelling in the inputs, as Chromium's spell checker in a
@@ -2698,7 +2849,7 @@
          GlobalState::global(cx).pop_text_view_state();
  
          let mut clip_bottom = None;
---- a/src/text/a11y_geometry.rs
+--- /dev/null
 +++ b/src/text/a11y_geometry.rs
 @@ -0,0 +1,682 @@
 +//! Claudius U22a / U22f3: where a [`TextView`](super::TextView) laid out its
@@ -3398,7 +3549,64 @@
          .filter(|ix| ends.binary_search(ix).is_ok())
          .collect();
      let mut result = Vec::new();
-@@ -131,8 +133,15 @@
+@@ -108,11 +110,56 @@
+     result
+ }
+ 
++/// Claudius GP34: how a line wrapped before one edit within it. Only the rows
++/// near the edit are measured again.
++#[derive(Clone, Copy)]
++struct Edited<'a> {
++    line: &'a LineItem,
++    /// Where the edit starts in the line, and how much it took and put.
++    start: usize,
++    removed: usize,
++    inserted: usize,
++}
++
++impl Edited<'_> {
++    /// Whether the line's rows can be kept for `text` at this width and indent.
++    fn applies(&self, text: &str, width: Pixels, indent: usize) -> bool {
++        self.line.lines_len() > 1
++            && self.line.indent as usize == indent
++            && self.line.valid_widths.contains(width)
++            && self.line.len + self.inserted == text.len() + self.removed
++    }
++
++    /// The rows up to one before the edit's: a word it changed may now end
++    /// on the row above.
++    fn rows_before(&self) -> &[Range<usize>] {
++        let rows = &self.line.wrapped_lines;
++        let row = rows.partition_point(|row| row.end <= self.start);
++        &rows[..row.min(rows.len() - 1).saturating_sub(1)]
++    }
++
++    /// The breaks after `end`, if the line also broke there before the edit.
++    fn breaks_after(&self, end: usize) -> Option<impl Iterator<Item = usize>> {
++        if end <= self.start + self.inserted {
++            return None;
++        }
++        let rows = &self.line.wrapped_lines;
++        let old_end = end - self.inserted + self.removed;
++        let row = rows.binary_search_by_key(&old_end, |row| row.end).ok()?;
++        let after = rows[row + 1..]
++            .split_last()
++            .map_or(&[][..], |(_, rows)| rows);
++        let (removed, inserted) = (self.removed, self.inserted);
++        Some(after.iter().map(move |row| row.end - removed + inserted))
++    }
++}
++
+ /// Preserve the measured comparisons that make these breaks valid at nearby widths.
+ fn measured_wrap(
+     text: &str,
+     width: Pixels,
+     wrapping_indent: WrappingIndent,
++    edited: Option<Edited>,
+     mut measure: impl FnMut(&str) -> Pixels,
+ ) -> MeasuredWrap {
+     #[cfg(test)]
+@@ -131,13 +178,33 @@
          .grapheme_indices(true)
          .map(|(ix, grapheme)| ix + grapheme.len())
          .collect();
@@ -3416,7 +3624,132 @@
          .filter(|ix| ends.binary_search(ix).is_ok())
          .collect();
      let mut result = Vec::new();
---- a/src/text/cjk_url_boundary.rs
+     let mut first = 0;
+     let mut start = 0;
++    let edited = edited.filter(|e| e.applies(text, width, indent));
++    if let Some(edited) = &edited
++        && let Some(row) = edited.rows_before().last()
++        && let Ok(ix) = ends.binary_search(&row.end)
++    {
++        valid_widths = edited.line.valid_widths;
++        result.extend(edited.rows_before().iter().map(|row| gpui::Boundary {
++            ix: row.end,
++            next_indent: indent as u32,
++        }));
++        first = ix + 1;
++        start = row.end;
++    }
+     while first < ends.len() {
+         let available = if start == 0 {
+             width
+@@ -211,6 +278,16 @@
+             ix: end,
+             next_indent: indent as u32,
+         });
++        if let Some(edited) = &edited
++            && let Some(breaks) = edited.breaks_after(end)
++        {
++            valid_widths.intersect(edited.line.valid_widths);
++            result.extend(breaks.map(|ix| gpui::Boundary {
++                ix,
++                next_indent: indent as u32,
++            }));
++            break;
++        }
+         first = ends.partition_point(|&ix| ix <= end);
+         start = end;
+     }
+@@ -558,7 +635,7 @@
+             range,
+             new_text,
+             reuse_widths,
+-            &mut |line_str, wrap_width, line_start| {
++            &mut |line_str, wrap_width, line_start, edited| {
+                 let mut fragments = Vec::new();
+                 let mut offset = 0;
+                 let first = metrics.partition_point(|(r, _)| r.end <= line_start);
+@@ -582,7 +659,7 @@
+                     offset = range.end;
+                 }
+                 if fragments.is_empty() {
+-                    return measured_wrap(line_str, wrap_width, wrapping_indent, |text| {
++                    return measured_wrap(line_str, wrap_width, wrapping_indent, edited, |text| {
+                         measurements.borrow_mut().measure(text, || {
+                             let layout = text_system.layout_line(
+                                 text,
+@@ -707,7 +784,7 @@
+             range,
+             new_text,
+             false,
+-            &mut |text, width, start| MeasuredWrap::uncached(wrap_line(text, width, start)),
++            &mut |text, width, start, _| MeasuredWrap::uncached(wrap_line(text, width, start)),
+         );
+     }
+ 
+@@ -720,7 +797,7 @@
+         reuse_widths: bool,
+         wrap_line: &mut F,
+     ) where
+-        F: FnMut(&str, Pixels, usize) -> MeasuredWrap,
++        F: FnMut(&str, Pixels, usize, Option<Edited>) -> MeasuredWrap,
+     {
+         // Remove the old changed lines.
+         let buffer_line_count = self.lines_count();
+@@ -738,6 +815,15 @@
+         let mut new_lines = Vec::with_capacity(new_end_row.saturating_sub(new_start_row) + 1);
+         let wrap_width = self.wrap_width;
+         let mut previous = self.lines.iter();
++        let edited = (start_row == end_row && new_start_row == new_end_row)
++            .then(|| self.line(start_row))
++            .flatten()
++            .map(|line| Edited {
++                line,
++                start: range.start - self.text.line_start_offset(start_row),
++                removed: range.len(),
++                inserted: new_text.len(),
++            });
+         debug_assert!(!reuse_widths || (new_start_row == 0 && range == &(0..self.text.len())));
+ 
+         // line not contains `\n`.
+@@ -764,8 +850,12 @@
+                     WrappingIndent::Same => {
+                         // Here only have wrapped line, if there is no wrap meet, the `line_wraps`
+                         // result will empty.
+-                        let measured =
+-                            wrap_line(&line_str, wrap_width, changed_text.line_start_offset(row));
++                        let measured = wrap_line(
++                            &line_str,
++                            wrap_width,
++                            changed_text.line_start_offset(row),
++                            edited,
++                        );
+                         valid_widths.intersect(measured.valid_widths);
+                         for boundary in measured.boundaries {
+                             wrapped_lines.push(prev_boundary_ix..boundary.ix);
+@@ -776,8 +866,12 @@
+                     WrappingIndent::None => {
+                         // The first visual line keeps the line's leading indentation, so it is
+                         // wrapped as is.
+-                        let boundaries =
+-                            wrap_line(&line_str, wrap_width, changed_text.line_start_offset(row));
++                        let boundaries = wrap_line(
++                            &line_str,
++                            wrap_width,
++                            changed_text.line_start_offset(row),
++                            None,
++                        );
+                         valid_widths.intersect(boundaries.valid_widths);
+                         if let Some(first_ix) = boundaries.boundaries.first().map(|b| b.ix) {
+                             wrapped_lines.push(prev_boundary_ix..first_ix);
+@@ -787,6 +881,7 @@
+                                 &line_str[first_ix..],
+                                 wrap_width,
+                                 changed_text.line_start_offset(row) + first_ix,
++                                None,
+                             );
+                             valid_widths.intersect(continuation.valid_widths);
+                             for boundary in continuation.boundaries {
+--- /dev/null
 +++ b/src/text/cjk_url_boundary.rs
 @@ -0,0 +1,128 @@
 +//! Claudius CC 2.1.353: a link such as `http://localhost:3000` ends at its
@@ -3602,3 +3935,44 @@
      }
  
      /// The style refinement for a heading at `level` (1-6).
+--- a/src/input/editor/display_map/text_wrapper/wrap_width/tests.rs
++++ b/src/input/editor/display_map/text_wrapper/wrap_width/tests.rs
+@@ -43,9 +43,9 @@
+         &(0..text.len()),
+         text,
+         reuse,
+-        &mut |line, width, _| {
++        &mut |line, width, _, _| {
+             calls += 1;
+-            measured_wrap(line, width, indent, measure)
++            measured_wrap(line, width, indent, None, measure)
+         },
+     );
+     calls
+@@ -60,7 +60,7 @@
+                 for width in [80., 256., 512.] {
+                     let mut measured_bytes = 0;
+                     let mut longest_probe = 0;
+-                    let measured = measured_wrap(&text, px(width), indent, |part| {
++                    let measured = measured_wrap(&text, px(width), indent, None, |part| {
+                         measured_bytes += part.len();
+                         longest_probe = longest_probe.max(part.len());
+                         px(part.len() as f32)
+@@ -105,7 +105,7 @@
+                 reused += text.lines_len().saturating_sub(wrapped);
+                 let mut cold = TextWrapper::new(font("test"), px(14.), Some(px(width)));
+                 cold.wrapping_indent = indent;
+-                cold._update(&text, &(0..text.len()), &text, &mut |line, width, _| {
++                cold._update(&text, &(0..text.len()), &text, &mut |line, width, _, _| {
+                     measured_wrap_boundaries(line, width, indent, measure)
+                 });
+                 assert_eq!(
+@@ -220,7 +220,7 @@
+                                 let mut original =
+                                     TextWrapper::new(font.clone(), font_size, Some(px(width)));
+                                 original.wrapping_indent = indent;
+-                                original._update(&source, &(0..0), &source, &mut |line, width, _| {
++                                original._update(&source, &(0..0), &source, &mut |line, width, _, _| {
+                                     measured_wrap_boundaries(line, width, indent, measure)
+                                 });
+                                 assert_eq!(

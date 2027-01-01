@@ -43,9 +43,9 @@ fn resize(wrapper: &mut TextWrapper, text: &Rope, width: Pixels, reuse: bool) ->
         &(0..text.len()),
         text,
         reuse,
-        &mut |line, width, _| {
+        &mut |line, width, _, _| {
             calls += 1;
-            measured_wrap(line, width, indent, measure)
+            measured_wrap(line, width, indent, None, measure)
         },
     );
     calls
@@ -60,7 +60,7 @@ fn oversized_words_keep_measurement_work_local() {
                 for width in [80., 256., 512.] {
                     let mut measured_bytes = 0;
                     let mut longest_probe = 0;
-                    let measured = measured_wrap(&text, px(width), indent, |part| {
+                    let measured = measured_wrap(&text, px(width), indent, None, |part| {
                         measured_bytes += part.len();
                         longest_probe = longest_probe.max(part.len());
                         px(part.len() as f32)
@@ -105,7 +105,7 @@ fn cached_resize_matches_cold_unicode_wrapping_at_fractional_thresholds() {
                 reused += text.lines_len().saturating_sub(wrapped);
                 let mut cold = TextWrapper::new(font("test"), px(14.), Some(px(width)));
                 cold.wrapping_indent = indent;
-                cold._update(&text, &(0..text.len()), &text, &mut |line, width, _| {
+                cold._update(&text, &(0..text.len()), &text, &mut |line, width, _, _| {
                     measured_wrap_boundaries(line, width, indent, measure)
                 });
                 assert_eq!(
@@ -220,7 +220,7 @@ fn native_cached_resize_matches_original_word_and_grapheme_breaks() {
                                 let mut original =
                                     TextWrapper::new(font.clone(), font_size, Some(px(width)));
                                 original.wrapping_indent = indent;
-                                original._update(&source, &(0..0), &source, &mut |line, width, _| {
+                                original._update(&source, &(0..0), &source, &mut |line, width, _, _| {
                                     measured_wrap_boundaries(line, width, indent, measure)
                                 });
                                 assert_eq!(
