@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::claudemd::{self, ClaudeMdScope};
+use crate::node_path;
 use crate::rules::{self, RuleScope};
-use crate::{node_path, paths};
 
 /// Import hops Claude Code follows.
 const HOPS: usize = 5;
@@ -104,9 +104,4 @@ fn approved(home: &str, cwd: &str) -> bool {
     names
         .iter()
         .any(|n| config["projects"][n.as_str()]["hasClaudeMdExternalIncludesApproved"] == true)
-}
-
-/// The home folder's, for a caller without one.
-pub fn not_loaded_in(cwd: &str) -> Vec<String> {
-    not_loaded(&paths::home_dir().to_string_lossy(), cwd)
 }

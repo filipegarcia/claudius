@@ -61,6 +61,13 @@ fn doctor_names_damage_and_files_that_are_not_loaded() {
         "{all:?}"
     );
 
+    let query = format!("scope=project&cwd={}", project.display());
+    let listed = get(server.port, &format!("/api/memory/rules?{query}"));
+    for rule in listed["files"].as_array().unwrap() {
+        let inside = rule["name"] == "linked.md";
+        assert_eq!(rule.get("notLoaded").is_none(), inside, "{rule}");
+    }
+
     let db = world.home.join(".claude/projects");
     let db = db.join(claudius_core::paths::encode_project_dir(
         project.to_str().unwrap(),

@@ -32,7 +32,7 @@ use claudius_core::auto_memory::{
     self as am, MemoryOp, MemoryUpdate, PatchMemoryInput, Thrown, WriteMemoryInput,
 };
 use claudius_core::rules::{self, RuleScope};
-use claudius_core::{log, paths, trusted_cwd};
+use claudius_core::{log, outside_files, paths, trusted_cwd};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -401,13 +401,22 @@ async fn rules_get(RawQuery(query): RawQuery) -> Response {
             let listed = rules::list_rules(&home, scope, cwd)
                 .and_then(|files| Ok((rules::rules_dir(&home, scope, cwd)?, files)));
             match listed {
-                Ok((dir, files)) => json_text(
-                    StatusCode::OK,
-                    &json!({
-                        "dir": dir,
-                        "files": files.iter().map(am::MemoryFile::to_json).collect::<Vec<_>>(),
-                    }),
-                ),
+                Ok((dir, files)) => {
+                    let out = match (scope, cwd) {
+                        (RuleScope::Project, Some(cwd)) => outside_files::not_loaded(&home, cwd),
+                        _ => Vec::new(),
+                    };
+                    let row = |f: &am::MemoryFile| {
+                        let mut row = f.to_json();
+                        // Not in the TS (GF1086).
+                        if out.contains(&format!(".claude/rules/{}", f.name)) {
+                            row["notLoaded"] = json!(true);
+                        }
+                        row
+                    };
+                    let files: Vec<Value> = files.iter().map(row).collect();
+                    json_text(StatusCode::OK, &json!({ "dir": dir, "files": files }))
+                }
                 Err(t) => fail(&t),
             }
         },

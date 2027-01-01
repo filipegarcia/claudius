@@ -53,6 +53,7 @@ fn md(name: &str, size: f64, modified_ms: f64) -> MdFile {
         path: format!("/d/{name}"),
         size,
         modified_ms,
+        not_loaded: false,
     }
 }
 
@@ -2056,4 +2057,14 @@ fn config_dir_tilde_warns_and_locks_user_editor() {
     p.toggle_resolved();
     assert_eq!(p.claude_md.config_dir_tilde_notice(), None);
     assert_eq!(p.claude_md.encoding_notice(), None);
+}
+
+/// GF1086.
+#[test]
+fn a_linked_rule_that_is_not_loaded_says_so() {
+    let row = |v| claudius_memory::types::MdFile::from_json(&v).size_label();
+    let plain = row(json!({"name": "a.md", "size": 1200}));
+    assert!(!plain.contains("not loaded"));
+    let marked = row(json!({"name": "a.md", "size": 1200, "notLoaded": true}));
+    assert!(marked.starts_with(&plain) && marked.contains("not loaded"));
 }

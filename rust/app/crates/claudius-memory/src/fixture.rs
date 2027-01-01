@@ -335,6 +335,7 @@ impl FixtureMemoryData {
                 path: format!("{dir}/{name}"),
                 size: js_string::len16(content) as f64,
                 modified_ms,
+                not_loaded: false,
             },
             content: content.to_owned(),
         };
@@ -671,6 +672,7 @@ impl MemoryData for FixtureMemoryData {
                         path: format!("{dir}/{filename}"),
                         size: js_string::len16(&content) as f64,
                         modified_ms: now + 1.0,
+                        not_loaded: false,
                     },
                     content,
                 });

@@ -311,6 +311,8 @@ pub struct MdFile {
     pub path: String,
     pub size: f64,
     pub modified_ms: f64,
+    /// A linked rule Claude Code doesn't load (GF1086).
+    pub not_loaded: bool,
 }
 
 impl MdFile {
@@ -327,12 +329,17 @@ impl MdFile {
                 .to_owned(),
             size: v.get("size").and_then(Value::as_f64).unwrap_or(f64::NAN),
             modified_ms: v.get("modifiedMs").and_then(Value::as_f64).unwrap_or(0.0),
+            not_loaded: v.get("notLoaded") == Some(&Value::Bool(true)),
         }
     }
 
     /// The row's `{Math.round(f.size / 100) / 10}K` (page.tsx:351, :830).
     pub fn size_label(&self) -> String {
-        size_label(self.size)
+        let size = size_label(self.size);
+        if self.not_loaded {
+            return format!("{size} \u{b7} outside the project, not loaded");
+        }
+        size
     }
 }
 
