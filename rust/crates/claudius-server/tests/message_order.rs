@@ -460,6 +460,12 @@ async fn a_message_sent_during_a_drain_waits_its_turn() {
 
     let locks = PathBuf::from(claudius_core::session_locks::session_locks_dir());
     let lock = locks.join(format!("{}.json", c.id));
+    // The start notes its CLI in the lock a little later. It mustn't read the
+    // pipe too: macOS wakes only one of two readers when a pipe is closed.
+    c.until("the lock to name the CLI", || {
+        std::fs::read_to_string(&lock).is_ok_and(|text| text.contains("cliPid"))
+    })
+    .await;
     let (saved, pipe) = (c.dir.path().join("saved"), c.dir.path().join("pipe"));
     let made = std::process::Command::new("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
