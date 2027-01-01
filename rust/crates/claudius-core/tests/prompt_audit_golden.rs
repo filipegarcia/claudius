@@ -406,7 +406,8 @@ fn modules() {
         let mut got = ph.rel_value(&got);
         // Claude Code takes the real folder, so these have the memories of
         // `$ROOT/m/proj`, which the TS doesn't find (GF506).
-        if ["$ROOT/m/proj/", "$ROOT/m/../m/proj"].contains(&s(args.last().unwrap()))
+        if s(&args[0]) == "auditWorkspacePrompts"
+            && ["$ROOT/m/proj/", "$ROOT/m/../m/proj"].contains(&s(args.last().unwrap()))
             && let Some(found) = got["result"]["findings"].as_array_mut()
         {
             let all = found.len();
