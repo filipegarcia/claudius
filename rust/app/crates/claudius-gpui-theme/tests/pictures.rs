@@ -148,7 +148,7 @@ fn a_moving_picture_changes_without_a_draw(cx: &mut TestAppContext) {
     drop(picture);
     cx.run_until_parked();
     for frame in 0..3 {
-        assert_eq!(cx.update(|w, _| w.has_image_frame(&drawn, frame)), false);
+        assert!(!cx.update(|w, _| w.has_image_frame(&drawn, frame)));
     }
 }
 
