@@ -64,7 +64,8 @@ use claudius_core::permission_rule_lint::{
 };
 use claudius_core::settings::{self, Scope, UpdateError};
 use claudius_core::{
-    db_agents, js_string, log, model_pricing_override, save_guard, settings_patch, trusted_cwd,
+    db_agents, js_string, log, model_pricing_override, save_guard, settings_check, settings_patch,
+    trusted_cwd,
 };
 use serde_json::{Map, Value, json};
 
@@ -222,6 +223,14 @@ async fn get_full(RawQuery(query): RawQuery) -> Response {
     ok(&json!({ "cwd": cwd, "scopes": out }))
 }
 
+/// Why Claude Code wouldn't read the file after this save, when the save is
+/// what causes it ([`settings_check::introduced`]).
+fn unread(current: &Value, next: &Value) -> Option<String> {
+    let none = Map::new();
+    let found = settings_check::introduced(current.as_object().unwrap_or(&none), next.as_object()?);
+    settings_check::refusal(&found)
+}
+
 /// `PUT /api/settings/full`.
 async fn put_full(bytes: Bytes) -> Response {
     const ROUTE: &str = "settings/full";
@@ -265,17 +274,27 @@ async fn put_full(bytes: Bytes) -> Response {
                 let current = settings::read_settings_twin(scope, &cwd)?;
                 let next = match save_guard::merge_settings(&path, &current, &patch) {
                     Ok(next) => settings::plain(&Value::Object(next)),
-                    Err(refused) => return Ok(Err(refused)),
+                    Err(refused) => return Ok(Err(Box::new(crate::body::refused(&refused)))),
                 };
+                if let Some(why) = unread(&settings::plain(&current), &next) {
+                    return Ok(Err(Box::new(bad_request(&why))));
+                }
                 settings::write_settings_value(scope, &cwd, &next).map(Ok)
             });
             match merged {
-                Ok(Err(refused)) => return crate::body::refused(&refused),
+                Ok(Err(refused)) => return *refused,
                 Ok(Ok(())) => Ok(()),
                 Err(e) => Err(e),
             }
         }
-        None => settings::write_settings_value(scope, &cwd, &settings::plain(&b["settings"])),
+        None => {
+            let next = settings::plain(&b["settings"]);
+            let current = settings::read_settings_twin(scope, &cwd).unwrap_or_default();
+            if let Some(why) = unread(&settings::plain(&current), &next) {
+                return bad_request(&why);
+            }
+            settings::write_settings_value(scope, &cwd, &next)
+        }
     };
     match written {
         Ok(()) => ok(&json!({ "ok": true })),
@@ -356,6 +375,14 @@ async fn post_permissions(bytes: Bytes) -> Response {
     let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
+    // A list adds no setting by name.
+    if delta.is_none() && b["patch"].is_object() {
+        let next = json!({ "permissions": settings::plain(&b["patch"]) });
+        let current = settings::read_settings_twin(scope, &cwd).unwrap_or_default();
+        if let Some(why) = unread(&settings::plain(&current), &next) {
+            return bad_request(&why);
+        }
+    }
     // CC 2.1.326: a rule must never look saved when the file wasn't
     // written.
     let saved = match &delta {

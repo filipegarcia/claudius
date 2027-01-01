@@ -377,6 +377,8 @@ struct State {
     /// When the advisor turns off under this session's environment
     /// ([`crate::advisor::off_at`]); `None`: it stays.
     advisor_off_at: Option<i64>,
+    /// The last notice about settings files the CLI doesn't use.
+    settings_notice: Option<String>,
     last_cwd_broadcast: Option<String>,
     /// The folder of the CLI's first `system/init`.
     root: Option<String>,
@@ -4023,6 +4025,7 @@ impl Session {
             let Some(s) = weak.upgrade() else {
                 return;
             };
+            s.settings_reply(&response);
             s.with(|st| {
                 if st.applied_effort_seq != seq {
                     return;
@@ -4033,6 +4036,22 @@ impl Session {
                 st.applied_effort = Some(effort.clone());
                 st.broadcast(json!({"type": "effort_applied", "effort": effort}));
             });
+        });
+    }
+
+    /// Says once which settings files the CLI doesn't use, and again when
+    /// that changes ([`crate::settings_check::notice`]).
+    fn settings_reply(&self, response: &Value) {
+        let notice = crate::settings_check::notice(response);
+        self.with(|st| {
+            if st.settings_notice == notice {
+                return;
+            }
+            st.settings_notice.clone_from(&notice);
+            if let Some(text) = notice {
+                let message = crate::settings_check::notice_message(&self.id, &text);
+                st.broadcast(json!({"type": "sdk", "message": message}));
+            }
         });
     }
 

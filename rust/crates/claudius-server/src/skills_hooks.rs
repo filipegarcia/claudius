@@ -44,7 +44,9 @@ use claudius_core::claudemd::{self, ClaudeMdScope, WriteError};
 use claudius_core::hooks::{self, HOOK_EVENT_NAMES};
 use claudius_core::settings::Scope;
 use claudius_core::skills::{self, SkillScope, Thrown};
-use claudius_core::{db_agents, js_string, keybindings, log, paths, save_guard, trusted_cwd};
+use claudius_core::{
+    db_agents, js_string, keybindings, log, paths, save_guard, settings_check, trusted_cwd,
+};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -342,12 +344,18 @@ async fn hooks_post(bytes: Bytes) -> Response {
                 "{bad_type} hooks don't run on {event} — use command or http"
             ));
         }
+        let plain = js_string::parse(&JsonBody::text(&bytes)).unwrap_or_default();
+        let group = field(&plain, "group").cloned().unwrap_or_default();
+        let checked = group["hooks"].as_array();
+        if let Some(why) = checked.and_then(|h| h.iter().find_map(settings_check::hook_problem)) {
+            return bad(&format!(
+                "Not saved: this hook {why}. Claude Code wouldn't run it."
+            ));
+        }
         let Some(cwd) = trusted(str_field(&body, "cwd")) else {
             return bad("unknown cwd");
         };
         // The group as `JSON.stringify` writes it: Infinity is `null`.
-        let plain = js_string::parse(&JsonBody::text(&bytes)).unwrap_or_default();
-        let group = field(&plain, "group").cloned().unwrap_or_default();
         match hooks::add_group(scope, &cwd, event, &group) {
             Err(t) => threw(HOOKS, &t),
             Ok(()) => ok(&json!({ "ok": true })),

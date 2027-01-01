@@ -17,6 +17,7 @@ use crate::auto_memory;
 use crate::auto_memory_enabled;
 use crate::engine_env;
 use crate::keybindings;
+use crate::settings_check;
 use crate::skills::{self, SkillScope};
 use crate::telemetry_env;
 
@@ -27,6 +28,8 @@ pub enum ConfigFileKind {
     Keybindings,
     Telemetry,
     Memory,
+    /// A settings file that Claude Code doesn't use.
+    Settings,
 }
 
 impl ConfigFileKind {
@@ -37,6 +40,7 @@ impl ConfigFileKind {
             ConfigFileKind::Keybindings => "keybindings",
             ConfigFileKind::Telemetry => "telemetry",
             ConfigFileKind::Memory => "memory",
+            ConfigFileKind::Settings => "settings",
         }
     }
 }
@@ -291,6 +295,43 @@ pub fn keybindings_problem(home: &str) -> Option<ConfigFileProblem> {
     }
 }
 
+/// The settings files of one scope that Claude Code doesn't use
+/// ([`settings_check::file_problem`]): the user's, or a workspace's shared
+/// and local ones.
+pub fn settings_problems(
+    home: &str,
+    workspace: Option<&ConfigFileWorkspace>,
+) -> Vec<ConfigFileProblem> {
+    let root = workspace.map_or(home, |w| w.root_path.as_str());
+    let names: &[&str] = match workspace {
+        None => &["settings.json"],
+        Some(_) => &["settings.json", "settings.local.json"],
+    };
+    names
+        .iter()
+        .filter_map(|name| {
+            let path = format!("{}/.claude/{name}", root.trim_end_matches('/'));
+            let bytes = std::fs::read(&path).ok()?;
+            let reason = settings_check::file_problem(&String::from_utf8_lossy(&bytes))?;
+            Some(ConfigFileProblem {
+                kind: ConfigFileKind::Settings,
+                scope: match workspace {
+                    None => ConfigFileScope::User,
+                    Some(_) => ConfigFileScope::Project,
+                },
+                name: (*name).into(),
+                path,
+                reason,
+                workspace: workspace.map(|w| ProblemWorkspace {
+                    id: w.id.clone(),
+                    name: w.name.clone(),
+                }),
+                project_root: None,
+            })
+        })
+        .collect()
+}
+
 /// Which problems [`list_config_file_problems`] collects: `only: "memory"`
 /// (CC 2.1.354) is the over-limit `MEMORY.md` problems alone, not deduped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -338,11 +379,13 @@ pub fn list_config_file_problems(
             });
         }
     }
+    all.extend(settings_problems(home, None));
     all.extend(scope_file_problems(home, ConfigFileScope::User, "", None));
     if let Some(kb) = keybindings_problem(home) {
         all.push(kb);
     }
     for ws in workspaces {
+        all.extend(settings_problems(home, Some(ws)));
         all.extend(scope_file_problems(
             home,
             ConfigFileScope::Project,
@@ -376,6 +419,10 @@ fn problem_link(p: &ConfigFileProblem) -> CheckLink {
                 None => "/memory".into(),
             },
             label: "Open Memory".into(),
+        },
+        ConfigFileKind::Settings => CheckLink {
+            href: "/settings".into(),
+            label: "Open Settings".into(),
         },
         ConfigFileKind::Agent | ConfigFileKind::Skill => {
             let (page, label) = if p.kind == ConfigFileKind::Agent {
@@ -429,12 +476,36 @@ pub fn config_file_checks(problems: &[ConfigFileProblem]) -> Vec<ConfigFileCheck
                     category: "config-files",
                 };
             }
+            if p.kind == ConfigFileKind::Settings {
+                let ws = p.workspace.as_ref();
+                return ConfigFileCheck {
+                    id: format!(
+                        "config-file:settings:{}:{}",
+                        ws.map_or("user", |w| w.id.as_str()),
+                        p.name
+                    ),
+                    label: format!(
+                        "Claude Code doesn't use {} ({})",
+                        p.name,
+                        ws.map_or("user", |w| w.name.as_str())
+                    ),
+                    status: "warn",
+                    detail: format!(
+                        "{} \u{2014} {}. None of its settings apply until that is fixed.",
+                        p.path, p.reason
+                    ),
+                    link: Some(problem_link(p)),
+                    category: "config-files",
+                };
+            }
             let where_str = p.workspace.as_ref().map_or("user", |w| w.name.as_str());
             let what = match p.kind {
                 ConfigFileKind::Agent => "Broken agent",
                 ConfigFileKind::Skill => "Broken skill",
                 ConfigFileKind::Keybindings => "Broken keybindings.json",
-                ConfigFileKind::Telemetry | ConfigFileKind::Memory => unreachable!(),
+                ConfigFileKind::Telemetry | ConfigFileKind::Memory | ConfigFileKind::Settings => {
+                    unreachable!()
+                }
             };
             let ws_id = p.workspace.as_ref().map_or("user", |w| w.id.as_str());
             let label = if p.kind == ConfigFileKind::Keybindings {
@@ -498,6 +569,52 @@ mod tests {
         assert_eq!(checks[0].status, "ok");
         assert_eq!(checks[1].id, "config-file:keybindings");
         assert_eq!(checks[1].status, "ok");
+    }
+
+    #[test]
+    fn a_settings_file_that_is_not_used_has_its_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, proj) = (tmp.path().join("home"), tmp.path().join("proj"));
+        for dir in [&home, &proj] {
+            std::fs::create_dir_all(dir.join(".claude")).unwrap();
+        }
+        let user = home.join(".claude/settings.json");
+        std::fs::write(&user, r#"{"cleanupPeriodDays":-1}"#).unwrap();
+        std::fs::write(proj.join(".claude/settings.json"), "{}").unwrap();
+        std::fs::write(proj.join(".claude/settings.local.json"), "{").unwrap();
+        let ws = ConfigFileWorkspace {
+            id: "w1".into(),
+            name: "W".into(),
+            root_path: proj.display().to_string(),
+            project: false,
+        };
+        let home = home.to_str().unwrap();
+        let problems = list_config_file_problems(home, &[ws], None, ProblemSet::All);
+        let checks = config_file_checks(&problems);
+        let rows: Vec<_> = checks
+            .iter()
+            .filter(|c| c.status == "warn")
+            .map(|c| (c.id.as_str(), c.label.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "config-file:settings:user:settings.json",
+                    "Claude Code doesn't use settings.json (user)"
+                ),
+                (
+                    "config-file:settings:w1:settings.local.json",
+                    "Claude Code doesn't use settings.local.json (W)"
+                ),
+            ]
+        );
+        let first = checks.iter().find(|c| c.status == "warn").unwrap();
+        assert!(
+            first.detail.contains("cleanupPeriodDays must be"),
+            "{}",
+            first.detail
+        );
     }
 
     #[test]

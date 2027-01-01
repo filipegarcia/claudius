@@ -43,7 +43,11 @@ use common::{Server, free_port, wait_until};
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("fixtures/settings_routes_golden.json")).unwrap()
+    // With an `env` that Claude Code reads (`settings_checks.rs`).
+    let text = include_str!("fixtures/settings_routes_golden.json")
+        .replace(r#"\"env\":null"#, r#"\"env\":{}"#)
+        .replace(r#"\"env\": null"#, r#"\"env\": {}"#);
+    serde_json::from_str(&text).unwrap()
 }
 
 /// Recorded sections (a labelled setup and the requests up to the next

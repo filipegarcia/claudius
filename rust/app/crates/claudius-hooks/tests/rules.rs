@@ -932,8 +932,8 @@ fn an_http_hook_needs_a_url_and_object_headers() {
         r#"{"hooks":[{"type":"http","url":"https://h","method":"GET","headers":{"2":"true","b":"1","a":"null"},"timeout":5,"async":true}]}"#
     );
     assert_eq!(
-        ok(&f, &t(|t| t.url = "u".into())).1,
-        r#"{"hooks":[{"type":"http","url":"u","method":"GET","async":true}]}"#
+        ok(&f, &t(|t| t.url = "https://u".into())).1,
+        r#"{"hooks":[{"type":"http","url":"https://u","method":"GET","async":true}]}"#
     );
 }
 
@@ -1188,6 +1188,26 @@ fn the_mcp_tool_on_failure_select_is_its_own_choice() {
     // Back on mcp_tool the select kept its value.
     f.set_handler(HandlerType::McpTool);
     assert_eq!(f.mcp_on_failure, Some(HookOnFailure::Block));
+}
+
+#[test]
+fn a_hook_claude_code_does_not_read_stops_the_form() {
+    let stop = |handler, f: fn(&mut Texts)| {
+        let mut form = AddForm::new(1);
+        form.set_handler(handler);
+        form.validate(&t(f)).unwrap_err()
+    };
+    assert_eq!(
+        stop(HandlerType::Command, |t| {
+            t.command = "x".into();
+            t.timeout = "0".into();
+        }),
+        Stop::Error("this hook (command) needs a timeout above 0 seconds".into())
+    );
+    assert_eq!(
+        stop(HandlerType::Http, |t| t.url = "example.com/x".into()),
+        Stop::Error("this hook (http) needs a full URL, such as https://example.com/hook".into())
+    );
 }
 
 #[test]
