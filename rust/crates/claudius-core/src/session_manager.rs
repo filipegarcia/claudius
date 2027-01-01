@@ -11,7 +11,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::permission_mode_record::{
-    PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
+    PersistedMode, TranscriptMode, narrower, pick_recorded_permission_mode,
+    read_permission_mode_record,
 };
 use crate::session::{
     EndIf, Ending, OnStarted, Replay, RuntimeOptions, Session, SessionError, SessionOptions, Wait,
@@ -1480,35 +1481,62 @@ impl SessionManager {
     }
 
     /// `resumePermissionMode` (CC 2.1.292 / 2.1.317 / 2.1.352): `plan` always
-    /// survives a resume; Manual (`default`) survives when the user picked it
-    /// from the mode selector (`user_picked`) and the workspace default isn't
-    /// narrower (`plan`, `dontAsk`); otherwise the workspace default
-    /// (`fallback`) applies.
+    /// survives a resume, and so does a mode the user picked that asks more
+    /// than the workspace default (`fallback`); otherwise that applies.
+    ///
+    /// Where the chat's record can't be read, it is Manual, or a default that
+    /// is narrower.
     pub fn resume_permission_mode(
         &self,
         id: &str,
         cwd: &str,
         fallback: Option<String>,
     ) -> Option<String> {
-        let persisted = persisted_permission_mode(id, cwd);
-        let was = match self.get(id) {
-            Some(s) => Some(s.permission_mode()),
-            None => pick_recorded_permission_mode(
-                last_recorded_permission_mode_at(id, cwd).as_ref(),
-                persisted.as_ref(),
-            ),
+        let (was, picked) = match self.mode_now(id, cwd) {
+            Ok(now) => now,
+            Err(e) => {
+                tracing::warn!(target: log::SESS_LOAD, id, err = %e, "the chat's permission mode can't be read: it asks");
+                return match fallback.as_deref() {
+                    Some("plan" | "dontAsk") => fallback,
+                    _ => Some("default".into()),
+                };
+            }
         };
-        if was.as_deref() == Some("plan") {
-            return Some("plan".into());
+        let Some(was) = was else { return fallback };
+        if was == "plan" {
+            return Some(was);
         }
-        let user_picked_manual = was.as_deref() == Some("default")
-            && persisted
-                .as_ref()
-                .is_some_and(|p| p.mode == "default" && p.user_picked);
-        if user_picked_manual && !matches!(fallback.as_deref(), Some("plan" | "dontAsk")) {
-            return Some("default".into());
+        // Picked Manual is also kept as such where that is the default.
+        let manual = was == "default" && !narrower_default(fallback.as_deref());
+        if picked && (manual || narrower(&was, fallback.as_deref())) {
+            return Some(was);
         }
         fallback
+    }
+
+    /// The mode `id` is in or was last in, and whether the user picked it.
+    /// `Err`: its record can't be read, and it isn't known to be in plan.
+    fn mode_now(&self, id: &str, cwd: &str) -> anyhow::Result<(Option<String>, bool)> {
+        let record = crate::sessions_db::try_session_state(cwd, id)
+            .map(|state| read_permission_mode_record(&state));
+        let picked = |mode: &str| {
+            let record = record.as_ref().ok().and_then(Option::as_ref);
+            record.is_some_and(|p| p.mode == mode && p.user_picked)
+        };
+        if let Some(s) = self.get(id) {
+            let (mode, live_pick) = s.picked_mode();
+            let picked = live_pick || picked(&mode);
+            return Ok((Some(mode), picked));
+        }
+        let transcript = last_recorded_permission_mode_at(id, cwd);
+        let persisted = match &record {
+            Ok(p) => p.as_ref(),
+            Err(_) if transcript.as_ref().is_some_and(|t| t.mode == "plan") => None,
+            Err(e) => anyhow::bail!("{e}"),
+        };
+        let was = pick_recorded_permission_mode(transcript.as_ref(), persisted);
+        let picked = was.as_deref().is_some_and(picked);
+        Ok((was, picked))
     }
 
     /// `carryRewindPermissionMode(sourceId, forkId, {rewind})` (CC 2.1.354):
@@ -1520,9 +1548,9 @@ impl SessionManager {
     /// at fork time, into the fork's state-bag record:
     /// - on a rewind, a chosen prompt stamped plan turns plan on (a plain
     ///   `/fork`'s last stamp may predate a switch with no prompt after it);
-    /// - else the source's current mode, limited to what a resume carries
-    ///   ([`Self::resume_permission_mode`] with no fallback: plan, or a
-    ///   user-picked Manual);
+    /// - else the source's current mode, limited to what a resume carries:
+    ///   plan, or a mode the user picked (which the fork's resume compares
+    ///   with the workspace default);
     /// - else nothing is written.
     ///
     /// The record is stamped strictly newer than the fork's last transcript
@@ -1533,9 +1561,14 @@ impl SessionManager {
             Some(live) => Some(live.cwd.clone()),
             None => permission_mode_state_cwd(source_id),
         };
-        let carried = source_cwd
-            .filter(|c| !c.is_empty())
-            .and_then(|c| self.resume_permission_mode(source_id, &c, None));
+        let carried =
+            source_cwd
+                .filter(|c| !c.is_empty())
+                .and_then(|c| match self.mode_now(source_id, &c) {
+                    Ok((was, picked)) => was.filter(|m| picked || m == "plan"),
+                    // Asks, as a resume of the source would.
+                    Err(_) => Some("default".into()),
+                });
         let Some(fork_cwd) = permission_mode_state_cwd(fork_id).filter(|c| !c.is_empty()) else {
             return;
         };
@@ -1552,7 +1585,7 @@ impl SessionManager {
             Some(t) if rewind && t.mode == "plan" => Some("plan".to_owned()),
             _ => carried,
         };
-        let Some(mode) = mode.filter(|m| m == "plan" || m == "default") else {
+        let Some(mode) = mode.filter(|m| narrower(m, Some("bypassPermissions"))) else {
             return;
         };
         // `Math.max(Date.now(), (stamp?.at ?? 0) + 1)`.
@@ -1561,7 +1594,7 @@ impl SessionManager {
         let _ = crate::sessions_db::merge_session_state(
             &fork_cwd,
             fork_id,
-            crate::permission_mode_record::permission_mode_record(&mode, at, mode == "default"),
+            crate::permission_mode_record::permission_mode_record(&mode, at, mode != "plan"),
         );
     }
 
@@ -1587,6 +1620,11 @@ impl SessionManager {
         };
         let _ = crate::sessions_db::set_session_goal(&fork_cwd, fork_id, &text);
     }
+}
+
+/// Whether the workspace default asks more than Manual.
+fn narrower_default(default: Option<&str>) -> bool {
+    default.is_some_and(|d| narrower(d, Some("default")))
 }
 
 /// `lastRecordedPermissionMode` — last top-level `permissionMode` stamped in

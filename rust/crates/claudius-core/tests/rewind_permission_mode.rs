@@ -311,7 +311,7 @@ async fn a_narrower_workspace_default_still_wins_over_a_carried_manual() {
 }
 
 #[tokio::test]
-async fn a_source_in_auto_acceptedits_or_bypass_yields_to_the_default() {
+async fn a_source_in_auto_or_bypass_yields_to_the_default() {
     let f = fixture();
     f.default_transcript();
     f.live("auto", &f.cwd()).await;
@@ -324,14 +324,18 @@ async fn a_source_in_auto_acceptedits_or_bypass_yields_to_the_default() {
         Some("acceptEdits")
     );
     f.done().await;
-    for mode in ["acceptEdits", "bypassPermissions"] {
+    // One the user picked stays where it asks more than the default.
+    for (mode, want) in [
+        ("acceptEdits", "acceptEdits"),
+        ("bypassPermissions", "auto"),
+    ] {
         let f = fixture();
         f.default_transcript();
         f.live(mode, &f.cwd()).await;
         f.record_source_switch(mode, true, &f.cwd());
         assert_eq!(
             f.rewind_and_resume(U1, "auto").as_deref(),
-            Some("auto"),
+            Some(want),
             "{mode}"
         );
         f.done().await;
@@ -367,7 +371,7 @@ async fn leaving_plan_in_the_fork_afterwards_is_not_overridden() {
         permission_mode_record("acceptEdits", now_ms(), true),
     )
     .unwrap();
-    assert_eq!(resume().as_deref(), Some("auto"));
+    assert_eq!(resume().as_deref(), Some("acceptEdits"));
     f.done().await;
 }
 

@@ -777,9 +777,24 @@ pub fn set_goal_achieved(
 /// `getSessionState`: the session's JSON state bag as `JSON.parse` reads
 /// it; empty without a row, a state, or when it isn't an object.
 pub fn get_session_state(cwd: &str, id: &str) -> Map<String, Value> {
-    let Ok(db) = open_db(cwd, Mode::ReadWrite) else {
-        return Map::new();
-    };
+    read_session_state(cwd, id, Mode::ReadWrite).unwrap_or_default()
+}
+
+/// [`get_session_state`], with an `Err` for a database that is there but
+/// can't be read.
+pub fn try_session_state(cwd: &str, id: &str) -> anyhow::Result<Map<String, Value>> {
+    let read = |mode| read_session_state(cwd, id, mode);
+    let found = read(Mode::ReadWrite).or_else(|_| read(Mode::ReadOnly));
+    found.or_else(|e| {
+        if crate::open_tabs::holds_nothing(&e) || crate::open_tabs::no_database(cwd) {
+            return Ok(Map::new());
+        }
+        Err(e)
+    })
+}
+
+fn read_session_state(cwd: &str, id: &str, mode: Mode) -> anyhow::Result<Map<String, Value>> {
+    let db = open_db(cwd, mode)?;
     let raw: Option<Option<String>> = db
         .with(|c| {
             c.query_row(
@@ -789,11 +804,11 @@ pub fn get_session_state(cwd: &str, id: &str) -> Map<String, Value> {
             )
             .optional()
         })
-        .unwrap_or(None);
-    match raw.flatten().and_then(|s| js::json_parse(&s).ok()) {
+        .map_err(|e| anyhow::anyhow!(crate::db::sqlite_message(&e)))?;
+    Ok(match raw.flatten().and_then(|s| js::json_parse(&s).ok()) {
         Some(Value::Object(m)) => m,
         _ => Map::new(),
-    }
+    })
 }
 
 /// `mergeSessionState`: shallow-merge `patch` into the state bag, written as

@@ -396,13 +396,23 @@ async fn switches_match_ts() {
     let mut refused = 0;
     for c in cases {
         let got = replay(c).await;
+        // Accepting a plan is a pick of its mode, and recorded as one.
+        let row = match c["row"].as_str() {
+            Some(row) if c["name"].as_str().unwrap().contains("plan acceptance") => {
+                json!(row.replace(
+                    r#""permissionModeUserPicked":false"#,
+                    r#""permissionModeUserPicked":true"#
+                ))
+            }
+            _ => c["row"].clone(),
+        };
         let want = json!({
             "results": c["results"],
             "events": c["events"],
             "mode": c["mode"],
             "requests": c["requests"],
             "prompts": c["prompts"],
-            "row": c["row"],
+            "row": row,
         });
         assert_eq!(got, want, "{}", c["name"]);
         refused += c["results"]

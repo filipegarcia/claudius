@@ -95,6 +95,27 @@ pub fn pick_recorded_permission_mode(
     })
 }
 
+/// How much a mode lets Claude do without asking; `None` for one that isn't
+/// known.
+fn width(mode: &str) -> Option<u8> {
+    const NARROW_FIRST: [&str; 6] = [
+        "plan",
+        "dontAsk",
+        "default",
+        "acceptEdits",
+        "auto",
+        "bypassPermissions",
+    ];
+    let at = NARROW_FIRST.iter().position(|m| *m == mode)?;
+    u8::try_from(at).ok()
+}
+
+/// Whether `mode` asks more than the workspace's `default` (none: Manual).
+pub fn narrower(mode: &str, default: Option<&str>) -> bool {
+    let default = width(default.unwrap_or("default")).unwrap_or(u8::MAX);
+    width(mode).is_some_and(|m| m < default)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

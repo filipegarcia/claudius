@@ -41,7 +41,7 @@ use crate::events::{
 };
 use crate::jsonl_watch::{self, Fired, JsonlWatch};
 use crate::model_recognition::{self, JsObject};
-use crate::permission_mode_record::permission_mode_record;
+use crate::permission_mode_record::{permission_mode_record, read_permission_mode_record};
 use crate::prompt_events;
 use crate::queue_db::{self, ImageInput, NewQueued, QueuedRow};
 use crate::session_recap;
@@ -360,6 +360,9 @@ struct State {
     /// rolls it back on a refusal (CC 2.1.314) nor records its own mode
     /// over it (CC 2.1.317).
     permission_mode_seq: u64,
+    /// Whether the user picked the mode, in the mode selector or by
+    /// accepting a plan.
+    permission_mode_picked: bool,
     /// `appliedEffort`: the effort the next request will send, as the CLI's
     /// `get_settings` last reported it. `None` = not read yet (`undefined`),
     /// `Some(null)` = no effort parameter.
@@ -2318,6 +2321,11 @@ impl Session {
     pub fn advisor_off_at(&self) -> Option<i64> {
         self.with(|st| st.advisor_off_at)
     }
+    /// The mode in use, and whether the user picked it here.
+    pub(crate) fn picked_mode(&self) -> (String, bool) {
+        self.with(|st| (st.permission_mode.clone(), st.permission_mode_picked))
+    }
+
     pub fn permission_mode(&self) -> String {
         self.with(|st| st.permission_mode.clone())
     }
@@ -5628,14 +5636,16 @@ impl Session {
                     "priorPlan".into(),
                     json!(edited.map(str::to_owned).unwrap_or_else(|| p.plan.clone())),
                 );
-                patch.extend(permission_mode_record(target_mode, crate::now_ms(), false));
-                self.with(|st| {
+                let record = permission_mode_record(target_mode, crate::now_ms(), true);
+                patch.extend(record.clone());
+                let unsaved = self.with(|st| {
                     // `permissionModeSeq++` with the merge under one lock: a
                     // switch awaiting the engine meanwhile then skips its
                     // own record (TS runs both in one tick).
                     st.permission_mode_seq += 1;
-                    let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+                    let saved = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
                     st.permission_mode = target_mode.into();
+                    st.permission_mode_picked = true;
                     st.plan_awaiting_verify = true;
                     let _ = p.tx.send(PermissionResult::Allow {
                         updated_input: Some(updated_input),
@@ -5646,7 +5656,11 @@ impl Session {
                     });
                     st.broadcast(json!({"type": "mode_changed", "mode": target_mode}));
                     st.broadcast_turn_status_if_changed();
+                    saved.err()
                 });
+                if let Some(e) = unsaved {
+                    self.save_mode_later(record, &e);
+                }
             }
         }
         self.spawn_flush_queue();
@@ -6078,18 +6092,20 @@ impl Session {
         // next prompt still knows it (`resume_permission_mode`). Only here,
         // once the engine took it (a refusal returned above), and not when
         // plan acceptance wrote the mode during the await: `resolve_plan`
-        // recorded its own `acceptEdits`, which is the mode in use. Best
-        // effort, as TS's fire-and-forget. The check and the write under one
+        // recorded its own `acceptEdits`, which is the mode in use. A save
+        // that fails is tried again later. The check and the write under one
         // lock, so plan acceptance can't land between them.
-        self.with(|st| {
-            if st.permission_mode_seq == seq {
-                let _ = sessions_db::merge_session_state(
-                    &self.cwd,
-                    &self.id,
-                    permission_mode_record(&mode, crate::now_ms(), user_picked),
-                );
+        let record = permission_mode_record(&mode, crate::now_ms(), user_picked);
+        let unsaved = self.with(|st| {
+            if st.permission_mode_seq != seq {
+                return None;
             }
+            st.permission_mode_picked = user_picked;
+            sessions_db::merge_session_state(&self.cwd, &self.id, record.clone()).err()
         });
+        if let Some(e) = unsaved {
+            self.save_mode_later(record, &e);
+        }
         // A `set_model` that landed during the awaits above ran its auto
         // check while the mode wasn't `auto` yet, so nothing re-checked the
         // new model against the `auto` just written: do it now (after our
@@ -6107,6 +6123,60 @@ impl Session {
             refused: None,
             substituted: substituted_from.map(|requested| PermissionModeSubstitution { requested }),
         }
+    }
+
+    /// Tries again to save the mode in `record`, unless the chat has moved on
+    /// to another or has a newer record, and says so in the chat when it
+    /// can't.
+    fn save_mode_later(&self, record: Map<String, Value>, why: &anyhow::Error) {
+        tracing::warn!(target: log::API, id = %self.id, err = %why, "the permission mode wasn't saved");
+        let Some(mine) = read_permission_mode_record(&record) else {
+            return;
+        };
+        let weak = self.weak.clone();
+        tokio::spawn(async move {
+            let mut why = String::new();
+            for wait in [200, 800, 3000] {
+                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                let Some(s) = weak.upgrade() else { return };
+                // Under one lock, as the first save: a switch made meanwhile
+                // keeps its own record.
+                let saved = s.with(|st| {
+                    if st.permission_mode != mine.mode {
+                        return None;
+                    }
+                    let state = sessions_db::try_session_state(&s.cwd, &s.id);
+                    Some(state.and_then(|state| {
+                        if read_permission_mode_record(&state).is_some_and(|r| r.at > mine.at) {
+                            return Ok(());
+                        }
+                        sessions_db::merge_session_state(&s.cwd, &s.id, record.clone())
+                    }))
+                });
+                match saved {
+                    None => why.clear(),
+                    Some(Ok(())) => return,
+                    Some(Err(e)) => why = e.to_string(),
+                }
+            }
+            let Some(s) = weak.upgrade().filter(|_| !why.is_empty()) else {
+                return;
+            };
+            s.broadcast(json!({
+                "type": "sdk",
+                "message": {
+                    "type": "system",
+                    "subtype": "informational",
+                    "level": "warning",
+                    "content": format!(
+                        "This chat's permission mode couldn't be saved ({why}). It applies now; \
+                         check it when you open the chat again."
+                    ),
+                    "uuid": uuid::Uuid::new_v4().to_string(),
+                    "session_id": s.id,
+                },
+            }));
+        });
     }
 
     /// `setModel(model, source)` with a string id (`None`: `undefined`, a
