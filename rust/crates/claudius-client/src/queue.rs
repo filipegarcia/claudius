@@ -76,14 +76,31 @@ pub struct FeedbackInput {
     pub attach_transcript: Option<bool>,
 }
 
+/// How many messages without a good answer keep their id.
+const UNANSWERED_KEPT: usize = 8;
+
+/// What makes two sends the same message: the session, the text and the
+/// pictures (`ChatState::unanswered`).
+fn send_key(session: &str, text: &str, images: Option<&[SendImage]>, slash: bool) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut h = std::hash::DefaultHasher::new();
+    (session, text, slash).hash(&mut h);
+    for i in images.unwrap_or_default() {
+        (&i.data, &i.media_type).hash(&mut h);
+    }
+    h.finish()
+}
+
 /// What a queue action's fetch continues with.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum QueueThen {
-    /// `send`'s POST: the optimistic bubble's uuid (when it showed one) and
-    /// whether a network failure raises the banner.
+    /// `send`'s POST: the optimistic bubble's uuid (when it showed one),
+    /// whether a network failure raises the banner, and the message's
+    /// [`send_key`], session and uuid.
     Send {
         bubble: Option<String>,
         banner: bool,
+        retry: (u64, String, String),
     },
     Enqueue,
     EditQueued {
@@ -240,8 +257,20 @@ impl ChatState {
                 })
                 .collect()
         });
-        let uuid = cx.env.random_uuid();
-        let bubble = !opts.as_slash_command;
+        // The same message again after a send without a good answer: under its
+        // id, which the server takes once (GF827). Not once Claude has
+        // answered it: then the same words are a new message.
+        let key = send_key(&id, text, images, opts.as_slash_command);
+        let again = self
+            .unanswered
+            .shift_remove(&key)
+            .map(|(_, uuid)| uuid)
+            .filter(|uuid| !self.answered(uuid));
+        let shown = again
+            .as_ref()
+            .is_some_and(|u| self.messages.iter().any(|m| &m.uuid == u));
+        let uuid = again.unwrap_or_else(|| cx.env.random_uuid());
+        let bubble = !opts.as_slash_command && !shown;
         if bubble {
             let mut m =
                 DisplayMessage::new(uuid.clone(), Role::User, vec![DisplayBlock::text(text)]);
@@ -279,8 +308,9 @@ impl ChatState {
             body.insert("inlinePastes".into(), json!(opts.inline_pastes));
         }
         let then = QueueThen::Send {
-            bubble: bubble.then_some(uuid),
+            bubble: bubble.then(|| uuid.clone()),
             banner: !opts.reports_failure_inline,
+            retry: (key, id.clone(), uuid),
         };
         self.post_json(cx, format!("/api/sessions/{id}/input"), body, then);
     }
@@ -591,7 +621,11 @@ impl ChatState {
         cx: &mut Cx<'_>,
     ) {
         match then {
-            QueueThen::Send { bubble, banner } => self.send_settled(bubble, banner, outcome, cx),
+            QueueThen::Send {
+                bubble,
+                banner,
+                retry,
+            } => self.send_settled(bubble, banner, retry, outcome, cx),
             QueueThen::Enqueue => {
                 let value = match outcome {
                     FetchOutcome::Failed(_) => json!({ "ok": false, "error": "network" }),
@@ -679,13 +713,50 @@ impl ChatState {
         }
     }
 
+    /// The server showed message `uuid`, in the chat or in its queue.
+    fn arrived(&self, uuid: &str) -> bool {
+        self.messages
+            .iter()
+            .any(|m| m.uuid == uuid && m.pending != Some(true))
+            || self
+                .queue
+                .iter()
+                .any(|q| prop(Some(q), "id").and_then(Value::as_str) == Some(uuid))
+    }
+
+    /// Claude is done with message `uuid`.
+    fn answered(&self, uuid: &str) -> bool {
+        !self.pending
+            && self
+                .messages
+                .iter()
+                .skip_while(|m| m.uuid != uuid)
+                .any(|m| m.role == Role::Assistant)
+    }
+
     fn send_settled(
         &mut self,
         bubble: Option<String>,
         banner: bool,
+        (key, session, uuid): (u64, String, String),
         outcome: &FetchOutcome,
         cx: &mut Cx<'_>,
     ) {
+        if outcome.ok() {
+            self.unanswered.retain(|_, (s, _)| *s != session);
+        } else if self.arrived(&uuid) {
+            // Only the answer was lost: the chat has the message, or the
+            // queue, whose strip shows it.
+            self.messages
+                .retain(|m| m.uuid != uuid || m.pending != Some(true));
+            cx.out.push(resolved(Action::Send, json!({ "ok": true })));
+            return;
+        } else {
+            if self.unanswered.len() == UNANSWERED_KEPT {
+                self.unanswered.shift_remove_index(0);
+            }
+            self.unanswered.insert(key, (session, uuid));
+        }
         let drop_bubble = |s: &mut Self| {
             if let Some(uuid) = &bubble {
                 s.messages.retain(|m| &m.uuid != uuid);
@@ -806,6 +877,79 @@ mod tests {
             panic!("{fx:?}");
         };
         (r.id, format!("{} {}", r.method, r.url), r.body.clone())
+    }
+
+    /// Sends `text`: the request and the uuid it carries.
+    fn post(s: &mut ChatState, text: &str, env: &mut FixedEnv) -> (FetchId, String) {
+        let fx = s.send(text, None, &SendOpts::default(), env);
+        let (id, _, body) = fetch_of(&fx);
+        let body: Value = serde_json::from_str(&body.unwrap()).unwrap();
+        (id, body["uuid"].as_str().unwrap().to_owned())
+    }
+
+    fn lost() -> FetchOutcome {
+        FetchOutcome::Failed("TypeError: Failed to fetch".into())
+    }
+
+    /// GF827: the server may have taken a message whose answer was lost.
+    /// Sent again it has the same id, with one bubble; another text has not.
+    #[test]
+    fn a_message_without_an_answer_is_sent_again_under_its_id() {
+        let mut env = FixedEnv::new(1.0);
+        let mut s = bound();
+        let (id, first) = post(&mut s, "hi", &mut env);
+        s.fetch_settled(id, lost(), &mut env);
+        let (id, edited) = post(&mut s, "hi there", &mut env);
+        assert_ne!(edited, first);
+        s.fetch_settled(id, lost(), &mut env);
+        let (id, again) = post(&mut s, "hi", &mut env);
+        assert_eq!(again, first);
+        assert_eq!(s.messages.iter().filter(|m| m.uuid == first).count(), 1);
+        // Answered: the same words are a new message.
+        s.fetch_settled(id, reply(200, r#"{"ok":true}"#), &mut env);
+        let (id, next) = post(&mut s, "hi", &mut env);
+        assert_ne!(next, first);
+        s.fetch_settled(id, reply(200, r#"{"ok":true}"#), &mut env);
+        // A good answer on the session ends the wait for the others too.
+        assert_ne!(post(&mut s, "hi there", &mut env).1, edited);
+    }
+
+    /// A message Claude has answered is done: the same words typed later
+    /// must not be taken for it.
+    #[test]
+    fn the_same_words_after_the_reply_are_a_new_message() {
+        let mut env = FixedEnv::new(1.0);
+        let mut s = bound();
+        let (id, first) = post(&mut s, "continue", &mut env);
+        s.fetch_settled(id, lost(), &mut env);
+        for (uuid, role) in [(first.as_str(), Role::User), ("a1", Role::Assistant)] {
+            let m = DisplayMessage::new(uuid, role, vec![DisplayBlock::text("x")]);
+            s.messages.push(Arc::new(m));
+        }
+        s.pending = true;
+        let mut mid_turn = s.clone();
+        assert_eq!(post(&mut mid_turn, "continue", &mut env).1, first);
+        s.pending = false;
+        assert_ne!(post(&mut s, "continue", &mut env).1, first);
+    }
+
+    /// The chat shows the message, or its queue has it: it was sent.
+    #[test]
+    fn a_message_that_arrived_is_sent_though_its_answer_was_lost() {
+        for queued in [false, true] {
+            let mut env = FixedEnv::new(1.0);
+            let mut s = bound();
+            let (id, uuid) = post(&mut s, "hi", &mut env);
+            if queued {
+                s.queue = vec![json!({ "id": uuid })];
+            } else {
+                Arc::make_mut(&mut s.messages[0]).pending = Some(false);
+            }
+            let fx = s.fetch_settled(id, lost(), &mut env);
+            assert_eq!(fx, vec![resolved(Action::Send, json!({ "ok": true }))]);
+            assert_eq!(s.messages.len(), usize::from(!queued));
+            assert!(s.errors.is_empty());
+        }
     }
 
     #[test]

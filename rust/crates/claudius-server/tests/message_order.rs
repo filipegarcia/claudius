@@ -804,3 +804,22 @@ async fn a_queued_message_outlives_a_failed_read() {
     c.until("the removal", || c.strip().is_empty()).await;
     c.mgr.remove(&c.id).await;
 }
+
+/// GF827: a message posted again under its id (its first answer was lost) is
+/// taken once, sent or queued, and answered as the first time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_posted_again_is_taken_once() {
+    let c = Chat::new(json!({})).await;
+    assert!(!c.input("once", json!({})).await);
+    assert!(!c.input("once", json!({})).await);
+    c.settled(1).await;
+    assert!(!c.input("once", json!({})).await, "after its turn too");
+    assert_eq!(c.read(), ["once"]);
+
+    let queued = || c.input("row", json!({"forceQueue": true}));
+    assert_eq!(tokio::join!(queued(), queued()), (true, true));
+    assert_eq!(
+        (c.rows(), c.strip()),
+        (vec!["row".into()], vec!["row".into()])
+    );
+}
