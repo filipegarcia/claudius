@@ -25,6 +25,7 @@ use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves,
 };
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -35,7 +36,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window, div, px,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -88,18 +89,21 @@ pub struct SkillsScreen {
     theme: ThemeName,
     mounted: Option<Mounted>,
     generation: u64,
+    /// The list at the left.
+    aside: Part<SkillsScreen>,
     inputs: Option<Inputs>,
 }
 
 impl EventEmitter<SkillsEvent> for SkillsScreen {}
 
 impl SkillsScreen {
-    pub fn new(data: Arc<dyn SkillsData>, _cx: &mut Context<Self>) -> Self {
+    pub fn new(data: Arc<dyn SkillsData>, cx: &mut Context<Self>) -> Self {
         SkillsScreen {
             data,
             theme: ThemeName::DEFAULT,
             mounted: None,
             generation: 0,
+            aside: Part::new(Self::draw_aside, cx),
             inputs: None,
         }
     }
@@ -123,13 +127,13 @@ impl SkillsScreen {
     pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
-            cx.notify();
+            self.changed(cx);
         }
         match route {
             None => {
                 if self.mounted.take().is_some() {
                     self.inputs = None;
-                    cx.notify();
+                    self.changed(cx);
                 }
             }
             Some(route) => {
@@ -141,7 +145,7 @@ impl SkillsScreen {
                     let outs = m.page.set_cwd(&route.cwd);
                     if !outs.is_empty() {
                         self.run(outs, cx);
-                        cx.notify();
+                        self.changed(cx);
                     }
                     return;
                 }
@@ -154,7 +158,7 @@ impl SkillsScreen {
                 });
                 self.inputs = None;
                 self.run(outs, cx);
-                cx.notify();
+                self.changed(cx);
             }
         }
     }
@@ -171,7 +175,7 @@ impl SkillsScreen {
         };
         let outs = f(&mut m.page);
         self.run(outs, cx);
-        cx.notify();
+        self.changed(cx);
     }
 
     fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
@@ -285,7 +289,7 @@ impl SkillsScreen {
         if let Some(d) = self.inputs.as_ref().and_then(|i| i.dialog.as_ref()) {
             d.set_text(text, window, cx);
         }
-        cx.notify();
+        self.changed(cx);
     }
 
     /// The create prompt's OK: its field's text.
@@ -569,24 +573,8 @@ impl Render for SkillsScreen {
         };
         let p = &m.page;
         let header = self.header(p, &c, cx);
-        let mut aside = div()
-            .id("skills-aside")
-            .debug_selector(|| "skills-aside".into())
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(px(288.))
-            .h_full()
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(h(c.border))
-            .bg(a(c.panel, 60.))
-            // A row Tab focuses is scrolled into view (U22k2a), as a
-            // browser does in the TS's `overflow-auto` aside.
-            .scroll_focus_into_view(&scroll::area_handle("skills-aside-scroll", window, cx));
-        for scope in p.visible_scopes() {
-            aside = aside.child(self.scope_section(p, scope, &c, cx));
-        }
+        let aside = StyleRefinement::default().flex_none().w(px(288.)).h_full();
+        let aside = self.aside.sized(aside);
         let right = div()
             .flex()
             .flex_col()
@@ -607,6 +595,37 @@ impl Render for SkillsScreen {
 }
 
 impl SkillsScreen {
+    /// The page and its list changed.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        self.aside.changed(cx);
+        cx.notify();
+    }
+
+    fn draw_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let c = Colors::of(self.theme);
+        let Some(m) = &self.mounted else {
+            return div().into_any_element();
+        };
+        let p = &m.page;
+        let mut aside = div()
+            .id("skills-aside")
+            .debug_selector(|| "skills-aside".into())
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 60.))
+            // A row Tab focuses is scrolled into view (U22k2a), as a
+            // browser does in the TS's `overflow-auto` aside.
+            .scroll_focus_into_view(&scroll::area_handle("skills-aside-scroll", window, cx));
+        for scope in p.visible_scopes() {
+            aside = aside.child(self.scope_section(p, scope, &c, cx));
+        }
+        aside.into_any_element()
+    }
+
     fn header(&self, p: &SkillsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
         let fg = h(c.foreground);
@@ -898,6 +917,7 @@ impl SkillsScreen {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> A11yExtra<Stateful<Div>> {
+        claudius_a11y::rows::count(1);
         let muted = h(c.muted);
         let panel_2 = h(c.panel_2);
         let k = key(f.scope, &f.name);

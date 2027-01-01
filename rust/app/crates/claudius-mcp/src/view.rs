@@ -14,9 +14,13 @@
 //! - `confirm()` is `claudius-dialog`'s dialog over the page (the
 //!   browser's keys: Escape cancels, Enter confirms, Tab cycles).
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_gpui_theme::clamp::collapse_white_space;
+use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
@@ -136,6 +140,10 @@ pub struct McpScreen {
     theme: ThemeName,
     mounted: Option<Mounted>,
     generation: u64,
+    /// [`McpPage::rows`], until the page changes.
+    rows: RefCell<Option<Rc<Vec<Row>>>>,
+    /// The servers' rows.
+    list: Part<McpScreen>,
     inputs: Option<Inputs>,
     /// The remove `confirm()`, while the page has one.
     dialog: Option<PageDialog>,
@@ -149,12 +157,14 @@ pub struct McpScreen {
 impl EventEmitter<McpEvent> for McpScreen {}
 
 impl McpScreen {
-    pub fn new(data: Arc<dyn McpData>, _cx: &mut Context<Self>) -> Self {
+    pub fn new(data: Arc<dyn McpData>, cx: &mut Context<Self>) -> Self {
         McpScreen {
             data,
             theme: ThemeName::DEFAULT,
             mounted: None,
             generation: 0,
+            rows: RefCell::default(),
+            list: Part::new(Self::draw_list, cx),
             inputs: None,
             dialog: None,
             scope_select: None,
@@ -183,13 +193,13 @@ impl McpScreen {
     pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
-            cx.notify();
+            self.changed(cx);
         }
         match route {
             None => {
                 if self.mounted.take().is_some() {
                     self.inputs = None;
-                    cx.notify();
+                    self.changed(cx);
                 }
             }
             Some(route) => {
@@ -201,7 +211,7 @@ impl McpScreen {
                     let outs = m.page.set_cwd(&route.cwd);
                     if !outs.is_empty() {
                         self.run(outs, cx);
-                        cx.notify();
+                        self.changed(cx);
                     }
                     return;
                 }
@@ -214,7 +224,7 @@ impl McpScreen {
                 });
                 self.inputs = None;
                 self.run(outs, cx);
-                cx.notify();
+                self.changed(cx);
             }
         }
     }
@@ -269,7 +279,31 @@ impl McpScreen {
         };
         let outs = f(&mut m.page);
         self.run(outs, cx);
+        self.changed(cx);
+    }
+
+    /// The page and its list changed.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        self.rows.take();
+        self.list.changed(cx);
         cx.notify();
+    }
+
+    /// The servers, merged and sorted once for each change.
+    fn rows(&self, p: &McpPage) -> Rc<Vec<Row>> {
+        let mut rows = self.rows.borrow_mut();
+        rows.get_or_insert_with(|| Rc::new(p.rows())).clone()
+    }
+
+    fn draw_list(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let c = Colors::of(self.theme);
+        let mut list = div().flex().flex_col().gap(px(8.));
+        if let Some(m) = &self.mounted {
+            for row in self.rows(&m.page).iter() {
+                list = list.child(self.row(&m.page, row, &c, cx));
+            }
+        }
+        list.into_any_element()
     }
 
     fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
@@ -849,7 +883,7 @@ impl Render for McpScreen {
             return root;
         };
         let p = &m.page;
-        let rows = p.rows();
+        let rows = self.rows(p);
         let header = self.header(p, rows.len(), &c, cx);
         let mut inner = div()
             .w_full()
@@ -925,15 +959,11 @@ impl Render for McpScreen {
                     .child("No MCP servers configured."),
             );
         } else {
-            let mut list = div()
-                .debug_selector(|| "mcp-list".into())
-                .flex()
-                .flex_col()
-                .gap(px(8.));
-            for row in &rows {
-                list = list.child(self.row(p, row, &c, cx));
-            }
-            inner = inner.child(list);
+            inner = inner.child(
+                div()
+                    .debug_selector(|| "mcp-list".into())
+                    .child(self.list.by_content(cx)),
+            );
         }
         // A control or field Tab focuses is scrolled into view (U22k2a),
         // as a browser does in the TS's `overflow-auto` body.
@@ -1092,6 +1122,7 @@ impl McpScreen {
     }
 
     fn row(&self, p: &McpPage, row: &Row, c: &Colors, cx: &mut Context<Self>) -> Div {
+        claudius_a11y::rows::count(1);
         let server = &row.server;
         let status = row.status.as_ref();
         let name = server.name.clone();
@@ -1674,7 +1705,7 @@ impl McpScreen {
                             .min_w_0()
                             .truncate()
                             .text_color(muted)
-                            .child(format!("— {desc}")),
+                            .child(collapse_white_space(&format!("— {desc}"))),
                     );
                 }
                 list = list.child(item);

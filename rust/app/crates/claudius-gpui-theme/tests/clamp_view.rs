@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::clamp::{
-    Drawn, Spaces, TAB_SIZE, clamped_text, grapheme_boundaries, laid_out, tab_stop,
+    Drawn, Spaces, TAB_SIZE, bytes_wrapped, clamped_text, grapheme_boundaries, laid_out, tab_stop,
 };
 use claudius_gpui_theme::fonts;
 use gpui::{
@@ -611,4 +611,39 @@ fn a_lone_cr_is_a_space_in_normal() {
         ui.drawn(),
         "Reads every file in the working tree and \nwrites a summary of what changed to\u{2026}"
     );
+}
+
+/// GF905: two lines of a long text cost what those of a short one do, and
+/// read the same as when all of it is wrapped.
+#[test]
+fn a_long_text_wraps_no_more_than_a_short_one() {
+    let long = |n: usize| REVIEW.chars().cycle().take(n).collect::<String>();
+    let wrapped = |n: usize| {
+        let mut ui = open(&long(n), 264.);
+        let before = bytes_wrapped();
+        ui.drawn();
+        bytes_wrapped() - before
+    };
+    let (short, all) = (wrapped(300), wrapped(3000));
+    eprintln!("bytes wrapped in a draw: {short} of 300, {all} of 3,000");
+    assert!(all <= short * 2, "{short}, then {all}");
+
+    for hook in [false, true] {
+        for width in [12., 40., 90., 183., 264., 500.] {
+            // So many lines that all of it is wrapped.
+            let text = long(600);
+            let mut whole = open_with(&text, width, hook);
+            whole.set(|v| v.lines = usize::MAX);
+            let lines = whole.drawn();
+            let lines: Vec<&str> = lines.split('\n').collect();
+            let mut ui = open_with(&text, width, hook);
+            let drawn = ui.drawn();
+            let drawn: Vec<&str> = drawn.split('\n').collect();
+            let max = if hook { 3 } else { 2 };
+            assert_eq!(drawn.len(), max.min(lines.len()), "{width}");
+            assert_eq!(drawn[..max - 1], lines[..max - 1], "{width}");
+            let last = drawn[max - 1].strip_suffix('\u{2026}').unwrap();
+            assert!(lines[max - 1].starts_with(last), "{width}: {last:?}");
+        }
+    }
 }

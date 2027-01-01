@@ -15,7 +15,7 @@ use claudius_skills::RouteInfo;
 use claudius_skills::SkillsData;
 use claudius_skills::data::Reply;
 use claudius_skills::fixture::{
-    Call, DEMO_CWD, DEMO_WORKSPACE, FixtureSkillsData, Gate, demo_route,
+    Call, DEMO_CWD, DEMO_WORKSPACE, FixtureSkillsData, Gate, demo_route, skill,
 };
 use claudius_skills::page::{Dialog, SkillsPage};
 use claudius_skills::types::{IaScope, SkillScope, template_for};
@@ -1049,4 +1049,45 @@ fn the_search_icon_and_clear_button_sit_where_the_ts_s_do() {
         (6., 3., 20., 20.),
         "the clear button"
     );
+}
+
+/// GF905: a caret blink replays the list; a change builds it anew.
+#[test]
+fn a_caret_blink_builds_no_row() {
+    let mut app = app();
+    let data = FixtureSkillsData::demo();
+    let front = serde_json::json!({"description": "words ".repeat(170)});
+    data.set_files(
+        (0..300)
+            .map(|i| skill(SkillScope::Project, &format!("s{i:03}"), front.clone(), ""))
+            .collect(),
+    );
+    let mut ui = open(&mut app, data);
+    let built = claudius_a11y::rows::built;
+    ui.click("skills-search");
+    let before = built();
+    ui.screen
+        .update(&mut ui.cx, |s, cx| s.act(|_| Vec::new(), cx));
+    ui.cx.run_until_parked();
+    let all = built() - before;
+    let before = built();
+    for _ in 0..10 {
+        ui.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        ui.cx.run_until_parked();
+        // As the field's own draw has the page drawn.
+        ui.screen.update(&mut ui.cx, |_, cx| cx.notify());
+        ui.cx.run_until_parked();
+    }
+    eprintln!(
+        "300 skills: {all} rows for a change, {} in 10 redraws",
+        built() - before
+    );
+    assert_eq!(built() - before, 0);
+    assert!(all >= 300, "{all}");
+    ui.cx.simulate_keystrokes("s 2 9 9");
+    ui.cx.run_until_parked();
+    assert!(ui.drawn("skill-row-project-s299"));
+    assert!(!ui.drawn("skill-row-project-s000"));
 }
