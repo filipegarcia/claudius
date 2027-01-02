@@ -332,12 +332,12 @@ fn the_shell_runs_over_the_in_process_engine() {
     // The uploaded icon is read and drawn.
     wait(cx, &shell, "the icon", |s| s.icon_image(&w2.id).map(|_| ()));
     assert!(cx.debug_bounds("ws-icon-image").is_some());
-    // The bound session's transcript (U04h), not the live card.
+    // The bound session's transcript (U04h), not the catching-up line.
     for sel in ["chat-session", "transcript", "session-tabs", "tab-0"] {
         assert!(cx.debug_bounds(sel).is_some(), "{sel}");
     }
-    assert!(cx.debug_bounds("chat-live").is_none());
-    assert!(cx.debug_bounds("chat-reconnecting").is_none());
+    assert!(cx.debug_bounds("catching-up").is_none());
+    assert!(cx.debug_bounds("catching-up-disconnected").is_none());
     // The gated tiles: `/api/customizations` answered, nothing published.
     cx.read(|cx| {
         assert_eq!(
