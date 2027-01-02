@@ -272,7 +272,9 @@ pub fn status_text(status: &UpdaterStatus) -> StatusText {
             vec![
                 medium("Couldn't reach GitHub."),
                 plain(" "),
-                muted("The update check failed to connect — check your network and try again."),
+                muted(
+                    "The update check didn't go through — usually a network blip or GitHub having a moment. Try again shortly.",
+                ),
             ]
         }
         // `default` (`idle`): no claim about being current.

@@ -75,6 +75,10 @@ static SOCKET_ERR: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SOCKET_TEXT: LazyLock<Regex> =
     LazyLock::new(|| re("getaddrinfo|socket hang up|network timeout|request timed out"));
+/// GitHub's edge having a bad moment: a 5xx or a 429.
+static GITHUB_BUSY: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?-u:\b)httperror: (?:5[0-9][0-9]|429)(?-u:\b)|(?-u:\b)status (?:5[0-9][0-9]|429):")
+});
 static PERMISSION: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
         r"(?-u:\b)eperm(?-u:\b)|(?-u:\b)eacces(?-u:\b)|operation not permitted|not permitted|denied by {DOT}* policy|app management"
@@ -88,10 +92,13 @@ static MISSING_MANIFEST: LazyLock<Regex> = LazyLock::new(|| {
 static BENIGN_NO_FEED: LazyLock<Regex> = LazyLock::new(|| re(r"app-update\.yml|enoent"));
 
 /// `isTransientNetworkError` (L1096-1117): a dropped connection (Chromium's
-/// `net::ERR_*` family, Node's socket errors), which says nothing about
-/// whether a release exists.
+/// `net::ERR_*` family, Node's socket errors) or a 5xx / 429 from GitHub,
+/// which say nothing about whether a release exists.
 pub fn is_transient_network_error(msg: &str) -> bool {
-    js_i_test(&NET_ERR, msg) || js_i_test(&SOCKET_ERR, msg) || js_i_test(&SOCKET_TEXT, msg)
+    js_i_test(&NET_ERR, msg)
+        || js_i_test(&SOCKET_ERR, msg)
+        || js_i_test(&SOCKET_TEXT, msg)
+        || js_i_test(&GITHUB_BUSY, msg)
 }
 
 /// `isMissingReleaseManifest` (L1076-1089): the newest release exists but

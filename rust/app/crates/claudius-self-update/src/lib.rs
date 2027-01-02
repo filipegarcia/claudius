@@ -55,8 +55,8 @@ pub use feed::{
     classify_check_error, feed_base, is_before_native_releases,
 };
 pub use mac::{
-    OPEN_BIN, ReleaseFile, SwapScript, app_bundle_from_exec_path, pick_mac_zip, release_asset_url,
-    sha512_base64,
+    OPEN_BIN, ReleaseFile, SwapScript, app_bundle_from_exec_path, is_missing_asset_error,
+    pick_mac_zip, release_asset_url, same_release_tag, sha512_base64,
 };
 pub use markers::{
     INSTALLED_RELEASE_FILE, LaunchCheck, LaunchReport, PENDING_UPDATE_FILE, PendingTarget,

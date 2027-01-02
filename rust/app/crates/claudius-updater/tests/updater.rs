@@ -9,12 +9,13 @@
 //! `platform/test/platform.rs` `fn quit(&self) {}`).
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use claudius_self_update::{ApplyFailure, QUIT_DELAY, RELEASES_URL, UpdaterStatus};
 use claudius_updater::fixture::{
     self, Call, DEMO_LABEL, FixtureOps, available, manual_download, stage_steps, staged,
 };
+use claudius_updater::updater::PERIODIC_TICK;
 use claudius_updater::{Action, Updater, UpdaterEvent};
 use gpui::{AppContext as _, Entity, TestAppContext, TestDispatcher};
 
@@ -243,6 +244,91 @@ fn a_failed_download_is_manual_download_and_forgets_the_last_stage() {
     assert_eq!(t.cx.opened_url().as_deref(), Some(RELEASES_URL));
     assert!(!t.ops.calls().iter().any(|c| matches!(c, Call::Apply(_))));
     assert!(!t.read(Updater::quitting));
+}
+
+/// GF118: an asset that isn't at its tag is looked for under a newer one,
+/// once; the same tag, or a second 404, is a manual download.
+#[test]
+fn a_missing_asset_is_looked_for_under_a_newer_tag() {
+    const GONE: &str = "download HTTP 404";
+    let newer = "0.3.330.2";
+    let stages = |t: &T| {
+        let mut calls = t.ops.calls();
+        calls.retain(|c| matches!(c, Call::Stage(_)));
+        calls.len()
+    };
+    // (the tag the new check finds, how often its asset is missing, stages)
+    for (found, missing, staged) in [(newer, 1, 2), (newer, 2, 2), (DEMO_LABEL, 1, 1)] {
+        let mut t = open(FixtureOps::armed());
+        t.ops.push_check(available(DEMO_LABEL));
+        t.run(|u, cx| u.check(cx));
+        t.ops.push_check(available(found));
+        for _ in 0..missing {
+            t.ops.push_stage_failure(GONE);
+        }
+        t.run(|u, cx| u.download(cx));
+        assert_eq!(stages(&t), staged, "{found} {missing}");
+        let resumed = found == newer && missing == 1;
+        assert_eq!(t.read(|u| u.staged().is_some()), resumed);
+        let want = match resumed {
+            true => UpdaterStatus::Downloaded {
+                version: newer.into(),
+            },
+            false => manual_download(DEMO_LABEL),
+        };
+        assert_eq!(t.status().kind(), want.kind(), "{found} {missing}");
+        assert!(t.read(|u| u.pending().is_none()));
+    }
+    // Another failure checks nothing.
+    let mut t = open(FixtureOps::armed());
+    t.ops.push_check(available(DEMO_LABEL));
+    t.run(|u, cx| u.check(cx));
+    t.ops.push_stage_failure("download HTTP 503");
+    t.run(|u, cx| u.download(cx));
+    assert_eq!(t.status(), manual_download(DEMO_LABEL));
+    assert_eq!(t.ops.calls().last(), Some(&Call::Stage(DEMO_LABEL.into())));
+}
+
+static WALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// GF118, GF110: a running app checks again every 6 hours of the wall
+/// clock (asleep or not), but never over an update the user is looking at.
+#[test]
+fn a_running_app_checks_again_every_six_hours() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let pass = |t: &mut T, hours: u64| {
+        WALL.fetch_add(hours * 3600, SeqCst);
+        t.cx.executor().advance_clock(PERIODIC_TICK);
+        t.cx.run_until_parked();
+    };
+    let checks = |t: &T| {
+        let calls = t.ops.calls();
+        calls.iter().filter(|c| **c == Call::Check).count()
+    };
+    let mut t = open(FixtureOps::armed());
+    t.run(|u, cx| {
+        u.set_clock(|| UNIX_EPOCH + Duration::from_secs(WALL.load(SeqCst)));
+        u.mount(cx);
+    });
+    assert_eq!(checks(&t), 1);
+    pass(&mut t, 5);
+    assert_eq!(checks(&t), 1);
+    pass(&mut t, 1);
+    assert_eq!(checks(&t), 2);
+    // An update waits, downloads, then is staged.
+    t.ops.push_check(available(DEMO_LABEL));
+    pass(&mut t, 7);
+    assert_eq!(checks(&t), 3);
+    assert!(t.read(|u| u.pending().is_some()));
+    pass(&mut t, 7);
+    t.ops.hold();
+    t.run(|u, cx| u.download(cx));
+    pass(&mut t, 7);
+    t.ops.release();
+    t.cx.run_until_parked();
+    assert!(t.read(|u| u.staged().is_some()));
+    pass(&mut t, 7);
+    assert_eq!(checks(&t), 3);
 }
 
 #[test]

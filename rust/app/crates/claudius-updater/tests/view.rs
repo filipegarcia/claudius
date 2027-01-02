@@ -308,7 +308,7 @@ fn the_texts_are_the_tsx_ones() {
         ("up-to-date", "You're on the latest version (0.3.327.0)."),
         (
             "offline",
-            "Couldn't reach GitHub. The update check failed to connect — check your network and try again.",
+            "Couldn't reach GitHub. The update check didn't go through — usually a network blip or GitHub having a moment. Try again shortly.",
         ),
         (
             "available",
