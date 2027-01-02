@@ -1076,7 +1076,7 @@ fn button(
             })
             .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
     };
-    styled.cursor_pointer().child(label)
+    styled.child(label)
 }
 
 /// A button's keyboard focus ring: a foreground border (`:focus-visible`),

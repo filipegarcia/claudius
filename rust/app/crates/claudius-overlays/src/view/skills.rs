@@ -209,7 +209,6 @@ impl SkillsOverlayView {
                         .flex_none()
                         .tooltip(tooltip(r.title.clone()))
                         .when(r.disabled, |d| d.opacity(0.5))
-                        .when(!r.disabled, |d| d.cursor_pointer())
                         .toggle(!r.off)
                         .children(if r.off {
                             icon("Circle", 12., h(c.muted))

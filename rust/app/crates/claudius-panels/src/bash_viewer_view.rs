@@ -219,7 +219,6 @@ fn button(sel: &'static str, c: &Colors) -> gpui_kit::Stateful<gpui_kit::Div> {
         .py(px(6.))
         .text_size(px(12.))
         .line_height(px(16.))
-        .cursor_pointer()
 }
 
 impl Render for BashViewerView {

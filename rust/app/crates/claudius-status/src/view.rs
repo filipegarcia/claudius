@@ -1290,7 +1290,6 @@ fn left_cluster(
             .clone()
             .unwrap_or_else(|| format!("Model: {}", model.text));
         let trigger = trigger
-            .cursor_pointer()
             .pressable(Role::Button, name, c.accent)
             .disclosure(open)
             .tooltip(tip(model.title.clone()))
@@ -1354,8 +1353,7 @@ fn left_cluster(
                 .child(div().max_w(px(128.)).truncate().child(acct.text.clone()))
                 .tooltip(tip(acct.title.clone()))
                 .when(acct.drift, |d| {
-                    d.cursor_pointer()
-                        .pressable(Role::Button, format!("Account: {}", acct.text), c.accent)
+                    d.pressable(Role::Button, format!("Account: {}", acct.text), c.accent)
                         .on_click(move |_, _, _| {
                             target.act(Box::new(|s, env| s.move_to_active_account(env)));
                         })
@@ -1396,7 +1394,6 @@ fn right_cluster(
         row = row.child(
             chip(c, Chip::Panel, "status-line-cost")
                 .rounded(px(6.))
-                .cursor_pointer()
                 .hover(|d| d.bg(hsla(c.panel)))
                 .child(cost.cost.clone())
                 .when_some(cost.tokens.clone(), |d, t| {
@@ -1434,7 +1431,6 @@ fn right_cluster(
                     d.children(icon("AlertTriangle", 12., col))
                 })
                 .child(ctx.text.clone())
-                .cursor_pointer()
                 .hover(move |d| {
                     d.bg(match hover {
                         CtxLevel::Ok => hsla(panel),
@@ -1487,7 +1483,7 @@ fn right_cluster(
                     if disabled {
                         d.opacity(0.4)
                     } else {
-                        d.cursor_pointer().hover(|d| d.bg(hsla(c.panel)))
+                        d.hover(|d| d.bg(hsla(c.panel)))
                     }
                 })
                 // `<button disabled>`: out of the Tab order while disabled.
@@ -1520,7 +1516,6 @@ fn right_cluster(
                 .hover(|d| d.bg(hsla(c.panel)))
                 .px(px(6.))
                 .py(px(2.))
-                .cursor_pointer()
                 .children(icon("Eraser", 12., hsla(c.muted)))
                 .when(wide, |d| {
                     d.child(
@@ -1620,7 +1615,6 @@ fn mode_selector(
         .px(px(8.))
         .py(px(4.))
         .text_size(px(12.))
-        .cursor_pointer()
         .children(icon(meta.icon, 14., c.tone(meta.tone)))
         .when(wide, |d| {
             d.child(
@@ -1691,7 +1685,6 @@ fn mode_menu(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineView>
             .py(px(8.))
             .text_size(px(12.))
             .line_height(px(16.))
-            .cursor_pointer()
             .when(i == last_idx, |d| d.rounded_b(menu_inner))
             .when(o.active, |d| d.bg(hsla(c.panel_2)))
             .hover(|d| d.bg(hsla(c.panel_2)))
@@ -1933,7 +1926,6 @@ fn model_panel(
                         .gap(px(8.))
                         .px(px(12.))
                         .py(px(8.))
-                        .cursor_pointer()
                         .when(row.current, |d| d.bg(a(c.panel_2, 40.)))
                         .hover(|d| d.bg(a(c.panel_2, 60.)))
                         .child(div().mt(px(2.)).flex_none().children(icon(
@@ -2143,7 +2135,6 @@ fn more_models(m: more::MoreSection, c: &Colors, cx: &mut Context<StatusLineView
         .w_full()
         .px(px(12.))
         .py(px(8.))
-        .cursor_pointer()
         .hover(|d| d.bg(a(c.panel_2, 40.)))
         .children(icon(
             if m.expanded {
@@ -2216,7 +2207,7 @@ fn more_models(m: more::MoreSection, c: &Colors, cx: &mut Context<StatusLineView
                     .py(px(6.))
                     .map(|d| {
                         if r.ok && !r.current {
-                            d.cursor_pointer().hover(|d| d.bg(a(c.panel_2, 60.)))
+                            d.hover(|d| d.bg(a(c.panel_2, 60.)))
                         } else if r.current {
                             d.bg(a(c.panel_2, 40.))
                         } else {
@@ -2318,7 +2309,6 @@ fn advisor_block(
             .border_1()
             .px(px(8.))
             .py(px(6.))
-            .cursor_pointer()
             .map(|d| {
                 if r.current {
                     d.border_color(a(c.accent, 40.)).bg(a(c.accent, 10.))
@@ -2551,8 +2541,7 @@ fn effort_chip(ch: picker::EffortChip, c: &Colors, cx: &mut Context<StatusLineVi
         .px(px(8.))
         .py(px(4.))
         .text_size(px(10.))
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer();
+        .font_weight(FontWeight::MEDIUM);
     let styled = match effort_tint(&ch.tone) {
         Some(t) => {
             let hover = step_a(&format!("{t}-500"), 20.);
@@ -2633,7 +2622,6 @@ fn toggle_row(
                 })
                 .px(px(8.))
                 .py(px(6.))
-                .cursor_pointer()
                 .children(icon(icon_name, 14., icon_color))
                 .child(
                     div()

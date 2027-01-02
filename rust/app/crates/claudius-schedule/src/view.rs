@@ -910,7 +910,6 @@ fn accent_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
         .px(px(8.))
         .py(px(2.))
         .text_color(h(step("white")))
-        .cursor_pointer()
         .hover(|d| d.opacity(0.9))
 }
 
@@ -928,7 +927,6 @@ fn chip_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
         .bg(panel_2)
         .px(px(8.))
         .py(px(2.))
-        .cursor_pointer()
         .hover(move |d| d.bg(panel))
 }
 
@@ -948,7 +946,6 @@ fn tone_button(id: impl Into<String>, palette: &str, border: f64, text: &str) ->
         .py(px(2.))
         .text_size(px(11.))
         .text_color(h(step(&format!("{palette}-{text}"))))
-        .cursor_pointer()
         .hover(move |d| d.bg(a(base, 20.)))
 }
 
@@ -1469,7 +1466,6 @@ impl ScheduleScreen {
                     })
                     .rounded(px(4.))
                     .p(px(2.))
-                    .cursor_pointer()
                     .hover(move |d| d.bg(panel_2).text_color(fg))
                     .tooltip(tooltip(
                         if wakeup {
@@ -1664,7 +1660,6 @@ impl ScheduleScreen {
                     .px(px(12.))
                     .py(px(8.))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .when(active, |d| d.bg(panel_2))
                     .when(!active, |d| d.hover(move |d| d.bg(panel_2.opacity(0.6))))
                     .child(
@@ -1963,7 +1958,6 @@ impl ScheduleScreen {
                             .pressable(Role::Button, "Refresh runs", c.accent)
                             .rounded(px(4.))
                             .p(px(2.))
-                            .cursor_pointer()
                             .hover(move |d| d.bg(panel))
                             .tooltip(tooltip("Refresh runs".into()))
                             .child(icon("RefreshCw", 12., muted))
@@ -2088,7 +2082,6 @@ impl ScheduleScreen {
                     .px(px(12.))
                     .py(px(8.))
                     .text_size(px(11.))
-                    .cursor_pointer()
                     .when(active, |d| d.bg(panel_2))
                     .when(!active, |d| d.hover(move |d| d.bg(panel_2.opacity(0.6))))
                     .child(head)
@@ -2289,7 +2282,6 @@ impl ScheduleScreen {
                             .px(px(12.))
                             .py(px(6.))
                             .text_size(px(12.))
-                            .cursor_pointer()
                             .hover(move |d| d.bg(panel))
                             .child("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -2354,7 +2346,6 @@ impl ScheduleScreen {
                     .py(px(2.))
                     .font_family(fonts::MONO)
                     .text_size(px(10.))
-                    .cursor_pointer()
                     .child(*label)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.pick_preset(cron, window, cx)),

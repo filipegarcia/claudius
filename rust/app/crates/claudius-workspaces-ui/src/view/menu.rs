@@ -243,7 +243,6 @@ impl Render for WorkspaceMenu {
                 .gap(px(8.))
                 .px(px(12.))
                 .py(px(6.))
-                .cursor_pointer()
                 .when(!danger, |d| d.hover(move |d| d.bg(panel_2)))
                 .when(danger, |d| {
                     d.text_color(rose).hover(|d| d.bg(a(step("rose-500"), 10.)))
@@ -283,7 +282,6 @@ impl Render for WorkspaceMenu {
                     .border_1()
                     .border_color(h(c.border))
                     .bg(fill)
-                    .cursor_pointer()
                     .when(chosen, |d| {
                         d.child(
                             div()

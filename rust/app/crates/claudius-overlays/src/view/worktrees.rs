@@ -185,9 +185,7 @@ impl WorktreesOverlayView {
             // `disabled={w.path === cwd}`: `disabled:opacity-40`, and no
             // Tab stop.
             .when(row.current, |d| d.opacity(0.4))
-            .when(!row.current, |d| {
-                d.cursor_pointer().hover(|d| d.opacity(0.9))
-            })
+            .when(!row.current, |d| d.hover(|d| d.opacity(0.9)))
             .clickable_or_disabled(
                 row.current,
                 Role::Button,
@@ -320,7 +318,6 @@ impl Render for WorktreesOverlayView {
                 .px(px(6.))
                 .py(px(2.))
                 .pressable(Role::Button, REFRESH, c.accent)
-                .cursor_pointer()
                 .hover(|d| d.bg(h(c.panel_2)))
                 .children(icon("RefreshCw", 12., h(c.muted)))
                 .child(REFRESH)

@@ -203,7 +203,6 @@ pub(crate) fn button(
                 .when(!disabled, |d| d.hover(move |d| d.bg(panel)))
         })
         .when(disabled, |d| d.opacity(0.4))
-        .when(!disabled, |d| d.cursor_pointer())
         .child(label.to_owned())
 }
 

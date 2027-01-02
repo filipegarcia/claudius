@@ -579,7 +579,6 @@ fn checkbox(id: &str, checked: bool, disabled: bool, c: &Colors) -> Stateful<Div
                 .child(icon("Check", 10., h(step("white"))))
         })
         .when(disabled, |d| d.opacity(0.5))
-        .when(!disabled, |d| d.cursor_pointer())
 }
 
 /// A checkbox's `<label>`: a click on it, outside the box, is a click on the
@@ -626,7 +625,6 @@ fn pill(id: String, label: &str, on: bool, c: &Colors) -> Stateful<Div> {
         .py(px(6.))
         .text_size(px(14.))
         .line_height(px(20.))
-        .cursor_pointer()
         .when(on, |d| d.bg(h(c.panel_2)).text_color(fg))
         .when(!on, |d| {
             d.bg(h(c.panel))
@@ -908,7 +906,6 @@ impl PermissionsScreen {
                 .px(px(8.))
                 .py(px(2.))
                 .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
                 .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
                 .when(!on, |d| {
                     d.text_color(muted).hover(move |d| d.text_color(fg))
@@ -1246,7 +1243,6 @@ impl PermissionsScreen {
                         .flex_none()
                         .rounded(px(4.))
                         .p(px(2.))
-                        .cursor_pointer()
                         .opacity(0.)
                         .group_hover("permission-rule", |s| s.opacity(1.))
                         .hover(|s| s.bg(h(c.panel)))
@@ -1305,7 +1301,7 @@ impl PermissionsScreen {
                         .rounded(px(6.))
                         .bg(h(c.accent))
                         .p(px(4.))
-                        .when(can, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+                        .when(can, |d| d.hover(|d| d.opacity(0.9)))
                         .when(!can, |d| d.opacity(0.4))
                         .child(icon("Plus", 14., white))
                         // page.tsx:652-658: the submit button holds an icon
@@ -1418,7 +1414,7 @@ impl PermissionsScreen {
             .text_size(px(11.))
             .font_weight(FontWeight::NORMAL)
             .text_color(muted)
-            .when(has, |d| d.cursor_pointer().hover(move |d| d.text_color(fg)))
+            .when(has, |d| d.hover(move |d| d.text_color(fg)))
             .when(!has, |d| d.opacity(0.4))
             .tooltip(tooltip(reset_title.into()))
             .child("Reset to defaults")

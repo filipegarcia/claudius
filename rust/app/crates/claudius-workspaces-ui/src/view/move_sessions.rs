@@ -98,7 +98,6 @@ pub fn move_sessions_prompt(
             .rounded(px(6.))
             .px(px(12.))
             .py(px(6.))
-            .cursor_pointer()
             .pressable(Role::Button, name, ring)
             .on_click(move |_, window, cx| on(answer, window, cx))
             .a11y()

@@ -262,7 +262,6 @@ fn clear_button(id: &'static str, title: &'static str, c: &Colors) -> gpui_kit::
         .rounded(px(4.))
         .text_color(c.muted)
         .hover(move |d| d.text_color(fg))
-        .cursor_pointer()
         .tooltip(tooltip(title.into()))
         .child(Icon::new(icons::icon("X").expect("X is a mapped icon")).size(px(12.)))
 }

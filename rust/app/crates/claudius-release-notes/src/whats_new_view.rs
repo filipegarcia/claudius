@@ -276,7 +276,6 @@ impl Render for WhatsNewView {
                     .py(px(6.))
                     .map(text_px(12., 16.))
                     .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover_got_it))
                     .child("Got it")
                     .on_click(cx.listener(|_, _, _, cx| {

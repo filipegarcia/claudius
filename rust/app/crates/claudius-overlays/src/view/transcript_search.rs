@@ -271,8 +271,7 @@ impl Render for TranscriptSearchView {
             .rounded(px(4.))
             .text_color(h(c.muted))
             .when(has_matches, |d| {
-                d.cursor_pointer()
-                    .hover(|s| s.bg(h(c.panel_2)).text_color(h(c.foreground)))
+                d.hover(|s| s.bg(h(c.panel_2)).text_color(h(c.foreground)))
             })
             .when(!has_matches, |d| d.opacity(0.4))
             .tooltip(tooltip("Previous match (Shift+Enter)"))
@@ -296,8 +295,7 @@ impl Render for TranscriptSearchView {
             .rounded(px(4.))
             .text_color(h(c.muted))
             .when(has_matches, |d| {
-                d.cursor_pointer()
-                    .hover(|s| s.bg(h(c.panel_2)).text_color(h(c.foreground)))
+                d.hover(|s| s.bg(h(c.panel_2)).text_color(h(c.foreground)))
             })
             .when(!has_matches, |d| d.opacity(0.4))
             .tooltip(tooltip("Next match (Enter)"))
@@ -321,7 +319,6 @@ impl Render for TranscriptSearchView {
             .items_center()
             .justify_center()
             .rounded(px(4.))
-            .cursor_pointer()
             .font_family(fonts::MONO)
             .text_size(px(11.))
             .when(match_case, |d| {
@@ -348,7 +345,6 @@ impl Render for TranscriptSearchView {
             .items_center()
             .justify_center()
             .rounded(px(4.))
-            .cursor_pointer()
             .font_family(fonts::MONO)
             .text_size(px(11.))
             .when(use_regex, |d| {
@@ -373,7 +369,6 @@ impl Render for TranscriptSearchView {
             .items_center()
             .justify_center()
             .rounded(px(4.))
-            .cursor_pointer()
             .text_color(h(c.muted))
             .hover(|s| s.bg(h(c.panel_2)).text_color(h(c.foreground)))
             .tooltip(tooltip("Close (Esc)"))

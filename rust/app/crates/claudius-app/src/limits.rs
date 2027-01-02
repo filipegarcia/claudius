@@ -635,7 +635,6 @@ pub(crate) fn cap_banner(
                         .py(px(2.))
                         .text_size(px(11.))
                         .font_weight(FontWeight::MEDIUM)
-                        .cursor_pointer()
                         .child(OVERRIDE_LABEL)
                         .tooltip(tooltip(OVERRIDE_TITLE.into()))
                         .on_click(on_override)

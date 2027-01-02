@@ -561,7 +561,6 @@ impl CostOverlayView {
                 .debug_selector(move || id.into())
                 .pressable(Role::Button, p.label(), c.accent)
                 .aria_selected(selected)
-                .cursor_pointer()
                 .px(px(8.))
                 .py(px(2.))
                 .text_size(px(10.))

@@ -1247,7 +1247,6 @@ fn outline_button(id: &str, label: &str, c: &Colors) -> Stateful<Div> {
         .py(px(6.))
         .text_size(px(14.))
         .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .child(label.to_owned())
 }
@@ -1262,7 +1261,6 @@ fn accent_button(id: &str, label: &str, c: &Colors) -> Stateful<Div> {
         .text_size(px(14.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.background))
-        .cursor_pointer()
         .child(label.to_owned())
 }
 
@@ -1574,7 +1572,6 @@ impl CommunityScreen {
                 .px(px(8.))
                 .py(px(6.))
                 .text_size(px(14.))
-                .cursor_pointer()
                 .map(|d| {
                     if active {
                         d.bg(panel_2)
@@ -1680,7 +1677,6 @@ impl CommunityScreen {
                         hit("community-opt-out")
                             .text_size(px(10.))
                             .text_color(muted)
-                            .cursor_pointer()
                             .hover(move |s| s.text_color(fg).underline())
                             .child("Disconnect from community")
                             // CommunityChat.tsx:326
@@ -1714,7 +1710,6 @@ impl CommunityScreen {
                 .p(px(4.))
                 .text_size(px(10.))
                 .text_color(muted)
-                .cursor_pointer()
                 .hover(move |s| s.bg(panel_2).text_color(fg).underline())
                 .child("change")
                 // CommunityChat.tsx:367: `title="Change nickname"`.
@@ -1730,7 +1725,6 @@ impl CommunityScreen {
             hit("community-admin-toggle")
                 .rounded(px(4.))
                 .p(px(4.))
-                .cursor_pointer()
                 .when(open, |d| d.bg(panel_2))
                 .when(!open, |d| d.hover(move |s| s.bg(panel_2)))
                 .child(icon(
@@ -1874,7 +1868,6 @@ impl CommunityScreen {
         hit("community-notifications-toggle")
             .rounded(px(4.))
             .p(px(4.))
-            .cursor_pointer()
             .when(on, |d| d.bg(panel_2))
             .when(!on, |d| d.hover(move |s| s.bg(panel_2).text_color(fg)))
             .child(if on {
@@ -1957,7 +1950,6 @@ impl CommunityScreen {
             .font_family(fonts::MONO)
             .font_weight(FontWeight::MEDIUM)
             .text_color(color)
-            .cursor_pointer()
             .hover(|s| s.underline())
             .child(nick.to_owned())
             // Message.tsx:82, PinnedBanner.tsx:31 (U16b1a).
@@ -2002,7 +1994,6 @@ impl CommunityScreen {
                 .ml_auto()
                 .rounded(px(4.))
                 .p(px(2.))
-                .cursor_pointer()
                 .hover(move |s| s.bg(panel))
                 .child(icon("X", 14., muted))
                 // PinnedBanner.tsx:44 (U16b1a).
@@ -2071,11 +2062,11 @@ impl CommunityScreen {
                         // MessageList.tsx:134-142
                         .pressable(Role::Button, older_label(loading), c.accent)
                         .when(!loading, |d| {
-                            d.cursor_pointer()
-                                .hover(move |s| s.bg(panel_2).text_color(fg))
-                                .on_click(cx.listener(|this, _, _, cx| {
+                            d.hover(move |s| s.bg(panel_2).text_color(fg)).on_click(
+                                cx.listener(|this, _, _, cx| {
                                     this.act(CommunityPage::load_older, cx)
-                                }))
+                                }),
+                            )
                         })
                         .control(loading),
                 ),
@@ -2244,12 +2235,12 @@ impl CommunityScreen {
                             c.accent,
                         )
                         .when(!pinned, |d| {
-                            d.cursor_pointer()
-                                .hover(move |s| s.bg(panel_2))
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            d.hover(move |s| s.bg(panel_2)).on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     let id = id_pin.clone();
                                     this.act(|p| p.pin_message(&id), cx)
-                                }))
+                                },
+                            ))
                         })
                         .map(|d| hover_only(d, if pinned { 0.3 } else { 1. }))
                         .control(pinned),
@@ -2259,7 +2250,6 @@ impl CommunityScreen {
                         hit(format!("community-ban-{}", m.id))
                             .rounded(px(4.))
                             .p(px(2.))
-                            .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("ShieldAlert", 14., muted))
                             // Message.tsx:146 (U16b1a).
@@ -2284,7 +2274,6 @@ impl CommunityScreen {
                     hit(format!("community-delete-{}", m.id))
                         .rounded(px(4.))
                         .p(px(2.))
-                        .cursor_pointer()
                         .hover(move |s| s.bg(panel_2))
                         .child(icon("Trash2", 14., muted))
                         // Message.tsx:156 (U16b1a).
@@ -2397,7 +2386,7 @@ impl CommunityScreen {
                             // Composer.tsx:116-124: named by its `title`.
                             .pressable(Role::Button, "Send (Enter)", c.accent)
                             .when(!send_off, |d| {
-                                d.cursor_pointer().on_click(
+                                d.on_click(
                                     cx.listener(|this, _, _, cx| this.act(CommunityPage::send, cx)),
                                 )
                             })
@@ -2468,8 +2457,7 @@ impl CommunityScreen {
                     .into_any_element()
             } else {
                 let peer = nick.clone();
-                row.cursor_pointer()
-                    .hover(move |s| s.bg(panel_2))
+                row.hover(move |s| s.bg(panel_2))
                     .child(div().min_w_0().truncate().child(nick.clone()))
                     // MembersList.tsx:78 (U16b1a).
                     .tooltip(tip(format!("Direct message {nick}")))

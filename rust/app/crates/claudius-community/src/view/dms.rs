@@ -45,8 +45,7 @@ impl CommunityScreen {
             // CommunityChat.tsx:262-271: named by its `title`.
             .pressable(Role::Button, "New direct message", c.accent)
             .when(on, |d| {
-                d.cursor_pointer()
-                    .hover(move |s| s.bg(panel_2))
+                d.hover(move |s| s.bg(panel_2))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.act(
                             |p| {
@@ -122,7 +121,6 @@ impl CommunityScreen {
                 .px(px(8.))
                 .py(px(4.))
                 .text_size(px(12.))
-                .cursor_pointer()
                 .map(|r| {
                     if current {
                         r.bg(panel_2).text_color(fg)
@@ -200,7 +198,6 @@ impl CommunityScreen {
                         hit("community-dm-back")
                             .rounded(px(4.))
                             .p(px(4.))
-                            .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("ArrowLeft", 16., muted))
                             // DMThread.tsx:85: `title="Back to channels"`.
@@ -285,8 +282,7 @@ impl CommunityScreen {
                         // DMThread.tsx:111-119
                         .pressable(Role::Button, older_label(loading), c.accent)
                         .when(!loading, |b| {
-                            b.cursor_pointer()
-                                .hover(move |s| s.bg(panel_2).text_color(fg))
+                            b.hover(move |s| s.bg(panel_2).text_color(fg))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.act(CommunityPage::load_older_dms, cx)
                                 }))
@@ -479,7 +475,7 @@ impl CommunityScreen {
                         // no `aria-label`, so it has no name there either.
                         .pressable(Role::Button, "", c.accent)
                         .when(!send_off, |d| {
-                            d.cursor_pointer().on_click(
+                            d.on_click(
                                 cx.listener(|this, _, _, cx| this.act(CommunityPage::send_dm, cx)),
                             )
                         })
@@ -587,7 +583,6 @@ impl CommunityScreen {
                         hit("community-new-dm-close")
                             .rounded(px(4.))
                             .p(px(4.))
-                            .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("X", 16., muted))
                             // NewDMModal.tsx:78: `title="Close"`.
@@ -628,7 +623,6 @@ impl CommunityScreen {
                             .py(px(4.))
                             .text_size(px(12.))
                             .text_color(fg)
-                            .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child("Cancel")
                             // NewDMModal.tsx:113-119
@@ -663,7 +657,7 @@ impl CommunityScreen {
                                 d.track_focus(&n.send.clone().tab_stop(!send_off))
                             })
                             .when(!send_off, |d| {
-                                d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                d.on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.act(CommunityPage::submit_new_dm, cx)
                                 }))

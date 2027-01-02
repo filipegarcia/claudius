@@ -230,7 +230,6 @@ pub(crate) fn notice_element(
                     .rounded(px(4.))
                     .border_1()
                     .border_color(c.border)
-                    .cursor_pointer()
                     .child("Dismiss")
                     .pressable(Role::Button, "Dismiss", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_remote_notice(cx)))

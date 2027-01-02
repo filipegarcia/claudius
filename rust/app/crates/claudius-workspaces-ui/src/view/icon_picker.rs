@@ -93,7 +93,6 @@ pub fn icon_section_with(
             .py(px(4.))
             .text_size(px(12.))
             .line_height(px(16.))
-            .cursor_pointer()
             .child(icon(glyph, 12., h(c.foreground)))
             .child(text)
             // WorkspaceForm.tsx:353-374 (page.tsx:479-502): named by its text.
@@ -120,7 +119,6 @@ pub fn icon_section_with(
                         .border_1()
                         .border_color(fill)
                         .bg(fill)
-                        .cursor_pointer()
                         .when(chosen, |d| {
                             // `ring-2 ring-[var(--foreground)] ring-offset-2`.
                             d.relative().child(
@@ -234,7 +232,6 @@ pub fn icon_section_with(
                                 .border_1()
                                 .border_color(h(c.border))
                                 .bg(h(c.panel))
-                                .cursor_pointer()
                                 .child(icon("X", 10., h(c.muted)))
                                 .tooltip(tooltip("Remove".into()))
                                 // WorkspaceForm.tsx:430-440 (page.tsx:563-573):
@@ -287,7 +284,6 @@ pub fn icon_section_with(
                                 .px(px(12.))
                                 .py(px(6.))
                                 .text_size(px(12.))
-                                .cursor_pointer()
                                 .hover(move |d| d.bg(panel))
                                 .child("Choose image\u{2026}")
                                 // WorkspaceForm.tsx:455-461 (page.tsx:588-594).

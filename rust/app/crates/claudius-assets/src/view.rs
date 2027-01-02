@@ -596,7 +596,6 @@ impl Render for AssetsScreen {
                         .px(px(12.))
                         .py(px(6.))
                         .text_size(px(12.))
-                        .cursor_pointer()
                         .hover(move |d| d.bg(panel))
                         .child("Load more")
                         .a11y(),
@@ -669,7 +668,6 @@ impl AssetsScreen {
                 .px(px(8.))
                 .py(px(2.))
                 .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
                 .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
                 .when(!on, |d| {
                     d.text_color(muted).hover(move |d| d.text_color(fg))
@@ -777,7 +775,6 @@ impl AssetsScreen {
                     .bg(panel_2)
                     .px(px(8.))
                     .py(px(2.))
-                    .cursor_pointer()
                     .hover(move |d| d.bg(panel))
                     .tooltip(tooltip(REINDEX_TITLE))
                     .child(icon("RefreshCw", 12., fg))
@@ -815,7 +812,6 @@ impl AssetsScreen {
                     .border_color(h(c.border))
                     .px(px(8.))
                     .py(px(4.))
-                    .cursor_pointer()
                     .when(on, |d| d.bg(h(c.panel_2)))
                     .when(!on, |d| {
                         d.bg(h(c.panel))
@@ -986,7 +982,6 @@ impl AssetsScreen {
             .border_1()
             .border_color(h(c.border))
             .bg(a(c.panel_2, 40.))
-            .cursor_pointer()
             .hover(move |d| d.border_color(accent))
             .child(content)
             .children(strip)
@@ -1189,9 +1184,7 @@ impl AssetsScreen {
                     .text_size(px(12.))
                     .text_color(h(step("red-300")))
                     .when(d.deleting, |d| d.opacity(0.4))
-                    .when(!d.deleting, |d| {
-                        d.cursor_pointer().hover(move |d| d.bg(a(red, 20.)))
-                    })
+                    .when(!d.deleting, |d| d.hover(move |d| d.bg(a(red, 20.))))
                     .child(icon("Trash2", 12., h(step("red-300"))))
                     .child(delete_label)
                     .a11y_disabled(d.deleting),

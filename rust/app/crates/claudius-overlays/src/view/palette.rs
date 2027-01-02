@@ -204,7 +204,6 @@ impl CommandPaletteView {
             .py(px(8.))
             .text_size(px(14.))
             .line_height(px(20.))
-            .cursor_pointer()
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered && this.model.active() != i as i64 {
                     this.model.hover(i);

@@ -9,7 +9,8 @@ use claudius_a11y::{
 use claudius_gpui_theme::{ThemeName, hsla};
 use claudius_theme::Theme as Tokens;
 use gpui::{
-    Hsla, InteractiveElement as _, StatefulInteractiveElement as _, StyleRefinement, div, px,
+    Hsla, InteractiveElement as _, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+    div, px,
 };
 
 fn button() -> gpui::Stateful<gpui::Div> {
@@ -354,4 +355,23 @@ fn block_a11y_exposes_generic_container_only_with_non_empty_plan() {
 
     let wrapped = block_a11y("p1", div().into_any_element(), Some(Arc::new(plan)));
     assert_eq!(wrapped.a11y_role(), Some(Role::GenericContainer));
+}
+
+/// GF577: a browser's own cursors, the hand over a link and the arrow over a
+/// `<button>`; a cursor the element sets itself stays.
+#[test]
+fn a_link_has_the_hand_and_a_button_the_arrow() {
+    let cursor = |mut d: gpui::Stateful<gpui::Div>| d.interactivity().base_style.mouse_cursor;
+    let link = |d: gpui::Stateful<gpui::Div>| d.pressable(Role::Link, "Docs", ThemeName::Dark);
+    assert_eq!(cursor(button()), None);
+    assert_eq!(
+        cursor(link(div().id("docs"))),
+        Some(gpui::CursorStyle::PointingHand)
+    );
+    for own in [
+        link(div().id("docs")).cursor_grab(),
+        link(div().id("docs").cursor_grab()),
+    ] {
+        assert_eq!(cursor(own), Some(gpui::CursorStyle::OpenHand));
+    }
 }

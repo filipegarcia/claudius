@@ -783,7 +783,6 @@ fn chip_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
         .bg(panel_2)
         .px(px(8.))
         .py(px(2.))
-        .cursor_pointer()
         .hover(move |d| d.bg(panel))
 }
 
@@ -1134,7 +1133,6 @@ impl McpScreen {
                     .px(px(8.))
                     .py(px(2.))
                     .text_color(h(step("white")))
-                    .cursor_pointer()
                     .hover(|d| d.opacity(0.9))
                     .child(icon("Plus", 12., h(step("white"))))
                     .child("Add")
@@ -1165,7 +1163,6 @@ impl McpScreen {
             .min_w_0()
             .items_center()
             .gap(px(8.))
-            .cursor_pointer()
             .child(icon(
                 if open { "ChevronDown" } else { "ChevronRight" },
                 14.,
@@ -1330,7 +1327,6 @@ impl McpScreen {
                 .px(px(8.))
                 .py(px(2.))
                 .text_size(px(11.))
-                .cursor_pointer()
                 .tooltip(tooltip(label.into()))
                 .map(|d| {
                     if disabled {
@@ -1371,7 +1367,6 @@ impl McpScreen {
                     .bg(a(red, 10.))
                     .px(px(8.))
                     .py(px(2.))
-                    .cursor_pointer()
                     .hover(move |d| d.bg(a(red, 20.)))
                     .tooltip(tooltip("Remove from config".into()))
                     .child(icon("Trash2", 12., h(step("red-300"))))
@@ -1870,7 +1865,6 @@ impl McpScreen {
                 .gap(px(8.))
                 .text_size(px(12.))
                 .text_color(muted)
-                .cursor_pointer()
                 .child(checkbox(checked, c))
                 .child(div().flex_1().min_w_0().child(text))
         };
@@ -1974,7 +1968,6 @@ impl McpScreen {
                             .px(px(12.))
                             .py(px(6.))
                             .text_size(px(12.))
-                            .cursor_pointer()
                             .hover(move |d| d.bg(panel))
                             .child("Cancel")
                             // page.tsx:572-578.
@@ -1998,7 +1991,7 @@ impl McpScreen {
                                 if f.submitting {
                                     d.opacity(0.4)
                                 } else {
-                                    d.cursor_pointer().hover(|d| d.opacity(0.9))
+                                    d.hover(|d| d.opacity(0.9))
                                 }
                             })
                             .child(if f.submitting { "Saving…" } else { "Save" })

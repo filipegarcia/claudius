@@ -77,7 +77,7 @@
 use claudius_gpui_theme::{ThemeName, hsla};
 use claudius_theme::{Rgba, Theme as Tokens};
 use gpui_kit::{
-    App, BoxShadow, ClickEvent, Hsla, Role, SharedString, StatefulInteractiveElement,
+    App, BoxShadow, ClickEvent, CursorStyle, Hsla, Role, SharedString, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, accesskit::Toggled, px,
 };
 
@@ -192,6 +192,12 @@ pub trait Pressable: StatefulInteractiveElement + Styled + Sized {
             .focusable()
             .tab_stop(true)
             .focus_visible(move |s| ring.style(s));
+        // A browser's own cursors (GF577): the hand on a link, the arrow on a
+        // `<button>`, whatever Tailwind's classes don't change.
+        if role == Role::Link {
+            let cursor = &mut this.interactivity().base_style.mouse_cursor;
+            cursor.get_or_insert(CursorStyle::PointingHand);
+        }
         // Tab's release arrives where the focus now is: inside a scroll
         // area that follows the keyboard, that scrolls this control into
         // view (see `crate::scroll`).

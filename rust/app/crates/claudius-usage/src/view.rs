@@ -969,7 +969,6 @@ fn outline_button(id: &str, c: &Colors) -> Stateful<Div> {
         .bg(h(c.panel_2))
         .px(px(8.))
         .py(px(2.))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
 }
 
@@ -987,7 +986,7 @@ fn accent_button(id: &str, label: &str, enabled: bool, c: &Colors) -> Stateful<D
         .map(text_px(12., 16.))
         .text_color(h(c.accent))
         .child(label.to_owned())
-        .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+        .when(enabled, |d| d.hover(move |s| s.bg(hover)))
         .when(!enabled, |d| d.opacity(0.5))
 }
 
@@ -998,7 +997,6 @@ fn link_button(id: &str, label: &str, c: &Colors) -> Stateful<Div> {
         .map(text_px(11., 16.))
         .text_color(h(c.muted))
         .underline()
-        .cursor_pointer()
         .hover(move |s| s.text_color(fg))
         .child(label.to_owned())
 }
@@ -1126,7 +1124,6 @@ fn segment(id: String, label_text: &str, active: bool, c: &Colors) -> Stateful<D
         .px(px(8.))
         .py(px(2.))
         .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
         .child(label_text.to_owned())
         .when(active, |d| d.bg(h(c.panel)).text_color(fg).shadow_xs())
         .when(!active, |d| {
@@ -1483,7 +1480,6 @@ impl UsageScreen {
                 } else {
                     let hover = h(c.panel);
                     d.bg(h(c.panel_2))
-                        .cursor_pointer()
                         .hover(move |s| s.bg(hover))
                 }
             })
@@ -1732,9 +1728,7 @@ impl UsageScreen {
                         .map(text_px(11., 16.))
                         .child(if pending { "\u{2026}" } else { "Switch" })
                         .when(pending, |d| d.opacity(0.5))
-                        .when(!pending, |d| {
-                            d.cursor_pointer().hover(move |s| s.bg(panel_2))
-                        })
+                        .when(!pending, |d| d.hover(move |s| s.bg(panel_2)))
                         // page.tsx:875-883: named by its text, `disabled`
                         // while a switch or delete is pending.
                         .clickable_or_disabled(
@@ -1760,8 +1754,7 @@ impl UsageScreen {
                     .child(icon("Trash2", 12., muted))
                     .when(pending, |d| d.opacity(0.5))
                     .when(!pending, |d| {
-                        d.cursor_pointer()
-                            .hover(move |s| s.bg(panel_2).text_color(red))
+                        d.hover(move |s| s.bg(panel_2).text_color(red))
                     })
                     // page.tsx:885-898: an icon button named by its
                     // `aria-label`, `disabled` while pending.
@@ -2123,7 +2116,6 @@ impl UsageScreen {
                         .bg(panel)
                         .px(px(12.))
                         .py(px(4.))
-                        .cursor_pointer()
                         .hover(move |s| s.bg(panel_2))
                         .child("Cancel")
                         .on_click(
@@ -2850,7 +2842,6 @@ impl UsageScreen {
                 .py(px(6.))
                 .map(text_px(11., 16.))
                 .text_color(muted)
-                .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(fg))
                 // SpendOverview.tsx:506-512: named by its text.
                 .pressable(Role::Button, text.clone(), c.accent)

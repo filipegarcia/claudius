@@ -733,7 +733,6 @@ fn menu_row(name: String, active: bool, c: &Colors) -> gpui_kit::Stateful<Div> {
         .py(px(8.))
         .text_size(px(11.))
         .line_height(px(15.))
-        .cursor_pointer()
         .when(active, |d| d.bg(panel_2))
         .hover(move |d| d.bg(panel_2))
 }
@@ -794,7 +793,6 @@ pub(crate) fn workspace_chip(
         .rounded(px(6.))
         .px(px(4.))
         .py(px(2.))
-        .cursor_pointer()
         .when(open, |d| d.bg(panel_2))
         .hover(move |d| d.bg(panel_2))
         .child(mark(w, &this.seams.host, 16., c))
@@ -909,7 +907,6 @@ pub(crate) fn session_picker(
         .hover(move |d| d.border_color(border).bg(panel_2))
         .px(px(6.))
         .py(px(2.))
-        .cursor_pointer()
         .child(
             div()
                 .debug_selector(|| "session-picker-label".into())
@@ -988,7 +985,6 @@ pub(crate) fn session_picker(
                 .px(px(12.))
                 .py(px(8.))
                 .text_size(px(12.))
-                .cursor_pointer()
                 .when(muted, |d| d.text_color(hsla(c.muted)))
                 .hover(move |d| d.bg(panel_2).text_color(fg))
                 .children(icon(
@@ -1027,7 +1023,6 @@ pub(crate) fn session_picker(
                                 .justify_center()
                                 .size(px(20.))
                                 .rounded(px(4.))
-                                .cursor_pointer()
                                 .hover(move |d| d.bg(panel_2))
                                 .pressable(Role::Button, "Refresh", c.accent)
                                 .children(icon("RefreshCw", 12., hsla(c.muted)))
@@ -1188,7 +1183,6 @@ pub(crate) fn agent_picker(
     let open = this.open == Some(Popup::Agent);
     let panel = hsla(c.panel);
     let trigger = pill
-        .cursor_pointer()
         .when(open, |d| d.opacity(1.).bg(panel))
         .hover(move |d| d.opacity(1.).bg(panel))
         .pressable(Role::Button, format!("Agent: {label}"), c.accent)
@@ -1228,7 +1222,6 @@ fn cluster_base(name: &'static str, c: &Colors) -> gpui_kit::Stateful<Div> {
         .bg(hsla(c.panel_2))
         .px(px(6.))
         .py(px(2.))
-        .cursor_pointer()
 }
 
 /// The bell and the notification menu (SessionNotifyMenu.tsx:213).
@@ -1291,9 +1284,7 @@ fn notify_panel(
             .w_full()
             .px(px(12.))
             .py(px(6.))
-            .when(enabled, |d| {
-                d.cursor_pointer().hover(move |d| d.bg(panel_2))
-            })
+            .when(enabled, |d| d.hover(move |d| d.bg(panel_2)))
             .when(!enabled, |d| d.opacity(0.4))
     };
     let small = |text: String, color: Hsla| div().text_size(px(10.)).text_color(color).child(text);
@@ -1449,7 +1440,6 @@ fn notify_panel(
                     .py(px(6.))
                     .text_size(px(10.))
                     .text_color(hsla(c.muted))
-                    .cursor_pointer()
                     .hover(move |d| d.bg(panel_2).text_color(fg))
                     .pressable(Role::MenuItem, clear.clone(), c.accent)
                     .child(clear)

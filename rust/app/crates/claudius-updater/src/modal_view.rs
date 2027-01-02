@@ -469,7 +469,6 @@ fn footer_button(
         .child(b.label)
         .when(!off, |d| {
             d.hover(move |s| s.bg(hover))
-                .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| this.act(b.action, window, cx)))
         })
         .into_any_element()

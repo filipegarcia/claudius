@@ -1041,7 +1041,7 @@ fn primary(selector: String, text: &'static str, enabled: bool, c: &Colors) -> S
         .text_size(px(12.))
         .line_height(px(compact::LINE))
         .text_color(h(step("white")))
-        .when(enabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+        .when(enabled, |d| d.hover(|d| d.opacity(0.9)))
         .when(!enabled, |d| d.opacity(0.4))
         .child(text)
 }
@@ -1059,7 +1059,6 @@ fn secondary(selector: String, text: &'static str, c: &Colors) -> Stateful<Div> 
         .py(px(6.))
         .text_size(px(12.))
         .line_height(px(compact::LINE))
-        .cursor_pointer()
         .hover(move |d| d.bg(panel))
         .child(text)
 }
@@ -1079,9 +1078,7 @@ fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> 
         .text_size(px(12.))
         .line_height(px(compact::LINE))
         .text_color(red)
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(|d| d.bg(a(step("red-500"), 20.)))
-        })
+        .when(enabled, |d| d.hover(|d| d.bg(a(step("red-500"), 20.))))
         .when(!enabled, |d| d.opacity(0.4))
         .child(text)
 }
@@ -1209,7 +1206,6 @@ impl MemoryScreen {
                 .px(px(8.))
                 .py(px(2.))
                 .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
                 .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
                 .when(!on, |d| {
                     d.text_color(muted).hover(move |d| d.text_color(fg))
@@ -1294,7 +1290,6 @@ impl MemoryScreen {
                             .justify_center()
                             .size(px(20.))
                             .rounded(px(4.))
-                            .cursor_pointer()
                             .tooltip(tooltip("Clear search".into()))
                             .child(icon("X", 12., muted))
                             .on_click(
@@ -1402,7 +1397,6 @@ impl MemoryScreen {
                     .py(px(4.))
                     .text_size(px(12.))
                     .line_height(px(compact::LINE))
-                    .cursor_pointer()
                     .when(on, |d| d.bg(panel_2))
                     .when(!on, |d| {
                         d.text_color(muted)
@@ -1460,7 +1454,6 @@ impl MemoryScreen {
                         .py(px(4.))
                         .text_size(px(12.))
                         .line_height(px(compact::LINE))
-                        .cursor_pointer()
                         .when(cm.show_resolved, |d| d.bg(panel))
                         .when(!cm.show_resolved, |d| {
                             d.bg(panel_2).hover(move |d| d.bg(panel))
@@ -1492,7 +1485,7 @@ impl MemoryScreen {
                         .text_size(px(12.))
                         .line_height(px(compact::LINE))
                         .text_color(h(step("white")))
-                        .when(can_save, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+                        .when(can_save, |d| d.hover(|d| d.opacity(0.9)))
                         .when(!can_save, |d| d.opacity(0.4))
                         .child(icon("Save", 12., h(step("white"))))
                         .child(save_label)
@@ -1614,7 +1607,6 @@ impl MemoryScreen {
                         .flex_none()
                         .rounded(px(4.))
                         .p(px(2.))
-                        .cursor_pointer()
                         .hover(|d| d.bg(a(step("amber-500"), 20.)))
                         .tooltip(tooltip(types::DISMISS_CONFIG_DIR_TITLE.into()))
                         .child(icon("X", 12., h(step("amber-300"))))
@@ -1937,8 +1929,7 @@ impl MemoryScreen {
                     .rounded(px(4.))
                     .tooltip(tooltip(add_title.into()))
                     .when(can_toggle, |d| {
-                        d.cursor_pointer()
-                            .hover(move |d| d.bg(panel_2).text_color(fg))
+                        d.hover(move |d| d.bg(panel_2).text_color(fg))
                     })
                     .when(!can_toggle, |d| d.opacity(0.4))
                     .child(icon(if creating { "X" } else { "Plus" }, 14., muted))
@@ -2063,7 +2054,6 @@ impl MemoryScreen {
             .py(px(6.))
             .text_size(px(11.))
             .line_height(px(LINE_11))
-            .cursor_pointer()
             .hover(move |d| d.bg(panel_2))
             .when(active, |d| d.bg(panel_2))
             .when(index, |d| d.font_weight(FontWeight::SEMIBOLD))
@@ -2675,7 +2665,6 @@ impl MemoryScreen {
                             .text_size(px(11.))
                             .line_height(px(LINE_11))
                             .text_color(h(step("amber-200")))
-                            .cursor_pointer()
                             .hover(|d| d.bg(a(step("amber-500"), 20.)))
                             .child("Reload")
                             .pressable(Role::Button, "Reload", c.accent)

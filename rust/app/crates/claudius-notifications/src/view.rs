@@ -558,7 +558,6 @@ impl Render for NotificationCenter {
             .bg(a(c.panel_2, 40.))
             .px(px(8.))
             .py(px(6.))
-            .cursor_pointer()
             .hover(|d| d.bg(h(c.panel_2)))
             .text_color(if unread > 0 {
                 h(c.foreground)
@@ -640,7 +639,6 @@ impl NotificationCenter {
                         .flex()
                         .items_center()
                         .gap(px(4.))
-                        .cursor_pointer()
                         .text_color(h(c.muted))
                         .hover(|d| d.text_color(h(c.foreground)))
                         .child(icon("CheckCheck", 12., h(c.muted)))
@@ -672,7 +670,6 @@ impl NotificationCenter {
                             .pressable(Role::Button, center::TURN_ON, c.accent)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(h(c.accent))
-                            .cursor_pointer()
                             .child(center::TURN_ON)
                             .on_click(
                                 cx.listener(|_, _, _, cx| cx.emit(CenterEvent::RequestPermission)),
@@ -798,7 +795,6 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
             .line_height(px(13.5))
             .text_color(a(c.muted, 70.))
             .hover(|d| d.text_color(h(c.foreground)))
-            .cursor_pointer()
             .child(if r.expanded { "\u{25be}" } else { "\u{25b8}" })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -841,7 +837,6 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
             ))
             .debug_selector(sel(format!("notification-mark-read-{}", r.id)))
             .pressable(Role::Button, center::MARK_READ, c.accent)
-            .cursor_pointer()
             .hover(|d| d.text_color(h(c.foreground)))
             .child(center::MARK_READ)
             .on_click(cx.listener(move |this, _, _, cx| {

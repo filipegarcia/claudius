@@ -278,8 +278,8 @@ impl Drawn {
             let (view, key) = (self.view.clone(), key.clone());
             button("codeblock-execute", icon_name, label, h(step("amber-300")))
                 .map(|d| match disabled {
-                    true => d.opacity(0.4),
-                    false => d.cursor_pointer(),
+                    true => d.opacity(0.4).cursor_not_allowed(),
+                    false => d,
                 })
                 .tooltip(tip(title.into()))
                 .aria_description(title)
@@ -298,7 +298,6 @@ impl Drawn {
                 false => ("Copy", "Copy"),
             };
             button("codeblock-copy", icon_name, label, h(c.muted))
-                .cursor_pointer()
                 .pressable(AxRole::Button, label, c.accent)
                 .on_click(move |_, _, cx| {
                     let (key, code) = (key.clone(), code.clone());
@@ -393,7 +392,6 @@ impl Drawn {
                     .font_family(fonts::SANS)
                     .text_size(px(head))
                     .text_color(h(c.muted))
-                    .cursor_pointer()
                     .hover(|s| s.bg(h(c.panel)))
                     .children(icon(
                         if open { "ChevronDown" } else { "ChevronRight" },
@@ -472,7 +470,6 @@ impl Drawn {
                 .px(px(12.))
                 .py(px(4.))
                 .text_size(px(14.))
-                .cursor_pointer()
         };
         div()
             .id("codeblock-sudo-modal")

@@ -743,7 +743,6 @@ impl ReleaseNotesScreen {
                     .pressable(Role::Button, "Open What's new", c.accent)
                     .ml_auto()
                     .text_color(accent)
-                    .cursor_pointer()
                     .hover(|s| s.underline())
                     .child("Open What's new")
                     .on_click(cx.listener(|_, _, _, cx| {
@@ -791,7 +790,6 @@ impl ReleaseNotesScreen {
                             .px(px(12.))
                             .py(px(6.))
                             .map(text_px(12., 16.))
-                            .cursor_pointer()
                             .hover(move |s| s.bg(hover))
                             .child(page::more_label(more))
                             .on_click(cx.listener(|this, _, _, cx| {
