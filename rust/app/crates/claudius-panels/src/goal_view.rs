@@ -15,21 +15,27 @@
 //! true })` to the session it started on, sent even when the goal failed
 //! (whose toast, like "No active session", is [`RailEvent::Toast`]).
 //!
-//! The editor is a plain one-line input (the React editor is the chat's
-//! `PromptInput`: images and @-mentions are not here). The session
-//! header's title row (`RecapBanner`, its "show the goal" affordance) is
+//! The editor is the chat's message box ([`ComposerView::for_goal`], as the
+//! React one is its `PromptInput`): pictures, `@` files and several lines,
+//! no commands. The session header's title row (`RecapBanner`, its "show the goal" affordance) is
 //! the host's (`session_header_el`, above this row in the same panel).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_chat::source::TranscriptChange;
+use claudius_client::AttachedImage;
+use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
+use claudius_composer::dispatch::helpers::{GoalSubmitPlan, plan_goal_submit};
+use claudius_composer::{ComposerEvent, ComposerTarget, ComposerView, SessionCall};
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_theme::chat::{ChatSize, chat_column_with};
 use futures::StreamExt as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::oneshot;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, Focusable as _, FontWeight,
@@ -37,12 +43,59 @@ use gpui_kit::{
     StatefulInteractiveElement as _, StrikethroughStyle, Styled as _, Subscription, Task, Window,
     div, px,
 };
+use serde_json::Value;
 
 use crate::goal::{self, Banner, GOAL_HIDDEN_KEY};
 use crate::look::Paint;
 use crate::paint::{Colors, icon, step, step_a, tip, upper};
 use crate::target::RailTarget;
 use crate::view::RailEvent;
+
+/// The goal editor's half of the chat: what the box reads and fetches, off
+/// the banner's [`RailTarget`]. What it sends is the banner's.
+struct EditorTarget {
+    target: Arc<dyn RailTarget>,
+    changes: Mutex<Vec<UnboundedSender<TranscriptChange>>>,
+}
+
+impl EditorTarget {
+    /// The chat changed.
+    fn changed(&self, session: &str) {
+        self.changes.lock().unwrap().retain(|tx| {
+            tx.unbounded_send(TranscriptChange {
+                session_id: session.to_owned(),
+            })
+            .is_ok()
+        });
+    }
+}
+
+impl ComposerTarget for EditorTarget {
+    fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        let mut found = false;
+        self.target.read(&mut |s: &ChatState| {
+            if s.session_id.as_deref() == Some(session_id) {
+                found = true;
+                f(s);
+            }
+        });
+        found
+    }
+
+    fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+        let (tx, rx) = unbounded();
+        self.changes.lock().unwrap().push(tx);
+        rx
+    }
+
+    fn call(&self, _: &str, _: SessionCall) -> oneshot::Receiver<Value> {
+        oneshot::channel().1
+    }
+
+    fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        self.target.fetch(req)
+    }
+}
 
 /// The goal row of one chat's session header.
 pub struct GoalBannerView {
@@ -55,7 +108,8 @@ pub struct GoalBannerView {
     /// The session the open editor writes to: the bound one when it opened
     /// (GF193).
     editing_for: Option<String>,
-    editor: Option<Entity<InputState>>,
+    editor: Option<Entity<ComposerView>>,
+    editor_target: Arc<EditorTarget>,
     _editor_sub: Option<Subscription>,
     /// The banner as it draws (`None`: no bound session).
     banner: Option<Banner>,
@@ -83,6 +137,10 @@ impl GoalBannerView {
             }
         });
         let mut view = GoalBannerView {
+            editor_target: Arc::new(EditorTarget {
+                target: target.clone(),
+                changes: Mutex::default(),
+            }),
             target,
             theme,
             chat_size: ChatSize::default(),
@@ -103,6 +161,9 @@ impl GoalBannerView {
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
+            if let Some(e) = &self.editor {
+                e.update(cx, |e, cx| e.set_theme(theme, cx));
+            }
             cx.notify();
         }
     }
@@ -117,6 +178,9 @@ impl GoalBannerView {
     pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
         if self.chat_size != size {
             self.chat_size = size;
+            if let Some(e) = &self.editor {
+                e.update(cx, |e, cx| e.set_chat_size(size, cx));
+            }
             cx.notify();
         }
     }
@@ -138,12 +202,17 @@ impl GoalBannerView {
         self.renders
     }
 
+    /// The editor, while editing.
+    pub fn editor(&self) -> Option<&Entity<ComposerView>> {
+        self.editor.as_ref().filter(|_| self.editing)
+    }
+
     /// The editor's text, while editing.
     pub fn draft(&self, cx: &gpui_kit::App) -> Option<String> {
         self.editor
             .as_ref()
             .filter(|_| self.editing)
-            .map(|e| e.read(cx).value().to_string())
+            .map(|e| e.read(cx).model().value().to_owned())
     }
 
     /// `setHidden(next)`: the × hides the empty prompt; Settings (or the
@@ -170,34 +239,31 @@ impl GoalBannerView {
                 prefill = p;
             }
         });
-        let editor = match &self.editor {
-            Some(e) => {
-                e.update(cx, |e, cx| e.set_value(prefill, window, cx));
-                e.clone()
-            }
-            None => {
-                let e = cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .placeholder(goal::EDITOR_PLACEHOLDER)
-                        .default_value(prefill)
-                });
-                let sub = cx.subscribe_in(
-                    &e,
-                    window,
-                    |this: &mut Self, _, ev: &InputEvent, _window, cx| match ev {
-                        InputEvent::PressEnter { shift: false, .. } => this.submit(cx),
-                        InputEvent::Focus | InputEvent::Blur => cx.notify(),
-                        _ => {}
-                    },
-                );
-                self._editor_sub = Some(sub);
-                self.editor = Some(e.clone());
-                e
-            }
+        let Some(session) = bound_session(self.target.as_ref()) else {
+            return;
         };
+        let (target, theme, size) = (self.editor_target.clone(), self.theme, self.chat_size);
+        let for_session = session.clone();
+        let editor = cx.new(|cx| {
+            let mut e = ComposerView::for_goal(target, &for_session, &prefill, theme, window, cx);
+            e.set_chat_size(size, cx);
+            e
+        });
+        let sub = cx.subscribe(
+            &editor,
+            |this: &mut Self, _, ev: &ComposerEvent, cx| match ev.clone() {
+                ComposerEvent::Submit { text, images } => this.start(&text, images, cx),
+                ComposerEvent::Interrupt => {
+                    this.target.act(Box::new(|s, env| s.interrupt(env)));
+                }
+                ComposerEvent::Host(_) | ComposerEvent::Store(_) => {}
+            },
+        );
+        editor.read(cx).focus_handle(cx).focus(window, cx);
+        self._editor_sub = Some(sub);
+        self.editor = Some(editor);
         self.editing = true;
-        self.editing_for = bound_session(self.target.as_ref());
-        editor.update(cx, |e, cx| e.focus(window, cx));
+        self.editing_for = Some(session);
         self.refresh(cx);
     }
 
@@ -205,14 +271,14 @@ impl GoalBannerView {
     pub fn set_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = &self.editor {
             let t = text.to_owned();
-            e.update(cx, |e, cx| e.set_value(t, window, cx));
+            e.update(cx, |e, cx| e.inject(&t, window, cx));
         }
     }
 
     /// The editor's × and Escape.
     pub fn cancel_edit(&mut self, cx: &mut Context<Self>) {
         if self.editing {
-            self.editing = false;
+            self.drop_editor();
             self.refresh(cx);
         }
     }
@@ -232,23 +298,43 @@ impl GoalBannerView {
         self._editor_sub = None;
     }
 
-    /// Enter in the editor: a blank goal sends nothing (the composer
-    /// doesn't send an empty prompt; `planGoalSubmit`'s `"none"`, this
-    /// editor attaching no images); else the editor closes and
-    /// `handleGoalSubmit` runs `startGoal(text, text, undefined, {
-    /// sendIfGoalFails: true })`.
+    /// What the editor holds, sent ([`Self::start`]).
     pub fn submit(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.clone().filter(|_| self.editing) else {
+            return;
+        };
+        let (text, images) = {
+            let m = editor.read(cx).model();
+            (m.value().to_owned(), m.images().to_vec())
+        };
+        self.start(&text, images, cx);
+    }
+
+    /// `handleGoalSubmit(text, images)`: a blank goal sends nothing
+    /// (`planGoalSubmit`'s `"none"`); else the editor closes. Pictures alone
+    /// are sent and leave the goal as it is; with a text, `startGoal(goal,
+    /// text, images, { sendIfGoalFails: true })`, the goal without the
+    /// pictures' tokens.
+    fn start(&mut self, text: &str, images: Vec<AttachedImage>, cx: &mut Context<Self>) {
         // The chat moved on before its change arrived here: the goal isn't
         // for this session.
         if self.editing && bound_session(self.target.as_ref()) != self.editing_for {
             self.leave(cx);
             return;
         }
-        let Some(text) = self.draft(cx) else { return };
-        let Some(text) = goal::goal_submit_text(&text) else {
-            return;
+        let plan = plan_goal_submit(text, images.len());
+        let text = claudius_agent::js::trim(text).to_owned();
+        let goal = match plan {
+            GoalSubmitPlan::None => return,
+            GoalSubmitPlan::SendOnly => {
+                self.drop_editor();
+                drop(self.target.send(text, images, SendOpts::default()));
+                self.refresh(cx);
+                return;
+            }
+            GoalSubmitPlan::SetGoal { goal_text } => goal_text,
         };
-        self.editing = false;
+        self.drop_editor();
         let target = self.target.clone();
         let Some(started_on) = bound_session(target.as_ref()) else {
             cx.emit(RailEvent::Toast("No active session".into()));
@@ -259,7 +345,9 @@ impl GoalBannerView {
             from_goal: true,
             ..SendOpts::default()
         };
-        if let Some(rx) = target.start_goal(text.clone(), opts.clone()) {
+        if let Some(rx) =
+            target.start_goal(goal.clone(), text.clone(), images.clone(), opts.clone())
+        {
             self.submit = Some(cx.spawn(async move |this, cx| {
                 let Ok(r) = rx.await else { return };
                 if let Err(e) = crate::target::outcome(Some(&r)) {
@@ -270,7 +358,7 @@ impl GoalBannerView {
             self.refresh(cx);
             return;
         }
-        let rx = target.set_goal(text.clone());
+        let rx = target.set_goal(goal);
         self.submit = Some(cx.spawn(async move |this, cx| {
             // `await session.setGoal(goalText)`; a rejected one throws out
             // of `startGoal` (nothing is sent).
@@ -285,7 +373,7 @@ impl GoalBannerView {
             if bound_session(target.as_ref()).as_deref() != Some(started_on.as_str()) {
                 return;
             }
-            drop(target.send(text, opts));
+            drop(target.send(text, images, opts));
         }));
         self.refresh(cx);
     }
@@ -298,6 +386,9 @@ impl GoalBannerView {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.editing && bound_session(self.target.as_ref()) != self.editing_for {
             self.drop_editor();
+        }
+        if let Some(session) = &self.editing_for {
+            self.editor_target.changed(session);
         }
         let (editing, hidden) = (self.editing, self.hidden);
         let mut next = None;
@@ -326,7 +417,7 @@ impl Render for GoalBannerView {
         );
         let row = match b {
             Banner::Hidden => unreachable!("filtered"),
-            Banner::Editor { .. } => editor(self, &c, window, cx),
+            Banner::Editor { .. } => editor(self, &c, cx),
             Banner::Empty => empty(&c, cx),
             Banner::Goal {
                 text,
@@ -361,22 +452,17 @@ impl Render for GoalBannerView {
     }
 }
 
-fn editor(
-    this: &GoalBannerView,
-    c: &Colors,
-    window: &Window,
-    cx: &mut Context<GoalBannerView>,
-) -> AnyElement {
+fn editor(this: &GoalBannerView, c: &Colors, cx: &mut Context<GoalBannerView>) -> AnyElement {
     let Some(input) = this.editor.clone() else {
         return div().into_any_element();
     };
-    let focused = input.read(cx).focus_handle(cx).is_focused(window);
     div()
         .debug_selector(|| "goal-banner-editor".into())
         .px(px(8.))
         .pt(px(2.))
         .pb(px(4.))
-        .capture_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, cx| {
+        // After the box: an open menu takes its Escape (GoalBanner.tsx:110).
+        .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, _, cx| {
             if ev.keystroke.key == "escape" {
                 cx.stop_propagation();
                 this.cancel_edit(cx);
@@ -414,21 +500,7 @@ fn editor(
                         .a11y(),
                 ),
         )
-        .child(
-            div()
-                .debug_selector(|| "goal-prompt-input".into())
-                .rounded(px(8.))
-                .border_1()
-                .border_color(if focused {
-                    c.at(Paint::Accent, 60.)
-                } else {
-                    c.border()
-                })
-                .bg(c.panel())
-                .px(px(4.))
-                .py(px(2.))
-                .child(Input::new(&input).text_size(px(13.))),
-        )
+        .child(input)
         .into_any_element()
 }
 

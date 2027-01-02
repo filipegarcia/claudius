@@ -1878,6 +1878,104 @@ fn shift_enter_in_the_goal_editor_does_not_submit() {
     assert_eq!(chat.held(), vec![("setGoal", "Ship".to_owned())]);
 }
 
+/// GF30: pictures in the goal editor. Alone they are sent and leave the goal;
+/// with a text the goal is the text without their tokens, then both go once.
+#[gpui::test]
+fn the_goal_editor_takes_pictures() {
+    use claudius_composer::model::Incoming;
+    for (text, goal) in [("", None), ("Ship it ", Some("Ship it"))] {
+        let mut app = app();
+        let chat = chat();
+        let o = open(&mut app, &chat, Prefs::new());
+        let goal_view = o.goal.clone();
+        click(o.cx, "goal-banner-set");
+        o.cx.simulate_input(text);
+        settle(o.cx);
+        let editor = goal_view
+            .read_with(o.cx, |g, _| g.editor().cloned())
+            .unwrap();
+        editor.update_in(o.cx, |e, window, cx| {
+            let picture = Incoming::Image {
+                path: None,
+                name: "a.png".into(),
+                media_type: "image/png".into(),
+                size: 3,
+                data: Some("AAAA".into()),
+            };
+            e.ingest(vec![picture], window, cx);
+        });
+        settle(o.cx);
+        assert!(drawn(o.cx, "goal-prompt-images"));
+        let sent = editor.read_with(o.cx, |e, _| e.model().value().trim().to_owned());
+        assert!(sent.contains("[Image #1]"), "{sent}");
+        o.cx.simulate_keystrokes("enter");
+        settle(o.cx);
+        assert!(!drawn(o.cx, "goal-banner-editor"));
+        if let Some(goal) = goal {
+            assert_eq!(chat.held(), vec![("setGoal", goal.to_owned())]);
+            chat.answer(json!({ "ok": true }));
+            settle(o.cx);
+        }
+        assert_eq!(chat.held(), vec![("send", sent)]);
+        assert_eq!(chat.held_images(), Some(1));
+        assert_eq!(chat.held_opts().unwrap().from_goal, goal.is_some());
+        assert_eq!(posted(&chat, "goal").len(), usize::from(goal.is_some()));
+    }
+}
+
+/// GF30: `@` files and several lines in the goal editor, and no commands. It
+/// keeps nothing in the session's draft.
+#[gpui::test]
+fn the_goal_editor_completes_files_and_runs_no_command() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| {
+        s.cwd = json!("/repo");
+        s.goal = Some(GoalState {
+            text: json!("one\ntwo"),
+            achieved: false,
+            summary: Value::Null,
+            set_at: Value::Null,
+            achieved_at: Value::Null,
+            ended_by: None,
+        });
+    });
+    let found = json!({ "entries": [{ "relPath": "src/main.rs", "type": "file" }] });
+    let url = "/api/fs/list?q=mai&limit=50&cwd=%2Frepo";
+    chat.status.reply(url, 200, found);
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    click(o.cx, "goal-banner-edit");
+    let draft = |cx: &mut VisualTestContext| goal.read_with(cx, |g, cx| g.draft(cx)).unwrap();
+    assert_eq!(draft(o.cx), "one\ntwo", "every line");
+    o.cx.simulate_input(" @mai");
+    o.cx.executor().advance_clock(Duration::from_secs(1));
+    settle(o.cx);
+    assert!(drawn(o.cx, "composer-at-picker"));
+    o.cx.simulate_keystrokes("enter");
+    settle(o.cx);
+    assert!(draft(o.cx).contains("@src/main.rs"), "{}", draft(o.cx));
+    // Escape closes the menu first, then the editor.
+    o.cx.simulate_input(" @mai");
+    o.cx.executor().advance_clock(Duration::from_secs(1));
+    settle(o.cx);
+    assert!(drawn(o.cx, "composer-at-picker"), "{:?}", draft(o.cx));
+    o.cx.simulate_keystrokes("escape");
+    settle(o.cx);
+    assert!(drawn(o.cx, "goal-banner-editor"), "the editor stays");
+    assert!(!drawn(o.cx, "composer-at-picker"), "the menu is gone");
+    for text in ["/clear", "!ls"] {
+        o.cx.update(|w, cx| goal.update(cx, |g, cx| g.set_draft(text, w, cx)));
+        settle(o.cx);
+        assert!(!drawn(o.cx, "composer-slash-picker"), "{text}");
+    }
+    o.cx.simulate_keystrokes("enter");
+    settle(o.cx);
+    assert_eq!(chat.held(), vec![("setGoal", "!ls".to_owned())]);
+    let asked = chat.requests();
+    assert!(!asked.iter().any(|(u, _)| u.contains("draft")), "{asked:?}");
+}
+
 #[gpui::test]
 fn a_hidden_goal_banner_stays_hidden_but_a_goal_shows() {
     let mut app = app();

@@ -1763,6 +1763,7 @@ dependencies = [
  "claudius-agent",
  "claudius-chat",
  "claudius-client",
+ "claudius-composer",
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",

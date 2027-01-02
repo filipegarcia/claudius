@@ -632,7 +632,7 @@ impl RailPanel {
             self.refresh(cx);
             return;
         };
-        let rx = self.target.send(prompt, SendOpts::default());
+        let rx = self.target.send(prompt, Vec::new(), SendOpts::default());
         let task = cx.spawn(async move |this, cx| {
             let res = rx.await.ok();
             let _ = this.update(cx, |this, cx| this.add_sent(outcome(res.as_ref()), cx));
@@ -774,7 +774,7 @@ impl RailPanel {
         if !self.cancelling.insert(loop_id.to_owned()) {
             return;
         }
-        drop(self.target.send(prompt, SendOpts::default()));
+        drop(self.target.send(prompt, Vec::new(), SendOpts::default()));
         self.refresh(cx);
     }
 

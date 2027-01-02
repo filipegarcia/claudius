@@ -78,7 +78,7 @@ fn send_over_a_chat_whose_session_id_is_empty_settles_at_once() {
     let composer = Arc::new(LiveComposer::new(transcripts));
     let rail = LiveRail::new(status, Some(composer.clone()));
 
-    let mut rx = rail.send("Add a todo".into(), SendOpts::default());
+    let mut rx = rail.send("Add a todo".into(), Vec::new(), SendOpts::default());
     assert!(rx.try_recv().is_err(), "settled (closed), not pending");
     assert_eq!(composer.waiting(), 0, "no composer call waits");
     // No call reached the chat: the next action is numbered right after

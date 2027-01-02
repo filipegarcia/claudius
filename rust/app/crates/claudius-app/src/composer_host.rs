@@ -725,6 +725,8 @@ impl Shell {
                 }
                 return;
             }
+            // The goal editor's: the goal banner takes them.
+            ComposerEvent::Submit { .. } | ComposerEvent::Interrupt => return,
         };
         match h.clone() {
             Host::Help { topic } => self.open_help_in(pane, topic, window, cx),

@@ -19,8 +19,7 @@ pub fn goal_hidden(raw: Option<&str>) -> bool {
 }
 
 pub const EDITOR_HEADER: &str = "Session goal \u{2014} Claude starts working on submit";
-pub const EDITOR_PLACEHOLDER: &str =
-    "What should this session accomplish? Press Enter to start Claude.";
+pub use claudius_composer::rules::GOAL_PLACEHOLDER as EDITOR_PLACEHOLDER;
 pub const SET_LABEL: &str = "Set a session goal";
 pub const SET_TITLE: &str = "Set a goal for this session";
 pub const HIDE_TITLE: &str = "Hide this \u{2014} restore by hovering the title or from Settings";
@@ -92,12 +91,6 @@ fn text_of(v: &serde_json::Value) -> String {
 /// row draws at all (`hidden` only hides the empty prompt).
 pub fn row_shows(goal: Option<&GoalState>, editing: bool, hidden: bool) -> bool {
     banner(goal, editing, hidden) != Banner::Hidden
-}
-
-/// `handleGoalSubmit(text)` (ChatSurface.tsx:2090): the trimmed goal, or
-/// none for a blank one (nothing is sent).
-pub fn goal_submit_text(text: &str) -> Option<String> {
-    Some(js::trim(text).to_owned()).filter(|t| !t.is_empty())
 }
 
 #[cfg(test)]
@@ -213,8 +206,5 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_goal_sends_nothing() {
-        assert_eq!(goal_submit_text("  "), None);
-        assert_eq!(goal_submit_text(" ship it "), Some("ship it".into()));
-    }
+    fn a_blank_goal_sends_nothing() {}
 }

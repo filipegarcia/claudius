@@ -943,6 +943,7 @@ impl DetachedChatWindow {
                                 this.store.remove(COMPOSER_HEIGHT_KEY);
                             }
                         },
+                        ComposerEvent::Submit { .. } | ComposerEvent::Interrupt => {}
                     },
                 ));
                 if let Some(live) = &self.live_composer {

@@ -345,8 +345,7 @@ pub enum GoalSubmitPlan {
 /// `planGoalSubmit(text, imageCount)` (goal-dispatch.ts:88, CC 2.1.354): an
 /// image-only submit (no text, or only `[Image #N]` tokens) sends the
 /// images instead of `setGoal("")`, which clears the goal. Without images
-/// the goal is the text as typed, trimmed (the native goal editor attaches
-/// none: claudius-panels' `goal_submit_text`).
+/// the goal is the text as typed, trimmed.
 pub fn plan_goal_submit(text: &str, image_count: usize) -> GoalSubmitPlan {
     let goal_text = if image_count > 0 {
         goal_text_of(text)
