@@ -1097,10 +1097,12 @@
  
  use self::a11y::A11y;
  #[cfg(not(target_family = "wasm"))]
-@@ -1073,6 +1076,36 @@
+@@ -1071,6 +1074,36 @@
+     dispatch_tree_index: usize,
+     accessed_element_states_index: usize,
      line_layout_index: LineLayoutIndex,
- }
- 
++}
++
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
@@ -1129,11 +1131,9 @@
 +    /// from the innermost one still drawn, so the window's bindings (gpui-kit
 +    /// `Root`'s Tab) still match.
 +    ancestors: SmallVec<[crate::DispatchMark; 8]>,
-+}
-+
+ }
+ 
  #[derive(Clone, Default)]
- pub(crate) struct PaintIndex {
-     scene_index: usize,
 @@ -1267,6 +1300,8 @@
      modifiers: Modifiers,
      capslock: Capslock,
@@ -1170,10 +1170,12 @@
      pending_input: Option<PendingInput>,
      pending_modifier: ModifierState,
      pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
-@@ -1569,6 +1617,113 @@
+@@ -1567,6 +1615,113 @@
+     pub(crate) inner: Box<dyn Any>,
+     #[cfg(debug_assertions)]
      pub(crate) type_name: &'static str,
- }
- 
++}
++
 +// Claudius U18a1: the platform boundary under `Window::set_zoom_factor`.
 +
 +/// A length from the platform's window points to the window's zoomed
@@ -1279,11 +1281,9 @@
 +            PlatformInput::Touch(e)
 +        }
 +    }
-+}
-+
+ }
+ 
  fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
-     // TODO, BUG: if you open a window with the currently active window
-     // on the stack, this will erroneously fallback to `None`
 @@ -2242,7 +2397,12 @@
              let mut cx = cx.to_async();
              Box::new(move |event| {
@@ -1407,20 +1407,19 @@
          self.focus = None;
          self.refresh();
      }
-@@ -2649,6 +2846,12 @@
-     pub fn disable_focus(&mut self, cx: &mut App) {
-         self.blur(cx);
+@@ -2651,14 +2848,26 @@
          self.focus_enabled = false;
-+    }
-+
+     }
+ 
 +    /// True for focus listeners when the new focus came from Tab traversal.
 +    /// A window reactivation or direct focus request preserves the selection.
 +    pub fn pending_tab_focus(&self) -> bool {
 +        self.pending_tab_focus
-     }
- 
++    }
++
      /// Move focus to next tab stop.
-@@ -2657,8 +2860,14 @@
+     pub fn focus_next(&mut self, cx: &mut App) {
+         if !self.focus_enabled {
              return;
          }
  
@@ -1437,7 +1436,7 @@
          }
      }
  
-@@ -2668,9 +2877,136 @@
+@@ -2668,11 +2877,138 @@
              return;
          }
  
@@ -1450,9 +1449,9 @@
 +        if let Some(handle) = prev {
 +            self.focus(&handle, cx);
 +            self.pending_tab_focus = true;
-+        }
-+    }
-+
+         }
+     }
+ 
 +    /// Claudius U22k2d1m11: makes the place just after `after`'s node in the
 +    /// rendered frame's Tab order the start of the next traversal, as
 +    /// Chromium's sequential focus navigation starting point after a click
@@ -1562,7 +1561,7 @@
 +                after: moved(place.after),
 +                ..place
 +            });
-         }
++        }
 +        let focus = focus?;
 +        if drawn(&focus) || !old.tab_stops.contains(&focus) {
 +            return None;
@@ -1573,9 +1572,11 @@
 +            after: old.tab_stops.previous_kept(&focus, kept),
 +            ancestors: old.dispatch_tree.ancestor_marks(focus),
 +        })
-     }
- 
++    }
++
      /// Accessor for the text system.
+     pub fn text_system(&self) -> &Rc<WindowTextSystem> {
+         &self.text_system
 @@ -2731,7 +3067,18 @@
      /// - `Some(&[])` is an empty region, so the window receives no pointer or touch input.
      /// - `None` resets the region to the default, so the whole window receives input again.
@@ -1658,7 +1659,30 @@
      }
  
      /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
-@@ -3166,7 +3532,11 @@
+@@ -3119,6 +3485,22 @@
+         self.rendered_frame.scene.underlines.clone()
+     }
+ 
++    /// Claudius GF670: everything in the last frame's scene, one line each, so
++    /// a test can tell whether a new draw shows anything else.
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn painted_scene(&self) -> Vec<String> {
++        let scene = &self.rendered_frame.scene;
++        let mut all = Vec::new();
++        all.extend(scene.shadows.iter().map(|p| format!("{p:?}")));
++        all.extend(scene.quads.iter().map(|p| format!("{p:?}")));
++        all.extend(scene.paths.iter().map(|p| format!("{p:?}")));
++        all.extend(scene.underlines.iter().map(|p| format!("{p:?}")));
++        all.extend(scene.monochrome_sprites.iter().map(|p| format!("{p:?}")));
++        all.extend(scene.subpixel_sprites.iter().map(|p| format!("{p:?}")));
++        all.extend(scene.polychrome_sprites.iter().map(|p| format!("{p:?}")));
++        all
++    }
++
+     /// Set the content size of the window.
+     pub fn resize(&mut self, size: Size<Pixels>) {
+         self.platform_window.resize(size);
+@@ -3166,7 +3548,11 @@
      /// During drawing this is a consistent frame snapshot. Outside drawing it
      /// reflects the latest platform sample, not a synchronous geometry query.
      pub fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
@@ -1671,7 +1695,7 @@
      }
  
      /// Returns a conservative rectangle avoiding platform-known obscured content.
-@@ -3174,7 +3544,7 @@
+@@ -3174,7 +3560,7 @@
      /// Intersects the visual viewport with the full layout area inset by system
      /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
      pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
@@ -1680,7 +1704,7 @@
          let viewport = self.viewport_size();
          let left = insets.left.max(Pixels::ZERO).min(viewport.width);
          let top = insets.top.max(Pixels::ZERO).min(viewport.height);
-@@ -3227,7 +3597,10 @@
+@@ -3227,7 +3613,10 @@
  
      /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
      pub fn show_window_menu(&self, position: Point<Pixels>) {
@@ -1692,7 +1716,7 @@
      }
  
      /// Handle window movement for Linux and macOS.
-@@ -3241,12 +3614,17 @@
+@@ -3241,12 +3630,17 @@
      /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
      pub fn set_client_inset(&mut self, inset: Pixels) {
          self.client_inset = Some(inset);
@@ -1712,7 +1736,7 @@
      }
  
      /// Returns the client_inset value by [`Self::set_client_inset`].
-@@ -3331,10 +3709,51 @@
+@@ -3331,10 +3725,51 @@
      /// Overrides the display scale factor for tests.
      #[cfg(any(test, feature = "test-support"))]
      pub fn set_scale_factor(&mut self, scale_factor: f32) {
@@ -1765,7 +1789,7 @@
      /// The size of an em for the base font of the application. Adjusting this value allows the
      /// UI to scale, just like zooming a web page.
      pub fn rem_size(&self) -> Pixels {
-@@ -3748,10 +4167,23 @@
+@@ -3748,10 +4183,23 @@
          let previous_focus_path = self.rendered_frame.focus_path();
          let previous_window_active = self.rendered_frame.window_active;
          mem::swap(&mut self.rendered_frame, &mut self.next_frame);
@@ -1789,7 +1813,7 @@
  
          if previous_focus_path != current_focus_path
              || previous_window_active != current_window_active
-@@ -3786,6 +4218,11 @@
+@@ -3786,6 +4234,11 @@
                  .retain(|listener| listener(&event, self, cx));
          }
  
@@ -1801,7 +1825,7 @@
          debug_assert!(self.rendered_entity_stack.is_empty());
          self.record_entities_accessed(cx);
          self.reset_cursor_style(cx);
-@@ -3813,8 +4250,83 @@
+@@ -3813,8 +4266,83 @@
          // Exit the scope to obtain the arena-clear token this draw owes; the
          // scope's teardown itself happens in `ElementArenaScope::drop`.
          arena_scope.exit(&cx.element_arena)
@@ -1885,7 +1909,7 @@
      fn record_entities_accessed(&mut self, cx: &mut App) {
          let entities = cx.entities.take_accessed();
          let handle = self.handle;
-@@ -4343,6 +4855,7 @@
+@@ -4343,6 +4871,7 @@
          self.next_frame.tab_stops.replay(
              &self.rendered_frame.tab_stops.insertion_history
                  [range.start.tab_handle_index..range.end.tab_handle_index],
@@ -1893,7 +1917,7 @@
          );
  
          self.text_system
-@@ -4484,8 +4997,12 @@
+@@ -4484,8 +5013,12 @@
      pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
          self.invalidator.debug_assert_prepaint();
          let index = self.prepaint_index();
@@ -1906,10 +1930,12 @@
              self.next_frame.hitboxes.truncate(index.hitboxes_index);
              self.next_frame
                  .tooltip_requests
-@@ -4729,6 +5246,37 @@
+@@ -4727,8 +5260,39 @@
+             );
+             result
          }
-     }
- 
++    }
++
 +    /// Where the next tab stop painted in this frame goes in the Tab order.
 +    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
 +    /// before that stop, and after every stop painted before it: an element
@@ -1917,8 +1943,8 @@
 +    /// document's order. Valid for the frame it was taken in.
 +    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
 +        TabStopAnchor(self.next_frame.tab_stops.anchor())
-+    }
-+
+     }
+ 
 +    /// Whether a Tab stop other than `except` was painted since this frame's
 +    /// anchor. Includes reused paint and uses paint order even for anchored stops.
 +    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
@@ -1944,21 +1970,23 @@
      /// Executes the given closure within the context of a tab group.
      #[inline]
      pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
-@@ -5318,66 +5866,16 @@
-         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
+@@ -5316,68 +5880,18 @@
              return Ok(());
          }
--
+         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
++            return Ok(());
++        }
++        // Claudius GF911: one that fits no texture isn't drawn.
++        let full = data.size(frame_index);
++        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
+             return Ok(());
+         }
+ 
 -        let params = RenderImageParams {
 -            image_id: data.id,
 -            frame_index,
 -        };
-+        // Claudius GF911: one that fits no texture isn't drawn.
-+        let full = data.size(frame_index);
-+        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
-+            return Ok(());
-+        }
- 
+-
 -        let tile = self
 -            .sprite_atlas
 -            .get_or_insert_with(params.into(), &mut || {
@@ -2019,7 +2047,7 @@
  
          let content_mask = self.snapped_content_mask();
          let corner_radii = corner_radii
-@@ -5385,6 +5883,17 @@
+@@ -5385,6 +5899,17 @@
              .scale(self.scale_factor());
          let opacity = self.element_opacity();
  
@@ -2037,7 +2065,7 @@
          self.next_frame.scene.insert_primitive(PolychromeSprite {
              order: 0,
              pad: 0,
-@@ -5395,6 +5904,9 @@
+@@ -5395,6 +5920,9 @@
              tile: sub_tile,
              opacity,
          });
@@ -2047,7 +2075,7 @@
          Ok(())
      }
  
-@@ -5423,6 +5935,7 @@
+@@ -5423,6 +5951,7 @@
  
      /// Removes an image from the sprite atlas.
      pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
@@ -2055,7 +2083,7 @@
          for frame_index in 0..data.frame_count() {
              let params = RenderImageParams {
                  image_id: data.id,
-@@ -5435,6 +5948,37 @@
+@@ -5435,6 +5964,37 @@
          Ok(())
      }
  
@@ -2093,7 +2121,7 @@
      /// Returns whether every frame of an image is present in the sprite atlas.
      #[cfg(any(test, feature = "test-support"))]
      pub fn has_image_atlas_entry(&self, data: &RenderImage) -> bool {
-@@ -5564,6 +6108,18 @@
+@@ -5564,6 +6124,18 @@
      pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
          self.invalidator.debug_assert_paint();
          self.next_frame.window_control_hitboxes.push((area, hitbox));
@@ -2112,7 +2140,7 @@
      }
  
      /// Sets the key context for the current element. This context will be used to translate
-@@ -6358,8 +6914,12 @@
+@@ -6358,8 +6930,12 @@
          let input_preference = self.input_preference(event, cx);
  
          cx.propagate_event = true;
@@ -2125,14 +2153,14 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,7 +7319,28 @@
+@@ -6759,9 +7335,30 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
 +            .or_else(|| self.departed_focus_node_id(focus_id))
              .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
-+    }
-+
+     }
+ 
 +    /// Claudius T07b2d6b: for the window's focus, while it is the handle
 +    /// whose element went or none since, the node of the innermost focus
 +    /// handle or view above where it was that is still drawn (Chromium
@@ -2151,10 +2179,12 @@
 +            .ancestors
 +            .iter()
 +            .find_map(|mark| self.rendered_frame.dispatch_tree.marked_node_id(*mark))
-     }
- 
++    }
++
      fn dispatch_action_on_node(
-@@ -7320,6 +7901,43 @@
+         &mut self,
+         node_id: DispatchNodeId,
+@@ -7320,6 +7917,43 @@
              .entry(node_id)
              .or_default()
              .push((action, Box::new(listener)));
@@ -2198,7 +2228,7 @@
      }
  
      #[cfg(not(target_family = "wasm"))]
-@@ -7339,39 +7957,27 @@
+@@ -7339,38 +7973,26 @@
                  .action_listeners
                  .insert(request.target_node, listeners);
              if matched {
@@ -2239,14 +2269,13 @@
                      self.focus(&handle, cx);
 +                    self.reveal_a11y_node(request.target_node, cx);
                  }
-             }
++            }
 +            accesskit::Action::ScrollIntoView => {
 +                self.reveal_a11y_node(request.target_node, cx);
-+            }
+             }
              accesskit::Action::Blur => {
                  self.blur(cx);
-             }
-@@ -7655,6 +8261,77 @@
+@@ -7655,6 +8277,77 @@
      }
  }
  
@@ -4124,7 +4153,19 @@
          "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf",
 --- a/src/app.rs
 +++ b/src/app.rs
-@@ -3596,6 +3596,11 @@
+@@ -2178,7 +2178,10 @@
+                         .values()
+                         .filter_map(|window| {
+                             let window = window.as_deref()?;
+-                            window.invalidator.is_dirty().then_some(window.handle)
++                            // Claudius GF658: no platform asks a hidden
++                            // window for a frame.
++                            (window.invalidator.is_dirty() && window.is_visible())
++                                .then_some(window.handle)
+                         })
+                         .collect::<Vec<_>>()
+                     {
+@@ -3596,6 +3599,11 @@
      /// even when this is [`InputPreference::CharacterInput`].
      pub input_preference: InputPreference,
  

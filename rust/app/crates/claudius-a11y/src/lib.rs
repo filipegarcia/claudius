@@ -76,6 +76,8 @@ pub mod list_rows;
 pub mod pane;
 pub mod press;
 pub mod probe;
+#[cfg(feature = "test-support")]
+pub mod redraw;
 pub mod rows;
 pub mod scroll;
 pub mod scroller;

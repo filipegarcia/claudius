@@ -2178,7 +2178,10 @@ impl App {
                         .values()
                         .filter_map(|window| {
                             let window = window.as_deref()?;
-                            window.invalidator.is_dirty().then_some(window.handle)
+                            // Claudius GF658: no platform asks a hidden
+                            // window for a frame.
+                            (window.invalidator.is_dirty() && window.is_visible())
+                                .then_some(window.handle)
                         })
                         .collect::<Vec<_>>()
                     {

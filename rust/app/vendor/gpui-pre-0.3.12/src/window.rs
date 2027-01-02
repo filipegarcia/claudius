@@ -3485,6 +3485,22 @@ impl Window {
         self.rendered_frame.scene.underlines.clone()
     }
 
+    /// Claudius GF670: everything in the last frame's scene, one line each, so
+    /// a test can tell whether a new draw shows anything else.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_scene(&self) -> Vec<String> {
+        let scene = &self.rendered_frame.scene;
+        let mut all = Vec::new();
+        all.extend(scene.shadows.iter().map(|p| format!("{p:?}")));
+        all.extend(scene.quads.iter().map(|p| format!("{p:?}")));
+        all.extend(scene.paths.iter().map(|p| format!("{p:?}")));
+        all.extend(scene.underlines.iter().map(|p| format!("{p:?}")));
+        all.extend(scene.monochrome_sprites.iter().map(|p| format!("{p:?}")));
+        all.extend(scene.subpixel_sprites.iter().map(|p| format!("{p:?}")));
+        all.extend(scene.polychrome_sprites.iter().map(|p| format!("{p:?}")));
+        all
+    }
+
     /// Set the content size of the window.
     pub fn resize(&mut self, size: Size<Pixels>) {
         self.platform_window.resize(size);
