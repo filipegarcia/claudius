@@ -507,3 +507,30 @@ fn the_price_status_keeps_the_last_good_one() {
     p.reply(Reply::PriceStatus(None));
     assert_eq!(p.price_status, Some(s));
 }
+
+/// GF205: another folder's limits are its own: until they are read there is
+/// nothing to save, and the last folder's late answers change nothing.
+#[test]
+fn another_folder_starts_its_limits_over() {
+    let (mut p, _) = mounted();
+    let old = limits_ticket(&p.set_view(View::Limits));
+    p.reply(Reply::Limits(old, Ok(Some(limits_state(25.0)))));
+    p.set_input(0, "99");
+    let out = p.set_cwd(Some("/other".into()));
+    let new = out
+        .iter()
+        .find_map(|r| match r {
+            Req::Limits { ticket, cwd } => Some((*ticket, cwd.clone())),
+            _ => None,
+        })
+        .expect("the new folder's limits");
+    assert_eq!(new.1, "/other");
+    assert_ne!(new.0, old);
+    assert!(p.limits.as_ref().unwrap().loading);
+    assert_eq!(p.save_limits(), Vec::new(), "not the old folder's 99");
+    p.reply(Reply::Limits(old, Ok(Some(limits_state(25.0)))));
+    assert!(p.limits.as_ref().unwrap().loading, "a late answer");
+    assert_eq!(p.save_limits(), Vec::new());
+    p.reply(Reply::Limits(new.0, Ok(Some(limits_state(7.0)))));
+    assert_eq!(p.limits.as_ref().unwrap().inputs[0], "7");
+}
