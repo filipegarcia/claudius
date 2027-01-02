@@ -4032,10 +4032,15 @@ fn diff_footer(
     more: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     all: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let (border, fg, panel_2, accent) = (h(c.border), h(c.foreground), h(c.panel_2), c.accent);
-    let button = |id: &'static str, label: String| {
+    fn button(
+        id: &'static str,
+        label: String,
+        c: &Colors,
+        click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        let (border, fg, panel_2) = (h(c.border), h(c.foreground), h(c.panel_2));
         hit(id)
-            .pressable(Role::Button, label.clone(), accent)
+            .pressable(Role::Button, label.clone(), c.accent)
             .rounded(px(4.))
             .border_1()
             .border_color(border)
@@ -4044,7 +4049,10 @@ fn diff_footer(
             .text_color(fg)
             .hover(move |s| s.bg(panel_2))
             .child(label)
-    };
+            .on_click(click)
+            .a11y()
+    }
+    let border = h(c.border);
     div()
         .debug_selector(|| "diff-truncated".into())
         .flex()
@@ -4060,17 +4068,9 @@ fn diff_footer(
         .text_color(h(c.muted))
         .child(page.summary_text())
         .when(page.show_more, |d| {
-            d.child(
-                button("diff-show-more", page.show_more_label())
-                    .on_click(more)
-                    .a11y(),
-            )
+            d.child(button("diff-show-more", page.show_more_label(), c, more))
         })
-        .child(
-            button("diff-show-all", page.show_all_label())
-                .on_click(all)
-                .a11y(),
-        )
+        .child(button("diff-show-all", page.show_all_label(), c, all))
 }
 
 /// `<DiffViewer diff={diff} binary={binary} />` with no loading or error
