@@ -770,11 +770,11 @@ impl CostScreen {
                     .ml_auto()
                     .min_w_0()
                     .tooltip(tooltip("Open Anthropic account usage in a new tab".into()))
-                    .child(div().min_w_0().truncate().child("View account usage"))
-                    .child(icon("ExternalLink", 12., fg))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.emit(CostEvent::External(ACCOUNT_USAGE_URL.into()), cx);
                     }))
+                    .child(div().min_w_0().truncate().child("View account usage"))
+                    .child(icon("ExternalLink", 12., fg))
                     .a11y(),
             )
             .child(

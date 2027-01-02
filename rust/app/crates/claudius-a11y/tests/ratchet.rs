@@ -59,7 +59,9 @@ const CEILING: &[(&str, usize)] = &[
     ("claudius-notifications", 0),
     ("claudius-overlays", 1),
     ("claudius-panels", 0),
-    ("claudius-permissions", 0),
+    // 1 (GF574, 2027-01-02): a checkbox's `<label>` (`view.rs` `label`). The
+    // box in it is the pressable; the label only passes a pointer's click on.
+    ("claudius-permissions", 1),
     ("claudius-plugins", 0),
     ("claudius-prompts", 3),
     ("claudius-release-notes", 0),
