@@ -547,11 +547,13 @@ pub fn context_url(session_id: &str) -> String {
 /// useContextWatcher.ts:5): `percentage ?? 0` and `totalTokens ?? 0`
 /// (:57–59), each `None` when it isn't a number, `autoCompactThreshold`
 /// and `isAutoCompactEnabled` (CC 2.1.334), and `readAt`, when it landed
-/// (epoch ms, the view's clock). `maxTokens` has no reader here.
+/// (epoch ms, the view's clock).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContextSummary {
     pub percentage: Option<f64>,
     pub total_tokens: Option<f64>,
+    /// `maxTokens ?? 0`, for the rail's bar.
+    pub max_tokens: Option<f64>,
     /// Token count at which auto-compact fires (CC 2.1.334), or `None`.
     pub auto_compact_threshold: Option<f64>,
     /// Whether auto-compact is enabled (CC 2.1.334), or `None`.
@@ -586,6 +588,7 @@ pub fn context_summary_from(outcome: &FetchOutcome, read_at: f64) -> Option<Cont
     Some(ContextSummary {
         percentage: number_or_zero(&d, "percentage"),
         total_tokens: number_or_zero(&d, "totalTokens"),
+        max_tokens: number_or_zero(&d, "maxTokens"),
         auto_compact_threshold: js::prop(Some(&d), "autoCompactThreshold").and_then(Value::as_f64),
         is_auto_compact_enabled: js::prop(Some(&d), "isAutoCompactEnabled")
             .and_then(Value::as_bool),

@@ -895,12 +895,14 @@ fn context_warning_reading_counts_toward_auto_compact_when_enabled() {
         &ok(json!({
             "percentage": 36.0,
             "totalTokens": 360_000,
+            "maxTokens": 1_000_000,
             "autoCompactThreshold": 400_000,
             "isAutoCompactEnabled": true,
         })),
         1000.0,
     )
     .unwrap();
+    assert_eq!(summary.max_tokens, Some(1_000_000.0));
     let r = context_warning_reading(Some(&summary)).unwrap();
     assert_eq!(r.basis, ContextWarningBasis::AutoCompact);
     assert!((r.nudge_pct - 90.0).abs() < 1e-9);

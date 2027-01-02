@@ -116,7 +116,10 @@ pub(crate) struct Seams {
     pub(crate) notify: NotifyState,
     /// The verbosity's workspace and level (`useVerbose`).
     pub(crate) verbose: (Option<String>, Verbose),
-    pub(crate) verbose_tasks: Vec<Task<()>>,
+    /// The read of the workspace's level, while it runs.
+    pub(crate) verbose_read: Option<Task<()>>,
+    /// The last read got no level: the chat's next mount asks again (GF142).
+    pub(crate) verbose_unread: bool,
     /// The popover a click outside just closed, so its trigger's own
     /// press leaves it closed (`ref.contains(target)` in the TS).
     pub(crate) downed_out: Option<Popup>,
@@ -159,6 +162,8 @@ impl StatusLineView {
         }
         if ws_moved || self.seams.verbose.0.is_none() {
             self.sync_verbose(cx);
+        } else if tab_moved {
+            self.retry_verbose(cx);
         }
         self.refresh(cx);
     }
@@ -545,28 +550,40 @@ impl StatusLineView {
         let ws = self.seams.host.workspace.as_ref().map(|w| w.id.clone());
         let level =
             verbose::read_cache(self.seams.host.verbose_cache.as_deref()).unwrap_or_default();
-        self.seams.verbose = (ws.clone(), level);
-        self.seams.verbose_tasks.clear();
-        let Some(ws) = ws else { return };
+        self.seams.verbose = (ws, level);
+        self.seams.verbose_read = None;
+        self.seams.verbose_unread = false;
+        self.read_verbose(cx);
+    }
+
+    /// Asks again when the last read got no level: refused before the chat
+    /// was there, or failed.
+    pub(crate) fn retry_verbose(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.seams.verbose_unread) {
+            self.read_verbose(cx);
+        }
+    }
+
+    fn read_verbose(&mut self, cx: &mut Context<Self>) {
+        let Some(ws) = self.seams.verbose.0.clone() else {
+            return;
+        };
         let rx = self.target.fetch(get(verbose::workspace_url(&ws)));
-        self.seams
-            .verbose_tasks
-            .push(cx.spawn(async move |this, cx| {
-                let Ok(outcome) = rx.await else { return };
-                let _ = this.update(cx, |this, cx| {
-                    if this.seams.verbose.0.as_deref() != Some(ws.as_str()) {
-                        return;
-                    }
-                    if let Some(level) = verbose::server_level(&outcome) {
-                        this.seams.verbose.1 = level;
-                        cx.emit(StatusEvent::Store {
-                            key: verbose::cache_key(&ws),
-                            value: level.id().into(),
-                        });
-                        cx.notify();
-                    }
+        self.seams.verbose_read = Some(cx.spawn(async move |this, cx| {
+            let outcome = rx.await.ok();
+            let _ = this.update(cx, |this, cx| {
+                let Some(level) = outcome.as_ref().and_then(verbose::server_level) else {
+                    this.seams.verbose_unread = true;
+                    return;
+                };
+                this.seams.verbose.1 = level;
+                cx.emit(StatusEvent::Store {
+                    key: verbose::cache_key(&ws),
+                    value: level.id().into(),
                 });
-            }));
+                cx.notify();
+            });
+        }));
     }
 
     /// A level from the menu: shown at once and cached, then saved to the
@@ -578,6 +595,9 @@ impl StatusLineView {
             return;
         }
         self.seams.verbose.1 = level;
+        // A read on its way may answer the level before this pick.
+        self.seams.verbose_read = None;
+        self.seams.verbose_unread = false;
         let Some(ws) = self.seams.verbose.0.clone() else {
             return;
         };
@@ -588,12 +608,14 @@ impl StatusLineView {
         let url = verbose::workspace_url(&ws);
         let target = self.target.clone();
         let read = target.fetch(get(url.clone()));
-        self.seams.verbose_tasks.push(cx.spawn(async move |_, _| {
+        // Detached: the save goes on when another workspace shows.
+        cx.spawn(async move |_, _| {
             let Ok(read) = read.await else { return };
             if let Some(body) = verbose::patch_body(&read, level) {
                 let _ = target.fetch(request("PATCH", url, Some(body))).await;
             }
-        }));
+        })
+        .detach();
     }
 }
 

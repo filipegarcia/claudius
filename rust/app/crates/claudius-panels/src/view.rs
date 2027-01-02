@@ -787,14 +787,13 @@ impl RailPanel {
             let v = st.read(cx);
             picker_open = v.open() == Some(Popup::Model);
             picker_here = picker_open && v.picker_anchor() == PickerAnchor::Card;
-            self.context =
-                v.props()
-                    .and_then(|p| p.context_percent)
-                    .map(|percentage| ContextSummary {
-                        percentage,
-                        total_tokens: None,
-                        max_tokens: None,
-                    });
+            self.context = v.context_summary().and_then(|s| {
+                Some(ContextSummary {
+                    percentage: s.percentage?,
+                    total_tokens: s.total_tokens,
+                    max_tokens: s.max_tokens,
+                })
+            });
         }
         let target = self.target.clone();
         let utc = self.fixed_now.is_some();

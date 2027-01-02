@@ -940,6 +940,9 @@ impl StatusLineView {
             self.seams.agents = None;
             self.seams.agents_task = None;
             self.seams.notify.key = None;
+            self.retry_verbose(cx);
+        } else if self.props.is_none() && next.is_some() {
+            self.retry_verbose(cx);
         }
         self.props = next;
         // ModeSelector's live region (ModeSelector.tsx:91-97, :120-127, U22g3):
