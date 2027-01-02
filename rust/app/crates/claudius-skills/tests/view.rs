@@ -565,8 +565,8 @@ fn lists(data: &FixtureSkillsData) -> Vec<String> {
 /// Another workspace over the same root is a new page, as its document is
 /// in the TS (`select`, useWorkspaces.ts:157-181; `createWorkspace` lets
 /// two workspaces share a root, workspaces-store.ts:385-413): the scope
-/// toggle, the search and the open skill with its draft start over, and it
-/// reads again. The same workspace's frames keep it (U21p6i4).
+/// toggle, the search and the open skill start over, and it reads again. A
+/// draft is kept for its own workspace. The same workspace's frames keep it (U21p6i4).
 #[test]
 fn another_workspace_over_the_same_root_is_a_new_page() {
     let mut app = app();
@@ -605,10 +605,13 @@ fn another_workspace_over_the_same_root_is_a_new_page() {
     assert!(!ui.drawn("skills-search-clear"));
     assert_eq!(lists(&data).len(), 2);
 
-    // Back on claudius's: a new page again.
+    // Back on claudius's: its unsaved text is still there (GF375), and the
+    // list is read again. The twin's page had none: a new one again.
     ui.sync(Some(demo_route()));
-    assert_eq!(state(&mut ui), fresh);
+    assert_eq!(state(&mut ui).2, mine.2);
     assert_eq!(lists(&data).len(), 3);
+    ui.sync(Some(twin()));
+    assert_eq!(state(&mut ui), fresh);
 }
 
 /// The same workspace over a new root keeps the page, as the TS's stays

@@ -662,8 +662,9 @@ fn without_a_workspace_nothing_is_read_and_a_save_answers_no_cwd() {
     assert_eq!(p.claude_md.save_error.as_deref(), Some("no cwd"));
     assert!(!p.claude_md.saving);
     assert!(p.claude_md.dirty);
-    // The user rules need no cwd.
-    let outs = p.set_ia_scope(IaScope::Account);
+    // The user rules need no cwd. Unsaved text goes only after a yes.
+    assert!(p.set_ia_scope(IaScope::Account).is_empty());
+    let outs = p.answer_confirm(true);
     assert_eq!(outs.len(), 1);
     assert!(
         matches!(&outs[0], Out::List { kind: Kind::Rules(RuleScope::User), cwd, .. } if cwd.is_empty())
@@ -852,7 +853,9 @@ fn the_toggle_remounts_claude_md_and_rules_but_not_auto_memory() {
     p.edit_draft("draft");
     p.toggle_resolved();
     let (cm, rm) = (p.claude_md.mount, p.rules.mount);
-    let outs = p.set_ia_scope(IaScope::Account);
+    assert!(p.set_ia_scope(IaScope::Account).is_empty(), "asks first");
+    assert_eq!((p.claude_md.mount, p.ia_scope), (cm, IaScope::Workspace));
+    let outs = p.answer_confirm(true);
     assert_eq!(outs.len(), 2);
     assert!(matches!(&outs[0], Out::ReadClaudeMd { .. }));
     assert!(matches!(
@@ -1546,6 +1549,7 @@ fn replies_of_a_remounted_rules_section_are_dropped() {
         panic!()
     };
     p.set_ia_scope(IaScope::Account);
+    p.answer_confirm(true);
     assert!(p.claude_md_saved(mount, Reply::Ok(())).is_empty());
     assert!(
         p.claude_md_saved(
