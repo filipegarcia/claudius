@@ -44,7 +44,9 @@ use super::block_flow::{self, Flow};
 use super::html_frame;
 use super::pre_wrap::PreWrapText;
 use super::preview_view::{Loaded, picture_height, want};
-use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, tip};
+use super::{
+    Colors, TranscriptView, a, h, icon, kb, key_scroll, spinning_icon, step, text_px, tip,
+};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
     FilePreviewCard, FilesLink, FoundCard, FoundFiles, GoalCard, GoalState, JsonView, MdText,
@@ -79,6 +81,9 @@ pub const PREVIEW_MAX_H: f32 = 384.;
 /// The drafted report's `text-sm leading-6` (ToolCall.tsx:413).
 pub const FEEDBACK_TEXT: f32 = 14.;
 pub const FEEDBACK_LEADING: f32 = 24.;
+
+/// The disconnected badge's `title` (TaskBlock.tsx).
+const SUBAGENT_DISCONNECTED_TITLE: &str = "Lost the live connection to this session \u{2014} reconnecting. This subagent's progress will show again once the connection is back.";
 
 fn sid(s: String) -> SharedString {
     SharedString::from(s)
@@ -984,11 +989,18 @@ impl TranscriptView {
                                     .text_color(muted)
                                     .when(moving, |el| el.opacity(0.6))
                                     .hover(|s| s.bg(h(c.panel)).text_color(h(c.foreground)))
-                                    .children(icon(
-                                        if moving { "Loader2" } else { "MoveDownRight" },
-                                        12.,
-                                        muted,
-                                    ))
+                                    .children(if moving {
+                                        Some(spinning_icon(
+                                            "Loader2",
+                                            12.,
+                                            muted,
+                                            sid(format!("bg-spin-{tool_use_id}")),
+                                            "run-in-background-spin",
+                                        ))
+                                    } else {
+                                        icon("MoveDownRight", 12., muted)
+                                            .map(IntoElement::into_any_element)
+                                    })
                                     .child(label)
                                     .tooltip(tip(
                                         "Let this skill keep running in the background while Claude carries on"
@@ -1881,7 +1893,9 @@ impl TranscriptView {
                     .when(t.disconnected, |d| {
                         d.child(
                             badge("amber-500", "amber-300")
+                                .id("subagent-disconnected-badge")
                                 .debug_selector(|| "subagent-disconnected-badge".into())
+                                .tooltip(tip(SUBAGENT_DISCONNECTED_TITLE.into()))
                                 .children(icon("WifiOff", 12., h(step("amber-300"))))
                                 .child("disconnected"),
                         )
@@ -2489,7 +2503,14 @@ impl TranscriptView {
                                 &k("run"),
                                 &text,
                                 TextShape::Text,
-                                div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text.clone()),
+                                div()
+                                    .id("workflow-run-id")
+                                    .debug_selector(|| "workflow-run-id".into())
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(text.clone())
+                                    .tooltip(tip(id)),
                             ))
                         })
                         .when_some(b.transcript_dir.clone(), |d, dir| {
@@ -2499,10 +2520,13 @@ impl TranscriptView {
                                 &text,
                                 TextShape::Text,
                                 div()
+                                    .id("workflow-transcripts")
+                                    .debug_selector(|| "workflow-transcripts".into())
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .child(text.clone()),
+                                    .child(text.clone())
+                                    .tooltip(tip(dir)),
                             ))
                         }),
                 );

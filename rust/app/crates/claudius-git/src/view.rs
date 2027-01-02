@@ -65,7 +65,6 @@ use gpui_kit::component::input::{
     RangeDecorationCollection, RangeDecorationStyle, RopeExt as _, TabSize, Textarea,
     TextareaState,
 };
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -402,7 +401,7 @@ fn selectable(id: ElementId, order: u64, text: impl Into<SharedString>) -> Selec
 }
 
 fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    claudius_gpui_theme::title::title(text)
 }
 
 fn text_px<E: Styled>(size: f32, line: f32) -> impl Fn(E) -> E {
@@ -2696,6 +2695,12 @@ impl GitScreen {
                         .font_family(fonts::MONO)
                         .map(text_px(10., 14.))
                         .text_color(muted)
+                        .id("branch-upstream")
+                        .debug_selector({
+                            let name = br.name.clone();
+                            move || format!("branch-upstream-{name}")
+                        })
+                        .tooltip(tooltip(format!("tracks {up}")))
                         .child(up),
                 )
             })

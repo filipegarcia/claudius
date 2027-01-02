@@ -10,7 +10,7 @@ use claudius_a11y::{
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
-use gpui_kit::component::{Icon, tooltip::Tooltip};
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, CursorStyle, MouseDownEvent, SpringAnimation, SpringConfig};
 use gpui_kit::{
@@ -124,7 +124,7 @@ fn text_px<E: Styled>(size: f32) -> impl Fn(E) -> E {
 }
 
 pub(crate) fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    claudius_gpui_theme::title::title(text)
 }
 
 /// An action's effective chord, for a tooltip.

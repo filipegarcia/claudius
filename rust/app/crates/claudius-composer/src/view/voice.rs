@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_client::env::{ClientEnv as _, SystemEnv};
+use claudius_gpui_theme::motion::spinning;
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
@@ -408,7 +409,14 @@ impl ComposerView {
             .flex()
             .items_center()
             .justify_center()
-            .children(icon(look.icon, 14., h(look.foreground)));
+            .children(icon(look.icon, 14., h(look.foreground)).map(|i| {
+                // PromptInput.tsx:2756: the loader turns.
+                if tone == MicTone::Starting {
+                    spinning(i, "composer-mic-spin").into_any_element()
+                } else {
+                    i.into_any_element()
+                }
+            }));
         // A test finds the pulse by its box.
         let glyph = if look.pulse {
             div()

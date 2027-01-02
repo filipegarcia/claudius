@@ -1257,3 +1257,29 @@ fn only_an_encrypted_thinking_block_has_the_lock() {
         assert_eq!(drawn(cx, "thinking-icon-Brain"), !lock, "{text:?}");
     }
 }
+
+/// GF281: while a skill moves to the background, its button's icon turns.
+#[test]
+fn a_skill_moving_to_the_background_spins() {
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    let (_, cx) = open(&mut app, &src, vec![]);
+    let skill = DisplayBlock::ToolUse {
+        id: "skill-1".into(),
+        name: "Skill".into(),
+        input: json!({"skill": "deploy"}),
+        result: None,
+        started_at: None,
+    };
+    src.set(|s| {
+        s.messages[1] = Arc::new(DisplayMessage::new("a1", Role::Assistant, vec![skill]));
+        s.pending = true;
+    });
+    settle(cx);
+    assert!(!drawn(cx, "run-in-background-spin"));
+    click(cx, "tool-call-run-in-background");
+    assert!(drawn(cx, "run-in-background-spin"));
+    src.reply(200, r#"{"backgrounded":true}"#);
+    settle(cx);
+    assert!(!drawn(cx, "run-in-background-spin"));
+}

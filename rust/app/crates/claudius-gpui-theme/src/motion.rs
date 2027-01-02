@@ -14,8 +14,9 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Motion, Pixels, Wave, Window,
+    AnyElement, App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId,
+    InteractiveElement as _, IntoElement, LayoutId, Motion, ParentElement as _, Pixels,
+    SharedString, Styled as _, Wave, Window, div,
 };
 
 /// `animate-pulse`'s cycle (`pulse 2s …`).
@@ -76,6 +77,18 @@ pub fn spin<E: IntoElement + 'static>(el: E, id: impl Into<ElementId>) -> Moving
         id: id.into(),
         kind: Kind::Spin,
     }
+}
+
+/// [`spin`] in a box of its own: `id` is the animation's key and the
+/// selector a test finds it by.
+pub fn spinning<E: IntoElement + 'static>(icon: E, id: impl Into<SharedString>) -> Div {
+    let id = id.into();
+    let selector = id.clone();
+    div()
+        .debug_selector(move || selector.to_string())
+        .flex()
+        .flex_none()
+        .child(spin(icon, ElementId::Name(id)))
 }
 
 #[derive(Clone, Copy)]

@@ -325,6 +325,24 @@ fn the_presets_are_buttons_described_by_their_titles_and_auto_is_disabled_at_aut
     let mut app = app();
     let mut ui = open(&mut app, fixture(user_file()));
     // RateLimitWarningSection.tsx:54-72.
+    // GF282: what describes a chip is also its tooltip.
+    for id in [
+        "rate-preset-1",
+        "context-preset-1",
+        "chat-fit",
+        "chat-size-full",
+    ] {
+        let node = ui.find(id);
+        let at = node.bounds.expect("drawn").center();
+        ui.cx.simulate_mouse_move(at, None, Modifiers::none());
+        ui.settle();
+        ui.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(600));
+        ui.settle();
+        let tooltip = format!("tooltip: {}", node.description().expect("a title"));
+        assert!(ui.cx.debug_bounds(tooltip.leak()).is_some(), "{id}");
+    }
     let rate = ui.find("rate-preset-0");
     button(&rate, "Always 0%");
     assert_eq!(

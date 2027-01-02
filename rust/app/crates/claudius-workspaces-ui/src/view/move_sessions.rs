@@ -83,12 +83,22 @@ pub fn move_sessions_prompt(
         .text_size(px(11.))
         .child(
             div()
+                .id("move-sessions-from")
+                .debug_selector(|| "move-sessions-from".into())
                 .truncate()
                 .text_color(h(c.muted))
-                .child(p.from.clone()),
+                .child(p.from.clone())
+                .tooltip(super::tooltip(p.from.clone())),
         )
         .child(div().my(px(4.)).child(icon("ArrowDown", 12., h(c.muted))))
-        .child(div().truncate().child(p.to.clone()));
+        .child(
+            div()
+                .id("move-sessions-to")
+                .debug_selector(|| "move-sessions-to".into())
+                .truncate()
+                .child(p.to.clone())
+                .tooltip(super::tooltip(p.to.clone())),
+        );
     let (panel, panel_2, muted, fg) = (h(c.panel), h(c.panel_2), h(c.muted), h(c.foreground));
     // MoveSessionsPrompt.tsx:79-104: three `<button>`s, named by their
     // text. `ring`: the focus ring's color.

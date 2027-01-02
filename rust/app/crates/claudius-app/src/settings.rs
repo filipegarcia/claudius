@@ -45,7 +45,7 @@ use serde_json::Value;
 // The thresholds the offer itself uses, as ResumeFromSummarySection.tsx imports
 // resume-from-summary.ts's (U09s).
 use crate::chat_banners::{RESUME_SUMMARY_MIN_IDLE_MINUTES, RESUME_SUMMARY_MIN_TOKENS};
-use crate::ui::Colors;
+use crate::ui::{Colors, tooltip};
 use hash_scroll::Anchor;
 
 /// The catalog section `/settings#mcp` names (page.tsx:881).
@@ -2777,6 +2777,7 @@ impl SettingsScreen {
                     // `title` is the description.
                     .pressable(Role::Button, format!("{label} {suffix}"), c.accent)
                     .aria_description(*description)
+                    .tooltip(tooltip((*description).into()))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::RateLimitPct(value));
                     }))
@@ -2877,6 +2878,7 @@ impl SettingsScreen {
                         c.accent,
                     )
                     .aria_description(*description)
+                    .tooltip(tooltip((*description).into()))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::ContextPct(value));
                     }))
@@ -3268,6 +3270,7 @@ impl SettingsScreen {
                     // page.tsx:386-398: the `title` is the description.
                     .pressable(Role::Button, *label, c.accent)
                     .aria_description(*hint)
+                    .tooltip(tooltip((*hint).into()))
                     .px(px(12.))
                     .py(px(6.))
                     .rounded(px(6.))
@@ -3395,13 +3398,14 @@ impl SettingsScreen {
                 ));
         }
 
+        const FIT_TITLE: &str =
+            "Set the column to the current width of the preview pane (a fixed size)";
         let fit = div()
             .id("chat-fit")
             // ChatSizeSection.tsx:92-100.
             .pressable(Role::Button, "Fit", c.accent)
-            .aria_description(
-                "Set the column to the current width of the preview pane (a fixed size)",
-            )
+            .aria_description(FIT_TITLE)
+            .tooltip(tooltip(FIT_TITLE.into()))
             .px(px(8.))
             .py(px(3.))
             .rounded(px(5.))
@@ -3422,17 +3426,19 @@ impl SettingsScreen {
                 }
             }))
             .a11y();
+        let full_title = if col_full {
+            "Filling the pane \u{2014} click to go back to the automatic width"
+        } else {
+            "Let the chat fill the whole pane, and keep filling it as the window or panels resize"
+        };
         let full = div()
             .id("chat-size-full")
             .debug_selector(|| "chat-size-full".into())
             // ChatSizeSection.tsx:103-122 (CC 2.1.349).
             .pressable(Role::Button, "Full", c.accent)
             .toggle(col_full)
-            .aria_description(if col_full {
-                "Filling the pane \u{2014} click to go back to the automatic width"
-            } else {
-                "Let the chat fill the whole pane, and keep filling it as the window or panels resize"
-            })
+            .aria_description(full_title)
+            .tooltip(tooltip(full_title.into()))
             .px(px(8.))
             .py(px(3.))
             .rounded(px(5.))
@@ -3450,6 +3456,7 @@ impl SettingsScreen {
         let auto = div()
             .id("chat-auto")
             .aria_description("Restore the responsive default")
+            .tooltip(tooltip("Restore the responsive default".into()))
             .px(px(8.))
             .py(px(3.))
             .rounded(px(5.))

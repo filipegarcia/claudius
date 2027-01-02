@@ -38,6 +38,7 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, A11yExtra, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_client::prompt_cache::PromptCacheTtl;
 use claudius_client::state::ChatState;
+use claudius_gpui_theme::motion::spinning;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -1837,7 +1838,10 @@ fn model_panel(
                     .gap(px(8.))
                     .px(px(12.))
                     .py(px(16.))
-                    .children(icon("Loader2", 12., hsla(c.muted)))
+                    .children(
+                        icon("Loader2", 12., hsla(c.muted))
+                            .map(|i| spinning(i, "model-picker-loading-spin")),
+                    )
                     .child("Loading models\u{2026}"),
             );
         }
@@ -1918,7 +1922,7 @@ fn model_panel(
                         .py(px(8.))
                         .text_size(px(11.))
                         .text_color(hsla(c.muted))
-                        .child("No models match"),
+                        .child("No models match."),
                 );
             }
             for row in pm.rows.clone() {
@@ -2166,7 +2170,10 @@ fn more_models(m: more::MoreSection, c: &Colors, cx: &mut Context<StatusLineView
                 div()
                     .debug_selector(|| "model-picker-more-spinner".into())
                     .ml_auto()
-                    .children(icon("Loader2", 12., hsla(c.muted))),
+                    .children(
+                        icon("Loader2", 12., hsla(c.muted))
+                            .map(|i| spinning(i, "model-picker-more-spin")),
+                    ),
             )
         })
         .pressable(Role::Button, "More models", c.accent)

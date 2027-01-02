@@ -23,6 +23,7 @@
 //! - [`picture`]: a picture that is freed when nothing shows it any more.
 //! - [`text_box`]: a TS `<input>`'s box for gpui-component's single-line
 //!   `Input`, whose own `h` sizes multi-line inputs only.
+//! - [`title`]: the web's `title` attribute as a tooltip.
 //! - [`PLACEHOLDER`]: Tailwind preflight's placeholder colour, which [`init`]
 //!   gives every input; [`placeholder_muted`] for the TS's
 //!   `placeholder:text-[var(--muted)]` overrides.
@@ -45,6 +46,7 @@ pub mod selectable;
 pub mod tab_text;
 pub mod text_box;
 pub mod thin_scroll;
+pub mod title;
 pub mod tracking;
 
 use std::rc::Rc;

@@ -1194,3 +1194,29 @@ fn open_link_goes_through_the_apps_link_routing() {
         assert_eq!(drawn(cx, "mcp-elicitation-done"), id.is_none());
     }
 }
+
+/// GF282: the question card's small parts have the web's `title`s.
+#[test]
+fn the_question_card_explains_its_parts() {
+    fn says(cx: &mut VisualTestContext, selector: &'static str, title: &str) {
+        let at = cx.debug_bounds(selector).expect(selector).center();
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        settle(cx);
+        cx.executor().advance_clock(Duration::from_millis(600));
+        settle(cx);
+        let tooltip: &'static str = format!("tooltip: {title}").leak();
+        assert!(drawn(cx, tooltip), "{selector}");
+    }
+    let t = FixturePrompts::with("s1", false, Some("Port the shell"));
+    t.event(samples::ask_two("a1"));
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+    says(cx, "ask-session-label", "From session: Port the shell");
+    says(cx, "ask-cancel", "Cancel \u{2014} declines the question");
+    click(cx, "ask-tab-1");
+    says(
+        cx,
+        "ask-multiselect-badge",
+        "This question accepts multiple answers",
+    );
+}

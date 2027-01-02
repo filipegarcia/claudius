@@ -638,6 +638,9 @@ fn tab_claim_banner_and_session_recap_banner() {
 
     // SessionRecapBanner: Idle hidden, Loading / Ready / Error visible, dismiss clears.
     assert!(bounds(cx, "session-recap-banner").is_none());
+    tr.edit(|s| s.session_recap.status = RecapStatus::Loading);
+    settle(cx);
+    assert!(bounds(cx, "session-recap-spin").is_some());
     tr.edit(|s| {
         s.session_recap = SessionRecap {
             status: RecapStatus::Ready,
@@ -651,6 +654,7 @@ fn tab_claim_banner_and_session_recap_banner() {
     assert_eq!(recap.live(), Some(Live::Polite));
     assert_eq!(recap.value(), Some("recap: Finished banner layout."));
     assert!(bounds(cx, "session-recap-text").is_some());
+    assert!(bounds(cx, "session-recap-spin").is_none());
 
     click(cx, "session-recap-dismiss");
     assert_eq!(tr.state().session_recap.status, RecapStatus::Idle);
@@ -1081,6 +1085,7 @@ fn submitting_feedback_takes_the_banners_buttons_out_of_the_tab_order() {
     assert_eq!(tab_from(cx, &buttons[3]), Some(buttons[4].clone()));
 
     click(cx, "feedback-send");
+    assert!(bounds(cx, "feedback-send-spin").is_some());
     for name in names {
         let n = find(cx, name);
         assert_eq!(n.role(), Some(Role::Button), "{name}");
@@ -2175,4 +2180,29 @@ fn the_recap_title_opens_selected() {
         shell.update(cx, |s, cx| s.cancel_recap_edit(cx));
         settle(cx);
     }
+}
+
+/// GF281, GF282: the active to-do turns in the strip and in the list, and the
+/// stale badge explains itself (not the button around it).
+#[test]
+fn the_todos_strip_spins_its_active_item_and_explains_stale() {
+    let mut app = app();
+    let (_, cx, tr) = open(&mut app);
+    tr.edit(|s| {
+        s.todos_stale = json!(true);
+        s.latest_todos = [("a", "in_progress"), ("b", "pending")]
+            .map(|(id, status)| AgentTodo {
+                id: id.into(),
+                content: "Add tests".into(),
+                status: status.into(),
+                active_form: None,
+            })
+            .into();
+    });
+    settle(cx);
+    assert!(bounds(cx, "todos-banner-spin").is_some());
+    assert!(bounds(cx, "todos-banner-spin-a").is_some());
+    assert!(bounds(cx, "todos-banner-spin-b").is_none());
+    let title = "The agent hasn't updated this list in a while \u{2014} these counts may be out of date. It will be cleared automatically if it stays untouched.";
+    recap_tooltip(cx, "todos-banner-stale", title);
 }

@@ -193,7 +193,13 @@ fn mounting_reads_jobs_loops_and_the_first_jobs_runs() {
     assert!(ui.drawn(&format!("schedule-loop-{key}")));
     assert!(ui.drawn(&format!("schedule-loop-recurring-{key}")));
     assert!(ui.drawn(&format!("schedule-loop-cancel-{key}")));
-    assert!(ui.drawn("schedule-loop-noop-a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11:toolu_3"));
+    let quiet = "schedule-loop-noop-a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11:toolu_3";
+    assert!(ui.drawn(quiet));
+    // GF282: the web's `title`.
+    ui.hover(quiet);
+    assert!(ui.drawn(
+        "tooltip: The agent reported this tick changed nothing \u{2014} it checked and had nothing to report."
+    ));
     // The jobs, the first one open.
     for id in ["job-digest", "job-deps", "job-backup"] {
         assert!(ui.drawn(&format!("schedule-job-{id}")), "{id}");

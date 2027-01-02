@@ -46,6 +46,7 @@ use claudius_client::queue::FeedbackInput;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_composer::dispatch::WARNING_TOAST_MS;
 use claudius_composer::dispatch::helpers::rename_toast_text;
+use claudius_gpui_theme::motion::spinning;
 use claudius_gpui_theme::{ThemeName, density, fonts, max_length};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Easing, ReducedMotion, TestTextExt as _, Transition, TransitionState};
@@ -1430,6 +1431,9 @@ fn step_alpha(name: &str, pct: f32) -> Hsla {
     }
 }
 
+/// The stale badge's `title` (TodosBanner.tsx).
+const TODOS_STALE_TITLE: &str = "The agent hasn't updated this list in a while \u{2014} these counts may be out of date. It will be cleared automatically if it stays untouched.";
+
 fn chat_col(this: &Shell) -> Pixels {
     let (col, _) = density::chat_column(this.surface_banners.width, this.chat_size());
     col
@@ -1908,7 +1912,9 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
     if summary.stale {
         toggle_btn = toggle_btn.child(
             div()
+                .id("todos-banner-stale")
                 .debug_selector(|| "todos-banner-stale".into())
+                .tooltip(tooltip(TODOS_STALE_TITLE.into()))
                 .flex_none()
                 .rounded(px(2.))
                 .border_1()
@@ -1931,7 +1937,10 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                 .items_center()
                 .gap(px(4.))
                 .text_color(c.muted)
-                .child(icon(IconName::LoaderCircle, 12., Colors::step("sky-300")))
+                .child(spinning(
+                    icon(IconName::LoaderCircle, 12., Colors::step("sky-300")),
+                    "todos-banner-spin",
+                ))
                 .child(div().min_w_0().truncate().child(active_text.clone())),
         );
     } else {
@@ -2035,6 +2044,12 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                 _ => (IconName::Circle, c.muted),
             };
             let completed = status_str == "completed";
+            let glyph = icon(ic, 12., ic_color);
+            let glyph = if status_str == "in_progress" {
+                spinning(glyph, format!("todos-banner-spin-{}", t.id)).into_any_element()
+            } else {
+                glyph.into_any_element()
+            };
             let text = if status_str == "in_progress" {
                 t.active_form
                     .as_deref()
@@ -2077,7 +2092,7 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                             .rounded(px(2.))
                             .cursor_pointer()
                             .tooltip(tooltip(toggle_item_tip.into()))
-                            .child(icon(ic, 12., ic_color))
+                            .child(glyph)
                             .on_click(h.on(move |this, at, _, cx| {
                                 this.surface_banner_act_in(
                                     at,
@@ -2541,15 +2556,15 @@ pub(crate) fn feedback_banner_el(
                         .py(px(2.))
                         .when(!can_send, |d| d.opacity(0.5))
                         .cursor_pointer()
-                        .child(icon(
-                            if submitting {
-                                IconName::LoaderCircle
-                            } else {
-                                IconName::Send
-                            },
-                            12.,
-                            c.foreground,
-                        ))
+                        .child(if submitting {
+                            spinning(
+                                icon(IconName::LoaderCircle, 12., c.foreground),
+                                "feedback-send-spin",
+                            )
+                            .into_any_element()
+                        } else {
+                            icon(IconName::Send, 12., c.foreground).into_any_element()
+                        })
                         .child("Send")
                         .clickable_or_disabled(
                             !can_send,
@@ -3260,7 +3275,11 @@ pub(crate) fn session_recap_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
 
     let (lead_icon, body) = match view {
         SessionRecapView::Loading => (
-            icon(IconName::LoaderCircle, 14., c.muted),
+            spinning(
+                icon(IconName::LoaderCircle, 14., c.muted),
+                "session-recap-spin",
+            )
+            .into_any_element(),
             div()
                 .min_w_0()
                 .flex_1()
@@ -3269,7 +3288,7 @@ pub(crate) fn session_recap_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                 .child("Generating recap\u{2026}"),
         ),
         SessionRecapView::Error(reason) => (
-            icon(IconName::ScrollText, 14., c.accent),
+            icon(IconName::ScrollText, 14., c.accent).into_any_element(),
             div()
                 .min_w_0()
                 .flex_1()
@@ -3281,7 +3300,7 @@ pub(crate) fn session_recap_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                 }),
         ),
         SessionRecapView::Ready(text) => (
-            icon(IconName::ScrollText, 14., c.accent),
+            icon(IconName::ScrollText, 14., c.accent).into_any_element(),
             div()
                 .min_w_0()
                 .flex_1()

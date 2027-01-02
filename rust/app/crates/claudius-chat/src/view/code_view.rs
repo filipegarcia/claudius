@@ -23,7 +23,7 @@ use gpui_kit::{
     relative,
 };
 
-use super::{Colors, TranscriptView, a, h, hex, icon, step, tip};
+use super::{Colors, TranscriptView, a, h, hex, icon, spinning_icon, step, tip};
 use crate::bang::{self, RunResult};
 use crate::markdown::CodeFrame;
 use crate::message_actions::COPIED_MS;
@@ -259,7 +259,18 @@ impl Drawn {
                 .py(px(2.))
                 .text_color(color)
                 .hover(|s| s.bg(h(c.panel)))
-                .children(icon(icon_name, size * 1.2, color))
+                .children(if icon_name == "Hourglass" {
+                    // CodeBlock.tsx:161: `animate-spin` while it runs.
+                    Some(spinning_icon(
+                        icon_name,
+                        size * 1.2,
+                        color,
+                        "codeblock-spin",
+                        "codeblock-spin",
+                    ))
+                } else {
+                    icon(icon_name, size * 1.2, color).map(IntoElement::into_any_element)
+                })
                 .child(label.to_uppercase())
         };
         let execute = command.map(|command| {

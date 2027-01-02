@@ -228,6 +228,8 @@ fn execute_runs_the_command_and_shows_its_output() {
     let src = Arc::new(Source::default());
     let (_, cx) = open(&mut app, &src, vec![reply("a1", BANG)]);
     click_only(cx, "codeblock-execute");
+    settle(cx);
+    assert!(drawn(cx, "codeblock-spin"));
     // Still running: a second click asks for nothing.
     click_only(cx, "codeblock-execute");
     let sent = src.requests();

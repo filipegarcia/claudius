@@ -3403,6 +3403,12 @@ impl TranscriptView {
                     } else {
                         "Expand output"
                     })
+                    .tooltip(tip(if open {
+                        "Collapse output"
+                    } else {
+                        "Expand output"
+                    }
+                    .into()))
                     .disclosure(open)
                     .flex()
                     .items_center()
@@ -4351,6 +4357,12 @@ impl TranscriptView {
                             } else {
                                 "Show reminder text"
                             })
+                            .tooltip(tip(if *expanded {
+                                "Hide reminder text"
+                            } else {
+                                "Show reminder text"
+                            }
+                            .into()))
                             .disclosure(*expanded)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)),
@@ -4469,6 +4481,12 @@ impl TranscriptView {
                                 } else {
                                     "Show all of the hook output"
                                 })
+                                .tooltip(tip(if *expanded {
+                                    "Show less of the hook output"
+                                } else {
+                                    "Show all of the hook output"
+                                }
+                                .into()))
                                 .disclosure(*expanded)
                                 .hover(|s| s.bg(a(step("red-500"), 10.)))
                             })
@@ -4829,6 +4847,7 @@ fn thinking(
                 .px(px(12.))
                 .py(px(6.))
                 .text_color(h(c.muted))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
                 .children(icon(
                     if open { "ChevronDown" } else { "ChevronRight" },
                     14.,
@@ -4841,7 +4860,6 @@ fn thinking(
                         .children(icon(lead, 14., h(c.muted))),
                 )
                 .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
                 .a11y(),
         )
         .when(open, |d| {

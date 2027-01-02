@@ -1414,6 +1414,20 @@ fn the_move_prompt_answers() {
     assert!(ui.drawn("move-sessions-prompt"));
     assert!(ui.drawn("move-sessions-busy"));
     assert!(ui.drawn("move-sessions-shared"));
+    // GF282: a path cut short is whole in its tooltip.
+    for (selector, path) in [
+        ("move-sessions-from", "/h/old"),
+        ("move-sessions-to", "/h/new"),
+    ] {
+        let at = ui.cx.debug_bounds(selector).unwrap().center();
+        ui.cx.simulate_mouse_move(at, None, Modifiers::none());
+        ui.settle();
+        ui.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(600));
+        ui.settle();
+        assert!(ui.drawn(&format!("tooltip: {path}")), "{selector}");
+    }
     ui.click("move-sessions-keep");
     ui.click("move-sessions-confirm");
     ui.click("move-sessions-cancel");

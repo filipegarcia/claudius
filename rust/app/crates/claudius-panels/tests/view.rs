@@ -2568,3 +2568,89 @@ fn the_running_cue_scrolls_to_the_section() {
         );
     }
 }
+
+/// GF281: what runs turns, in the header, the to-dos, the tools and the
+/// stripe; GF282: the rail's small texts have the web's `title`s.
+#[gpui::test]
+fn the_rail_spins_what_runs_and_explains_its_texts() {
+    fn hover(cx: &mut VisualTestContext, selector: &str) {
+        let at = cx
+            .debug_bounds(leak(selector.to_owned()))
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        cx.simulate_mouse_move(at.center(), None, Modifiers::none());
+        settle(cx);
+        cx.executor().advance_clock(Duration::from_millis(600));
+        settle(cx);
+    }
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| {
+        s.pending = true;
+        running_work(s);
+        s.tasks.insert(
+            "a1".into(),
+            task(
+                "a1",
+                "running",
+                json!({ "taskType": "local_agent", "toolUseId": "tu_a1",
+                        "outputFile": "/tmp/a1.out" }),
+            ),
+        );
+        s.tool_history = [
+            json!({ "toolUseId": "t1", "toolName": "Thinking", "startedAt": T0,
+                    "kind": "thinking", "estimatedThinkingTokens": 1000 }),
+            json!({ "toolUseId": "t2", "toolName": "Bash", "startedAt": T0, "done": true }),
+        ]
+        .map(|v| serde_json::from_value(v).unwrap())
+        .into();
+        let mut l = a_loop("c1", "cron");
+        l.noop = Some(true);
+        s.scheduled_loops.insert("c1".into(), l);
+    });
+    todo_write(&chat, three_todos());
+    let mut o = open(&mut app, &chat, Prefs::new());
+    o.cx.simulate_resize(size(px(1280.), px(2400.)));
+    let waiting = format!("{} items needing attention", model(&mut o).header.attention);
+    o.rail
+        .update(o.cx, |r, cx| r.set_unread_notifications(120, cx));
+    settle(o.cx);
+    for (selector, spins) in [
+        ("activity-spin", true),
+        ("rail-todo-spin-t1", true),
+        ("rail-todo-spin-t2", false),
+        ("rail-tool-spin-t1", true),
+        ("rail-tool-spin-t2", false),
+    ] {
+        assert_eq!(drawn(o.cx, selector), spins, "{selector}");
+    }
+    for (selector, title) in [
+        (
+            "loop-noop-c1",
+            "The agent reported this tick changed nothing \u{2014} it checked and had nothing to report.",
+        ),
+        (
+            "rail-tool-tokens-t1",
+            "Estimated thinking tokens (approximate)",
+        ),
+        ("rail-task-output-a1", "/tmp/a1.out"),
+    ] {
+        hover(o.cx, selector);
+        assert!(drawn(o.cx, &format!("tooltip: {title}")), "{selector}");
+    }
+    o.rail.update(o.cx, |r, cx| r.set_collapsed(true, cx));
+    settle(o.cx);
+    let seen: Vec<bool> = ["", "-busy", "-spin"]
+        .map(|s| drawn(o.cx, &format!("activity-panel-collapsed{s}")))
+        .into();
+    assert_eq!(seen, [true; 3]);
+    for (selector, title) in [
+        ("activity-panel-collapsed-attention", waiting.as_str()),
+        (
+            "activity-panel-collapsed-unread",
+            "120 unread notifications",
+        ),
+    ] {
+        hover(o.cx, selector);
+        assert!(drawn(o.cx, &format!("tooltip: {title}")), "{selector}");
+    }
+}

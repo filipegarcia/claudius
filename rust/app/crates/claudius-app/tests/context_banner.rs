@@ -377,6 +377,7 @@ fn compacting_shows_the_banner_under_the_threshold_with_its_clock() {
     assert_eq!(banner(o.cx), Some("context-warning-banner-compacting"));
     assert!(shown(o.cx, "context-warning-compact-disabled"));
     assert!(shown(o.cx, "context-warning-marquee"));
+    assert!(shown(o.cx, "context-warning-spin"));
     assert!(!shown(o.cx, "compaction-stall-hint"));
     let inputs =
         o.cx.read(|cx| chat_banners::banner_inputs(o.shell.read(cx), cx));

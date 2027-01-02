@@ -37,6 +37,7 @@ use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::motion::spinning;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, max_length};
 use claudius_status::StatusLineView;
@@ -998,6 +999,15 @@ fn mono(size: f32) -> Div {
     text(size).font_family(fonts::MONO)
 }
 
+/// A row's icon, turning while `on`.
+fn spinning_when(on: bool, icon: impl IntoElement + 'static, id: String) -> AnyElement {
+    if on {
+        spinning(icon, id).into_any_element()
+    } else {
+        icon.into_any_element()
+    }
+}
+
 /// `mb-3 border-t border-[var(--border)]/40`.
 fn divider(c: &Colors) -> Div {
     div()
@@ -1062,7 +1072,8 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
                 .tooltip(tip("Lost the live connection to this session \u{2014} reconnecting. What's shown here may be behind until it's back.")),
         );
     } else if let Some(w) = h.working {
-        row = row.children(icon("Loader2", 12., c.accent())).child(
+        let glyph = icon("Loader2", 12., c.accent()).map(|i| spinning(i, "activity-spin"));
+        row = row.children(glyph).child(
             div()
                 .debug_selector(|| "activity-working".into())
                 .text_size(px(10.))
@@ -1213,14 +1224,23 @@ fn collapsed_stripe(
         body = body.child(
             div()
                 .debug_selector(|| "activity-panel-collapsed-busy".into())
-                .children(icon("Loader2", 12., c.accent())),
+                .children(
+                    icon("Loader2", 12., c.accent())
+                        .map(|i| spinning(i, "activity-panel-collapsed-spin")),
+                ),
         );
     }
 
     if h.attention > 0 {
         body = body.child(
             div()
+                .id("activity-panel-collapsed-attention")
                 .debug_selector(|| "activity-panel-collapsed-attention".into())
+                .tooltip(tip(format!(
+                    "{} item{} needing attention",
+                    h.attention,
+                    if h.attention == 1 { "" } else { "s" }
+                )))
                 .font_family(fonts::MONO)
                 .text_color(c.fg())
                 .child(h.attention.to_string()),
@@ -1235,7 +1255,12 @@ fn collapsed_stripe(
         };
         body = body.child(
             div()
+                .id("activity-panel-collapsed-unread")
                 .debug_selector(|| "activity-panel-collapsed-unread".into())
+                .tooltip(tip(format!(
+                    "{unread} unread notification{}",
+                    if unread == 1 { "" } else { "s" }
+                )))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -2193,7 +2218,9 @@ fn todos_section(
                         .cursor_pointer()
                         .pressable(Role::CheckBox, r.toggle.1, c.accent)
                         .toggle(r.done)
-                        .children(icon(r.icon, 12., c.ink(r.ink)))
+                        .children(icon(r.icon, 12., c.ink(r.ink)).map(|i| {
+                            spinning_when(r.spinning, i, format!("rail-todo-spin-{}", r.id))
+                        }))
                         .tooltip(tip(r.toggle.1))
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_todo(&tid, cx)))
                         .a11y(),
@@ -2575,10 +2602,13 @@ fn task_row(t: &TaskRow, wired: bool, c: &Colors, cx: &mut Context<RailPanel>) -
         }))
         .children(t.output_file.as_ref().map(|f| {
             mono(10.)
+                .id(id(format!("rail-task-output-{}", t.task_id)))
+                .debug_selector(sel(format!("rail-task-output-{}", t.task_id)))
                 .mt(px(2.))
                 .truncate()
                 .opacity(0.6)
                 .child(format!("output: {f}"))
+                .tooltip(tip(f.clone()))
         }))
         .child(
             text(10.)
@@ -2705,15 +2735,20 @@ fn tool_row(e: &ToolRow, c: &Colors) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .children(icon(e.status_icon, 12., c.ink(e.icon_ink)))
+                .children(icon(e.status_icon, 12., c.ink(e.icon_ink)).map(|i| {
+                    spinning_when(e.spinning, i, format!("rail-tool-spin-{}", e.tool_use_id))
+                }))
                 .children(icon(e.kind_icon, 12., with_alpha(c.muted(), 0.7)))
                 .child(mono(12.).min_w_0().truncate().child(e.name.clone()))
                 .children(e.thinking_tokens.as_ref().map(|t| {
                     div()
+                        .id(id(format!("rail-tool-tokens-{}", e.tool_use_id)))
+                        .debug_selector(sel(format!("rail-tool-tokens-{}", e.tool_use_id)))
                         .flex_none()
                         .text_size(px(10.))
                         .text_color(step_a("sky-400", 70.))
                         .child(t.clone())
+                        .tooltip(tip("Estimated thinking tokens (approximate)"))
                 }))
                 .children(e.elapsed.as_ref().map(|t| {
                     div()
@@ -2804,7 +2839,15 @@ fn loop_row(l: &LoopRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                         .tooltip(tip(title.clone()))
                 }))
                 .when(l.durable, |d| d.child(chip9(c).child("DURABLE")))
-                .children(l.noop.as_ref().map(|n| chip9(c).child(upper(n))))
+                .children(l.noop.as_ref().map(|n| {
+                    chip9(c)
+                        .id(id(format!("loop-noop-{}", l.id)))
+                        .debug_selector(sel(format!("loop-noop-{}", l.id)))
+                        .child(upper(n))
+                        .tooltip(tip(
+                            "The agent reported this tick changed nothing \u{2014} it checked and had nothing to report.",
+                        ))
+                }))
                 .when(l.inherited, |d| {
                     d.child(
                         div()

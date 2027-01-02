@@ -355,6 +355,10 @@ fn run_and_the_field_are_disabled_while_a_command_runs() {
     settle(cx);
     assert!(cx.update(|_, cx| view.read(cx).model().bash_running()));
     assert_eq!(t.posts(), [r#"{"command":"sleep 30"}"#]);
+    // GF281: the box back in bash mode, its chip's hourglass turns.
+    view.update_in(cx, |v, window, cx| v.inject("!ls", window, cx));
+    settle(cx);
+    assert!(drawn(cx, "composer-bash-spin"));
     view.update_in(cx, |v, window, cx| {
         v.inject("!sudo whoami", window, cx);
         v.submit(window, cx);
