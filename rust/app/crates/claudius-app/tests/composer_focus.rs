@@ -30,7 +30,8 @@ use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, FixturePrompts, PromptSource};
 use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use gpui::{
-    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+    Entity, Focusable as _, KeyUpEvent, Keystroke, Modifiers, TestAppContext, TestDispatcher,
+    VisualTestContext, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -312,7 +313,11 @@ fn an_open_picker_takes_escape_before_the_permission_card() {
     p.keys("escape");
     assert!(p.menu().is_none());
     assert!(p.posts().is_empty(), "{:?}", p.posts());
-    // No picker: the card's Escape denies, as before.
+    // No picker: the card's Escape denies, as before, once the key came up
+    // (held, it is the picker's: GF347).
+    p.cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("escape").unwrap(),
+    });
     p.keys("escape");
     let posts = p.posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
