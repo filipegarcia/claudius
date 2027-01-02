@@ -144,19 +144,30 @@ const RATE_LIMIT_DEFAULT_PCT: u8 = 50;
 /// The React `CONTEXT_WARNING_PRESETS`: (value, label, description).
 const CONTEXT_PRESETS: [(u8, &str, &str); 5] = [
     (75, "Early", "Heads-up with plenty of headroom left."),
-    (80, "Comfortable", "Warn once the window is mostly full."),
+    (
+        80,
+        "Comfortable",
+        "Warn once most of the room before auto-compact is used.",
+    ),
     (
         90,
         "Recommended",
         "Nudge to compact before auto-compaction kicks in.",
     ),
-    (95, "Last call", "Only when the window is nearly exhausted."),
+    (
+        95,
+        "Last call",
+        "Only when auto-compact (or a full window) is moments away.",
+    ),
     (
         100,
         "Never",
         "Hide the soft nudge; still warns if the window is actually exceeded.",
     ),
 ];
+
+/// ContextWarningSection.tsx's paragraph.
+const CONTEXT_WARNING_BLURB: &str = "Controls when the context banner appears in chat, with a one-click Compact button. The percentage counts toward the point where auto-compact runs (on 1M models that can be near 400K), or toward the full window when auto-compact is off. Stored per browser.";
 
 /// The React default threshold (`DEFAULT_PCT`).
 const CONTEXT_DEFAULT_PCT: u8 = 90;
@@ -2857,13 +2868,13 @@ impl SettingsScreen {
                 if pct >= 100 {
                     "The context warning is hidden.".to_owned()
                 } else {
-                    format!("Custom: warn once the context window is {pct}% full or more.")
+                    format!("Custom: warn at {pct}% of the way to auto-compact (or of the window, with auto-compact off).")
                 }
             });
         card_plain(c)
             .child(section_title(
                 "Context-window warning",
-                Some("Controls when the “Context window is filling up” banner appears in chat, with a one-click Compact button. Separate from Claude Code’s automatic compaction. Stored per browser."),
+                Some(CONTEXT_WARNING_BLURB),
                 c,
             ))
             .child(presets)

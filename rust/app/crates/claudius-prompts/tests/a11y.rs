@@ -313,6 +313,11 @@ fn elicitation_card_checkboxes_and_buttons_are_accessible() {
     assert!(notify.focusable());
     assert!(notify.clickable());
 
+    // GF128: what the boxes belong to.
+    let labels = node(&mut cx, "mcp-elicitation-group-labels");
+    assert_eq!(labels.role(), Some(Role::Group));
+    assert!(labels.name().is_some_and(|n| !n.is_empty()));
+
     let opt0 = node(&mut cx, "mcp-elicitation-option-labels-0");
     assert_eq!(opt0.role(), Some(Role::CheckBox));
     assert_eq!(opt0.name(), Some("bug"));

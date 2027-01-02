@@ -109,6 +109,10 @@ const STAGED_TITLE: &str = "Held for review — the file was not written to disk
 const DETACHED_TITLE: &str =
     "Moved to the background so your message could go first — the result arrives in a later turn";
 
+/// The same badge on a skill that was moved (ToolCall.tsx).
+const SKILL_MOVED_TITLE: &str =
+    "Moved to the background — the skill keeps running and reports back when it finishes";
+
 /// A running call's elapsed time's `title` (ToolCall.tsx:341).
 const ELAPSED_TITLE: &str = "Time since this tool call started";
 
@@ -875,7 +879,15 @@ impl TranscriptView {
         let moved_to_bg = t.tool_use_id.as_deref().is_some_and(|id| {
             self.skill_bg_phase(id) == crate::message_actions::SkillBgPhase::Moved
         });
-        if t.detached || (moved_to_bg && !matches!(t.status, CallStatus::Running { .. })) {
+        if t.detached
+            || t.skill_backgrounded
+            || (moved_to_bg && !matches!(t.status, CallStatus::Running { .. }))
+        {
+            let title = if t.detached {
+                DETACHED_TITLE
+            } else {
+                SKILL_MOVED_TITLE
+            };
             d = d.child(
                 badge("sky-500", "sky-300")
                     .id("tool-call-detached-badge")
@@ -884,10 +896,10 @@ impl TranscriptView {
                     .child(self.titled_a11y(
                         &k("detached"),
                         "Continuing in background",
-                        DETACHED_TITLE,
+                        title,
                         "Continuing in background",
                     ))
-                    .tooltip(tip(DETACHED_TITLE.into())),
+                    .tooltip(tip(title.into())),
             );
         }
         match t.status {
@@ -921,18 +933,9 @@ impl TranscriptView {
                                     .child("Moving to background…"),
                             );
                         }
-                        SkillBgPhase::Refused | SkillBgPhase::Failed => {
-                            let (label, title) = if phase == SkillBgPhase::Refused {
-                                (
-                                    "Can't run this skill in the background",
-                                    "Claude Code keeps this skill in the conversation (its provider or the skill's `background: false` setting doesn't allow it)",
-                                )
-                            } else {
-                                (
-                                    "Couldn't move to background",
-                                    "The session didn't answer — try again",
-                                )
-                            };
+                        SkillBgPhase::Refused => {
+                            let label = "This skill can't move to the background";
+                            let title = "Claude Code kept this skill in the conversation. Skills stay put on third-party providers or with `background: false` in their frontmatter, and one that already finished has nothing to move.";
                             d = d.child(
                                 header_text(10.)
                                     .id(sid(format!("bg-refused-{tool_use_id}")))
@@ -945,14 +948,30 @@ impl TranscriptView {
                                     .tooltip(tip(title.into())),
                             );
                         }
-                        SkillBgPhase::Idle | SkillBgPhase::Moving => {
+                        SkillBgPhase::Idle | SkillBgPhase::Moving | SkillBgPhase::Failed => {
                             let moving = phase == SkillBgPhase::Moving;
+                            let mut label = "Run in background";
+                            if phase == SkillBgPhase::Failed {
+                                label = "Try again";
+                                let said = "Couldn't reach the session";
+                                d = d.child(
+                                    header_text(10.)
+                                        .id(sid(format!("bg-failed-{tool_use_id}")))
+                                        .role(AxRole::Label)
+                                        .a11y_live(Live::Polite, said)
+                                        .debug_selector(|| {
+                                            "tool-call-run-in-background-failed".into()
+                                        })
+                                        .text_color(h(step("amber-400")))
+                                        .child(said),
+                                );
+                            }
                             let id_click = tool_use_id.clone();
                             d = d.child(
                                 header_text(10.)
                                     .id(sid(format!("bg-btn-{tool_use_id}")))
                                     .debug_selector(|| "tool-call-run-in-background".into())
-                                    .pressable(AxRole::Button, "Run in background", c.accent)
+                                    .pressable(AxRole::Button, label, c.accent)
                                     .flex()
                                     .items_center()
                                     .gap(px(4.))
@@ -970,7 +989,7 @@ impl TranscriptView {
                                         12.,
                                         muted,
                                     ))
-                                    .child("Run in background")
+                                    .child(label)
                                     .tooltip(tip(
                                         "Let this skill keep running in the background while Claude carries on"
                                             .into(),

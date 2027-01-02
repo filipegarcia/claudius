@@ -803,13 +803,13 @@ fn a_skills_move_to_the_background_is_spoken() {
             200,
             r#"{"backgrounded":false}"#,
             "bg-refused-skill-1",
-            "Can't run this skill in the background",
+            "This skill can't move to the background",
         ),
         (
             500,
             "err",
-            "bg-refused-skill-1",
-            "Couldn't move to background",
+            "bg-failed-skill-1",
+            "Couldn't reach the session",
         ),
     ] {
         claudius_a11y::probe::enable();
@@ -835,6 +835,18 @@ fn a_skills_move_to_the_background_is_spoken() {
             .expect(selector);
         assert_eq!(node.value(), Some(said));
         assert_eq!(node.live(), Some(claudius_a11y::Live::Polite));
+        // After a failure the button is back, and works (GF119).
+        assert_eq!(drawn(cx, "tool-call-run-in-background"), status == 500);
+        if status == 500 {
+            let again = cx
+                .update(|window, _| claudius_a11y::probe::find(window, "bg-btn-skill-1"))
+                .expect("the button");
+            assert_eq!(again.name(), Some("Try again"));
+            src.reply(200, r#"{"backgrounded":true}"#);
+            click(cx, "tool-call-run-in-background");
+            assert!(drawn(cx, "tool-call-run-in-background-moved"));
+            assert!(!drawn(cx, "tool-call-run-in-background-failed"));
+        }
     }
 }
 

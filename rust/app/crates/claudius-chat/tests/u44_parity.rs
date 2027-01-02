@@ -421,7 +421,10 @@ fn u44_area3_skill_bg_workflow_resume_progress_webfetch_and_cloud_schedule() {
         card_at(0).progress_description.as_deref(),
         Some("Deploying release")
     );
-    assert!(card_at(1).detached, "forked skill ack sets detached badge");
+    assert!(
+        card_at(1).skill_backgrounded,
+        "forked skill ack sets the badge"
+    );
     assert_eq!(
         card_at(2).fetch_outcome.as_ref().unwrap().kind,
         WebFetchOutcomeKind::HttpError

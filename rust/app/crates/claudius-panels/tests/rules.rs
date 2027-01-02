@@ -196,6 +196,16 @@ fn a_tool_rows_time_state_and_lines_follow_the_panel() {
     // an end stamp on a call not done yet doesn't count.
     let running = tool(json!({ "endedAt": 4_000, "primaryArg": "/src/main.rs" }));
     assert_eq!(rows::tool_row(&running, None, false).elapsed, None);
+    // GF103: while it runs, what the CLI says it does, then the argument.
+    let call = tool(json!({ "primaryArg": "bun test" }));
+    let live = serde_json::from_value(json!({
+        "toolUseId": "t", "toolName": "Bash", "description": "Run tests",
+    }))
+    .unwrap();
+    assert_eq!(
+        rows::tool_row(&call, Some(&live), false).title.as_deref(),
+        Some("Run tests \u{b7} bun test")
+    );
     let done = tool(json!({ "endedAt": 4_000, "done": true }));
     assert_eq!(
         rows::tool_row(&done, None, false).elapsed.as_deref(),

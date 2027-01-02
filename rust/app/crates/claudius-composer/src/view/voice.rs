@@ -446,7 +446,8 @@ impl ComposerView {
             .keeps_focus()
             .when_some(described, |d, notice| d.aria_description(notice))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_voice(window, cx)))
-            .a11y();
+            // CC 2.1.347: while the microphone is being acquired.
+            .a11y_busy(tone == MicTone::Starting);
         Some(if look.pulse {
             // `animate-pulse` on the whole button, background and glyph.
             claudius_gpui_theme::motion::pulse(button, "composer-mic-pulse").into_any_element()

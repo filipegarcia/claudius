@@ -316,9 +316,11 @@ pub struct CallCard {
     pub progress_description: Option<String>,
     /// CC 2.1.332 — WebFetch redirect / HTTP error / not-fetched outcome
     /// (shown instead of the green check on non-error WebFetch results).
-    pub fetch_outcome: Option<claudius_client::shared::WebFetchOutcome>,
+    pub fetch_outcome: Option<Box<claudius_client::shared::WebFetchOutcome>>,
     pub staged: bool,
     pub detached: bool,
+    /// A Skill the engine moved to the background by itself (its ack).
+    pub skill_backgrounded: bool,
     pub status: CallStatus,
     pub preview: Option<FilePreviewCard>,
     /// CC 2.1.336 — a finished Grep / Glob's count and found files.
@@ -1212,12 +1214,12 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
         && c.result.is_some_and(|r| {
             claudius_client::task_status::is_skill_background_ack(Some(&r.content))
         });
-    let detached =
-        (!is_error && c.result.is_some_and(|r| r.detached == Some(true))) || skill_backgrounded;
+    let detached = !is_error && c.result.is_some_and(|r| r.detached == Some(true));
     // CC 2.1.332 — WebFetch redirect / HTTP error / not-fetched outcome.
     let fetch_outcome = if c.name == "WebFetch" && !is_error && !detached {
         c.result.and_then(|r| {
             claudius_client::shared::web_fetch_outcome(r.fetch_status.as_ref(), &r.content)
+                .map(Box::new)
         })
     } else {
         None
@@ -1347,6 +1349,7 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
         fetch_outcome,
         staged,
         detached,
+        skill_backgrounded,
         status,
         preview,
         found,

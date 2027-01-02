@@ -70,7 +70,7 @@ impl SettingMeta {
 pub const SDK_SETTINGS_CATALOG: [SettingMeta; 61] = [
     meta("advisorModel", CatalogType::String, "Model & behavior", "Advisor model for the server-side advisor tool.").placeholder("opus"),
     meta("language", CatalogType::String, "Model & behavior", "Preferred language for Claude responses and voice dictation (e.g., \"japanese\", \"spanish\")").placeholder("japanese"),
-    meta("fastMode", CatalogType::Boolean, "Model & behavior", "When true, fast mode is enabled. When absent or false, fast mode is off. On Vertex a saved value is ignored: use /fast each session."),
+    meta("fastMode", CatalogType::Boolean, "Model & behavior", "When true, fast mode is enabled. When absent or false, fast mode is off. On Google Cloud a saved value is ignored: use /fast each session."),
     meta("autoContinueAtUsageLimit", CatalogType::Boolean, "Model & behavior", "When true, a session paused at the usage limit continues automatically once the limit resets."),
     meta("workflowSizeGuideline", CatalogType::Enum, "Model & behavior", "Advisory size guideline for \"ultracode\" (Dynamic Workflows) — how large a fan-out the model should aim for when it plans a workflow run. Absent leaves the SDK default.").options(&["unrestricted", "small", "medium", "large"]),
     meta("modelPicker", CatalogType::String, "Model & behavior", "Curate the /model picker with an ordered, labeled list of models (any id spelling, including Vertex/Bedrock ids) — appended to or replacing the built-in lineup."),

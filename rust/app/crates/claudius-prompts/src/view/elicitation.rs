@@ -354,7 +354,19 @@ impl ElicitationView {
                             .a11y(),
                     );
                 }
-                div().child(self.label(f)).child(list).into_any_element()
+                // `<fieldset><legend>`.
+                let k = key.clone();
+                div()
+                    .id(gpui_kit::ElementId::Name(
+                        format!("mcp-elicitation-group-{key}").into(),
+                    ))
+                    .debug_selector(move || format!("mcp-elicitation-group-{k}"))
+                    .role(Role::Group)
+                    .aria_label(f.label.clone())
+                    .child(self.label(f))
+                    .child(list)
+                    .a11y()
+                    .into_any_element()
             }
             FieldKind::Enum { .. } => {
                 let k = key.clone();

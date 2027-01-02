@@ -388,11 +388,11 @@ Window *
     Label value="% utilization" live=Off
     Label value="Heads-up once you've burned through half the window. The SDK doesn’t always atta..." live=Off
     Label value="Context-window warning" live=Off
-    Label value="Controls when the “Context window is filling up” banner appears in chat, with a ..." live=Off
+    Label value="Controls when the context banner appears in chat, with a one-click Compact butto..." live=Off
     Button "Early ≥ 75%" description="Heads-up with plenty of headroom left."
-    Button "Comfortable ≥ 80%" description="Warn once the window is mostly full."
+    Button "Comfortable ≥ 80%" description="Warn once most of the room before auto-compact is used."
     Button "Recommended ≥ 90%" description="Nudge to compact before auto-compaction kicks in."
-    Button "Last call ≥ 95%" description="Only when the window is nearly exhausted."
+    Button "Last call ≥ 95%" description="Only when auto-compact (or a full window) is moments away."
     Button "Never off" description="Hide the soft nudge; still warns if the window is actually exceeded."
     Label value="Custom threshold" live=Off
     TextInput "Custom threshold" value="90"
