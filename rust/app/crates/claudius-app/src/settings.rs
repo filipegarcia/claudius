@@ -3612,7 +3612,7 @@ impl SettingsScreen {
                 div()
                     .text_size(px(11.))
                     .text_color(c.muted)
-                    .child("Stored locally in the browser. Images render expanded by default; HTML renders collapsed. All HTML runs inside a fully sandboxed iframe (no scripts)."),
+                    .child("Stored locally in the browser. Images render expanded by default; HTML renders collapsed. Pages run in a sandbox: their scripts can't reach Claudius, its server or your files, and nothing loads from the web until you ask for it."),
             )
     }
 
