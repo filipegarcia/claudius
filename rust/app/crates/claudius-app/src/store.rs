@@ -667,8 +667,9 @@ mod tests {
         assert!(flush(Duration::from_secs(5)));
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("0.49"), "{text}");
-        // One, or two when this thread was held up for 50 ms among them.
-        assert!(s.file_writes() <= 2, "{} writes", s.file_writes());
+        // One, and one more each time this thread was held up for 50 ms among
+        // them, or another test flushed the writer they share.
+        assert!(s.file_writes() < 10, "{} writes", s.file_writes());
     }
 
     /// A write that failed is done with the next change.
