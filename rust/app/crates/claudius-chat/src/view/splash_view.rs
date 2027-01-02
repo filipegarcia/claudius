@@ -57,6 +57,7 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role as AxRole};
 use claudius_client::effect::FetchOutcome;
+use claudius_core::js_string;
 use claudius_gpui_theme::tracking::{TRACKING_TIGHT, tracked_text};
 use claudius_gpui_theme::{ThemeName, icons};
 use gpui_kit::component::Icon;
@@ -526,7 +527,14 @@ impl TranscriptView {
             },
         };
         let max = splash::html_max_length(max).unwrap_or(usize::MAX);
-        *old = claudius_gpui_theme::max_length::keep(input, old, max, window, cx);
+        // What the field can't show stays until its text changes (GF772).
+        let shown = in_field(old);
+        if input.read(cx).value().as_ref() != shown {
+            let next = claudius_gpui_theme::max_length::keep(input, &shown, max, window, cx);
+            if next != shown {
+                *old = next;
+            }
+        }
         cx.notify();
     }
 
@@ -585,7 +593,8 @@ impl TranscriptView {
     /// The greeting, worked out again when the name (or a fixed clock)
     /// changed.
     fn splash_greeting(&mut self) -> String {
-        let name = self.splash.data.display_name().map(str::to_owned);
+        let name = self.splash.data.display_name();
+        let name = name.map(|n| js_string::lossy(n).into_owned());
         let fixed = self.now_ms;
         if let Some((n, f, g)) = &self.splash.greeting
             && *n == name
@@ -757,12 +766,13 @@ impl TranscriptView {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let prompt = text.to_owned();
+        let text = js_string::lossy(text).into_owned();
+        let prompt = text.clone();
         let (accent, panel_2, fg) = (c.accent, c.panel_2, c.foreground);
         div()
             .id(("splash-example", index))
             .debug_selector(move || format!("splash-example-{index}"))
-            .pressable(AxRole::Button, text.to_owned(), c.accent)
+            .pressable(AxRole::Button, text.clone(), c.accent)
             // The `title`, which also describes the button.
             .aria_description(splash::CHIP_TITLE)
             .flex_1()
@@ -788,7 +798,7 @@ impl TranscriptView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.row_action(RowAction::RunCommand(prompt.clone()), Some(window), cx)
             }))
-            .child(div().flex_1().min_w_0().child(text.to_owned()))
+            .child(div().flex_1().min_w_0().child(text))
             .a11y()
     }
 
@@ -1165,7 +1175,7 @@ fn field(
         InputState::new(window, cx)
             .placeholder(placeholder.clone())
             .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
-            .default_value(text)
+            .default_value(in_field(&text))
     });
     let sub = cx.subscribe_in(
         &input,
@@ -1186,8 +1196,14 @@ fn field(
 /// Puts the draft's `text` in a field that shows something else (a row
 /// moved up, a reset).
 fn sync_value(input: &Entity<InputState>, text: &str, window: &mut Window, cx: &mut gpui_kit::App) {
+    let text = in_field(text);
     if input.read(cx).value().as_ref() != text {
-        let text = text.to_owned();
         input.update(cx, |s, cx| s.set_value(text, window, cx));
     }
+}
+
+/// `text` as a field holds it: half an emoji as U+FFFD, and on one line (one
+/// that stayed different would be set again at every draw).
+fn in_field(text: &str) -> String {
+    js_string::lossy(text).replace(['\n', '\r'], "")
 }

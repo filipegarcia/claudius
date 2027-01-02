@@ -55,6 +55,7 @@ use claudius_gpui_theme::{ThemeName, fonts, icons};
 use claudius_status::modes::MODE_META;
 use claudius_theme::{Rgba, color, tailwind};
 use claudius_workspaces_ui::form::PendingImage;
+use claudius_workspaces_ui::types::shown_in_field;
 use claudius_workspaces_ui::view::icon_picker::{IconAction, icon_section_with};
 use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
 use claudius_workspaces_ui::view::{Colors, h, icon_problem, image_of, layer, read_icon};
@@ -675,7 +676,7 @@ impl WorkspaceScreen {
             return;
         }
         for field in Field::ALL {
-            let value = shown(self.page.field(field));
+            let value = shown_in_field(self.page.field(field));
             let i = cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(field.placeholder())
@@ -684,7 +685,7 @@ impl WorkspaceScreen {
             let sub = cx.subscribe(&i, move |this: &mut Self, i, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
                     let t = i.read(cx).value().to_string();
-                    if shown(this.page.field(field)) != t {
+                    if shown_in_field(this.page.field(field)) != t {
                         this.page.set_field(field, &t);
                         cx.notify();
                     }
@@ -703,18 +704,12 @@ impl WorkspaceScreen {
             let Some(i) = self.inputs.get(&field) else {
                 continue;
             };
-            let want = shown(self.page.field(field));
+            let want = shown_in_field(self.page.field(field));
             if i.read(cx).value().as_ref() != want {
                 i.update(cx, |s, cx| s.set_value(want, window, cx));
             }
         }
     }
-}
-
-/// A field's text as its input holds it: half an emoji (kept in the model,
-/// so a save writes it back) shows as U+FFFD, and only an edit replaces it.
-fn shown(text: &str) -> String {
-    claudius_core::js_string::lossy(text).into_owned()
 }
 
 // ---- styling helpers --------------------------------------------------------

@@ -47,7 +47,7 @@ impl IconPicker {
                 (IconKind::Letter, letter.clone(), color.clone())
             }
             // `(initial?.name ?? "C").charAt(0).toUpperCase()`.
-            Some((Icon::Image { .. }, w)) => (
+            Some((Icon::Image { .. } | Icon::Other(_), w)) => (
                 IconKind::Image,
                 w.name.chars().next().map(upper).unwrap_or_default(),
                 PRESET_COLORS[0].to_owned(),
@@ -59,7 +59,7 @@ impl IconPicker {
             letter,
             color,
             pending: None,
-            has_current_image: initial.is_some_and(|w| !w.icon.is_letter()),
+            has_current_image: initial.is_some_and(|w| w.icon.is_image()),
         }
     }
 
