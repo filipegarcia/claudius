@@ -1451,3 +1451,25 @@ fn a_long_error_leaves_the_header_s_buttons_alone() {
     let mut ui = open(&mut app, data);
     fits::check(&mut ui.cx, "mcp-status-error", &["mcp-refresh", "mcp-add"]);
 }
+
+/// GF907: a long server name wraps beside the row's buttons.
+#[test]
+fn a_long_name_leaves_the_row_s_buttons_in_the_window() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    let name = "a-server-with-a-very-long-name-".repeat(12);
+    data.set_servers(vec![ConfiguredServer::new(
+        "user",
+        &name,
+        json!({"command": "npx"}),
+    )]);
+    let mut ui = open(&mut app, data);
+    ui.cx.simulate_resize(size(px(800.), px(900.)));
+    ui.settle();
+    let sel: &'static str = Box::leak(format!("mcp-remove-{name}").into_boxed_str());
+    let remove = ui.cx.debug_bounds(sel).expect("the remove button");
+    assert!(remove.right() <= px(800.), "{remove:?}");
+    let sel: &'static str = Box::leak(format!("mcp-row-name-{name}").into_boxed_str());
+    let name = ui.cx.debug_bounds(sel).unwrap();
+    assert!(name.right() <= remove.left(), "{name:?} {remove:?}");
+}

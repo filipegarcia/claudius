@@ -306,7 +306,9 @@ impl McpScreen {
 
     fn draw_list(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let c = Colors::of(self.theme);
-        let mut list = div().flex().flex_col().gap(px(8.));
+        // A part's root isn't stretched: without its width a long name would
+        // widen the list (GF907).
+        let mut list = div().w_full().flex().flex_col().gap(px(8.));
         if let Some(m) = &self.mounted {
             for row in self.rows(&m.page).iter() {
                 list = list.child(self.row(&m.page, row, &c, cx));
@@ -1177,9 +1179,20 @@ impl McpScreen {
                 h(c.foreground),
             ))
             .child(icon("Plug", 14., h(c.accent)))
-            .child(div().font_weight(FontWeight::MEDIUM).child(name.clone()))
+            // A long name wraps beside the buttons (GF907).
             .child(
                 div()
+                    .debug_selector({
+                        let sel = format!("mcp-row-name-{key}");
+                        move || sel.clone()
+                    })
+                    .min_w_0()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(name.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
                     .font_family(fonts::MONO)
                     .text_size(px(10.))
                     .text_color(muted)

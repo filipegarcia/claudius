@@ -1107,3 +1107,23 @@ fn a_long_error_leaves_the_header_s_buttons_alone() {
     let mut ui = open(&mut app, data);
     fits::check(&mut ui.cx, "skills-error", &["skills-refresh"]);
 }
+
+/// GF907: a long skill name wraps in its column.
+#[test]
+fn a_long_name_stays_in_its_row() {
+    let mut app = app();
+    let data = FixtureSkillsData::demo();
+    let name = "a-skill-with-a-very-long-name-".repeat(12);
+    data.set_files(vec![
+        claudius_skills::types::SkillFile::from_json(&serde_json::json!({
+            "scope": "project", "name": name, "path": "/x/SKILL.md", "body": "", "raw": ""
+        }))
+        .unwrap(),
+    ]);
+    let mut ui = open(&mut app, data);
+    ui.cx.simulate_resize(size(px(800.), px(900.)));
+    ui.settle();
+    let sel: &'static str = Box::leak(format!("skill-row-name-project-{name}").into_boxed_str());
+    let drawn = ui.cx.debug_bounds(sel).expect("the name");
+    assert!(drawn.right() <= px(800.), "{drawn:?}");
+}
