@@ -557,7 +557,7 @@ impl ChatState {
         body: Map<String, Value>,
         then: QueueThen,
     ) {
-        let body = claudius_agent::js::stringify(&Value::Object(body));
+        let body = claudius_agent::js::stringify_lone(&Value::Object(body));
         let headers = JSON_HEADERS.to_vec();
         self.fetch(cx, "POST", url, headers, Some(body), Then::Queue(then));
     }
@@ -600,7 +600,7 @@ impl ChatState {
         } else {
             Vec::new()
         };
-        let body = body.map(|b| claudius_agent::js::stringify(&b));
+        let body = body.map(|b| claudius_agent::js::stringify_lone(&b));
         let url = format!("/api/sessions/{id}/{route}");
         self.fetch(
             &mut cx,
@@ -608,7 +608,10 @@ impl ChatState {
             url,
             headers,
             body,
-            Then::Answer { uncaught },
+            Then::Answer {
+                answer: None,
+                uncaught,
+            },
         );
         cx.out
     }
@@ -884,6 +887,16 @@ mod tests {
 
     fn lost() -> FetchOutcome {
         FetchOutcome::Failed("TypeError: Failed to fetch".into())
+    }
+
+    /// GF762: as `JSON.stringify` writes it.
+    #[test]
+    fn a_request_writes_half_an_emoji_as_its_escape() {
+        let mut env = FixedEnv::new(1.0);
+        let half = claudius_core::js_string::parse(r#""a\ud83d""#).unwrap();
+        let fx = bound().send(half.as_str().unwrap(), None, &SendOpts::default(), &mut env);
+        let (_, _, body) = fetch_of(&fx);
+        assert!(body.unwrap().contains(r#""a\ud83d""#));
     }
 
     /// GF827: the server may have taken a message whose answer was lost.

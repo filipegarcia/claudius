@@ -47,6 +47,7 @@ impl Render for Host {
             .child(self.prompts.banner.clone())
             .child(div().flex_1().debug_selector(|| "transcript".into()))
             .child(self.prompts.inline.clone())
+            .child(self.prompts.docked_permission.clone())
             .child(self.prompts.overlays.clone())
     }
 }
@@ -400,6 +401,51 @@ fn default_to_no_opens_on_the_decline_and_focuses_it() {
         v.read(cx).decline_handle().is_focused(window)
     });
     assert!(focused);
+}
+
+/// GF188: a card whose answer didn't get through is back, and says so until
+/// an answer is taken.
+#[test]
+fn a_card_whose_answer_failed_comes_back_and_says_so() {
+    let answer = |t: &FixturePrompts, kind: &str| {
+        let kind = kind.to_owned();
+        t.act(Box::new(move |s, env| match kind.as_str() {
+            "permission_request" => {
+                s.resolve_permission("r1", &json!({ "kind": "allow_once" }), env)
+            }
+            "ask_user_question" => s.submit_ask_answer("r1", &json!([]), env),
+            "plan_approval_request" => s.resolve_plan(&json!({ "kind": "accept" }), env),
+            _ => s.resolve_elicitation("r1", &json!({ "action": "cancel" }), env),
+        }));
+    };
+    let mut docked = samples::permission_bash("r1");
+    docked["nonBlocking"] = json!(true);
+    for event in [
+        samples::permission_bash("r1"),
+        docked,
+        samples::ask_two("r1"),
+        samples::elicitation_form("r1"),
+        samples::plan("r1"),
+    ] {
+        let kind = event["type"].as_str().unwrap().to_owned();
+        let t = FixturePrompts::new("s1");
+        t.event(event);
+        let mut app = app();
+        let (_, cx) = open(&mut app, t.clone());
+        assert!(!drawn(cx, "prompt-answer-failed"), "{kind}");
+        for (status, failed) in [(500, true), (200, false)] {
+            t.clear_effects();
+            answer(&t, &kind);
+            settle(cx);
+            assert!(!drawn(cx, "prompt-answer-failed"), "{kind}");
+            t.settle_last(FetchOutcome::Response {
+                status,
+                body: "{}".into(),
+            });
+            settle(cx);
+            assert_eq!(drawn(cx, "prompt-answer-failed"), failed, "{kind}");
+        }
+    }
 }
 
 // ---- The plan ---------------------------------------------------------------
