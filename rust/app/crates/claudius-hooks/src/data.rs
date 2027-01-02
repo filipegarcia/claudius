@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use claudius_agent::js;
+use claudius_core::js_string;
 use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Map, Value};
@@ -81,7 +81,7 @@ pub mod request {
     fn json(method: &str, url: &str, body: Map<String, Value>) -> Request {
         Request::new(method, url)
             .header("Content-Type", "application/json")
-            .body(js::stringify(&Value::Object(body)))
+            .body(js_string::stringify(&Value::Object(body)))
     }
 
     /// `` fetch(`/api/hooks${qs}`) ``, `qs` being
@@ -138,10 +138,9 @@ pub mod request {
 
 /// `await res.json()`: the body (one leading BOM dropped) through
 /// `JSON.parse`, or V8's `SyntaxError` message.
+/// Half an emoji stays as it is, since what is read here is written back.
 pub fn res_json(res: &Response) -> Result<Value, String> {
-    let text = res.text();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    js::json_parse(text)
+    res.read_json_lone()
 }
 
 /// The read of `GET /api/hooks` (useHooks.ts:25-31): `HTTP <status>` when

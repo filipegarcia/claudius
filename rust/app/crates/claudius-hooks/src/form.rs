@@ -4,7 +4,7 @@
 //! timeout field that runs before `onSubmit` does.
 
 use claudius_agent::js;
-use claudius_core::hooks;
+use claudius_core::{hooks, js_string};
 use serde_json::{Map, Value};
 
 use crate::types::{self, HandlerType, HookOnFailure, OnFailureIgnored};
@@ -561,7 +561,7 @@ pub fn parse_record(text: &str) -> Result<Map<String, Value>, String> {
     if js::trim(text).is_empty() {
         return Ok(Map::new());
     }
-    let Value::Object(map) = js::json_parse(text)? else {
+    let Value::Object(map) = js_string::parse(text)? else {
         return Err("must be a JSON object".into());
     };
     let mut out = Map::new();
@@ -580,7 +580,7 @@ pub fn parse_args(text: &str) -> Result<Map<String, Value>, String> {
     if js::trim(text).is_empty() {
         return Ok(Map::new());
     }
-    match js::json_parse(text)? {
+    match js_string::parse(text)? {
         Value::Object(map) => Ok(map),
         _ => Err("must be a JSON object".into()),
     }

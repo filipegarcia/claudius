@@ -3544,3 +3544,13 @@ fn the_chat_last_in_front_is_the_session() {
     p.sessions_settled(1, Ok(Some(rows.to_vec())));
     assert_eq!(p.session_id.as_deref(), Some("gf682-front"));
 }
+
+/// GF774: half an emoji in a setting is saved as it was read.
+#[test]
+fn half_an_emoji_in_a_plugin_setting_is_written_back_whole() {
+    let read = data::res_json(&res(200, r#"{"name":"m\ud83d"}"#)).unwrap();
+    let name = read["name"].as_str().unwrap().to_owned();
+    let r = request::marketplaces(Scope::User, CWD, &Op::RemoveExtra { name });
+    let body = String::from_utf8(r.body.unwrap().to_vec()).unwrap();
+    assert!(body.ends_with(r#""name":"m\ud83d"}"#), "{body}");
+}

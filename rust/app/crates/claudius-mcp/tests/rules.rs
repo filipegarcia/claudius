@@ -1423,3 +1423,21 @@ fn the_chat_last_in_front_is_the_session() {
     let outs = p.sessions_settled(1, Ok(rows));
     assert!(matches!(&outs[..], [Out::List { session: Some(s), .. }] if s == "front"));
 }
+
+/// GF774: half an emoji in an entry is saved as it was read or typed.
+#[test]
+fn half_an_emoji_in_a_server_is_written_back_whole() {
+    let text = r#"{"name":"a\ud83d","config":{"env":{"K":"\udc00"}}}"#;
+    let read = claudius_mcp::data::res_json(&response(200, text)).unwrap();
+    let name = read["name"].as_str().unwrap();
+    let r = request::upsert(Scope::User, "", name, &read["config"]);
+    let body = String::from_utf8(r.body.unwrap().to_vec()).unwrap();
+    assert_eq!(
+        body,
+        r#"{"scope":"user","cwd":"","name":"a\ud83d","config":{"env":{"K":"\udc00"}}}"#
+    );
+    let typed = Value::Object(parse_record(r#"{"K":"\ud83d"}"#).unwrap());
+    let r = request::upsert(Scope::User, "", "a", &typed);
+    let body = String::from_utf8(r.body.unwrap().to_vec()).unwrap();
+    assert!(body.ends_with(r#""config":{"K":"\ud83d"}}"#), "{body}");
+}
