@@ -2,11 +2,12 @@
 //! parameters until its unit ports the screen; the chat shows the bound
 //! session's transcript (claudius-chat's `TranscriptView`), or
 //! `ChatSurface`'s empty state; over a live chat whose transcript no
-//! source holds yet, its state: ready, the turn,
-//! the stream and its reconnect badge (`StatusLine`'s "Reconnecting"),
-//! "Catching up…", the errors.
+//! source holds yet, "Catching up…".
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _, Role, scroll};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, PaneExt as _, Pressable as _,
+    Role, scroll,
+};
 use claudius_chat::TranscriptView;
 use claudius_gpui_theme::fonts;
 use gpui_kit::base::TestTextExt as _;
@@ -18,13 +19,12 @@ use gpui_kit::{
 };
 
 use gpui_kit::assets::IconName;
-use serde_json::Value;
 
 use crate::nav::FocusLevel;
 use crate::notice_host::NoticeHost;
 use crate::pane::PaneId;
 use crate::route::{Route, WorkspacePage};
-use crate::shell::{Shell, focus_label};
+use crate::shell::Shell;
 use crate::split_view::{SPLIT_RATIO_STEP, SplitPaneId};
 use crate::tabs::TabView;
 use crate::ui::{Colors, icon};
@@ -556,69 +556,32 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             .map(|d| crate::composer_host::drop_zone(this.composer(), d, cx))
             .into_any_element();
     }
-    let session = state.sessions(&ws.id).iter().find(|s| s.id == tab.id);
-    // The bound session's live title (`session.sessionTitle`) first.
-    let live_bound = live
+    // A switch or a resume the server hasn't answered: as its transcript
+    // says until its messages come (GF31).
+    let down = live
         .as_ref()
-        .filter(|l| l.session_id.as_deref() == Some(tab.id.as_str()));
-    let title = live_bound
-        .and_then(|l| l.session_title.as_str())
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_owned)
-        .or_else(|| session.and_then(|s| s.title.clone()))
-        .or_else(|| {
-            state
-                .strip(&ws.id)
-                .and_then(|s| s.saved_title(&tab.id))
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "(untitled)".into());
-    let route = state.route();
-    let body = card(c)
-        .debug_selector(|| "chat-session".into())
-        .child(
-            div()
-                .text_size(px(11.))
-                .text_color(c.muted)
-                .child("CHAT · SESSION"),
+        .is_some_and(|l| l.stream_status == "reconnecting");
+    let (sel, line) = if down {
+        (
+            "catching-up-disconnected",
+            "Disconnected \u{2014} reconnecting\u{2026}",
         )
-        .child(
-            div()
-                .text_size(px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .child(row("session", tab.id.clone(), c))
-        .child(row("tab label", tab.label.clone(), c))
-        .child(row("status", tab.status.as_str(), c))
-        .child(row(
-            "workspace",
-            format!("{} ({})", ws.display_name(), ws.id),
-            c,
-        ))
-        .child(row("cwd", ws.root_path.clone(), c))
-        .child(row("route", route.path(), c))
-        .child(row("focus", focus_label(state.focus()), c))
-        .children(
-            live_bound
-                .and_then(|l| l.model.as_str().map(str::to_owned))
-                .or_else(|| session.and_then(|s| s.model.clone()))
-                .map(|m| row("model", m, c)),
-        )
-        .children(live.as_ref().map(|l| live_rows(l, live_bound.is_some(), c)))
-        .child(
-            div()
-                .pt(px(4.))
-                .text_size(px(11.))
-                .text_color(c.muted)
-                .child("No transcript source holds this session yet."),
-        );
+    } else {
+        ("catching-up", "Catching up\u{2026}")
+    };
     centered()
         .flex_col()
         .gap(px(12.))
         .children(slow_open(this, PaneId::Main, cx))
-        .child(body)
+        .child(
+            div()
+                .id("chat-switching")
+                .a11y_message(Message::Status, Live::Polite, line)
+                .debug_selector(move || sel.into())
+                .text_size(px(14.))
+                .text_color(c.muted)
+                .child(line),
+        )
         .into_any_element()
 }
 
@@ -1053,112 +1016,4 @@ fn split_view(
         .child(split_divider(this, c, cx))
         .child(secondary_pane)
         .into_any_element()
-}
-
-fn yes_no(b: bool) -> &'static str {
-    if b { "yes" } else { "no" }
-}
-
-/// The live chat's own state under the session's rows.
-fn live_rows(l: &claudius_client::state::ChatState, bound: bool, c: &Colors) -> Div {
-    let amber = Colors::step("amber-300");
-    let reconnecting = l.stream_status == "reconnecting";
-    let last_error = l.errors.last().map(|e| match e {
-        Value::String(s) => s.clone(),
-        Value::Null => "(no message)".into(),
-        other => other.to_string(),
-    });
-    div()
-        .debug_selector(|| "chat-live".into())
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .pt(px(8.))
-        .border_t_1()
-        .border_color(c.border)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(c.muted)
-                        .child("LIVE · useSession"),
-                )
-                .when(reconnecting, |d| {
-                    // `StatusLine`'s badge.
-                    d.child(
-                        div()
-                            .debug_selector(|| "chat-reconnecting".into())
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .px(px(6.))
-                            .py(px(2.))
-                            .rounded(px(4.))
-                            .border_1()
-                            .border_color(gpui_kit::Hsla {
-                                a: 0.4,
-                                ..Colors::step("amber-500")
-                            })
-                            .bg(gpui_kit::Hsla {
-                                a: 0.1,
-                                ..Colors::step("amber-500")
-                            })
-                            .font_family(fonts::MONO)
-                            .text_size(px(10.))
-                            .text_color(Colors::step("amber-200"))
-                            .child(icon(IconName::WifiOff, 12., Colors::step("amber-200")))
-                            .child("Reconnecting"),
-                    )
-                }),
-        )
-        .child(row(
-            "bound",
-            l.session_id.clone().unwrap_or_else(|| "(none)".into()),
-            c,
-        ))
-        .child(row("ready", yes_no(l.ready), c))
-        .child(row("pending", yes_no(l.pending), c))
-        .child(row("stream", l.stream_status, c))
-        .when(l.catching_up, |d| d.child(row("catching up", "yes", c)))
-        .child(row("messages", l.messages.len().to_string(), c))
-        .when(l.needs_input, |d| d.child(row("needs input", "yes", c)))
-        .children(last_error.map(|e| row("error", format!("{} · {e}", l.errors.len()), c)))
-        .when(bound && l.pending, |d| {
-            // `MessageList`'s working row.
-            d.child(
-                div()
-                    .debug_selector(|| "chat-working".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .child(if reconnecting {
-                        icon(IconName::WifiOff, 14., amber)
-                    } else {
-                        icon(IconName::LoaderCircle, 14., c.accent)
-                    })
-                    .child(if reconnecting {
-                        "Disconnected — reconnecting…"
-                    } else {
-                        "Claude is working…"
-                    }),
-            )
-        })
-        .when(bound && l.catching_up && !l.pending, |d| {
-            d.child(
-                div()
-                    .debug_selector(|| "chat-catching-up".into())
-                    .text_size(px(12.))
-                    .text_color(c.muted)
-                    .child(if reconnecting {
-                        "Disconnected — reconnecting…"
-                    } else {
-                        "Catching up…"
-                    }),
-            )
-        })
 }
