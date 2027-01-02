@@ -28,7 +28,9 @@
 use claudius_theme::{Theme as Tokens, ThemeName};
 use gpui_kit::{
     Hsla, Rgba,
-    component::highlighter::{HighlightThemeStyle, SyntaxColors, ThemeStyle},
+    component::highlighter::{
+        HighlightTheme, HighlightThemeStyle, SyntaxColors, ThemeStyle, highlight_code,
+    },
 };
 use serde_json::json;
 
@@ -62,6 +64,12 @@ pub const LINE_NUMBER: &str = "#6e7681";
 pub const ACTIVE_LINE_NUMBER: &str = "#e6edf3";
 pub const ACTIVE_LINE: &str = "#6e76811a";
 pub const INVISIBLE: &str = "#484f58";
+
+/// Loads the languages that code is colored by, which the first code block
+/// does otherwise, on the main thread (GP06).
+pub fn load_languages() {
+    highlight_code("rust", "", &*HighlightTheme::default_dark());
+}
 
 /// A font style from the theme's `fontStyle`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -880,6 +880,9 @@ mod screen {
         assert!(stats.created >= 300, "{stats:?}");
         assert!(stats.evicted > 0, "{stats:?}");
         assert!(stats.live <= CAPACITY + 40, "{stats:?}");
+        // The prepared texts are bounded too (GP08), of the 300 drawn.
+        let prose = ui.screen(|s| s.prose_kept());
+        assert!((1..=CAPACITY + 40).contains(&prose), "{prose} texts");
     }
 
     /// A reload (the session grew elsewhere) keeps the reader's place and

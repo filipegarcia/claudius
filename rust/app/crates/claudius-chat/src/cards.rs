@@ -878,6 +878,8 @@ pub(crate) struct Reads {
     pub editor: bool,
     /// The workflow size guideline: a live Workflow card.
     pub workflow_size: bool,
+    /// The find bar's query: a tool call (GP06).
+    pub find_query: bool,
 }
 
 impl Reads {
@@ -890,6 +892,7 @@ impl Reads {
             show_previews,
             editor,
             workflow_size,
+            find_query,
         } = self;
         (disconnected && other.disconnected)
             || (pending_ask && other.pending_ask)
@@ -897,6 +900,7 @@ impl Reads {
             || (show_previews && other.show_previews)
             || (editor && other.editor)
             || (workflow_size && other.workflow_size)
+            || (find_query && other.find_query)
     }
 
     pub fn any(self) -> bool {
@@ -907,6 +911,7 @@ impl Reads {
             show_previews: true,
             editor: true,
             workflow_size: true,
+            find_query: true,
         })
     }
 }
@@ -951,6 +956,12 @@ impl<'a> Ctx<'a> {
         let mut r = self.reads.get();
         f(&mut r);
         self.reads.set(r);
+    }
+
+    /// The find bar's query, and whether it matches case.
+    pub fn find_query(&self) -> Option<&'a (String, bool)> {
+        self.note(|r| r.find_query = true);
+        self.opts.find_query.as_ref()
     }
 
     /// The stream is down (`stream_status == "reconnecting"`).
@@ -1180,9 +1191,8 @@ pub(crate) struct Call<'a> {
 /// `ToolCall`'s render, as data.
 pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) -> CallCard {
     let opts = ctx.opts;
-    let search_hit = opts
-        .find_query
-        .as_ref()
+    let search_hit = ctx
+        .find_query()
         .is_some_and(|(q, mc)| tool_text::tool_input_matches(c.name, c.input, q, *mc));
     // A match opens a closed card while the search lasts (`openedBySearch`),
     // unless a click closed it meanwhile.

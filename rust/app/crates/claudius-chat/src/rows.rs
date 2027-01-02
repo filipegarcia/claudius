@@ -944,7 +944,7 @@ fn moved_options(a: &ViewOptions, b: &ViewOptions) -> Option<(Reads, bool)> {
         find_query,
         search_closed: _,
     } = a;
-    if *verbose != b.verbose || *fold_bytes != b.fold_bytes || *find_query != b.find_query {
+    if *verbose != b.verbose || *fold_bytes != b.fold_bytes {
         return None;
     }
     let reads = Reads {
@@ -952,6 +952,7 @@ fn moved_options(a: &ViewOptions, b: &ViewOptions) -> Option<(Reads, bool)> {
         show_previews: *show_previews != b.show_previews,
         editor: *editor != b.editor,
         workflow_size: *workflow_size != b.workflow_size,
+        find_query: *find_query != b.find_query,
         ..Reads::default()
     };
     Some((reads, *rate_limit_warning_pct != b.rate_limit_warning_pct))

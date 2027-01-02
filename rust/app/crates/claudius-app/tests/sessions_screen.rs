@@ -121,6 +121,40 @@ fn on_list(app: &mut TestAppContext) -> Ui {
     ui
 }
 
+/// GP06: a caret blink in the search box replays the rows; typing, the
+/// selection and a rename elsewhere build them anew.
+#[test]
+fn a_caret_blink_builds_no_session_row() {
+    let built = claudius_a11y::rows::built;
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    ui.click("sessions-search");
+    // The page's own timers are over.
+    ui.wait();
+    let rows = ui.listed().len();
+    assert!(rows >= 3);
+    let screen = ui.screen.clone();
+    let before = built();
+    for _ in 0..10 {
+        ui.cx.executor().advance_clock(Duration::from_millis(500));
+        ui.cx.run_until_parked();
+        // As the field's own draw has the page drawn.
+        screen.update(&mut ui.cx, |_, cx| cx.notify());
+        ui.cx.run_until_parked();
+    }
+    assert_eq!(built() - before, 0);
+    ui.cx.simulate_keystrokes("down");
+    ui.cx.run_until_parked();
+    assert!(built() - before >= rows);
+    ui.type_text("login");
+    ui.wait();
+    let found = ui.listed();
+    assert!(!found.is_empty() && found.len() < rows);
+    let last = Box::leak(format!("session-row-{}", found.len() - 1).into_boxed_str());
+    let past = Box::leak(format!("session-row-{}", found.len()).into_boxed_str());
+    assert!(ui.drawn(last) && !ui.drawn(past));
+}
+
 /// Opened on the rich session's page.
 fn on_session(app: &mut TestAppContext) -> Ui {
     let mut ui = open(app);

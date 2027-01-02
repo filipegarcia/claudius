@@ -744,6 +744,13 @@ fn inputs() -> Vec<Input> {
             o.auto_continue = !o.auto_continue;
             Some(())
         }),
+        ("find_query", |_, o| {
+            o.find_query = match o.find_query {
+                Some(_) => None,
+                None => Some(("e".into(), false)),
+            };
+            Some(())
+        }),
     ]
 }
 
@@ -1953,9 +1960,19 @@ fn a_new_level_or_fold_size_is_a_build_and_any_other_option_patches() {
         })
         .count();
     assert!(linked > 0);
+    let calls = state
+        .messages
+        .iter()
+        .filter(|m| {
+            m.blocks
+                .iter()
+                .any(|b| matches!(b, DisplayBlock::ToolUse { .. }))
+        })
+        .count();
+    assert!(calls > 0 && calls < t.rows.len());
     type Change = fn(&mut ViewOptions);
     // (the option, a full build, the rows it rebuilds)
-    let changes: [(&str, Change, bool, usize); 11] = [
+    let changes: [(&str, Change, bool, usize); 12] = [
         ("verbose", |o| o.verbose = Verbose::Verbose, true, 0),
         ("fold_bytes", |o| o.fold_bytes += 1, true, 0),
         ("catching_up", |o| o.catching_up = true, false, 0),
@@ -2001,6 +2018,13 @@ fn a_new_level_or_fold_size_is_a_build_and_any_other_option_patches() {
             |o| o.auto_continue = !o.auto_continue,
             false,
             0,
+        ),
+        // GP06: a key in the find bar makes the calls' cards, not every row.
+        (
+            "find_query",
+            |o| o.find_query = Some(("e".into(), false)),
+            false,
+            calls,
         ),
     ];
     for (name, change, builds, made) in changes {

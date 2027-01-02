@@ -20,6 +20,7 @@ use claudius_a11y::{A11yExt as _, ListRows, Live, Message, Messages as _, Pressa
 use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::selectable::selectable;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
@@ -33,8 +34,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, ClipboardItem, Context, Div, ElementId,
     Entity, FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
-    ListAlignment, ListState, ParentElement as _, Render, StatefulInteractiveElement as _, Styled,
-    Task, WeakEntity, Window, assets::IconName, div, list, px,
+    ListAlignment, ListState, ParentElement as _, Render, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Task, WeakEntity, Window, assets::IconName, div, list, px,
 };
 
 use super::data::{SessionsChange, SessionsData};
@@ -96,6 +97,9 @@ struct Scope {
     root: String,
 }
 
+/// How many prepared texts are kept before those off screen go.
+const PROSE_KEPT: usize = 128;
+
 pub struct SessionsScreen {
     data: Arc<dyn SessionsData>,
     shell: WeakEntity<Shell>,
@@ -122,6 +126,9 @@ pub struct SessionsScreen {
     /// The open compaction summaries, thinking and tool blocks, and the
     /// texts unfolded with "Show more".
     open: HashSet<String>,
+    /// The list page's rows, drawn from their last picture until something
+    /// [changed](Self::changed): the search box's caret blinks (GP06).
+    rows: Part<SessionsScreen>,
     /// The theme of the last frame.
     theme: ThemeName,
     /// The one-session page's rows on screen (virtualized).
@@ -129,7 +136,9 @@ pub struct SessionsScreen {
     /// The page, rows and theme [`Self::transcript`] was last laid out for.
     transcript_for: Option<(u64, u64, ThemeName)>,
     /// The transcript's texts as `<Markdown>` gets them, by block.
-    prose: HashMap<String, Arc<Prose>>,
+    /// Each with the frame that drew it last.
+    prose: HashMap<String, (Arc<Prose>, u64)>,
+    frame: u64,
     md: MarkdownBlocks,
     /// The transcript rows whose last draw held a text still being parsed:
     /// their heights don't count yet (GF622, as the chat's).
@@ -239,10 +248,12 @@ impl SessionsScreen {
             clock: None,
             export_dir: None,
             open: HashSet::new(),
+            rows: Part::new(Self::draw_rows, cx),
             theme: ThemeName::Dark,
             transcript: ListRows::new(transcript),
             transcript_for: None,
             prose: HashMap::new(),
+            frame: 0,
             md: MarkdownBlocks::default(),
             unparsed,
             notifications: CenterLink::default(),
@@ -286,6 +297,11 @@ impl SessionsScreen {
         self.md.state(key)
     }
 
+    /// How many of the transcript's texts are kept as prepared (for tests).
+    pub fn prose_kept(&self) -> usize {
+        self.prose.len()
+    }
+
     /// What the transcript's markdown cache did.
     pub fn markdown_stats(&self) -> claudius_chat::markdown::MarkdownStats {
         self.md.stats()
@@ -294,7 +310,7 @@ impl SessionsScreen {
     /// Fixes the clock (the relative times), for tests and screenshots.
     pub fn set_clock(&mut self, now_ms: f64, cx: &mut Context<Self>) {
         self.clock = Some(now_ms);
-        cx.notify();
+        self.changed(cx);
     }
 
     /// Writes exports into `dir` instead of asking where.
@@ -401,6 +417,7 @@ impl SessionsScreen {
         self.generation += 1;
         self.open.clear();
         self.md.clear();
+        self.prose.clear();
         self.content_timer = None;
         self.settle_timer = None;
         self.copy_timer = None;
@@ -413,7 +430,7 @@ impl SessionsScreen {
                 })
                 .ok();
         });
-        cx.notify();
+        self.changed(cx);
     }
 
     fn on_change(&mut self, change: SessionsChange, cx: &mut Context<Self>) {
@@ -510,7 +527,7 @@ impl SessionsScreen {
                         Page::Detail(d) => d.saving(),
                         Page::None => {}
                     }
-                    cx.notify();
+                    this.changed(cx);
                 }
             })
             .ok();
@@ -524,7 +541,7 @@ impl SessionsScreen {
                     Page::Detail(d) => d.saved(result),
                     Page::None => {}
                 }
-                cx.notify();
+                this.changed(cx);
             })
             .ok();
         })
@@ -611,7 +628,7 @@ impl SessionsScreen {
                 self.run_list(more, cx);
             }
         }
-        cx.notify();
+        self.changed(cx);
     }
 
     fn run_detail(&mut self, effects: Vec<DetailEffect>, cx: &mut Context<Self>) {
@@ -627,7 +644,7 @@ impl SessionsScreen {
                                 && let Page::Detail(d) = &mut this.page
                             {
                                 d.transcript_replied(seq, reply);
-                                cx.notify();
+                                this.changed(cx);
                             }
                         })
                         .ok();
@@ -679,7 +696,7 @@ impl SessionsScreen {
                 DetailEffect::ScheduleCopyReset => self.restart_copy_timer(cx),
             }
         }
-        cx.notify();
+        self.changed(cx);
     }
 
     fn refocus(&self, cx: &mut Context<Self>) {
@@ -763,7 +780,7 @@ impl SessionsScreen {
                 }
                 if let Page::Detail(d) = &mut this.page {
                     d.copy_reset();
-                    cx.notify();
+                    this.changed(cx);
                 }
             })
             .ok();
@@ -818,7 +835,7 @@ impl SessionsScreen {
             && let Some(id) = l.filtered().get(i).map(|s| s.session_id.clone())
         {
             l.select(&id);
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -870,7 +887,7 @@ impl SessionsScreen {
             }
         }
         self.transcript.remeasure();
-        cx.notify();
+        self.changed(cx);
     }
 
     /// The pencil.
@@ -906,7 +923,7 @@ impl SessionsScreen {
             s.set_value(draft, window, cx);
             s.focus(window, cx);
         });
-        cx.notify();
+        self.changed(cx);
     }
 
     fn save_rename(&mut self, cx: &mut Context<Self>) {
@@ -917,7 +934,7 @@ impl SessionsScreen {
         if let Page::Detail(d) = &mut self.page {
             d.cancel_rename();
             self.focus.focus(window, cx);
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -969,7 +986,7 @@ impl SessionsScreen {
             }
             _ => {}
         }
-        cx.notify();
+        self.changed(cx);
     }
 
     fn find_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1102,12 +1119,19 @@ impl Render for SessionsScreen {
             .shell
             .upgrade()
             .map_or(ThemeName::Dark, |s| s.read(cx).theme());
-        self.theme = theme;
+        if std::mem::replace(&mut self.theme, theme) != theme {
+            self.rows.changed(cx);
+        }
         self.sync_transcript(cx);
         self.transcript.follow_focus(window, cx);
         self.unparsed.borrow_mut().clear();
-        // Last frame's rows drew their texts: the rest can go.
+        // Last frame's rows drew their texts: the rest can go (GP08).
         self.md.evict(cx);
+        if self.prose.len() > PROSE_KEPT {
+            let last = self.frame;
+            self.prose.retain(|_, (_, drawn)| *drawn == last);
+        }
+        self.frame += 1;
         let confirm = match &self.page {
             Page::List(l) => l.delete_question(),
             Page::Detail(d) if d.confirming_delete() => {
@@ -1147,25 +1171,25 @@ impl Render for SessionsScreen {
                 page.on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                     if let Some(l) = this.list_mut() {
                         l.move_selection(true);
-                        cx.notify();
+                        this.changed(cx);
                     }
                 }))
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| {
                     if let Some(l) = this.list_mut() {
                         l.move_selection(false);
-                        cx.notify();
+                        this.changed(cx);
                     }
                 }))
                 .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
                     if let Some(l) = this.list_mut() {
                         l.select_edge(false);
-                        cx.notify();
+                        this.changed(cx);
                     }
                 }))
                 .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
                     if let Some(l) = this.list_mut() {
                         l.select_edge(true);
-                        cx.notify();
+                        this.changed(cx);
                     }
                 }))
             })
@@ -1175,7 +1199,7 @@ impl Render for SessionsScreen {
                 let rows = matches!(&this.page, Page::Detail(d) if !d.show_raw());
                 if rows && this.dialog.is_none() && this.transcript.scroll_key(ev, window) {
                     cx.stop_propagation();
-                    cx.notify();
+                    this.changed(cx);
                 }
             }))
             // A focused button or link takes its own Enter, as Space
@@ -1197,6 +1221,12 @@ impl Render for SessionsScreen {
 }
 
 impl SessionsScreen {
+    /// The page shows something else now, its rows too.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        self.rows.changed(cx);
+        cx.notify();
+    }
+
     /// The search's clear button (page.tsx:336-345): `absolute right-1.5
     /// top-1/2 flex h-5 w-5 -translate-y-1/2 rounded`, 6 px from the box's
     /// right edge and 3 down, named by its `aria-label`, its `title` the
@@ -1223,7 +1253,7 @@ impl SessionsScreen {
             .child(Icon::new(IconName::X).size(px(12.)))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.type_query("", window, cx);
-                cx.notify();
+                this.changed(cx);
             }))
             .a11y()
     }
@@ -1232,8 +1262,6 @@ impl SessionsScreen {
         let Page::List(l) = &self.page else {
             return div().into_any_element();
         };
-        let now = self.now();
-        let rows = l.rows(now, self.now_year());
         let scoped = l.scoped().len();
         let muted = |s: String| div().flex_none().text_color(c.muted).child(s);
         let red = tw("red-400", 100.);
@@ -1504,6 +1532,25 @@ impl SessionsScreen {
                 .keyboard_scroll(c.accent)
         });
 
+        let rows = StyleRefinement::default().flex_1().min_h_0().w_full();
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .child(header)
+            .children(branch_bar)
+            .child(self.rows.sized(rows))
+            .into_any_element()
+    }
+
+    /// The list page's rows, or why there are none, and "Load more".
+    fn draw_rows(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Page::List(l) = &self.page else {
+            return div().into_any_element();
+        };
+        let c = &Colors::of(self.theme);
         let empty = l.empty_state();
         let list_body = match &empty {
             Some(state) => self.empty_state(state, c, cx),
@@ -1511,7 +1558,8 @@ impl SessionsScreen {
                 .flex()
                 .flex_col()
                 .children(
-                    rows.into_iter()
+                    l.rows(self.now(), self.now_year())
+                        .into_iter()
                         .enumerate()
                         .map(|(i, r)| self.row(i, r, c, cx)),
                 )
@@ -1541,26 +1589,15 @@ impl SessionsScreen {
             )
         });
         div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
+            .id("sessions-list")
+            .debug_selector(|| "sessions-list".into())
             .size_full()
-            .child(header)
-            .children(branch_bar)
-            .child(
-                div()
-                    .id("sessions-list")
-                    .debug_selector(|| "sessions-list".into())
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(list_body)
-                    .children(load_more)
-                    // Tab shows the control it focuses (GF613).
-                    .a11y()
-                    .keyboard_scroll(c.accent),
-            )
+            .overflow_y_scroll()
+            .child(list_body)
+            .children(load_more)
+            // Tab shows the control it focuses (GF613).
+            .a11y()
+            .keyboard_scroll(c.accent)
             .into_any_element()
     }
 
@@ -1637,6 +1674,7 @@ impl SessionsScreen {
     }
 
     fn row(&self, i: usize, r: RowView, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+        claudius_a11y::rows::count(1);
         let id = r.id.clone();
         let unread = r.unread;
         let sep = || div().opacity(0.5).child("·");
@@ -1918,7 +1956,7 @@ impl SessionsScreen {
                 cx.listener(move |this, _, _, cx| {
                     if let Some(l) = this.list_mut() {
                         l.select(&select_id);
-                        cx.notify();
+                        this.changed(cx);
                     }
                 }),
             )
@@ -2329,7 +2367,7 @@ impl SessionsScreen {
             self.open.insert(key);
         }
         self.transcript.remeasure_items(ix..ix + 1);
-        cx.notify();
+        self.changed(cx);
     }
 
     /// List item `ix`: row `ix` in the viewer's column (`mx-auto w-full
@@ -2374,17 +2412,16 @@ impl SessionsScreen {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let prose = self
-            .prose
-            .entry(key.clone())
-            .or_insert_with(|| {
-                Arc::new(if reply {
-                    reply_prose(text)
-                } else {
-                    prompt_prose(text)
-                })
-            })
-            .clone();
+        let (prose, drawn) = self.prose.entry(key.clone()).or_insert_with(|| {
+            let prose = if reply {
+                reply_prose(text)
+            } else {
+                prompt_prose(text)
+            };
+            (Arc::new(prose), 0)
+        });
+        *drawn = self.frame;
+        let prose = prose.clone();
         let shown = fold(&prose, self.open.contains(&fold_key));
         let (md_key, md_text) = match &shown {
             Shown::Folded { text, .. } => (format!("fold:{key}"), text.clone()),

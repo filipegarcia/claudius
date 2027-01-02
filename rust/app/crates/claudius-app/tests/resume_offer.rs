@@ -96,6 +96,34 @@ fn last_activity_skips_pending_bubbles_and_untimed_messages() {
     assert_eq!(last_activity_at([&nan]), None);
 }
 
+/// GP06: the chat's messages are read only where they can make an offer, not
+/// at each draw.
+#[test]
+fn the_messages_are_read_only_for_a_possible_offer() {
+    let reads = |i: &ResumeInputs| {
+        let (mut i, mut n) = (i.clone(), 0);
+        for _ in 0..10 {
+            i.read_activity(|| {
+                n += 1;
+                Some(NOW - 135. * MIN)
+            });
+        }
+        (n, resume_offer(&i).is_some())
+    };
+    assert_eq!(reads(&base()), (10, true));
+    let with = |change: fn(&mut ResumeInputs)| {
+        let mut i = base();
+        change(&mut i);
+        reads(&i)
+    };
+    let none = (0, false);
+    assert_eq!(with(|i| i.enabled = false), none);
+    assert_eq!(with(|i| i.pending = true), none);
+    assert_eq!(with(|i| i.reading = None), none);
+    let few = |i: &mut ResumeInputs| i.reading.as_mut().unwrap().total_tokens = Some(99_999.);
+    assert_eq!(with(few), none);
+}
+
 #[test]
 fn a_stale_offer_needs_70_idle_minutes_and_100k_tokens() {
     // `staleResumeOffer` (resume-from-summary.ts:67–86), at its defaults.
@@ -530,13 +558,12 @@ fn dont_ask_again_turns_it_off_and_toasts() {
         o.cx.read(|cx| chat_banners::resume_inputs(o.shell.read(cx), cx))
             .unwrap();
     assert!(!inputs.enabled);
-    assert!(
-        resume_offer(&ResumeInputs {
-            enabled: true,
-            ..inputs
-        })
-        .is_some()
-    );
+    let mut on = ResumeInputs {
+        enabled: true,
+        ..inputs
+    };
+    on.read_activity(|| Some(NOW - 100. * MIN));
+    assert!(resume_offer(&on).is_some());
 }
 
 /// Settings' checkbox after "Don't ask me again" (resume-from-summary.spec.ts

@@ -772,6 +772,16 @@ fn main() -> anyhow::Result<()> {
                     })
                     .ok();
             }
+            // The first code block needn't wait for the languages (GP06).
+            if let Some(window) = cx.windows().first().copied() {
+                let load = |_: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                    cx.background_spawn(async { claudius_gpui_theme::code::load_languages() })
+                        .detach();
+                };
+                window
+                    .update(cx, |_, window, _| window.on_next_frame(load))
+                    .ok();
+            }
             cx.activate(true);
         });
     // Linux's and Windows' `run` return once the app quits. Dropping the

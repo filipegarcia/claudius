@@ -1863,15 +1863,32 @@ pub struct ResumeInputs {
     pub answered: Option<String>,
 }
 
+impl ResumeInputs {
+    /// Everything but the chat's last activity allows an offer.
+    fn may_offer(&self) -> bool {
+        let tokens = self.reading.and_then(|r| r.total_tokens);
+        self.enabled
+            && self.session_id.as_deref().is_some_and(|s| !s.is_empty())
+            && !(self.replaying || self.pending || self.read_only)
+            && !(self.compacting || self.settling)
+            && tokens.is_some_and(|t| t.is_finite() && t >= RESUME_SUMMARY_MIN_TOKENS)
+    }
+
+    /// `activity` reads every message, at each draw: only where it can make an
+    /// offer (GP06).
+    pub fn read_activity(&mut self, activity: impl FnOnce() -> Option<f64>) {
+        if self.may_offer() {
+            self.last_activity_at = activity();
+        }
+    }
+}
+
 /// `resumeOffer` and its `resumeOfferKey` (ChatSurface.tsx:2210–2229): a
 /// bound session, the pref on, not replaying, idle, writable, not
 /// compacting or settling, a reading, and the reading stale; hidden once
 /// answered for the same `${sessionId}:${lastActivityAt}`.
 pub fn resume_offer(i: &ResumeInputs) -> Option<(ResumeSummaryOffer, String)> {
-    let sid = i.session_id.as_deref().filter(|s| !s.is_empty())?;
-    if !i.enabled || i.replaying || i.pending || i.read_only || i.compacting || i.settling {
-        return None;
-    }
+    let sid = i.session_id.as_deref().filter(|_| i.may_offer())?;
     let reading = i.reading?;
     let offer = stale_resume_offer(i.last_activity_at, reading.total_tokens, reading.read_at)?;
     let key = format!(
@@ -1913,7 +1930,7 @@ pub fn resume_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<ResumeInputs> {
         i.replaying = s.replaying;
         i.pending = s.pending;
         i.read_only = s.read_only();
-        i.last_activity_at = last_activity_at(s.messages.iter().map(|m| &**m));
+        i.read_activity(|| last_activity_at(s.messages.iter().map(|m| &**m)));
     });
     Some(i)
 }
