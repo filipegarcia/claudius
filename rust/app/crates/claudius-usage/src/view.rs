@@ -676,6 +676,9 @@ impl UsageScreen {
                 this.update(cx, |this, cx| {
                     if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
                         this.act(|p| p.reply(reply), cx);
+                    } else if let Reply::OAuthStart(Ok(flow)) = reply {
+                        // The TS's handler runs on after the page (GF181).
+                        cx.emit(UsageEvent::External(flow.auth_url));
                     }
                 })
                 .ok();
