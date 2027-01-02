@@ -297,6 +297,15 @@ fn the_agents_page_runs_over_the_in_process_engine() {
     assert!(cx.debug_bounds("agent-editor-error").is_some());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
 
+    // ── saved under its name again: a new agent opens only over saved text
+    cx.update(|window, cx| screen.update(cx, |s, cx| s.edit(&edited, window, cx)));
+    settle(cx);
+    click(cx, "agent-save-button");
+    wait(cx, &shell, "the last save", |_, p| {
+        let p = p?;
+        (!p.dirty && !p.loading && p.error.is_none()).then_some(())
+    });
+
     // ── the Account side: a user agent under ~/.claude/agents
     click(cx, "agents-scope-account");
     assert!(cx.debug_bounds("agents-empty-user").is_some());
