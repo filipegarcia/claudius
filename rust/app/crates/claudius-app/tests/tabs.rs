@@ -733,7 +733,9 @@ fn the_views_of_all_tabs_are_each_tabs_own() {
         session("a", "/r", Some("A"), LiveStatus::Idle),
     ];
     let live = Some(("a", "Renamed"));
+    let before = claudius_app::tabs::session_passes();
     let views = strip.views_titled(&rows, None, live, 2026);
+    assert_eq!(claudius_app::tabs::session_passes() - before, 1);
     let each: Vec<_> = (strip.tabs().iter())
         .map(|id| strip.view_titled(id, &rows, None, live, 2026))
         .collect();

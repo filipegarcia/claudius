@@ -437,6 +437,7 @@ impl TabStrip {
         live_title: Option<(&str, &str)>,
         now_year: i32,
     ) -> TabView {
+        SESSION_PASSES.with(|n| n.set(n.get() + 1));
         let known = sessions.iter().find(|s| s.id == id);
         self.view_of(id, known, bound_state, live_title, now_year)
     }
@@ -450,6 +451,7 @@ impl TabStrip {
         live_title: Option<(&str, &str)>,
         now_year: i32,
     ) -> Vec<TabView> {
+        SESSION_PASSES.with(|n| n.set(n.get() + 1));
         let mut known: HashMap<&str, Option<&SessionSummary>> =
             self.tabs().iter().map(|id| (id.as_str(), None)).collect();
         let mut left = known.len();
@@ -498,6 +500,16 @@ impl TabStrip {
             split: false,
         }
     }
+}
+
+thread_local! {
+    static SESSION_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread went through the sessions for tabs' views (tests).
+#[doc(hidden)]
+pub fn session_passes() -> u64 {
+    SESSION_PASSES.with(std::cell::Cell::get)
 }
 
 /// A tab's drawing state.
