@@ -390,7 +390,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): with GF152.
   - Fixed in `5ec491ff1`, together with GF352.
   - Closed 2026-12-31: b363bfbe2. Combined check of both workspaces: 2,141 and 7,088 tests passed, none failed.
-- [ ] **GF165** Windows only: organization policy is re-read every 30 minutes instead of 6 hours when `reg query` fails with a message in another language, and `lockedEffortLevel` from the per-user registry isn't removed. Low priority. Found by GA33.
+- [~] **GF165** Windows only: organization policy is re-read every 30 minutes instead of 6 hours when `reg query` fails with a message in another language, and `lockedEffortLevel` from the per-user registry isn't removed. Low priority. Found by GA33.
   - Rust: `RegRead::outcome` and `strip_user_writable` in `claudius-core/src/managed_settings.rs`.
   - Accept: a unit test for exit code 1 with other text, and a recorder case for the key.
 - [x] **GF166** Security fix. Details are held locally until it is fixed. Found by GA33.
@@ -2520,7 +2520,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA13 settles the open question: neither the native permission card nor the plan card has any tooltip.
   - Done 2027-01-02 in 6c9da4f45. Full check: fmt and clippy clean in both workspaces, 2,679 backend and 7,685 native tests passed.
 - [ ] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
-- [ ] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
+- [~] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
   - GA11: confirmed. Windows and Linux builds of the native app show no button and no reason (`platform_audio()` returns `None` off macOS); Electron has dictation on both. Needed before those packages. Accept: dictation works there, or the app says it is not available.
 - [x] **GF14** The docked "auto mode blocked this" permission card is never shown, so the user can't see or allow a blocked action. High priority. Found by GA01.
   - TS: `session.pendingNonBlockingPermission` in `ChatSurface.tsx` (CC 2.1.347).
