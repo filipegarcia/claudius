@@ -359,6 +359,8 @@ impl Backend {
         let Some(engine) = self.engine().cloned() else {
             return;
         };
+        // A commit whose hook waits for something would stay behind unseen.
+        claudius_core::process_group::end_work(claudius_core::process_group::KILL_GRACE);
         let (tx, rx) = std::sync::mpsc::channel();
         self.rt.spawn(async move {
             engine.stop_for_good().await;

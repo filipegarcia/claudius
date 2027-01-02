@@ -21,8 +21,9 @@
 //! reach as TS's `unref()`'d timer, which process exit drops.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// `KILL_GRACE_MS`.
 pub const KILL_GRACE: Duration = Duration::from_millis(1500);
@@ -42,6 +43,76 @@ static GROUPS: Mutex<Groups> = Mutex::new(Groups {
 
 fn groups() -> MutexGuard<'static, Groups> {
     GROUPS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Programs a request waits for (git with its hooks, `gh`, a build), as the
+/// targets `kill(2)` takes: a group's is negative.
+static WORKING: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
+static WORK_OVER: AtomicBool = AtomicBool::new(false);
+
+fn working() -> MutexGuard<'static, BTreeSet<i32>> {
+    WORKING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One of [`WORKING`], until it is dropped.
+pub(crate) struct Working(i32);
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        working().remove(&self.0);
+    }
+}
+
+/// `pid` runs for a request; with `leads` its whole group does.
+pub(crate) fn working_on(pid: u32, leads: bool) -> Working {
+    let target = if leads { -(pid as i32) } else { pid as i32 };
+    working().insert(target);
+    Working(target)
+}
+
+/// Whether [`end_work`] was called: nothing in steps starts any more.
+pub(crate) fn work_is_over() -> bool {
+    WORK_OVER.load(Ordering::SeqCst)
+}
+
+/// The app quits and has waited long enough (GF725): what still runs for a
+/// request gets SIGINT, as from Ctrl-C, on which git takes its locks away and
+/// hook runners put back what they had set aside. What is left `grace` later
+/// gets SIGKILL. Blocks until they are gone, and returns how many there were.
+pub fn end_work(grace: Duration) -> usize {
+    WORK_OVER.store(true, Ordering::SeqCst);
+    #[cfg(unix)]
+    {
+        let end = Instant::now() + grace;
+        let mut asked = BTreeSet::new();
+        let mut left = BTreeSet::new();
+        loop {
+            // One that was just being started shows up a moment later.
+            for target in working().iter() {
+                if asked.insert(*target) {
+                    signal(*target, libc::SIGINT);
+                    left.insert(*target);
+                }
+            }
+            left.retain(|target| signal(*target, 0));
+            if left.is_empty() && working().is_empty() {
+                break;
+            }
+            if Instant::now() >= end {
+                for target in &left {
+                    signal(*target, libc::SIGKILL);
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        asked.len()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (grace, Instant::now());
+        0
+    }
 }
 
 /// A leader that must not outlive this process.
@@ -121,9 +192,14 @@ pub fn kill_process_group_after(pid: u32, grace: Duration) {
 /// `process.kill(-pid, sig)`; false when it failed (the group is gone).
 #[cfg(unix)]
 fn signal_group(pid: u32, sig: libc::c_int) -> bool {
-    // SAFETY: plain `kill(2)` on the process group our child leads; a group
-    // that is already gone is just ESRCH.
-    unsafe { libc::kill(-(pid as libc::pid_t), sig) == 0 }
+    signal(-(pid as libc::pid_t), sig)
+}
+
+#[cfg(unix)]
+fn signal(target: libc::pid_t, sig: libc::c_int) -> bool {
+    // SAFETY: plain `kill(2)` on our child or the group it leads; one that
+    // is already gone is just ESRCH.
+    unsafe { libc::kill(target, sig) == 0 }
 }
 
 #[cfg(all(test, unix))]
