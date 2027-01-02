@@ -58,16 +58,17 @@ use std::sync::Arc;
 use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role as AxRole};
 use claudius_client::effect::FetchOutcome;
 use claudius_core::js_string;
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::tracking::{TRACKING_TIGHT, tracked_text};
 use claudius_gpui_theme::{ThemeName, icons};
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
-    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window,
-    div, img, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
+    FontWeight, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, PictureFit, Stateful, StatefulInteractiveElement as _, Styled,
+    Subscription, Window, div, px,
 };
 
 use super::{Colors, RowAction, TranscriptView, a, h, tip};
@@ -98,7 +99,7 @@ pub(super) struct Splash {
     /// the clock; a fixed clock is the tests' and the screenshots').
     greeting: Option<(Option<String>, Option<f64>, String)>,
     /// The mark in the theme's foreground.
-    mark: Option<(ThemeName, Arc<Image>)>,
+    mark: Option<(ThemeName, Picture)>,
     /// The editor, while it is open (`editing`).
     edit: Option<Editor>,
     /// A Save or a Reset is on its way (`saving`).
@@ -609,7 +610,7 @@ impl TranscriptView {
     }
 
     /// The mark in the theme's foreground (`color="var(--foreground)"`).
-    fn splash_mark(&mut self, c: &Colors) -> Arc<Image> {
+    fn splash_mark(&mut self, c: &Colors, cx: &mut App) -> Picture {
         if let Some((t, m)) = &self.splash.mark
             && *t == self.theme
         {
@@ -617,7 +618,8 @@ impl TranscriptView {
         }
         let [r, g, b, _] = c.foreground.to_rgba8();
         let svg = MARK_SVG.replace("fill=\"#000\"", &format!("fill=\"#{r:02x}{g:02x}{b:02x}\""));
-        let m = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        let m = Picture::open(image, PictureFit::FULL, cx);
         self.splash.mark = Some((self.theme, m.clone()));
         m
     }
@@ -650,7 +652,7 @@ impl TranscriptView {
     ) -> AnyElement {
         self.splash_mount(cx);
         self.splash_fields(window, cx);
-        let mark = self.splash_mark(c);
+        let mark = self.splash_mark(c, cx);
         let greeting = self.splash_greeting();
         let cols = splash::columns(f32::from(window.viewport_size().width));
         let mut cells: Vec<AnyElement> = Vec::new();
@@ -730,7 +732,7 @@ impl TranscriptView {
                     .aria_label(splash::MARK_LABEL)
                     .mb(px(splash::MARK_MB))
                     .opacity(splash::MARK_OPACITY)
-                    .child(img(mark).w(px(splash::MARK_W)).h(px(splash::MARK_H)))
+                    .child(mark.img().w(px(splash::MARK_W)).h(px(splash::MARK_H)))
                     .a11y(),
             )
             .child(

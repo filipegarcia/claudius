@@ -4008,7 +4008,8 @@
              SvgSize::ExactSize(size) => (SvgSize::ExactSize(size), 1.0),
              SvgSize::ScaleFactor(scale_factor) => (
 @@ -205,7 +224,28 @@
-                 SMOOTH_SVG_SCALE_FACTOR,
+-                SMOOTH_SVG_SCALE_FACTOR,
++                scale_factor * SMOOTH_SVG_SCALE_FACTOR,
              ),
          };
 -        let pixmap = rasterize_tree(&svg.0, size)?;

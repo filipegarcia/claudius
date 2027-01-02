@@ -177,3 +177,19 @@ fn a_press_on_one_loop_released_on_another_cancels_nothing() {
     let calls = ui.data.calls();
     assert!(!calls.iter().any(|c| matches!(c, Call::CancelLoop { .. })));
 }
+
+/// GF917: a wheel step past the end doesn't pin a header that is in view.
+#[test]
+fn a_step_past_the_end_leaves_the_jobs_header_in_its_place() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.cx.simulate_resize(size(px(1400.), px(900.)));
+    ui.cx.run_until_parked();
+    ui.wheel(20_000.);
+    assert!(
+        ui.at("schedule-jobs-header").y
+            > ui.cx.debug_bounds("schedule-aside").unwrap().top() + px(60.),
+        "the header is in view at the end"
+    );
+    assert!(ui.cx.debug_bounds("schedule-jobs-header-slot").is_none());
+}

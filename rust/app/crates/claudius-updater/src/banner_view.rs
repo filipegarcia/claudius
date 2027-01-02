@@ -18,9 +18,7 @@
 //!   module-level cache); a failure is asked again the next time the modal
 //!   mounts.
 //!
-//! Where GPUI draws differently from the browser: the strip's `hidden
-//! sm:inline` details always show (the window is never narrower than 640
-//! px), and a `title` is a tooltip.
+//! Where GPUI draws differently from the browser: a `title` is a tooltip.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -395,7 +393,7 @@ fn inherit_icon(name: &str, size: f32) -> AnyElement {
 }
 
 impl Render for UpdaterBanner {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let updater = self.updater.read(cx);
         let (status, restarting) = (updater.status().clone(), updater.restarting());
         // L428's adjust-during-render, should a status arrive unobserved.
@@ -415,7 +413,9 @@ impl Render for UpdaterBanner {
             .flex_none()
             .font_weight(FontWeight::MEDIUM)
             .child(b.label.clone());
-        let detail = b.detail.clone().map(|text| {
+        // `hidden sm:inline`.
+        let sm = claudius_gpui_theme::density::is_sm(window.viewport_size().width);
+        let detail = b.detail.clone().filter(|_| sm).map(|text| {
             let el = div()
                 .id("updater-banner-detail")
                 .debug_selector(|| "updater-banner-detail".into())

@@ -569,3 +569,23 @@ fn a_row_s_fields_are_the_ts_s_boxes() {
         ui.assert_text_box(sel, 30., 9., 7., 16.);
     }
 }
+
+/// GF586: `grid-cols-1 sm:grid-cols-[...]`: under 640 px the fields stack,
+/// each as wide as the card.
+#[test]
+fn a_row_s_fields_stack_below_640_px() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureKeybindingsData::demo());
+    for (w, stacked) in [(640., false), (556., true)] {
+        ui.cx.simulate_resize(size(px(w), px(1400.)));
+        ui.settle();
+        let key = ui.cx.debug_bounds("keybinding-key-0").unwrap();
+        let command = ui.cx.debug_bounds("keybinding-command-0").unwrap();
+        assert_eq!(command.top() >= key.bottom(), stacked, "{w}");
+        if stacked {
+            assert!(command.size.width > px(400.), "{command:?}");
+            assert_eq!(command.size.width, key.size.width);
+            assert_eq!(command.size.height, px(30.));
+        }
+    }
+}

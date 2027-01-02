@@ -84,6 +84,9 @@ pub fn top_offset(viewport_height: f32) -> f32 {
 /// The layer's `px-4`.
 pub const SIDE_PADDING: f32 = 16.;
 
+/// The desktop title bar a dragged panel stays below (`--titlebar-height`).
+pub const TITLE_BAR: f32 = 32.;
+
 /// The panel's drag offset from its laid-out place, px.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Offset {
@@ -122,6 +125,34 @@ pub fn clamp_offset(x: f32, y: f32, b: PanelBox, viewport: (f32, f32), min_top: 
 /// of the header's buttons.
 pub fn drag_starts(primary_button: bool, on_button: bool) -> bool {
     primary_button && !on_button
+}
+
+/// What the frame keeps of a `draggable` panel between draws.
+#[derive(Debug, Default)]
+pub struct DragState {
+    pub offset: Offset,
+    /// The drag in progress.
+    pub drag: Option<Drag>,
+    /// The press being dispatched is on one of the header's buttons.
+    pub on_button: bool,
+    /// The panel's height as last drawn.
+    pub height: f32,
+    /// The window it was last drawn in.
+    pub viewport: (f32, f32),
+}
+
+impl DragState {
+    /// The panel's rect on screen in a `viewport`, from its laid-out place.
+    pub fn rect(&self, props: &FrameProps, viewport: (f32, f32)) -> PanelBox {
+        let (vw, vh) = viewport;
+        let width = props.panel_width(vw).min(vw - 2. * SIDE_PADDING);
+        PanelBox {
+            left: (vw - width) / 2. + self.offset.x,
+            top: top_offset(vh) + self.offset.y,
+            width,
+            height: self.height.min(props.max_height(vh)),
+        }
+    }
 }
 
 /// A drag in progress (`dragRef`): where the pointer and the offset

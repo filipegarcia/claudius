@@ -32,8 +32,9 @@ use claudius_workspaces_ui::PickerEvent;
 use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use futures::FutureExt as _;
 use gpui::{
-    AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
-    TestDispatcher, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
+    AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TestDispatcher, TouchPhase,
+    VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -4691,13 +4692,13 @@ mod page_pixels {
         };
 
         // The remove: a muted Trash2, red-400 under the pointer.
-        let (ink, strongest, surface) = icon_ink(&mut stage, "acw-remove-0");
+        let (ink, strongest, surface) = icon_ink(&mut stage, "acw-remove-claude-x");
         assert!(off(surface, panel_2) <= 1, "panel-2: {surface:?}");
         inside(ink, "remove");
         assert!(off(strongest, muted) <= 12, "muted: {strongest:?}");
-        let remove = stage.node("acw-remove-0");
+        let remove = stage.node("acw-remove-claude-x");
         stage.pointer(remove.center());
-        let (_, hovered, _) = icon_ink(&mut stage, "acw-remove-0");
+        let (_, hovered, _) = icon_ink(&mut stage, "acw-remove-claude-x");
         assert!(
             off(hovered, red_400) < off(hovered, muted),
             "hovered, red-400: {hovered:?} vs {red_400:?}"
@@ -5186,4 +5187,161 @@ fn removing_a_variable_keeps_the_order_of_the_rest() {
     ui.click("env-remove-0");
     let env = ui.draft_key(Scope::User, "env").unwrap();
     assert_eq!(env.to_string(), r#"{"A":"1","C":"3","B":"2"}"#);
+}
+
+// ---- GF842, GF273, GF594 ------------------------------------------------------
+
+/// GF842: the custom thresholds read their box as `parseInt` does, an empty
+/// one being the default, and the box shows what was stored.
+#[test]
+fn a_custom_threshold_takes_an_empty_or_fractional_text() {
+    let mut app = app();
+    let store = LocalStore::in_memory();
+    let mut ui = open_with_store(&mut app, fixture(json!({})), store);
+    for (key, stored_as, default) in [
+        (
+            "rateLimitWarning.custom",
+            "claudius.rateLimitWarningPct",
+            "50",
+        ),
+        ("contextWarning.custom", "claudius.contextWarningPct", "90"),
+    ] {
+        let input = ui.read(|s| s.text_input(Scope::User, key)).unwrap();
+        let mut apply = |text: &str| {
+            ui.cx.update(|window, cx| {
+                input.update(cx, |s, cx| {
+                    s.focus(window, cx);
+                    s.set_value(text.to_owned(), window, cx);
+                });
+            });
+            ui.settle();
+            ui.cx.simulate_keystrokes("enter");
+            ui.settle();
+            let shell = ui.shell.clone();
+            let stored = ui
+                .cx
+                .read(|cx| shell.read(cx).store().get(stored_as).map(str::to_owned));
+            let shown = ui.cx.update(|_, cx| input.read(cx).value().to_string());
+            (stored.unwrap_or_default(), shown)
+        };
+        let both = |v: &str| (v.to_owned(), v.to_owned());
+        assert_eq!(apply("75.5"), both("75"), "{key}");
+        assert_eq!(apply("75.9"), both("75"), "{key}: the same value again");
+        assert_eq!(apply(""), both(default), "{key}");
+        assert_eq!(apply(""), both(default), "{key}: empty at the default");
+        assert_eq!(apply("400"), both("100"), "{key}");
+    }
+}
+
+/// GF842, GF273: the status line's boxes show what was stored: the script
+/// trimmed, the interval a plain number.
+#[test]
+fn the_status_line_boxes_show_what_they_store() {
+    let mut app = app();
+    let file = json!({
+        "statusLine": { "type": "command", "command": "/bin/a.sh", "refreshInterval": 30.0 },
+    });
+    let mut ui = open(&mut app, fixture(file));
+    let mut apply = |key: &str, text: Option<&str>| {
+        let input = ui.read(|s| s.text_input(Scope::User, key)).unwrap();
+        if let Some(text) = text {
+            ui.cx.update(|window, cx| {
+                input.update(cx, |s, cx| {
+                    s.focus(window, cx);
+                    s.set_value(text.to_owned(), window, cx);
+                });
+            });
+            ui.settle();
+            ui.cx.simulate_keystrokes("enter");
+            ui.settle();
+        }
+        let line = ui.read(|s| s.draft(Scope::User).cloned());
+        let shown = ui.cx.update(|_, cx| input.read(cx).value().to_string());
+        (line.map(|d| d["statusLine"].clone()), shown)
+    };
+    let interval = "statusLine.refreshInterval";
+    assert_eq!(apply(interval, None).1, "30", "the file's 30.0");
+    let (line, shown) = apply("statusLine.command", Some("  /bin/b.sh "));
+    assert_eq!(line.unwrap()["command"], json!("/bin/b.sh"));
+    assert_eq!(shown, "/bin/b.sh");
+    let (line, shown) = apply(interval, Some("45"));
+    assert_eq!(line.unwrap()["refreshInterval"].to_string(), "45");
+    assert_eq!(shown, "45");
+}
+
+/// GF273: a value outside a list shows the list's first option, as React's
+/// `<select>` does, and "Chat" leads back to the chat.
+#[test]
+fn an_unlisted_value_shows_the_first_option_and_chat_leads_back() {
+    probe::enable();
+    let mut app = app();
+    let file = json!({ "theme": "my-theme", "effortLevel": "unheard-of" });
+    let mut ui = open(&mut app, fixture(file));
+    for (id, first) in [
+        ("settings-theme", "(unset)"),
+        ("catalog-effortLevel", "Default"),
+    ] {
+        let select = ui.cx.update(|window, _| probe::find(window, id)).unwrap();
+        assert_eq!(select.value(), Some(first), "{id}");
+    }
+    ui.click("settings-back-chat");
+    let shell = ui.shell.clone();
+    let route = ui.cx.read(|cx| shell.read(cx).state().route().clone());
+    assert!(
+        matches!(
+            &route,
+            Route::Workspace {
+                page: claudius_app::route::WorkspacePage::Chat { .. },
+                ..
+            }
+        ),
+        "{route:?}"
+    );
+}
+
+/// GF594: a second Enter on a Remove doesn't remove the row that took its
+/// place.
+#[test]
+fn enter_twice_on_a_remove_removes_one_row() {
+    let mut app = app();
+    let window = |n: u64| json!({ "autoCompactWindow": n });
+    let file = json!({
+        "env": { "A": "1", "B": "2", "C": "3" },
+        "modelSettings": { "m-a": window(200_000), "m-b": window(200_000), "m-c": window(200_000) },
+    });
+    let mut ui = open(&mut app, fixture(file));
+    for (query, button, key, left) in [
+        ("env", "env-remove-0", "env", json!({ "B": "2", "C": "3" })),
+        (
+            "autocompact",
+            "acw-remove-0",
+            "modelSettings",
+            json!({ "m-b": window(200_000), "m-c": window(200_000) }),
+        ),
+    ] {
+        ui.query(query);
+        // Pressed and let go outside: it has the focus, and nothing went.
+        ui.reveal(button);
+        let name: &'static str = button;
+        let at = ui.cx.debug_bounds(name).unwrap().center();
+        ui.cx
+            .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        ui.cx.simulate_mouse_up(
+            at + point(px(-300.), px(0.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        ui.settle();
+        for _ in 0..2 {
+            let enter = Keystroke::parse("enter").unwrap();
+            ui.cx.simulate_event(KeyDownEvent {
+                keystroke: enter.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            ui.cx.simulate_event(KeyUpEvent { keystroke: enter });
+            ui.settle();
+        }
+        assert_eq!(ui.draft_key(Scope::User, key), Some(left), "{key}");
+    }
 }

@@ -225,3 +225,50 @@ fn the_subtitle_is_upper_cased() {
     assert_eq!(caps("Cmd+K"), "CMD+K");
     assert_eq!(caps("Help · 86 commands"), "HELP · 86 COMMANDS");
 }
+
+/// GF59: the header drags the panel, which stays in the window and is pulled
+/// back in when that shrinks; its buttons start no drag.
+#[test]
+fn the_header_drags_the_panel_and_its_buttons_do_not() {
+    let mut app = app();
+    let (counts, cx) = open(
+        &mut app,
+        FrameProps {
+            draggable: true,
+            ..FrameProps::default()
+        },
+        false,
+    );
+    let panel = |cx: &mut VisualTestContext| cx.debug_bounds("frame").unwrap();
+    let drag = |cx: &mut VisualTestContext, from: gpui::Point<gpui::Pixels>, by: (f32, f32)| {
+        let to = from + point(px(by.0), px(by.1));
+        cx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(to, Some(gpui::MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::default());
+        settle(cx);
+    };
+    let was = panel(cx);
+    let title = cx.debug_bounds("frame-title").unwrap().center();
+    drag(cx, title, (60., 25.));
+    assert_eq!(panel(cx).origin, was.origin + point(px(60.), px(25.)));
+    assert_eq!(panel(cx).size, was.size);
+    // Let go: the pointer moves nothing.
+    cx.simulate_mouse_move(title, None, Modifiers::default());
+    settle(cx);
+    assert_eq!(panel(cx).left(), was.left() + px(60.));
+
+    let title = cx.debug_bounds("frame-title").unwrap().center();
+    drag(cx, title, (3000., 0.));
+    assert!(panel(cx).right() <= px(1000.), "{:?}", panel(cx));
+    cx.simulate_resize(size(px(800.), px(800.)));
+    settle(cx);
+    assert!(panel(cx).right() <= px(800.), "{:?}", panel(cx));
+
+    let at = panel(cx).origin;
+    let close = cx.debug_bounds("frame-close").unwrap().center();
+    drag(cx, close, (-80., 30.));
+    assert_eq!(panel(cx).origin, at);
+    let close = cx.debug_bounds("frame-close").unwrap().center();
+    click(cx, close);
+    assert_eq!(counts.closed.get(), 1);
+}

@@ -18,8 +18,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
     FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, px,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 
 use super::{Colors, a, button, error_box, h, hit, icon, step, tag, tooltip};
@@ -319,7 +319,9 @@ impl DirectoryPicker {
         for (i, cr) in list.into_iter().enumerate() {
             let path = cr.path.clone();
             crumbs = crumbs.child(
-                hit(format!("dir-picker-crumb-{i}"))
+                div()
+                    .id(SharedString::from(format!("dir-picker-crumb-{}", cr.path)))
+                    .debug_selector(move || format!("dir-picker-crumb-{i}"))
                     .rounded(px(4.))
                     .px(px(4.))
                     .py(px(2.))
@@ -557,7 +559,10 @@ impl DirectoryPicker {
             } else {
                 e.name.clone()
             };
-            let mut row = hit(sel)
+            // By path, as the web's `key` (GF594).
+            let mut row = div()
+                .id(SharedString::from(format!("dir-picker-entry-{}", e.path)))
+                .debug_selector(move || sel.clone())
                 .flex()
                 .w_full()
                 .items_center()

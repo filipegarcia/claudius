@@ -168,7 +168,10 @@ impl WorktreesOverlayView {
                 .text_color(h(c.accent))
                 .child(CURRENT)
         });
-        let open = tagged(SharedString::from(format!("worktree-open-{i}")))
+        // By path, as the web's `key` (GF594).
+        let open = div()
+            .id(SharedString::from(format!("worktree-open-{}", w.path)))
+            .debug_selector(move || format!("worktree-open-{i}"))
             .flex()
             .flex_none()
             .items_center()

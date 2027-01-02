@@ -1422,10 +1422,11 @@ impl SessionsScreen {
 
         let branches = l.branches();
         let branch_bar = (branches.len() > 1).then(|| {
-            let chip = |id: String, active: bool, c: &Colors| {
+            // `id`: by branch, as the web's `key` (GF594).
+            let chip = |id: &str, sel: String, active: bool, c: &Colors| {
                 div()
-                    .id(ElementId::Name(id.clone().into()))
-                    .debug_selector(move || id.clone())
+                    .id(ElementId::Name(format!("branch-chip-{id}").into()))
+                    .debug_selector(move || sel.clone())
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1464,7 +1465,7 @@ impl SessionsScreen {
                         .child("BRANCH"),
                 )
                 .child(
-                    chip("branch-all".into(), l.branch().is_none(), c)
+                    chip("", "branch-all".into(), l.branch().is_none(), c)
                         .pressable(Role::Button, "all", c.accent)
                         .toggle(l.branch().is_none())
                         .child("all")
@@ -1480,7 +1481,7 @@ impl SessionsScreen {
                     let active = l.branch() == Some(b.as_str());
                     let pick = b.clone();
                     let label = format!("{b} {n}");
-                    chip(format!("branch-{i}"), active, c)
+                    chip(&b, format!("branch-{i}"), active, c)
                         .pressable(Role::Button, label, c.accent)
                         .toggle(active)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1781,7 +1782,7 @@ impl SessionsScreen {
                         .mt(px(4.))
                         .flex()
                         .gap(px(4.))
-                        .items_center()
+                        .items_start()
                         .map(text_px(12., 16.))
                         .text_color(c.muted)
                         .child(
@@ -1794,7 +1795,14 @@ impl SessionsScreen {
                                 .text_color(c.accent)
                                 .child("IN TRANSCRIPT"),
                         )
-                        .child(div().min_w_0().truncate().font_family(fonts::MONO).child(s)),
+                        // `line-clamp-2` (sessions/page.tsx:528).
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .font_family(fonts::MONO)
+                                .child(clamped_text(s, 2)),
+                        ),
                 )
             })
             .a11y();
@@ -2219,9 +2227,12 @@ impl SessionsScreen {
         let body = if d.show_raw() {
             div()
                 .debug_selector(|| "session-raw-text".into())
-                .mx_auto()
-                .w_full()
-                .max_w(px(896.))
+                // `whitespace-pre`: as wide as its longest line, so that
+                // the body scrolls sideways to it (GF272). GPUI counts only
+                // the box itself, so it isn't the web's centred column.
+                .flex_none()
+                .min_w_full()
+                .whitespace_nowrap()
                 .px(px(16.))
                 .py(px(24.))
                 .font_family(fonts::MONO)
@@ -2272,7 +2283,7 @@ impl SessionsScreen {
                     .id("session-body")
                     .flex_1()
                     .min_h_0()
-                    .when(raw, |d| d.overflow_y_scroll())
+                    .when(raw, |d| d.flex().items_start().overflow_scroll())
                     .child(body)
                     .a11y()
                     .keyboard_scroll(c.accent),

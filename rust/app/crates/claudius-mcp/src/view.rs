@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_gpui_theme::clamp::collapse_white_space;
+use claudius_gpui_theme::density::{self, stack_below_sm};
 use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::selectable::{SelectableTabText, selectable};
@@ -142,6 +143,8 @@ struct Mounted {
 /// See the module docs.
 pub struct McpScreen {
     data: Arc<dyn McpData>,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     mounted: Option<Mounted>,
     generation: u64,
@@ -165,6 +168,7 @@ impl McpScreen {
     pub fn new(data: Arc<dyn McpData>, cx: &mut Context<Self>) -> Self {
         McpScreen {
             data,
+            sm: true,
             theme: ThemeName::DEFAULT,
             mounted: None,
             generation: 0,
@@ -302,7 +306,9 @@ impl McpScreen {
 
     fn draw_list(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let c = Colors::of(self.theme);
-        let mut list = div().flex().flex_col().gap(px(8.));
+        // A part's root isn't stretched: without its width a long name would
+        // widen the list (GF907).
+        let mut list = div().w_full().flex().flex_col().gap(px(8.));
         if let Some(m) = &self.mounted {
             for row in self.rows(&m.page).iter() {
                 list = list.child(self.row(&m.page, row, &c, cx));
@@ -860,6 +866,7 @@ const BARE_ELICITATION: &str = "bareElicitationCapability — only if this serve
 impl Render for McpScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sm = density::is_sm(window.viewport_size().width);
         self.forget_unmounted_area();
         self.sync_selects(cx);
         let confirm = self
@@ -1172,9 +1179,20 @@ impl McpScreen {
                 h(c.foreground),
             ))
             .child(icon("Plug", 14., h(c.accent)))
-            .child(div().font_weight(FontWeight::MEDIUM).child(name.clone()))
+            // A long name wraps beside the buttons (GF907).
             .child(
                 div()
+                    .debug_selector({
+                        let sel = format!("mcp-row-name-{key}");
+                        move || sel.clone()
+                    })
+                    .min_w_0()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(name.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
                     .font_family(fonts::MONO)
                     .text_size(px(10.))
                     .text_color(muted)
@@ -1898,9 +1916,7 @@ impl McpScreen {
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
+                stack_below_sm(div().flex().gap(px(8.)), self.sm)
                     .child(field("Scope", scopes, c))
                     .child(field("Transport", transports, c))
                     .child(field("Name", line("name", "Name", &i.name), c)),

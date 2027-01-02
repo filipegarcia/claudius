@@ -325,7 +325,9 @@ pub fn response(served: Option<Served>, remote: bool) -> wry::http::Response<Vec
 /// Whether a file of the page asks for something over `https:`, so the preview offers
 /// "Load remote content": a stylesheet or a script that names such an address, or a
 /// page ([`html_asks`]). It reads the text, so a script's comment counts too: a button
-/// that loads nothing more is better than content missing without a word.
+/// that loads nothing more is better than content missing without a word. A script that
+/// names only the scheme (`"https:" + host`, `https:\/\/`) may build an address of it
+/// (GF672).
 pub fn asks_for_remote(content_type: Option<&str>, body: &[u8]) -> bool {
     let essence = content_type
         .and_then(|t| t.split(';').next())
@@ -334,16 +336,26 @@ pub fn asks_for_remote(content_type: Option<&str>, body: &[u8]) -> bool {
         .to_ascii_lowercase();
     match essence.as_str() {
         "text/html" => html_asks(&String::from_utf8_lossy(body)),
-        "text/css" | "text/javascript" => names_remote(&String::from_utf8_lossy(body)),
+        "text/css" => names_remote(&String::from_utf8_lossy(body)),
+        "text/javascript" => names_scheme(&String::from_utf8_lossy(body)),
         _ => false,
     }
 }
 
 /// `https://` anywhere in `text`, in any case.
 fn names_remote(text: &str) -> bool {
+    names(text, b"https://")
+}
+
+/// `https:` anywhere in a script, in any case.
+fn names_scheme(text: &str) -> bool {
+    names(text, b"https:")
+}
+
+fn names(text: &str, what: &[u8]) -> bool {
     text.as_bytes()
-        .windows(b"https://".len())
-        .any(|w| w.eq_ignore_ascii_case(b"https://"))
+        .windows(what.len())
+        .any(|w| w.eq_ignore_ascii_case(what))
 }
 
 /// Whether a page loads anything over `https:`: an attribute that loads (`src`,
@@ -363,6 +375,8 @@ struct RemoteScan {
     found: bool,
     /// Inside a `<style>` or `<script>`.
     code: bool,
+    /// Inside a `<script>`.
+    script: bool,
 }
 
 impl TokenSink for RemoteScan {
@@ -378,11 +392,18 @@ impl TokenSink for RemoteScan {
                     "title" | "textarea" => RawKind::Rcdata,
                     _ => return TokenSinkResult::Continue,
                 };
-                self.code = matches!(&*tag.name, "script" | "style");
+                self.script = &*tag.name == "script";
+                self.code = self.script || &*tag.name == "style";
                 return TokenSinkResult::RawData(raw);
             }
             Token::TagToken(_) => self.code = false,
-            Token::CharacterTokens(text) if self.code => self.found |= names_remote(&text),
+            Token::CharacterTokens(text) if self.code => {
+                self.found |= if self.script {
+                    names_scheme(&text)
+                } else {
+                    names_remote(&text)
+                };
+            }
             _ => {}
         }
         TokenSinkResult::Continue
@@ -692,6 +713,9 @@ mod tests {
             "<script>load(\"https://x.test/a.js\")</script>",
             "<svg><image xlink:href='https://x.test/a.png'/></svg>",
             "<video poster=https://x.test/a.png>",
+            // An address built at run time (GF672).
+            "<script>img.src = 'https:' + '//' + host</script>",
+            r#"<script>load("https:\/\/x.test\/a.js")</script>"#,
         ] {
             assert!(html(page), "{page}");
         }
@@ -705,6 +729,7 @@ mod tests {
             // Never loaded, with or without the button.
             "<img src=http://x.test/a.png>",
             "<script>1</script> https://x.test",
+            "<style>/* https: */</style>",
         ] {
             assert!(!html(page), "{page}");
         }

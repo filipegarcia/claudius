@@ -35,6 +35,7 @@
 use std::sync::Arc;
 
 use claudius_core::hooks;
+use claudius_gpui_theme::density::{self, stack_below_sm};
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::selectable::{selectable, selectable_line};
 use claudius_gpui_theme::text_box::{self, TextBox};
@@ -159,6 +160,8 @@ struct Inputs {
 /// See the module docs.
 pub struct HooksScreen {
     data: Arc<dyn HooksData>,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     mounted: Option<Mounted>,
     generation: u64,
@@ -171,6 +174,7 @@ impl HooksScreen {
     pub fn new(data: Arc<dyn HooksData>, _cx: &mut Context<Self>) -> Self {
         HooksScreen {
             data,
+            sm: true,
             theme: ThemeName::DEFAULT,
             mounted: None,
             generation: 0,
@@ -964,6 +968,7 @@ fn warn_badge(text: String) -> Div {
 impl Render for HooksScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sm = density::is_sm(window.viewport_size().width);
         self.forget_unmounted_area();
         let c = Colors::of(self.theme);
         let root = div()
@@ -1820,10 +1825,8 @@ impl HooksScreen {
             }
             d
         };
-        let top = div()
-            .flex()
-            .items_start()
-            .gap(px(8.))
+        let sm = self.sm;
+        let top = stack_below_sm(div().flex().items_start().gap(px(8.)), sm)
             // The Event select (page.tsx:542).
             .child(field("Event", self.select(Select::Event, cx), c))
             .when(hooks::matcher_allowed(f.event), |d| {
@@ -1851,10 +1854,7 @@ impl HooksScreen {
                 .flex_col()
                 .gap(px(8.))
                 .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(8.))
+                    stack_below_sm(div().flex().items_start().gap(px(8.)), sm)
                         .child(field("URL", line("url", &i.url, true, "URL"), c))
                         .child(div().flex_none().child(field(
                             "Method",
@@ -1869,11 +1869,7 @@ impl HooksScreen {
                 )),
             HandlerType::Prompt | HandlerType::Agent => {
                 let agent = f.handler == HandlerType::Agent;
-                div()
-                    .mt(px(8.))
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
+                stack_below_sm(div().mt(px(8.)).flex().items_start().gap(px(8.)), sm)
                     .child(field(
                         if agent { "What to verify" } else { "Prompt" },
                         area(
@@ -1886,7 +1882,7 @@ impl HooksScreen {
                         c,
                     ))
                     .child(
-                        div().flex_none().w(px(224.)).child(field(
+                        div().flex_none().when(sm, |d| d.w(px(224.))).child(field(
                             "Model (optional)",
                             div()
                                 .flex()
@@ -1913,10 +1909,7 @@ impl HooksScreen {
                 .flex_col()
                 .gap(px(8.))
                 .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(8.))
+                    stack_below_sm(div().flex().items_start().gap(px(8.)), sm)
                         .child(field(
                             "Server (an already-configured MCP server)",
                             line(
@@ -1949,9 +1942,7 @@ impl HooksScreen {
         let options = if f.shows_on_failure_row() {
             let ignored = f.on_failure_ignored();
             let mut d = div().mt(px(12.)).flex().flex_col().gap(px(8.)).child(
-                div()
-                    .flex()
-                    .gap(px(8.))
+                stack_below_sm(div().flex().gap(px(8.)), sm)
                     .child(timeout(c))
                     .child(self.toggle_field(f, Toggle::Async, c, cx))
                     .child(self.toggle_field(f, Toggle::AsyncRewake, c, cx))
@@ -1995,9 +1986,7 @@ impl HooksScreen {
             }
             Some(d)
         } else {
-            let mut row = div()
-                .flex()
-                .gap(px(8.))
+            let mut row = stack_below_sm(div().flex().gap(px(8.)), sm)
                 .child(timeout(c))
                 .child(self.toggle_field(f, Toggle::Once, c, cx));
             row = match f.handler {
@@ -2016,7 +2005,7 @@ impl HooksScreen {
                     c,
                 )),
                 // The grid's empty third column (agent).
-                _ => row.child(div().flex_1()),
+                _ => row.when(sm, |d| d.child(div().flex_1())),
             };
             let mut d = div().mt(px(12.)).flex().flex_col().gap(px(8.)).child(row);
             // CC 2.1.354: what unset does (page.tsx:870-878).

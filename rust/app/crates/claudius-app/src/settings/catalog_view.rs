@@ -507,7 +507,7 @@ impl SettingsScreen {
             }
             CatalogType::Enum => {
                 // Default, then the options (page.tsx:1768); a string that
-                // is none of them selects nothing.
+                // is none of them shows Default, as React's `<select>` does.
                 let current = catalog::enum_current(value);
                 let key = meta.key;
                 let choices: Vec<Option<&'static str>> = std::iter::once(None)
@@ -516,7 +516,7 @@ impl SettingsScreen {
                 let spec = select_spec(
                     format!("catalog-{key}"),
                     choices.iter().map(|c| c.unwrap_or("Default")),
-                    choices.iter().position(|c| *c == current),
+                    choices.iter().position(|c| *c == current).or(Some(0)),
                 );
                 self.page_select(scope, spec, cx, move |this, i, cx| {
                     if let Some(choice) = choices.get(i).copied() {
@@ -780,11 +780,13 @@ impl SettingsScreen {
                         // PerModelAutoCompactRow (page.tsx:2595-2603): a
                         // `Trash2`, muted, `hover:text-red-400`.
                         icon_button(
-                            format!("acw-remove-{i}"),
+                            // By model, as the web's `key` (GF594).
+                            format!("acw-remove-{model}"),
                             IconName::Trash,
                             AUTO_COMPACT_REMOVE_TITLE,
                             c,
                         )
+                        .debug_selector(move || format!("acw-remove-{i}"))
                         .text_color(c.muted)
                         .hover(move |d| d.text_color(red_400))
                         .cursor_pointer()

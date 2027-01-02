@@ -48,7 +48,7 @@ use claudius_a11y::{
 };
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
+use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -108,6 +108,8 @@ pub struct CostScreen {
     data: Arc<dyn CostData>,
     mounted: Option<Mounted>,
     generation: u64,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     /// The limits panel's four fields, made on the first frame that shows
     /// them (they need the window).
@@ -188,6 +190,7 @@ impl CostScreen {
             data,
             mounted: None,
             generation: 0,
+            sm: true,
             theme: ThemeName::Dark,
             inputs: None,
             shown: None,
@@ -856,7 +859,7 @@ impl CostScreen {
         };
         let tiles = div()
             .grid()
-            .grid_cols(4)
+            .grid_cols(if self.sm { 4 } else { 2 })
             .gap(px(12.))
             .child(tile("Total", usd(|d| d.total_usd), false, c))
             .child(tile("Today", usd(|d| d.today_usd), true, c))
@@ -936,6 +939,7 @@ impl CostScreen {
                         .child(heading("cost-heading-models", "Per model", c))
                         .child(model_breakdown(
                             data.map(|d| d.by_model.as_slice()).unwrap_or_default(),
+                            self.sm,
                             c,
                         )),
                 )
@@ -1793,7 +1797,7 @@ fn session_table(
 }
 
 /// ModelBreakdown (components/cost/ModelBreakdown.tsx).
-fn model_breakdown(models: &[ByModel], c: &Colors) -> Div {
+fn model_breakdown(models: &[ByModel], sm: bool, c: &Colors) -> Div {
     if models.is_empty() {
         return notice("No model usage recorded.", 24., h(c.muted), c)
             .debug_selector(|| "cost-models-empty".into());
@@ -1806,7 +1810,10 @@ fn model_breakdown(models: &[ByModel], c: &Colors) -> Div {
             .child(div().opacity(0.7).child(label.to_owned()))
             .child(div().font_family(fonts::MONO).child(format::fmt_tok(n)))
     };
-    let mut grid = tagged("cost-models").grid().grid_cols(2).gap(px(8.));
+    let mut grid = tagged("cost-models")
+        .grid()
+        .grid_cols(if sm { 2 } else { 1 })
+        .gap(px(8.));
     for m in models {
         grid = grid.child(
             div()
@@ -2014,6 +2021,7 @@ fn loops_table(
 
 impl Render for CostScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sm = density::is_sm(window.viewport_size().width);
         self.sync_inputs(window, cx);
         let c = Colors::of(self.theme);
         let root = div()

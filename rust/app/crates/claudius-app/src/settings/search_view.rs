@@ -151,6 +151,27 @@ impl SettingsScreen {
             .items_center()
             .gap(px(12.))
             .child(
+                // page.tsx:318-320.
+                div()
+                    .id("settings-back-chat")
+                    .debug_selector(|| "settings-back-chat".into())
+                    .pressable(Role::Link, "Chat", c.accent)
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(super::SettingsEvent::Navigate("/"));
+                    }))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_size(px(12.))
+                    .text_color(c.muted)
+                    .hover(|d| d.text_color(c.foreground))
+                    .cursor_pointer()
+                    .child(icon(IconName::ArrowLeft, 14., c.muted))
+                    .child("Chat")
+                    .a11y(),
+            )
+            .child(
                 div()
                     .flex_none()
                     .text_size(px(18.))

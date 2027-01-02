@@ -960,10 +960,16 @@ impl SkillsScreen {
             .flex_wrap()
             .font_family(fonts::MONO)
             .text_size(px(12.))
-            .child(tag(div(), format!("skill-row-name-{k}")).child(types::visualized(&f.name)));
+            // A long name wraps in the column (GF907).
+            .child(
+                tag(div(), format!("skill-row-name-{k}"))
+                    .min_w_0()
+                    .child(types::visualized(&f.name)),
+            );
         if let Some(md) = md {
             name_line = name_line.child(
                 hit(format!("skill-md-name-{k}"))
+                    .min_w_0()
                     .text_color(muted)
                     .tooltip(tooltip(types::MD_NAME_TITLE.into()))
                     .child(format!("\u{a0}\u{b7} {md}")),

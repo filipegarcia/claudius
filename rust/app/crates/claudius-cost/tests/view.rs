@@ -857,3 +857,22 @@ fn the_tables_scroll_sideways_in_a_narrow_window() {
         wheel(&mut ui, frame, 2000.);
     }
 }
+
+/// GF586: `grid-cols-1 sm:grid-cols-2`, and the tiles' `grid-cols-2
+/// sm:grid-cols-4`.
+#[test]
+fn the_models_and_tiles_take_half_the_columns_below_640_px() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureCostData::demo_at(NOW));
+    let mut heights = Vec::new();
+    for w in [640., 617.] {
+        ui.cx.simulate_resize(size(px(w), px(3000.)));
+        ui.settle();
+        heights.push((
+            ui.cx.debug_bounds("cost-models").unwrap().size.height,
+            ui.cx.debug_bounds("cost-chart-box").unwrap().top(),
+        ));
+    }
+    assert!(heights[1].0 > heights[0].0 * 1.5, "{heights:?}");
+    assert!(heights[1].1 > heights[0].1 + px(40.), "{heights:?}");
+}

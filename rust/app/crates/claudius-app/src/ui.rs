@@ -580,8 +580,10 @@ fn title_bar(
     .a11y();
     // Over a window button the bar's move listener sees nothing (the
     // button occludes it): the button forwards the moves too.
-    let lights =
-        crate::traffic_lights::element(style, c, |b| b.on_mouse_move(cx.listener(pointer_moved)));
+    let scale = crate::traffic_lights::button_scale(window.zoom_factor(), cfg!(windows));
+    let lights = crate::traffic_lights::element(style, c, scale, |b| {
+        b.on_mouse_move(cx.listener(pointer_moved))
+    });
     div()
         .id("titlebar")
         .debug_selector(|| "titlebar".into())
