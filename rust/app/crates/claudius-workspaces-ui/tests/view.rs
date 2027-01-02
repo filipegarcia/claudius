@@ -2084,3 +2084,37 @@ fn the_model_picker_s_end_is_reached_in_a_short_window() {
         assert!(last.bottom() <= px(h), "{w}x{h}: {last:?}");
     }
 }
+
+/// GF321: a failed model list is asked for again when the picker opens
+/// again; a loaded one isn't.
+#[test]
+fn a_failed_model_list_is_asked_for_again() {
+    let mut app = app();
+    let data = FixtureWorkspacesData::demo();
+    data.fail_models(Some("offline"));
+    let mut ui = form(&mut app, data.clone(), None);
+    ui.click("ws-form-model");
+    assert!(ui.drawn("ws-form-model-error"));
+    ui.with(|f, _, cx| f.close_model_picker(cx));
+    data.fail_models(None);
+    ui.click("ws-form-model");
+    assert!(!ui.drawn("ws-form-model-error"));
+    assert!(ui.drawn("ws-form-model-list"));
+    ui.with(|f, _, cx| f.close_model_picker(cx));
+    data.fail_models(Some("offline"));
+    ui.click("ws-form-model");
+    assert!(ui.drawn("ws-form-model-list"), "read once");
+}
+
+/// GF323: the letter box shows the two characters it keeps.
+#[test]
+fn the_letter_box_shows_what_it_keeps() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    for (typed, kept) in [("abc", "ab"), ("a\u{1F600}", "a"), ("xy", "xy")] {
+        ui.with(|f, w, cx| f.type_into(Field::Letter, typed, w, cx));
+        assert_eq!(ui.read(|f| f.model().icon.letter.clone()), kept);
+        let shown = ui.with(|f, _, cx| f.line_text(Field::Letter, cx));
+        assert_eq!(shown.as_deref(), Some(kept), "{typed:?}");
+    }
+}
