@@ -237,6 +237,9 @@ impl Overlay {
             scroll::area_handle(SharedString::from(format!("{id}-body-scroll")), window, cx);
         let panel = tagged(id.clone())
             .w(px(props.panel_width(vw)))
+            // The layer is as wide as its pane, which a split view makes
+            // narrower than the window.
+            .max_w_full()
             .max_h(px(props.max_height(vh)))
             .flex()
             .flex_col()

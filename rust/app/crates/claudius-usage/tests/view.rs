@@ -971,3 +971,18 @@ fn a_long_error_leaves_the_header_s_buttons_alone() {
     let mut ui = open(&mut app, data);
     fits::check(&mut ui.cx, "usage-account-error", &["usage-refresh"]);
 }
+
+/// GF601: `grid-cols-1 lg:grid-cols-2`.
+#[test]
+fn the_two_tables_stack_below_1024_px() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureUsageData::demo());
+    for (w, stacked) in [(1100., false), (1023., true), (617., true)] {
+        ui.cx.simulate_resize(size(px(w), px(4000.)));
+        ui.settle();
+        let projects = ui.cx.debug_bounds("spend-overview-projects").unwrap();
+        let accounts = ui.cx.debug_bounds("spend-overview-accounts").unwrap();
+        assert_eq!(accounts.top() >= projects.bottom(), stacked, "{w}");
+        assert!(projects.size.width > px(390.), "{w}: {projects:?}");
+    }
+}

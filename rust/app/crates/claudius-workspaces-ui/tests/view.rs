@@ -530,7 +530,7 @@ fn a_refused_create_shows_the_servers_error() {
         Some("rootPath does not exist")
     );
     assert!(!ui.read(|f| f.model().submitting));
-    assert!(ui.take_events().is_empty());
+    assert_eq!(ui.take_events(), [FormEvent::Failed]);
     data.fail_create(Some("name taken"));
     ui.with(|f, w, cx| f.type_into(Field::RootPath, "/Users/demo/projects", w, cx));
     ui.click("ws-form-save");
@@ -539,7 +539,7 @@ fn a_refused_create_shows_the_servers_error() {
         Some("name taken")
     );
     ui.click("ws-form-cancel");
-    assert_eq!(ui.take_events(), [FormEvent::Cancel]);
+    assert_eq!(ui.take_events(), [FormEvent::Failed, FormEvent::Cancel]);
 }
 
 #[test]
@@ -572,7 +572,7 @@ fn an_image_icon_uploads_after_the_create() {
         Some("workspace saved, but icon upload failed")
     );
     assert!(ui.drawn("ws-form-error"));
-    assert!(ui.take_events().is_empty());
+    assert_eq!(ui.take_events(), [FormEvent::Failed]);
     // The retry uploads only.
     data.fail_upload(false);
     ui.click("ws-form-save");
@@ -2049,5 +2049,38 @@ fn a_file_that_is_no_icon_is_refused() {
         assert_eq!(ui.read(|f| f.model().error.clone()).as_deref(), Some(why));
         let kept = ui.read(|f| f.model().icon.pending.clone()).expect("kept");
         assert_eq!(kept.name, "logo.png");
+    }
+}
+
+/// GF583: in a short window the model picker's last row is reached.
+#[test]
+fn the_model_picker_s_end_is_reached_in_a_short_window() {
+    for (w, h) in [(800., 600.), (617., 395.)] {
+        let mut app = app();
+        let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+        // `Math.max(rect.width, 280)` is 280, in a wide window too.
+        let field = ui.cx.debug_bounds("ws-form-model").unwrap();
+        assert!(field.size.width <= px(280.), "{field:?}");
+        ui.cx.simulate_resize(size(px(w), px(h)));
+        ui.settle();
+        let wheel = |ui: &mut FormUi, at: gpui::Point<gpui::Pixels>| {
+            ui.cx.simulate_event(gpui::ScrollEvent {
+                position: at,
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-5000.))),
+                ..Default::default()
+            });
+            ui.settle();
+        };
+        let body = gpui::point(px(w / 2.), px(h / 2.));
+        wheel(&mut ui, body);
+        ui.click("ws-form-model");
+        let panel = ui.cx.debug_bounds("model-picker-panel").unwrap();
+        assert!(panel.size.height <= px(h * 0.7 + 1.), "{panel:?}");
+        wheel(
+            &mut ui,
+            gpui::point(panel.center().x, panel.top() + px(20.)),
+        );
+        let last = ui.cx.debug_bounds("model-picker-panel").unwrap();
+        assert!(last.bottom() <= px(h), "{w}x{h}: {last:?}");
     }
 }

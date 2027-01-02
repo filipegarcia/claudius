@@ -3047,6 +3047,41 @@ impl Ui {
     }
 }
 
+/// GF270: a box whose value went another way shows what Save would write.
+#[test]
+fn a_box_follows_a_value_changed_elsewhere() {
+    let mut app = app();
+    let file = json!({
+        "statusLine": { "type": "command", "command": "/bin/sl.sh", "refreshInterval": 30 },
+    });
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, file)]);
+    let mut ui = open(&mut app, data);
+    let input = |ui: &mut Ui, key: &str| {
+        let key = key.to_owned();
+        ui.read(move |s| s.text_input(Scope::User, &key)).unwrap()
+    };
+    let command = input(&mut ui, "statusLine.command");
+    let interval = input(&mut ui, "statusLine.refreshInterval");
+    let mut apply = |text: &str| {
+        ui.cx.update(|window, cx| {
+            command.update(cx, |s, cx| {
+                s.focus(window, cx);
+                s.set_value(text.to_owned(), window, cx);
+            });
+        });
+        ui.settle();
+        ui.cx.simulate_keystrokes("enter");
+        ui.settle();
+        let line = ui.read(|s| s.draft(Scope::User).cloned()).unwrap()["statusLine"].clone();
+        let box_text = ui.cx.update(|_, cx| interval.read(cx).value().to_string());
+        (line, box_text)
+    };
+    // The interval goes with the command, and isn't back with a new one.
+    assert_eq!(apply(""), (Value::Null, String::new()));
+    let line = json!({ "type": "command", "command": "/bin/new.sh" });
+    assert_eq!(apply("/bin/new.sh"), (line, String::new()));
+}
+
 #[test]
 fn refresh_rereads_and_drops_an_edit_only_when_the_file_changed() {
     let mut app = app();

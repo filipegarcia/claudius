@@ -102,8 +102,9 @@ pub fn show_main(cx: &mut App) {
 }
 
 /// A menu item or its keys with another window in front, which has no handler
-/// for it (GF537): `f` runs in the main window, brought to the front. Deferred:
-/// the window in front is being updated.
+/// for it (GF537): `f` runs in the main window, brought to the front. Under a
+/// question there, it is only shown (GF201). Deferred: the window in front is
+/// being updated.
 pub(crate) fn run(
     f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
     cx: &mut App,
@@ -115,7 +116,11 @@ pub(crate) fn run(
     cx.defer(move |cx| {
         show(window, cx);
         let _ = window.update(cx, |_, window, cx| {
-            let _ = shell.update(cx, |s, cx| f(s, window, cx));
+            let _ = shell.update(cx, |s, cx| {
+                if !s.confirm_open(cx) {
+                    f(s, window, cx);
+                }
+            });
         });
     });
 }

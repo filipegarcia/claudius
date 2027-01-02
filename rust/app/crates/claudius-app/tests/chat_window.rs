@@ -783,6 +783,41 @@ fn a_pop_outs_menu_items_work_in_the_main_window() {
     assert!(k.main_cx.read(|cx| k.shell.read(cx).confirm().is_some()));
 }
 
+/// GF524: a chat started from a pop-out's menu is in its own workspace,
+/// whatever the main window shows.
+#[test]
+fn a_chat_started_from_a_pop_out_is_in_its_workspace() {
+    const W1: &str = "wks_3f2a9c81d0e4";
+    const W2: &str = "wks_7b41e05c92aa";
+    let mut app = app();
+    let mut k = kept(&mut app);
+    let strip = |k: &mut Kept, ws: &str| {
+        k.main_cx.read(|cx| {
+            let strip = k.shell.read(cx).state().strip(ws);
+            strip.map(|s| s.tabs().len()).unwrap_or_default()
+        })
+    };
+    let before = strip(&mut k, W1);
+    k.main_cx.update(|_, cx| {
+        k.shell
+            .update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(W2)))
+    });
+    k.main_cx.settle();
+    let other = strip(&mut k, W2);
+    k.popped
+        .dispatch_action(claudius_context_menu::native::StartNewChatWithText {
+            text: "Explain this".into(),
+        });
+    app.run_until_parked();
+    k.main_cx.settle();
+    let at = k.main_cx.read(|cx| {
+        let route = k.shell.read(cx).state().route().clone();
+        route.workspace().map(str::to_owned)
+    });
+    assert_eq!(at.as_deref(), Some(W1));
+    assert_eq!((strip(&mut k, W1), strip(&mut k, W2)), (before + 1, other));
+}
+
 /// GF538.
 #[test]
 fn a_pop_out_shows_the_quit_warning() {

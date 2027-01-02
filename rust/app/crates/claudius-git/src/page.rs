@@ -366,6 +366,22 @@ enum Purpose {
     Reveal,
 }
 
+impl Purpose {
+    /// The steps that end what the user started, whatever page shows: the
+    /// TS's handlers run on after its page unmounts (GF169).
+    fn goes_on(&self) -> bool {
+        matches!(
+            self,
+            Purpose::Generate { .. }
+                | Purpose::SaveDraft { .. }
+                | Purpose::Commit { .. }
+                | Purpose::ClearDraft { .. }
+                | Purpose::PushFor(OpFor::Combo)
+                | Purpose::Patch { .. }
+        )
+    }
+}
+
 /// The pop-out file window's pick (GitFileWindow.tsx:40): its file, and
 /// the mode the user asked for (the URL's, then the Staged / Unstaged
 /// toggle's).
@@ -956,7 +972,31 @@ impl GitPage {
     /// Unmount: nothing in flight counts any more.
     pub fn dispose(&mut self) {
         self.poll.dispose();
-        self.pending.clear();
+        self.pending.retain(|_, p| p.goes_on());
+    }
+
+    /// The workspace's draft changed outside this page.
+    pub fn drafted(&mut self, message: &str) {
+        self.draft_message = message.to_owned();
+        self.sync_commit_box();
+    }
+
+    /// Whether a left page still has a step of Generate, Commit, Commit &
+    /// Push or a patch on its way (GF169).
+    pub fn goes_on(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// [`Self::reply`] on a page that was left: only what goes on.
+    pub fn reply_left(&mut self, ticket: u64, reply: Reply) -> Vec<Out> {
+        let mut outs = self.reply(ticket, reply);
+        self.dispose();
+        outs.retain(|o| match o {
+            Out::Send(ticket, _) => self.pending.contains_key(ticket),
+            Out::Clipboard(_) | Out::SavePatch { .. } => true,
+            _ => false,
+        });
+        outs
     }
 
     fn send(&mut self, purpose: Purpose, req: Req) -> Out {

@@ -782,9 +782,11 @@ impl FormModel {
     }
 
     /// The ✕, Escape, the backdrop and Cancel (`close`,
-    /// WorkspaceForm.tsx:57): a workspace created already still hands off.
+    /// WorkspaceForm.tsx:57): a workspace created already still hands off,
+    /// but not while its image uploads: that hands off when it is there.
     pub fn close(&self) -> Out {
         match &self.created {
+            Some(_) if self.submitting => Out::Cancel,
             Some(ws) => Out::Created(ws.clone()),
             None => Out::Cancel,
         }

@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use claudius_notifications::NotificationCenter;
 use claudius_notifications::state::badge_label;
+use claudius_notifications::types::NotificationRow;
 use claudius_os_notifications::{OsDelivery, Prefs};
 use gpui_kit::{AnyWindowHandle, App, Context, Entity, EntityId, Window};
 
@@ -37,6 +38,10 @@ pub(crate) struct OsNotificationsSlot {
     counted: Option<EntityId>,
     /// The window title last set.
     title: Option<String>,
+    /// A toast clicked under a question, its row to jump to: followed once
+    /// that is answered, as a browser's page gets the click after its
+    /// `confirm()` (GF201).
+    clicked: Option<(String, Option<NotificationRow>)>,
 }
 
 /// The window's title for `n` unread (`useFaviconBadge`'s
@@ -97,7 +102,15 @@ impl Shell {
                 }
             });
         }
-        if let Some(row) = click.jump
+        if self.confirm_open(cx) {
+            self.os_notifications.clicked = Some((tag.to_owned(), click.jump));
+            return;
+        }
+        self.follow_click(tag, click.jump, cx);
+    }
+
+    fn follow_click(&mut self, tag: &str, jump: Option<NotificationRow>, cx: &mut Context<Self>) {
+        if let Some(row) = jump
             && let Some(center) = self.notification_center()
         {
             center.update(cx, |c, cx| c.jump(&row, cx));
@@ -161,6 +174,16 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     if let Some(delivery) = &delivery {
         shell.os_notifications.window = Some(window.window_handle());
         delivery.set_prefs(prefs(shell));
+    }
+    if shell.os_notifications.clicked.is_some() && !shell.confirm_open(cx) {
+        let shell = cx.entity();
+        cx.defer(move |cx| {
+            shell.update(cx, |s, cx| {
+                if let Some((tag, jump)) = s.os_notifications.clicked.take() {
+                    s.follow_click(&tag, jump, cx);
+                }
+            })
+        });
     }
     let Some(center) = shell.notification_center() else {
         return;

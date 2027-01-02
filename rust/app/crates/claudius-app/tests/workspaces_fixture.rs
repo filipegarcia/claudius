@@ -1860,6 +1860,99 @@ mod shell {
         assert!(drawn(cx, "files-group-extra:0"));
     }
 
+    /// A new workspace's form, filled in, with an image if `image`.
+    fn new_workspace(cx: &mut VisualTestContext, shell: &Entity<Shell>, image: bool) {
+        click(cx, "new-workspace");
+        form_type(cx, shell, FormField::Name, "Website");
+        form_type(
+            cx,
+            shell,
+            FormField::RootPath,
+            "/Users/demo/projects/website",
+        );
+        if image {
+            let form = cx.read(|cx| shell.read(cx).workspace_form()).unwrap();
+            form.update(cx, |f, cx| f.pick_image(vec![1, 2, 3], "logo.png", cx));
+        }
+    }
+
+    /// Save, then Escape before the answer.
+    fn save_and_close(cx: &mut VisualTestContext, shell: &Entity<Shell>) {
+        let form = cx.read(|cx| shell.read(cx).workspace_form()).unwrap();
+        form.update(cx, |f, cx| {
+            f.submit(cx);
+            f.close(cx);
+        });
+        assert!(cx.read(|cx| shell.read(cx).workspace_form()).is_none());
+        settle(cx);
+    }
+
+    /// GF180: closing the form or a tile's menu during its request hides it;
+    /// what follows the answer still happens, and a failure brings the form
+    /// back.
+    #[test]
+    fn a_closed_workspace_dialog_finishes_its_request() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let data = fixture.workspaces_data();
+        cx.update(|_, cx| {
+            shell.update(cx, |s, cx| {
+                s.set_workspaces_data(Arc::new(data.clone()), cx)
+            })
+        });
+        settle(cx);
+
+        data.fail_create(Some("disk full"));
+        new_workspace(cx, &shell, true);
+        save_and_close(cx, &shell);
+        let form = cx.read(|cx| shell.read(cx).workspace_form());
+        let form = form.expect("the form is back");
+        assert_eq!(
+            cx.read(|cx| form.read(cx).model().error.clone()).as_deref(),
+            Some("disk full")
+        );
+
+        save_and_close(cx, &shell);
+        assert!(cx.read(|cx| shell.read(cx).workspace_form()).is_none());
+        let made = fixture.snapshot().workspaces.workspaces[3].clone();
+        assert_eq!(made.icon["kind"], "image");
+        assert_eq!(route(cx, &shell).pathname(), format!("/{}", made.id));
+
+        // The open workspace's delete, then Escape.
+        right_click(cx, "ws-3");
+        let menu = cx.read(|cx| shell.read(cx).workspace_menu()).unwrap();
+        menu.update(cx, |m, cx| {
+            m.act(|m| m.delete_answered(true), cx);
+            cx.emit(claudius_workspaces_ui::MenuEvent::Close);
+        });
+        assert!(cx.read(|cx| shell.read(cx).workspace_menu()).is_none());
+        settle(cx);
+        assert_eq!(rail(cx, &shell), ["claudius", "rust-port", "docs-site"]);
+        assert_ne!(route(cx, &shell).workspace(), Some(made.id.as_str()));
+    }
+
+    /// GF201: a toast clicked under a question is followed after the answer.
+    #[test]
+    fn a_toast_clicked_under_a_question_waits_for_the_answer() {
+        let mut app = app();
+        let (_fixture, shell, cx) = open(&mut app);
+        let delivery = Arc::new(claudius_os_notifications::OsDelivery::new(
+            Arc::new(claudius_os_notifications::fake::RecordingDesktop::new()),
+            "run",
+        ));
+        shell.update(cx, |s, cx| s.set_os_delivery(delivery, cx));
+        settle(cx);
+        let before = route(cx, &shell);
+        click(cx, "tabs-close-all");
+        shell.update(cx, |s, cx| {
+            s.os_notification_clicked("community:live-1", cx)
+        });
+        settle(cx);
+        assert_eq!(route(cx, &shell), before);
+        click(cx, "confirm-no");
+        assert_eq!(route(cx, &shell), Route::Community);
+    }
+
     #[test]
     fn the_dialogs_create_edit_reorder_and_delete_in_the_rail() {
         let mut app = app();

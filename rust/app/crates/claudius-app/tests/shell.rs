@@ -402,6 +402,28 @@ fn close_all_asks_first() {
     assert_eq!(active_tab(&shell, cx), None);
 }
 
+/// The page under the question does nothing, as under a browser's
+/// `confirm()`, and OK closes the tabs it counted (GF201).
+#[test]
+fn close_all_closes_the_tabs_it_counted() {
+    let mut app = app();
+    let (shell, cx) = builtin(&mut app);
+    let before = (route(&shell, cx), tabs(&shell, cx));
+    cx.click("tabs-close-all");
+    for keys in ["cmd-w", "cmd-alt-g", "cmd-k", "cmd-alt-2", "cmd-f", "cmd-,"] {
+        cx.press(keys);
+    }
+    assert_eq!((route(&shell, cx), tabs(&shell, cx)), before);
+    assert!(cx.read(|cx| shell.read(cx).overlay_kind().is_none()));
+    assert!(!cx.drawn("transcript-search"));
+    // A session made before the question joins the strip under it.
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.add_split_tab(W1, "late"))
+    });
+    cx.click("confirm-yes");
+    assert_eq!(tabs(&shell, cx), [PINNED, "late"]);
+}
+
 /// "Close all tabs" is the browser's `confirm()` (ChatSurface.tsx:908) on
 /// the shared dialog (U35a): the shell's 380px card, OK (the default
 /// button) focused on open so Space presses it, Escape keeps the tabs, Tab

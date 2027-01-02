@@ -4,7 +4,9 @@
 //! (`SessionTabs.tsx`) over the screen. Sizes and colors are the Tailwind
 //! classes' (`h-9`, `w-14`, `text-[11px]`, `bg-[var(--panel)]`, …).
 
-use claudius_a11y::{A11yExt as _, PaneExt as _, Pressable as _, Ring, Role};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _, Ring, Role, scroll,
+};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -182,11 +184,11 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .min_h_0()
         .when(rails, |d| {
             d.when(focus.shows_workspace_rail() && !narrow, |d| {
-                d.child(workspace_rail(this, &c, false, cx).pane("workspace-switcher"))
+                d.child(workspace_rail(this, &c, false, window, cx).pane("workspace-switcher"))
             })
             // Toggle Sidebar (⌘B) hides it on every page (U18a2).
             .when(focus.shows_nav_rail() && !this.sidebar_hidden(), |d| {
-                d.child(nav_rail(this, &c, narrow, cx).pane("left-nav"))
+                d.child(nav_rail(this, &c, narrow, window, cx).pane("left-nav"))
             })
         })
         .child(main_column(this, &c, window, cx));
@@ -245,7 +247,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .children(crate::release_notes::whats_new_element(this, cx))
         // Workspace drawer (`WorkspaceSwitcher.tsx:339`, `z-50`, in
         // `{children}`).
-        .when(drawer, |d| d.child(workspace_drawer(this, &c, cx)))
+        .when(drawer, |d| d.child(workspace_drawer(this, &c, window, cx)))
         // Workspace form (`WorkspaceForm.tsx`, `Overlay` `z-50`, in
         // `WorkspaceSwitcher`) and context menu (`z-60`, `deferred(2)`).
         .children(crate::workspaces::overlays(this))
@@ -353,7 +355,12 @@ fn pointer_moved(
 /// (WorkspaceSwitcher.tsx:349-351). Drawn after the body, the drawer would come
 /// last in Tab order; its controls take `tab_index(-1)` so they come first,
 /// as the drawer's DOM does (before SideNav's aside).
-fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+fn workspace_drawer(
+    this: &Shell,
+    c: &Colors,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     div()
         .absolute()
         .top(px(TITLE_BAR_PX))
@@ -386,7 +393,7 @@ fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEle
                 .left_0()
                 .bottom_0()
                 .shadow_2xl()
-                .child(workspace_rail(this, c, true, cx))
+                .child(workspace_rail(this, c, true, window, cx))
                 // The drawer's `<aside>` keeps its name (U32a); drawn
                 // after the pane-name overlay, it is boxed a frame late.
                 .pane("workspace-switcher"),
@@ -641,7 +648,22 @@ fn own_press(el: gpui_kit::Stateful<Div>, cx: &Context<Shell>) -> gpui_kit::Stat
 /// system tiles Links named by their `title` (`SystemTile`, :752-754). The
 /// customizations tile and the version take no click here, so they stay
 /// out of Tab order.
-fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell>) -> AnyElement {
+fn workspace_rail(
+    this: &Shell,
+    c: &Colors,
+    drawer: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let scroller = scroll::area_handle(
+        if drawer {
+            "drawer-rail"
+        } else {
+            "workspace-rail"
+        },
+        window,
+        cx,
+    );
     let state = &this.state;
     let active = state.active_workspace().map(|w| w.id.clone());
     let route_path = state.route().pathname();
@@ -854,7 +876,8 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
         .items_center()
         .flex_none()
         .h_full()
-        .when(drawer, |d| d.overflow_y_scroll())
+        // Not TS: in a short window the last tiles are reached (GF584).
+        .overflow_y_scroll()
         .w(px(56.))
         .gap(px(8.))
         .py(px(12.))
@@ -904,11 +927,19 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 .map(|d| press_keeps_focus(d, cx))
                 .a11y(),
         )
-        .child(div().mt(px(12.)).h(px(1.)).w(px(32.)).bg(c.border))
+        .child(
+            div()
+                .mt(px(12.))
+                .h(px(1.))
+                .w(px(32.))
+                .flex_none()
+                .bg(c.border),
+        )
         .children(system)
         .child(
             div()
                 .mt_auto()
+                .flex_none()
                 .pt(px(8.))
                 .flex()
                 .flex_col()
@@ -947,8 +978,8 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                         .a11y(),
                 ),
         )
-        .a11y()
-        // The drawer scrolls, and shows what Tab focuses (GF613).
+        // It scrolls, and shows what Tab focuses (GF613).
+        .scroll_focus_into_view(&scroller)
         .keyboard_scroll(c.accent)
         .into_any_element()
 }
@@ -1024,7 +1055,14 @@ fn parse_hex(s: &str) -> Option<Hsla> {
 /// drags, the tile under the pointer is the tile as pressed
 /// ([`DraggedNavItem`]), the others dim, the dragged one shrinks, and the
 /// tile the pointer was last over has the accent ring ([`nav::drag_look`]).
-fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> AnyElement {
+fn nav_rail(
+    this: &Shell,
+    c: &Colors,
+    narrow: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let scroller = scroll::area_handle("nav-rail-scroll", window, cx);
     let toggle = narrow.then(|| drawer_toggle(this, c, cx));
     let route = this.state.route().clone();
     let items = this.state.nav_items();
@@ -1121,10 +1159,12 @@ fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> 
         .border_r_1()
         .border_color(c.border)
         .bg(c.panel)
+        // Not TS, as the workspace rail (GF584).
+        .overflow_y_scroll()
         .children(toggle)
-        .child(animated_glyph(this, c))
+        .child(div().flex_none().child(animated_glyph(this, c)))
         .children(tiles)
-        .a11y()
+        .scroll_focus_into_view(&scroller)
         .into_any_element()
 }
 
@@ -1412,12 +1452,8 @@ fn status_dot(status: TabStatus, selector: String, c: &Colors) -> AnyElement {
 /// chevron the Button "<n> hidden tabs" (:929) with the menu's
 /// `expanded`; "Close all tabs" (:1027) a Button. The DOM has no tab roles:
 /// the tabs are `<button>`s.
-fn tab_strip(
-    this: &Shell,
-    c: &Colors,
-    _window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
+fn tab_strip(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    let menu_scroll = scroll::area_handle("tabs-overflow-scroll", window, cx);
     let views = this.tab_views();
     let len = views.len();
     let placement = this.tab_placement();
@@ -1494,24 +1530,27 @@ fn tab_strip(
             }
         })
         .children(tabs)
-        .on_children_prepainted(move |bounds, _, cx| {
+        .on_children_prepainted(move |_, _, cx| {
             // With track_scroll GPUI stores child bounds on the handle
             // instead of passing them to the prepaint listener.
-            let bounds = if vertical {
-                bounds
-            } else {
-                (0..rendered_ids.len())
-                    .map_while(|i| {
-                        let mut b = measured_scroll.bounds_for_item(i)?;
-                        b.origin += measured_scroll.offset();
-                        Some(b)
-                    })
-                    .collect()
-            };
-            let widths = rendered_ids
+            let bounds: Vec<_> = (0..rendered_ids.len())
+                .map_while(|i| {
+                    let mut b = measured_scroll.bounds_for_item(i)?;
+                    b.origin += measured_scroll.offset();
+                    Some(b)
+                })
+                .collect();
+            let sizes = rendered_ids
                 .iter()
                 .zip(bounds.iter())
-                .map(|(id, b)| (id.clone(), f32::from(b.size.width)))
+                .map(|(id, b)| {
+                    let size = if vertical {
+                        b.size.height
+                    } else {
+                        b.size.width
+                    };
+                    (id.clone(), f32::from(size))
+                })
                 .collect();
             // Each drawn tab's box, for the reorder drag (U04c).
             let rects = rendered_ids
@@ -1530,18 +1569,16 @@ fn tab_strip(
             entity
                 .update(cx, |this, cx| {
                     this.set_tab_rects(rects);
-                    this.measured(None, widths, cx)
+                    this.measured(None, sizes, cx)
                 })
                 .ok();
         })
         .id("session-tab-list")
         // `overflow-y-auto`: the column scrolls its tabs.
         .when(vertical, |d| d.overflow_y_scroll())
-        .when(!vertical, |d| {
-            d.overflow_x_scroll()
-                .track_scroll(&scroll_handle)
-                .on_scroll(cx.listener(Shell::on_tab_strip_wheel))
-        })
+        .when(!vertical, |d| d.overflow_x_scroll())
+        .track_scroll(&scroll_handle)
+        .on_scroll(cx.listener(Shell::on_tab_strip_wheel))
         .role(Role::TabList)
         .aria_label("Session tabs")
         .on_key_down(cx.listener(Shell::on_tab_list_key))
@@ -1559,8 +1596,7 @@ fn tab_strip(
             .flex()
             .flex_none()
             .items_stretch()
-            .border_l_1()
-            .border_color(c.border)
+            .when(!vertical, |d| d.border_l_1().border_color(c.border))
             .child(
                 div()
                     .id("tabs-overflow")
@@ -1573,7 +1609,15 @@ fn tab_strip(
                     .text_color(if open { c.foreground } else { c.muted })
                     .when(open, |d| d.bg(c.alpha(c.panel_2, 60.)))
                     .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
-                    .child(icon(IconName::ChevronDown, 12., c.muted))
+                    .child(icon(
+                        if vertical {
+                            IconName::ChevronUp
+                        } else {
+                            IconName::ChevronDown
+                        },
+                        12.,
+                        c.muted,
+                    ))
                     .child(div().font_family(fonts::MONO).child(n.to_string()))
                     .tooltip(tooltip(hidden_label.clone()))
                     .pressable(Role::Button, hidden_label, c.accent)
@@ -1595,7 +1639,15 @@ fn tab_strip(
             )
             .when(open, |d| {
                 let first = this.chrome.overflow_focus.as_ref().map(|f| f.first.clone());
-                d.child(overflow_menu(&views, &hidden, len, first, &unread, c, cx))
+                d.child(overflow_menu(
+                    &views,
+                    &hidden,
+                    (placement, &menu_scroll),
+                    first,
+                    &unread,
+                    c,
+                    cx,
+                ))
             })
     });
     let split_open = this.split_open();
@@ -1684,8 +1736,18 @@ fn tab_strip(
                 .border_t_1()
                 .border_color(c.border)
                 .children(split_toggle)
+                .children(overflow)
                 .children(close_all)
         });
+        let fade = |name: &'static str| {
+            div()
+                .debug_selector(move || name.into())
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(px(crate::tabs::EDGE_FADE_PX))
+                .bg(c.alpha(c.panel, 85.))
+        };
         let handle = div()
             .id("tabs-column-resize")
             .debug_selector(|| "tabs-column-resize".into())
@@ -1738,7 +1800,26 @@ fn tab_strip(
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .child(strip)
+                    .on_children_prepainted(move |bounds, _, cx| {
+                        if let Some(b) = bounds.first() {
+                            let (top, h) = (f32::from(b.origin.y), f32::from(b.size.height));
+                            entity
+                                .update(cx, |this, cx| this.set_tab_strip_viewport(top, h, cx))
+                                .ok();
+                        }
+                    })
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .min_h_0()
+                            .child(strip)
+                            .when(fade_left, |d| d.child(fade("tab-strip-fade-top").top_0()))
+                            .when(fade_right, |d| {
+                                d.child(fade("tab-strip-fade-bottom").bottom_0())
+                            }),
+                    )
                     .child(new_tab),
             )
             .children(footer)
@@ -2309,12 +2390,13 @@ const SHIFT_SPRING: SpringConfig = SpringConfig::new(1130., 67.2, 1.);
 fn overflow_menu(
     views: &[TabView],
     hidden: &[String],
-    len: usize,
+    (placement, scroller): (TabPlacement, &gpui_kit::ScrollHandle),
     first: Option<gpui_kit::FocusHandle>,
     unread: &std::collections::BTreeMap<String, u32>,
     c: &Colors,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    let len = views.len();
     let by_number = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx));
     let hidden_rows: Vec<_> = views
         .iter()
@@ -2455,9 +2537,12 @@ fn overflow_menu(
             .key_context(HIDDEN_TABS_CONTEXT)
             .occlude()
             .absolute()
-            .right_0()
-            .top_full()
-            .mt(px(1.))
+            // The column's opens upward from its footer.
+            .map(|d| match placement {
+                TabPlacement::Top => d.right_0().top_full().mt(px(1.)),
+                TabPlacement::Left => d.left_0().bottom_full().mb(px(1.)),
+                TabPlacement::Right => d.right_0().bottom_full().mb(px(1.)),
+            })
             .w(px(288.))
             .rounded(px(6.))
             .border_1()
@@ -2475,7 +2560,15 @@ fn overflow_menu(
                     .text_color(c.muted)
                     .child(format!("Hidden tabs ({})", hidden.len()).to_uppercase()),
             )
-            .children(rows)
+            // `max-h-72 overflow-y-auto`.
+            .child(
+                div()
+                    .id("tabs-overflow-rows")
+                    .max_h(px(288.))
+                    .overflow_y_scroll()
+                    .children(rows)
+                    .scroll_focus_into_view(scroller),
+            )
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.overflow_open = false;
                 cx.notify();

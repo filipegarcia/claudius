@@ -1441,6 +1441,34 @@ fn a_second_add_while_one_is_in_flight_sends_nothing() {
     assert_eq!(chat.held().len(), 1);
 }
 
+/// The answer is about the tasks the question counted (GF201): none that
+/// started since, and none of another session.
+#[gpui::test]
+fn stop_all_stops_what_it_asked_about() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    update(&chat, |s| {
+        running_work(s);
+        s.tasks.shift_remove("b1");
+        s.background_bashes.clear();
+    });
+    settle(o.cx);
+    click(o.cx, "stop-all-tasks");
+    update(&chat, running_work);
+    settle(o.cx);
+    rail.update(o.cx, |r, cx| r.confirm_stop_all(cx));
+    settle(o.cx);
+    assert_eq!(requested(&chat, "stop-task").len(), 1);
+
+    click(o.cx, "stop-all-tasks");
+    assert!(rail.read_with(o.cx, |r, _| r.confirming_stop_all()));
+    update(&chat, |s| s.session_id = Some("another".into()));
+    settle(o.cx);
+    assert!(!rail.read_with(o.cx, |r, _| r.confirming_stop_all()));
+}
+
 /// Stop all only asks with something to stop
 /// (`if (!sessionId || stoppableTaskIds.size === 0) return;`,
 /// BackgroundTasksPanel.tsx:443), stops only once asked (the `confirm`,

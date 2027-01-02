@@ -308,6 +308,10 @@ pub(crate) struct TextEditor {
     /// comma, a line break, another type) stays as it is (GF770). `None`
     /// for a box that never writes the draft itself ("Other"'s add row).
     seed: Option<String>,
+    /// The draft's text when the box was filled; `None` once the box wrote
+    /// the draft itself, until the next draw. Another text there came from
+    /// elsewhere (GF270).
+    filled: Option<String>,
     /// It holds an edit the draft hasn't taken yet.
     pending: bool,
     _subscription: Subscription,
@@ -1242,6 +1246,7 @@ impl SettingsScreen {
             && let Some(editor) = self.editors.get_mut(&id)
         {
             editor.seed = Some(text);
+            editor.filled = None;
         }
     }
 
@@ -1531,8 +1536,16 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
-        if let Some(editor) = self.editors.get(&(scope, key.to_owned())) {
-            return editor.input.clone();
+        if let Some(editor) = self.editors.get_mut(&(scope, key.to_owned())) {
+            let input = editor.input.clone();
+            let moved = editor.filled.replace(text.to_owned());
+            let moved = moved.is_some_and(|was| was != text);
+            // Nothing typed waits in it: it shows what the draft holds now.
+            if moved && editor.seed.as_deref() == Some(input.read(cx).value().as_ref()) {
+                input.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
+                editor.seed = Some(input.read(cx).value().to_string());
+            }
+            return input;
         }
         let placeholder = placeholder.map(str::to_owned);
         let input = cx.new(|cx| {
@@ -1568,6 +1581,7 @@ impl SettingsScreen {
             TextEditor {
                 input: input.clone(),
                 seed,
+                filled: Some(text.to_owned()),
                 pending: false,
                 _subscription: subscription,
             },

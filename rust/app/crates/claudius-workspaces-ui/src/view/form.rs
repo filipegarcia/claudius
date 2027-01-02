@@ -26,8 +26,8 @@ use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, Entity, EventEmitter,
     FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, PathPromptOptions, Pixels,
-    Point, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, deferred,
-    div, px,
+    Point, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored,
+    deferred, div, px,
 };
 use serde_json::Value;
 
@@ -52,8 +52,10 @@ pub enum FormEvent {
     Created(Value),
     /// An edit saved.
     Saved(Value),
-    /// `onCancel`.
+    /// `onCancel`, also while a request runs: what follows it still comes.
     Cancel,
+    /// The save or the image upload failed; the form shows why.
+    Failed,
     /// The picker's acknowledged TCC categories, to persist.
     Acked(Vec<String>),
 }
@@ -371,8 +373,11 @@ impl WorkspaceForm {
                     };
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await;
-                        this.update(cx, |this, cx| this.act(|m| m.submit_settled(reply), cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.act(|m| m.submit_settled(reply), cx);
+                            this.tell_failure(cx);
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -380,8 +385,11 @@ impl WorkspaceForm {
                     let fut = self.data.upload_icon(&id, bytes);
                     cx.spawn(async move |this, cx| {
                         let ok = fut.await;
-                        this.update(cx, |this, cx| this.act(|m| m.upload_settled(ok), cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.act(|m| m.upload_settled(ok), cx);
+                            this.tell_failure(cx);
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -396,8 +404,16 @@ impl WorkspaceForm {
     fn done(&mut self, ev: FormEvent, cx: &mut Context<Self>) {
         if let Some(loan) = self.loan.take() {
             loan.give_back_later(cx);
+            // Shown again after a failure, it takes the keyboard again.
+            self.drawn = false;
         }
         cx.emit(ev);
+    }
+
+    fn tell_failure(&mut self, cx: &mut Context<Self>) {
+        if !self.model.submitting && self.model.error.is_some() {
+            cx.emit(FormEvent::Failed);
+        }
     }
 
     /// Types `text` into a field (as the user would).
@@ -1230,13 +1246,10 @@ impl WorkspaceForm {
             .role(Role::Dialog)
             .aria_label("Model and effort picker")
             .occlude()
-            .absolute()
-            .left_0()
-            .top_full()
-            .mt(px(4.))
-            .w_full()
-            .min_w(px(280.))
-            .max_h(px(560.))
+            // `Math.max(rect.width, 280)`: the field is never that wide.
+            .w(px(280.))
+            // `max-h-[70vh]` (ModelPicker.tsx).
+            .max_h(window.viewport_size().height * 0.7)
             .overflow_y_scroll()
             .rounded(px(6.))
             .border_1()
@@ -1534,18 +1547,25 @@ impl WorkspaceForm {
 
         // A control Tab focuses is scrolled into view (U22k2d), as a browser
         // does in ModelPicker.tsx's `overflow-y-auto` panel.
-        deferred(
-            panel
-                .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                    if this.model.show_model_picker {
-                        this.model_picker_closed_at = Some(ev.position);
-                        this.close_model_picker(cx);
-                    }
-                }))
-                .scroll_focus_into_view(&picker_scroll),
-        )
-        .with_priority(1)
-        .into_any_element()
+        let panel = panel
+            .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                if this.model.show_model_picker {
+                    this.model_picker_closed_at = Some(ev.position);
+                    this.close_model_picker(cx);
+                }
+            }))
+            .scroll_focus_into_view(&picker_scroll);
+        // Not TS: in a short window it moves up until its end shows (GF583).
+        div()
+            .absolute()
+            .left_0()
+            .top_full()
+            .mt(px(4.))
+            .child(
+                deferred(anchored().snap_to_window_with_margin(px(8.)).child(panel))
+                    .with_priority(1),
+            )
+            .into_any_element()
     }
 
     fn more_models_section(&self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {

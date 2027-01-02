@@ -128,6 +128,7 @@ impl SettingsScreen {
             slot.insert(TextEditor {
                 input,
                 seed: None,
+                filled: None,
                 pending: false,
                 _subscription: sub,
             });

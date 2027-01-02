@@ -37,7 +37,6 @@ use claudius_theme::chat::ChatSize;
 use claudius_transport::Lanes;
 use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
     FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
@@ -1234,12 +1233,12 @@ impl Render for DetachedChatWindow {
             )
             .on_action(
                 cx.listener(|_: &mut Self, _: &PasteAndMatchStyle, window, cx| {
-                    window.dispatch_action(Box::new(input::Paste), cx);
+                    crate::menu_bar::paste_plain(window, cx);
                 }),
             )
             .on_action(
                 cx.listener(|_: &mut Self, _: &DeleteSelection, window, cx| {
-                    window.dispatch_action(Box::new(input::Delete), cx);
+                    crate::menu_bar::delete(window, cx);
                 }),
             )
             .on_action(cx.listener(
@@ -1256,10 +1255,10 @@ impl Render for DetachedChatWindow {
                  _,
                  cx| {
                     let main_window = this.main_window;
-                    let text = a.text.clone();
+                    let (ws, text) = (this.workspace_id.clone(), a.text.clone());
                     let _ = this
                         .main_shell
-                        .update(cx, |shell, cx| shell.start_new_chat_with_text(&text, cx));
+                        .update(cx, |shell, cx| shell.start_new_chat_from(&ws, text, cx));
                     crate::main_window::show(main_window, cx);
                 },
             ))
@@ -1278,6 +1277,15 @@ fn icon(name: IconName, sz: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
         .flex_none()
         .text_color(color)
 }
+
+/// `popOutSession`'s toast (ChatSurface.tsx:1529), without its advice about
+/// the browser's pop-up blocker.
+pub const NO_WINDOW: &str = "Couldn't open a new window. Try again.";
+
+/// Tests: the system opens no pop-out.
+pub struct NoWindows;
+
+impl gpui_kit::Global for NoWindows {}
 
 impl Shell {
     /// Open detached chat windows tracked by this shell.
@@ -1328,6 +1336,12 @@ impl Shell {
         from: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.asks_before_chat(workspace, OnYes::Dock(from), cx)
+    }
+
+    /// [`Self::asks_before_docking`] for anything that takes the main window
+    /// to `workspace`'s chat: `yes` is done after a yes.
+    fn asks_before_chat(&mut self, workspace: &str, yes: OnYes, cx: &mut Context<Self>) -> bool {
         if self.chat_page().as_deref() == Some(workspace) {
             return false;
         }
@@ -1336,11 +1350,24 @@ impl Shell {
         };
         self.confirm = Some(Confirm {
             message: format!("Discard unsaved changes to {what}?"),
-            yes: OnYes::Dock(from),
+            yes,
         });
         crate::main_window::show(self.main_window, cx);
         cx.notify();
         true
+    }
+
+    /// "Start New Chat With\u{2026}", "Explain This" and "Summarize This" in a
+    /// pop-out: a new chat in that one's workspace, in the main window (the
+    /// web page has nobody listening there).
+    fn start_new_chat_from(&mut self, workspace: &str, text: String, cx: &mut Context<Self>) {
+        let yes = OnYes::NewChat {
+            workspace: workspace.to_owned(),
+            text: text.clone(),
+        };
+        if !self.asks_before_chat(workspace, yes, cx) {
+            self.start_new_chat_in(workspace, &text, cx);
+        }
     }
 
     /// The question's yes.
@@ -1356,11 +1383,9 @@ impl Shell {
         });
     }
 
-    /// Takes `id` out of the main window, for the window it has or gets: its
-    /// tab, its place in the split pane and the chat.
-    fn hand_out(&mut self, ws: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // What is typed is on its way to the draft before the new window's
-        // box reads it (GF520).
+    /// What is typed in `id`'s box is on its way to the draft before the
+    /// pop-out's box reads it (GF520).
+    fn hand_over_text(&self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         for composer in [self.composer(), self.split_composer()]
             .into_iter()
             .flatten()
@@ -1369,7 +1394,11 @@ impl Shell {
                 composer.update(cx, |c, cx| c.leave_session(window, cx));
             }
         }
+    }
 
+    /// Takes `id` out of the main window, for the window it has: its tab, its
+    /// place in the split pane and the chat.
+    fn hand_out(&mut self, ws: &str, id: &str, cx: &mut Context<Self>) {
         // Move, not copy: remove from the main strip (and close split if it
         // was the split pane's session) so the main window releases its write
         // lock on this session.
@@ -1418,7 +1447,8 @@ impl Shell {
             {
                 // The main window had it too: now that window alone (GF526).
                 if let Some(ws) = ws {
-                    self.hand_out(&ws, id, window, cx);
+                    self.hand_over_text(id, window, cx);
+                    self.hand_out(&ws, id, cx);
                 }
                 existing.view.update(cx, |v, cx| v.claim_again(cx));
                 return true;
@@ -1430,7 +1460,7 @@ impl Shell {
             return false;
         };
         let title = crate::screens::pane_title(self, Some(id));
-        self.hand_out(&ws, id, window, cx);
+        self.hand_over_text(id, window, cx);
 
         let init = DetachedChatInit {
             workspace_id: ws.clone(),
@@ -1457,13 +1487,19 @@ impl Shell {
             cx,
         )));
         let options = chat_window_options(Some(os_title(&title)), bounds);
-        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| DetachedChatWindow::new(init, window, cx))
-        });
+        let opened = if cx.has_global::<NoWindows>() {
+            Err(anyhow::anyhow!("no window"))
+        } else {
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| DetachedChatWindow::new(init, window, cx))
+            })
+        };
 
         match opened {
             Ok((handle, view)) => {
                 let _ = handle.update(cx, |_, w, _| w.activate_window());
+                self.hand_out(&ws, id, cx);
+                view.update(cx, |v, cx| v.claim_again(cx));
                 self.detached_chats.insert(DetachedChatEntry {
                     workspace_id: ws,
                     session_id: id.to_owned(),
@@ -1475,6 +1511,9 @@ impl Shell {
             }
             Err(e) => {
                 eprintln!("[chat-window] failed to open detached window: {e:#}");
+                // The tab stays, its box bound again at the next draw.
+                self.chat_toast_for(NO_WINDOW.into(), Some(4000.), cx);
+                cx.notify();
                 false
             }
         }

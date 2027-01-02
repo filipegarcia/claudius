@@ -184,8 +184,8 @@ pub struct Confirm {
 /// What a yes to a [`Confirm`] does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OnYes {
-    /// "Close all tabs" of this workspace.
-    CloseAll(String),
+    /// "Close all tabs" of this workspace: these, which the question counted.
+    CloseAll(String, Vec<String>),
     /// Leaves the unsaved text (`unsaved.rs`).
     Leave(crate::unsaved::Leaving),
     /// The header's Clear of this session (`chat_banners.rs`).
@@ -193,6 +193,8 @@ pub enum OnYes {
     /// "Move to main window" of the chat in this window goes on
     /// (`chat_window.rs`).
     Dock(gpui_kit::AnyWindowHandle),
+    /// A new chat in this workspace, asked for in a pop-out.
+    NewChat { workspace: String, text: String },
     /// Nothing: About only tells (`menu_bar.rs`).
     About,
 }
@@ -1233,9 +1235,6 @@ impl Shell {
     /// opens a fresh session seeded with `text` via `initialDraftText`
     /// (`createNewSessionWithDraft`).
     pub fn start_new_chat_with_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if text.is_empty() {
-            return;
-        }
         let Some(ws) = self
             .state
             .route()
@@ -1245,7 +1244,16 @@ impl Shell {
         else {
             return;
         };
-        if !self.state.on_chat() {
+        self.start_new_chat_in(&ws, text, cx);
+    }
+
+    /// [`Self::start_new_chat_with_text`] in `ws`, the main window on its chat.
+    pub(crate) fn start_new_chat_in(&mut self, ws: &str, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let ws = ws.to_owned();
+        if self.chat_page().as_deref() != Some(ws.as_str()) {
             let ws_nav = ws.clone();
             self.act(cx, move |s| {
                 s.navigate(Route::page(&ws_nav, WorkspacePage::Chat { session: None }))
@@ -2025,9 +2033,11 @@ impl Shell {
                     .detach();
                 }
                 Effect::ConfirmCloseAll { workspace, message } => {
+                    let strip = self.state.strip(&workspace);
+                    let tabs = strip.map(|s| s.closable()).unwrap_or_default();
                     self.confirm = Some(Confirm {
                         message,
-                        yes: OnYes::CloseAll(workspace),
+                        yes: OnYes::CloseAll(workspace, tabs),
                     });
                 }
                 Effect::CheckWorkspace { id, ask } => {
@@ -2784,8 +2794,8 @@ impl Shell {
         {
             match c.yes {
                 OnYes::Leave(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
-                OnYes::CloseAll(workspace) => {
-                    let effects = self.state.close_all_confirmed(&workspace);
+                OnYes::CloseAll(workspace, tabs) => {
+                    let effects = self.state.close_counted(&workspace, &tabs);
                     self.run(effects, cx);
                 }
                 // Another chat may be shown by now.
@@ -2795,6 +2805,9 @@ impl Shell {
                     }
                 }
                 OnYes::Dock(from) => self.dock_confirmed(from, cx),
+                OnYes::NewChat { workspace, text } => {
+                    self.start_new_chat_in(&workspace, &text, cx);
+                }
                 OnYes::About => {}
             }
         }
@@ -2861,14 +2874,20 @@ impl Shell {
             self.strip_width = w;
             changed = true;
         }
+        let vertical = self.tab_placement().vertical();
         for (id, w) in widths {
-            if w > 0.
-                && self
-                    .tab_widths
-                    .get(&id)
-                    .is_none_or(|old| (old - w).abs() > 0.5)
-            {
-                self.tab_widths.insert(id, w);
+            let heights = &mut self.chrome.tab_scroll.heights;
+            let old = if vertical {
+                heights.get(&id)
+            } else {
+                self.tab_widths.get(&id)
+            };
+            if w > 0. && old.is_none_or(|old| (old - w).abs() > 0.5) {
+                if vertical {
+                    heights.insert(id, w);
+                } else {
+                    self.tab_widths.insert(id, w);
+                }
                 changed = true;
             }
         }
@@ -2877,18 +2896,18 @@ impl Shell {
         }
     }
 
-    /// Recomputes the horizontal strip's scroll position, edge fades, and
+    /// Recomputes the strip's scroll position along its axis, edge fades, and
     /// out-of-view tab ids (the overflow chevron's jump list); returns whether
     /// any of them changed.
     pub(crate) fn refit(&mut self) -> bool {
-        // The column scrolls vertically: no tab hides behind the chevron.
-        if self.tab_placement().vertical() {
+        let vertical = self.tab_placement().vertical();
+        if self.chrome.tab_scroll.vertical != vertical {
+            // Another axis: nothing measured holds, and the active tab shows.
             let s = &mut self.chrome.tab_scroll;
-            let changed = !self.hidden.is_empty() || s.fade_left || s.fade_right;
-            self.hidden.clear();
-            s.fade_left = false;
-            s.fade_right = false;
-            return changed;
+            s.vertical = vertical;
+            s.view_width = 0.;
+            s.scroll_x = 0.;
+            s.manual_scroll = false;
         }
         let (tabs, active) = match self.state.chat_workspace() {
             Some(ws) => match self.state.strip(&ws.id) {
@@ -2899,7 +2918,7 @@ impl Shell {
         };
         let view_width = if self.chrome.tab_scroll.view_width > 0. {
             self.chrome.tab_scroll.view_width
-        } else if self.strip_width > 0. {
+        } else if !vertical && self.strip_width > 0. {
             (self.strip_width - crate::tabs::TRAILER_PX).max(0.)
         } else {
             0.
@@ -2916,19 +2935,21 @@ impl Shell {
             return changed;
         }
 
-        // Lay out all tabs horizontally (`gap(1px)`) to compute content width
+        // Lay out all tabs (`gap(1px)` in the top strip) to compute content width
         // and each tab's `[start, start + size)` along the scroll axis.
         let mut cursor = 0.0f32;
         let mut items: Vec<(&str, f32, f32)> = Vec::with_capacity(tabs.len());
         for (i, id) in tabs.iter().enumerate() {
-            if i > 0 {
+            if i > 0 && !vertical {
                 cursor += 1.0;
             }
-            let w = self
-                .tab_widths
-                .get(id)
-                .copied()
-                .unwrap_or(crate::tabs::UNMEASURED_PX);
+            let w = if vertical {
+                let heights = &self.chrome.tab_scroll.heights;
+                heights.get(id).copied().unwrap_or(32.)
+            } else {
+                let w = self.tab_widths.get(id).copied();
+                w.unwrap_or(crate::tabs::UNMEASURED_PX)
+            };
             items.push((id.as_str(), cursor, w));
             cursor += w;
         }
@@ -2966,8 +2987,13 @@ impl Shell {
         s.scroll_x = scroll_x;
         s.fade_left = fade_left;
         s.fade_right = fade_right;
+        let (x, y) = if vertical {
+            (0., -scroll_x)
+        } else {
+            (-scroll_x, 0.)
+        };
         s.handle
-            .set_offset(gpui_kit::point(gpui_kit::px(-scroll_x), gpui_kit::px(0.)));
+            .set_offset(gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)));
         self.hidden = hidden;
         changed
     }
@@ -2977,6 +3003,21 @@ impl Shell {
     }
 }
 
+/// A listener that does nothing while a question is up that stands in for a
+/// blocking `confirm()`: the page behind it took no key or menu item either
+/// (GF201). It still takes the action, which would go on to the app-wide
+/// handlers.
+pub(crate) fn unasked<A>(
+    cx: &mut Context<Shell>,
+    f: impl Fn(&mut Shell, &A, &mut Window, &mut Context<Shell>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+    cx.listener(move |this: &mut Shell, a: &A, window, cx| {
+        if !this.confirm_open(cx) {
+            f(this, a, window, cx);
+        }
+    })
+}
+
 /// Every shortcut's action handler on the shell's root element.
 pub(crate) fn on_actions(
     el: gpui_kit::Div,
@@ -2984,7 +3025,7 @@ pub(crate) fn on_actions(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     macro_rules! on {
         ($el:expr, $action:ty, |$this:ident, $cx:ident| $body:expr) => {
-            $el.on_action(cx.listener(|$this: &mut Shell, _: &$action, _, $cx| $body))
+            $el.on_action(unasked(cx, |$this: &mut Shell, _: &$action, _, $cx| $body))
         };
     }
     let el = el.key_context(shortcuts::CONTEXT);
@@ -3084,33 +3125,31 @@ pub(crate) fn on_actions(
         this.cycle_focus(cx);
     });
     // The overlays (U10a).
-    let el = el.on_action(
-        cx.listener(|this: &mut Shell, _: &ToggleCommandPalette, w, cx| {
-            this.toggle_command_palette(w, cx)
-        }),
-    );
-    let el = el.on_action(
-        cx.listener(|this: &mut Shell, _: &ToggleCheatsheet, w, cx| this.toggle_cheatsheet(w, cx)),
-    );
+    let el = el.on_action(unasked(cx, |this, _: &ToggleCommandPalette, w, cx| {
+        this.toggle_command_palette(w, cx)
+    }));
+    let el = el.on_action(unasked(cx, |this, _: &ToggleCheatsheet, w, cx| {
+        this.toggle_cheatsheet(w, cx)
+    }));
     // `claudius:open-pane-labels` (U32).
-    let el = el.on_action(cx.listener(crate::pane_labels::on_open));
+    let el = el.on_action(unasked(cx, crate::pane_labels::on_open));
     // The right-click menu's chat moves (U18c2).
-    let el = el.on_action(cx.listener(
+    let el = el.on_action(unasked(
+        cx,
         |this: &mut Shell, a: &claudius_context_menu::native::StartNewChatWithText, _, cx| {
             this.start_new_chat_with_text(&a.text, cx);
         },
     ));
-    let el = el.on_action(cx.listener(
+    let el = el.on_action(unasked(
+        cx,
         |this: &mut Shell, a: &claudius_context_menu::native::AppendToComposer, window, cx| {
             this.append_to_composer(&a.text, window, cx);
         },
     ));
-    el.on_action(
-        cx.listener(|this: &mut Shell, _: &CycleAppearance, window, cx| {
-            let next = this.appearance.next();
-            this.set_appearance(next, window, cx);
-        }),
-    )
+    el.on_action(unasked(cx, |this, _: &CycleAppearance, window, cx| {
+        let next = this.appearance.next();
+        this.set_appearance(next, window, cx);
+    }))
     .id("claudius-shell")
 }
 

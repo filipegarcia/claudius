@@ -237,6 +237,8 @@ pub struct StatusLineView {
     width: f32,
     /// The window's width at the last render (Tailwind's `sm:`).
     pub(crate) viewport: f32,
+    /// Its height.
+    viewport_h: f32,
     /// The window it was last drawn in, whose Escape closes its popover.
     drawn_in: Option<WindowId>,
     pub(crate) open: Option<Popup>,
@@ -334,6 +336,7 @@ impl StatusLineView {
             props: None,
             width: 0.,
             viewport: 0.,
+            viewport_h: 0.,
             drawn_in: None,
             open: None,
             picker_anchor: PickerAnchor::Chip,
@@ -729,7 +732,9 @@ impl StatusLineView {
     pub fn frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A press's click-outside and its trigger have both run by now.
         self.seams.downed_out = None;
-        self.viewport = f32::from(window.viewport_size().width);
+        let viewport = window.viewport_size();
+        self.viewport = f32::from(viewport.width);
+        self.viewport_h = f32::from(viewport.height);
         self.drawn_in = Some(window.window_handle().window_id());
         self.ensure_model_search(window, cx);
     }
@@ -1802,7 +1807,8 @@ fn model_panel(
         PickerAnchor::Chip => panel.left_0().w(px(320.)),
         PickerAnchor::Card => panel.right_0().w_full().min_w(px(CARD_PICKER_MIN_W)),
     }
-    .max_h(px(560.))
+    // `max-h-[70vh]` (ModelPicker.tsx).
+    .max_h(px(this.viewport_h * 0.7))
     .overflow_y_scroll()
     .rounded(px(6.))
     .border_1()

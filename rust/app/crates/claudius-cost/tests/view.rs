@@ -807,3 +807,47 @@ fn a_long_error_leaves_the_header_s_buttons_alone() {
         &["cost-account-usage", "cost-refresh"],
     );
 }
+
+/// GF601: in a narrow window both tables scroll sideways, so the session's
+/// link and the last column are reached.
+#[test]
+fn the_tables_scroll_sideways_in_a_narrow_window() {
+    let mut app = app();
+    let data = FixtureCostData::demo_at(NOW);
+    let mut report = claudius_cost::fixture::demo_report(NOW);
+    report.accounts_configured = 2.0;
+    report.by_session.truncate(3);
+    let link: &'static str =
+        Box::leak(format!("cost-session-{}", report.by_session[0].session_id).into_boxed_str());
+    data.set_cost(claudius_cost::fixture::Answer::Ready(Ok(report)));
+    let mut ui = open(&mut app, data);
+    let wheel = |ui: &mut Ui, frame: gpui::Bounds<gpui::Pixels>, x: f32| {
+        ui.cx.simulate_event(gpui::ScrollEvent {
+            position: frame.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(x), px(0.))),
+            ..Default::default()
+        });
+        ui.settle();
+    };
+    for w in [800., 617.] {
+        ui.cx.simulate_resize(size(px(w), px(3000.)));
+        ui.settle();
+        // The session's link has room, and the Cost column is reached.
+        let frame = ui.cx.debug_bounds("cost-sessions-scroll").unwrap();
+        let session = ui.cx.debug_bounds(link).unwrap();
+        assert!(session.size.width >= px(130.), "{w}: {session:?}");
+        let cost = |ui: &mut Ui| ui.cx.debug_bounds("cost-sort-totalUsd").unwrap();
+        assert!(cost(&mut ui).right() > frame.right(), "{w}");
+        wheel(&mut ui, frame, -2000.);
+        let end = cost(&mut ui).right();
+        assert!(end <= frame.right() + px(0.5), "{w}: {end:?} in {frame:?}");
+        wheel(&mut ui, frame, 2000.);
+
+        let frame = ui.cx.debug_bounds("loops-scroll").unwrap();
+        wheel(&mut ui, frame, -2000.);
+        let row = ui.cx.debug_bounds("loops-breakdown-row").unwrap();
+        assert!(row.size.width >= px(590.), "{w}: {row:?}");
+        assert!(row.right() <= frame.right() + px(0.5), "{w}: {row:?}");
+        wheel(&mut ui, frame, 2000.);
+    }
+}

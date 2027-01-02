@@ -449,3 +449,125 @@ fn scrollable_horizontal_strip_wheel_fades_chevron_and_auto_scroll() {
     );
     cx.pointer_up(point(right_edge, strip.center().y));
 }
+
+/// GF99, GF585: the column with more tabs than fit.
+#[test]
+fn a_column_of_40_tabs_follows_lists_and_scrolls() {
+    let mut app = app();
+    let (_data, shell, cx) = open(&mut app);
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            for i in 0..34 {
+                let id = format!("extra-{i}");
+                s.update_state(cx, |st| st.add_split_tab(W1, &id));
+            }
+        })
+    });
+    set(&shell, cx, TabPlacement::Left);
+    let all = tabs(&shell, cx);
+    assert!(all.len() >= 40);
+    let hidden = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
+    let end = all.len() - 1;
+    assert!(hidden(cx).contains(&all[end]));
+    assert!(cx.drawn("tabs-overflow") && cx.drawn("tab-strip-fade-bottom"));
+
+    // Its menu opens upward, and its last row is reached.
+    cx.click("tabs-overflow");
+    let menu = cx.bounds("tabs-overflow-menu");
+    assert!(menu.top() >= px(0.) && menu.bottom() <= cx.bounds("tabs-overflow").top());
+    let wheel = |cx: &mut VisualTestContext, at, y: f32| {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(y))),
+            ..Default::default()
+        });
+        cx.settle();
+    };
+    wheel(cx, menu.center(), -5000.);
+    let last = cx.bounds(&format!("overflow-{end}"));
+    assert!(last.bottom() <= menu.bottom(), "{last:?} in {menu:?}");
+    cx.click(&format!("overflow-{end}"));
+
+    // The tab picked there is scrolled to, and the first ones are listed.
+    assert!(!hidden(cx).contains(&all[end]));
+    assert!(hidden(cx).contains(&all[0]));
+    let column = cx.bounds("session-tabs-left");
+    let tab = cx.bounds(&format!("tab-{end}"));
+    assert!(column.top() <= tab.top() && tab.bottom() <= cx.bounds("tabs-new").top());
+
+    // The wheel: once per turn, and back to the start.
+    let at = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).tab_strip_scroll_x());
+    let from = at(cx);
+    wheel(cx, tab.center(), 64.);
+    assert_eq!(at(cx), from - 64.);
+    let moved = cx.bounds(&format!("tab-{end}")).top() - tab.top();
+    assert_eq!(moved, px(64.));
+    wheel(cx, tab.center(), 5000.);
+    assert!(!hidden(cx).contains(&all[0]));
+    assert!(hidden(cx).contains(&all[end]));
+
+    // A tab held at the column's end.
+    let first = cx.bounds("tab-1").center();
+    cx.pointer_down(first);
+    cx.pointer_move(first + point(px(0.), px(10.)));
+    let end_zone = cx.bounds("tabs-new").top() - px(4.);
+    cx.pointer_move(point(first.x, end_zone));
+    assert!(cx.read(|cx| shell.read(cx).tab_strip_scroll_x()) > 0.);
+    cx.pointer_up(first);
+
+    // Above the chat again, the strip has its own position.
+    set(&shell, cx, TabPlacement::Top);
+    assert!(!hidden(cx).contains(&all[end]));
+}
+
+/// GF585: the top strip's menu of 30 and more.
+#[test]
+fn the_hidden_tabs_menu_scrolls() {
+    let mut app = app();
+    let (_data, shell, cx) = open(&mut app);
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            for i in 0..34 {
+                let id = format!("extra-{i}");
+                s.update_state(cx, |st| st.add_split_tab(W1, &id));
+            }
+        })
+    });
+    cx.simulate_resize(size(px(1100.), px(395.)));
+    cx.settle();
+    cx.click("tabs-overflow");
+    let menu = cx.bounds("tabs-overflow-menu");
+    assert!(menu.bottom() <= px(395.), "{menu:?}");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: menu.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-5000.))),
+        ..Default::default()
+    });
+    cx.settle();
+    let end = tabs(&shell, cx).len() - 1;
+    let last = cx.bounds(&format!("overflow-{end}"));
+    assert!(last.bottom() <= menu.bottom(), "{last:?} in {menu:?}");
+}
+
+/// GF584: both rails reach their last tile in a short window.
+#[test]
+fn the_rails_scroll_in_a_short_window() {
+    let mut app = app();
+    let (_data, _shell, cx) = open(&mut app);
+    for (rail, last, w) in [
+        ("nav-rail", "nav-nav.workspace", 800.),
+        ("workspace-rail", "claudius-version", 1100.),
+    ] {
+        cx.simulate_resize(size(px(w), px(395.)));
+        cx.settle();
+        let at = cx.bounds(rail);
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-5000.))),
+            ..Default::default()
+        });
+        cx.settle();
+        let tile = cx.bounds(last);
+        assert!(tile.bottom() <= at.bottom(), "{last}: {tile:?} in {at:?}");
+    }
+}
