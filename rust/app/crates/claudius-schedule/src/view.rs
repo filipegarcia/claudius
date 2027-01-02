@@ -1076,10 +1076,11 @@ impl Render for ScheduleScreen {
         // `sticky top-0`: the header's place in the aside is under the loops
         // group (the scroll's first item, from the last layout).
         let stuck = self.aside_scroll.bounds_for_item(0).is_some_and(|loops| {
-            jobs_header_stuck(
-                f32::from(loops.size.height),
-                -f32::from(self.aside_scroll.offset().y),
-            )
+            // A wheel's offset isn't limited to the list until it is laid
+            // out (GF917).
+            let max = self.aside_scroll.max_offset().y.max(px(0.));
+            let top = (-self.aside_scroll.offset().y).min(max);
+            jobs_header_stuck(f32::from(loops.size.height), f32::from(top))
         });
         // While pinned at the top of the aside, keep the header's height
         // clear so Shift-Tab back up reveals jobs below it (U22k2g).
