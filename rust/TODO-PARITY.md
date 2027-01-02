@@ -1068,7 +1068,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA80: 27 direct calls (list in GA80's report). Worse than filed: on plain `http://` a failed MCP server, one that needs sign-in, or Stop with queued messages replaces the whole page with "Something went wrong"; by reading. Fix: one helper that builds a v4 UUID from `crypto.getRandomValues`, and one copy helper with a fallback.
   - Accept also: those three don't crash the page. Electron's remote mode on an `http://` address has the same problem.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the fault is in the TS, web page, Electron or scripts, which this port doesn't change.
-- [ ] **GF505** Claudius says an MCP server needs a sign-in but offers no way to do it: the MCP page has only Reconnect. From another computer the CLI's sign-in returns to `localhost` and fails. Medium to high priority. Both versions, the user decides. Found by GA69.
+- [~] **GF505** Claudius says an MCP server needs a sign-in but offers no way to do it: the MCP page has only Reconnect. From another computer the CLI's sign-in returns to `localhost` and fails. Medium to high priority. Both versions, the user decides. Found by GA69.
   - TS: `app/[workspaceId]/mcp/page.tsx`. Rust: `claudius-mcp/src/view.rs`. The SDK has `mcpAuthenticate` and `mcpSubmitOAuthCallbackUrl`, but not in its types. Accept: a "Sign in" button and a box for the returned address; it finishes from another computer.
 - [x] **GF506** For a workspace opened through a symlink, or on macOS with an accented folder name stored decomposed, Claudius looks in another project folder than the CLI: Cost and transcript search are empty, "Move sessions" finds nothing, and memories saved on the Memory page never reach Claude. In a linked worktree the Memory page also shows another folder than the CLI's. Medium to high priority. Both versions, the user decides; see GA46. Found by GA69.
   - TS: `encodeProjectDir` in `auto-memory.ts` and its callers. Rust: `paths::encode_project_dir`; `sessions_list.rs` already has the right rule. Accept: one chat in such a workspace shows in Cost, search and Move sessions, a saved memory is read by the next chat, and data under the old names is still found.
@@ -1834,7 +1834,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
 - [x] **GF846** A security fix, both versions, medium priority: the user decides. Details are held locally. Found by GA142.
   - Done 2027-01-02 in 850daafbe. Full check: fmt and clippy clean in both workspaces, 2,637 backend and 7,543 native tests passed.
-- [ ] **GF854** Logging out, shutting down, Quit in the Dock and closing the last window stop running work without a question or a note. Medium priority; with GF406. Both desktop versions, the user decides: leave it, ask only while something runs, or say at the next start which turns were cut. Found by GA143, by reading.
+- [~] **GF854** Logging out, shutting down, Quit in the Dock and closing the last window stop running work without a question or a note. Medium priority; with GF406. Both desktop versions, the user decides: leave it, ask only while something runs, or say at the next start which turns were cut. Found by GA143, by reading.
 - [x] **GF856** When the Rust server can write neither stdout nor stderr (full disk under `make up`, Electron gone, terminal closed), every log line panics: a failing route drops the connection, a background task ends, and a shutdown can skip its whole clean-up, so locks, `!` shells and previews can stay. High priority, Rust only. Found by GA122, by reading and with a small stand-in program.
   - Cause: `logging.rs` leaves tracing-subscriber's `log_internal_errors` on, which calls `eprintln!`; `main.rs` logs "shutting down" before `begin_exit()`. Node ignores such errors. Fix: turn it off, no bare `eprintln!` in the server, and `begin_exit()` before the log line.
   - Accept: closing all three pipes at once ends the CLI with SIGTERM, removes locks and previews and exits 0; with both outputs on a closed pipe a failing route still answers its 500, a message is still sent, and SIGTERM shuts down cleanly. `stdin_lifeline.rs` keeps the outputs open and misses this.
@@ -2019,7 +2019,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Done 2027-01-01 in 59708b931. Full check: fmt and clippy clean in both workspaces, 2,391 backend and 7,343 native tests passed.
 - [-] **GF954** A limit for the in-app browser, low priority; both versions, the user decides. Details are held locally. Found by GA158.
   - Closed 2026-12-31 (user: the current version works fine, so the Rust may copy it): the Rust already behaves like the current version. Not fixed in either.
-- [ ] **GF955** CI compiles the two WebKit checks of the native previews and the in-app browser (`examples/preview_guard.rs`, `browser_guard.rs`) but never runs them. Low priority. Found by GA158. Accept: the macOS job runs both, without a window, and fails when one doesn't end with `ok`.
+- [~] **GF955** CI compiles the two WebKit checks of the native previews and the in-app browser (`examples/preview_guard.rs`, `browser_guard.rs`) but never runs them. Low priority. Found by GA158. Accept: the macOS job runs both, without a window, and fails when one doesn't end with `ok`.
 - [x] **GF958** Git page: Commit also commits files that are staged but not ticked, and Commit & Push pushes them; the button still says "Commit 1 file". A partly staged file that is ticked goes in whole, and after a refused commit your staged/unstaged split is gone. High priority; both versions, the user decides. Found by GA135; run.
   - TS: `git/commit/route.ts`, `commitStaged` in `lib/server/git.ts`, `onCommit` in `git/page.tsx`. Rust: `commit_staged` in `claudius-core/src/git.rs`, `commit` in `claudius-git/src/page.rs`. Smallest fix: ask first and name those files. `git commit --only` has four traps (formatting hooks, renames, merges, new files), listed in the audit.
   - Accept: with `b` staged and only `a` ticked the commit holds only `a`, or the question named `b`; after a refused commit `git status --porcelain` is as before.
@@ -2519,7 +2519,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Check the plan card's buttons and minimized pill for tooltips as well (GA02).
   - GA13 settles the open question: neither the native permission card nor the plan card has any tooltip.
   - Done 2027-01-02 in 6c9da4f45. Full check: fmt and clippy clean in both workspaces, 2,679 backend and 7,685 native tests passed.
-- [ ] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
+- [~] **GF11** No OS notifications or badges on Windows and Linux: `claudius-os-notifications` uses `NoDesktop` there. Needed before native packages for those platforms (TODO.md U20h).
 - [~] **GF12** Dictation looks macOS-only: `claudius-audio-mac` is the only microphone crate. Unconfirmed; check the non-macOS build path first. Same timing as GF11.
   - GA11: confirmed. Windows and Linux builds of the native app show no button and no reason (`platform_audio()` returns `None` off macOS); Electron has dictation on both. Needed before those packages. Accept: dictation works there, or the app says it is not available.
 - [x] **GF14** The docked "auto mode blocked this" permission card is never shown, so the user can't see or allow a blocked action. High priority. Found by GA01.
@@ -3732,9 +3732,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [x] **GF607** macOS, zoomed out: Back and Forward slide under the window's close, minimize and full screen buttons, so a click on Back can minimize the window. Medium priority; do it with GF606. Found by GA93, by arithmetic.
   - Rust: `padding_left()` in `traffic_lights.rs` is 78 logical px; it needs `max(78, 78 / zoom)`. Accept: at levels -3, -2, -1, 0 and 4 Back's left edge is at least 78 points from the window's edge, the title in a pop-out too.
   - Done 2027-01-02 in 92ff8bbed. Full check: fmt and clippy clean in both workspaces, 2,679 backend and 7,685 native tests passed.
-- [ ] **GF608** Linux on Wayland: HTML previews and the in-app browser can't open at any zoom; a link opens a window that closes at once. Medium priority, before Linux packages (U20h), after GF610. Found by GA93, by reading.
+- [~] **GF608** Linux on Wayland: HTML previews and the in-app browser can't open at any zoom; a link opens a window that closes at once. Medium priority, before Linux packages (U20h), after GF610. Found by GA93, by reading.
   - Fix: start in X11 mode, or keep Wayland and use the system browser. Accept: a preview shows its page or a clear message, and a link always opens somewhere.
-- [ ] **GF609** Linux on Wayland, zoomed, where the desktop draws no frame: the right and bottom edges can't resize the window, and strips in the middle can. Medium priority, with U20h. Found by GA93.
+- [~] **GF609** Linux on Wayland, zoomed, where the desktop draws no frame: the right and bottom edges can't resize the window, and strips in the middle can. Medium priority, with U20h. Found by GA93.
   - `window_border.rs` in the vendored gpui-component mixes points and logical pixels; use `viewport_size()`.
 - [ ] **GF610** Security fix, native Linux only (no package ships yet), medium to high priority: before GF608 and before Linux packages. Details are held locally until it is fixed. Found by GA93.
 - [~] **GF611** Windows: the window buttons shrink and grow with the zoom; at the lowest level they stop working. Low priority. Found by GA93.
@@ -3754,7 +3754,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Done 2027-01-02 in f62682acc. Full check: fmt and clippy clean in both workspaces, 2,672 backend and 7,608 native tests passed.
 - [x] **GF617** No scrollbar on native pages, side lists, overlays and cards, so nothing shows that there is more. Low to medium priority, one task. Found by GA97.
   - Done 2027-01-02 in fc0fa5647 and cb7180037. Full check: fmt and clippy clean in both workspaces, 2,679 backend and 7,685 native tests passed.
-- [ ] **GF618** Provider snippets on Usage are cut off, and MCP "Raw config" and scheduled run events wrap, where the web scrolls sideways. Low priority; do it with GF272. Found by GA97.
+- [~] **GF618** Provider snippets on Usage are cut off, and MCP "Raw config" and scheduled run events wrap, where the web scrolls sideways. Low priority; do it with GF272. Found by GA97.
 - [x] **GF620** Permission card: scroll the focused control into view and let the keyboard scroll the request. Security fix, native only, medium priority; do it with GF603 and GF580. Details are held locally until it is fixed. Found by GA97.
   - Claimed 2026-12-31 with GF580.
   - Fixed and reviewed 2026-12-31, not pushed yet: fixed, tests in `permission_reading.rs` and `prompt_field.rs`. Waits for the combined check.
