@@ -848,11 +848,13 @@ function regHelpers() {
   // reg.exe reports a missing key or value on stderr, exit 1: the SDK counts
   // that as answered.
   const missing = { err: "ERROR: The system was unable to find the specified registry key or value.\r\n", code: 1 };
-  return { value, v, missing, big: 2 * 1024 * 1024 };
+  // The same answer from a German reg.exe: the SDK doesn't know its text.
+  const fehlt = { err: "FEHLER: Der angegebene Registrierungsschl\u00fcssel bzw. Wert wurde nicht gefunden.\r\n", code: 1 };
+  return { value, v, missing, fehlt, big: 2 * 1024 * 1024 };
 }
 
 function registryCases() {
-  const { value, v, missing, big } = regHelpers();
+  const { value, v, missing, fehlt, big } = regHelpers();
   return [
     ["reg_hklm_only", { registry: { hklm: v({ deniedModels: ["h"], availableModelsMatch: "exact" }) } }],
     ["reg_hkcu_only", { registry: { hklm: missing, hkcu: v({ deniedModels: ["u"], modelPricing: { multiplier: 3 } }) } }],
@@ -887,6 +889,9 @@ function registryCases() {
     // 0.3.312 adds `attributionProjectPolicy` to the admin-only keys, so an
     // HKCU value holding only that is no managed source at all.
     ["reg_hkcu_attribution_project_policy_dropped", { registry: { hklm: missing, hkcu: v({ attributionProjectPolicy: { default: "claude_proj_x" } }) } }],
+    // `lockedEffortLevel` (0.3.358): an admin source's only.
+    ["reg_hkcu_locked_effort_level_dropped", { registry: { hklm: missing, hkcu: v({ lockedEffortLevel: "high" }) } }],
+    ["reg_hklm_locked_effort_level_kept", { registry: { hklm: v({ lockedEffortLevel: "high" }), hkcu: v({ deniedModels: ["u"] }) } }],
     ["reg_hkcu_admin_only_keys_only_dropped", { registry: { hklm: missing, hkcu: v({ managedMcpServers: {}, isolation: {}, appendPlugins: ["p"] }) } }],
     ["reg_hklm_attribution_project_policy_kept", { registry: { hklm: v({ attributionProjectPolicy: { default: "claude_proj_x" } }), hkcu: v({ deniedModels: ["u"] }) } }],
     // VWe: a file tier that binds shuts HKCU out at load time.
@@ -914,6 +919,7 @@ function registryCases() {
     // started don't count. HKCU's query never does.
     ["reg_hklm_exit_2_unanswered", { registry: { hklm: { err: "ERROR: Access is denied.\r\n", code: 2 }, hkcu: v({ deniedModels: ["u"] }) } }],
     ["reg_hklm_exit_1_without_message", { registry: { hklm: { code: 1 }, hkcu: v({ deniedModels: ["u"] }) } }],
+    ["reg_exit_1_in_another_language", { registry: { hklm: fehlt, hkcu: fehlt } }],
     ["reg_hklm_killed_unanswered", { registry: { hklm: { signal: "KILL" } }, files: { [M]: J({ deniedModels: ["f"] }) } }],
     ["reg_hklm_timeout_unanswered", { registry: { hklm: { sleep: 6 }, hkcu: v({ deniedModels: ["u"] }) } }],
     ["reg_hkcu_exit_2_ignored", { registry: { hklm: missing, hkcu: { code: 2 } }, files: { [M]: J({ deniedModels: ["f"] }) } }],
@@ -1053,7 +1059,7 @@ function wslDetectionCases() {
 // if the hives answered and it loaded cleanly (unless nothing is in force,
 // off WSL), and a loss of policy only when seen twice in a row.
 function sequenceCases() {
-  const { value, v, missing, big } = regHelpers();
+  const { value, v, missing, fehlt, big } = regHelpers();
   const MIN = 60000;
   const HALF = 30 * MIN;
   const LOSS = 30000;
@@ -1141,6 +1147,19 @@ function sequenceCases() {
         { at: 3 * MIN + HALF + 1 },
         { at: 3 * MIN + 2 * HALF, registry: reg({ code: 1 }, deny("u3")) },
         { at: 3 * MIN + 2 * HALF },
+      ],
+    }],
+    // No key in either hive, said in another language: a burst as for any
+    // read without an answer, then one every 6 hours as for a missing key.
+    ["seq_exit_1_in_another_language_every_6_hours", {
+      steps: [
+        { at: 0, registry: reg(fehlt, fehlt) },
+        { at: MIN },
+        { at: 2 * MIN },
+        { at: 3 * MIN },
+        { at: 3 * MIN + HALF },
+        { at: 3 * MIN + 12 * HALF - 1 },
+        { at: 3 * MIN + 12 * HALF },
       ],
     }],
     ["seq_spawn_failure", {

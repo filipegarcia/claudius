@@ -4049,6 +4049,51 @@
       "regReads": 1
     },
     {
+      "name": "reg_hkcu_locked_effort_level_dropped",
+      "registry": {
+        "hklm": {
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "code": 1
+        },
+        "hkcu": {
+          "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"lockedEffortLevel\":\"high\"}\r\n\r\n"
+        }
+      },
+      "managed": null,
+      "origin": null,
+      "policy": {
+        "deniedModels": null,
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
+    },
+    {
+      "name": "reg_hklm_locked_effort_level_kept",
+      "registry": {
+        "hklm": {
+          "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"lockedEffortLevel\":\"high\"}\r\n\r\n"
+        },
+        "hkcu": {
+          "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+        }
+      },
+      "managed": null,
+      "origin": "hklm",
+      "policy": {
+        "deniedModels": null,
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
+    },
+    {
       "name": "reg_hkcu_admin_only_keys_only_dropped",
       "registry": {
         "hklm": {
@@ -4576,6 +4621,30 @@
         "deniedModels": [
           "u"
         ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
+    },
+    {
+      "name": "reg_exit_1_in_another_language",
+      "registry": {
+        "hklm": {
+          "err": "FEHLER: Der angegebene Registrierungsschlüssel bzw. Wert wurde nicht gefunden.\r\n",
+          "code": 1
+        },
+        "hkcu": {
+          "err": "FEHLER: Der angegebene Registrierungsschlüssel bzw. Wert wurde nicht gefunden.\r\n",
+          "code": 1
+        }
+      },
+      "managed": null,
+      "origin": null,
+      "policy": {
+        "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
       "pricing": null,
@@ -8896,6 +8965,161 @@
                 "u2"
               ]
             },
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_exit_1_in_another_language_every_6_hours",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "err": "FEHLER: Der angegebene Registrierungsschlüssel bzw. Wert wurde nicht gefunden.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "FEHLER: Der angegebene Registrierungsschlüssel bzw. Wert wurde nicht gefunden.\r\n",
+              "code": 1
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 2,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": false,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 3,
+            "answered": false,
+            "lastReadAt": 60000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 120000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 4,
+            "answered": false,
+            "lastReadAt": 120000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 180000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1980000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 21779999,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 21780000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 6,
+            "answered": false,
+            "lastReadAt": 21780000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
             "wslInherits": false
           }
         }
