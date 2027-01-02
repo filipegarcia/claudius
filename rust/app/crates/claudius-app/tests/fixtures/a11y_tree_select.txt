@@ -25,6 +25,7 @@ Window
     Link "Permissions" keys="⌘⌥P"
     Link "Workspace" keys="⌘⌥W"
   Main
+    Link "Chat"
     Label value="Settings" live=Off
     TextInput "Search settings" value="" placeholder="Search settings"
     Button "Refresh"
@@ -55,7 +56,7 @@ Window
     Label value="Previews" live=Off
     Label value="Show inline image and HTML previews in chat tool calls and the file browser." live=Off
     CheckBox "Show file previews — images (PNG, GIF, SVG, …) and rendered HTML" toggled=true
-    Label value="Stored in this app. Images render expanded by default; HTML renders collapsed. A..." live=Off
+    Label value="Stored in this app. Images render expanded by default; HTML renders collapsed. P..." live=Off
     Label value="Chat size" live=Off
     Label value="Reading-column width and base text size for the chat surface. Unset = automatic,..." live=Off
     Button "Fit" description="Set the column to the current width of the preview pane (a fixed size)"
@@ -72,8 +73,15 @@ Window
     Label value="13px" live=Off
     Label value="48px" live=Off
     Label value="LIVE PREVIEW" live=Off
-    Label value="How does it keep up with streaming?" live=Off
-    Label value="The transcript is a virtualized list over the chat state, with long rows folded." live=Off
+    Label value="Can you walk me through how the chat reading column is sized on big screens?" live=Off
+    Label value="Claude" live=Off
+    Label value="The column width and base text size are driven by two CSS variables — --chat-col..." live=Off
+    Label value="Let me check the current rule and confirm the override path lands on the right e..." live=Off
+    Label value="Edit" live=Off
+    Label value="app/globals.css" live=Off
+    Label value="Bash" live=Off
+    Label value="bun run lint app/globals.css" live=Off
+    Label value="Confirmed — the inline style on <html> beats the @media rule at every viewport, ..." live=Off
     Label value="Link target" live=Off
     Label value="Where clicked links open. Right-click still lets you override per-link." live=Off
     Button "Default browser Open links in your system browser (Safari, Chrome, Firefox, …)."

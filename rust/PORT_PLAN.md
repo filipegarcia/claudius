@@ -2042,6 +2042,54 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - A link to a file outside the workspace is one unbreakable plain text;
     reference links still look like links (GF277). Right-to-left text covers
     the question card only (GF134).
+  - The running cue puts its section at the top of the rail, without an
+    animation (GF289). One Restore files dialog shows at a time, in the order
+    they settled; the web stacks them (GF322).
+  - An MCP date field is a text box, checked at the submit (GF279). MCP "Open
+    link", HTML previews, the Git pull request badge and the sign-in page
+    follow Settings > Link target (GF144).
+  - The file the Files page opens again is a native addition; one that can't be
+    read is forgotten without an error (GF293). "Cancel import" has a tooltip
+    of its own (GF282), and the find bar keeps its regular expression button
+    (GF280).
+  - A file dragged in counts as the pointer's input in the vendored gpui, so a
+    drop right after a key press works (GF75).
+  - Tab in an AskUserQuestion with one question goes through the card's
+    controls; the TS's does nothing (GF333). Back and Forward win in every
+    field but the code editors (GF336).
+  - A Git conflict's new session gets a tab in the background when another tab
+    was picked meanwhile (`Effect::SeedElsewhere`; GF481). Discard, Rollback,
+    Remove, Pull, Push and Fetch confirmed while another Git action runs wait
+    for it, and go if the page is left (GF247).
+  - Staging an update holds a shared `flock` on the staging folder until the
+    app exits; clearing removes nothing while another app holds one (GF259).
+  - A moderation call that fails is also told after a workspace switch (GF181).
+    Settings says "Stored in this app" where the web says "per browser"
+    (GF451), and its Previews text says what is true here: scripts run
+    isolated, and nothing loads from the web until asked (GF672).
+  - A title that loads never replaces what is being typed (GF668). A second
+    "Edit & retry" over a browsed prompt brings the draft back (GF753).
+  - The splash editor and the workspace, MCP, Hooks, Permissions and Plugins
+    pages keep lone surrogates; one-line fields hide line breaks; an unknown
+    workspace icon kind is left out of the save (GF772, GF774).
+  - A link to the app's own server opens its page in the main window, without
+    `new` and `prompt`; what is no page opens in the system browser (GF60).
+    Coming back to the chat ends the reads of the last time (GF648).
+  - A launch while the app quits waits up to 40 s for it, and never starts a
+    second engine (GF851).
+  - The narrow (`sm:`) layouts apply: the page zoom can make a window narrower
+    than 640 px (GF586). A session's Raw text starts at the page's left edge,
+    not in the web's centred column, and scrolls sideways (GF272).
+  - Synthwave has its plain base colour without the radial backdrop: GPUI has
+    no radial gradient (GF567). On Windows the window buttons keep their size
+    at every zoom (GF611).
+  - The rail and the palette leave out Customize, Docker, Tracker, Database and
+    Notebooks, which stay web-only (GF09). A popped-out chat shows the update
+    banner and its window, but not the pane labels (GF572).
+  - `active:scale-95` is a 30 px disc with a 1 px margin, as GPUI has no
+    transforms (GF576). The vendored gpui-base has `set_end_composition`, with
+    which the app drops macOS's marked text when it replaces a field's text
+    (GF754).
   - HTML previews are shown on macOS only (GF932). `gpui-pre-scheduler` is
     vendored for the order of its locks, tests only (GF1126).
 
