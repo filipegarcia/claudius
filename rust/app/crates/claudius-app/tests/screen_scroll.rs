@@ -623,7 +623,9 @@ fn tab_shows_the_last_control_of_the_sessions_list_and_of_the_drawer() {
         }
         assert!(shown, "{last} at {viewport:?}");
 
-        // The drawer, its hamburger pressed from the keyboard.
+        // The drawer, its hamburger pressed from the keyboard: on a page with
+        // no focus of its own, a lost focus goes to the window's first stop.
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url("/settings", cx)));
         cx.simulate_resize(size(px(viewport.0), px(260.)));
         cx.update(|window, cx| window.blur(cx));
         cx.settle();
