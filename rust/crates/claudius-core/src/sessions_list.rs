@@ -534,14 +534,8 @@ fn ask_git(cwd: &str, args: &[&str]) -> Result<Vec<u8>, ()> {
     let mut git = Command::new(crate::host_env::from_absolute_path("git"));
     crate::host_env::keep_server_env(&mut git);
     // `ai` (0.3.358) keeps credentials from git and from what it starts.
-    for (name, _) in std::env::vars_os() {
-        let upper = name.to_string_lossy().to_ascii_uppercase();
-        if ["ANTHROPIC_", "AWS_", "CLAUDE_", "OTEL_"]
-            .iter()
-            .any(|p| upper.starts_with(p))
-        {
-            git.env_remove(&name);
-        }
+    for name in crate::host_env::account_env_keys() {
+        git.env_remove(name);
     }
     for name in crate::git::GIT_ENV_REMOVED {
         git.env_remove(name);

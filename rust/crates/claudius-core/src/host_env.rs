@@ -29,6 +29,23 @@ pub fn keep_server_env(cmd: &mut std::process::Command) {
     }
 }
 
+/// Whether the variable `name` is about a Claude or cloud account or about
+/// telemetry: nothing that git reads to list something.
+fn is_account_env(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    let starts = ["ANTHROPIC_", "AWS_", "CLAUDE_", "OTEL_"];
+    starts.iter().any(|p| name.starts_with(p))
+}
+
+/// This process's variables that git goes without where it only lists, as the
+/// SDK's does (`ai`, 0.3.358).
+pub fn account_env_keys() -> Vec<String> {
+    std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .filter(|name| is_account_env(name))
+        .collect()
+}
+
 /// Remove the host-only keys from `env` in place.
 pub fn scrub_host_env_in_place(env: &mut HashMap<String, String>) {
     for key in host_keys() {

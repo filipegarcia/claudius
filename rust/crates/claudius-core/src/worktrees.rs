@@ -12,7 +12,7 @@ use std::path::Path;
 use claudius_agent::js;
 use serde_json::{Map, Value};
 
-use crate::exec_file::{ExecFileOptions, exec_file};
+use crate::exec_file::{ExecFileOptions, exec_file_env};
 
 /// `listWorktrees`' `maxBuffer` (4 MiB).
 pub const MAX_BUFFER: usize = 4 * 1024 * 1024;
@@ -73,7 +73,8 @@ pub async fn list_worktrees(cwd: &str) -> Vec<Map<String, Value>> {
         timeout_ms: 0,
         max_buffer: MAX_BUFFER,
     };
-    // As the SDK asks: nothing that the repository set up runs for it.
+    // As the SDK asks: nothing that the repository set up runs for it, and git gets
+    // only what it needs of the environment.
     let args = [
         "-c",
         "core.hooksPath=/dev/null",
@@ -83,7 +84,9 @@ pub async fn list_worktrees(cwd: &str) -> Vec<Map<String, Value>> {
         "list",
         "--porcelain",
     ];
-    match exec_file("git", &args, opts).await {
+    let without = crate::host_env::account_env_keys();
+    let without: Vec<&str> = without.iter().map(String::as_str).collect();
+    match exec_file_env("git", &args, opts, &[], &without).await {
         Ok(out) => parse_porcelain(&out.stdout),
         Err(_) => Vec::new(),
     }
