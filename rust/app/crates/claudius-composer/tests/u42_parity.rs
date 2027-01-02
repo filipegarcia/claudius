@@ -586,7 +586,8 @@ fn voice_self_stops_immediate_cancel_and_a_held_send() {
     );
 
     // One Escape leaves a held Send as it is (two clear the box, and it with
-    // them); a click on the mic ends the wait and sends what was heard.
+    // them), and so does a click on the mic; what was heard goes at the latest
+    // when the wait runs out.
     let mut c = seeded();
     let v = view_ready();
     c.toggle_voice("v1".into(), "en");
@@ -600,11 +601,13 @@ fn voice_self_stops_immediate_cancel_and_a_held_send() {
     );
     let hold_outs = c.submit(&v);
     assert!(c.voice_send_held());
-    assert!(timer_id(&hold_outs, VOICE_SEND_TAIL_TIMEOUT_MS).is_some());
+    let tail = timer_id(&hold_outs, VOICE_SEND_TAIL_TIMEOUT_MS).expect("the wait's timer");
     let sel = Selection { start: 5, end: 5 };
     let esc = c.key(&Key::named("Escape"), sel, &v, 1000.0, false);
     assert!(!esc.handled && c.voice_send_held());
-    let outs = c.toggle_voice("v2".into(), "en");
+    assert!(sent_texts(&c.toggle_voice("v2".into(), "en")).is_empty());
+    assert!(c.voice_send_held());
+    let outs = c.timer_fired(tail);
     assert!(!c.voice_send_held());
     assert!(!c.voice().listening());
     assert_eq!(sent_texts(&outs), ["draft"]);
