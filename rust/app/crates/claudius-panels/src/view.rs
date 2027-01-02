@@ -313,7 +313,7 @@ impl RailPanel {
             != view.as_ref().map(|v| v.entity_id())
         {
             self.notifications = view;
-            redraw_after(cx);
+            cx.notify();
         }
     }
 
@@ -321,7 +321,7 @@ impl RailPanel {
     pub fn set_unread_notifications(&mut self, count: usize, cx: &mut Context<Self>) {
         if self.unread_notifications != count {
             self.unread_notifications = count;
-            redraw_after(cx);
+            cx.notify();
         }
     }
 
@@ -1151,15 +1151,6 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
         .a11y(),
     )
     .into_any_element()
-}
-
-/// Redraws once the frame being drawn is done: the shell sets these as it
-/// draws, where a redraw asked for is lost (GF657).
-fn redraw_after(cx: &mut Context<RailPanel>) {
-    let this = cx.entity().downgrade();
-    cx.defer(move |cx| {
-        this.update(cx, |_, cx| cx.notify()).ok();
-    });
 }
 
 /// The collapsed Activity panel stripe (`BackgroundTasksPanel.tsx:533-599`):
