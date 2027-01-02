@@ -1981,6 +1981,18 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - Composer drafts belong to their chat, community drafts to their room, and
     the Plugins forms to their folder. Masked boxes hold macOS's secure
     keyboard entry while focused, and return marks to assistive tools.
+  - A held Escape answers only the card that was up at the press
+    (`claudius_dialog::is_repeat`: macOS never marks Escape as held). If its
+    key-up is missed, it counts as held for up to 3 s (GF347).
+  - A layer that takes the focus gives it back only while it still has it
+    (`claudius_dialog::FocusLoan`); "What's new" opening by itself takes none
+    (GF638, GF639). An icon file is checked when picked, as the native file
+    dialog can't filter by `accept` (GF320).
+  - A virtual list goes through `claudius_a11y::ListRows`: a focused row stays
+    drawn, Tab goes past the rows on screen, and Page Up and Page Down move at
+    most 760 px, the part the list has measured (GF614, GF627).
+  - The page's Clear outlives the message box: a remount keeps the pending
+    `Then::Cleared`, so the new session still offers the old one.
   - HTML previews are shown on macOS only (GF932). `gpui-pre-scheduler` is
     vendored for the order of its locks, tests only (GF1126).
 
