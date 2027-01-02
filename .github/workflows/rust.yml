@@ -5,6 +5,9 @@
 #   - rust/**                        the crates themselves
 #   - lib/server/db-migrations/**    embedded into claudius-core by build.rs,
 #                                    so the shared schema is compiled in
+#   - lib/server/updater/**,         claudius-server's updater_lock test runs
+#     lib/server/scheduler-lock.ts   the TS updater next to the Rust one (via
+#                                    tests/unit/helpers/updater-process.mjs)
 #   - app/api/**                     the `route_coverage` test checks
 #                                    rust/ROUTES.md against these routes; a new
 #                                    or removed Next route must be reflected
@@ -23,7 +26,7 @@
 #
 # No system packages are needed: rusqlite is built with `bundled` SQLite, and
 # the tests only shell out to git, bash and python3, which both runner images
-# ship. The fake `claude` CLI the tests drive is built by cargo itself.
+# ship, and to node. The fake `claude` CLI the tests drive is built by cargo itself.
 name: rust
 
 on:
@@ -35,6 +38,9 @@ on:
       - "rust/**"
       - "lib/server/db-migrations/**"
       - "lib/server/preview-runtime.json"
+      - "lib/server/updater/**"
+      - "lib/server/scheduler-lock.ts"
+      - "tests/unit/helpers/updater-process.mjs"
       - "app/api/**"
       - "app/globals.css"
       - "bun.lock"
@@ -46,6 +52,9 @@ on:
       - "rust/**"
       - "lib/server/db-migrations/**"
       - "lib/server/preview-runtime.json"
+      - "lib/server/updater/**"
+      - "lib/server/scheduler-lock.ts"
+      - "tests/unit/helpers/updater-process.mjs"
       - "app/api/**"
       - "app/globals.css"
       - "bun.lock"
@@ -89,6 +98,14 @@ jobs:
         run: cargo fmt --all -- --check
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # Some tests run the TS side too, and skip themselves without a node that
+      # can. Here that would hide them.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: node
+        run: node --experimental-transform-types --no-warnings -e 0
       - name: test
         # --no-fail-fast: report every failing test binary in one run, not
         # just the first.
