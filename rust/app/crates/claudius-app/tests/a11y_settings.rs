@@ -59,6 +59,8 @@ fn open(app: &mut TestAppContext, data: Arc<dyn SettingsData>) -> Ui {
     cx.update(|_, cx| {
         shell.update(cx, |s, cx| {
             s.set_settings_data(data, "/launch/dir".into(), cx);
+            let folders = claudius_workspaces_ui::fixture::FixtureWorkspacesData::new("/srv");
+            s.set_workspaces_data(Arc::new(folders), cx);
         })
     });
     let screen = cx
@@ -1300,7 +1302,10 @@ fn tab_stays_inside_a_paused_import_and_walks_its_buttons_in_order() {
         assert!(ui.in_dialog(), "the dialog has the focus as it opens");
         ui.walk_inside(key, n);
         ui.press("enter");
-        let asked = ui.cx.did_prompt_for_paths();
+        let screen = ui.screen.clone();
+        let asked = ui
+            .cx
+            .update(|_, cx| screen.read(cx).import_folder_picker().is_some());
         let got = if asked {
             "asked for a folder"
         } else if !data.cancelled().is_empty() {

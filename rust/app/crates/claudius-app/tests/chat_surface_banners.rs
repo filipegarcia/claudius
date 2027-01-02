@@ -1200,6 +1200,26 @@ fn submitting_feedback_disables_the_comment() {
     assert_eq!(tr.acts().len(), 1);
 }
 
+/// GF761: what the field shows is what is sent, 1,000 UTF-16 units at most.
+#[test]
+fn a_long_comment_is_cut_in_the_field() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    shell.update(cx, |s, _| s.set_surface_banner_clock(1_700_000_000_000.0));
+    tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s1"}))));
+    settle(cx);
+    // The emoji is over the limit by half: it goes whole.
+    let kept = "x".repeat(999);
+    cx.fill("feedback-comment-input", &format!("{kept}\u{1f600}more"));
+    assert_eq!(
+        cx.field_value("feedback-comment-input").as_deref(),
+        Some(kept.as_str())
+    );
+    cx.press("enter");
+    settle(cx);
+    assert!(format!("{:?}", tr.acts()).contains(&format!("\"{kept}\"")));
+}
+
 /// Shift-Tab (what gpui-kit's `Root` binds it to) from `from`.
 fn back_tab_from(
     cx: &mut VisualTestContext,

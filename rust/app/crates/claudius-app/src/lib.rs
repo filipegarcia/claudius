@@ -42,6 +42,8 @@ mod mcp;
 mod memory;
 pub mod menu_bar;
 pub mod motion;
+#[cfg(target_os = "macos")]
+pub mod native_undo;
 pub mod nav;
 mod notice_host;
 mod notifications;
@@ -56,6 +58,7 @@ pub mod quit;
 pub mod rail;
 mod rail_links;
 mod release_notes;
+pub mod remote;
 pub mod route;
 mod row_host;
 mod schedule;

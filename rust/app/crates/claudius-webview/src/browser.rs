@@ -38,8 +38,8 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Task, TitlebarOptions, Window,
-    WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
+    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, TitlebarOptions,
+    Window, WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
 };
 
 use crate::sandbox::{Nav, NewWindow};
@@ -191,7 +191,11 @@ pub struct BrowserView {
     title: String,
     chrome: Chrome,
     _events: Task<()>,
+    _keyboard: Option<Subscription>,
 }
+
+/// Gives the page its window's keyboard.
+type TakeKeyboard = Rc<dyn Fn()>;
 
 impl Render for BrowserView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -213,7 +217,37 @@ impl BrowserView {
             title: String::new(),
             chrome: Rc::new(|root| root),
             _events: Task::ready(()),
+            _keyboard: None,
         }
+    }
+
+    /// [`Self::blank`], `take` standing in for the page's own.
+    #[doc(hidden)]
+    pub fn blank_with_keyboard(
+        take: TakeKeyboard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            _keyboard: Some(Self::page_has_keyboard(take, window, cx)),
+            ..Self::blank(cx)
+        }
+    }
+
+    /// The keys are the page's from the start, and again when the window is
+    /// in front again: there is nothing else in it to type in (GF848).
+    fn page_has_keyboard(
+        take: TakeKeyboard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        let first = take.clone();
+        window.defer(cx, move |_, _| first());
+        cx.observe_window_activation(window, move |_, window, _| {
+            if window.is_window_active() {
+                take();
+            }
+        })
     }
 
     fn on_event(
@@ -313,6 +347,15 @@ pub fn open(
                     }
                 }
             });
+            let keyboard = webview.as_ref().map(|view| {
+                let page = view.read(cx).handle();
+                let take = Rc::new(move || {
+                    if let Err(e) = page.raw().focus() {
+                        eprintln!("[in-app-browser] the page's keyboard: {e}");
+                    }
+                });
+                BrowserView::page_has_keyboard(take, window, cx)
+            });
             BrowserView {
                 #[cfg(target_os = "macos")]
                 _ui: ui,
@@ -322,6 +365,7 @@ pub fn open(
                 title: config.title.clone(),
                 chrome,
                 _events: events,
+                _keyboard: keyboard,
             }
         })
     });

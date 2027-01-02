@@ -87,8 +87,8 @@ pub const PAGE_ORIGIN: &str = claudius_transport::in_process::IN_PROCESS_ORIGIN;
 pub use claudius_theme::chat::CHAT_COL_FULL;
 
 /// Settings → Chat size (`COL_KEY` and `TEXT_KEY`, `lib/client/chat-size.ts`).
-const CHAT_COL_KEY: &str = "claudius.chatColRem";
-const CHAT_TEXT_KEY: &str = "claudius.chatTextPx";
+pub(crate) const CHAT_COL_KEY: &str = "claudius.chatColRem";
+pub(crate) const CHAT_TEXT_KEY: &str = "claudius.chatTextPx";
 
 /// The palette the user picked (`STORAGE_KEY`, `lib/client/theme.ts`);
 /// absent while the app follows the system.
@@ -298,6 +298,8 @@ pub struct Shell {
     pub(crate) cost: crate::cost::CostSlot,
     /// The native updater (U19f), once [`Shell::set_updater`] gave it one.
     pub(crate) updater: crate::updater::UpdaterSlot,
+    /// The other computer's server the app is on (GF455).
+    pub(crate) remote: crate::remote::RemoteSlot,
     /// The Plugins page (U13p), once [`Shell::set_plugins_data`] gave it data.
     pub(crate) plugins: crate::plugins::PluginsSlot,
     /// The Git file page (U31), while `/<ws>/git/file` shows it.
@@ -655,6 +657,7 @@ impl Shell {
             skills: Default::default(),
             cost: Default::default(),
             updater: Default::default(),
+            remote: Default::default(),
             plugins: Default::default(),
             git_file: Default::default(),
             os_notifications: Default::default(),
@@ -2141,6 +2144,7 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::Acked(v) => this.keep_acked_folders(v),
                 crate::settings::SettingsEvent::TabPlacement(placement) => {
                     this.set_tab_placement(*placement, cx);
                 }
@@ -2262,7 +2266,7 @@ impl Shell {
     }
 
     /// The Settings page follows the shell's theme.
-    fn sync_settings(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_settings(&mut self, cx: &mut Context<Self>) {
         let Some(screen) = self.settings.clone() else {
             return;
         };
@@ -2315,7 +2319,9 @@ impl Shell {
         let shown = matches!(self.state.route(), Route::Settings);
         // U30: `#self-update` (where `/updater` goes) scrolls to the card.
         let hash = self.state.hash().filter(|_| shown).map(str::to_owned);
+        let (folders, acked) = (self.workspaces_data(), self.acked_folders());
         screen.update(cx, |s, cx| {
+            s.set_folders(folders, acked);
             if let Some(cwd) = cwd {
                 s.set_cwd(cwd, cx);
             }
@@ -3204,6 +3210,8 @@ pub(crate) fn main_window_options(
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.), px(10.))),
         }),
+        // macOS's own drag area doesn't zoom (GF606).
+        app_owns_titlebar_drag: true,
         ..Default::default()
     }
 }
@@ -3250,5 +3258,6 @@ mod tests {
             titlebar.traffic_light_position,
             Some(point(px(12.), px(10.)))
         );
+        assert!(options.app_owns_titlebar_drag);
     }
 }

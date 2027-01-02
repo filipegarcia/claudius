@@ -218,6 +218,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         // The update banner (U30): under the title bar, over the page
         // (`app/layout.tsx`: `<TitleBar />` then `<UpdaterBanner />`).
         .children(crate::updater::banner_element(this))
+        .children(crate::remote::notice_element(this, &c, cx))
         .child(body)
         // ---- z-40 (DOM order: ChatSurface before PaneLabelsHost) ----
         // Resurrected ask modal (`AskUserQuestionPrompt.tsx:332`, `z-40`),
@@ -538,7 +539,7 @@ fn title_bar(
     )
     .on_click(cx.listener(|this, _, _, cx| this.go_back(cx)))
     .map(|d| press_keeps_focus(d, cx))
-    .map(|d| own_press(d, style, cx))
+    .map(|d| own_press(d, cx))
     .a11y();
     let forward = nav_button(
         "history-forward",
@@ -549,7 +550,7 @@ fn title_bar(
     )
     .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.forward())))
     .map(|d| press_keeps_focus(d, cx))
-    .map(|d| own_press(d, style, cx))
+    .map(|d| own_press(d, cx))
     .a11y();
     let theme_icon = match this.appearance() {
         crate::shell::Appearance::System => IconName::Monitor,
@@ -568,7 +569,7 @@ fn title_bar(
         this.set_appearance(next, window, cx);
     }))
     .map(|d| press_keeps_focus(d, cx))
-    .map(|d| own_press(d, style, cx))
+    .map(|d| own_press(d, cx))
     .a11y();
     // Over a window button the bar's move listener sees nothing (the
     // button occludes it): the button forwards the moves too.
@@ -582,7 +583,7 @@ fn title_bar(
         // below it (`elementFromPoint` finds the bar): a press there drags
         // or zooms the window and no backdrop sees it.
         .occlude()
-        .map(|bar| crate::traffic_lights::linux_gestures(bar, window, cx))
+        .map(|bar| crate::traffic_lights::move_gestures(bar, window, cx))
         .on_click(|ev, window, _| {
             if !cfg!(target_os = "linux") && ev.click_count() == 2 {
                 window.titlebar_double_click();
@@ -594,7 +595,7 @@ fn title_bar(
         .flex_none()
         .items_center()
         .h(px(TITLE_BAR_PX))
-        .pl(px(style.padding_left()))
+        .pl(px(style.padding_left(window.zoom_factor())))
         .pr(px(style.padding_right()))
         .gap(px(4.))
         .border_b_1()
@@ -607,27 +608,23 @@ fn title_bar(
             div()
                 .flex_1()
                 .min_w_0()
+                .truncate()
                 .text_center()
                 .font_weight(FontWeight::MEDIUM)
                 .map(text_px(11.))
-                .child("Claudius"),
+                .debug_selector(|| "titlebar-title".into())
+                .child(this.remote.title()),
         )
         .child(appearance)
         .children(lights.map(|l| claudius_a11y::tab_order::at_tab_anchor(first_stop, l.ml(px(4.)))))
         .into_any_element()
 }
 
-/// A control of the bar's own, off macOS: it occludes the bar's drag area
-/// ([`TitleBarStyle::controls_occlude`]) and forwards the pointer's moves
-/// to the strip's drags, as the bar does.
-fn own_press(
-    el: gpui_kit::Stateful<Div>,
-    style: TitleBarStyle,
-    cx: &Context<Shell>,
-) -> gpui_kit::Stateful<Div> {
-    el.when(style.controls_occlude(), |d| {
-        d.occlude().on_mouse_move(cx.listener(pointer_moved))
-    })
+/// A control of the bar's own: it occludes the bar, or a press on it would
+/// be the start of a window move, and forwards the pointer's moves to the
+/// strip's drags, as the bar does.
+fn own_press(el: gpui_kit::Stateful<Div>, cx: &Context<Shell>) -> gpui_kit::Stateful<Div> {
+    el.occlude().on_mouse_move(cx.listener(pointer_moved))
 }
 
 // ---- the workspace rail ---------------------------------------------------

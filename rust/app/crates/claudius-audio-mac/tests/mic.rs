@@ -6,7 +6,8 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use claudius_audio_mac::mic::{
-    Authorization, Backend, Ended, Engine, Mic, Opened, SILENCE_REFUSAL_SECS, START_FAILED, Tap,
+    Authorization, Backend, Ended, Engine, Mic, NO_SOUND, Opened, SILENCE_REFUSAL_SECS,
+    START_FAILED, Tap,
 };
 use claudius_composer::view::{AudioSource, Capture};
 use claudius_composer::voice::{CaptureError, PERMISSION_DENIED, Resampler};
@@ -221,7 +222,7 @@ fn an_undetermined_mic_asks_first_and_opens_only_when_granted() {
 }
 
 #[test]
-fn only_silence_reads_as_a_refused_mic_and_releases_it() {
+fn only_silence_says_that_no_sound_comes_and_releases_the_mic() {
     let rate = 48_000.0;
     let fake = Fake::new(Authorization::Authorized);
     let (mut started, mut rx) = start(&fake);
@@ -236,7 +237,7 @@ fn only_silence_reads_as_a_refused_mic_and_releases_it() {
     );
     fake.play(&quantum, rate);
     let err = answer(&mut started).unwrap().err().expect("refused");
-    assert_eq!(err, CaptureError::Denied);
+    assert_eq!(err, CaptureError::Failed(NO_SOUND.into()));
     assert_eq!(fake.live(), 0, "the device is released");
     let (chunks, closed) = drain(&mut rx);
     assert!(chunks.is_empty() && closed, "no silence is sent");

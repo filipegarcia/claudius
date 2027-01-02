@@ -734,6 +734,8 @@ pub fn install(cx: &mut App) {
             .push(MenuItem::action("Main Window", ShowMainWindow));
     }
     cx.set_menus(menus);
+    #[cfg(target_os = "macos")]
+    crate::native_undo::menu_was_set();
 }
 
 /// Builds the menu bar again (after the keymap changed), if it is set.

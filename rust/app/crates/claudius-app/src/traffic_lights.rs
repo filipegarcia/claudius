@@ -78,11 +78,12 @@ impl TitleBarStyle {
             .unwrap_or(TitleBarStyle::native())
     }
 
-    /// The bar's left padding: past the OS's lights (`pl-[78px]`), or
-    /// `pl-3`.
-    pub fn padding_left(self) -> f32 {
+    /// The bar's left padding at a window's `zoom`: past the OS's lights
+    /// (`pl-[78px]`), or `pl-3`. The lights don't zoom, so zoomed out it
+    /// takes more to clear them (GF607).
+    pub fn padding_left(self, zoom: f32) -> f32 {
         match self {
-            TitleBarStyle::MacTrafficLights => 78.,
+            TitleBarStyle::MacTrafficLights => 78. / zoom.min(1.),
             TitleBarStyle::WindowButtons => 12.,
         }
     }
@@ -94,17 +95,6 @@ impl TitleBarStyle {
             TitleBarStyle::MacTrafficLights => 8.,
             TitleBarStyle::WindowButtons => 0.,
         }
-    }
-
-    /// Whether the bar's own controls (Back, Forward, the appearance toggle,
-    /// the window buttons) occlude its drag area. Off macOS they must: on
-    /// Windows the bar's `WindowControlArea::Drag` answers the hit test
-    /// with `HTCAPTION` wherever nothing occluding is over it, and the OS
-    /// takes a press there as the start of a window drag, so Back would
-    /// never be clicked. On macOS GPUI ignores the areas, and the bar is
-    /// left as it was.
-    pub fn controls_occlude(self) -> bool {
-        self == TitleBarStyle::WindowButtons
     }
 
     /// The buttons the bar draws at its right edge, in order.
@@ -284,16 +274,31 @@ pub(crate) fn element(
     )
 }
 
-/// Linux ignores WindowControlArea::Drag. Wait for motion before handing
-/// the press to Wayland or X11 so a stationary click can still double-click.
+/// Starts a window's move, as the system does it.
+#[derive(Clone)]
+pub struct WindowMove(pub std::rc::Rc<dyn Fn(&mut gpui_kit::Window)>);
+
+impl Global for WindowMove {}
+
+/// Not in `init`: a test window has nothing to move it.
+pub fn install_move(cx: &mut App) {
+    cx.set_global(WindowMove(std::rc::Rc::new(|window| {
+        window.start_window_move()
+    })));
+}
+
+/// Linux ignores `WindowControlArea::Drag`, and macOS's own drag area doesn't
+/// follow the zoom, so the windows turn it off (`app_owns_titlebar_drag`,
+/// GF606). Wait for motion before handing the press to the system, so that a
+/// stationary click can still double-click (on macOS the bar sees to that).
 /// Both bars occlude their controls separately, excluding them from presses.
-pub(crate) fn linux_gestures(
+pub(crate) fn move_gestures(
     bar: Stateful<Div>,
     window: &mut gpui_kit::Window,
     cx: &mut App,
 ) -> Stateful<Div> {
     use gpui_kit::MouseButton::Left;
-    if !cfg!(target_os = "linux") {
+    if cfg!(target_os = "windows") {
         return bar;
     }
     // Keep the press across repaints, scoped to this window.
@@ -305,6 +310,7 @@ pub(crate) fn linux_gestures(
         if press
             .read(cx)
             .press(ev.click_count, window.default_prevented())
+            && cfg!(target_os = "linux")
         {
             window.zoom_window();
         }
@@ -312,8 +318,10 @@ pub(crate) fn linux_gestures(
     .on_mouse_up(Left, move |_, _, cx| release.read(cx).cancel())
     .on_mouse_up_out(Left, move |_, _, cx| outside.read(cx).cancel())
     .on_mouse_move(move |ev, window, cx| {
-        if pending.read(cx).motion(ev.pressed_button == Some(Left)) {
-            window.start_window_move();
+        if pending.read(cx).motion(ev.pressed_button == Some(Left))
+            && let Some(start) = cx.try_global::<WindowMove>().cloned()
+        {
+            (start.0)(window);
         }
     })
 }

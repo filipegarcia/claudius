@@ -14,9 +14,9 @@
 //! The capture is handed over once the input is heard: the first buffer with
 //! a sample that isn't exactly zero. Until then the chunks are held (and
 //! sent first, so no first word is lost), and an input that gives nothing
-//! but exact zeros for [`SILENCE_REFUSAL_SECS`] is a refused microphone:
-//! macOS hands a process it hasn't granted the microphone digital silence
-//! rather than an error, whatever the authorization said. A real
+//! but exact zeros for [`SILENCE_REFUSAL_SECS`] is a microphone nothing comes
+//! from: a muted one, or one macOS gives only digital silence of, whatever
+//! the authorization said. [`NO_SOUND`] names both (GF813). A real
 //! microphone, even a quiet one through noise suppression, is never exactly
 //! zero for long.
 //!
@@ -36,9 +36,12 @@ use claudius_composer::view::{AudioSource, Capture};
 use claudius_composer::voice::{CaptureError, Resampler};
 use futures::channel::{mpsc, oneshot};
 
-/// How long an input may give only exact zeros before it reads as a
-/// refused microphone.
+/// How long an input may give only exact zeros before the start fails with
+/// [`NO_SOUND`].
 pub const SILENCE_REFUSAL_SECS: f64 = 2.0;
+
+/// The title for a microphone that is allowed and gives nothing.
+pub const NO_SOUND: &str = "No sound from the microphone. Is it muted? If not, turn Claudius off and on again in System Settings, Privacy & Security, Microphone.";
 
 /// Chromium's `NotReadableError` message when the audio device can't be
 /// started (`err.message`, useVoice.ts:494).
@@ -197,7 +200,7 @@ impl Feed {
         }
         match &mut self.heard {
             Heard::Pending { .. } => After::default(),
-            Heard::Silent => self.fail(CaptureError::Denied),
+            Heard::Silent => self.fail(CaptureError::Failed(NO_SOUND.to_owned())),
             Heard::Yes => {
                 let capture = MicCapture {
                     feed: shared.clone(),

@@ -12,7 +12,8 @@
 //! U30) or Settings → "Self-update" downloads, installs and restarts.
 //!
 //! `CLAUDIUS_APP_REMOTE=http://host:port` talks to a running `claudius`
-//! server instead (unauthenticated, see below). `CLAUDIUS_APP_FIXTURE=<path>`
+//! server instead (with `CLAUDIUS_ACCESS_TOKEN`, if it asks for one);
+//! its saved state is a file of its own. `CLAUDIUS_APP_FIXTURE=<path>`
 //! reads that JSON fixture (the shape is in `fixture.rs`; `builtin` for the
 //! bundled one) and needs no engine. `CLAUDIUS_APP_THEME` is `system` (the
 //! default: light or dark as macOS is) or a palette id (`dark`, `light`,
@@ -84,6 +85,7 @@ use claudius_app::data::ShellData;
 use claudius_app::engine::{Backend, EngineOptions};
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::live::TransportShellData;
+use claudius_app::remote::{self, Remote};
 use claudius_app::sessions::data::SessionsData;
 use claudius_app::sessions::fixture::FixtureSessionsData;
 use claudius_app::sessions::live::TransportSessionsData;
@@ -182,6 +184,11 @@ fn main() -> anyhow::Result<()> {
         );
         std::process::exit(2);
     }
+    // The fixture needs no server.
+    let server = match smoke.is_some() || std::env::var_os("CLAUDIUS_APP_FIXTURE").is_some() {
+        true => None,
+        false => remote::from_env(),
+    };
     // Single-instance lock (U18b1): on Linux and Windows a second launch
     // forwards any `claudius://` argv URLs (or a focus ping) to the running
     // primary instance and exits 0 before spinning up a second backend or
@@ -191,7 +198,8 @@ fn main() -> anyhow::Result<()> {
     let (single_instance_guard, second_instance_rx) = if smoke.is_some() {
         (None, None)
     } else {
-        match claudius_app::single_instance::acquire_default(std::env::args_os()) {
+        match claudius_app::single_instance::acquire_default(std::env::args_os(), server.as_deref())
+        {
             Ok(claudius_app::single_instance::Acquire::Primary { guard, rx }) => {
                 (Some(guard), Some(rx))
             }
@@ -203,6 +211,7 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let mut backend: Option<Arc<Backend>> = None;
+    let mut other_server: Option<Remote> = None;
     // The Files page's data: the fixture's demo tree, or the engine's
     // routes through each workspace's page transport.
     let mut files: Arc<dyn FilesData> = Arc::new(FixtureFilesData::builtin());
@@ -226,16 +235,17 @@ fn main() -> anyhow::Result<()> {
         workspaces_fixture = Some(fixture.workspaces_data());
         Arc::new(fixture)
     } else {
-        let b = match std::env::var("CLAUDIUS_APP_REMOTE") {
-            Ok(origin) if !origin.is_empty() => {
-                eprintln!(
-                    "claudius-app: talking to {origin}. Remote access is unauthenticated: that \
-                     server checks no token, Origin or Host (TODO U02e), so anything that can \
-                     reach it can drive its sessions."
-                );
-                Backend::remote(&origin)?
+        let b = match &server {
+            Some(origin) => {
+                let token = std::env::var("CLAUDIUS_ACCESS_TOKEN").unwrap_or_default();
+                let with = match token.trim().is_empty() {
+                    true => "without an access token (set CLAUDIUS_ACCESS_TOKEN if it needs one)",
+                    false => "with the access token in CLAUDIUS_ACCESS_TOKEN",
+                };
+                eprintln!("claudius-app: using the server at {origin}, {with}");
+                Backend::remote(origin)?
             }
-            _ => {
+            None => {
                 if let Err(e) = claudius_app::engine::leave_filesystem_root() {
                     eprintln!("claudius-app: leaving the filesystem root: {e}");
                 }
@@ -244,6 +254,7 @@ fn main() -> anyhow::Result<()> {
         };
         let b = Arc::new(b);
         backend = Some(b.clone());
+        other_server = server.as_deref().map(|origin| Remote::ask(origin, &b));
         let live = Arc::new(TransportShellData::new(b.clone()));
         // While this thread makes the window (GP24).
         live.load_early();
@@ -318,7 +329,12 @@ fn main() -> anyhow::Result<()> {
     let store = if smoke.is_some() {
         LocalStore::in_memory()
     } else {
-        LocalStore::open(store::default_path())
+        match &server {
+            Some(origin) => {
+                LocalStore::open_for_server(store::path_for(origin), &store::default_path())
+            }
+            None => LocalStore::open(store::default_path()),
+        }
     };
     // `CLAUDIUS_APP_THEME`, else the palette the user picked last (GF108).
     let appearance =
@@ -343,6 +359,9 @@ fn main() -> anyhow::Result<()> {
             // Not in `init`: no test asks macOS for anything.
             claudius_app::app_nap::hold(cx);
             claudius_app::secure_entry::install();
+            #[cfg(target_os = "macos")]
+            claudius_app::native_undo::install();
+            claudius_app::traffic_lights::install_move(cx);
             // The text fields' spelling: macOS's spell checker (U18c1a). Not
             // in `init`, so the tests' screenshots don't depend on the
             // machine's dictionary.
@@ -378,9 +397,7 @@ fn main() -> anyhow::Result<()> {
                 })
                 .detach();
             }
-            if let Ok(origin) = std::env::var("CLAUDIUS_APP_REMOTE")
-                && !origin.is_empty()
-            {
+            if let Some(origin) = server {
                 claudius_app::link_target::set_app_origin(origin, cx);
             }
             if let Some(b) = backend.clone() {
@@ -492,14 +509,22 @@ fn main() -> anyhow::Result<()> {
             ));
             // The Community page (U16a): the engine's community routes and
             // the chat server next.config.ts names (the process's
-            // NEXT_PUBLIC_CLAUDIUS_CHAT_SERVER_URL, else the canonical one),
-            // or the demo rooms over the fixture.
+            // NEXT_PUBLIC_CLAUDIUS_CHAT_SERVER_URL, else the canonical one; on
+            // another computer's server that server's, GF456), or the demo
+            // rooms over the fixture.
             let community: Arc<dyn CommunityData> = match &backend {
-                Some(b) => Arc::new(TransportCommunityData::new(
-                    b.transport(Arc::new(CookieJar::new())),
-                    b.handle(),
-                    &claudius_community::data::configured_server_url(),
-                )),
+                Some(b) => {
+                    let here = claudius_community::data::configured_server_url();
+                    let chat = match &other_server {
+                        Some(server) => server.chat_server(b, here),
+                        None => here,
+                    };
+                    Arc::new(TransportCommunityData::new(
+                        b.transport(Arc::new(CookieJar::new())),
+                        b.handle(),
+                        &chat,
+                    ))
+                }
                 None => Arc::new(FixtureCommunityData::demo()),
             };
             // macOS file-permission priming (U18f): the GUI process touches
@@ -669,6 +694,9 @@ fn main() -> anyhow::Result<()> {
                         // The rail and the goal row over the fixture
                         // chats, their requests to that target (T07b2a4).
                         s.set_fixture_rail(cx);
+                    }
+                    if let Some(server) = &other_server {
+                        s.set_remote(server, cx);
                     }
                     s.set_files_data(files, cx);
                     s.set_git_data(git, cx);

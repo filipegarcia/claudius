@@ -206,11 +206,13 @@ fn the_platform_picks_its_bar_and_a_global_overrides_it() {
     assert_eq!(app.update(|cx| TitleBarStyle::of(cx)), other);
     let mac = TitleBarStyle::MacTrafficLights;
     let buttons = TitleBarStyle::WindowButtons;
-    assert_eq!((mac.padding_left(), mac.padding_right()), (78., 8.));
-    assert_eq!((buttons.padding_left(), buttons.padding_right()), (12., 0.));
-    assert!(mac.buttons().is_empty() && !mac.controls_occlude());
+    assert_eq!((mac.padding_left(1.), mac.padding_right()), (78., 8.));
+    assert_eq!(
+        (buttons.padding_left(0.5), buttons.padding_right()),
+        (12., 0.)
+    );
+    assert!(mac.buttons().is_empty());
     assert_eq!(buttons.buttons(), &WindowButton::ALL[..]);
-    assert!(buttons.controls_occlude());
 }
 
 /// `TrafficLights`' buttons, their `aria-label`s, areas and actions.
@@ -283,8 +285,7 @@ fn the_icons_are_lucide_s_at_a_one_and_a_half_stroke() {
 }
 
 /// The macOS bar as it was: `pl-[78px]` past the OS's lights, `pr-2`, no
-/// buttons of its own, the whole band the drag area (its own controls
-/// included: GPUI on macOS reads no area).
+/// buttons of its own, the band between its controls the drag area.
 #[test]
 fn the_mac_bar_draws_no_buttons_and_keeps_its_paddings() {
     let mut app = app(Some(TitleBarStyle::MacTrafficLights));
@@ -306,7 +307,7 @@ fn the_mac_bar_draws_no_buttons_and_keeps_its_paddings() {
     assert_eq!(cx.bounds("appearance").right(), px(W - 8.));
     for sel in ["history-back", "history-forward", "appearance"] {
         let at = cx.bounds(sel).center();
-        assert_eq!(area_at(cx, at), Some(WindowControlArea::Drag), "{sel}");
+        assert_eq!(area_at(cx, at), None, "{sel}");
     }
     for x in [1., 40., 77., 300., 720., 1200., W - 4., W - 1.] {
         assert_eq!(

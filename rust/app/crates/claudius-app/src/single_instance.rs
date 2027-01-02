@@ -184,14 +184,14 @@ where
 /// - On Linux / other Unix, uses [`default_socket_path`] with
 ///   [`acquire_unix_at`].
 /// - On Windows, uses [`default_lock_path`] with [`acquire_tcp_at`].
-pub fn acquire_default<I, S>(args: I) -> io::Result<Acquire>
+pub fn acquire_default<I, S>(args: I, server: Option<&str>) -> io::Result<Acquire>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
     #[cfg(target_os = "macos")]
     {
-        let _ = args;
+        let _ = (args, server);
         let (_tx, rx) = mpsc::unbounded();
         Ok(Acquire::Primary {
             guard: InstanceGuard::noop(),
@@ -202,14 +202,28 @@ where
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let urls = extract_urls(args);
-        acquire_unix_at(&default_socket_path(), urls)
+        acquire_unix_at(&for_server(&default_socket_path(), server), urls)
     }
 
     #[cfg(windows)]
     {
         let urls = extract_urls(args);
-        acquire_tcp_at(&default_lock_path(), urls)
+        acquire_tcp_at(&for_server(&default_lock_path(), server), urls)
     }
+}
+
+/// The lock's path for the app on another computer's server: one app runs
+/// for each (GF456).
+pub fn for_server(path: &Path, server: Option<&str>) -> PathBuf {
+    let (Some(server), Some(stem), Some(ext)) = (server, path.file_stem(), path.extension()) else {
+        return path.to_owned();
+    };
+    path.with_file_name(format!(
+        "{}-{}.{}",
+        stem.to_string_lossy(),
+        crate::remote::file_key(server),
+        ext.to_string_lossy()
+    ))
 }
 
 /// Default Unix domain socket path on Linux / Unix.
@@ -561,6 +575,18 @@ fn run_tcp_listener(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GF456: the app on another computer's server isn't this computer's.
+    #[test]
+    fn each_server_has_its_own_lock() {
+        let path = Path::new("/run/user/1000/claudius/single-instance.sock");
+        assert_eq!(for_server(path, None), path);
+        let a = for_server(path, Some("http://a:3000"));
+        assert_ne!(a, for_server(path, Some("http://b:3000")));
+        assert_eq!(a.parent(), path.parent());
+        assert_eq!(a.extension(), path.extension());
+        assert!(a.as_os_str().len() < 100, "a socket's path is short");
+    }
 
     #[test]
     fn extract_urls_picks_claudius_scheme_and_ignores_other_args() {

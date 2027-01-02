@@ -46,7 +46,7 @@ use claudius_client::queue::FeedbackInput;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_composer::dispatch::WARNING_TOAST_MS;
 use claudius_composer::dispatch::helpers::rename_toast_text;
-use claudius_gpui_theme::{ThemeName, density, fonts};
+use claudius_gpui_theme::{ThemeName, density, fonts, max_length};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Easing, ReducedMotion, TestTextExt as _, Transition, TransitionState};
 use gpui_kit::component::Sizable as _;
@@ -84,6 +84,8 @@ pub const ACCOUNTS_URL: &str = "/usage#accounts";
 pub const FEEDBACK_FALLBACK_URL: &str = "https://github.com/anthropics/claude-code/issues";
 /// `TodosBanner` expanded-state localStorage key.
 pub const TODOS_EXPANDED_KEY: &str = "claudius.todos-banner.expanded";
+/// The survey comment's `maxLength` (FeedbackBanner.tsx:268).
+const COMMENT_MAX_LEN: usize = 1000;
 /// `FeedbackBanner` cooldown localStorage key.
 pub const FEEDBACK_COOLDOWN_KEY: &str = "claudius.feedback.lastClosedAt";
 /// 7-day cooldown between feedback nudges.
@@ -506,6 +508,8 @@ pub struct SurfaceBanners {
     feedback_phase: FeedbackPhase,
     feedback_rating: Option<FeedbackRating>,
     feedback_input: Option<Entity<InputState>>,
+    /// Its text.
+    feedback_comment: String,
     _feedback_sub: Option<Subscription>,
     feedback_attach_transcript: bool,
     feedback_result: Option<FeedbackResult>,
@@ -779,7 +783,13 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
         let sub = cx.subscribe_in(
             &input,
             window,
-            |this: &mut Shell, _, ev: &InputEvent, _window, cx| match ev {
+            |this: &mut Shell, input, ev: &InputEvent, window, cx| match ev {
+                // `maxLength={1000}` (FeedbackBanner.tsx:268).
+                InputEvent::Change => {
+                    let old = std::mem::take(&mut this.surface_banners.feedback_comment);
+                    let kept = max_length::keep(input, &old, COMMENT_MAX_LEN, window, cx);
+                    this.surface_banners.feedback_comment = kept;
+                }
                 InputEvent::PressEnter { shift: false, .. } => {
                     this.submit_feedback_banner(cx);
                 }
@@ -787,6 +797,7 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
                 _ => {}
             },
         );
+        this.surface_banners.feedback_comment.clear();
         this.surface_banners.feedback_input = Some(input);
         this.surface_banners._feedback_sub = Some(sub);
     }
