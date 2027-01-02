@@ -39,6 +39,7 @@ pub struct TranscriptSearchView {
     entries: Vec<SearchEntry>,
     colors: Colors,
     input: Entity<InputState>,
+    bar: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -105,6 +106,7 @@ impl TranscriptSearchView {
             entries,
             colors: Colors::of(theme),
             input,
+            bar: cx.focus_handle(),
             _subs: vec![sub],
         }
     }
@@ -129,6 +131,11 @@ impl TranscriptSearchView {
 
     pub fn focus(&self, cx: &App) -> FocusHandle {
         self.input.focus_handle(cx)
+    }
+
+    /// The whole bar: its field's focus and its buttons' are in it.
+    pub fn bar_focus(&self) -> FocusHandle {
+        self.bar.clone()
     }
 
     /// Re-focuses and selects all text in the input (Cmd/Ctrl+F while open).
@@ -375,6 +382,7 @@ impl Render for TranscriptSearchView {
             .a11y();
 
         tagged("transcript-find")
+            .track_focus(&self.bar)
             .w_full()
             .flex_none()
             .border_b_1()

@@ -5074,3 +5074,28 @@ fn a_turned_off_advisor_keeps_only_what_is_saved() {
     assert!(ui.drawn("advisor-setting-option-0") && !ui.drawn("advisor-setting-off"));
     advisor::fix_clock(None);
 }
+
+/// GF288: the "change threshold" links' address opens the page at the
+/// rate-limit section, as the browser's hash scroll does.
+#[test]
+fn the_threshold_link_lands_on_the_rate_limit_section() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.cx.simulate_resize(size(px(1440.), px(500.)));
+    ui.settle();
+    let view = ui.cx.debug_bounds("settings-scroll").expect("the page");
+    let before = ui.cx.debug_bounds("rate-limit-section").expect("drawn");
+    assert!(before.top() > view.bottom(), "{before:?} in {view:?}");
+    let shell = ui.shell.clone();
+    ui.cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.open_url(claudius_chat::rate_limit::THRESHOLD_HREF, cx)
+        })
+    });
+    ui.settle();
+    let after = ui.cx.debug_bounds("rate-limit-section").expect("drawn");
+    assert!(
+        (after.top() - view.top()).abs() < px(1.),
+        "{after:?} in {view:?}"
+    );
+}

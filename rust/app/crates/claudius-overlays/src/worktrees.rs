@@ -189,6 +189,12 @@ impl WorktreesModel {
         &self.worktrees
     }
 
+    /// The session's cwd came or changed under the open overlay (GF290).
+    pub fn set_cwd(&mut self, cwd: Option<&str>) {
+        self.cwd = cwd.map(str::to_owned);
+        self.loading = true;
+    }
+
     /// The effect's run (as it mounts, and after each Refresh): the
     /// listing to fetch and its generation, or `None` without a cwd
     /// (`if (!cwd) return`: "Loading…" stays, WorktreesOverlay.tsx:34).

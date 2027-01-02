@@ -1021,6 +1021,10 @@ fn the_plan_usage_bars() {
     click(o.cx, "plan-usage-sonnet");
     assert_eq!(posted(&chat, "model").len(), 1);
 
+    // "change threshold" asks for Settings (GF288).
+    click(o.cx, "plan-usage-threshold");
+    assert!(o.events.lock().unwrap().contains(&RailEvent::OpenThreshold));
+
     // Minimize: one line, remembered.
     click(o.cx, "plan-usage-minimize");
     assert!(matches!(

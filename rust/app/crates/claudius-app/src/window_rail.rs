@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use claudius_chat::rate_limit::THRESHOLD_HREF;
 use claudius_composer::ComposerView;
 use claudius_panels::rail::{ACTIVITY_PANEL_COLLAPSED_KEY, Prefs, pref_keys};
 use claudius_panels::{BashViewerEvent, BashViewerView, RailEvent, RailPanel, RailTarget};
@@ -230,6 +231,9 @@ impl DetachedChatWindow {
             move |s, at, window, cx| match ev {
                 StatusEvent::Navigate(url) => s.open_page(at, &url, cx),
                 StatusEvent::SwitchSession(id) => s.open_session_in(at, &id, cx),
+                StatusEvent::OpenContext => {
+                    s.open_overlay_in(at, "context", window, cx);
+                }
                 StatusEvent::OpenCost => {
                     s.open_overlay_in(at, "cost", window, cx);
                 }
@@ -276,6 +280,9 @@ impl DetachedChatWindow {
                     },
                     cx,
                 );
+            }
+            RailEvent::OpenThreshold => {
+                self.ask_shell(|s, at, _, cx| s.open_page(at, THRESHOLD_HREF, cx), cx)
             }
             RailEvent::OpenPermission(docked) => {
                 if let Some(p) = self.prompts() {

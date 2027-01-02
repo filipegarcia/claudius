@@ -521,6 +521,9 @@ impl Shell {
             StatusEvent::TestNotification { title, body } => {
                 self.send_test_notification(title, body, cx)
             }
+            StatusEvent::OpenContext => {
+                self.open_named_overlay("context", window, cx);
+            }
             StatusEvent::OpenCost => {
                 self.open_named_overlay("cost", window, cx);
             }

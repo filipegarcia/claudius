@@ -1409,6 +1409,7 @@ fn right_cluster(
         );
     }
     if let Some(ctx) = &m.context {
+        let (hover, panel) = (ctx.level, c.panel);
         row = row.child(
             chip(c, ctx.level.chip(), "status-line-context")
                 .rounded(px(6.))
@@ -1421,7 +1422,18 @@ fn right_cluster(
                     d.children(icon("AlertTriangle", 12., col))
                 })
                 .child(ctx.text.clone())
-                .tooltip(tip(ctx.level.title().into())),
+                .cursor_pointer()
+                .hover(move |d| {
+                    d.bg(match hover {
+                        CtxLevel::Ok => hsla(panel),
+                        CtxLevel::Warn => step_a("amber-500", 20.),
+                        CtxLevel::Danger => step_a("red-500", 20.),
+                    })
+                })
+                .tooltip(tip(ctx.level.title().into()))
+                .pressable(Role::Button, ctx.text.clone(), c.accent)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(StatusEvent::OpenContext)))
+                .a11y(),
         );
     }
     // `{onCompact && <button …>}` (StatusLine.tsx:602): disabled until the
@@ -2090,9 +2102,15 @@ fn model_panel(
             );
         }
     }
-    deferred(panel.on_mouse_down_out(cx.listener(|this, _, _, cx| this.down_out(Popup::Model, cx))))
-        .with_priority(1)
-        .into_any_element()
+    // Tab shows the control it focuses in the panel (GF613).
+    deferred(
+        panel
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.down_out(Popup::Model, cx)))
+            .a11y()
+            .keyboard_scroll(c.accent),
+    )
+    .with_priority(1)
+    .into_any_element()
 }
 
 /// "More models" (ModelPicker.tsx:515): the header toggles the section;
