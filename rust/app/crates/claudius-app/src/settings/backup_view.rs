@@ -3,8 +3,8 @@
 //! under `~/Downloads`; import takes a file from the platform's open dialog
 //! ("Choose file…") or pasted JSON, and the dialog walks the user through
 //! each pause (a missing or non-folder root, an id or path collision), then
-//! shows the audit trail. A new root comes from the platform's folder
-//! dialog, where the web page has its own directory picker.
+//! shows the audit trail. A new root comes from the app's directory picker,
+//! which lists the server's folders (GF453).
 
 use std::rc::Rc;
 
@@ -17,8 +17,8 @@ use gpui_kit::component::input::{InputState, Textarea};
 use gpui_kit::{
     AnchoredPositionMode, AnyElement, AppContext as _, Context, Div, Entity, FocusHandle,
     FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, WeakFocusHandle, Window,
-    anchored, deferred, div, point, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription,
+    WeakFocusHandle, Window, anchored, deferred, div, point, px,
 };
 use serde_json::Value;
 
@@ -26,9 +26,10 @@ use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Ring, Role, scroll}
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
 use claudius_overlays::view::frame::Handler;
+use claudius_workspaces_ui::{DirectoryPicker, PickerEvent};
 
 use super::catalog_view::tint;
-use super::{SettingsScreen, TextBox, card_plain, section_title};
+use super::{SettingsEvent, SettingsScreen, TextBox, card_plain, section_title};
 use crate::ui::Colors;
 
 /// The paste box's placeholder (`PASTE_HINT`).
@@ -66,6 +67,15 @@ pub(crate) struct ImportState {
     /// (U22j1a): the control that opened it ("Choose file…", which a press
     /// or a key focused and which keeps its place while it is disabled).
     pub opener: Option<WeakFocusHandle>,
+    /// "Pick new folder…"'s picker, over the dialog.
+    picker: Option<FolderPicker>,
+}
+
+struct FolderPicker {
+    view: Entity<DirectoryPicker>,
+    /// The import and the workspace it is for: another question closes it.
+    asked: Option<(String, i64)>,
+    _events: Subscription,
 }
 
 impl ImportState {
@@ -335,42 +345,57 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    /// "Pick new folder…": the platform's folder dialog, then a heal.
+    /// "Pick new folder…": the picker over the server's folders, from the
+    /// place the backup names, then a heal.
     fn pick_heal_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.import.busy {
+        let Some(data) = self.folders.clone().filter(|_| !self.import.busy) else {
             return;
-        }
-        // What the folder is for: another workspace may be asked about by the
-        // time it is chosen (GF202).
-        let asked = self.import.asked();
-        let visit = self.visit;
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: None,
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            this.update(cx, |this, cx| {
-                if this.visit != visit || this.import.asked() != asked {
-                    return;
+        };
+        let Some(ImportProgress::Paused { pause, .. }) = &self.import.progress else {
+            return;
+        };
+        let initial = match pause {
+            ImportPause::MissingRoot { workspace, .. } => &workspace.root_path,
+            ImportPause::NotADirectory { root_path, .. } => root_path,
+            _ => return,
+        };
+        let initial = Some(initial.clone()).filter(|p| !p.is_empty());
+        let (acked, theme) = (self.acked.clone(), self.theme);
+        let view = cx.new(|cx| DirectoryPicker::new(data, initial, acked, theme, cx));
+        let events = cx.subscribe(&view, |this: &mut Self, _, ev: &PickerEvent, cx| {
+            match ev {
+                PickerEvent::Pick(path) => {
+                    let asked = this.import.picker.take().and_then(|p| p.asked);
+                    if this.import.asked() == asked {
+                        this.resolve_import(
+                            ImportDecision::Heal {
+                                new_root_path: path.clone(),
+                            },
+                            cx,
+                        );
+                    }
                 }
-                this.resolve_import(
-                    ImportDecision::Heal {
-                        new_root_path: path.to_string_lossy().into_owned(),
-                    },
-                    cx,
-                );
-            })
-            .ok();
-        })
-        .detach();
+                PickerEvent::Cancel => this.import.picker = None,
+                PickerEvent::Acked(v) => {
+                    this.acked = v.clone();
+                    cx.emit(SettingsEvent::Acked(v.clone()));
+                }
+            }
+            cx.notify();
+        });
+        let focus = view.read(cx).focus_handle().clone();
+        window.focus(&focus, cx);
+        self.import.picker = Some(FolderPicker {
+            view,
+            asked: self.import.asked(),
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// The open folder picker.
+    pub fn import_folder_picker(&self) -> Option<Entity<DirectoryPicker>> {
+        self.import.picker.as_ref().map(|p| p.view.clone())
     }
 
     /// "Cancel import": `DELETE`, then the dialog closes. The steps taken
@@ -579,6 +604,7 @@ impl SettingsScreen {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Some(progress) = self.import.progress.clone() else {
+            self.import.picker = None;
             self.return_focus(window, cx);
             return None;
         };
@@ -608,7 +634,12 @@ impl SettingsScreen {
                 .filter(|f| *f != focus)
                 .map(|f| f.downgrade());
         }
-        if !focus.contains_focused(window, cx) {
+        let asked = self.import.asked();
+        self.import.picker.take_if(|p| p.asked != asked);
+        let picker = self.import.picker.as_ref().map(|p| p.view.clone());
+        if let Some(picker) = &picker {
+            picker.update(cx, |p, cx| p.set_theme(self.theme, cx));
+        } else if !focus.contains_focused(window, cx) {
             window.focus(&focus, cx);
         }
         let this = cx.entity().downgrade();
@@ -636,7 +667,14 @@ impl SettingsScreen {
                 anchored()
                     .position_mode(AnchoredPositionMode::Window)
                     .position(point(px(0.), px(0.)))
-                    .child(div().relative().w(vp.width).h(vp.height).child(frame)),
+                    .child(
+                        div()
+                            .relative()
+                            .w(vp.width)
+                            .h(vp.height)
+                            .child(frame)
+                            .children(picker),
+                    ),
             )
             .with_priority(2)
             .into_any_element(),

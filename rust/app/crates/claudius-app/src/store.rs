@@ -63,6 +63,40 @@ pub fn default_path() -> PathBuf {
         .join("local-storage.json")
 }
 
+/// Where it is kept for another computer's server (GF454): what is saved for
+/// one server isn't another's.
+pub fn path_for(server: &str) -> PathBuf {
+    let name = format!("local-storage-{}.json", crate::remote::file_key(server));
+    default_path().with_file_name(name)
+}
+
+/// What is about this computer's screen and keyboard, not about a server's
+/// workspaces, accounts or community: a server used for the first time
+/// starts with it.
+const ABOUT_THE_APP: [&str; 21] = [
+    FOCUS_KEY,
+    TAB_PLACEMENT_KEY,
+    SIDEBAR_HIDDEN_KEY,
+    SPLIT_RATIO_KEY,
+    ACTIVITY_PANEL_COLLAPSED_KEY,
+    WHATS_NEW_LAST_SEEN_KEY,
+    WHATS_NEW_PREVIOUS_SEEN_KEY,
+    ZOOM_LEVEL_KEY,
+    crate::shell::THEME_KEY,
+    crate::shell::CHAT_COL_KEY,
+    crate::shell::CHAT_TEXT_KEY,
+    crate::shell::RATE_LIMIT_KEY,
+    crate::chat_banners::CONTEXT_WARNING_KEY,
+    crate::chat_banners::RESUME_SUMMARY_KEY,
+    crate::shortcuts::STORAGE_KEY,
+    crate::card_host::SHOW_PREVIEWS_KEY,
+    crate::card_host::EDITOR_KEY,
+    crate::link_target::STORAGE_KEY,
+    claudius_composer::resize::STORAGE_KEY,
+    claudius_panels::goal::GOAL_HIDDEN_KEY,
+    claudius_panels::usage::PLAN_USAGE_COLLAPSED_KEY,
+];
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct LocalStore {
     path: Option<PathBuf>,
@@ -96,6 +130,22 @@ impl LocalStore {
             path: Some(path),
             items,
         }
+    }
+
+    /// The store in `path`; while there is none, a new one that starts with
+    /// what the store in `app` holds about the app.
+    pub fn open_for_server(path: impl Into<PathBuf>, app: &Path) -> Self {
+        let path = path.into();
+        let first = matches!(writer::read(&path), Err(writer::Unread::Missing));
+        let mut store = Self::open(path);
+        if first {
+            for (key, value) in read_items(app) {
+                if ABOUT_THE_APP.contains(&key.as_str()) {
+                    store.set(&key, &value);
+                }
+            }
+        }
+        store
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -515,6 +565,38 @@ mod tests {
         let read = LocalStore::open(&path);
         assert_eq!(read.get("claudius.theme"), Some("paper"));
         assert_eq!(read.get("k"), Some("v"));
+    }
+
+    /// GF454: what one server was told (the community's consent, the last
+    /// page) isn't another's; how the app looks is taken along once.
+    #[test]
+    fn a_server_s_store_is_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("local-storage.json");
+        let mut here = LocalStore::open(&local);
+        here.set("claudius.theme", "paper");
+        here.set("claudius.community.consent", "yes");
+        here.set("claudius.community.nick", "ada");
+        here.set_last_path("wks_1", "/wks_1/git");
+        assert!(flush(Duration::from_secs(5)));
+        let server = dir.path().join("local-storage-a.json");
+        let mut a = LocalStore::open_for_server(&server, &local);
+        assert_eq!(a.get("claudius.theme"), Some("paper"));
+        assert_eq!(a.items.len(), 1, "{:?}", a.items);
+        a.set("claudius.theme", "dark");
+        a.set("claudius.community.consent", "yes");
+        assert!(flush(Duration::from_secs(5)));
+        let again = LocalStore::open_for_server(&server, &local);
+        assert_eq!(again.get("claudius.theme"), Some("dark"));
+        assert_eq!(again.get("claudius.community.consent"), Some("yes"));
+        let b = LocalStore::open_for_server(dir.path().join("local-storage-b.json"), &local);
+        assert_eq!(b.get("claudius.community.consent"), None);
+        assert_eq!(
+            LocalStore::open(&local).get("claudius.theme"),
+            Some("paper")
+        );
+        assert_ne!(path_for("http://a:3000"), path_for("http://b:3000"));
+        assert_eq!(default_path().parent(), path_for("http://a:3000").parent());
     }
 
     /// GF780: what a cut file held isn't lost with the next change.

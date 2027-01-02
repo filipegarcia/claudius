@@ -797,6 +797,28 @@ fn admin_replays_the_ts_golden() {
         check_answer(&format!("{name}: check"), &got, &g["check"], &|s: &str| {
             s.to_owned()
         });
+        // Rust only, for an app on another computer (GF455, GF456).
+        let header = |name: &str| {
+            let found = got
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name));
+            found.map(|(_, v)| v.as_str())
+        };
+        assert_eq!(
+            header("x-claudius-version"),
+            Some(community::package_version()),
+            "{name}"
+        );
+        let chat = match genv.get(community::CHAT_SERVER_URL_ENV) {
+            Some(v) => fill(v.as_str().unwrap()),
+            None => community::DEFAULT_CHAT_SERVER_URL.to_owned(),
+        };
+        assert_eq!(
+            header("x-claudius-chat-server"),
+            Some(chat.trim()),
+            "{name}"
+        );
 
         let client = community::community_client(
             genv.get(community::ELECTRON_ENV).and_then(Value::as_str),

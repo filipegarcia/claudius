@@ -3,7 +3,9 @@
 //! * `GET`/`PUT /api/community/prefs` (`app/api/community/prefs/route.ts`):
 //!   the consent and nickname kept in the user settings file.
 //! * `GET /api/community/admin/check` (`admin/check/route.ts`):
-//!   `{configured}`, whether an admin token and a chat server are set.
+//!   `{configured}`, whether an admin token and a chat server are set. Rust
+//!   only: two headers say what a native app on another computer can't know,
+//!   this server's version and its chat server's address (GF455, GF456).
 //! * `GET`/`POST`/`DELETE /api/community/admin/[...path]`
 //!   (`admin/[...path]/route.ts`): the moderation proxy to the chat server's
 //!   `/admin/*`, with the `X-Admin-Token` added here. It forwards the method
@@ -39,6 +41,11 @@ const ADMIN_PREFIX: &str = "/api/community/admin/";
 
 /// The app's request-body cap (`DefaultBodyLimit` in [`crate::app`]).
 const BODY_LIMIT: usize = 256 * 1024 * 1024;
+
+/// The server's version (`0.3.N`).
+pub const VERSION_HEADER: &str = "x-claudius-version";
+/// Its chat server, empty while the community is off.
+pub const CHAT_SERVER_HEADER: &str = "x-claudius-chat-server";
 
 pub fn router() -> Router<AppState> {
     // `any` first, so axum puts no `Allow` on what Next answers.
@@ -109,9 +116,18 @@ async fn prefs_put(body: axum::body::Bytes) -> Response {
 }
 
 async fn check() -> Response {
-    let configured =
-        community::admin_configured(&community::admin_token(), &community::chat_server_url());
-    json_text(200, &json!({ "configured": configured }))
+    let server = community::chat_server_url();
+    let configured = community::admin_configured(&community::admin_token(), &server);
+    let mut res = json_text(200, &json!({ "configured": configured }));
+    for (name, value) in [
+        (VERSION_HEADER, community::package_version()),
+        (CHAT_SERVER_HEADER, server.as_str()),
+    ] {
+        if let Ok(value) = HeaderValue::from_str(value) {
+            res.headers_mut().insert(name, value);
+        }
+    }
+    res
 }
 
 async fn admin(state: State<AppState>, req: Request) -> Response {

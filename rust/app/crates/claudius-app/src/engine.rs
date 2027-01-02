@@ -28,8 +28,8 @@
 //!   the listener and `preview_server::reserve_port`.
 //!
 //! [`Backend::Remote`] talks to a running server over HTTP instead
-//! (`CLAUDIUS_APP_REMOTE=http://host:port`). That server checks no token,
-//! Origin or Host (TODO U02e), which the app prints when it starts.
+//! (`CLAUDIUS_APP_REMOTE=http://host:port`), with the access token in
+//! `CLAUDIUS_ACCESS_TOKEN` when that server asks for one (U02e).
 //!
 //! Everything engine-side runs on a multi-thread tokio runtime the backend
 //! owns; the GPUI side awaits its results (a tokio `JoinHandle` is

@@ -52,7 +52,17 @@ impl Shell {
             data: Some(data),
             ..Default::default()
         };
+        self.sync_settings(cx);
         cx.notify();
+    }
+
+    /// The macOS folders the user let a directory picker read.
+    pub(crate) fn acked_folders(&self) -> Vec<String> {
+        read_acked(self.store.get(TCC_ACK_STORAGE_KEY))
+    }
+
+    pub(crate) fn keep_acked_folders(&mut self, acked: &[String]) {
+        self.store.set(TCC_ACK_STORAGE_KEY, &acked_json(acked));
     }
 
     /// The dialogs' data, once wired: the side nav saves its order through

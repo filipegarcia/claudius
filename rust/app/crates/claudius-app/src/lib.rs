@@ -56,6 +56,7 @@ pub mod quit;
 pub mod rail;
 mod rail_links;
 mod release_notes;
+pub mod remote;
 pub mod route;
 mod row_host;
 mod schedule;

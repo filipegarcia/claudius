@@ -218,6 +218,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         // The update banner (U30): under the title bar, over the page
         // (`app/layout.tsx`: `<TitleBar />` then `<UpdaterBanner />`).
         .children(crate::updater::banner_element(this))
+        .children(crate::remote::notice_element(this, &c, cx))
         .child(body)
         // ---- z-40 (DOM order: ChatSurface before PaneLabelsHost) ----
         // Resurrected ask modal (`AskUserQuestionPrompt.tsx:332`, `z-40`),
@@ -607,10 +608,12 @@ fn title_bar(
             div()
                 .flex_1()
                 .min_w_0()
+                .truncate()
                 .text_center()
                 .font_weight(FontWeight::MEDIUM)
                 .map(text_px(11.))
-                .child("Claudius"),
+                .debug_selector(|| "titlebar-title".into())
+                .child(this.remote.title()),
         )
         .child(appearance)
         .children(lights.map(|l| claudius_a11y::tab_order::at_tab_anchor(first_stop, l.ml(px(4.)))))

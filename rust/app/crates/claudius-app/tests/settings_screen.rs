@@ -28,6 +28,8 @@ use claudius_settings::other::NewKeyType;
 use claudius_settings::{
     SaveFailure, SaveFuture, Scope, ScopedSettings, SettingsData, SettingsFuture,
 };
+use claudius_workspaces_ui::PickerEvent;
+use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use futures::FutureExt as _;
 use gpui::{
     AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
@@ -81,6 +83,9 @@ fn open_with_store(app: &mut TestAppContext, data: Arc<dyn SettingsData>, store:
     cx.update(|_, cx| {
         shell.update(cx, |s, cx| {
             s.set_settings_data(data, "/launch/dir".into(), cx);
+            // The folders of the server the app is on.
+            let folders = FixtureWorkspacesData::new("/srv/me");
+            s.set_workspaces_data(Arc::new(folders), cx);
         })
     });
     let screen = cx
@@ -2643,8 +2648,8 @@ fn two_backups_of_a_day_are_two_files() {
     );
 }
 
-/// GF202: the file dialog doesn't block the window, so the page may ask
-/// about another workspace by the time a folder is chosen.
+/// GF202: the page may ask about another workspace by the time a folder is
+/// chosen.
 #[test]
 fn a_folder_chosen_for_one_workspace_isnt_another_s() {
     let mut app = app();
@@ -2660,14 +2665,16 @@ fn a_folder_chosen_for_one_workspace_isnt_another_s() {
         .update(|_, cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
     ui.settle();
     ui.click("import-heal-pick");
-    ui.click("import-heal-skip");
-    assert!(ui.drawn("import-collision-overwrite"));
+    let picker = ui.read(|s| s.import_folder_picker()).expect("open");
     ui.cx
-        .simulate_path_prompt_response(|_| Some(vec!["/Users/me/claudius".into()]));
+        .update(|_, cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
     ui.settle();
-    let resolved = data.resolved();
-    assert_eq!(resolved.len(), 1, "{resolved:?}");
-    assert_eq!(resolved[0].2["kind"], "skip");
+    assert!(ui.drawn("import-collision-overwrite"));
+    assert!(!ui.drawn("dir-picker"), "it went with its question");
+    ui.cx
+        .update(|_, cx| picker.update(cx, |_, cx| cx.emit(PickerEvent::Pick("/srv/me".into()))));
+    ui.settle();
+    assert_eq!(data.resolved(), vec![]);
 }
 
 #[test]
@@ -2700,19 +2707,29 @@ fn choose_file_posts_the_file_and_the_dialog_walks_the_pauses() {
         Some(ImportProgress::Paused { .. })
     ));
 
-    // "Pick new folder…" heals with the folder picked.
+    // "Pick new folder…" heals with the folder picked among the server's
+    // (GF453), never in this computer's dialog. Escape closes only the picker.
     ui.click("import-heal-pick");
-    ui.cx.simulate_path_prompt_response(|opts| {
-        assert!(!opts.files && opts.directories && !opts.multiple);
-        Some(vec!["/Users/me/claudius".into()])
-    });
+    assert!(!ui.cx.did_prompt_for_paths());
+    assert!(ui.drawn("dir-picker"));
+    ui.cx.simulate_keystrokes("escape");
     ui.settle();
+    assert!(!ui.drawn("dir-picker") && ui.drawn("import-dialog"));
+    ui.click("import-heal-pick");
+    let picker = ui.read(|s| s.import_folder_picker()).expect("open");
+    ui.cx
+        .update(|_, cx| picker.update(cx, |p, cx| p.act(|m| m.load(Some("/srv/me".into())), cx)));
+    ui.settle();
+    ui.cx
+        .update(|_, cx| picker.update(cx, |p, cx| p.pick_current(cx)));
+    ui.settle();
+    assert!(!ui.drawn("dir-picker"));
     assert_eq!(
         data.resolved(),
         vec![(
             "imp-1".to_owned(),
             1,
-            json!({ "kind": "heal", "newRootPath": "/Users/me/claudius" })
+            json!({ "kind": "heal", "newRootPath": "/srv/me" })
         )]
     );
     assert!(ui.drawn("import-collision-overwrite"));

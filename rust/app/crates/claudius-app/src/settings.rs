@@ -49,6 +49,7 @@ use crate::ui::Colors;
 
 mod backup_view;
 mod catalog_view;
+pub(crate) use catalog_view::tint;
 mod other_view;
 mod raw_view;
 mod search_view;
@@ -60,7 +61,7 @@ mod text_box;
 use text_box::TextBox;
 
 /// What the page asks of the shell.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SettingsEvent {
     /// "Web app theme": the app switches to this palette.
     Theme(ThemeName),
@@ -68,6 +69,8 @@ pub enum SettingsEvent {
     ShowPreviews(bool),
     /// "Open in editor": the app stores the editor id (`claudius.editor`).
     Editor(&'static str),
+    /// The import's directory picker: the macOS folders the user let it read.
+    Acked(Vec<String>),
     /// "Link target": the app stores `external` or `in-app` (`claudius.linkTarget`).
     LinkTarget(&'static str),
     /// "Session goal prompt": whether the empty goal prompt shows (`claudius.goalBannerHidden`).
@@ -395,6 +398,10 @@ pub struct SettingsScreen {
     raw_error: Option<(Scope, String)>,
     /// "Backup & restore": the import's state and its dialog.
     import: backup_view::ImportState,
+    /// The server's folders, for the import's picker, and the macOS ones the
+    /// user let a picker read.
+    folders: Option<Arc<dyn claudius_workspaces_ui::WorkspacesData>>,
+    acked: Vec<String>,
     /// "Backup & restore": the export's outcome.
     backup_notice: Option<String>,
     /// The backup is being fetched or written: its button is off.
@@ -510,6 +517,8 @@ impl SettingsScreen {
             query: String::new(),
             raw_error: None,
             import: backup_view::ImportState::default(),
+            folders: None,
+            acked: Vec::new(),
             backup_notice: None,
             exporting: false,
             downloads: None,
@@ -866,6 +875,15 @@ impl SettingsScreen {
     }
 
     /// The page follows the shell's theme (pushed on every shell sync).
+    /// The folders of the server the app is on.
+    pub(crate) fn set_folders(
+        &mut self,
+        data: Option<Arc<dyn claudius_workspaces_ui::WorkspacesData>>,
+        acked: Vec<String>,
+    ) {
+        (self.folders, self.acked) = (data, acked);
+    }
+
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
         self.updater_card
             .0

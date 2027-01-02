@@ -34,7 +34,7 @@ use crate::ui::{Colors, tooltip};
 pub(crate) const CATALOG_SUBTITLE: &str = "Claude Code settings from the SDK. Blank / “Default” means the key is absent and Claude Code's built-in default applies.";
 
 /// A Tailwind step at an alpha (`bg-amber-500/15`).
-pub(super) fn tint(step: &str, alpha: f32) -> Hsla {
+pub(crate) fn tint(step: &str, alpha: f32) -> Hsla {
     Hsla {
         a: alpha,
         ..Colors::step(step)
