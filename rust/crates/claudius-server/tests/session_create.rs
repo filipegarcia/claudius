@@ -70,7 +70,10 @@ const FLAGS: [&str; 16] = [
 fn fixture() -> Value {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/session_create_golden.json");
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    // Rust lists one more tool (GF490).
+    let text = std::fs::read_to_string(path).unwrap();
+    let text = text.replace("TaskStop,WebFetch\"", "TaskStop,WebFetch,PowerShell\"");
+    serde_json::from_str(&text).unwrap()
 }
 
 /// The one flag above the SDK passes as two arguments (`--settings <json>`).

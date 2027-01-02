@@ -1961,3 +1961,22 @@ fn saved_hooks_that_never_run_say_so() {
     );
     assert_eq!(problem("PreToolUse", "Bash"), None);
 }
+
+#[test]
+fn another_scope_that_disables_the_hooks_is_named() {
+    let mut p = mounted();
+    let mut note = |scope| {
+        p.set_scope(scope);
+        p.disabled_elsewhere()
+    };
+    let user = Some("also set in User".to_owned());
+    assert_eq!(note(SettingsScope::Project), user);
+    assert_eq!(note(SettingsScope::Local), user);
+    assert_eq!(note(SettingsScope::User), None);
+}
+
+#[test]
+fn a_hook_url_is_shown_without_its_password() {
+    let hook = json!({"type": "http", "url": "https://user:marker@h/x"});
+    assert_eq!(handler_pieces("Stop", &hook)[1].text, "POST https://h/x");
+}

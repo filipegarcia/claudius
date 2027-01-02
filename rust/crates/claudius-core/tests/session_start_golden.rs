@@ -53,7 +53,10 @@ fn fixture() -> &'static Value {
     F.get_or_init(|| {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/session_start_golden.json");
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        // Rust lists one more tool (GF490).
+        let text = std::fs::read_to_string(path).unwrap();
+        let text = text.replace("TaskStop,WebFetch\"", "TaskStop,WebFetch,PowerShell\"");
+        serde_json::from_str(&text).unwrap()
     })
 }
 

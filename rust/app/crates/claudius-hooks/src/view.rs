@@ -1379,9 +1379,18 @@ impl HooksScreen {
                 .text_color(muted)
                 .child(path),
         )
+        .children(p.disabled_elsewhere().map(|note| {
+            div()
+                .debug_selector(|| "hooks-disabled-elsewhere".into())
+                .ml_auto()
+                .flex_none()
+                .text_size(px(11.))
+                .text_color(h(c.accent))
+                .child(format!("disableAllHooks {note}"))
+        }))
         .child(
             hit("hooks-disable-all")
-                .ml_auto()
+                .when(p.disabled_elsewhere().is_none(), |d| d.ml_auto())
                 .flex()
                 .flex_none()
                 .items_center()
