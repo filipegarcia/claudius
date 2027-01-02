@@ -461,10 +461,8 @@ fn the_other_field_starts_at_the_side_its_text_reads_from() {
         let input = cx
             .read(|cx| view.read(cx).other_input())
             .expect("the field");
-        input.update_in(cx, |s, window, cx| {
-            s.set_value("", window, cx);
-            s.focus(window, cx);
-        });
+        input.update_in(cx, |s, window, cx| s.focus(window, cx));
+        keys(cx, "cmd-a backspace");
         cx.simulate_input(text);
         settle(cx);
         cx.read(|cx| {
