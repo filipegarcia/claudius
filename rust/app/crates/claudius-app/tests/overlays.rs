@@ -509,3 +509,26 @@ fn the_overlays_follow_the_shell_s_theme() {
     let cheatsheet = cx.read(|cx| shell.read(cx).help_overlay().unwrap().read(cx).colors());
     assert_eq!(cheatsheet, dark);
 }
+
+/// GF09: the palette lists no page the native app only has a placeholder for,
+/// nor the shortcut to one.
+#[test]
+fn the_palette_leaves_out_the_pages_the_app_does_not_have() {
+    let mut app = app();
+    let (shell, cx) = open_git(&mut app);
+    assert!(cx.debug_bounds("customizations-drawer-button").is_none());
+    keys(cx, "cmd-k");
+    let items = cx.read(|cx| {
+        let p = shell.read(cx).command_palette().expect("the palette");
+        p.read(cx).model().items().to_vec()
+    });
+    let has = |label: &str| items.iter().any(|i| i.label == label);
+    for page in ["Docker", "Tracker", "Database", "Notebooks"] {
+        assert!(!has(page), "{page}");
+        assert!(!has(&format!("Open {page}")), "Open {page}");
+    }
+    assert!(!has("Customize"));
+    for kept in ["Git", "Open Git", "Plugins", "Doctor", "Workspace settings"] {
+        assert!(has(kept), "{kept}");
+    }
+}

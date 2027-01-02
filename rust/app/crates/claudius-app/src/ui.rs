@@ -646,8 +646,8 @@ fn own_press(el: gpui_kit::Stateful<Div>, cx: &Context<Shell>) -> gpui_kit::Stat
 /// Button named by the workspace, its `title` (:445) as the description and
 /// its `workspace.go<n>` chord; "New workspace" (:536) a Button; the
 /// system tiles Links named by their `title` (`SystemTile`, :752-754). The
-/// customizations tile and the version take no click here, so they stay
-/// out of Tab order.
+/// web's customizations tile isn't here: its drawer is the Customize UI's,
+/// which stays web-only (U17, GF09).
 fn workspace_rail(
     this: &Shell,
     c: &Colors,
@@ -893,21 +893,6 @@ fn workspace_rail(
         .bg(c.background)
         .children(tiles)
         .child(
-            // The customizations drawer (U17): its tile, no drawer yet.
-            div()
-                .id("customizations")
-                .debug_selector(|| "customizations-drawer-button".into())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(40.))
-                .rounded(px(8.))
-                .hover(|d| d.bg(c.panel_2))
-                .child(icon(IconName::WandSparkles, 16., c.muted))
-                .tooltip(tooltip("Customizations".into())),
-        )
-        .child(
             // "New workspace": the form (U24).
             div()
                 .id("new-workspace")
@@ -971,7 +956,6 @@ fn workspace_rail(
                         .items_center()
                         .px(px(4.))
                         .rounded(px(4.))
-                        .cursor_pointer()
                         .hover(|d| d.text_color(c.foreground))
                         .whitespace_nowrap()
                         .on_click(cx.listener(|this, _, window, cx| {

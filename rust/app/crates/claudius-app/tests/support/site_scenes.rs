@@ -289,9 +289,10 @@ pub fn scenes() -> Vec<Scene> {
             missing: Some(NO_CUSTOMIZE_PAGE),
             ..page("customize-list", "/customize", "customize-screen")
         },
-        // The rail's wand tile, closed, beside a feature request in
-        // progress (the spec's overlay over the stale tab's transcript,
-        // which covered the status line and the session header: T07b3e).
+        // A feature request in progress, without the rail's wand tile: the
+        // native app has no drawer for it to open (GF09). (The spec's
+        // overlay over the stale tab's transcript, which covered the status
+        // line and the session header: T07b3e.)
         Scene {
             act: pin_pipeline_clock,
             status_line: false,
@@ -299,7 +300,7 @@ pub fn scenes() -> Vec<Scene> {
             ..chat_shot(
                 "customize-drawer-closed",
                 chat_pipeline_request,
-                "customizations-drawer-button",
+                "tool-call:Write",
             )
         },
         // The tile clicked: the drawer's popover.
@@ -1599,8 +1600,8 @@ pub fn to_viewport(image: image::RgbaImage) -> image::RgbaImage {
 // mirror of the React/Next source previewed with `next dev`, and the user
 // deferred a native model for it (U17, 2026-12-04), with the pages
 // customizations publish (U14g). So the native app draws one of these
-// shots, the rail's closed wand tile (no count badge: the spec's run had
-// no customizations, as the bundled fixture has none), and the rest are
+// shots, the chat beside the closed drawer (without the drawer's wand tile,
+// GF09), and the rest are
 // marked [`Scene::missing`] with their owner.
 
 /// The Customize page's guided tour, seen (`claudius.customize.help-seen`):
@@ -1610,7 +1611,7 @@ pub const CUSTOMIZE_HELP_SEEN: (&str, &str) = ("claudius.customize.help-seen", "
 const NO_CUSTOMIZE_PAGE: &str = "the native app has no Customize page (`/customize` draws the \
      placeholder): the Customize UI stays web-only, deferred by the user (U17)";
 
-const NO_DRAWER: &str = "the rail's customizations tile takes no click and opens no drawer: the \
+const NO_DRAWER: &str = "the rail has no customizations tile and no drawer: the \
      drawer is the Customize UI's, which stays web-only, deferred by the user (U17)";
 
 const NO_CUSTOMIZATION_PAGE: &str = "the pages customizations publish (Pipeline, Database, \

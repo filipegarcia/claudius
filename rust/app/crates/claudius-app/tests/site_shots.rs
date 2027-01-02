@@ -338,8 +338,8 @@ fn every_chat_scene_replays_the_specs_state() {
     assert_eq!(chats, 8);
 }
 
-/// The Customize shots (T07b3): the native app draws the closed drawer's
-/// tile; the rest wait on the Customize UI (U17) or the pages
+/// The Customize shots (T07b3): the native app draws the chat of the closed
+/// drawer's shot; the rest wait on the Customize UI (U17) or the pages
 /// customizations publish (U14g), both deferred by the user, and each
 /// says which. (`every_scene_draws_its_page` checks a marked one really
 /// isn't drawn.)
@@ -1247,23 +1247,17 @@ fn every_scene_draws_its_page() {
                 });
                 assert_eq!(row, Some(("running".into(), Some("3m 41s".into()))));
             }
-            // The wand tile in the workspace rail, under the workspace and
-            // over "New workspace", its drawer closed; beside it the
-            // request's tool rows (the Write running) and the working row.
+            // The workspace rail without the web's wand tile (GF09); beside
+            // it the request's tool rows (the Write running) and the working row.
             "customize-drawer-closed" => {
                 let bounds = |cx: &mut VisualTestContext, sel: &'static str| {
                     cx.debug_bounds(sel)
                         .unwrap_or_else(|| panic!("{name}: no `{sel}`"))
                 };
-                let rail = bounds(&mut cx, "workspace-rail");
-                let tile = bounds(&mut cx, "customizations-drawer-button");
-                let new = bounds(&mut cx, "new-workspace");
-                assert!(rail.contains(&tile.center()), "{tile:?} not in {rail:?}");
-                assert!(tile.bottom() <= new.top(), "{tile:?} not over {new:?}");
-                assert!(
-                    !drawn(&mut cx, "customizations-drawer"),
-                    "{name}: drawer open"
-                );
+                assert!(drawn(&mut cx, "workspace-rail"));
+                for sel in ["customizations-drawer-button", "customizations-drawer"] {
+                    assert!(!drawn(&mut cx, sel), "{name}: `{sel}` is drawn");
+                }
                 for sel in [
                     "tool-call:Glob",
                     "tool-call:Read",
