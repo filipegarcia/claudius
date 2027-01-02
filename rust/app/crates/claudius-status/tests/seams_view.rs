@@ -873,3 +873,44 @@ fn one_resize_gives_the_row_its_other_form() {
         assert_eq!(drawn(cx, "mode-selector-label"), wide, "{width}");
     }
 }
+
+/// GF142: a level that couldn't be read is asked for again when the chat is
+/// next shown, and coming back to a chat reads what changed meanwhile.
+#[gpui::test]
+fn a_level_that_was_not_read_is_asked_for_again() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    let url = "/api/workspaces/wks_a";
+    chat.reply_to("GET", url, 500, json!({ "error": "not yet" }));
+    let (view, cx, _) = open(&mut app, &chat, host(), 1200.);
+    let level = |v: &StatusLineView, _: &gpui::App| v.verbose_level();
+    let first = view.read_with(cx, level);
+    assert_ne!(first, Verbose::Compact);
+    let answer = json!({ "defaults": { "verbose": "compact" } });
+    chat.reply_to("GET", url, 200, answer);
+    let tab = |id: &str| StatusHost {
+        tab: Some(id.into()),
+        ..host()
+    };
+    view.update(cx, |v, cx| v.set_host(tab("s2"), cx));
+    settle(cx);
+    assert_eq!(view.read_with(cx, level), Verbose::Compact);
+    // Read: another tab of the same workspace doesn't ask.
+    let asked = requests_to(&chat, url).len();
+    view.update(cx, |v, cx| v.set_host(tab("s3"), cx));
+    settle(cx);
+    assert_eq!(requests_to(&chat, url).len(), asked);
+
+    // Another page (no chat), then back: what the server has now.
+    let away = StatusHost {
+        workspace: None,
+        ..host()
+    };
+    view.update(cx, |v, cx| v.set_host(away, cx));
+    settle(cx);
+    let answer = json!({ "defaults": { "verbose": "verbose" } });
+    chat.reply_to("GET", url, 200, answer);
+    view.update(cx, |v, cx| v.set_host(host(), cx));
+    settle(cx);
+    assert_eq!(view.read_with(cx, level), Verbose::Verbose);
+}

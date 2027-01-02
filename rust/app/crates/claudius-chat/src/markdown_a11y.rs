@@ -1613,6 +1613,10 @@ fn inline(node: &Md, cx: &Cx, runs: &mut Vec<Run>) {
         },
         Md::Break(_) => push_text(runs, "\n"),
         Md::Link(l) => {
+            // Drawn as plain text: a file outside the workspace (GF277).
+            if let Some((_, text)) = cx.links.and_then(|b| b.outside_link(l)) {
+                return push_text(runs, &text);
+            }
             let text = text_of(&inlines(&l.children, cx));
             runs.push(Run::Link {
                 text,

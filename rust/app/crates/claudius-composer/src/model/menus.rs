@@ -227,7 +227,8 @@ impl Composer {
     fn slash_arg_visible(&self) -> Option<(SlashArgCommand, String, Vec<SlashArgOption>)> {
         let tok = self.picker.arg_token.as_ref()?;
         let ctx = self.effective_slash_arg_ctx();
-        let rows = slash_args::slash_arg_options(tok.command, &tok.partial, &ctx);
+        let mut rows = slash_args::slash_arg_options(tok.command, &tok.partial, &ctx);
+        rows.truncate(slash::VISIBLE_LIMIT);
         Some((tok.command, tok.partial.clone(), rows))
     }
 
@@ -410,12 +411,14 @@ impl Composer {
             filter: &m.last_filter,
             count: m.last_len,
         };
+        // Another command's rows are another list, with as many or not.
+        let filter = format!("{} {}", tok.command.name(), tok.partial);
         let next = PickerShape {
-            filter: &tok.partial,
+            filter: &filter,
             count: len,
         };
         if should_reset_highlight(prev, next) {
-            m.last_filter = tok.partial;
+            m.last_filter = filter;
             m.last_len = len;
             m.hi = None;
         }

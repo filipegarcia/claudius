@@ -152,6 +152,7 @@ pub mod rules;
 pub mod runtime_dir;
 pub mod safe_path;
 pub mod same_folder;
+pub mod save_file;
 pub mod save_guard;
 pub mod schedule_form;
 pub mod schedule_skip;

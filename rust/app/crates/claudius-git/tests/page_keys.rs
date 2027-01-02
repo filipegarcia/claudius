@@ -243,7 +243,8 @@ fn the_page_s_keys() {
         "the plain ones"
     );
     all.retain(|k| !plain.contains(k));
-    assert_eq!(all.len(), 1, "Rollback's chord: {all:?}");
+    // Rollback's chord, and Copy's two (Ctrl+C as the browser has it).
+    assert_eq!(all.len(), 3, "{all:?}");
 }
 
 /// None of them opens a question, moves the selection, follows a link or
@@ -347,7 +348,15 @@ fn no_page_key_leaks() {
 fn every_page_key_works_from_the_list() {
     let mut app = app();
     let (keys, _) = page_keys(&mut app);
-    for key in keys.iter().filter(|k| *k != "escape") {
+    let copies = ["cmd-c", "ctrl-c"];
+    assert!(
+        copies.iter().all(|c| keys.iter().any(|k| k == c)),
+        "{keys:?}"
+    );
+    for key in keys
+        .iter()
+        .filter(|k| *k != "escape" && !copies.contains(&k.as_str()))
+    {
         let mut ui = open(&mut app, false);
         let before = ui.seen();
         ui.press(key);
@@ -404,4 +413,40 @@ fn a_key_held_on_the_menu_doesn_t_answer_its_question() {
             assert_eq!(ui.stages(), [Call::Stage { paths, op }]);
         }
     }
+}
+
+/// GF33: Cmd/Ctrl+C on the list copies the selected file's path, and its row
+/// says "Copied" for 1.2 seconds, as the web list does.
+#[test]
+fn copy_on_the_list_copies_the_file_s_path() {
+    for key in ["cmd-c", "ctrl-c"] {
+        let mut app = app();
+        let mut ui = open(&mut app, false);
+        let marker = format!("change-copied-worktree-{LIST}");
+        assert!(!ui.drawn(&marker));
+        ui.press(key);
+        let copied = ui.cx.read_from_clipboard().and_then(|c| c.text());
+        assert_eq!(copied.as_deref(), Some(LIST), "{key}");
+        assert!(ui.drawn(&marker));
+        let ms = std::time::Duration::from_millis;
+        ui.cx.executor().advance_clock(ms(1_100));
+        ui.settle();
+        assert!(ui.drawn(&marker));
+        ui.cx.executor().advance_clock(ms(200));
+        ui.settle();
+        assert!(!ui.drawn(&marker));
+    }
+}
+
+/// In the commit message it copies the text selected there.
+#[test]
+fn copy_in_a_text_field_is_the_field_s() {
+    let mut app = app();
+    let mut ui = open(&mut app, false);
+    ui.click("commit-message");
+    ui.type_text("fix: x");
+    ui.press("cmd-a");
+    ui.press("cmd-c");
+    let copied = ui.cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("fix: x"));
 }

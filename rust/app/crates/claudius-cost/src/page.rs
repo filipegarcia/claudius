@@ -420,13 +420,22 @@ impl CostPage {
         }
     }
 
-    /// The active cwd changed (the hooks' effects re-run on `[cwd]`; what
-    /// they hold stays until the answers land).
+    /// The active cwd changed (the hooks' effects re-run on `[cwd]`). The
+    /// spend stays until its answers land; the limits start empty (not TS,
+    /// GF205), so the old folder's caps are neither shown nor saved for the
+    /// new one. An answer about the old folder changes nothing.
     pub fn set_cwd(&mut self, cwd: Option<String>) -> Vec<Req> {
         if self.cwd == cwd {
             return Vec::new();
         }
         self.cwd = cwd;
+        self.mounts += 2;
+        if let Some(b) = self.spend.as_mut() {
+            b.ticket = self.mounts - 1;
+        }
+        if let Some(l) = self.limits.as_mut() {
+            *l = LimitsPanel::new(self.mounts);
+        }
         let mut out = self.fetch_cost();
         out.extend(self.fetch_loops());
         out.extend(self.fetch_limits());

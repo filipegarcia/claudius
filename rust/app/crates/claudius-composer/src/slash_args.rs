@@ -231,12 +231,14 @@ fn has_fable_model(models: Option<&[SlashArgModel]>) -> bool {
     let Some(models) = models else {
         return false;
     };
-    models.iter().any(|m| {
-        m.value.to_lowercase().contains("fable")
-            || m.resolved_model
-                .as_deref()
-                .is_some_and(|r| r.to_lowercase().contains("fable"))
-    })
+    // `isFable`: the alias or a Fable id, not any text with the word.
+    let fable = |raw: &str| {
+        let id = raw.to_lowercase();
+        id == "fable" || id.starts_with("claude-fable") || id.starts_with("fable-")
+    };
+    models
+        .iter()
+        .any(|m| fable(&m.value) || m.resolved_model.as_deref().is_some_and(fable))
 }
 
 fn effort_options(ctx: &SlashArgContext) -> Vec<SlashArgOption> {

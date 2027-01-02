@@ -538,7 +538,7 @@ fn at_menu_waits_for_search_sends_unmatched_on_settle_quotes_paths_and_follows_t
 // ------------------------------------------------------------------ 4. Voice dictation
 
 #[test]
-fn voice_self_stops_immediate_cancel_and_held_send_cancel() {
+fn voice_self_stops_immediate_cancel_and_a_held_send() {
     assert_eq!(
         voice::mic_toggle_action(false, false),
         MicToggleAction::Start
@@ -585,7 +585,8 @@ fn voice_self_stops_immediate_cancel_and_held_send_cancel() {
         Some(voice::describe_self_stop(&SelfStop::Hidden).as_str())
     );
 
-    // Held voice send can be cancelled with Escape.
+    // One Escape leaves a held Send as it is (two clear the box, and it with
+    // them); a click on the mic ends the wait and sends what was heard.
     let mut c = seeded();
     let v = view_ready();
     c.toggle_voice("v1".into(), "en");
@@ -600,17 +601,14 @@ fn voice_self_stops_immediate_cancel_and_held_send_cancel() {
     let hold_outs = c.submit(&v);
     assert!(c.voice_send_held());
     assert!(timer_id(&hold_outs, VOICE_SEND_TAIL_TIMEOUT_MS).is_some());
-    let esc_outs = c.key(
-        &Key::named("Escape"),
-        Selection { start: 5, end: 5 },
-        &v,
-        1000.0,
-        false,
-    );
-    assert!(esc_outs.handled);
+    let sel = Selection { start: 5, end: 5 };
+    let esc = c.key(&Key::named("Escape"), sel, &v, 1000.0, false);
+    assert!(!esc.handled && c.voice_send_held());
+    let outs = c.toggle_voice("v2".into(), "en");
     assert!(!c.voice_send_held());
     assert!(!c.voice().listening());
-    assert_eq!(c.value(), "draft");
+    assert_eq!(sent_texts(&outs), ["draft"]);
+    assert_eq!(c.value(), "");
 }
 
 // ------------------------------------------------------------------ 5. Queue strip held-by-stop
@@ -638,4 +636,29 @@ fn session_view_reads_held_by_stop_queue_rows() {
             at: 1.0,
         }],
     );
+}
+
+/// GF104: the argument menu lists 16 rows at most, and another command's
+/// list starts with nothing highlighted, however long it is.
+#[test]
+fn the_argument_menu_is_capped_and_starts_over_for_another_command() {
+    let models = (0..40)
+        .map(|i| SlashArgModel {
+            value: format!("model-{i}"),
+            ..SlashArgModel::default()
+        })
+        .collect();
+    let mut c = seeded();
+    c.set_slash_arg_context(SlashArgContext {
+        models: Some(models),
+        ..SlashArgContext::default()
+    });
+    let v = view_ready();
+    c.edited("/model ", 7, false);
+    assert!(matches!(c.menu(), Some(Menu::SlashArg(m)) if m.rows.len() == 16));
+    let sel = Selection { start: 7, end: 7 };
+    c.key(&Key::named("ArrowDown"), sel, &v, 0.0, false);
+    assert!(matches!(c.menu(), Some(Menu::SlashArg(m)) if m.hi.is_some()));
+    c.edited("/advisor ", 9, false);
+    assert!(matches!(c.menu(), Some(Menu::SlashArg(m)) if m.hi.is_none()));
 }

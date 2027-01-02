@@ -306,7 +306,7 @@ fn validate_document(raw: &Map<String, Value>) -> Doc {
 /// union (`zt`): `Hr` puts the destination's entries first, `Zx`/`T9` (tier
 /// merge) the source's. Both objects → recursive merge. Otherwise `src`
 /// replaces (the returned value).
-fn merge_value(dest: Option<&mut Value>, src: Value, src_first: bool) -> Option<Value> {
+pub(crate) fn merge_value(dest: Option<&mut Value>, src: Value, src_first: bool) -> Option<Value> {
     match (dest, src) {
         (Some(Value::Array(a)), Value::Array(b)) => {
             let joined = if src_first {

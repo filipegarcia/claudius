@@ -53,7 +53,7 @@ pub const LINK: &str = "inline-code-link";
 
 /// Bumped when what the plugin parses changes; mixed with the base's hash
 /// into the registration's parser revision.
-const PARSER_REVISION: u64 = 0x21b1_1000;
+const PARSER_REVISION: u64 = 0x21b1_1001;
 
 /// gpui-base's inline code size, relative to the text around it
 /// (`mark_highlight`'s `font_size_scale`).
@@ -298,6 +298,132 @@ impl MarkdownPlugin for InlineCodeLinks {
             InlineElement::new(el)
                 .with_baseline(b.baseline)
                 .with_selection_line(shaped, px(CODE_PADDING)),
+        )
+    }
+}
+
+/// The custom node's name, and the tests' selector
+/// (`markdown-local-link-outside:<text>`).
+pub const OUTSIDE: &str = "markdown-local-link-outside";
+
+/// Claims the links to files outside the workspace (`MarkdownLink`'s plain
+/// `<span>`, GF277): the link's text in the prose's own look, its `title`
+/// saying where it points and that it isn't linked. Like the inline-code
+/// link it is one atom in the line.
+pub(crate) struct OutsideLinks {
+    pub base: Arc<InlineLinkBase>,
+    /// `--panel-2`, behind a text that is inline code.
+    pub code_bg: Hsla,
+}
+
+struct OutsideLink {
+    title: String,
+    code: bool,
+}
+
+impl MarkdownPlugin for OutsideLinks {
+    fn name(&self) -> &str {
+        OUTSIDE
+    }
+
+    fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        let mdast::Node::Link(link) = node else {
+            return None;
+        };
+        let (title, text) = self.base.outside_link(link)?;
+        let code = matches!(link.children.as_slice(), [mdast::Node::InlineCode(_)]);
+        let source = cx
+            .node_source(node)
+            .filter(|src| src.starts_with(['[', '<']) || *src == text)
+            .map_or_else(|| format!("[{text}]({})", link.url), str::to_owned);
+        Some(
+            MarkdownNode::new(OUTSIDE, OutsideLink { title, code })
+                .text(text)
+                .markdown(source),
+        )
+    }
+
+    fn render_inline(
+        &self,
+        node: &MarkdownNode,
+        context: &InlineRenderContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<InlineElement> {
+        let OutsideLink { title, code } = node.data::<OutsideLink>()?;
+        let style = context.text_style();
+        let (font, size, pad) = if *code {
+            let font = Font {
+                family: fonts::MONO.into(),
+                ..style.font()
+            };
+            (font, context.font_size() * CODE_SCALE, px(CODE_PADDING))
+        } else {
+            (style.font(), context.font_size(), px(0.))
+        };
+        let text = SharedString::from(node.as_text().to_owned());
+        let run = TextRun {
+            len: text.len(),
+            font: font.clone(),
+            color: style.color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let shaped = window
+            .text_system()
+            .shape_line(text.clone(), size, &[run], None);
+        let font_id = window.text_system().resolve_font(&font);
+        let cap = window.text_system().cap_height(font_id, size);
+        let b = chip_box(shaped.width(), shaped.ascent, shaped.descent, cap, size);
+        let marks = node.range_backgrounds().iter().map(|(range, color)| {
+            (
+                range.clone(),
+                gpui_kit::HighlightStyle {
+                    background_color: Some(*color),
+                    ..Default::default()
+                },
+            )
+        });
+        let radius = gpui_kit::base::Theme::global(cx).tokens.radius.sm;
+        let selector = format!("{OUTSIDE}:{text}");
+        let width = shaped.width() + pad * 2.;
+        let el = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
+            .relative()
+            .flex_none()
+            .w(width)
+            .h(b.height)
+            .children(code.then(|| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(b.bg_top)
+                    .w(width)
+                    .h(b.bg_height)
+                    .rounded(radius)
+                    .bg(self.code_bg)
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .left(pad)
+                    .top_0()
+                    .h(b.height)
+                    .line_height(b.height)
+                    .whitespace_nowrap()
+                    .font(font)
+                    .text_size(size)
+                    .text_color(style.color)
+                    .child(gpui_kit::StyledText::new(text).with_highlights(marks)),
+            )
+            .tooltip(super::tip(title.clone()))
+            .a11y();
+        Some(
+            InlineElement::new(el)
+                .with_baseline(b.baseline)
+                .with_selection_line(shaped, pad),
         )
     }
 }

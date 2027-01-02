@@ -509,12 +509,10 @@ impl ComposerView {
     }
 
     /// CC 2.1.335: the footer row shown while a Send is held waiting for
-    /// dictation's final words ("Finishing dictation… · cancel").
-    pub(super) fn voice_send_held_notice(&self, text: f32, cx: &mut Context<Self>) -> AnyElement {
+    /// dictation's final words ("Finishing dictation…").
+    pub(super) fn voice_send_held_notice(&self, text: f32) -> AnyElement {
         let c = self.colors();
         let accent = h(c.accent);
-        let muted70 = h(color::with_opacity(c.muted, 70.0));
-        let fg = h(c.foreground);
         div()
             .id("composer-voice-send-held")
             .a11y_message(
@@ -530,25 +528,6 @@ impl ComposerView {
             .text_color(accent)
             .children(icon("Mic", text * 0.79 * 1.1, accent))
             .child("Finishing dictation\u{2026}")
-            .child(
-                div()
-                    .id("composer-voice-send-held-cancel")
-                    .debug_selector(|| "composer-voice-send-held-cancel".into())
-                    .flex_none()
-                    .text_color(muted70)
-                    .cursor_pointer()
-                    .hover(move |s| s.text_color(fg))
-                    .tooltip(tip("Cancel held send".into()))
-                    .child("\u{b7} cancel")
-                    .pressable(Role::Button, "\u{b7} cancel", c.accent)
-                    .keeps_focus()
-                    .aria_description("Cancel held send")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let outs = this.model.cancel_held_voice_send();
-                        this.run(outs, window, cx);
-                    }))
-                    .a11y(),
-            )
             .into_any_element()
     }
 }

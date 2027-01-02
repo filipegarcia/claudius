@@ -410,6 +410,8 @@ pub const QUEUE_TITLE: &str = "Queue \u{2014} sends after current response";
 pub const INTERRUPT_TITLE: &str = "Interrupt";
 /// The Send button's `title` (PromptInput.tsx:2322).
 pub const SEND_TITLE: &str = "Send";
+/// Its `title` while a Send waits for the dictation's last words.
+pub const SEND_HELD_TITLE: &str = "Sending once dictation finishes\u{2026}";
 /// "Send all now" and the footer hint's `title` (QueueIndicator.tsx:78,
 /// PromptInput.tsx:2459).
 pub const SEND_ALL_TITLE: &str = "Send all queued messages now (Ctrl+Enter) \u{2014} running tools move to \
@@ -2469,7 +2471,7 @@ impl ComposerView {
         let muted70 = a(c.muted, 70.);
         let amber = h(step("amber-400"));
         let left: AnyElement = if self.model.voice_send_held() {
-            self.voice_send_held_notice(text, cx)
+            self.voice_send_held_notice(text)
         } else if let Some(n) = self.model.send_failed_notice() {
             // `role="status"` (PromptInput.tsx:2375).
             div()
@@ -2842,7 +2844,9 @@ impl ComposerView {
             session,
             at,
         });
-        let send_disabled = self.model.send_button_disabled(&self.view);
+        let held = self.model.voice_send_held();
+        let send_disabled = held || self.model.send_button_disabled(&self.view);
+        let send_title = if held { SEND_HELD_TITLE } else { SEND_TITLE };
         let amber400 = h(step("amber-400"));
         let chip = bash.then(|| {
             div()
@@ -2969,7 +2973,7 @@ impl ComposerView {
                 .children(icon("ArrowUp", 16., gpui_kit::white()))
                 // PromptInput.tsx:2312-2325 (`disabled`: no tab stop; a
                 // disabled button still shows its `title`).
-                .tooltip(tip(SEND_TITLE.into()))
+                .tooltip(tip(send_title.into()))
                 .map(|d| {
                     if send_disabled {
                         d.opacity(0.4)
@@ -2981,7 +2985,7 @@ impl ComposerView {
                 .clickable_or_disabled(
                     send_disabled,
                     Role::Button,
-                    SEND_TITLE,
+                    send_title,
                     c.foreground,
                     cx.listener(|this, ev, window, cx| {
                         if !this.end_just_swapped(ev, cx) {
@@ -3401,15 +3405,30 @@ impl ComposerView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let header = div()
+            .flex()
             .px(px(8.))
-            .py(px(4.))
+            .pb(px(4.))
+            .pt(px(6.))
             .text_size(px(10.))
             .text_color(h(c.muted))
-            .child(format!("/{} \u{b7} TAB TO COMPLETE", m.command.name()).to_uppercase())
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(fonts::MONO)
+                    .child(format!("/{}", m.command.name())),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child("\u{a0}\u{b7} TAB TO INSERT \u{b7} ENTER RUNS AS TYPED"),
+            )
             .into_any_element();
+        let arrowed = m.hi.is_some();
         let count = m.rows.len();
         let rows = m.rows.into_iter().enumerate().map(|(i, opt)| {
             let selected = m.hi == Some(i);
+            let tab_target = !arrowed && i == 0;
             self.menu_row(
                 ("slash-arg-row", i),
                 i,
@@ -3426,35 +3445,80 @@ impl ComposerView {
                 let tint = a(c.panel_2, 60.);
                 d.hover(move |s| s.bg(tint))
             })
-            .items_center()
-            .py(px(4.))
-            .text_size(px(12.))
-            .child(Self::pointer(selected, c))
+            .items_start()
+            .py(px(6.))
+            .child(if tab_target {
+                Self::pointer(true, c).text_color(a(c.muted, 50.))
+            } else {
+                Self::pointer(selected, c)
+            })
             .child(
                 div()
+                    .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .font_family(fonts::MONO)
-                    .child(opt.label),
+                    .child(
+                        div()
+                            .flex()
+                            .min_w_0()
+                            .items_baseline()
+                            .gap(px(8.))
+                            .font_family(fonts::MONO)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .line_height(px(20.))
+                                    .child(opt.label.clone()),
+                            )
+                            .when(opt.label != opt.value, |d| {
+                                d.child(
+                                    div()
+                                        .debug_selector(move || format!("slash-arg-value-{i}"))
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(10.))
+                                        .text_color(h(c.muted))
+                                        .child(opt.value.clone()),
+                                )
+                            }),
+                    )
+                    .children(opt.description.filter(|d| *d != opt.value).map(|desc| {
+                        div()
+                            .truncate()
+                            .text_size(px(11.))
+                            .line_height(px(16.))
+                            .text_color(h(c.muted))
+                            .child(desc)
+                    })),
             )
             .when(opt.current, |d| {
                 d.child(
                     div()
-                        .text_size(px(10.))
-                        .text_color(h(c.accent))
-                        .child("\u{2713}"),
+                        .flex_none()
+                        .mt(px(4.))
+                        .children(icon("Check", 12., h(c.accent))),
                 )
             })
-            .children(opt.description.map(|desc| {
-                div()
-                    .ml_auto()
-                    .min_w_0()
-                    .truncate()
-                    .pl(px(8.))
-                    .text_size(px(10.))
-                    .text_color(h(c.muted))
-                    .child(desc)
-            }))
+            // Nothing arrowed yet: Tab inserts the first row, and Enter
+            // still runs what was typed.
+            .when(tab_target, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "slash-arg-tab-hint".into())
+                        .flex_none()
+                        .mt(px(2.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .px(px(4.))
+                        .font_family(fonts::MONO)
+                        .text_size(px(9.))
+                        .line_height(px(16.))
+                        .text_color(a(c.muted, 70.))
+                        .child("Tab"),
+                )
+            })
             .a11y()
             .into_any_element()
         });

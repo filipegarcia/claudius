@@ -165,6 +165,11 @@ fn main() -> anyhow::Result<()> {
     unsafe {
         claudius_core::login_path::adopt()
     };
+    claudius_app::crash_log::install(
+        claudius_app::crash_log::default_path(),
+        std::env::home_dir().map(|h| h.to_string_lossy().into_owned()),
+        claudius_core::community::package_version(),
+    );
     claudius_core::advisor::follow_clock();
     // Before any thread or child: the engine's chats run in this process.
     claudius_agent::fd_limit::raise();
@@ -356,6 +361,7 @@ fn main() -> anyhow::Result<()> {
         .with_assets(IconAssets)
         .run(move |cx| {
             claudius_app::init(ThemeName::DEFAULT, cx);
+            cx.set_global(claudius_app::WhatsNewByItself(!cfg!(debug_assertions)));
             // Not in `init`: no test asks macOS for anything.
             claudius_app::app_nap::hold(cx);
             claudius_app::secure_entry::install();

@@ -702,3 +702,15 @@ fn a_toast_goes_away_after_its_time() {
     wait(cx, 200);
     assert_eq!(shown(cx), None);
 }
+
+/// GF104: until a row is arrowed to, the argument menu marks the first as
+/// the one Tab inserts.
+#[test]
+fn the_argument_menu_hints_at_tab_until_a_row_is_picked() {
+    let mut app = app();
+    let (_, cx) = open(&mut app, &fixture());
+    typed(cx, "/color ");
+    assert!(drawn(cx, "slash-arg-tab-hint"));
+    keys(cx, "down");
+    assert!(!drawn(cx, "slash-arg-tab-hint"));
+}

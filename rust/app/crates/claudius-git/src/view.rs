@@ -57,7 +57,7 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use gpui_kit::base::SelectableText;
+use gpui_kit::base::{SelectableText, TextSelection};
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, IndentInline, Input,
     InputEvent, InputState, OutdentInline, OverviewRulerDecoration,
@@ -108,6 +108,7 @@ gpui_kit::actions!(
         CommitAndPush,
         JumpToSource,
         RollbackSelected,
+        CopySelectedPath,
         SaveFile,
         MenuUp,
         MenuDown,
@@ -219,6 +220,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
         KeyBinding::new("f4", JumpToSource, Some(CONTEXT)),
         KeyBinding::new(rollback, RollbackSelected, Some(CONTEXT)),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-c", CopySelectedPath, Some(CONTEXT)),
+        KeyBinding::new("ctrl-c", CopySelectedPath, Some(CONTEXT)),
         KeyBinding::new(combo, CommitAndPush, Some(COMMIT_CONTEXT)),
         KeyBinding::new(save, SaveFile, Some(EDITOR_CONTEXT)),
         // `(e.metaKey || e.ctrlKey)`: Ctrl+S saves on a Mac too.
@@ -1820,7 +1824,11 @@ impl GitScreen {
                     .detach();
                 }
                 Out::Clipboard(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-                Out::SavePatch { file_name, text } => {
+                Out::SavePatch {
+                    file_name,
+                    text,
+                    done,
+                } => {
                     // The browser's download: the user picks where (the
                     // Downloads folder first).
                     let dir = std::env::var_os("HOME")
@@ -1828,19 +1836,29 @@ impl GitScreen {
                         .unwrap_or_default();
                     let picked = cx.prompt_for_new_path(&dir, Some(&file_name));
                     cx.spawn(async move |this, cx| {
-                        let Ok(Ok(Some(path))) = picked.await else {
-                            return;
+                        let saved = match picked.await {
+                            Ok(Ok(Some(path))) => cx
+                                .background_spawn(async move {
+                                    claudius_core::save_file::save(&path, text.as_bytes())
+                                })
+                                .await
+                                .map_err(|e| e.to_string()),
+                            Ok(Err(e)) => Err(e.to_string()),
+                            // Cancelled: nothing was saved.
+                            Ok(Ok(None)) | Err(_) => return,
                         };
-                        let written =
-                            cx.background_spawn(async move { std::fs::write(path, text) });
-                        if let Err(e) = written.await {
-                            this.update(cx, |this, cx| {
-                                if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
-                                    this.act(|p| p.patch_not_saved(&e.to_string()), cx);
-                                }
-                            })
-                            .ok();
-                        }
+                        this.update(cx, |this, cx| {
+                            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                                this.act(
+                                    |p| match &saved {
+                                        Ok(()) => p.patch_saved(&done),
+                                        Err(why) => p.patch_not_saved(why),
+                                    },
+                                    cx,
+                                );
+                            }
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -3284,6 +3302,24 @@ impl GitScreen {
                 .font_family(fonts::MONO)
                 .child(shown_path.clone()),
         );
+        if p.just_copied(&f.path) {
+            // ChangesList.tsx:908-915.
+            let selector = format!("change-copied-{}-{}", mode.as_str(), f.path);
+            label = label.child(
+                div()
+                    .id(ElementId::Name(selector.clone().into()))
+                    .debug_selector(sel(selector))
+                    .flex_none()
+                    .rounded(px(4.))
+                    .bg(a(step("emerald-500"), 15.))
+                    .px(px(4.))
+                    .py(px(1.))
+                    .map(text_px(10., 12.))
+                    .text_color(h(step("emerald-300")))
+                    .child("COPIED")
+                    .a11y_message(Message::Status, Live::Polite, "Copied"),
+            );
+        }
         // A change is an option of the list (U22k): named by the path it
         // shows, described by its `title` (ChangesList.tsx:865-886, a
         // `<button>` there), `selected` when it is the open one. The arrows
@@ -4071,10 +4107,15 @@ fn diff_footer(
     more: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     all: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let (border, fg, panel_2, accent) = (h(c.border), h(c.foreground), h(c.panel_2), c.accent);
-    let button = |id: &'static str, label: String| {
+    fn button(
+        id: &'static str,
+        label: String,
+        c: &Colors,
+        click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        let (border, fg, panel_2) = (h(c.border), h(c.foreground), h(c.panel_2));
         hit(id)
-            .pressable(Role::Button, label.clone(), accent)
+            .pressable(Role::Button, label.clone(), c.accent)
             .rounded(px(4.))
             .border_1()
             .border_color(border)
@@ -4083,7 +4124,10 @@ fn diff_footer(
             .text_color(fg)
             .hover(move |s| s.bg(panel_2))
             .child(label)
-    };
+            .on_click(click)
+            .a11y()
+    }
+    let border = h(c.border);
     div()
         .debug_selector(|| "diff-truncated".into())
         .flex()
@@ -4099,17 +4143,9 @@ fn diff_footer(
         .text_color(h(c.muted))
         .child(page.summary_text())
         .when(page.show_more, |d| {
-            d.child(
-                button("diff-show-more", page.show_more_label())
-                    .on_click(more)
-                    .a11y(),
-            )
+            d.child(button("diff-show-more", page.show_more_label(), c, more))
         })
-        .child(
-            button("diff-show-all", page.show_all_label())
-                .on_click(all)
-                .a11y(),
-        )
+        .child(button("diff-show-all", page.show_all_label(), c, all))
 }
 
 /// `<DiffViewer diff={diff} binary={binary} />` with no loading or error
@@ -4494,6 +4530,18 @@ impl Render for GitScreen {
             }))
             .on_action(Self::page_key(cx, |this, _: &RollbackSelected, cx| {
                 this.act(GitPage::rollback_key, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CopySelectedPath, window, cx| {
+                // Selected text is copied instead, by who has it.
+                let text = TextSelection::selected_text(window, cx);
+                if !text.trim().is_empty()
+                    || !this.keys_free(window, cx)
+                    || this.page().is_none_or(|p| p.selected.is_none())
+                {
+                    cx.propagate();
+                    return;
+                }
+                this.act(GitPage::copy_key, cx);
             }))
             .on_show_menu({
                 let view = cx.entity();

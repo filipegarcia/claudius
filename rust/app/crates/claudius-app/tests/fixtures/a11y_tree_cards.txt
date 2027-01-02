@@ -48,7 +48,7 @@ Window
         Button "Close tab 0f4b8c2a"
         Splitter "Resize tab labels"
     Button "New session tab" keys="⌘T"
-    Button "Open split view" toggled=false keys="⌘\\"
+    Button "Split view — two chats side by side" toggled=false keys="⌘\\"
     Button "Close all tabs"
     ProgressIndicator
     Button "Untitled session"

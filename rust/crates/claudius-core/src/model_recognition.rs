@@ -358,7 +358,7 @@ fn display_model_id(model: &str) -> String {
 
 /// `n.toFixed(1)`: the exact value rounded to one place, a tie going to the
 /// larger magnitude (`String(n)` from `1e21` up).
-fn to_fixed_1(n: f64) -> String {
+pub(crate) fn to_fixed_1(n: f64) -> String {
     let (sign, a) = if n < 0.0 { ("-", -n) } else { ("", n + 0.0) };
     if !a.is_finite() || a >= 1e21 {
         return format!("{sign}{}", js::number_to_string(a));

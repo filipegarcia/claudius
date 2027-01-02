@@ -83,7 +83,10 @@ pub fn format_bytes(bytes: u64) -> String {
     const MB: u64 = 1024 * 1024;
     const GB: u64 = 1024 * 1024 * 1024;
     if bytes >= GB {
-        format!("{:.1} GB", bytes as f64 / GB as f64)
+        format!(
+            "{} GB",
+            crate::model_recognition::to_fixed_1(bytes as f64 / GB as f64)
+        )
     } else if bytes >= MB {
         format!("{} MB", js_round(bytes as f64 / MB as f64))
     } else if bytes >= KB {
@@ -266,6 +269,8 @@ mod tests {
         assert_eq!(format_bytes(250 * 1024 * 1024), "250 MB");
         assert_eq!(format_bytes(1024 * 1024 * 1024), "1.0 GB");
         assert_eq!(format_bytes(2_500_000_000), "2.3 GB");
+        // 2.25: `toFixed` rounds the tie up.
+        assert_eq!(format_bytes(9 * 256 * 1024 * 1024), "2.3 GB");
     }
 
     #[test]

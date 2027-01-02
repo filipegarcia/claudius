@@ -1,6 +1,7 @@
 //! `/settings#self-update` (U30), where the native `/updater` redirect
 //! lands, and `/settings#rate-limit-warning` (GF288), where the chat's and
-//! the rail's "change threshold" go. Arriving with one of them, or the
+//! the rail's "change threshold" go, and `/settings#mcp` (GF74), the MCP
+//! page's links. Arriving with one of them, or the
 //! `#fragment` turning to it on the shown page (a hash-only navigation: the
 //! card's own "Open updater"), scrolls the page so that section is at its
 //! top, as a browser's hash scroll (`scrollIntoView()`, `block: "start"`)
@@ -13,13 +14,14 @@ use std::rc::Rc;
 use gpui_kit::{Div, IntoElement, ParentElement as _, Pixels, Window, div, point, px};
 
 use super::SettingsScreen;
-use crate::route::{RATE_LIMIT_HASH, SELF_UPDATE_HASH};
+use crate::route::{MCP_HASH, RATE_LIMIT_HASH, SELF_UPDATE_HASH};
 
 /// A section a `#fragment` names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Anchor {
     SelfUpdate,
     RateLimit,
+    Mcp,
 }
 
 /// What the page keeps for the hash scroll.
@@ -46,6 +48,7 @@ impl SettingsScreen {
         let due = match hash {
             Some(SELF_UPDATE_HASH) => Anchor::SelfUpdate,
             Some(RATE_LIMIT_HASH) => Anchor::RateLimit,
+            Some(MCP_HASH) => Anchor::Mcp,
             _ => return,
         };
         a.due = Some(due);

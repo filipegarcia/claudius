@@ -2158,3 +2158,21 @@ fn the_long_context_text_wraps_beside_its_buttons() {
         &["long-context-restart", "long-context-switch-model"],
     );
 }
+
+/// GF278: the title opens selected, so the first letter typed replaces it;
+/// each time, not only the first.
+#[test]
+fn the_recap_title_opens_selected() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    tr.edit(|s| s.session_title = json!("Old title"));
+    settle(cx);
+    for _ in 0..2 {
+        click(cx, "recap-rename-button");
+        cx.simulate_input("N");
+        settle(cx);
+        assert_eq!(cx.read(|cx| shell.read(cx).recap_draft(cx)), "N");
+        shell.update(cx, |s, cx| s.cancel_recap_edit(cx));
+        settle(cx);
+    }
+}

@@ -2517,3 +2517,28 @@ fn a_table_after_a_row_ending_in_a_pipe_is_a_table_and_split() {
         assert_eq!(stats.built, 1, "{text:?}: {stats:?}");
     }
 }
+
+/// GF277: a link to a file outside the workspace is its text, not a link; its
+/// title is the web page's.
+#[test]
+fn a_link_outside_the_workspace_has_no_link_node() {
+    let base = InlineLinkBase {
+        workspace_id: "ws1".into(),
+        cwd: "/repo".into(),
+        agent_cwd: None,
+    };
+    let text = "See [the log](file:///var/x.log) or [a](file:///repo/a.md).";
+    let plan = encode(&split_linked(text, false, Some(&base)).nodes);
+    let names: Vec<_> = find(&plan, Role::Link)
+        .iter()
+        .map(|n| n.label().map(str::to_owned))
+        .collect();
+    assert_eq!(names, [Some("a".to_owned())]);
+    assert_eq!(
+        base.outside(" file:///var/x.log ").as_deref(),
+        Some("/var/x.log \u{2014} outside this workspace, not linked")
+    );
+    for linked in ["file:///repo/a.md", "https://example.com", "a.md", "#x"] {
+        assert_eq!(base.outside(linked), None, "{linked}");
+    }
+}

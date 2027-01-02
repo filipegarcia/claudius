@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{Pressable as _, Role};
+use claudius_a11y::{Live, Message, Messages as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -272,8 +272,6 @@ impl SkillsOverlayView {
             .when_some(m.toggle_error.clone(), |d, error| {
                 d.child(
                     tagged("skills-overlay-toggle-error")
-                        .role(Role::Alert)
-                        .aria_label(error.clone())
                         .mb(px(6.))
                         .rounded(px(6.))
                         .border_1()
@@ -284,7 +282,8 @@ impl SkillsOverlayView {
                         .text_size(px(10.))
                         .line_height(px(14.))
                         .text_color(h(step("red-300")))
-                        .child(error),
+                        .child(error.clone())
+                        .a11y_message(Message::Alert, Live::Assertive, error),
                 )
             })
             .child(

@@ -15,6 +15,7 @@ use chrono::TimeZone;
 use claudius_core::image_size::js_round;
 use serde_json::Value;
 
+use crate::context::to_fixed;
 use crate::data::Reply;
 
 /// `<Overlay title="Session cost & usage" subtitle="/cost · /usage · /stats" width={520}>`.
@@ -397,9 +398,9 @@ pub fn fmt_usd(n: f64) -> String {
         return "$0.00".into();
     }
     if n < 0.01 {
-        return format!("${n:.4}");
+        return format!("${}", to_fixed(n, 4));
     }
-    format!("${n:.3}")
+    format!("${}", to_fixed(n, 3))
 }
 
 /// `fmtMs` (`CostOverlay.tsx:49-54`).
@@ -409,9 +410,9 @@ pub fn fmt_ms(ms: f64) -> String {
     }
     let s = ms / 1000.0;
     if s < 60.0 {
-        return format!("{s:.1}s");
+        return format!("{}s", to_fixed(s, 1));
     }
-    format!("{}m {:.0}s", (s / 60.0).floor() as i64, s % 60.0)
+    format!("{}m {}s", (s / 60.0).floor() as i64, to_fixed(s % 60.0, 0))
 }
 
 /// `fmtTokens` (`CostOverlay.tsx:56-60`).
@@ -420,9 +421,9 @@ pub fn fmt_tokens(n: f64) -> String {
         return crate::js::number(n);
     }
     if n < 1_000_000.0 {
-        return format!("{:.1}K", n / 1000.0);
+        return format!("{}K", to_fixed(n / 1000.0, 1));
     }
-    format!("{:.2}M", n / 1_000_000.0)
+    format!("{}M", to_fixed(n / 1_000_000.0, 2))
 }
 
 /// `clampPct` (`lib/shared/usage-pct.ts:16-19`).
@@ -448,7 +449,7 @@ pub fn fmt_utilization(pct: Option<f64>) -> String {
 pub fn format_plan_utilization(utilization: Option<f64>, precise: Option<f64>) -> String {
     if let Some(p) = precise.filter(|v| v.is_finite()) {
         let c = p.clamp(0.0, 100.0);
-        return format!("{}%", crate::context::to_fixed(c, 1));
+        return format!("{}%", to_fixed(c, 1));
     }
     match utilization.filter(|v| v.is_finite()) {
         None => NONE.into(),
@@ -888,6 +889,10 @@ mod tests {
     #[test]
     fn fmt_tokens_matches_cost_overlay() {
         assert_eq!(fmt_tokens(0.0), "0");
+        // `toFixed` rounds a tie up (GF291).
+        assert_eq!(fmt_tokens(1_250.0), "1.3K");
+        assert_eq!(fmt_usd(0.0625), "$0.063");
+        assert_eq!(fmt_ms(1_250.0), "1.3s");
         assert_eq!(fmt_tokens(999.0), "999");
         assert_eq!(fmt_tokens(1_000.0), "1.0K");
         assert_eq!(fmt_tokens(45_678.0), "45.7K");

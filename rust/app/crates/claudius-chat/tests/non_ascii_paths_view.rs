@@ -28,10 +28,32 @@ fn settle(cx: &mut VisualTestContext) {
 
 #[test]
 fn a_reply_naming_a_non_ascii_file_draws_its_link() {
+    let link = drawn(
+        "See `日本語.md` and [the notes](docs/日本語.md).",
+        "inline-code-link:日本語.md",
+    );
+    assert!(link.is_some_and(|b| b.size.width > px(0.)), "{link:?}");
+}
+
+/// GF277: a link to a file outside the workspace opens nothing, so it is
+/// drawn as its text, its title saying where it points.
+#[test]
+fn a_link_outside_the_workspace_is_plain_text() {
+    let text =
+        "See [the log](file:///var/log/x.log), [`x`](file:///var/x) and [a](file:///repo/a.md).";
+    for plain in ["the log", "x"] {
+        let drawn = drawn(text, &format!("markdown-local-link-outside:{plain}"));
+        assert!(drawn.is_some_and(|b| b.size.width > px(0.)), "{plain}");
+    }
+    assert!(drawn(text, "markdown-local-link-outside:a").is_none());
+}
+
+/// Where a reply of `text` draws the element `id`.
+fn drawn(text: &str, id: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     let mut s = Script::new("s", DEMO_START_MS);
     s.ready().replay_done();
     s.user("Where are the notes?");
-    s.text("msg_1", "See `日本語.md` and [the notes](docs/日本語.md).");
+    s.text("msg_1", text);
     let src = FixtureTranscripts::new();
     src.insert("s", &s.lines());
     let source: Arc<dyn claudius_chat::TranscriptSource> = Arc::new(src);
@@ -62,15 +84,10 @@ fn a_reply_naming_a_non_ascii_file_draws_its_link() {
     settle(cx);
 
     assert!(cx.debug_bounds("markdown-plain-fallback").is_none());
-    let link = cx.update(|window, _| {
+    cx.update(|window, _| {
         probe::all(window)
             .into_iter()
-            .find(|n| {
-                n.path
-                    .last()
-                    .is_some_and(|id| id == "inline-code-link:日本語.md")
-            })
+            .find(|n| n.path.last().is_some_and(|last| last == id))
             .and_then(|n| n.bounds)
-    });
-    assert!(link.is_some_and(|b| b.size.width > px(0.)), "{link:?}");
+    })
 }

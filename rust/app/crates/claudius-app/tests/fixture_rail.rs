@@ -32,6 +32,7 @@ use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
 use claudius_notifications::fixture::FixtureNotificationsData;
 use claudius_panels::goal::Banner;
+use claudius_status::FixtureStatus;
 use claudius_status::view::{PickerAnchor, Popup};
 use gpui::{Entity, Focusable as _, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
@@ -86,9 +87,23 @@ fn open(
     Arc<FixtureTranscripts>,
     &mut VisualTestContext,
 ) {
+    open_status(app, rail, |_| {})
+}
+
+/// [`open`], the status line's fixture set up by `setup`.
+fn open_status(
+    app: &mut TestAppContext,
+    rail: bool,
+    setup: impl FnOnce(&FixtureStatus),
+) -> (
+    Entity<Shell>,
+    Arc<FixtureTranscripts>,
+    &mut VisualTestContext,
+) {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let fixture = FixtureShellData::builtin();
     let status = FixtureShellStatus::new(fixture.clone());
+    setup(status.chat());
     let data: Arc<dyn ShellData> = Arc::new(fixture);
     let held = FixtureTranscripts::builtin();
     session(&held, ids::DEMO, &["Write the target", "Mount it"]);
@@ -714,4 +729,29 @@ fn the_goal_row_shares_the_session_header_s_frame() {
         (px(26.), goal, px(26.) + goal + px(1.)),
         "achieved"
     );
+}
+
+/// GF58: the rail's context bar names the tokens in use and the model's
+/// window, from the status line's reading.
+#[test]
+fn the_context_bar_says_the_tokens_and_the_window() {
+    let mut app = app();
+    let (shell, _, cx) = open_status(&mut app, true, |chat| {
+        chat.update(|s| {
+            s.pending = false;
+            s.replaying = false;
+        });
+        chat.reply(
+            &claudius_status::picker::context_url(ids::DEMO),
+            200,
+            json!({ "percentage": 62.0, "totalTokens": 124_000, "maxTokens": 200_000 }),
+        );
+    });
+    cx.executor().advance_clock(Duration::from_millis(1_500));
+    settle(cx);
+    let title = cx.read(|cx| {
+        let rail = shell.read(cx).rail_view().expect("the rail");
+        rail.read(cx).model().expect("a chat").context.title.clone()
+    });
+    assert_eq!(title, "124,000 / 200,000 tokens (62.0%)");
 }

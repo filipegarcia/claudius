@@ -5151,3 +5151,36 @@ fn the_threshold_link_lands_on_the_rate_limit_section() {
         "{after:?} in {view:?}"
     );
 }
+
+/// GF74: `/settings#mcp` opens the page at the MCP section.
+#[test]
+fn the_mcp_link_lands_on_the_mcp_section() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.cx.simulate_resize(size(px(1440.), px(500.)));
+    ui.settle();
+    let view = ui.cx.debug_bounds("settings-scroll").expect("the page");
+    let before = ui.cx.debug_bounds("mcp-section").expect("drawn");
+    assert!(before.top() > view.bottom(), "{before:?} in {view:?}");
+    let shell = ui.shell.clone();
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.open_url("/settings#mcp", cx)));
+    ui.settle();
+    let after = ui.cx.debug_bounds("mcp-section").expect("drawn");
+    assert!(
+        after.top() >= view.top() - px(1.) && after.top() < view.bottom() - px(100.),
+        "{after:?} in {view:?}"
+    );
+}
+
+/// GF271: taking a variable out leaves the others in the file's order.
+#[test]
+fn removing_a_variable_keeps_the_order_of_the_rest() {
+    let mut app = app();
+    let data = fixture(json!({ "env": { "D": "4", "A": "1", "C": "3", "B": "2" } }));
+    let mut ui = open(&mut app, data);
+    ui.query("environment");
+    ui.click("env-remove-0");
+    let env = ui.draft_key(Scope::User, "env").unwrap();
+    assert_eq!(env.to_string(), r#"{"A":"1","C":"3","B":"2"}"#);
+}
