@@ -208,24 +208,26 @@ pub fn warnings() -> Value {
 /// slow shell start warning, and unexpanded `~` `CLAUDE_CONFIG_DIR`.
 pub fn parity_warnings() -> Value {
     let mut checks = environment();
-    checks.push(json!({
-        "id": "claude-config-dir-tilde",
-        "label": "CLAUDE_CONFIG_DIR",
-        "status": "warn",
-        "detail": "CLAUDE_CONFIG_DIR starts with '~' (~/.claude-custom) \u{2014} use an absolute path instead so tools don't create a literal '~' folder.",
-    }));
-    checks.push(json!({
-        "id": "fseventsd-memory",
-        "label": "macOS file watcher (fseventsd)",
-        "status": "warn",
-        "detail": "fseventsd is using 1.8 GB of RAM. Restarting macOS or excluding heavy build directories can reduce watcher load.",
-    }));
-    checks.push(json!({
-        "id": "slow-shell-start",
-        "label": "Shell startup",
-        "status": "warn",
-        "detail": "/bin/zsh took 2.4s to start \u{2014} slow shell profiles delay tool commands. Trim heavy init scripts and restart Claudius.",
-    }));
+    // As `/api/doctor` words them (claudius-core's `doctor.rs` and
+    // `doctor_macos.rs`).
+    checks.push(check(
+        "config-dir-tilde",
+        "CLAUDE_CONFIG_DIR",
+        "warn",
+        "~/.claude-custom starts with ~, which isn't expanded, so each project gets its own config folder. Set it to a full path (e.g. /Users/demo/.claude-custom) and restart Claudius.",
+    ));
+    checks.push(check(
+        "fseventsd-memory",
+        "macOS file watching (fseventsd)",
+        "warn",
+        "Memory used by macOS's file-watching service (fseventsd): 1.8 GB. Restart this Mac, or run sudo killall fseventsd to restart only that service, then restart Claudius so it and its sessions pick up file changes again.",
+    ));
+    checks.push(check(
+        "shell-start",
+        "Shell start",
+        "warn",
+        "Shell start, without startup files: 380 ms (fastest of 3, zsh -f -c exit). That normally takes under 150 ms; slow starts delay the commands and hooks Claude Code runs. A common cause is security software that scans every new process \u{2014} if it stays slow when the machine is idle, show this to your IT team.",
+    ));
     checks.push(json!({
         "id": "config-file:agent:user:broken-agent",
         "label": "Broken agent \u{2014} broken-agent.md",

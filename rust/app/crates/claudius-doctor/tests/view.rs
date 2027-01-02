@@ -584,11 +584,7 @@ fn parity_checks_and_config_files_section_render_and_deep_link() {
         520.,
     );
     // General checks: tilde CLAUDE_CONFIG_DIR, fseventsd memory, slow shell start.
-    for id in [
-        "claude-config-dir-tilde",
-        "fseventsd-memory",
-        "slow-shell-start",
-    ] {
+    for id in ["config-dir-tilde", "fseventsd-memory", "shell-start"] {
         let row = format!("doctor-check-{id}");
         assert!(ui.drawn(&row), "{id}");
         assert!(ui.within(&row, "doctor-checks-section"), "{id}");
