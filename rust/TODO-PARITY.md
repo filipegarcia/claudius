@@ -3149,7 +3149,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF08 to GF97; Rust only, tests that fail without the fix.
   - Fixed in 8b1d66d74.
   - Done 2026-12-31 in 8b1d66d74. Full check: fmt and clippy clean in both workspaces, 2,202 backend tests plus `bash_golden` on its own (its timing limit is tight on a loaded machine), 7,209 native tests.
-- [ ] **GF276** Clicking the context percentage in the status line does nothing; on the web it opens `/context`. Medium priority. Found by GA13.
+- [~] **GF276** Clicking the context percentage in the status line does nothing; on the web it opens `/context`. Medium priority. Found by GA13.
   - TS: `StatusLine.tsx`, `onOpenContext`. Rust: `claudius-status/src/view.rs` has only a tooltip there.
   - Accept: a click, or Enter while focused, opens `/context` for the pane's session, with a button role and the web's hover colours.
 - [ ] **GF277** A link to a file outside the workspace looks clickable but does nothing, and nothing says why. Low priority. Found by GA13.
@@ -3193,10 +3193,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 2 lane, one batch on restored tabs; GF301 first, the others build on it.
   - Fixed in c6ef87f15 (tests in `resting_tab_hosts.rs`).
   - Done 2026-12-31 in c6ef87f15. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF288** "change threshold" in the rail's usage card does nothing. Low to medium priority. Do it with GF74. Found by GA50.
+- [~] **GF288** "change threshold" in the rail's usage card does nothing. Low to medium priority. Do it with GF74. Found by GA50.
   - TS: a link to `/settings#rate-limit-warning` in `PlanUsageCard.tsx`. Rust: `plan-usage-threshold` in `claudius-panels/src/view.rs` has no click handler, role or Tab stop. Accept: a click or Enter opens Settings at that section.
 - [ ] **GF289** "N running" in the rail header doesn't scroll to the running work, and its spoken name is short. Low priority. Found by GA50 (`reveal_background` in `claudius-panels/src/view.rs`; TS `reveal()` in `BackgroundTasksPanel.tsx`).
-- [ ] **GF290** `/context`, `/skills`, `/help` and `/worktrees` keep what they had when opened, so they stay empty or loading if opened while a session starts. Low to medium priority. Do it with GF287. Found by GA50.
+- [~] **GF290** `/context`, `/skills`, `/help` and `/worktrees` keep what they had when opened, so they stay empty or loading if opened while a session starts. Low to medium priority. Do it with GF287. Found by GA50.
   - Rust: their models are filled once in `claudius-app/src/overlays.rs`. Accept: open each before the session is ready, and the content appears when it is.
 - [ ] **GF291** `/cost` rounds exact halves differently: 1,250 tokens reads "1.2K" (web "1.3K"). Low priority. Found by GA50.
   - Rust: `fmt_ms`, `fmt_tokens` and `fmt_usd` in `claudius-overlays/src/cost.rs`; `context::to_fixed` already rounds as JavaScript does.
@@ -3277,10 +3277,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): with GF330.
   - GA64: send the prompt to the session its own create returned, never to the one shown at that moment.
   - Closed 2026-12-31: 11d284486, fb418262a. Combined check of both workspaces: 2,141 and 7,088 tests passed, none failed.
-- [ ] **GF319** New workspace, the folder picker and the Move sessions prompt don't take the keyboard when they open, so Escape and Enter do nothing until you click inside. Right after "Browse…", Escape closes the whole form instead of the picker. Medium priority. Found by GA53.
+- [~] **GF319** New workspace, the folder picker and the Move sessions prompt don't take the keyboard when they open, so Escape and Enter do nothing until you click inside. Right after "Browse…", Escape closes the whole form instead of the picker. Medium priority. Found by GA53.
   - TS: `Overlay.tsx` listens on the window; `MoveSessionsPrompt.tsx` focuses Move. Rust: `open_new_workspace` in `claudius-app/src/workspaces.rs`, `open_picker` in `claudius-workspaces-ui/src/view/form.rs` and `claudius-workspace-page/src/view.rs`, and `view/move_sessions.rs`. The tile menu already takes focus while drawing; the form must not do that while its picker is open.
   - Accept, through the real shell with no manual focus: Escape closes New workspace from the rail, the menu bar and the welcome page and keeps the composer's draft; in the picker it closes only the picker, from both hosts; in the Move prompt Enter moves and Escape cancels.
-- [ ] **GF320** "Choose image…" accepts any file: an unsupported one shows an empty picture and fails on Save, and an unreadable one does nothing, with no message. Low to medium priority. Found by GA53.
+- [~] **GF320** "Choose image…" accepts any file: an unsupported one shows an empty picture and fails on Save, and an unreadable one does nothing, with no message. Low to medium priority. Found by GA53.
   - Rust: `choose_image` in `claudius-workspaces-ui/src/view/form.rs` and `claudius-workspace-page/src/view.rs`. Accept: in both, such a file can't be picked or is refused with a message, and the old icon stays.
   - GA152: a GIF gives no preview in the icon picker.
 - [ ] **GF321** In New workspace, a failed model list is never asked for again until the whole form is closed. Low priority. Found by GA53 (`open_model_picker` in `claudius-workspaces-ui/src/view/form.rs`).
@@ -3343,7 +3343,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `enter` is bound to `OpenSelected` for the whole screen in `claudius-app/src/sessions/view.rs`. Accept: on both pages, Enter on each control does what a click does; with the page itself focused it still opens the selected row.
   - Plan (claimed 2026-12-31): Native 2 lane; the native app only. Lost or misplaced text first, then prompts and notifications that lead nowhere, then keys.
   - Done 2027-01-01 in c7b2017eb. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
-- [ ] **GF347** On macOS, holding Escape denies every queued permission question, also ones not seen yet. It never approves one. Medium priority. Found by GA58.
+- [~] **GF347** On macOS, holding Escape denies every queued permission question, also ones not seen yet. It never approves one. Medium priority. Found by GA58.
   - TS: `PermissionPrompt.tsx` ignores a repeat. Rust: `key_down` in `claudius-prompts/src/view/overlays.rs` checks `is_held`, which is always false for Escape on macOS. Accept: two queued requests and one held Escape give one denial; track key up, and test with repeats that have `is_held: false`.
 - [ ] **GF348** On Linux and Windows, the chat, Git file and browser windows have almost no shortcuts: Ctrl+W, Ctrl+M, F11, zoom and Ctrl+Q do nothing. Medium priority. Do it with GF47. Found by GA58.
   - Rust: they are bound only in the main window's context, and there is no menu bar to serve the others.
@@ -3560,12 +3560,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF610** Security fix, native Linux only (no package ships yet), medium to high priority: before GF608 and before Linux packages. Details are held locally until it is fixed. Found by GA93.
 - [ ] **GF611** Windows: the window buttons shrink and grow with the zoom; at the lowest level they stop working. Low priority. Found by GA93.
 - [ ] **GF612** SVG images look soft when zoomed in, as they are drawn once at a fixed size. Low priority. Found by GA93.
-- [ ] **GF613** Tab moves the focus to controls outside the visible part of a list or card, and the view doesn't follow, so Space can act on something you can't see: the MCP form, the Sessions list (Resume, Export, Delete), the activity rail (Cancel loop, Clear todos), the model, workspace and session pickers, branch chips, the transcript viewer, the workspaces drawer. Medium priority, one fix and one shared test. Found by GA97.
+- [~] **GF613** Tab moves the focus to controls outside the visible part of a list or card, and the view doesn't follow, so Space can act on something you can't see: the MCP form, the Sessions list (Resume, Export, Delete), the activity rail (Cancel loop, Clear todos), the model, workspace and session pickers, branch chips, the transcript viewer, the workspaces drawer. Medium priority, one fix and one shared test. Found by GA97.
   - Cause: these boxes don't use the app's own `scroll_focus_into_view` (`claudius-a11y/src/scroll.rs`); table in GA97. Accept: at 800x600 and 617x395, Tab to the last control of each: it is inside the visible part.
-- [ ] **GF614** The keyboard can't move through a chat: Page Up, Page Down, Home and End do nothing in the transcript, and Shift+Tab reaches only buttons in the rows on screen. Medium priority. Found by GA97.
+- [~] **GF614** The keyboard can't move through a chat: Page Up, Page Down, Home and End do nothing in the transcript, and Shift+Tab reaches only buttons in the rows on screen. Medium priority. Found by GA97.
   - Rust: `claudius-chat/src/view.rs`, and the session page's transcript. Accept: after a click in the transcript the four keys scroll it; Shift+Tab from the message box reaches a button three screens up, each focused control fully visible.
   - GA100: test reaching the button three screens up with forward Tab.
-- [ ] **GF615** The wheel over an inner list (the rail's tools, the plugin catalog, a tool input) scrolls the page around it too. Low to medium priority; the fix exists in `thin_scroll.rs`. Found by GA97.
+- [~] **GF615** The wheel over an inner list (the rail's tools, the plugin catalog, a tool input) scrolls the page around it too. Low to medium priority; the fix exists in `thin_scroll.rs`. Found by GA97.
 - [ ] **GF616** In chat replies long code lines wrap instead of scrolling sideways, and wide tables lose their last columns. Medium priority. Found by GA97.
   - TS: `CodeBlock.tsx`, `Markdown.tsx` (`overflow-x-auto`). Rust: `md_style` in `claudius-chat/src/markdown.rs`, `render_table` in the vendored text code. Accept: a 200-character line stays one line and its end can be scrolled into view; at 800x600 so can the last cell of a 12-column table.
   - Confirmed in code 2026-12-31: `render_table` scrolls when the style's table has `overflow.x: Scroll` (and keeps whole cells with `white_space: Nowrap`), which `md_style` never sets; nothing sets no-wrap on code blocks.
@@ -3594,9 +3594,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Claimed 2026-12-31 with GF580.
   - Fixed and reviewed 2026-12-31, not pushed yet: the focused option is the highlighted one, live and reopened (`ask_focus_keys.rs`, `prompt_field.rs`). Waits for the combined check.
   - Done 2026-12-31 (`0c3b1d9b4`): the focused option is the highlighted one, live and reopened. Tests: `ask_focus_keys.rs`, `prompt_field.rs`.
-- [ ] **GF627** A focused control in the transcript loses the focus when its row scrolls out of view: text typed in a question's "Other" field goes nowhere after scrolling up to reread. Medium priority. Found by GA100.
+- [~] **GF627** A focused control in the transcript loses the focus when its row scrolls out of view: text typed in a question's "Other" field goes nowhere after scrolling up to reread. Medium priority. Found by GA100.
   - Cause: the list keeps a focused row alive only for rows added with `splice_focusable`, which nothing calls. Accept: with the caret in "Other", scroll the card out and type: the field holds the text when it returns.
-- [ ] **GF628** Closing an enlarged image doesn't give the focus back to the thumbnail or the message box. Low to medium priority. Found by GA100.
+- [~] **GF628** Closing an enlarged image doesn't give the focus back to the thumbnail or the message box. Low to medium priority. Found by GA100.
 - [ ] **GF629** Add to-dos: a row added with Enter can be below the visible part of the activity rail. Low priority; do it with GF613, whose helper reacts only to Tab. Found by GA100.
 - [~] **GF630** Security fix, native only, medium priority; do it with GF201. Details are held locally until it is fixed. Found by GA100.
 - [x] **GF633** Git page: when another process adds or removes a file above the ones you see, the changes list moves under the pointer, so a click can revert (without asking), tick or open another file. The activity rail's Tools list moves the same way. High priority (uncommitted work can be lost). Found by GA101, by reading.
@@ -3615,10 +3615,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [x] **GF637** Keys meant for a "Close all", "Stop all" or tile dialog reach what is behind it: digits and arrows change a reopened question's answer, and an open `/`, `@` or emoji menu takes Enter and Escape. Low to medium priority; do it with GF636. Found by GA102.
   - Plan (claimed 2026-12-31): Native 2 lane; the native app only. Lost or misplaced text first, then prompts and notifications that lead nowhere, then keys.
   - Done 2027-01-01 in f378666ab and 941e07afa. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
-- [ ] **GF638** Closing the find bar moves the caret to where it was when the bar opened, also after you clicked elsewhere, and in a split possibly into the other chat, so typing goes to the wrong box. Medium priority. Found by GA102.
+- [~] **GF638** Closing the find bar moves the caret to where it was when the bar opened, also after you clicked elsewhere, and in a split possibly into the other chat, so typing goes to the wrong box. Medium priority. Found by GA102.
   - Rust: `close_transcript_search` in `claudius-app/src/overlays.rs` always restores. Fix: only if the focus is in the bar or nowhere. Accept: open, click in the message box, type, Escape: caret and text stay; the same in a split and over a tab switch.
-- [ ] **GF639** "What's new" takes the caret when it opens by itself after an update, so text being typed is lost. Low to medium priority; with GF638's fix. Found by GA102.
-- [ ] **GF640** An enlarged image stays open behind a tab or page change and swallows the next Escape, also with a permission question waiting (nothing is approved). Medium to low priority. Found by GA102.
+- [~] **GF639** "What's new" takes the caret when it opens by itself after an update, so text being typed is lost. Low to medium priority; with GF638's fix. Found by GA102.
+- [~] **GF640** An enlarged image stays open behind a tab or page change and swallows the next Escape, also with a permission question waiting (nothing is approved). Medium to low priority. Found by GA102.
 - [x] **GF646** While the find bar is open, the whole loaded chat is read again at every redraw, about twice a second even when nothing happens and the search is empty. Medium to high priority (speed and battery); with GP06 and GP07. Found by GA105.
   - TS: scans only after the query or the page changes, with a delay. Rust: `sync_transcript_search` in `claudius-app/src/overlays.rs` builds every entry before it checks the query, and blocks without a kept state are parsed as markdown each time.
   - Accept: with 1,000 replies and the bar open, 60 idle seconds add no extraction and no parse; an empty query extracts nothing; while streaming at most about two a second, and the count updates within 500 ms.
