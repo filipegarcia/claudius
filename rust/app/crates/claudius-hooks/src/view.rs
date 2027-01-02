@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 use claudius_core::hooks;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
-use claudius_gpui_theme::selectable::{selectable, selectable_line};
+use claudius_gpui_theme::selectable::{dragged, selectable, selectable_line};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -1459,7 +1459,7 @@ impl HooksScreen {
                     .truncate()
                     .text_color(muted)
                     .test_text(desc.clone())
-                    .child(desc)
+                    .child(selectable_line(format!("hook-event-text-{name}"), desc))
             })
             .when(s.can_block, |d| {
                 d.child(
@@ -1511,7 +1511,10 @@ impl HooksScreen {
                 c.accent,
             )
             .disclosure(open)
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, ev, window, cx| {
+                if dragged(ev, window, cx) {
+                    return;
+                }
                 this.act(
                     |p| {
                         p.toggle_row(name);

@@ -79,6 +79,7 @@ use claudius_dialog::FocusLoan;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
 use claudius_gpui_theme::motion;
 use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
+use claudius_gpui_theme::selectable::dragged;
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons, inner_radius};
@@ -3369,7 +3370,14 @@ impl TranscriptView {
                     .collect()
             })
             .unwrap_or_default();
-        let cmd_text = find_highlight::styled_text(format!("$ {command}"), &cmd_ranges);
+        let cmd_text = PreWrapText::new(format!("$ {command}"))
+            .break_words()
+            .with_highlights(
+                (cmd_ranges.into_iter())
+                    .map(|(r, cur)| (r, find_highlight::styled_highlight(cur)))
+                    .collect(),
+            )
+            .selectable(SharedString::from(format!("{key}/command")));
         let stdout_hl = if open && !stdout.is_empty() {
             self.find_pre_wrap_highlights(uuid, stdout, row_occ)
         } else {
@@ -3426,12 +3434,19 @@ impl TranscriptView {
                     .bg(a(amber, 5.))
                     .text_color(h(step("amber-300")))
                     .children(icon("Terminal", 12., h(step("amber-300"))))
-                    .child(cmd_text)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, ev, window, cx| {
                         // `stopPropagation`: not the bubble's jump.
                         cx.stop_propagation();
-                        this.toggle(key.clone(), cx)
+                        if !dragged(ev, window, cx) {
+                            this.toggle(key.clone(), cx)
+                        }
                     }))
+                    .child(
+                        div()
+                            .debug_selector(|| "bash-command".into())
+                            .min_w_0()
+                            .child(cmd_text),
+                    )
                     .a11y(),
             )
             .when(open, |d| {

@@ -15,8 +15,8 @@ use claudius_chat::rows::Row;
 use claudius_chat::script::Script;
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TestDispatcher,
-    TouchPhase, VisualTestContext, point, px, size,
+    AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -95,11 +95,16 @@ fn open<'a>(
     let src = Arc::new(FixtureTranscripts::new());
     src.insert_streaming("chat", &history, s.lines());
     let source: Arc<dyn claudius_chat::TranscriptSource> = src.clone();
-    let (view, cx) =
-        app.add_window_view(|_, cx| TranscriptView::new(source, "chat", ThemeName::Dark, cx));
+    // Under the app's `Root`, which makes the selection.
+    let mut view = None;
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let v = cx.new(|cx| TranscriptView::new(source, "chat", ThemeName::Dark, cx));
+        view = Some(v.clone());
+        gpui_kit::base::Root::new(v, window, cx)
+    });
     cx.simulate_resize(size(px(900.), px(500.)));
     settle(cx);
-    (src, view, cx)
+    (src, view.expect("the transcript"), cx)
 }
 
 /// The latest prompt row's `bash_io_only`, and whether it is the pinned
@@ -167,4 +172,28 @@ fn a_block_quoted_next_to_typed_text_is_a_prompt_and_jumps() {
     settle(cx);
     assert_eq!(latest_user(&view, cx), (false, true));
     assert!(read(&view, cx, |v| v.following()));
+}
+
+/// GF269: the `$ command` line can be selected; a click still opens its
+/// output.
+#[test]
+fn a_drag_over_the_command_copies_it_and_a_click_opens_the_output() {
+    let mut app = app();
+    let (src, _view, cx) = open(&mut app, &[IO]);
+    src.advance("chat");
+    settle(cx);
+    let row = cx.debug_bounds("bash-command").expect("the command");
+    let open = cx.debug_bounds("bash-output").is_some();
+    let (left, none) = (gpui::MouseButton::Left, Modifiers::none());
+    let end = row.top_right() + point(px(2.), px(8.));
+    cx.simulate_mouse_down(row.origin + point(px(0.), px(8.)), left, none);
+    cx.simulate_mouse_move(end, left, none);
+    cx.simulate_mouse_up(end, left, none);
+    settle(cx);
+    let copied = cx.update(gpui_kit::base::TextSelection::selected_text);
+    assert_eq!(copied, "$ ls");
+    assert_eq!(cx.debug_bounds("bash-output").is_some(), open);
+    cx.simulate_click(row.center(), none);
+    settle(cx);
+    assert_eq!(cx.debug_bounds("bash-output").is_some(), !open);
 }

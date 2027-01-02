@@ -18,8 +18,8 @@ use claudius_chat::verbose::Verbose;
 use claudius_chat::view::CardAction;
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TestDispatcher,
-    TouchPhase, VisualTestContext, point, px, size,
+    AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -45,11 +45,16 @@ fn open<'a>(
 ) -> (Entity<TranscriptView>, &'a mut VisualTestContext) {
     let source: Arc<dyn claudius_chat::TranscriptSource> = src.clone();
     let session = session.to_owned();
-    let (view, cx) =
-        app.add_window_view(|_, cx| TranscriptView::new(source, session, ThemeName::Light, cx));
+    // Under the app's `Root`, which makes the selection.
+    let mut view = None;
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let v = cx.new(|cx| TranscriptView::new(source, session, ThemeName::Light, cx));
+        view = Some(v.clone());
+        gpui_kit::base::Root::new(v, window, cx)
+    });
     cx.simulate_resize(size(px(1000.), px(height)));
     settle(cx);
-    (view, cx)
+    (view.expect("the transcript"), cx)
 }
 
 fn settle(cx: &mut VisualTestContext) {
@@ -428,6 +433,20 @@ fn the_links_record_their_action() {
             cx,
         )
     });
+    // A drag over the path copies it and opens nothing (GF269).
+    let b = cx.debug_bounds("tool-call-path").unwrap();
+    let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    let end = b.top_right() + point(px(-1.), px(6.));
+    cx.simulate_mouse_down(b.origin + point(px(0.), px(6.)), left, none);
+    cx.simulate_mouse_move(end, left, none);
+    cx.simulate_mouse_up(end, left, none);
+    settle(cx);
+    let copied = cx.update(gpui_kit::base::TextSelection::selected_text);
+    assert!(
+        copied.ends_with("src/main.rs") && !copied.contains('\n'),
+        "{copied}"
+    );
+    assert!(read(&view, cx, |v| v.actions().is_empty()));
     click(cx, "tool-call-path");
     click(cx, "tool-toggle:Read");
     click(cx, "tool-call-open");

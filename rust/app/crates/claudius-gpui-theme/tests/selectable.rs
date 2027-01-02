@@ -4,18 +4,27 @@
 
 #![cfg(target_os = "macos")]
 
+use std::cell::Cell;
 use std::sync::Arc;
 
-use claudius_gpui_theme::selectable::{SelectableTabText, selectable, selectable_line};
+use claudius_gpui_theme::selectable::{SelectableTabText, dragged, selectable, selectable_line};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
     AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement, Modifiers,
-    MouseButton, ParentElement as _, Render, Styled as _, TestAppContext, TestDispatcher,
-    VisualTestContext, Window, WindowOptions, div, point, px, size,
+    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    StyledText, TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div,
+    point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
 const CUT: &str = "a path that is much too long for the box it stands in";
+
+const HEAD: &str = "/a/folder/with/a/long/name/";
+const TAIL: &str = "file.rs";
+
+thread_local! {
+    static CLICKS: Cell<usize> = const { Cell::new(0) };
+}
 
 struct Page {
     focus: FocusHandle,
@@ -24,6 +33,8 @@ struct Page {
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let head = StyledText::new(HEAD);
+        let head_layout = head.layout().clone();
         div()
             .track_focus(&self.focus)
             .size_full()
@@ -42,6 +53,25 @@ impl Render for Page {
                     .w(px(120.))
                     .truncate()
                     .child(selectable_line("cut", CUT)),
+            )
+            .child(
+                div()
+                    .id("row")
+                    .debug_selector(|| "row".into())
+                    .flex()
+                    .w(px(160.))
+                    .on_click(|ev, window, cx| {
+                        if !dragged(ev, window, cx) {
+                            CLICKS.set(CLICKS.get() + 1);
+                        }
+                    })
+                    .child(div().min_w_0().truncate().child(head))
+                    .child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .child(selectable_line("tail", TAIL).after(HEAD, head_layout)),
+                    ),
             )
             .child(
                 div()
@@ -108,7 +138,21 @@ fn a_drag_over_several_texts_copies_them_in_order() {
     assert_eq!(copy(&mut cx, "first", "first"), "one two");
     assert_eq!(copy(&mut cx, "cut", "cut"), CUT);
     let all = copy(&mut cx, "first", "pre");
-    assert_eq!(all, format!("one two\n{CUT}\nx\ty"));
+    assert_eq!(all, format!("one two\n{CUT}\n{HEAD}{TAIL}\nx\ty"));
+}
+
+/// A path cut in its middle inside a clickable row: a drag copies it whole
+/// and is no click, a click is one.
+#[test]
+fn a_drag_in_a_clickable_row_selects_and_a_click_still_clicks() {
+    let mut cx = open("x");
+    CLICKS.set(0);
+    assert_eq!(copy(&mut cx, "row", "row"), format!("{HEAD}{TAIL}"));
+    assert_eq!(CLICKS.get(), 0);
+    let at = cx.debug_bounds("row").unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    draw(&mut cx);
+    assert_eq!(CLICKS.get(), 1);
 }
 
 #[test]
