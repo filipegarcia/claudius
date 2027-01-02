@@ -37,9 +37,9 @@ use std::time::{Duration, Instant};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, TitlebarOptions,
-    Window, WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
+    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, FocusHandle, Global,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
+    Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
 };
 
 use crate::sandbox::{Nav, NewWindow};
@@ -198,11 +198,39 @@ pub struct BrowserView {
 type TakeKeyboard = Rc<dyn Fn()>;
 
 impl Render for BrowserView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        (self.chrome)(div().size_full().bg(white()).children(self.webview.clone()))
-            .track_focus(&self.focus)
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let notice = cx.try_global::<WindowNotice>().copied();
+        let notice = notice.and_then(|WindowNotice(el)| el(cx));
+        let page = div()
+            .debug_selector(|| "browser-page".into())
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .children(self.webview.clone());
+        let root = div().size_full().flex().flex_col().bg(white()).child(page);
+        (self.chrome)(root.children(notice.map(|el| {
+            div()
+                .debug_selector(|| "browser-notice".into())
+                .relative()
+                .flex_none()
+                .w_full()
+                .h(px(NOTICE))
+                .child(el)
+        })))
+        .track_focus(&self.focus)
     }
 }
+/// What the app shows in a strip under the page for a moment (the quit
+/// warning, GF538). The page is a native view over all the window draws, so
+/// it makes room instead.
+#[derive(Clone, Copy)]
+pub struct WindowNotice(pub fn(&App) -> Option<AnyElement>);
+
+impl Global for WindowNotice {}
+
+/// The strip's height.
+const NOTICE: f32 = 128.;
+
 
 impl BrowserView {
     /// A viewer without its page, for the tests: they make no web view.

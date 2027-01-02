@@ -131,6 +131,9 @@ pub fn init(theme: ThemeName, cx: &mut App) {
     claudius_git::view::bind(cx);
     cx.set_global(claudius_git::view::WindowNotice(menu_bar::quit_hud));
     claudius_overlays::bind(cx);
+    cx.set_global(claudius_webview::browser::WindowNotice(|cx| {
+        menu_bar::quit_hud(ThemeName::Light, cx)
+    }));
     claudius_dialog::bind(cx);
     menu_bar::install(cx);
     // What the right-click menu's items do (U18c, U18c2).
