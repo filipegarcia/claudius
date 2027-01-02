@@ -284,6 +284,12 @@ pub fn lock_text(lock: &SessionLock) -> String {
 
 /// Write `<id>`'s lock: a temp file renamed over it. Best effort.
 fn write_session_lock(id: &str, lock: &SessionLock) -> bool {
+    write_session_lock_if(id, lock, || true)
+}
+
+/// [`write_session_lock`], if `still` says so right before the new lock takes
+/// the old one's place.
+fn write_session_lock_if(id: &str, lock: &SessionLock, still: impl FnOnce() -> bool) -> bool {
     if !valid_id(id) {
         return false;
     }
@@ -292,7 +298,11 @@ fn write_session_lock(id: &str, lock: &SessionLock) -> bool {
     if !file.starts_with(&format!("{base}/")) {
         return false;
     }
-    std::fs::create_dir_all(&base).is_ok() && atomic_write::replace(&file, &lock_text(lock)).is_ok()
+    std::fs::create_dir_all(&base).is_ok()
+        && matches!(
+            atomic_write::replace_if(&file, &lock_text(lock), still),
+            Ok(true)
+        )
 }
 
 /// `Date.now()`, strictly increasing within the process.
@@ -353,11 +363,13 @@ pub fn note_cli(id: &str, me: &LockIdentity, pid: u32) {
     };
     // Not after its release, which takes it out of here before the file.
     let held = held();
+    let mine = || read_session_lock(id).filter(|l| l.who.same_process(me));
     if held.get(id).is_some_and(|who| who.same_process(me))
-        && let Some(lock) = read_session_lock(id).filter(|l| l.who.same_process(me))
+        && let Some(lock) = mine()
     {
         let cli = Some(Cli { pid, started_at });
-        write_session_lock(id, &SessionLock { cli, ..lock });
+        // Not over the lock of a process that took the chat over meanwhile.
+        write_session_lock_if(id, &SessionLock { cli, ..lock }, || mine().is_some());
     }
 }
 

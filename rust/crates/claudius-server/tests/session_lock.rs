@@ -215,6 +215,11 @@ fn create_and_input_match_the_ts() {
         );
         if let Some(after) = case.get("afterTakeover") {
             let mut sse = server.open_stream(&id);
+            // The start notes its CLI in the lock a moment after it answered.
+            let lock = dir.join(format!("{id}.json"));
+            wait_until("the CLI in the lock", Duration::from_secs(20), || {
+                std::fs::read_to_string(&lock).is_ok_and(|text| text.contains("cliPid"))
+            });
             let text = serde_json::to_string_pretty(&ids.fill(&after["lock"], &id)).unwrap();
             std::fs::write(dir.join(format!("{id}.json")), format!("{text}\n")).unwrap();
             let input_path = format!("/api/sessions/{id}/input");

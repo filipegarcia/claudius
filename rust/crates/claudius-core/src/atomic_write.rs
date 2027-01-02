@@ -40,9 +40,21 @@ pub fn random_temp_path(path: &str) -> String {
 /// failure ignored) and that step's error. A symlink at `path` is replaced,
 /// not written through, and the file takes the umask's mode.
 pub fn replace(path: &str, text: &str) -> Result<(), FsError> {
+    replace_if(path, text, || true).map(drop)
+}
+
+/// [`replace`], unless `still` says no once the new text is written, right
+/// before it would take the old one's place. Whether it did.
+pub fn replace_if(path: &str, text: &str, still: impl FnOnce() -> bool) -> Result<bool, FsError> {
     let tmp = random_temp_path(path);
-    let done = node_fs::write_file(&tmp, text, 0o666).and_then(|()| node_fs::rename(&tmp, path));
-    if done.is_err() {
+    let done = node_fs::write_file(&tmp, text, 0o666).and_then(|()| {
+        let go = still();
+        if go {
+            node_fs::rename(&tmp, path)?;
+        }
+        Ok(go)
+    });
+    if !matches!(done, Ok(true)) {
         let _ = std::fs::remove_file(&tmp);
     }
     done
@@ -132,6 +144,24 @@ mod tests {
             temp_path(Path::new("/w/settings.json"), &seq),
             PathBuf::from(format!("/w/.settings.json.tmp-{pid}-8"))
         );
+    }
+
+    #[test]
+    fn a_file_that_changed_meanwhile_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("f.json");
+        let path = file.to_str().unwrap();
+        std::fs::write(&file, "mine").unwrap();
+        let mine = || std::fs::read_to_string(&file).unwrap() == "mine";
+        let taken = || {
+            std::fs::write(&file, "theirs").unwrap();
+            mine()
+        };
+        assert!(!replace_if(path, "new", taken).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs");
+        assert_eq!(names(tmp.path()), ["f.json"]);
+        assert!(replace_if(path, "new", || true).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
     }
 
     #[test]
