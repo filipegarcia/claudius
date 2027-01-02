@@ -331,7 +331,15 @@ fn adding_todos_sends_the_append_prompt_then_closes() {
     assert!(chat.held().is_empty());
 
     o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(0, "  Write tests ", w, cx)));
+    // GF761: a row takes 200 UTF-16 units, and shows what it took.
     click(o.cx, "add-todo-another");
+    let long = format!("{}\u{1f600}more", "x".repeat(199));
+    o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(1, &long, w, cx)));
+    settle(o.cx);
+    assert_eq!(
+        o.cx.read(|cx| rail.read(cx).add_row_text(1, cx)).as_deref(),
+        Some("x".repeat(199).as_str())
+    );
     assert!(drawn(o.cx, "add-todo-input-1"));
     o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(1, "Ship", w, cx)));
     settle(o.cx);

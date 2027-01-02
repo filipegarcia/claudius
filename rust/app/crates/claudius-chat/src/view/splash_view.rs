@@ -525,17 +525,8 @@ impl TranscriptView {
                 None => return,
             },
         };
-        let mut value = input.read(cx).value().to_string();
-        if let Some(max) = splash::html_max_length(max)
-            && let Some((text, caret)) = splash::cap_insert(old, &value, max)
-        {
-            value = text.clone();
-            input.update(cx, |s, cx| {
-                s.set_value(text, window, cx);
-                s.set_selected_range(caret..caret, cx);
-            });
-        }
-        *old = value;
+        let max = splash::html_max_length(max).unwrap_or(usize::MAX);
+        *old = claudius_gpui_theme::max_length::keep(input, old, max, window, cx);
         cx.notify();
     }
 

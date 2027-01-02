@@ -35,11 +35,10 @@ use claudius_a11y::{
 };
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
-use claudius_core::js_string::{from_units, units};
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::text_box::TextBox;
-use claudius_gpui_theme::{ThemeName, fonts};
+use claudius_gpui_theme::{ThemeName, fonts, max_length};
 use claudius_status::StatusLineView;
 use claudius_status::view::{PickerAnchor, Popup};
 use futures::StreamExt as _;
@@ -491,22 +490,23 @@ impl RailPanel {
         };
         let text = text.to_owned();
         input.update(cx, |s, cx| s.set_value(text, window, cx));
-        self.row_changed(i, cx);
+        self.row_changed(i, window, cx);
     }
 
-    fn row_changed(&mut self, i: usize, cx: &mut Context<Self>) {
+    /// What a row's field shows.
+    pub fn add_row_text(&self, i: usize, cx: &gpui_kit::App) -> Option<String> {
+        let input = self.add.as_ref()?.inputs.get(i)?;
+        Some(input.read(cx).value().to_string())
+    }
+
+    fn row_changed(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(add) = self.add.as_mut() else { return };
-        let Some(input) = add.inputs.get(i) else {
+        let Some(input) = add.inputs.get(i).cloned() else {
             return;
         };
-        let value = input.read(cx).value().to_string();
-        // `maxLength={200}`, in UTF-16 units.
-        let u = units(&value);
-        let value = if u.len() > ROW_MAX_LEN {
-            from_units(&u[..ROW_MAX_LEN])
-        } else {
-            value
-        };
+        // `maxLength={200}`.
+        let old = add.form.rows.get(i).cloned().unwrap_or_default();
+        let value = max_length::keep(&input, &old, ROW_MAX_LEN, window, cx);
         add.form.set_row(i, &value);
         cx.notify();
     }
@@ -679,7 +679,7 @@ impl RailPanel {
                         return;
                     };
                     match ev {
-                        InputEvent::Change => this.row_changed(i, cx),
+                        InputEvent::Change => this.row_changed(i, window, cx),
                         InputEvent::PressEnter {
                             secondary: true, ..
                         } => this.row_key(i, FormKey::Submit, window, cx),
