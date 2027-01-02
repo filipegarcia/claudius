@@ -23,8 +23,8 @@ use claudius_core::session::{
 };
 use claudius_core::worktree_owner::Owners;
 use claudius_core::{
-    fork_worktrees, is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspace_start,
-    workspaces,
+    fork_worktrees, is_uuid, js_string, sessions_db, sessions_store, settings, trusted_cwd,
+    workspace_start, workspaces,
 };
 use futures::StreamExt;
 use serde_json::{Map, Value, json};
@@ -126,7 +126,8 @@ pub fn router() -> Router<AppState> {
 }
 
 fn json(status: StatusCode, v: Value) -> Response {
-    (status, axum::Json(v)).into_response()
+    let text = claudius_agent::js::escape_lone(v.to_string());
+    (status, [(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 fn ok(v: Value) -> Response {
     json(StatusCode::OK, v)
@@ -141,7 +142,7 @@ fn js_json(status: StatusCode, v: &Value) -> Response {
     (
         status,
         [(header::CONTENT_TYPE, "application/json")],
-        claudius_agent::js::stringify(v),
+        claudius_agent::js::stringify_lone(v),
     )
         .into_response()
 }
@@ -210,10 +211,12 @@ fn live_rows(live: Vec<Arc<Session>>, filter: Option<String>) -> Response {
     let owners = Owners::read(&spellings);
     let out: Vec<Value> = live
         .into_iter()
+        // A worktree's chat is in its workspace's list too (GF517).
         .filter(|s| {
-            filter
-                .as_ref()
-                .is_none_or(|f| *f == s.cwd || f == spellings.of(&s.cwd))
+            filter.as_ref().is_none_or(|f| {
+                let cwd = spellings.of(&s.cwd);
+                *f == s.cwd || f == cwd || owners.of(cwd).as_ref() == Some(f)
+            })
         })
         .map(|s| {
             // `model: s.model` as the body or a switch gave it (left out
@@ -633,7 +636,7 @@ async fn stream(
             ev = sub.recv_shared() => match ev {
                 // `JSON.stringify(data)`: JS number text (`1e+21`, `2`).
                 Some(ev) => {
-                    let data = claudius_agent::js::stringify(&ev);
+                    let data = claudius_agent::js::stringify_lone(&ev);
                     Bytes::from(format!("data: {data}\n\n"))
                 }
                 None => return None,
@@ -662,7 +665,8 @@ async fn stream(
 async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes) -> Response {
     // `req.json().catch(() => null)`, checked before any restart below, so an
     // empty (or cross-origin) POST can't spawn a CLI just to be told 400.
-    let b = JsonBody::lenient(&body, Value::Null);
+    // Half an emoji in it goes on to the CLI as it was sent.
+    let b = js_string::parse(&JsonBody::text(&body)).unwrap_or(Value::Null);
     let has_text = b["text"].as_str().is_some_and(|t| !t.is_empty());
     // `body.images` goes on as posted; `hasImages` is a non-empty array.
     let images = b.get("images");
@@ -1505,7 +1509,7 @@ async fn mcp_dynamic(State(app): State<AppState>, Path(id): Path<String>, body: 
         // `NextResponse.json` of the reply as `JSON.parse` read it.
         Ok(data) => (
             [(header::CONTENT_TYPE, "application/json")],
-            claudius_agent::js::stringify(&json!({"result": data})),
+            claudius_agent::js::stringify_lone(&json!({"result": data})),
         )
             .into_response(),
         Err(e) => err(StatusCode::SERVICE_UNAVAILABLE, &e),
