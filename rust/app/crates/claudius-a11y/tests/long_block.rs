@@ -12,8 +12,8 @@ use std::sync::Arc;
 use claudius_a11y::block::{A11yNode, Kind, encode};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, TestDispatcher, VisualTestContext, Window, canvas, div, point, px, size,
+    AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext,
+    TestDispatcher, VisualTestContext, Window, canvas, div, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::accesskit;
