@@ -968,11 +968,10 @@ impl MemoryPage {
                 cm.dirty = false;
                 self.refresh_claude_md()
             }
-            Reply::Stale(error) | Reply::Failed { error, .. } => {
+            Reply::Stale(error) | Reply::Failed { error, .. } | Reply::Rejected(error) => {
                 self.claude_md.save_error = Some(error);
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
         }
     }
 
@@ -1313,7 +1312,13 @@ impl MemoryPage {
                 }
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
+            // A lost connection too: the TS shows nothing (GF764).
+            Reply::Rejected(error) => {
+                if let Some(c) = f.create.as_mut().filter(|c| c.id == form) {
+                    c.error = Some(error);
+                }
+                Vec::new()
+            }
         }
     }
 
@@ -1428,7 +1433,13 @@ impl MemoryPage {
                 }
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
+            // A lost connection too: the TS shows nothing (GF764).
+            Reply::Rejected(error) => {
+                if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
+                    e.error = Some(error);
+                }
+                Vec::new()
+            }
         }
     }
 

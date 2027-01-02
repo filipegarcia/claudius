@@ -1690,12 +1690,19 @@ impl GitScreen {
         for out in outs {
             match out {
                 Out::Send(ticket, req) => {
+                    let message = match &req {
+                        Req::Commit { message, .. } => Some(message.clone()),
+                        _ => None,
+                    };
+                    let ws = ws.clone();
                     let fut = request(&self.data, &ws, req);
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await;
                         this.update(cx, |this, cx| {
                             if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
                                 this.act(|p| p.reply(ticket, reply), cx);
+                            } else if let (Some(sent), Reply::Commit(Ok(_))) = (message, reply) {
+                                this.committed_after_leaving(&ws, &sent, cx);
                             }
                         })
                         .ok();
@@ -1776,6 +1783,19 @@ impl GitScreen {
         }
         self.persist(cx);
         cx.notify();
+    }
+
+    /// The commit of `sent` landed after its page was left: the message isn't
+    /// kept for the next one any more, nor in the box of one already back. A
+    /// commit that fails leaves it.
+    fn committed_after_leaving(&mut self, ws: &str, sent: &str, cx: &mut Context<Self>) {
+        if self.kept_messages.get(ws).is_some_and(|m| m == sent) {
+            self.kept_messages.remove(ws);
+        }
+        if let Some(m) = self.mounted.as_mut().filter(|m| m.page.scope().id == ws) {
+            m.page.commit_box.committed(sent);
+            cx.notify();
+        }
     }
 
     fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {

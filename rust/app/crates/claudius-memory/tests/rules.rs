@@ -766,11 +766,11 @@ fn a_refused_save_keeps_the_draft_and_says_why() {
     // The next save clears it first.
     p.save_claude_md();
     assert_eq!(p.claude_md.save_error, None);
-    // A thrown save: nothing shown, saving ends.
+    // A thrown save: its error, and Save is on again (GF764).
     let outs = p.claude_md_saved(mount, Reply::Rejected("x".into()));
     assert!(outs.is_empty());
     assert!(!p.claude_md.saving && p.claude_md.dirty);
-    assert_eq!(p.claude_md.save_error, None);
+    assert_eq!(p.claude_md.save_error.as_deref(), Some("x"));
     // Switching tabs clears the save error.
     p.claude_md.save_error = Some("e".into());
     p.select_scope(Scope::Local);
@@ -1108,7 +1108,7 @@ fn the_memory_edit_form_sends_only_the_changed_fields() {
         ("new desc", "new body")
     );
     assert_eq!(e.type_, MemoryType::User);
-    // A thrown update: nothing shown.
+    // A thrown update: its error, and the text stays (GF764).
     p.set_edit_field(Section::Auto, Field::Body, "x");
     let Out::Update { form, .. } = p.submit_edit(Section::Auto)[0].clone() else {
         panic!()
@@ -1118,7 +1118,8 @@ fn the_memory_edit_form_sends_only_the_changed_fields() {
             .is_empty()
     );
     let e = p.auto.edit.clone().unwrap();
-    assert!(!e.submitting && e.error.is_none());
+    assert!(!e.submitting && e.body == "x");
+    assert_eq!(e.error.as_deref(), Some("x"));
 }
 
 #[test]
@@ -1345,7 +1346,7 @@ fn a_created_rule_opens_and_the_list_rereads() {
     ));
     answer_read(&mut p, outs, Some("text"));
     assert_eq!(p.rules.edit.as_ref().unwrap().body, "text");
-    // A thrown create: the form stays, nothing shown.
+    // A thrown create: the form stays, with its error (GF764).
     p.toggle_create(Section::Rules);
     p.set_create_field(Section::Rules, Field::Filename, "b.md");
     let Out::Create { form, .. } = p.submit_create(Section::Rules)[0].clone() else {
@@ -1356,7 +1357,8 @@ fn a_created_rule_opens_and_the_list_rereads() {
             .is_empty()
     );
     let c = p.rules.create.clone().unwrap();
-    assert!(!c.submitting && c.error.is_none());
+    assert!(!c.submitting);
+    assert_eq!(c.error.as_deref(), Some("x"));
 }
 
 #[test]
