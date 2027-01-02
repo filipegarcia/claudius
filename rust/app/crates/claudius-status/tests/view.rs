@@ -714,3 +714,23 @@ fn the_model_search_is_the_ts_s_box() {
     // `py-1` under the border, the 17 px line centred on the 16.5.
     assert!((y - 4.75).abs() <= 0.5, "{drawn}");
 }
+
+/// GF583: `max-h-[70vh]`, so the picker's end is reached in a short window.
+#[gpui::test]
+fn the_picker_s_end_is_reached_in_a_short_window() {
+    for (w, h) in [(800., 600.), (617., 395.)] {
+        let mut app = app();
+        let chat = FixtureStatus::new("s1");
+        chat.update(|s| s.model = json!("claude-opus-4-5"));
+        let (_view, cx) = open(&mut app, &chat, w);
+        cx.simulate_resize(size(px(w), px(h)));
+        settle(cx);
+        click(cx, "status-line-model");
+        scroll_picker_down(cx);
+        let panel = cx.debug_bounds("model-picker-panel").unwrap();
+        assert!(panel.size.height <= px(h * 0.7 + 1.), "{panel:?}");
+        assert!(panel.bottom() <= px(h), "{panel:?}");
+        let last = cx.debug_bounds("model-picker-advisor-learn-more").unwrap();
+        assert!(last.bottom() <= panel.bottom(), "{last:?} in {panel:?}");
+    }
+}

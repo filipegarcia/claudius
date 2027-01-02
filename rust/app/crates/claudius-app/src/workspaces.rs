@@ -43,6 +43,36 @@ pub(crate) struct WorkspacesSlot {
     form: Option<(Entity<WorkspaceForm>, Subscription)>,
     menu: Option<(Entity<WorkspaceMenu>, Subscription)>,
     welcome: Option<(Entity<WelcomeScreen>, Subscription)>,
+    /// The form and the menus closed while a request of theirs ran: what
+    /// follows it is still theirs to do (GF180).
+    closed_forms: Vec<(Entity<WorkspaceForm>, Subscription)>,
+    closed_menus: Vec<(Entity<WorkspaceMenu>, Subscription)>,
+}
+
+impl WorkspacesSlot {
+    /// Takes the form off the screen.
+    fn close_form(&mut self, cx: &App) {
+        if let Some(f) = self.form.take()
+            && f.0.read(cx).model().submitting
+        {
+            self.closed_forms.push(f);
+        }
+    }
+
+    /// Takes the menu off the screen.
+    fn close_menu(&mut self, cx: &App) {
+        if let Some(m) = self.menu.take()
+            && m.0.read(cx).model().busy
+        {
+            self.closed_menus.push(m);
+        }
+    }
+
+    /// `form` is done.
+    fn drop_form(&mut self, form: &Entity<WorkspaceForm>) {
+        self.closed_forms.retain(|(f, _)| f != form);
+        self.form.take_if(|(f, _)| f == form);
+    }
 }
 
 impl Shell {
@@ -81,26 +111,41 @@ impl Shell {
         let Some(data) = self.workspaces_ui.data.clone() else {
             return;
         };
-        self.workspaces_ui.menu = None;
+        self.workspaces_ui.close_menu(cx);
+        self.workspaces_ui.close_form(cx);
         let acked = read_acked(self.store.get(TCC_ACK_STORAGE_KEY));
         let theme = self.theme;
         let form = cx.new(|cx| WorkspaceForm::new(data, None, acked, theme, cx));
-        let sub = cx.subscribe(&form, |this: &mut Shell, _, ev: &FormEvent, cx| match ev {
-            FormEvent::Created(ws) => {
-                this.workspaces_ui.form = None;
-                let id = ws.get("id").and_then(Value::as_str).map(str::to_owned);
-                this.reload_workspaces_then(id.map(|id| format!("/{id}")), cx);
-            }
-            FormEvent::Saved(_) => {
-                this.workspaces_ui.form = None;
-                this.reload_workspaces_then(None, cx);
-            }
-            FormEvent::Cancel => {
-                this.workspaces_ui.form = None;
-                cx.notify();
-            }
-            FormEvent::Acked(v) => this.store.set(TCC_ACK_STORAGE_KEY, &acked_json(v)),
-        });
+        let sub = cx.subscribe(
+            &form,
+            |this: &mut Shell, form, ev: &FormEvent, cx| match ev {
+                FormEvent::Created(ws) => {
+                    this.workspaces_ui.drop_form(&form);
+                    let id = ws.get("id").and_then(Value::as_str).map(str::to_owned);
+                    this.reload_workspaces_then(id.map(|id| format!("/{id}")), cx);
+                }
+                FormEvent::Saved(_) => {
+                    this.workspaces_ui.drop_form(&form);
+                    this.reload_workspaces_then(None, cx);
+                }
+                FormEvent::Cancel => {
+                    this.workspaces_ui.close_form(cx);
+                    cx.notify();
+                }
+                // The request failed: a closed form is back with the error.
+                FormEvent::Failed => {
+                    let slot = &mut this.workspaces_ui;
+                    if let Some(at) = slot.closed_forms.iter().position(|(f, _)| *f == form) {
+                        let closed = slot.closed_forms.remove(at);
+                        if slot.form.is_none() {
+                            slot.form = Some(closed);
+                        }
+                        cx.notify();
+                    }
+                }
+                FormEvent::Acked(v) => this.store.set(TCC_ACK_STORAGE_KEY, &acked_json(v)),
+            },
+        );
         self.workspaces_ui.form = Some((form, sub));
         cx.notify();
     }
@@ -124,28 +169,39 @@ impl Shell {
         let theme = self.theme;
         // `counts[menuWorkspace.id] ?? 0` (U15a): "Clear N notifications".
         let unread = crate::notifications::unread_count(self, id, cx);
+        self.workspaces_ui.close_menu(cx);
         let menu = cx.new(|cx| WorkspaceMenu::new(data, ws, pos, active, unread, theme, cx));
-        let sub = cx.subscribe(&menu, |this: &mut Shell, _, ev: &MenuEvent, cx| match ev {
-            MenuEvent::Close => {
-                this.workspaces_ui.menu = None;
-                cx.notify();
-            }
-            MenuEvent::Changed => this.reload_workspaces_then(None, cx),
-            // `onDelete` (WorkspaceSwitcher.tsx:691-703): the active
-            // workspace's delete loads `/` (`window.location.href`), which
-            // R1 sends to the new active one's chat; another's leaves the
-            // route alone. The list re-read doesn't move the route itself:
-            // the guard keeps the id it has seen (U21p6i6).
-            MenuEvent::Deleted { was_active, .. } => {
-                let home = was_active.then(|| "/".to_owned());
-                this.reload_workspaces_then(home, cx)
-            }
-            MenuEvent::OpenSettings(id) => {
-                let route = Route::page(id, WorkspacePage::Workspace);
-                this.update_state(cx, |s| s.navigate(route));
-            }
-            MenuEvent::ClearNotifications(id) => this.clear_notifications(id, cx),
-        });
+        let sub = cx.subscribe(
+            &menu,
+            |this: &mut Shell, menu, ev: &MenuEvent, cx| match ev {
+                MenuEvent::Close => {
+                    let slot = &mut this.workspaces_ui;
+                    if slot.menu.as_ref().is_some_and(|(m, _)| *m == menu) {
+                        slot.close_menu(cx);
+                    } else {
+                        slot.closed_menus.retain(|(m, _)| *m != menu);
+                    }
+                    cx.notify();
+                }
+                MenuEvent::Changed => this.reload_workspaces_then(None, cx),
+                // `onDelete` (WorkspaceSwitcher.tsx:691-703): the active
+                // workspace's delete loads `/` (`window.location.href`), which
+                // R1 sends to the new active one's chat; another's leaves the
+                // route alone. The list re-read doesn't move the route itself:
+                // the guard keeps the id it has seen (U21p6i6).
+                // Gone to another since: the user stays there.
+                MenuEvent::Deleted { id, was_active } => {
+                    let shown = this.state.active_workspace().is_some_and(|w| w.id == *id);
+                    let home = (*was_active && shown).then(|| "/".to_owned());
+                    this.reload_workspaces_then(home, cx)
+                }
+                MenuEvent::OpenSettings(id) => {
+                    let route = Route::page(id, WorkspacePage::Workspace);
+                    this.update_state(cx, |s| s.navigate(route));
+                }
+                MenuEvent::ClearNotifications(id) => this.clear_notifications(id, cx),
+            },
+        );
         self.workspaces_ui.menu = Some((menu, sub));
         cx.notify();
     }
