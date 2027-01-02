@@ -436,6 +436,52 @@ fn ask_modal_backdrop_drag_stays_open_and_keyboard_rules_work() {
     assert!(posts(&t)[0].1.to_string().contains("SQLite"));
 }
 
+/// GF134: the "Other" field is a `<textarea dir="auto">`.
+#[test]
+fn the_other_field_starts_at_the_side_its_text_reads_from() {
+    let t = FixturePrompts::new("s1");
+    t.event(json!({
+        "type": "ask_user_question",
+        "requestId": "a1",
+        "toolUseId": "tu_a1",
+        "questions": [{
+            "question": "Pick one",
+            "header": "Choice",
+            "options": [{ "label": "Alpha", "description": "First" }],
+            "multiSelect": false
+        }]
+    }));
+    let mut app = app();
+    let (host, cx) = open(&mut app, t);
+    let view = cx
+        .read(|cx| host.read(cx).prompts.inline.read(cx).view().cloned())
+        .expect("inline ask");
+    click(cx, "ask-option-other");
+    let mut margins = |text: &str| {
+        let input = cx
+            .read(|cx| view.read(cx).other_input())
+            .expect("the field");
+        input.update_in(cx, |s, window, cx| {
+            s.set_value("", window, cx);
+            s.focus(window, cx);
+        });
+        cx.simulate_input(text);
+        settle(cx);
+        cx.read(|cx| {
+            let s = input.read(cx);
+            let (area, drawn) = (
+                s.text_bounds().expect("laid out"),
+                s.range_to_bounds(&(0..text.len())).expect("drawn"),
+            );
+            (drawn.left() - area.left(), area.right() - drawn.right())
+        })
+    };
+    let (left, right) = margins("\u{5e9}\u{5dc}\u{5d5}\u{5dd}");
+    assert!(right < px(4.) && left > px(40.), "{left} {right}");
+    let (left, right) = margins("hello");
+    assert!(left < px(4.) && right > px(40.), "{left} {right}");
+}
+
 #[test]
 fn ask_inline_escape_leaves_other_and_typing_on_keyboard_focused_option_starts_other() {
     let t = FixturePrompts::new("s1");

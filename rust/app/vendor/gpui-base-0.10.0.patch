@@ -773,10 +773,13 @@
              }
              if let Ok(mut state) = c.state.lock() {
                  state.selection = None;
-@@ -2481,6 +2527,33 @@
-     }
- }
- 
+@@ -2478,6 +2524,33 @@
+             && self.meta == other.meta
+             && self.code() == other.code()
+             && self.span == other.span
++    }
++}
++
 +/// Claudius GF616: for the content of a [`horizontal_scroll_area`]: scrolls
 +/// `handle` so that what a reveal asks for inside it is in view, and passes
 +/// the request on from where it stands then.
@@ -801,12 +804,9 @@
 +            }
 +        }
 +        window.request_autoscroll(hit);
-+    }
-+}
-+
- impl CodeBlock {
-     /// Get the language of the code block.
-     pub fn lang(&self) -> Option<SharedString> {
+     }
+ }
+ 
 @@ -2661,7 +2734,11 @@
          // the scrolled content so it holds its corner.
          let lang_label = self
@@ -908,27 +908,23 @@
          let actions = node_cx.code_block_actions.clone().map(|actions| {
              div()
                  .id("actions")
-@@ -2762,6 +2873,19 @@
-                 Some(actions) => block.id(id).child(actions).into_any_element(),
+@@ -2763,6 +2874,15 @@
                  None => block.children(lang_label).into_any_element(),
              }
-+        };
+         };
 +        let block = match &node_cx.code_block_frame {
 +            Some(frame) => div()
-+                .id(block_element_id(
-+                    "codeblock-frame",
-+                    self.span,
-+                    options.ix,
-+                ))
++                .id(block_element_id("codeblock-frame", self.span, options.ix))
 +                .w_full()
 +                .min_w_0()
 +                .child(frame(self, block, window, cx))
 +                .into_any_element(),
 +            None => block,
-         };
++        };
  
          gapped(
-@@ -2784,6 +2908,7 @@
+             block,
+@@ -2784,6 +2904,7 @@
      pub(crate) link_refs: HashMap<SharedString, LinkMark>,
      pub(crate) style: Arc<TextViewStyle>,
      pub(crate) code_block_actions: Option<Arc<CodeBlockActionsFn>>,
@@ -936,7 +932,28 @@
      pub(crate) code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
      pub(crate) table_actions: Option<Arc<TableActionsFn>>,
      pub(crate) image_source: Option<Arc<super::text_view::ImageSourceFn>>,
-@@ -3291,7 +3416,9 @@
+@@ -3218,8 +3339,20 @@
+     /// The key an external editor gave this leaf, if any.
+     fn leaf_key(&self) -> Option<u64> {
+         self.state.lock().ok().and_then(|state| state.editor_key)
++    }
++
++    /// Claudius GF134: the direction of its first strong character.
++    fn first_strong(&self) -> Option<bool> {
++        self.children.iter().find_map(|child| {
++            let text = child.custom.as_ref().map_or(&*child.text, |n| n.as_text());
++            crate::layout_direction::first_strong(text)
++        })
+     }
+ 
++    fn is_rtl(&self) -> bool {
++        self.first_strong() == Some(true)
++    }
++
+     fn should_render_inline_flow(&self) -> bool {
+         let images = self
+             .children
+@@ -3291,7 +3424,9 @@
                          object_style.underline = Some(link_underline(&node_cx.style));
                      }
                  }
@@ -947,12 +964,10 @@
                  let extensions = node_cx.markdown_extensions.clone();
                  items.push(InlineFlowItem::Object {
                      text: node.shared_text(),
-@@ -3480,6 +3607,26 @@
-         || body_font_size(node_cx, window) * heading_metrics(level).0,
-         |size| size.to_pixels(window.rem_size()),
+@@ -3482,6 +3617,26 @@
      )
-+}
-+
+ }
+ 
 +/// The style's prose cap for a block drawn at `size` (and `weight`, when it
 +/// isn't the inherited one).
 +fn prose_max_width(
@@ -971,10 +986,185 @@
 +        .ch_advance(text_system.resolve_font(&font), size)
 +        .ok()?;
 +    Some(ch * cols)
++}
++
+ /// The room above and below a horizontal rule.
+ fn rule_space(body_font_size: Pixels) -> Pixels {
+     body_font_size * 1.6
+@@ -3496,6 +3651,22 @@
+     }
  }
  
- /// The room above and below a horizontal rule.
-@@ -4297,7 +4444,12 @@
++/// Claudius GF134: `block` at the right edge when it reads right to left. Its
++/// box moves, not its text, for the reason the table's cells give.
++fn start_edge(block: AnyElement, rtl: bool) -> AnyElement {
++    if !rtl {
++        return block;
++    }
++    div()
++        .w_full()
++        .min_w_0()
++        .flex()
++        .flex_col()
++        .items_end()
++        .child(block)
++        .into_any_element()
++}
++
+ /// `block` with `gap` below it. The box only exists to hold the padding,
+ /// so a block with no gap below it is returned as is.
+ fn gapped(block: AnyElement, gap: Rems) -> AnyElement {
+@@ -3891,7 +4062,9 @@
+         line_height: Pixels,
+         indent: Pixels,
+     ) -> Div {
++        let rtl = options.rtl == Some(true);
+         h_flex()
++            .when(rtl, |this| this.flex_row_reverse())
+             .w_full()
+             .min_w_0()
+             .relative()
+@@ -3905,8 +4078,13 @@
+                     div()
+                         .flex_none()
+                         .min_w(indent)
+-                        .pr(indent * 0.3)
+-                        .text_right()
++                        .map(|this| {
++                            if rtl {
++                                this.pl(indent * 0.3).text_left()
++                            } else {
++                                this.pr(indent * 0.3).text_right()
++                            }
++                        })
+                         .text_color(style.muted_foreground())
+                         .refine_style(style.list_style())
+                         .child(
+@@ -3931,7 +4109,7 @@
+                 this.child(
+                     div()
+                         .flex()
+-                        .mr_2()
++                        .map(|this| if rtl { this.ml_2() } else { this.mr_2() })
+                         .h(line_height)
+                         .flex_none()
+                         .items_center()
+@@ -3989,6 +4167,33 @@
+             )
+     }
+ 
++    /// Claudius GF134: the direction a list gives its items, as `dir="auto"`
++    /// on the `<ul>`: a tight list's first strong character decides for all of
++    /// them, markers included, nested lists aside. In a loose list each
++    /// paragraph is a `<p dir="auto">` of its own, which the list doesn't read
++    /// (`None`), and the markers stay on the left.
++    fn list_direction(items: &[BlockNode]) -> Option<bool> {
++        let mut rtl = None;
++        for item in items {
++            let BlockNode::ListItem {
++                children, spread, ..
++            } = item
++            else {
++                continue;
++            };
++            if *spread {
++                return None;
++            }
++            rtl = rtl.or_else(|| {
++                children.iter().find_map(|child| match child {
++                    BlockNode::Paragraph(paragraph) => paragraph.first_strong(),
++                    _ => None,
++                })
++            });
++        }
++        Some(rtl == Some(true))
++    }
++
+     fn render_list_item(
+         item: &BlockNode,
+         ix: usize,
+@@ -4007,6 +4212,14 @@
+             } => {
+                 let body = body_font_size(node_cx, window);
+                 let indent = body * 1.4;
++                let rtl = options.rtl == Some(true);
++                let indented = |this: Div| {
++                    if rtl {
++                        this.pr(indent)
++                    } else {
++                        this.pl(indent)
++                    }
++                };
+                 let task_toggle = match (&node_cx.task_toggle_handler, checked, span, task_marker) {
+                     (Some(handler), Some(checked), Some(item), Some(marker)) => Some((
+                         handler.clone(),
+@@ -4058,7 +4271,7 @@
+                                                 div().child(preceding_row).child(
+                                                     div()
+                                                         .w_full()
+-                                                        .pl(indent)
++                                                        .map(indented)
+                                                         .overflow_hidden()
+                                                         .child(text),
+                                                 ),
+@@ -4075,7 +4288,7 @@
+                                             div()
+                                                 .w_full()
+                                                 .min_w_0()
+-                                                .pl(indent)
++                                                .map(indented)
+                                                 .overflow_hidden()
+                                                 .child(text),
+                                         );
+@@ -4094,17 +4307,27 @@
+                                     ));
+                                 }
+                                 BlockNode::List { .. } => {
+-                                    items.push(div().ml(indent).child(child.render_block(
+-                                        NodeRenderOptions {
+-                                            depth: options.depth + 1,
+-                                            todo: checked.is_some(),
+-                                            is_last: true,
+-                                            ..options
+-                                        },
+-                                        node_cx,
+-                                        window,
+-                                        cx,
+-                                    )));
++                                    items.push(
++                                        div()
++                                            .map(|this| {
++                                                if rtl {
++                                                    this.mr(indent)
++                                                } else {
++                                                    this.ml(indent)
++                                                }
++                                            })
++                                            .child(child.render_block(
++                                                NodeRenderOptions {
++                                                    depth: options.depth + 1,
++                                                    todo: checked.is_some(),
++                                                    is_last: true,
++                                                    ..options
++                                                },
++                                                node_cx,
++                                                window,
++                                                cx,
++                                            )),
++                                    );
+                                 }
+                                 BlockNode::Root { .. }
+                                 | BlockNode::Heading { .. }
+@@ -4145,7 +4368,7 @@
+                                             div()
+                                                 .w_full()
+                                                 .min_w_0()
+-                                                .pl(indent)
++                                                .map(indented)
+                                                 .overflow_hidden()
+                                                 .child(block),
+                                         );
+@@ -4297,7 +4520,12 @@
                  // shrink-to-fit (their text wrapping), the definite
                  // `w(min_total_w)` keeps the floors once they are reached,
                  // letting the track exceed the viewport and scroll.
@@ -988,7 +1178,28 @@
              )
              .into_any_element()
          } else {
-@@ -4532,15 +4684,25 @@
+@@ -4410,7 +4638,19 @@
+             let mut cells = Vec::with_capacity(col_count * 2);
+             for (ix, column) in columns.iter().enumerate() {
+                 let is_last_col = ix + 1 == col_count;
+-                let align = table.column_align(ix);
++                // Claudius GF134: a cell reading right to left starts at the
++                // right.
++                let align = match table.column_align(ix) {
++                    ColumnumnAlign::None
++                        if row
++                            .children
++                            .get(ix)
++                            .is_some_and(|cell| cell.children.is_rtl()) =>
++                    {
++                        ColumnumnAlign::Right
++                    }
++                    align => align,
++                };
+                 let content = row.children.get(ix).map(|cell| {
+                     let fade_key = table
+                         .span
+@@ -4532,15 +4772,30 @@
                      )
                  }))
                  .into_any_element(),
@@ -1004,14 +1215,19 @@
 -                mb,
 -            ),
 +                );
++                let rtl = options.rtl.unwrap_or_else(|| paragraph.is_rtl());
++                let text = start_edge(text, rtl);
 +                let cap = prose_max_width(body_font_size(node_cx, window), None, node_cx, window);
 +                let text = match cap {
-+                    Some(cap) => div()
-+                        .debug_selector(|| "prose-cap".into())
-+                        .w_full()
-+                        .max_w(cap)
-+                        .child(text)
-+                        .into_any_element(),
++                    Some(cap) => start_edge(
++                        div()
++                            .debug_selector(|| "prose-cap".into())
++                            .w_full()
++                            .max_w(cap)
++                            .child(text)
++                            .into_any_element(),
++                        rtl,
++                    ),
 +                    None => text,
 +                };
 +                gapped(text, mb)
@@ -1019,12 +1235,14 @@
              BlockNode::Heading {
                  level,
                  children,
-@@ -4573,7 +4735,13 @@
+@@ -4573,7 +4828,14 @@
                      text_size * HEADING_BOTTOM_GAP
                  };
  
+-                div()
 +                let cap = prose_max_width(text_size, Some(FontWeight::SEMIBOLD), node_cx, window);
-                 div()
++                let rtl = children.is_rtl();
++                let heading = div()
 +                    .when_some(cap, |this, cap| {
 +                        this.debug_selector(|| "prose-cap".into())
 +                            .w_full()
@@ -1033,7 +1251,28 @@
                      .pt(top)
                      .pb(bottom)
                      .whitespace_normal()
-@@ -4595,6 +4763,10 @@
+@@ -4584,17 +4846,25 @@
+                         this.text_color(node_cx.style.muted_foreground())
+                     })
+                     .refine_style(&refinement)
+-                    .child(children.render(
+-                        span.map(|span| TextLeafKey::block(span.start)),
+-                        node_cx,
+-                        window,
+-                        cx,
++                    .child(start_edge(
++                        children.render(
++                            span.map(|span| TextLeafKey::block(span.start)),
++                            node_cx,
++                            window,
++                            cx,
++                        ),
++                        rtl,
+                     ))
+-                    .into_any_element()
++                    .into_any_element();
++                start_edge(heading, rtl && cap.is_some())
+             }
              BlockNode::Blockquote { children, .. } => gapped(
                  div()
                      .w_full()
@@ -1044,18 +1283,91 @@
                      .text_color(node_cx.style.muted_foreground())
                      .border_l_2()
                      .border_color(node_cx.style.border())
-@@ -4678,6 +4850,10 @@
-             } => div()
-                 .w_full()
-                 .min_w_0()
-+                .when_some(
-+                    prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
-+                    |this, cap| this.max_w(cap),
-+                )
-                 .pb(mb)
-                 .children({
-                     let mut items = Vec::with_capacity(children.len());
-@@ -5182,7 +5358,7 @@
+@@ -4613,6 +4883,7 @@
+                                         NodeRenderOptions {
+                                             is_first,
+                                             prev,
++                                            rtl: None,
+                                             ..options.is_last(is_last)
+                                         },
+                                         node_cx,
+@@ -4675,37 +4946,46 @@
+                 ordered,
+                 start,
+                 ..
+-            } => div()
+-                .w_full()
+-                .min_w_0()
+-                .pb(mb)
+-                .children({
+-                    let mut items = Vec::with_capacity(children.len());
+-                    let mut item_index = 0;
+-                    for (ix, item) in children.into_iter().enumerate() {
+-                        let is_item = item.is_list_item();
++            } => {
++                let rtl = Self::list_direction(children);
++                let list = div()
++                    .w_full()
++                    .min_w_0()
++                    .when_some(
++                        prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
++                        |this, cap| this.max_w(cap),
++                    )
++                    .pb(mb)
++                    .children({
++                        let mut items = Vec::with_capacity(children.len());
++                        let mut item_index = 0;
++                        for (ix, item) in children.into_iter().enumerate() {
++                            let is_item = item.is_list_item();
+ 
+-                        items.push(Self::render_list_item(
+-                            item,
+-                            item_index,
+-                            NodeRenderOptions {
+-                                ix,
+-                                ordered: *ordered,
+-                                list_start: *start,
+-                                ..options
+-                            },
+-                            node_cx,
+-                            window,
+-                            cx,
+-                        ));
+-
+-                        if is_item {
+-                            item_index += 1;
++                            items.push(Self::render_list_item(
++                                item,
++                                item_index,
++                                NodeRenderOptions {
++                                    ix,
++                                    ordered: *ordered,
++                                    list_start: *start,
++                                    rtl,
++                                    ..options
++                                },
++                                node_cx,
++                                window,
++                                cx,
++                            ));
++
++                            if is_item {
++                                item_index += 1;
++                            }
+                         }
+-                    }
+-                    items
+-                })
+-                .into_any_element(),
++                        items
++                    })
++                    .into_any_element();
++                start_edge(list, rtl == Some(true))
++            }
+             BlockNode::CodeBlock(code_block) => code_block.render(&options, node_cx, window, cx),
+             BlockNode::Custom { node, state } => {
+                 let inner = match node_cx.markdown_extensions.render_block(node, window, cx) {
+@@ -5182,7 +5462,7 @@
                  state.text = "before ".into();
                  state.selection = Some((2..7).into());
              }
@@ -1064,7 +1376,7 @@
              let paragraph = Paragraph {
                  children: vec![before, formula, after],
                  ..Default::default()
-@@ -5201,8 +5377,8 @@
+@@ -5201,8 +5481,8 @@
          let first =
              InlineNode::custom(MarkdownNode::new("math", ()).text("甲²").markdown("$甲^2$"));
          let second = InlineNode::custom(MarkdownNode::new("math", ()).text("b").markdown("$b$"));
@@ -1075,7 +1387,7 @@
          let paragraph = Paragraph {
              children: vec![first, second],
              ..Default::default()
-@@ -5228,7 +5404,7 @@
+@@ -5228,7 +5508,7 @@
              preceding.text = "中文 ".into();
              preceding.selection = Some((3..7).into());
          }
@@ -1084,7 +1396,7 @@
          let paragraph = Paragraph {
              children: vec![before, formula, after],
              ..Default::default()
-@@ -6230,7 +6406,7 @@
+@@ -6230,7 +6510,7 @@
      #[test]
      fn source_across_styles_keeps_the_source_of_an_inline_object() {
          let formula = InlineNode::custom(MarkdownNode::new("math", ()).text("x").markdown("$x$"));
@@ -1301,7 +1613,7 @@
      /// Suppress values for secret content even when the mask is revealed.
      pub fn with_value_exposed(mut self, exposed: bool) -> Self {
          self.value_exposed = exposed;
-@@ -671,13 +707,72 @@
+@@ -671,6 +707,11 @@
  
      pub fn accessibility_id(&self) -> Option<&SharedString> {
          self.accessibility_id.as_ref()
@@ -1313,10 +1625,10 @@
      }
  
      pub fn value_exposed(&self) -> bool {
-         self.value_exposed
+@@ -678,6 +719,60 @@
      }
-+}
-+
+ }
+ 
 +/// Claudius U43a2: the colour an input paints its placeholder in.
 +///
 +/// gpui-kit paints it in the editor style's `muted_foreground`, which
@@ -1361,8 +1673,8 @@
 +pub fn set_default_placeholder_color(color: PlaceholderColor, cx: &mut App) {
 +    cx.set_global(DefaultPlaceholderColor(color));
 +    cx.refresh_windows();
- }
- 
++}
++
 +/// Claudius U43a2: the [`PlaceholderColor`] of an input that has none of its
 +/// own (`Muted(1.)` until [`set_default_placeholder_color`]).
 +pub fn default_placeholder_color(cx: &App) -> PlaceholderColor {
@@ -1383,7 +1695,17 @@
          self.display_map.set_font(font, font_size, cx);
          self.display_map
              .set_tab_size(self.mode.tab_size().tab_size, cx);
-@@ -957,6 +1052,9 @@
+@@ -889,7 +984,8 @@
+     }
+ 
+     pub fn set_text_align(&mut self, text_align: TextAlign, cx: &mut Context<Self>) {
+-        if !self.is_single_line() || self.text_align == text_align {
++        // Claudius GF134: a text area too, each of its rows by its own width.
++        if self.is_code_editor() || self.text_align == text_align {
+             return;
+         }
+ 
+@@ -957,6 +1053,9 @@
              cx.observe(&blink_cursor, |_, _, cx| cx.notify()),
              // Blink the cursor when the window is active, pause when it's not.
              cx.observe_window_activation(window, |input, window, cx| {
@@ -1393,7 +1715,7 @@
                  if !window.is_window_active() {
                      input.cancel_mouse_gesture(cx);
                  }
-@@ -997,6 +1095,7 @@
+@@ -997,6 +1096,7 @@
              replaying_history: false,
              validated_token_edit: false,
              document_revision: 0,
@@ -1401,7 +1723,7 @@
              token_presentation: Default::default(),
              token_bounds: Default::default(),
              hovered_token: None,
-@@ -1007,13 +1106,18 @@
+@@ -1007,13 +1107,18 @@
              selected_word_range: None,
              ime_marked_range: None,
              ime_original_text: None,
@@ -1420,7 +1742,7 @@
              clean_on_escape: false,
              submit_on_enter: false,
              input_action: None,
-@@ -1044,8 +1148,10 @@
+@@ -1044,8 +1149,10 @@
              overview_ruler_rows: Default::default(),
              longest_line_width: Cell::new(None),
              editor_paddings: Edges::default(),
@@ -1431,7 +1753,7 @@
              mask_pattern: MaskPattern::default(),
              mask_pattern_set: false,
              editor_style: InputEditorStyle::default(),
-@@ -1058,6 +1164,8 @@
+@@ -1058,6 +1165,8 @@
              context_menu_handler: None,
              pending_context_menu: None,
              context_menu_offset: None,
@@ -1440,17 +1762,20 @@
              enable_context_menu: true,
              completion_inserting: false,
              overlay_action_handler: None,
-@@ -1098,6 +1206,33 @@
-         self
-     }
- 
+@@ -1095,9 +1204,36 @@
+     /// Set placeholder
+     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+         self.placeholder = placeholder.into();
++        self
++    }
++
 +    /// Claudius U43a2: the colour this input paints its placeholder in,
 +    /// instead of the app's [`default_placeholder_color`].
 +    pub fn placeholder_color(mut self, color: PlaceholderColor) -> Self {
 +        self.placeholder_color = Some(color);
-+        self
-+    }
-+
+         self
+     }
+ 
 +    /// Claudius U43a2: sets (or, with `None`, drops) this input's own
 +    /// placeholder colour. See [`Self::placeholder_color`].
 +    pub fn set_placeholder_color(
@@ -1474,7 +1799,7 @@
      /// Set highlighter language for for [`LayoutMode::CodeEditor`] mode.
      pub fn set_highlighter(
          &mut self,
-@@ -1197,9 +1332,22 @@
+@@ -1197,9 +1333,22 @@
      /// Set presentation padding for multi-line text and its scrollbar layout.
      #[doc(hidden)]
      pub fn set_editor_paddings(&mut self, paddings: Edges<Pixels>) {
@@ -1498,7 +1823,7 @@
      /// Supply the element painted in place of the editor's scrollbar, or
      /// `None` to keep Base's. The renderer is called where the editor paints
      /// its scrollbar, with that frame's [`EditorScrollbarContext`]. Like
-@@ -1297,6 +1445,10 @@
+@@ -1297,6 +1446,10 @@
          cx: &mut Context<Self>,
      ) {
          let content = value.into();
@@ -1509,7 +1834,7 @@
          self.inline_tokens = None;
          self.undo_manager.set_ignoring(true);
          self.emit_events = false;
-@@ -1436,7 +1588,10 @@
+@@ -1436,7 +1589,10 @@
      /// See also: [`Self::set_disabled`].
      #[allow(unused)]
      pub(crate) fn disabled(mut self, disabled: bool) -> Self {
@@ -1521,7 +1846,7 @@
          self
      }
  
-@@ -1446,6 +1601,7 @@
+@@ -1446,11 +1602,28 @@
          }
  
          self.disabled = disabled;
@@ -1529,10 +1854,10 @@
          if disabled {
              M::hide_context_menu(self, cx);
              M::clear_inline_completion(self, cx);
-@@ -1453,6 +1609,22 @@
+         }
          cx.notify();
-     }
- 
++    }
++
 +    /// Claudius T07b2d6f: a disabled `<input>` leaves the sequential focus
 +    /// order and is back in it once enabled. The handle stays tracked by the
 +    /// editor element, so a focus it held when it went disabled keeps its
@@ -1547,15 +1872,15 @@
 +        } else {
 +            handle.tab_stop(self.tab_stop_when_enabled)
 +        };
-+    }
-+
-     /// Set with read-only mode.
-     ///
-     /// Unlike [`Self::disabled`], a read-only input keeps the normal appearance,
-@@ -1692,8 +1864,33 @@
-         &self.text
      }
  
+     /// Set with read-only mode.
+@@ -1690,10 +1863,35 @@
+     /// nothing. See [`Self::value`] when an owned string is wanted.
+     pub fn text(&self) -> &Rope {
+         &self.text
++    }
++
 +    /// Claudius U22g1: emit `InputEvent::Change` (and its
 +    /// [`InputEditsEvent`]) for every edit of an IME preedit, as a browser
 +    /// fires `input` for each `insertCompositionText`, so a subscriber sees
@@ -1577,8 +1902,8 @@
 +    /// the `Change` subscriber, as the text is.
 +    pub fn change_is_composing(&self) -> bool {
 +        self.composing_change
-+    }
-+
+     }
+ 
      /// Report the change with its own snapshot before the legacy notification.
      fn emit_change(&mut self, cx: &mut Context<Self>) {
 +        // Claudius U22g1: every `Change` says whether a composition made it.
@@ -1586,7 +1911,7 @@
          if let Some(original) = self.ime_original_text.take() {
              self.last_input_edits = vec![(
                  Self::full_input_edit(&original, &self.text),
-@@ -2602,9 +2799,10 @@
+@@ -2602,9 +2800,10 @@
          }
  
          self.context_menu_offset = Some(offset);
@@ -1600,7 +1925,7 @@
  
          if self.is_code_editor() {
              M::on_hover_definition(self, offset, window, cx);
-@@ -2870,6 +3068,9 @@
+@@ -2870,6 +3069,9 @@
          // Show Mouse context menu
          if event.button == MouseButton::Right {
              if self.enable_context_menu {
@@ -1610,7 +1935,7 @@
                  if !self.active_selection().contains(offset) {
                      self.move_to(offset, None, cx);
                  }
-@@ -3156,7 +3357,7 @@
+@@ -3156,7 +3358,7 @@
          // For Right alignment use 0 margin: the cursor indicator is clamped inside bounds
          // in layout_cursors, so shifting the text here would cause a first-click visual jump.
          let safety_margin = match last_layout.text_align {
@@ -1619,7 +1944,7 @@
              TextAlign::Right => px(0.),
              TextAlign::Center => CURSOR_WIDTH,
          };
-@@ -3320,7 +3521,7 @@
+@@ -3320,7 +3522,7 @@
      }
  
      /// Inserts the clipboard text the way `Paste` does: one atomic edit,
@@ -1628,7 +1953,7 @@
      /// the counts match on a multi-line one. A clipboard without text (an
      /// image, say) is left alone rather than replacing the selection with
      /// nothing.
-@@ -3337,7 +3538,7 @@
+@@ -3337,7 +3539,7 @@
          self.undo_manager.set_pending_intent(EditIntent::Atomic);
  
          if !self.is_multi_line() {
@@ -1637,7 +1962,7 @@
              self.replace_text_in_range_silent(None, &new_text, window, cx);
              return;
          }
-@@ -3422,6 +3623,8 @@
+@@ -3422,6 +3624,8 @@
          selection_after: Option<CursorSelection>,
      ) -> bool {
          self.document_revision = self.document_revision.wrapping_add(1);
@@ -1646,7 +1971,7 @@
          let token_delta = self.edit_tokens(range, new_text.len());
          if self.undo_manager.is_ignoring() {
              return false;
-@@ -3445,6 +3648,8 @@
+@@ -3445,6 +3649,8 @@
              }
          });
  
@@ -1655,7 +1980,7 @@
          let selection_before = Self::collapse_for_intent(intent, selection_before, &range);
          let selection_after =
              selection_after.unwrap_or_else(|| (new_range.end..new_range.end).into());
-@@ -4075,7 +4280,24 @@
+@@ -4075,7 +4281,24 @@
              && window.is_window_active()
      }
  
@@ -1681,7 +2006,7 @@
          self.blink_cursor.update(cx, |cursor, cx| {
              cursor.start(cx);
          });
-@@ -4083,6 +4305,7 @@
+@@ -4083,6 +4306,7 @@
      }
  
      fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1689,7 +2014,7 @@
          self.cancel_mouse_gesture(cx);
          self.revealed_viewport = None;
          if M::is_context_menu_open(self, cx) {
-@@ -4655,7 +4878,13 @@
+@@ -4655,7 +4879,13 @@
      ) -> Option<String> {
          let range = self.range_from_utf16(&range_utf16);
          adjusted_range.replace(self.range_to_utf16(&range));
@@ -1704,7 +2029,7 @@
      }
  
      fn selected_text_range(
-@@ -4721,6 +4950,8 @@
+@@ -4721,6 +4951,8 @@
          if self.ime_original_text.as_ref() == Some(&self.text) {
              self.ime_original_text = None;
          } else if self.ime_original_text.is_some() && self.emit_events {
@@ -1713,7 +2038,7 @@
              self.emit_change(cx);
          }
      }
-@@ -4789,6 +5020,9 @@
+@@ -4789,6 +5021,9 @@
          }
  
          if self.is_multi_line() {
@@ -1723,7 +2048,7 @@
              let multi_cursor = range_utf16.is_none()
                  && self.ime_marked_range.is_none()
                  && !self.selections.is_single();
-@@ -4841,6 +5075,8 @@
+@@ -4841,6 +5076,8 @@
                      );
                  }
              }
@@ -1732,7 +2057,7 @@
              if ends_composition {
                  self.undo_manager.commit_transaction();
              }
-@@ -4979,6 +5215,8 @@
+@@ -4979,6 +5216,8 @@
              M::on_text_typed(self, &range, &new_text, window, cx);
          }
          if self.emit_events {
@@ -1741,7 +2066,7 @@
              self.emit_change(cx);
          }
          cx.notify();
-@@ -5054,7 +5292,10 @@
+@@ -5054,7 +5293,10 @@
              }
          }
  
@@ -1753,21 +2078,21 @@
              self.ime_original_text = Some(old_text.clone());
          }
          M::adjust_annotations(self, &range, new_text.len());
-@@ -5119,6 +5360,13 @@
+@@ -5118,6 +5360,13 @@
+         }
          if new_text.is_empty() {
              self.undo_manager.commit_transaction();
-         }
++        }
 +        // Claudius U22g1: the preedit edit, as a browser's `input` event.
 +        if reports_preedit && self.text != old_text {
 +            let edit = super::mode::replacement_input_edit(&old_text, &self.text, &range, new_text);
 +            self.last_input_edits = vec![(edit, self.text.clone())];
 +            self.composition_edit = true;
 +            self.emit_change(cx);
-+        }
+         }
          cx.notify();
      }
- 
-@@ -5244,6 +5492,13 @@
+@@ -5244,6 +5493,13 @@
              .resolved(&crate::Theme::global(cx).tokens);
          let entity = cx.entity();
          let text_runs = self.accessibility_text_runs(window);
@@ -1781,7 +2106,7 @@
          if self._pending_update {
              self.mode.update_highlighter::<M>(
                  super::mode::HighlighterUpdate {
-@@ -5277,12 +5532,11 @@
+@@ -5277,12 +5533,11 @@
                      .when_some(accessibility.accessibility_id.clone(), |this, id| {
                          this.accessibility_id(id)
                      })
@@ -1799,7 +2124,7 @@
                      .when_some(text_runs, |this, runs| {
                          this.a11y_synthetic_children(move |builder| runs.push(builder))
                      })
-@@ -5320,6 +5574,9 @@
+@@ -5320,6 +5575,9 @@
                      .on_action(window.listener_for(&entity, InputBaseState::cut))
                      .on_action(window.listener_for(&entity, InputBaseState::undo))
                      .on_action(window.listener_for(&entity, InputBaseState::redo))
@@ -1809,7 +2134,7 @@
                      .when(self.is_multi_line(), |this| {
                          this.on_action(window.listener_for(&entity, InputBaseState::indent_inline))
                              .on_action(window.listener_for(&entity, InputBaseState::outdent_inline))
-@@ -5439,8 +5696,11 @@
+@@ -5439,8 +5697,11 @@
  
          // Actions only one mode handles are registered by that mode, where
          // `Self` is concrete enough to name its own entity type.
@@ -1821,7 +2146,7 @@
              .track_focus(&self.focus_handle)
      }
  }
-@@ -9084,7 +9344,7 @@
+@@ -9084,7 +9345,7 @@
              input.update(cx, |state, cx| {
                  state.set_value("", window, cx);
                  state.paste(&Paste, window, cx);
@@ -1830,7 +2155,7 @@
              });
          });
  
-@@ -13179,8 +13439,9 @@
+@@ -13179,8 +13440,9 @@
      }
  
      /// Set the password masked state of the input field.
@@ -1841,7 +2166,7 @@
          cx.notify();
      }
  
-@@ -13304,6 +13565,21 @@
+@@ -13304,6 +13566,21 @@
          }
      }
  
@@ -1900,6 +2225,16 @@
                              TextAlign::Right => px(0.),
                              TextAlign::Center => CURSOR_WIDTH,
                          };
+@@ -1155,8 +1158,8 @@
+             .zip(last_layout.lines.iter())
+         {
+             let mut offset = line_offset;
+-            let alignment = last_layout.alignment_offset(line.longest_width);
+             for (row, shaped) in line.wrapped_lines.iter().enumerate() {
++                let alignment = last_layout.alignment_offset(shaped.width);
+                 let end = offset + shaped.len;
+                 let start_ix = range.start.max(offset);
+                 let end_ix = range.end.min(end);
 @@ -1411,23 +1414,24 @@
      /// - visible_range: The visible range is based on unwrapped lines (Zero based).
      /// - visible_buffer_lines: Indices of non-hidden buffer lines within the visible range.
@@ -1958,7 +2293,17 @@
      }
  
      /// Return (line_number_width, line_number_len)
-@@ -2267,7 +2285,7 @@
+@@ -1934,8 +1952,7 @@
+                     && let Some(last) = line.wrapped_lines.last()
+                 {
+                     let indent = if rows > 1 { line.wrap_indent } else { px(0.) };
+-                    let end =
+-                        last_layout.alignment_offset(line.longest_width) + indent + last.width;
++                    let end = last_layout.alignment_offset(last.width) + indent + last.width;
+                     folded.push((buffer_line, offset_y, rows, end));
+                 }
+                 offset_y += rows * line_height;
+@@ -2267,7 +2284,7 @@
                      .iter()
                      .any(|span| !cache.widths.contains_key(span.token()))
          });
@@ -1967,7 +2312,7 @@
          let start = state.text.line_start_offset(visible.start);
          let end = state.text.line_end_offset(visible.end.saturating_sub(1));
          let spans = state.token_spans();
-@@ -2640,12 +2658,14 @@
+@@ -2640,12 +2657,14 @@
          state: &InputBaseState<M>,
          display_text: &Rope,
          last_layout: &LastLayout,
@@ -1982,7 +2327,7 @@
          let is_single_line = state.is_single_line();
          if state.tokens_visible() {
              return Self::layout_token_lines(state, last_layout, font_size, runs, window);
-@@ -2705,6 +2725,28 @@
+@@ -2705,6 +2724,28 @@
          // only cover visible (non-folded) lines.
          let mut run_offset = 0;
  
@@ -2011,7 +2356,7 @@
          for (vi, &buffer_line) in last_layout.visible_buffer_lines.iter().enumerate() {
              let line_text: String = display_text.slice_line(buffer_line).into();
              let line_item = state
-@@ -2714,10 +2756,17 @@
+@@ -2714,10 +2755,17 @@
  
              debug_assert_eq!(line_item.len(), line_text.len());
  
@@ -2031,7 +2376,7 @@
                  let line_runs = runs_for_range(runs, run_offset, &range);
                  let line_runs = if bg_segments.is_empty() {
                      line_runs
-@@ -2738,7 +2787,7 @@
+@@ -2738,7 +2786,7 @@
                  expand_tabs(&mut shaped_line, tab_stop);
  
                  line_has_background |= has_background(&line_runs);
@@ -2040,7 +2385,7 @@
              }
  
              // Use the first visual line's indentation width for continuation lines.
-@@ -2754,7 +2803,7 @@
+@@ -2754,7 +2802,7 @@
              };
  
              let line_layout = LineLayout::new()
@@ -2049,7 +2394,7 @@
                  .wrap_indent(wrap_indent)
                  .with_background(line_has_background)
                  .with_whitespaces(whitespace_indicators.clone());
-@@ -3222,10 +3271,12 @@
+@@ -3222,10 +3270,12 @@
          let dim = |color: Hsla| if disabled { color.opacity(0.5) } else { color };
          let fg = dim(text_style.color);
          let (display_text, text_color) = if is_empty {
@@ -2066,7 +2411,7 @@
          } else if state.masked {
              (
                  &Rope::from(MASK_CHAR.to_string().repeat(text.chars().count())),
-@@ -3240,8 +3291,11 @@
+@@ -3240,8 +3290,11 @@
              Self::layout_line_numbers(&state, &text, text_size, &text_style, window);
  
          let mut bounds = bounds;
@@ -2079,7 +2424,7 @@
          } else {
              None
          };
-@@ -3268,7 +3322,7 @@
+@@ -3268,7 +3321,7 @@
  
          let line_height = window.line_height();
          let token_elements = self.measure_tokens(
@@ -2088,7 +2433,7 @@
              line_height,
              bounds.size.height,
              window,
-@@ -3276,7 +3330,7 @@
+@@ -3276,7 +3329,7 @@
          );
          let state = self.state.read(cx);
  
@@ -2097,7 +2442,7 @@
              self.calculate_visible_range(&state, line_height, bounds.size.height);
          let visible_start_offset = state.text.line_start_offset(visible_range.start);
          let visible_end_offset = state
-@@ -3397,6 +3451,7 @@
+@@ -3397,6 +3450,7 @@
              &state,
              &display_text,
              &last_layout,
@@ -2105,7 +2450,7 @@
              text_size,
              &runs,
              &document_colors,
-@@ -3499,8 +3554,8 @@
+@@ -3499,8 +3553,8 @@
          // last content row, so take the max rather than summing — summing
          // left a band of empty space the cursor could never reach.
          let mut scroll_size = size(
@@ -2116,7 +2461,7 @@
              } else {
                  longest_line_width
              },
-@@ -3994,6 +4049,24 @@
+@@ -3994,6 +4048,24 @@
              window.paint_path(path.clone(), color);
          }
  
@@ -2141,7 +2486,7 @@
          // Paint text with inline completion ghost line support
          let mut offset_y = invisible_top_padding;
          let ghost_lines = &prepaint.ghost_lines;
-@@ -6496,8 +6569,13 @@
+@@ -6496,8 +6568,13 @@
              left: px(7.),
          };
  
@@ -2157,7 +2502,7 @@
  
          assert_eq!(
              layout.bounds,
-@@ -6506,8 +6584,13 @@
+@@ -6506,8 +6583,13 @@
          assert_eq!(layout.scroll_size, size(px(972.), px(200.)));
          assert_eq!(layout.scroll_viewport_size, size(px(262.), px(80.)));
  
@@ -2878,8 +3223,8 @@
 +        .zip(last_layout.lines.iter())
 +    {
 +        let mut offset = line_offset;
-+        let alignment = last_layout.alignment_offset(line.longest_width);
 +        for (row, shaped) in line.wrapped_lines.iter().enumerate() {
++            let alignment = last_layout.alignment_offset(shaped.width);
 +            let end = offset + shaped.len;
 +            let indent = if row == 0 { px(0.) } else { line.wrap_indent };
 +            let (ascent, descent) = shaped.ascent_descent();
@@ -2988,7 +3333,17 @@
      let mut line_start = 0;
 --- a/src/text/document.rs
 +++ b/src/text/document.rs
-@@ -249,7 +249,7 @@
+@@ -35,6 +35,9 @@
+     /// The previous sibling block, whose own bottom gap counts toward the
+     /// gap above a heading or a rule.
+     pub(crate) prev: PrevBlock,
++    /// Claudius GF134: the direction a tight list gives its items' text
++    /// (`true`: right to left). Elsewhere each paragraph takes its own.
++    pub(crate) rtl: Option<bool>,
+ }
+ 
+ /// The kind of block before the one being rendered, as far as the gaps of
+@@ -249,7 +252,7 @@
              return div().children(self.blocks.iter().enumerate().map(move |(ix, node)| {
                  let is_last = ix + 1 == blocks_len;
                  let (is_first, prev) = flow_position(&self.blocks, ix);
@@ -2997,7 +3352,7 @@
                      NodeRenderOptions {
                          ix,
                          is_last,
-@@ -260,7 +260,9 @@
+@@ -260,7 +263,9 @@
                      node_cx,
                      window,
                      cx,
@@ -3008,7 +3363,7 @@
              }));
          };
  
-@@ -281,20 +283,20 @@
+@@ -281,20 +286,20 @@
                  move |ix, window, cx| {
                      let is_last = ix + 1 == blocks.len();
                      let (is_first, prev) = flow_position(&blocks, ix);
@@ -4051,6 +4406,42 @@
                              );
                              valid_widths.intersect(continuation.valid_widths);
                              for boundary in continuation.boundaries {
+@@ -1080,10 +1175,9 @@
+     ) -> Option<Point<Pixels>> {
+         let mut acc_len = 0;
+         let mut offset_y = px(0.);
+-
+-        let x_offset = last_layout.alignment_offset(self.longest_width);
+ 
+         for (i, line) in self.wrapped_lines.iter().enumerate() {
++            let x_offset = last_layout.alignment_offset(line.width);
+             let is_last = i + 1 == self.wrapped_lines.len();
+ 
+             let matches = if line.len == 0 {
+@@ -1120,11 +1214,8 @@
+     /// reports the caret affinity that a wrap boundary needs.
+     pub(crate) fn closest_index_for_x(&self, x: Pixels, last_layout: &LastLayout) -> usize {
+         let mut acc_len = 0;
+-        let x_offset = last_layout.alignment_offset(self.longest_width);
+-        let x = x - x_offset;
+-
+         for (i, line) in self.wrapped_lines.iter().enumerate() {
+-            let line_indent = self.line_indent(i);
++            let line_indent = self.line_indent(i) + last_layout.alignment_offset(line.width);
+             if x <= line_indent + line.width {
+                 return acc_len + line.closest_index_for_x(x - line_indent);
+             }
+@@ -1145,9 +1236,8 @@
+     ) -> Option<(usize, usize, Pixels)> {
+         let mut offset = 0;
+         let mut line_top = px(0.);
+-        let x_offset = last_layout.alignment_offset(self.longest_width);
+-
+         for (i, line) in self.wrapped_lines.iter().enumerate() {
++            let x_offset = last_layout.alignment_offset(line.width);
+             let line_bottom = line_top + last_layout.line_height;
+             if pos.y >= line_top && pos.y < line_bottom {
+                 return Some((i, offset, pos.x - x_offset - self.line_indent(i)));
 --- /dev/null
 +++ b/src/text/cjk_url_boundary.rs
 @@ -0,0 +1,128 @@
@@ -4598,3 +4989,49 @@
 +    };
 +    cx.spawn(async move |_| hook()).detach();
 +}
+--- a/src/layout_direction.rs
++++ b/src/layout_direction.rs
+@@ -18,6 +18,32 @@
+ //! …) keep their physical meaning.
+ 
+ use gpui::{AbsoluteLength, App, DefiniteLength, Global, JustifyContent, Length, Styled};
++
++/// Claudius GF134: whether text reads right to left by its first strong
++/// character, as HTML's `dir="auto"` decides. Text with none reads left to
++/// right.
++pub fn is_rtl_text(text: &str) -> bool {
++    first_strong(text) == Some(true)
++}
++
++/// `Some(true)` when the first strong character of `text` is right-to-left,
++/// `Some(false)` when it is left-to-right, `None` without one.
++pub(crate) fn first_strong(text: &str) -> Option<bool> {
++    text.chars().find_map(|c| match c as u32 {
++        0x200E => Some(false),
++        0x200F => Some(true),
++        // Arabic digits and signs are numbers, not strong characters.
++        0x0600..=0x0605 | 0x0660..=0x0669 | 0x066B..=0x066C | 0x06DD | 0x06F0..=0x06F9 => None,
++        // Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic, their
++        // presentation forms and the right-to-left blocks past the BMP.
++        0x0590..=0x08FF
++        | 0xFB1D..=0xFDFF
++        | 0xFE70..=0xFEFE
++        | 0x10800..=0x10FFF
++        | 0x1E800..=0x1EFFF => Some(true),
++        _ => c.is_alphabetic().then_some(false),
++    })
++}
+ 
+ /// The horizontal direction an interface is laid out and navigated in.
+ #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -129,7 +129,7 @@
+ pub use hover_card::{HoverCard, HoverCardState};
+ pub use index_path::IndexPath;
+ pub use input::{Editor, Input, InputBase, InputStyles, Textarea};
+-pub use layout_direction::{LayoutDirection, LogicalStyledExt};
++pub use layout_direction::{LayoutDirection, LogicalStyledExt, is_rtl_text};
+ pub use link::{Link, LinkStyles};
+ pub use list_settings::ListSettings;
+ #[cfg(all(target_os = "macos", not(test)))]

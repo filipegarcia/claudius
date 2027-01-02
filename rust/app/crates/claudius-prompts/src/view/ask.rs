@@ -844,13 +844,17 @@ impl AskView {
     /// "Other"'s field, `height` tall, or less where the card is short.
     fn other_box(&self, selector: &'static str, height: f32) -> Option<Div> {
         let other = self.other.as_ref()?;
+        let rtl = is_rtl_text(&self.form.working().custom);
         Some(
             tab_leaves(div())
                 .debug_selector(move || selector.into())
                 .h(px(height))
                 .min_h_0()
                 .child(field(
-                    Textarea::new(other).aria_label("Your answer").h_full(),
+                    Textarea::new(other)
+                        .aria_label("Your answer")
+                        .h_full()
+                        .when(rtl, |t| t.text_right()),
                 )),
         )
     }

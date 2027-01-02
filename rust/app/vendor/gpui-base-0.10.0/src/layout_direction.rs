@@ -19,6 +19,32 @@
 
 use gpui::{AbsoluteLength, App, DefiniteLength, Global, JustifyContent, Length, Styled};
 
+/// Claudius GF134: whether text reads right to left by its first strong
+/// character, as HTML's `dir="auto"` decides. Text with none reads left to
+/// right.
+pub fn is_rtl_text(text: &str) -> bool {
+    first_strong(text) == Some(true)
+}
+
+/// `Some(true)` when the first strong character of `text` is right-to-left,
+/// `Some(false)` when it is left-to-right, `None` without one.
+pub(crate) fn first_strong(text: &str) -> Option<bool> {
+    text.chars().find_map(|c| match c as u32 {
+        0x200E => Some(false),
+        0x200F => Some(true),
+        // Arabic digits and signs are numbers, not strong characters.
+        0x0600..=0x0605 | 0x0660..=0x0669 | 0x066B..=0x066C | 0x06DD | 0x06F0..=0x06F9 => None,
+        // Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic, their
+        // presentation forms and the right-to-left blocks past the BMP.
+        0x0590..=0x08FF
+        | 0xFB1D..=0xFDFF
+        | 0xFE70..=0xFEFE
+        | 0x10800..=0x10FFF
+        | 0x1E800..=0x1EFFF => Some(true),
+        _ => c.is_alphabetic().then_some(false),
+    })
+}
+
 /// The horizontal direction an interface is laid out and navigated in.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub enum LayoutDirection {

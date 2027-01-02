@@ -841,35 +841,9 @@ pub fn type_on_option_char(key: &str, modified: bool) -> Option<&str> {
     Some(key)
 }
 
-/// First-strong-character RTL check (`dir="auto"`, CC 2.1.332,
-/// `AskUserQuestionPrompt.tsx:589-660`): returns `true` when the first strong
-/// directional character in `s` is right-to-left (Hebrew, Arabic, Syriac,
-/// Thaana, NKo, Samaritan, Mandaic, presentation forms, or RLM).
-pub fn is_rtl_text(s: &str) -> bool {
-    for c in s.chars() {
-        let u = c as u32;
-        // Strong RTL ranges (Unicode Bidirectional Class R / AL) + RLM.
-        let is_rtl = matches!(
-            u,
-            0x0590..=0x08FF
-                | 0x200F
-                | 0xFB1D..=0xFDFF
-                | 0xFE70..=0xFEFF
-                | 0x10800..=0x10FFF
-                | 0x1E800..=0x1EFFF
-        );
-        if is_rtl {
-            return true;
-        }
-        // Strong LTR: ASCII letters, Latin extended, Greek, Cyrillic, Armenian,
-        // CJK, Hangul, LRM, etc.
-        let is_ltr = c.is_alphabetic() || u == 0x200E;
-        if is_ltr {
-            return false;
-        }
-    }
-    false
-}
+/// Which way a text reads (`dir="auto"`, CC 2.1.332): the rule the chat's
+/// text uses too.
+pub use gpui_kit::base::is_rtl_text;
 
 /// A resurrected ask (ChatSurface.tsx:283): a historic AskUserQuestion row
 /// reopened after its permission stream closed. Its answers go out as a
