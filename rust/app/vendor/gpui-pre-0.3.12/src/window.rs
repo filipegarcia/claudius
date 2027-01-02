@@ -71,7 +71,7 @@ use uuid::Uuid;
 pub(crate) mod a11y;
 mod prompts;
 
-pub use a11y::A11ySubtreeBuilder;
+pub use a11y::{A11yPlace, A11ySubtreeBuilder};
 #[cfg(any(test, feature = "test-support"))]
 pub use a11y::UnreadText;
 
@@ -2958,6 +2958,44 @@ impl Window {
         };
         let result = f(self);
         self.a11y.nodes.texts = around;
+        result
+    }
+
+    /// Claudius GF935: what is drawn in `f` is invisible, so a screen reader
+    /// isn't told of it. Only during prepaint.
+    pub(crate) fn with_a11y_hidden<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let around = std::mem::replace(&mut self.a11y.nodes.hidden, true);
+        let result = self.with_a11y_texts(false, f);
+        self.a11y.nodes.hidden = around;
+        result
+    }
+
+    /// Claudius GF935: the place of the next accessibility node, for
+    /// [`Self::with_a11y_place`]; `None` without a screen reader. Only during
+    /// prepaint.
+    pub fn a11y_place(&self) -> Option<A11yPlace> {
+        self.a11y.is_active().then(|| self.a11y.nodes.place())?
+    }
+
+    /// Claudius GF935: whether `place` is of this frame's layout, and not of
+    /// one a list gave up for another.
+    pub fn holds_a11y_place(&self, place: A11yPlace) -> bool {
+        self.a11y.nodes.holds_place(place)
+    }
+
+    /// Claudius GF935: the accessibility nodes made in `f` are read at
+    /// `place`, when it is in the same parent node, as
+    /// [`Self::with_tab_stop_anchor`] orders Tab stops. Only during prepaint.
+    pub fn with_a11y_place<R>(
+        &mut self,
+        place: Option<A11yPlace>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let from = self.a11y_place();
+        let result = f(self);
+        if let Some((from, place)) = from.zip(place) {
+            self.a11y.nodes.move_children(from.index, place);
+        }
         result
     }
 

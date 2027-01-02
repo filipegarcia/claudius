@@ -364,3 +364,66 @@ fn a_press_out_of_sight_is_the_controls_own() {
     ui.act(Action::Click, Role::ListItem, "Row 4");
     assert_eq!(ui.pressed.get(), 4);
 }
+
+/// A row whose button shows only under the pointer.
+struct HoverRow;
+
+impl Render for HoverRow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("row")
+            .group("row")
+            .size(px(200.))
+            .pressable(Role::ListItem, "The row", ThemeName::Dark)
+            .child(
+                div()
+                    .id("delete")
+                    .size(px(20.))
+                    .invisible()
+                    .group_hover("row", |s| s.visible())
+                    .pressable(Role::Button, "Delete", ThemeName::Dark)
+                    .child(div().id("inside").role(Role::Image).aria_label("An X")),
+            )
+    }
+}
+
+/// GF935: a control that isn't drawn isn't offered; a browser has no node
+/// for it (`display: none`).
+#[test]
+fn a_control_that_is_not_drawn_is_hidden() {
+    let app = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    let mut app = app;
+    let (_, cx) = app.add_window_view(|_, _| HoverRow);
+    cx.run_until_parked();
+    assert!(cx.simulate_a11y_activation());
+    cx.run_until_parked();
+    let hidden = |cx: &mut VisualTestContext| {
+        let tree = cx.update(|window, _| Tree::of(window)).expect("a tree");
+        [
+            (Role::ListItem, "The row"),
+            (Role::Button, "Delete"),
+            (Role::Image, "An X"),
+        ]
+        .map(|(role, name)| {
+            let id = tree.find(role, name).expect(name);
+            tree.node(id).expect("the node").is_hidden()
+        })
+    };
+    assert_eq!(hidden(cx), [false, true, true]);
+    cx.simulate_mouse_move(
+        gpui::point(px(100.), px(100.)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(hidden(cx), [false, false, false]);
+}

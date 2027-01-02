@@ -1,7 +1,8 @@
 //! A connected screen reader walks the whole chat (GF926): the message above
 //! the shown ones is in the tree, asked for it comes into view, and so the
 //! first one is reached from the last. The stuck prompt, whose own row makes
-//! no nodes, is there once and doesn't end the walk.
+//! no nodes, is there once, where its row is (GF935), and doesn't end the
+//! walk.
 
 #![cfg(target_os = "macos")]
 
@@ -78,6 +79,12 @@ fn the_first_message_is_reached_from_the_last() {
                 n.role() == Role::TextRun && n.value().is_some_and(|v| v.contains(&last))
             });
             assert_eq!(runs.len(), 1, "the stuck prompt once:\n{text}");
+            let order: Vec<_> = text.match_indices("Reply ").map(|(at, _)| at).collect();
+            let prompt = text.find(&last).unwrap();
+            let own = text.find(&format!("Reply {TURNS}.")).unwrap();
+            assert!(prompt < own, "before its reply:\n{text}");
+            let before = order.iter().filter(|at| **at < own);
+            assert!(before.copied().all(|at| at < prompt), "{text}");
         }
         if top.item_ix == 0 && top.offset_in_item == px(0.) {
             break;

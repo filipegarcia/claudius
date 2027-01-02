@@ -2490,9 +2490,16 @@ impl Interactivity {
                                     f(&style, scroll_offset, hitbox, window, cx)
                                 })
                             };
-                            // Claudius GF924: nobody sees its texts.
+                            // Claudius GF924, GF935: nobody sees it.
                             let result = if style.visibility == Visibility::Hidden {
-                                window.with_a11y_texts(false, prepaint)
+                                if self.override_role.is_some()
+                                    && global_id.is_some()
+                                    && window.a11y.is_active()
+                                    && let Some(node) = window.a11y.nodes.current_node_mut()
+                                {
+                                    node.set_hidden();
+                                }
+                                window.with_a11y_hidden(prepaint)
                             } else {
                                 prepaint(window)
                             };

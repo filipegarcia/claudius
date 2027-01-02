@@ -455,6 +455,13 @@ the order drawn, unless the control it is in speaks for it. Tests read
 `crates/claudius-prompts/tests/a11y.rs` and
 `crates/claudius-app/tests/a11y_tree.rs` check the cards and Settings.
 
+GF935 marks the nodes of an invisible element as hidden
+(`Window::with_a11y_hidden`), and lets an element drawn over others be read
+where it belongs (`Window::a11y_place`, `Window::with_a11y_place`), as
+`with_tab_stop_anchor` orders Tab stops.
+`crates/claudius-a11y/tests/screen_reader.rs` and
+`crates/claudius-chat/tests/screen_reader_rows.rs` check them.
+
 GF929 keeps the copy of the accessibility tree that only inspectors read
 (`window/a11y.rs`) out of the app: tests have it, and a window that asks
 (`Window::keep_debug_a11y_tree`).
