@@ -69,6 +69,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use claudius_gpui_theme::thin_scroll::consumed_scroll;
 use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, KeyUpEvent, LayoutId, Overflow, Pixels, Point, ScrollHandle,
@@ -77,6 +78,7 @@ use gpui_kit::{
 
 use crate::extra::A11yExtra;
 use crate::hold::Hold;
+use crate::list_rows::ListPlace;
 use crate::scroller::{self, Glide};
 
 /// What [`crate::A11yExtra::on_focus_scroll`]'s listener gets.
@@ -104,6 +106,8 @@ pub(crate) struct Area {
     listener: Option<Listener>,
     /// Its keyboard scrolling in progress ([`crate::scroller`], U22k2d1m13).
     glide: Rc<Glide>,
+    /// Set for a virtual list's row: the list scrolls, not `handle`.
+    list: Option<ListPlace>,
     parent: Option<Rc<Area>>,
 }
 
@@ -169,6 +173,36 @@ pub(crate) fn on_press<E: InteractiveElement>(element: E, slot: &PressSlot) -> E
     })
 }
 
+/// A wheel turn that `element`, which scrolls through `handle`, had room to
+/// take stays in it, as a browser's does; at its end it goes on to the area
+/// around it (GF615). GPUI moves both: its own listener never stops the
+/// event. Call it after the element's `overflow_*_scroll()`.
+pub(crate) fn keep_wheel<E: InteractiveElement>(mut element: E, handle: &ScrollHandle) -> E {
+    let overflow = &element.interactivity().base_style.overflow;
+    let (x, y) = (
+        overflow.x == Some(Overflow::Scroll),
+        overflow.y == Some(Overflow::Scroll),
+    );
+    let one_way = element.interactivity().base_style.restrict_scroll_to_axis == Some(true);
+    let handle = handle.clone();
+    element.on_scroll(move |event, window, cx| {
+        // As GPUI's own listener reads it: a turn along the other axis
+        // scrolls an area that goes one way only, unless it is held to it.
+        let mut delta = event.delta.pixel_delta(window.line_height());
+        if x && !y {
+            if delta.x == px(0.) && !one_way {
+                delta.x = delta.y;
+            }
+            delta.y = px(0.);
+        } else if one_way && !x {
+            delta.x = px(0.);
+        }
+        if consumed_scroll(handle.offset(), handle.max_offset(), delta, x) {
+            cx.stop_propagation();
+        }
+    })
+}
+
 /// Who Tab's release reached last on its way in.
 #[derive(Clone, Debug, PartialEq)]
 enum Armed {
@@ -224,16 +258,38 @@ pub(crate) fn enter(
     listener: Option<&Listener>,
     glide: &Rc<Glide>,
 ) -> Entered {
+    push(Area {
+        handle: handle.clone(),
+        axes,
+        top_inset,
+        listener: listener.cloned(),
+        glide: glide.clone(),
+        list: None,
+        parent: None,
+    })
+}
+
+/// A virtual list's row is the innermost area until the result is dropped
+/// ([`crate::list_rows`]).
+pub(crate) fn enter_list(place: ListPlace) -> Entered {
+    push(Area {
+        handle: ScrollHandle::new(),
+        axes: Axes { x: false, y: false },
+        top_inset: px(0.),
+        listener: None,
+        glide: Rc::default(),
+        list: Some(place),
+        parent: None,
+    })
+}
+
+fn push(area: Area) -> Entered {
     CURRENT.with(|c| {
         let mut c = c.borrow_mut();
         let parent = c.take();
         *c = Some(Rc::new(Area {
-            handle: handle.clone(),
-            axes,
-            top_inset,
-            listener: listener.cloned(),
-            glide: glide.clone(),
             parent: parent.clone(),
+            ..area
         }));
         Entered(parent)
     })
@@ -302,7 +358,7 @@ pub(crate) fn listen(id: ElementId, bounds: Bounds<Pixels>, area: Rc<Area>, wind
 
 /// How far to move something spanning `lo..hi` so it shows in `view_lo..
 /// view_hi`, by the least: zero when it is inside (or covers the view).
-fn nearest(lo: Pixels, hi: Pixels, view_lo: Pixels, view_hi: Pixels) -> Pixels {
+pub(crate) fn nearest(lo: Pixels, hi: Pixels, view_lo: Pixels, view_hi: Pixels) -> Pixels {
     if lo < view_lo && hi > view_hi {
         px(0.)
     } else if lo < view_lo {
@@ -333,6 +389,9 @@ pub(crate) fn reveal_in(
     window: &mut Window,
     cx: &mut App,
 ) -> Bounds<Pixels> {
+    if let Some(list) = &area.list {
+        return list.reveal(target, window);
+    }
     let view = area.handle.bounds();
     let max = area.handle.max_offset();
     let offset = area.handle.offset();
@@ -395,7 +454,11 @@ pub trait FocusScroll: StatefulInteractiveElement + Element + Sized {
                 .get_or_insert(true);
         }
         let press = PressSlot::default();
-        A11yExtra::new(on_press(self.track_scroll(handle), &press)).scroll_area(handle, axes, press)
+        A11yExtra::new(on_press(
+            keep_wheel(self.track_scroll(handle), handle),
+            &press,
+        ))
+        .scroll_area(handle, axes, press)
     }
 }
 

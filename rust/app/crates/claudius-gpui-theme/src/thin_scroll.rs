@@ -550,7 +550,7 @@ fn overflows(handle: &ScrollHandle, sideways: bool) -> (bool, bool) {
 /// `cx.stop_propagation()` when this returns `true` keeps the wheel inside
 /// the box while it has room to move, and lets it chain to the parent once
 /// the box is already at its end (matching CSS `overscroll-behavior: auto`).
-fn consumed_scroll(
+pub fn consumed_scroll(
     after: Point<Pixels>,
     max: Point<Pixels>,
     delta: Point<Pixels>,

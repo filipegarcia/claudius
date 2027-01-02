@@ -222,7 +222,10 @@ struct KeyScroller<'a> {
 /// starting point). Unless something inside it took the press.
 fn key_scroller<E: StatefulInteractiveElement + Element>(element: E, frame: KeyScroller<'_>) -> E {
     let element = match (frame.handle, frame.press) {
-        (Some(handle), Some(press)) => scroll::on_press(element.track_scroll(handle), press),
+        (Some(handle), Some(press)) => scroll::on_press(
+            scroll::keep_wheel(element.track_scroll(handle), handle),
+            press,
+        ),
         (Some(handle), None) => element.track_scroll(handle),
         _ => element,
     };
