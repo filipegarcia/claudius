@@ -484,7 +484,7 @@ Window *
     TextInput "japanese" value="" placeholder="japanese"
     Label value="fastMode" live=Off
     Label value="DEFAULT" live=Off
-    Label value="When true, fast mode is enabled. When absent or false, fast mode is off. On Vert..." live=Off
+    Label value="When true, fast mode is enabled. When absent or false, fast mode is off. On Goog..." live=Off
     ComboBox value="Default" expanded=false
     Label value="autoContinueAtUsageLimit" live=Off
     Label value="DEFAULT" live=Off

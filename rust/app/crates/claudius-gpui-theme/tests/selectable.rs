@@ -9,21 +9,23 @@ use std::sync::Arc;
 use claudius_gpui_theme::selectable::{SelectableTabText, selectable, selectable_line};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
-    AppContext as _, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
-    ParentElement as _, Render, Styled as _, TestAppContext, TestDispatcher, VisualTestContext,
-    Window, WindowOptions, div, point, px, size,
+    AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement, Modifiers,
+    MouseButton, ParentElement as _, Render, Styled as _, TestAppContext, TestDispatcher,
+    VisualTestContext, Window, WindowOptions, div, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
 const CUT: &str = "a path that is much too long for the box it stands in";
 
 struct Page {
+    focus: FocusHandle,
     pre: String,
 }
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
+            .track_focus(&self.focus)
             .size_full()
             .overflow_hidden()
             .font_family(fonts::MONO)
@@ -61,8 +63,10 @@ fn open(pre: &str) -> VisualTestContext {
         .update(|cx| {
             gpui_kit::init(cx);
             claudius_gpui_theme::init(ThemeName::Dark, cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                cx.new(|_| Page { pre })
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                cx.new(|_| Page { focus, pre })
             })
         })
         .unwrap();
@@ -115,7 +119,7 @@ fn a_long_text_is_copied_past_what_shows() {
     let at = cx.debug_bounds("pre").unwrap().origin + point(px(0.), px(4.));
     let (left, none) = (MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_down(at, left, none);
-    cx.simulate_mouse_move(at + point(px(40.), px(20. * 250.)), left, none);
+    cx.simulate_mouse_move(at + point(px(590.), px(20. * 250.)), left, none);
     draw(&mut cx);
     cx.simulate_mouse_up(at + point(px(590.), px(20. * 250.)), left, none);
     draw(&mut cx);

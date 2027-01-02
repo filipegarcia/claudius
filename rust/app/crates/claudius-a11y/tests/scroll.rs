@@ -981,8 +981,11 @@ fn an_area_shows_where_it_is_in_its_content() {
         ui.cx
             .simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::none());
     }
-    ui.cx
-        .simulate_mouse_up(grab, gpui::MouseButton::Left, Modifiers::none());
+    ui.cx.simulate_mouse_up(
+        grab + point(px(0.), px(30.)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
     ui.settle();
     assert!(ui.scrolled() > 30., "{}", ui.scrolled());
 
