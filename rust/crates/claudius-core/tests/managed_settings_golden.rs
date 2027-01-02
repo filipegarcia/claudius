@@ -146,7 +146,10 @@ fn read_case_registry(case: &Value, tmp: &Path, fake: &Path) -> (RegRead, RegRea
     } else {
         link_fake(&reg, fake)
     };
-    managed_settings::read_registry(exe.to_str().unwrap())
+    managed_settings::read_registry(&managed_settings::RegTool {
+        exe: exe.to_str().unwrap().into(),
+        root: None,
+    })
 }
 
 /// `machinePolicy.didNotLoad` as the SDK reports it: `false` or the kinds.
@@ -631,7 +634,11 @@ fn os_policy_rereads_match_the_sdk() {
             let exe = dirs.stage(step, &user);
             let read = || {
                 if registry {
-                    let (hklm, hkcu) = managed_settings::read_registry(exe.to_str().unwrap());
+                    let (hklm, hkcu) =
+                        managed_settings::read_registry(&managed_settings::RegTool {
+                            exe: exe.to_str().unwrap().into(),
+                            root: None,
+                        });
                     managed_settings::registry_policy(&hklm, &hkcu, &managed, windows_dir)
                 } else {
                     OsPolicy::plist(managed_settings::read_mdm_tier(&mdm, Some(&user)))

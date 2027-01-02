@@ -18,7 +18,8 @@
 //!   re-read now and then (see below); the files are re-read on every call.
 //! - The Windows **registry** (A05d, `uv`'s win32 branch): `reg query` of
 //!   `HKLM\SOFTWARE\Policies\ClaudeCode` and `HKCU\…` value `Settings`
-//!   (`REG_SZ` or `REG_EXPAND_SZ`), with the `reg.exe` under `SYSTEMROOT`
+//!   (`REG_SZ` or `REG_EXPAND_SZ`), with the `reg.exe` in the Windows folder
+//!   as the system resolves it ([`windows_reg_tool`]), else under `SYSTEMROOT`
 //!   when that's a drive path (0.3.327 `yY`, [`windows_system_root`]), else
 //!   `C:\Windows`. HKLM is the MDM tier (`policyOrigin`
 //!   `"hklm"`) when its document has policy content. If it overflows or
@@ -562,6 +563,10 @@ fn busy_spawn_error(e: &std::io::Error) -> bool {
 fn run(program: &str, args: &[&OsStr], max_buffer: usize) -> Run {
     let mut cmd = Command::new(program);
     crate::host_env::keep_server_env(&mut cmd);
+    run_command(cmd, args, max_buffer)
+}
+
+fn run_command(mut cmd: Command, args: &[&OsStr], max_buffer: usize) -> Run {
     let mut child = match cmd
         .args(args)
         .stdin(Stdio::null())
@@ -1209,34 +1214,69 @@ pub fn file_tier(os: &OsPolicy, managed: &Path, windows_dir: Option<&Path>) -> T
     read_file_tier(managed)
 }
 
-/// `$9(reg)`: query both keys with the `reg.exe` at `reg`, as (HKLM, HKCU).
-/// The SDK runs both at once; here they run one after the other.
-pub fn read_registry(reg: &str) -> (RegRead, RegRead) {
+/// `$9(reg)`: query both keys with `reg`, as (HKLM, HKCU). The SDK runs both
+/// at once; here they run one after the other.
+pub fn read_registry(reg: &RegTool) -> (RegRead, RegRead) {
     let query = |key: &str| {
         let argv = reg_query_args(key);
         let args: Vec<&OsStr> = argv.iter().map(OsStr::new).collect();
-        reg_read_of(run(reg, &args, REG_MAX_BUFFER))
+        let read = match &reg.root {
+            Some(root) => {
+                let mut cmd = Command::new(&reg.exe);
+                cmd.current_dir(format!(r"{root}\System32"))
+                    .env_clear()
+                    .env("SystemRoot", root)
+                    .env("windir", root);
+                run_command(cmd, &args, REG_MAX_BUFFER)
+            }
+            None => run(&reg.exe, &args, REG_MAX_BUFFER),
+        };
+        reg_read_of(read)
     };
     (query(HKLM_POLICY_KEY), query(HKCU_POLICY_KEY))
 }
 
-/// 0.3.327 `yY`: the Windows folder whose `System32\reg.exe` is queried.
+/// The `reg.exe` to query, and how it starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegTool {
+    pub exe: String,
+    /// The Windows folder as the system names it: `reg.exe` then starts in
+    /// its `System32`, with `SystemRoot` and `windir` as its whole
+    /// environment. `None`: in this process's folder and environment.
+    pub root: Option<String>,
+}
+
+/// The name Windows itself has for its folder (0.3.358 `goe`).
+const WINDOWS_ROOT: &str = r"\\?\GLOBALROOT\SystemRoot";
+
+/// 0.3.358: `reg.exe` in the Windows folder. `real` is the path
+/// [`WINDOWS_ROOT`] resolves to; without a drive path there,
+/// [`windows_system_root`] of `SYSTEMROOT`.
+pub fn windows_reg_tool(real: Option<&str>, system_root: Option<&str>) -> RegTool {
+    let real = real.map(|p| p.strip_prefix(r"\\?\").unwrap_or(p));
+    let root = real.filter(|p| is_drive_path(p));
+    let folder = root.unwrap_or_else(|| windows_system_root(system_root));
+    RegTool {
+        exe: format!(r"{folder}\System32\reg.exe"),
+        root: root.map(str::to_owned),
+    }
+}
+
+/// 0.3.327 `yY`: the Windows folder by `SYSTEMROOT`.
 /// `SYSTEMROOT` counts only as a drive path (`/^[A-Za-z]:[\\/](?![\\/])/`:
 /// a letter, a colon, then one slash or backslash not doubled), else it's
 /// `C:\Windows`. 0.3.312 took any non-empty value.
 pub fn windows_system_root(value: Option<&str>) -> &str {
-    let drive_path = value.is_some_and(|v| {
-        let b = v.as_bytes();
-        b.len() >= 3
-            && b[0].is_ascii_alphabetic()
-            && b[1] == b':'
-            && matches!(b[2], b'\\' | b'/')
-            && !matches!(b.get(3), Some(b'\\' | b'/'))
-    });
-    match value {
-        Some(v) if drive_path => v,
-        _ => r"C:\Windows",
-    }
+    value.filter(|v| is_drive_path(v)).unwrap_or(r"C:\Windows")
+}
+
+fn is_drive_path(v: &str) -> bool {
+    let b = v.as_bytes();
+    b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && matches!(b[2], b'\\' | b'/')
+        && !matches!(b.get(3), Some(b'\\' | b'/'))
 }
 
 /// `reg.exe` as WSL sees it (`Ti`).
@@ -1301,12 +1341,18 @@ fn read_os_policy() -> OsPolicy {
             current_username().as_deref(),
         ))
     } else if cfg!(windows) {
-        let root = std::env::var("SYSTEMROOT").ok();
-        let root = windows_system_root(root.as_deref());
-        let (hklm, hkcu) = read_registry(&format!(r"{root}\System32\reg.exe"));
+        let real = std::fs::canonicalize(WINDOWS_ROOT).ok();
+        let env = std::env::var("SYSTEMROOT").ok();
+        let (hklm, hkcu) = read_registry(&windows_reg_tool(
+            real.as_deref().and_then(Path::to_str),
+            env.as_deref(),
+        ));
         registry_policy(&hklm, &hkcu, &managed_dir(), None)
     } else if let Some(windows) = wsl_windows_dir() {
-        let (hklm, hkcu) = read_registry(WSL_REG_EXE);
+        let (hklm, hkcu) = read_registry(&RegTool {
+            exe: WSL_REG_EXE.into(),
+            root: None,
+        });
         registry_policy(&hklm, &hkcu, &managed_dir(), Some(windows))
     } else {
         OsPolicy::default()
@@ -2493,6 +2539,28 @@ mod tests {
         unread: false,
         exited_1: false,
     };
+    /// 0.3.358's choice of `reg.exe`, its folder and its environment.
+    #[test]
+    fn the_registry_tool_is_in_the_folder_windows_names() {
+        let tool = |exe: &str, root: Option<&str>| RegTool {
+            exe: exe.into(),
+            root: root.map(Into::into),
+        };
+        let d = tool(r"D:\Windows\System32\reg.exe", Some(r"D:\Windows"));
+        assert_eq!(windows_reg_tool(Some(r"\\?\D:\Windows"), Some(r"E:\x")), d);
+        assert_eq!(windows_reg_tool(Some(r"D:\Windows"), None), d);
+        for real in [None, Some(r"\\?\UNC\host\share"), Some("")] {
+            assert_eq!(
+                windows_reg_tool(real, Some(r"E:\Win")),
+                tool(r"E:\Win\System32\reg.exe", None)
+            );
+            assert_eq!(
+                windows_reg_tool(real, Some("relative")),
+                tool(r"C:\Windows\System32\reg.exe", None)
+            );
+        }
+    }
+
     /// Exit 1 without the message, or a missing `reg.exe`.
     const FAILED: RegOutcome = RegOutcome {
         answered: false,
