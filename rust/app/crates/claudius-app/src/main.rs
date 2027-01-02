@@ -359,6 +359,7 @@ fn main() -> anyhow::Result<()> {
             // Not in `init`: no test asks macOS for anything.
             claudius_app::app_nap::hold(cx);
             claudius_app::secure_entry::install();
+            claudius_app::traffic_lights::install_move(cx);
             // The text fields' spelling: macOS's spell checker (U18c1a). Not
             // in `init`, so the tests' screenshots don't depend on the
             // machine's dictionary.

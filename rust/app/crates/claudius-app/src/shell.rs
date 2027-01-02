@@ -3193,6 +3193,8 @@ pub(crate) fn main_window_options(
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.), px(10.))),
         }),
+        // macOS's own drag area doesn't zoom (GF606).
+        app_owns_titlebar_drag: true,
         ..Default::default()
     }
 }
@@ -3239,5 +3241,6 @@ mod tests {
             titlebar.traffic_light_position,
             Some(point(px(12.), px(10.)))
         );
+        assert!(options.app_owns_titlebar_drag);
     }
 }

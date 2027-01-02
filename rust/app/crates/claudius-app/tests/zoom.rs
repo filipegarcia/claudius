@@ -423,6 +423,48 @@ fn the_title_bar_drags_over_its_zoomed_height() {
     assert_eq!(area_at(cx, point(x, px(49.))), None);
 }
 
+/// GF606: a drag on the bar moves the window, at any zoom, and none that
+/// starts on a control or below the bar. GF607: Back stays clear of the
+/// window's own buttons, which don't zoom.
+#[test]
+fn a_drag_on_the_bar_moves_the_window_at_every_zoom() {
+    let mut app = app();
+    let (_shell, cx) = open_shell(&mut app, LocalStore::in_memory());
+    let moves = Rc::new(Cell::new(0));
+    let count = moves.clone();
+    cx.update(|_, cx| {
+        cx.set_global(claudius_app::traffic_lights::WindowMove(Rc::new(
+            move |_| count.set(count.get() + 1),
+        )))
+    });
+    for level in [-3., -2., -1., 0., 1., 4.] {
+        let zoom = factor(level);
+        set_zoom(cx, zoom);
+        // In window points, as the pointer and the system's buttons are.
+        let at = |cx: &mut VisualTestContext, selector| scaled(cx.bounds(selector), zoom).center();
+        let drag = |cx: &mut VisualTestContext, from: Point<Pixels>| {
+            moves.set(0);
+            cx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+            for step in 1..4 {
+                let to = from + point(px(4. * step as f32), px(0.));
+                cx.simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::none());
+            }
+            cx.simulate_mouse_up(from, gpui::MouseButton::Left, Modifiers::none());
+            cx.settle();
+            moves.get()
+        };
+        let bar = scaled(cx.bounds("titlebar"), zoom);
+        let low = point(at(cx, "titlebar-title").x, bar.bottom() - px(2.));
+        assert_eq!(drag(cx, low), 1, "the bar at level {level}");
+        for control in ["history-back", "appearance", "tab-0"] {
+            let from = at(cx, control);
+            assert_eq!(drag(cx, from), 0, "{control} at level {level}");
+        }
+        let back = scaled(cx.bounds("history-back"), zoom).left();
+        assert!(back >= px(77.99), "Back at {back:?}, level {level}");
+    }
+}
+
 #[test]
 fn the_strip_menu_opens_under_the_zoomed_pointer_and_inside_the_window() {
     let mut app = app();

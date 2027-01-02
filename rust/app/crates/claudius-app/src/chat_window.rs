@@ -117,6 +117,8 @@ pub fn chat_window_options(
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.), px(10.))),
         }),
+        // macOS's own drag area doesn't zoom (GF606).
+        app_owns_titlebar_drag: true,
         ..Default::default()
     }
 }
@@ -1046,7 +1048,7 @@ impl Render for DetachedChatWindow {
             .flex_none()
             .items_center()
             .h(px(TITLE_BAR_PX))
-            .pl(px(style.padding_left()))
+            .pl(px(style.padding_left(window.zoom_factor())))
             .pr(px(if lights.is_some() { 0. } else { 12. }))
             .border_b_1()
             .border_color(c.border)
@@ -1061,7 +1063,7 @@ impl Render for DetachedChatWindow {
                     .child(self.title.clone()),
             )
             .children(lights);
-        let titlebar = crate::traffic_lights::linux_gestures(titlebar, window, cx);
+        let titlebar = crate::traffic_lights::move_gestures(titlebar, window, cx);
 
         let dock_btn = div()
             .id("chat-window-dock")
@@ -1609,6 +1611,7 @@ mod tests {
             opts.window_min_size,
             Some(size(px(CHAT_WINDOW_MIN_WIDTH), px(CHAT_WINDOW_MIN_HEIGHT)))
         );
+        assert!(opts.app_owns_titlebar_drag);
         let tb = opts.titlebar.expect("detached window has titlebar options");
         assert_eq!(tb.title.as_deref(), Some("My Session"));
         assert!(tb.appears_transparent);
