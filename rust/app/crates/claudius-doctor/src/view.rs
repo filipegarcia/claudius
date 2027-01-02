@@ -41,8 +41,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Context, Div, ElementId, EventEmitter, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
-    StatefulInteractiveElement as _, Styled, Window, div, point, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, ScrollHandle,
+    Stateful, StatefulInteractiveElement as _, Styled, Window, div, point, px,
 };
 
 use crate::data::DoctorData;
@@ -78,8 +78,11 @@ pub struct DoctorScreen {
     generation: u64,
     theme: ThemeName,
     scroll: ScrollHandle,
-    /// The page's `audit_scrolls` the body last scrolled for.
+    /// The page's `scroll_seq` the body last scrolled for.
     scrolled: u64,
+    /// The deep link's scrolls so far, and where the last one ended: what
+    /// lands later only corrects a place the reader hasn't left (GF477).
+    linked: (u64, Option<Point<Pixels>>),
 }
 
 impl EventEmitter<DoctorEvent> for DoctorScreen {}
@@ -105,6 +108,7 @@ impl DoctorScreen {
             theme: ThemeName::DEFAULT,
             scroll: ScrollHandle::new(),
             scrolled: 0,
+            linked: (0, None),
         }
     }
 
@@ -150,6 +154,7 @@ impl DoctorScreen {
                 });
                 self.scroll = ScrollHandle::new();
                 self.scrolled = 0;
+                self.linked = (0, None);
                 self.run(out, cx);
                 cx.notify();
             }
@@ -705,7 +710,10 @@ impl Render for DoctorScreen {
         if page.scroll_seq != self.scrolled {
             // The `[report]` effect's `scrollIntoView({ block: "start" })`.
             self.scrolled = page.scroll_seq;
-            match page.scroll_target {
+            let links = page.audit_scrolls + page.config_files_scrolls;
+            let (seen, ended) = self.linked;
+            let stayed = ended == Some(self.scroll.offset());
+            match page.scroll_target.filter(|_| links != seen || stayed) {
                 Some(ScrollTarget::ConfigFiles) => {
                     self.scroll.scroll_to_top_of_item(CONFIG_FILES_CHILD);
                 }
@@ -713,6 +721,18 @@ impl Render for DoctorScreen {
                     self.scroll.scroll_to_top_of_item(AUDIT_CHILD);
                 }
                 None => {}
+            }
+            self.linked = (links, None);
+            if links != seen || stayed {
+                // Where it ends is known once this frame is laid out.
+                let this = cx.entity();
+                cx.defer(move |cx| {
+                    this.update(cx, |this, _| {
+                        if this.linked == (links, None) {
+                            this.linked.1 = Some(this.scroll.offset());
+                        }
+                    });
+                });
             }
         }
         let wide = f32::from(window.viewport_size().width) >= SM;
