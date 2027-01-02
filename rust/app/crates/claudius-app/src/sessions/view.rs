@@ -2157,9 +2157,12 @@ impl SessionsScreen {
         let body = if d.show_raw() {
             div()
                 .debug_selector(|| "session-raw-text".into())
-                .mx_auto()
-                .w_full()
-                .max_w(px(896.))
+                // `whitespace-pre`: as wide as its longest line, so that
+                // the body scrolls sideways to it (GF272). GPUI counts only
+                // the box itself, so it isn't the web's centred column.
+                .flex_none()
+                .min_w_full()
+                .whitespace_nowrap()
                 .px(px(16.))
                 .py(px(24.))
                 .font_family(fonts::MONO)
@@ -2210,7 +2213,7 @@ impl SessionsScreen {
                     .id("session-body")
                     .flex_1()
                     .min_h_0()
-                    .when(raw, |d| d.overflow_y_scroll())
+                    .when(raw, |d| d.flex().items_start().overflow_scroll())
                     .child(body)
                     .a11y()
                     .keyboard_scroll(c.accent),

@@ -750,6 +750,31 @@ mod screen {
         json!({ "messages": messages })
     }
 
+    /// GF272: `whitespace-pre`: a long line stays one line and the body
+    /// scrolls sideways to its end.
+    #[test]
+    fn a_long_raw_line_scrolls_sideways() {
+        let mut app = app(ThemeName::Dark);
+        let mut ui = open(
+            &mut app,
+            ThemeName::Dark,
+            data_with(turns(1, |_| "word ".repeat(600))),
+        );
+        ui.click("session-raw");
+        let was = ui.bounds("session-raw-text");
+        // Two lines of 16 px, and the padding.
+        assert_eq!(was.size.height, px(2. * 16. + 48.));
+        assert!(was.right() > px(1440.), "{was:?}");
+        ui.cx.simulate_event(gpui::ScrollEvent {
+            position: was.origin + gpui::point(px(100.), px(30.)),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(-100_000.), px(0.))),
+            ..Default::default()
+        });
+        ui.settle();
+        let end = ui.bounds("session-raw-text").right();
+        assert!((end - px(1440.)).abs() < px(1.), "{end:?}");
+    }
+
     #[test]
     fn only_overflowing_raw_transcripts_take_tab_and_scroll_by_arrow() {
         probe::enable();

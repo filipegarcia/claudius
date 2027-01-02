@@ -105,6 +105,8 @@ pub struct SessionDetail {
     dir: Option<String>,
     info: Option<StoredSession>,
     messages: Vec<Value>,
+    /// [`raw`](Self::raw) of them, once asked for.
+    raw: std::cell::OnceCell<gpui_kit::SharedString>,
     /// The transcript's rows, built once per load (the page draws them
     /// every frame).
     rows: Arc<[Row]>,
@@ -163,6 +165,7 @@ impl SessionDetail {
             dir: dir.filter(|d| !d.is_empty()).map(str::to_owned),
             info: None,
             messages: Vec::new(),
+            raw: Default::default(),
             rows: Arc::new([]),
             revision: 0,
             history_error: None,
@@ -310,8 +313,10 @@ impl SessionDetail {
     }
 
     /// The "Raw" text.
-    pub fn raw(&self) -> String {
-        transcript::raw(&self.messages)
+    pub fn raw(&self) -> gpui_kit::SharedString {
+        self.raw
+            .get_or_init(|| transcript::raw(&self.messages).into())
+            .clone()
     }
 
     // ---- loading ----------------------------------------------------------
@@ -361,6 +366,7 @@ impl SessionDetail {
                 self.title_draft = meta.title_draft();
                 self.info = Some(meta);
                 self.messages = tx.messages;
+                self.raw = Default::default();
                 self.rows = rows;
                 self.revision += 1;
                 self.history_error = tx.history_error;
