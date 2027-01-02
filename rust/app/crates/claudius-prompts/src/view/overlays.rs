@@ -20,8 +20,8 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::{
     App, AppContext as _, Context, DispatchPhase, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseDownEvent,
-    ParentElement as _, Render, Styled as _, Subscription, Task, WeakEntity, Window, WindowId,
-    canvas, div, px,
+    ParentElement as _, Render, Styled as _, Subscription, Task, WeakEntity, Window, canvas, div,
+    px,
 };
 use serde_json::{Value, json};
 
@@ -426,7 +426,8 @@ impl PromptOverlays {
         }
         self.pressed_at = Some(now);
         if let Some(id) = self.typing.window() {
-            self.typing.with(id, cx, |t, open| t.note_pointer_down(open));
+            self.typing
+                .with(id, cx, |t, open| t.note_pointer_down(open));
         }
         true
     }
@@ -457,7 +458,11 @@ impl PromptOverlays {
     }
 
     fn count_cards(&self, cx: &App) {
-        let cards = if self.visible { self.card_ids(cx).len() } else { 0 };
+        let cards = if self.visible {
+            self.card_ids(cx).len()
+        } else {
+            0
+        };
         self.typing.set_cards(cards);
     }
 
