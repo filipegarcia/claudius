@@ -2008,6 +2008,10 @@ impl Shell {
                         slot.chat.start_fresh();
                     }
                 }
+                Effect::CreateSession(id) if self.emptied.as_ref() == Some(&id) => {
+                    // The page mounts on a new chat ([`Self::sync_chat`]).
+                    self.new_chat = Some((id, "new=1".into()));
+                }
                 Effect::CreateSession(id) => {
                     let fut = self.data.create_session(&id);
                     cx.spawn(async move |this, cx| {
