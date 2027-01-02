@@ -656,6 +656,7 @@ impl MarkdownBlocks {
         let outside = inline_code_view::OutsideLinks {
             base: base.clone(),
             code_bg: hsla(p.panel_2),
+            defs: Default::default(),
         };
         let plugin = InlineCodeLinks {
             base,

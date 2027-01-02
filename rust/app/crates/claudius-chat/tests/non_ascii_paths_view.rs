@@ -48,8 +48,42 @@ fn a_link_outside_the_workspace_is_plain_text() {
     assert!(drawn(text, "markdown-local-link-outside:a").is_none());
 }
 
+/// GF277: the same for a reference link, wherever its definition is.
+#[test]
+fn a_reference_link_outside_the_workspace_is_plain_text() {
+    let text = "See [the log][l], [x] and [a].\n\nMore.\n\n[l]: file:///var/log/x.log\n[x]: file:///var/x\n[a]: file:///repo/a.md";
+    for plain in ["the log", "x"] {
+        let drawn = drawn(text, &format!("markdown-local-link-outside:{plain}"));
+        assert!(drawn.is_some_and(|b| b.size.width > px(0.)), "{plain}");
+    }
+    assert!(drawn(text, "markdown-local-link-outside:a").is_none());
+}
+
+/// GF277: without a workspace no file link opens, and no path links.
+#[test]
+fn a_file_link_in_a_chat_without_a_workspace_is_plain_text() {
+    let text = "See [a](file:///repo/a.md), [b][b] and `src/c.rs`.\n\n[b]: file:///repo/b.md";
+    for plain in ["a", "b"] {
+        let id = format!("markdown-local-link-outside:{plain}");
+        assert!(drawn_in(None, text, &id).is_some(), "{plain}");
+    }
+    assert!(drawn_in(None, text, "inline-code-link:src/c.rs").is_none());
+}
+
 /// Where a reply of `text` draws the element `id`.
 fn drawn(text: &str, id: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    let workspace = FileLink {
+        workspace_id: "ws1".into(),
+        cwd: "/repo".into(),
+    };
+    drawn_in(Some(workspace), text, id)
+}
+
+fn drawn_in(
+    workspace: Option<FileLink>,
+    text: &str,
+    id: &str,
+) -> Option<gpui::Bounds<gpui::Pixels>> {
     let mut s = Script::new("s", DEMO_START_MS);
     s.ready().replay_done();
     s.user("Where are the notes?");
@@ -71,13 +105,7 @@ fn drawn(text: &str, id: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     let (_, cx) = app.add_window_view(|_, cx| {
         let mut v = TranscriptView::new(source, "s", ThemeName::Dark, cx);
         v.set_now(DEMO_START_MS + 3_600_000.0, cx);
-        v.set_file_link(
-            Some(FileLink {
-                workspace_id: "ws1".into(),
-                cwd: "/repo".into(),
-            }),
-            cx,
-        );
+        v.set_file_link(workspace, cx);
         v
     });
     cx.simulate_resize(size(px(900.), px(600.)));

@@ -19,6 +19,8 @@ claudius-agent.workspace = true
 # `locale_number` (`toLocaleString()`).
 claudius-chat.workspace = true
 claudius-client.workspace = true
+# The goal editor is the chat's message box (GF30).
+claudius-composer.workspace = true
 # `now_ms`, the JS string helpers.
 claudius-core.workspace = true
 # Stop all's `confirm()` (U35b).

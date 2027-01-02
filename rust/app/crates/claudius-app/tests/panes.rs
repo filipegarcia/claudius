@@ -14,12 +14,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use claudius_a11y::probe;
+use claudius_app::chat_banners;
 use claudius_app::data::TabStatus;
 use claudius_app::nav::FocusLevel;
 use claudius_app::pane::PaneId;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use claudius_app::split_view::{SplitPaneId, split_session_key};
+use claudius_app::status::PICK_NOT_SENT;
 use claudius_app::store::LocalStore;
 use claudius_chat::verbose::Verbose;
 use claudius_chat::view::{CardAction, PillAction, RowAction};
@@ -34,6 +36,7 @@ use claudius_notifications::fixture::{FixtureNotificationsData, row as note};
 use claudius_overlays::{OverlaySources, TransportOverlayData};
 use claudius_prompts::target::samples;
 use claudius_settings::TransportSettingsData;
+use claudius_status::picker::Pick;
 use claudius_status::view::Popup;
 use gpui::{
     Entity, ExternalPaths, FileDropEvent, Focusable as _, TestAppContext, VisualTestContext,
@@ -1229,6 +1232,36 @@ fn shows_its_own_notices(
     };
     wait(cx, "the to-dos cleared", |_| cleared(B));
     assert!(!cleared(A));
+    // The survey (GF1125): answered from here, for this session.
+    chat.act(|s, _| {
+        s.feedback_survey = obj(json!({"id": "f1"}));
+        Vec::new()
+    });
+    wait(cx, "the survey", |cx| {
+        cx.debug_bounds("feedback-banner").is_some()
+    });
+    click(cx, "feedback-comment-input");
+    cx.simulate_input("good");
+    click(cx, "feedback-thumbs-up");
+    click(cx, "feedback-send");
+    wait(cx, "the survey's answer", |cx| {
+        cx.debug_bounds("feedback-open-issue").is_some()
+    });
+    let sent = server.seen("POST", "/api/feedback");
+    assert_eq!(sent.len(), 1);
+    let body = &sent[0].body;
+    assert_eq!(
+        (&body["sessionId"], &body["rating"]),
+        (&json!(B), &json!("up"))
+    );
+    assert_eq!(body["comment"], "good");
+    let x = cx.debug_bounds("feedback-dismiss").unwrap();
+    let row = cx.debug_bounds("feedback-banner-fail").unwrap();
+    assert!(x.right() <= row.right(), "{x:?} is in {row:?}");
+    click(cx, "feedback-dismiss");
+    wait(cx, "the survey gone", |cx| {
+        cx.debug_bounds("feedback-banner-fail").is_none()
+    });
     // Asked for the pane's own session, too.
     wait(cx, "the memory notice", |cx| {
         cx.debug_bounds("memory-index-limit-notice").is_some()
@@ -1321,6 +1354,163 @@ fn a_pop_out_shows_its_own_notices() {
     let (own, mut own_cx) = pop_out(&shell, cx, B);
     wake(&shell, &mut own_cx, own, B);
     shows_its_own_notices(&server, &shell, &mut own_cx, own);
+}
+
+/// B is nearly full and A isn't.
+fn nearly_full(server: &Gated) {
+    server.answer(|r| {
+        let b = r.url.starts_with(&format!("/api/sessions/{B}/context"));
+        let full = json!({"percentage": 95.0, "totalTokens": 190_000.0, "maxTokens": 200_000});
+        b.then_some((200, full))
+    });
+}
+
+/// GF1125: the status line and the context warning of `at`'s own session,
+/// whose Compact is sent there. `cx` is its window's.
+fn warns_of_its_own_context(
+    server: &Gated,
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    at: PaneId,
+) {
+    let host = match at {
+        PaneId::Split => "split-composer-host",
+        _ => "chat-window-composer",
+    };
+    wait(cx, "the warning", |cx| {
+        cx.debug_bounds("context-warning-banner").is_some()
+    });
+    let left = cx.debug_bounds(host).unwrap().left();
+    for name in ["context-warning-banner", "status-line"] {
+        assert!(cx.debug_bounds(name).unwrap().left() >= left, "{name}");
+    }
+    let sent = |id: &str| server.inputs(id).iter().any(|t| t == "/compact");
+    click(cx, "context-warning-compact");
+    wait(cx, "the compaction", |_| sent(B));
+    assert!(!sent(A));
+    wait(cx, "the clock", |cx| {
+        cx.debug_bounds("context-warning-banner-compacting")
+            .is_some()
+    });
+    let main = cx.read(|cx| chat_banners::banner_inputs(shell.read(cx), cx));
+    assert!(!main.expect("the main pane's status line").compacting);
+}
+
+#[test]
+fn the_split_pane_warns_of_its_own_context() {
+    let server = Gated::new();
+    nearly_full(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    warns_of_its_own_context(&server, &shell, cx, PaneId::Split);
+}
+
+#[test]
+fn a_pop_out_warns_of_its_own_context() {
+    let server = Gated::new();
+    nearly_full(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    warns_of_its_own_context(&server, &shell, &mut own_cx, own);
+}
+
+/// A message of `at`'s chat, `ago` ms old, as all it holds.
+fn holds_a_message(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId, ago: f64) {
+    let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+    wait(cx, "the chat read", |_| {
+        let s = chat.state();
+        s.ready && !s.replaying && !s.pending
+    });
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as f64;
+    let message = serde_json::from_value(json!({
+        "uuid": "old",
+        "role": "assistant",
+        "blocks": [{"kind": "text", "text": "hi"}],
+        "createdAt": now - ago,
+    }));
+    let message = Arc::new(message.unwrap());
+    chat.act(move |s, _| {
+        s.messages = vec![message];
+        Vec::new()
+    });
+    settle(cx);
+}
+
+/// The split pane, and a pop-out: each with B in it.
+fn each_pane(
+    server: &Gated,
+    f: impl Fn(&Entity<Shell>, &mut VisualTestContext, &mut VisualTestContext, PaneId),
+) {
+    for window in [false, true] {
+        let mut app = app();
+        let (_data, shell, cx) = split(&mut app, server);
+        if window {
+            let (own, mut own_cx) = pop_out(&shell, cx, B);
+            wake(&shell, &mut own_cx, own, B);
+            f(&shell, cx, &mut own_cx, own);
+        } else {
+            let mut own = cx.clone();
+            f(&shell, cx, &mut own, PaneId::Split);
+        }
+    }
+}
+
+/// GF1125: an old, large session offers its summary in its own pane.
+#[test]
+fn each_pane_offers_its_own_summary() {
+    let server = Gated::new();
+    nearly_full(&server);
+    each_pane(&server, |shell, _, own, at| {
+        let before = server.inputs(B).iter().filter(|t| *t == "/compact").count();
+        holds_a_message(shell, own, at, 3. * 3_600_000.);
+        wait(own, "the offer", |cx| {
+            cx.debug_bounds("resume-summary-offer").is_some()
+        });
+        click(own, "resume-summary-compact");
+        wait(own, "the compaction", |_| {
+            server.inputs(B).iter().filter(|t| *t == "/compact").count() == before + 1
+        });
+        assert!(own.debug_bounds("resume-summary-offer").is_none());
+        assert!(!server.inputs(A).iter().any(|t| t == "/compact"));
+    });
+}
+
+/// GF1125: a pane's Clear asks, then starts over in that pane alone.
+#[test]
+fn each_pane_clears_its_own_chat() {
+    let server = Gated::new();
+    each_pane(&server, |shell, cx, own, at| {
+        let tabs = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                let state = shell.read(cx).state();
+                let ws = state.chat_workspace().unwrap().id.clone();
+                state.strip(&ws).unwrap().tabs().to_vec()
+            })
+        };
+        holds_a_message(shell, own, at, 1000.);
+        for yes in [false, true] {
+            click(own, "status-line-clear");
+            settle(cx);
+            assert!(cx.read(|cx| shell.read(cx).confirm().is_some()), "{at:?}");
+            shell.update_in(cx, |s, window, cx| s.answer_confirm(yes, window, cx));
+            settle(own);
+            if !yes {
+                assert_eq!(session(shell, own, at).as_deref(), Some(B));
+            }
+        }
+        wait(own, "the new chat", |cx| {
+            live(shell, cx, at).is_some_and(|id| id.starts_with("fresh-"))
+        });
+        settle(cx);
+        assert_eq!(session(shell, cx, PaneId::Main).as_deref(), Some(A));
+        let tabs = tabs(cx);
+        assert!(tabs.iter().any(|t| t == A), "{tabs:?}");
+        if at == PaneId::Split {
+            assert!(!tabs.iter().any(|t| t == B), "{tabs:?}");
+        }
+    });
 }
 
 /// Files dropped on `at`'s transcript, and its dictation, land in its own
@@ -1784,4 +1974,78 @@ fn an_answer_queued_from_any_pane_is_announced() {
     let (own, mut own_cx) = pop_out(&shell, cx, B);
     wake(&shell, &mut own_cx, own, B);
     assert_eq!(heard(&mut own_cx, own), 1);
+}
+
+/// GF386: a pick made in the split pane or a pop-out while its session still
+/// opens is said not to be set: there, or in the main window once the pane is
+/// gone. Once it is open, the pick is made.
+#[test]
+fn a_pick_in_a_pane_whose_session_opens_is_reported() {
+    for window in [false, true] {
+        for way in ["typed", "picked", "closes"] {
+            let closes = way == "closes";
+            let server = Gated::new();
+            let gate = server.hold_wake(B);
+            let mut app = app();
+            let (shell, cx) = open(&mut app, Data::new(&server));
+            wake(&shell, cx, PaneId::Main, A);
+            let (at, mut own) = if window {
+                pop_out(&shell, cx, B)
+            } else {
+                shell.update(cx, |s, cx| s.open_in_split(B, cx));
+                (PaneId::Split, cx.clone())
+            };
+            let what = format!("{at:?} {way}");
+            wait(&mut own, "the pane's box", |cx| {
+                let pane = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap());
+                cx.read(|cx| {
+                    (pane.composer).is_some_and(|c| c.read(cx).model().session_id() == Some(B))
+                })
+            });
+            let pick = "/model claude-sonnet-5-6";
+            let picks = || {
+                let sent = writes(&server, 0).into_iter();
+                sent.filter(|r| r.url.contains(B) && r.body["model"] == "claude-sonnet-5-6")
+                    .count()
+            };
+            if closes {
+                let c = composer(&shell, &mut own, at);
+                c.update_in(&mut own, |c, window, cx| {
+                    c.append(pick, window, cx);
+                    c.submit(window, cx);
+                });
+                if window {
+                    own.update(|window, _| window.remove_window());
+                } else {
+                    shell.update(cx, |s, cx| s.close_split(cx));
+                }
+                wait(cx, &what, |cx| {
+                    toast(&shell, cx, PaneId::Main).as_deref() == Some(PICK_NOT_SENT)
+                });
+                gate.open();
+                settle(cx);
+                assert_eq!(picks(), 0, "{what}");
+                continue;
+            }
+            if way == "picked" {
+                let status = own.read(|cx| shell.read(cx).pane_status(at, cx));
+                status.expect("its status line").update(&mut own, |v, cx| {
+                    v.pick(Pick::Model("claude-sonnet-5-6".into()), cx);
+                });
+            } else {
+                say(&shell, &mut own, at, pick);
+            }
+            wait(&mut own, &what, |cx| {
+                toast(&shell, cx, at).as_deref() == Some(PICK_NOT_SENT)
+            });
+            assert_eq!(toast(&shell, cx, PaneId::Main), None, "{what}");
+            gate.open();
+            wait(&mut own, "the pane open", |cx| {
+                live(&shell, cx, at).as_deref() == Some(B)
+            });
+            assert_eq!(picks(), 0, "{what}");
+            say(&shell, &mut own, at, pick);
+            wait(&mut own, "the pick", |_| picks() == 1);
+        }
+    }
 }

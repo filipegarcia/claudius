@@ -17,9 +17,11 @@
 
 use std::sync::{Arc, Mutex};
 
+use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
+use claudius_composer::SessionCall;
 use claudius_status::{Act, FixtureStatus, StatusTarget};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
@@ -27,20 +29,31 @@ use serde_json::Value;
 
 /// What the rail needs from a chat.
 pub trait RailTarget: StatusTarget {
-    /// `send(text, undefined, opts)`: the receiver gets its `SendResult`
+    /// `send(text, images, opts)`: the receiver gets its `SendResult`
     /// (`{ ok }` / `{ ok: false, error }`); a dropped sender reads as
     /// undelivered.
-    fn send(&self, text: String, opts: SendOpts) -> oneshot::Receiver<Value>;
+    fn send(
+        &self,
+        text: String,
+        images: Vec<AttachedImage>,
+        opts: SendOpts,
+    ) -> oneshot::Receiver<Value>;
 
     /// `setGoal(text)`: the receiver gets `{ ok }` / `{ ok: false, error }`.
     fn set_goal(&self, text: String) -> oneshot::Receiver<Value>;
 
-    /// `startGoal(text, text, undefined, { sendIfGoalFails: true })`: the
+    /// `startGoal(goal, text, images, { sendIfGoalFails: true })`: the
     /// goal, then the message that starts Claude with it, on the session
     /// shown now and no other, even with the banner gone by then (GF179).
     /// The receiver gets the goal's result. `None`: the target can't, and
     /// the banner makes the two calls itself.
-    fn start_goal(&self, _text: String, _opts: SendOpts) -> Option<oneshot::Receiver<Value>> {
+    fn start_goal(
+        &self,
+        _goal: String,
+        _text: String,
+        _images: Vec<AttachedImage>,
+        _opts: SendOpts,
+    ) -> Option<oneshot::Receiver<Value>> {
         None
     }
 }
@@ -59,6 +72,8 @@ pub fn outcome(v: Option<&Value>) -> Result<(), String> {
 pub struct Held {
     pub kind: &'static str,
     pub text: String,
+    /// How many pictures went with a `send`.
+    pub images: usize,
     pub opts: Option<SendOpts>,
     tx: oneshot::Sender<Value>,
 }
@@ -105,6 +120,12 @@ impl FixtureRail {
             .and_then(|h| h.opts.clone())
     }
 
+    /// How many pictures the oldest held `send` went with.
+    pub fn held_images(&self) -> Option<usize> {
+        let held = self.held.lock().unwrap();
+        held.iter().find(|h| h.kind == "send").map(|h| h.images)
+    }
+
     /// Answers the oldest held call.
     pub fn answer(&self, v: Value) -> bool {
         let mut held = self.held.lock().unwrap();
@@ -119,12 +140,14 @@ impl FixtureRail {
         &self,
         kind: &'static str,
         text: String,
+        images: usize,
         opts: Option<SendOpts>,
     ) -> oneshot::Receiver<Value> {
         let (tx, rx) = oneshot::channel();
         self.held.lock().unwrap().push(Held {
             kind,
             text,
+            images,
             opts,
             tx,
         });
@@ -155,16 +178,25 @@ impl StatusTarget for FixtureRail {
 }
 
 impl RailTarget for FixtureRail {
-    fn send(&self, text: String, opts: SendOpts) -> oneshot::Receiver<Value> {
-        let (t, o) = (text.clone(), opts.clone());
-        self.status
-            .act(Box::new(move |s, env| s.send(&t, None, &o, env)));
-        self.hold("send", text, Some(opts))
+    fn send(
+        &self,
+        text: String,
+        images: Vec<AttachedImage>,
+        opts: SendOpts,
+    ) -> oneshot::Receiver<Value> {
+        let n = images.len();
+        let call = SessionCall::Send {
+            text: text.clone(),
+            images,
+            opts: opts.clone(),
+        };
+        self.status.act(Box::new(move |s, env| call.apply(s, env)));
+        self.hold("send", text, n, Some(opts))
     }
 
     fn set_goal(&self, text: String) -> oneshot::Receiver<Value> {
         let t = text.clone();
         self.status.act(Box::new(move |s, env| s.set_goal(&t, env)));
-        self.hold("setGoal", text, None)
+        self.hold("setGoal", text, 0, None)
     }
 }

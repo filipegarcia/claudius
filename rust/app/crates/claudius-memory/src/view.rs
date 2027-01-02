@@ -78,7 +78,7 @@ mod compact;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use claudius_gpui_theme::selectable::{SelectableTabText, selectable, selectable_line};
+use claudius_gpui_theme::selectable::{SelectableTabText, dragged, selectable, selectable_line};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -2062,7 +2062,10 @@ impl MemoryScreen {
                     .min_w_0()
                     .truncate()
                     .font_family(fonts::MONO)
-                    .child(file.name.clone()),
+                    .child(selectable_line(
+                        format!("{}-row-text-{}", pre(section), file.name),
+                        file.name.clone(),
+                    )),
             )
             .child(
                 hit(format!("{}-row-meta-{}", pre(section), file.name))
@@ -2077,7 +2080,10 @@ impl MemoryScreen {
                     .child(meta),
             )
             .pressable(Role::Button, row_name, c.accent)
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, ev, window, cx| {
+                if dragged(ev, window, cx) {
+                    return;
+                }
                 let name = name.clone();
                 this.act(move |p| p.select_file(section, &name), cx)
             }))

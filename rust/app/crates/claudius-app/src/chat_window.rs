@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, PaneExt as _, Pressable as _, Role};
 use claudius_chat::{TranscriptSource, TranscriptView};
 use claudius_client::effect::Effect as ChatEffect;
 use claudius_composer::focus::{FocusAt, HostFocus};
@@ -37,6 +37,7 @@ use claudius_theme::chat::ChatSize;
 use claudius_transport::Lanes;
 use claudius_updater::UpdaterBanner;
 use futures::StreamExt as _;
+use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
@@ -46,7 +47,7 @@ use gpui_kit::{
     WindowVisibility, div, point, px, size,
 };
 
-use crate::chat::{ChatPage, ChatSync, LiveChat};
+use crate::chat::{ChatPage, ChatSync, LiveChat, PickNotice};
 use crate::chat_surface_banners::SurfaceBannerAct;
 use crate::composer_host::{Microphone, PaneVoice};
 use crate::data::ShellData;
@@ -214,6 +215,8 @@ pub(crate) struct DetachedChatInit {
     /// The main window's write lanes (GF520).
     pub lanes: Lanes,
     pub(crate) mic: Microphone,
+    /// Hears of the picks here that aren't made.
+    pub(crate) picks: UnboundedSender<PaneId>,
 }
 
 /// Standalone native GPUI window hosting a single detached chat session.
@@ -289,6 +292,16 @@ impl DetachedChatWindow {
             .zip(live_composer.clone())
             .map(|(t, c)| Arc::new(LivePromptSource::new(t, c)) as Arc<dyn PromptSource>);
 
+        let rail = WindowRail::default();
+        let notice = PickNotice {
+            tx: init.picks,
+            pane: PaneId::Window(window.window_handle().window_id()),
+        };
+        if let Some(c) = &live_composer {
+            c.report_to(notice.clone());
+        }
+        rail.report_to(notice);
+
         let session_id = init.session_id;
         let window_subs = [
             cx.observe_window_activation(window, |this, window, cx| {
@@ -342,7 +355,7 @@ impl DetachedChatWindow {
             voice: PaneVoice::default(),
             mic: init.mic,
             updater_banner: None,
-            rail: WindowRail::default(),
+            rail,
             prompt_source: live_prompts.or(init.prompt_source),
             prompts: None,
             transcript: None,
@@ -378,6 +391,7 @@ impl DetachedChatWindow {
             },
             view: self.transcript.clone(),
             prompts: self.prompts.clone(),
+            picks: (self.live_composer.as_ref()).and_then(|c| c.pick_notice()),
         }
     }
 
@@ -544,7 +558,7 @@ impl DetachedChatWindow {
     /// The chat changed: the shell's hosts follow it (its overlay, its cost
     /// cap, what its rows and cards read). Deferred, as they read this
     /// window back; also with no frame, as a covered window gets none.
-    fn tell_shell(&self, cx: &mut Context<Self>) {
+    pub(crate) fn tell_shell(&self, cx: &mut Context<Self>) {
         self.ask_shell(|s, _, window, cx| s.sync_detached(window, cx), cx);
     }
 
@@ -674,6 +688,15 @@ impl DetachedChatWindow {
     /// The Activity rail, while it is on screen.
     pub fn rail_view(&self, cx: &App) -> Option<Entity<claudius_panels::RailPanel>> {
         self.rail.view(cx)
+    }
+
+    /// The chat's status line.
+    pub fn status_view(&self) -> Option<Entity<claudius_status::StatusLineView>> {
+        self.rail.status()
+    }
+
+    pub(crate) fn main_shell(&self) -> WeakEntity<Shell> {
+        self.main_shell.clone()
     }
 
     pub fn composer(&self) -> Option<Entity<ComposerView>> {
@@ -858,6 +881,11 @@ impl DetachedChatWindow {
             Some(ChatEffect::UnhandledRejection { error }) => {
                 eprintln!("[chat-window] unhandled rejection: {error}")
             }
+            // The banners' (the survey's reply).
+            Some(e @ ChatEffect::ActionResolved { .. }) => self.ask_shell(
+                move |s, at, _, cx| crate::chat_surface_banners::on_action_resolved(s, at, &e, cx),
+                cx,
+            ),
             Some(_) => {}
         }
     }
@@ -968,6 +996,7 @@ impl DetachedChatWindow {
                                 this.store.remove(COMPOSER_HEIGHT_KEY);
                             }
                         },
+                        ComposerEvent::Submit { .. } | ComposerEvent::Interrupt => {}
                     },
                 ));
                 if let Some(live) = &self.live_composer {
@@ -1201,7 +1230,7 @@ impl Render for DetachedChatWindow {
                 .size_full()
                 .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
                 .children(prompts.map(|p| p.banner.clone()))
-                .children(crate::notice_host::above(&pane, &host, cx))
+                .children(crate::notice_host::above(&pane, &host, window, cx))
                 .child(
                     div()
                         .flex()
@@ -1214,6 +1243,8 @@ impl Render for DetachedChatWindow {
                 .children(crate::chat_surface_banners::error_list_el(&pane, &host))
                 .children(tab_claim_banner)
                 .children(cap_banner)
+                .children(crate::chat_banners::resume_offer_el(&host))
+                .children(crate::chat_banners::context_banner_el(&host))
                 .children(crate::notice_host::recap(&pane, &host))
                 .children(prompts.map(|p| p.docked_permission.clone()))
                 .children(composer)
@@ -1312,7 +1343,20 @@ impl Render for DetachedChatWindow {
             })
             .children(self.updater_banner().cloned())
             .child(pane_header)
-            .child(self.rail.beside(body, cx))
+            .child({
+                // ChatSurface.tsx:2441: the status line over the chat, both
+                // beside the rail.
+                let status = self.rail.status().map(|s| s.pane("chat-header"));
+                let column = div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .children(status.filter(|_| draws))
+                    .child(body);
+                self.rail.beside(column.into_any_element(), cx)
+            })
             .children(self.updater_banner().and_then(|b| b.read(cx).modal(cx)))
             .children(self.rail.bash())
             .children(crate::menu_bar::quit_hud(self.theme, cx))
@@ -1529,6 +1573,7 @@ impl Shell {
             main_window: self.main_window,
             lanes: self.tab.lanes(),
             mic: self.microphone(),
+            picks: self.unsent_picks.clone(),
         };
 
         let bounds = Some(WindowBounds::Windowed(Bounds::centered(
@@ -1641,7 +1686,8 @@ impl Shell {
         }
         crate::notifications::sync(self, cx);
         crate::chat_banners::sync_pane_notices(self, at, cx);
-        let facts = NoticeFacts::of(self, &pane);
+        crate::chat_surface_banners::sync_feedback(self, at, window, cx);
+        let facts = NoticeFacts::of(self, &pane, cx);
         let zen = self.state.focus() == crate::nav::FocusLevel::Zen;
         let size = self.chat_size();
         if let Some(view) = self.detached_view(id) {

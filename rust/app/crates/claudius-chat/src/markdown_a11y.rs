@@ -1461,7 +1461,7 @@ struct Cx<'a> {
     links: Option<&'a InlineLinkBase>,
 }
 
-fn definitions(node: &Md, defs: &mut HashMap<String, String>) {
+pub(crate) fn definitions(node: &Md, defs: &mut HashMap<String, String>) {
     if let Md::Definition(d) = node {
         defs.entry(d.identifier.clone())
             .or_insert_with(|| d.url.clone());
@@ -1614,7 +1614,7 @@ fn inline(node: &Md, cx: &Cx, runs: &mut Vec<Run>) {
         Md::Break(_) => push_text(runs, "\n"),
         Md::Link(l) => {
             // Drawn as plain text: a file outside the workspace (GF277).
-            if let Some((_, text)) = cx.links.and_then(|b| b.outside_link(l)) {
+            if let Some((_, text)) = cx.links.and_then(|b| b.outside_link(&l.url, &l.children)) {
                 return push_text(runs, &text);
             }
             let text = text_of(&inlines(&l.children, cx));
@@ -1625,6 +1625,13 @@ fn inline(node: &Md, cx: &Cx, runs: &mut Vec<Run>) {
             });
         }
         Md::LinkReference(l) => {
+            let outside = cx
+                .links
+                .zip(cx.defs.get(&l.identifier))
+                .and_then(|(b, url)| b.outside_link(url, &l.children));
+            if let Some((_, text)) = outside {
+                return push_text(runs, &text);
+            }
             let inner = inlines(&l.children, cx);
             match cx.defs.get(&l.identifier) {
                 Some(url) => runs.push(Run::Link {

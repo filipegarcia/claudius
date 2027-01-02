@@ -68,11 +68,26 @@ pub fn link_title(line: Option<u32>) -> String {
 }
 
 impl InlineLinkBase {
+    /// A chat without a workspace (`useFileLink()` is null): no path opens
+    /// in Files, so a link to a file is plain text wherever the file is
+    /// (GF277).
+    pub fn nowhere() -> Self {
+        InlineLinkBase {
+            workspace_id: String::new(),
+            cwd: String::new(),
+            agent_cwd: None,
+        }
+    }
+
+    fn is_nowhere(&self) -> bool {
+        self.workspace_id.is_empty()
+    }
+
     /// `InlineCode`'s decision for the span `text`: `looksLikeFilePath`, then
     /// `parseLineSuffix`, then `toWorkspaceRelative(path, cwd, agentCwd)`;
     /// `None` draws it as plain code.
     pub fn link(&self, text: &str) -> Option<InlineCodeLink> {
-        if !looks_like_file_path(text) {
+        if self.is_nowhere() || !looks_like_file_path(text) {
             return None;
         }
         let target = parse_line_suffix(text);
@@ -94,8 +109,9 @@ impl InlineLinkBase {
     /// 2.1.296). `None` for any other.
     pub fn outside(&self, href: &str) -> Option<String> {
         let raw = js_trim(href);
-        let inside = link_href_workspace_target(raw, &self.cwd, self.agent_cwd.as_deref());
-        (inside.is_none() && is_local_file_ref(raw)).then(|| {
+        let inside = !self.is_nowhere()
+            && link_href_workspace_target(raw, &self.cwd, self.agent_cwd.as_deref()).is_some();
+        (!inside && is_local_file_ref(raw)).then(|| {
             format!(
                 "{} \u{2014} outside this workspace, not linked",
                 normalize_local_path(raw)
@@ -103,12 +119,16 @@ impl InlineLinkBase {
         })
     }
 
-    /// The `title` and the text of `link` when it is drawn as
-    /// [`Self::outside`]'s plain span; `None` for a link gpui-base draws,
-    /// one with no text or a picture in it among them.
-    pub(crate) fn outside_link(&self, link: &mdast::Link) -> Option<(String, String)> {
-        let title = self.outside(&link.url)?;
-        let text = link_text(&link.children).filter(|t| !t.is_empty())?;
+    /// The `title` and the text of a link to `url` showing `children` when it
+    /// is drawn as [`Self::outside`]'s plain span; `None` for a link gpui-base
+    /// draws, one with no text or a picture in it among them.
+    pub(crate) fn outside_link(
+        &self,
+        url: &str,
+        children: &[mdast::Node],
+    ) -> Option<(String, String)> {
+        let title = self.outside(url)?;
+        let text = link_text(children).filter(|t| !t.is_empty())?;
         Some((title, text))
     }
 
@@ -116,6 +136,9 @@ impl InlineLinkBase {
     /// this workspace (`/<ws>/files?path=`). A screen reader's Click on the
     /// link node arrives as its URL.
     pub fn is_files_href(&self, href: &str) -> bool {
+        if self.is_nowhere() {
+            return false;
+        }
         href.strip_prefix('/')
             .and_then(|h| h.strip_prefix(self.workspace_id.as_str()))
             .is_some_and(|h| h.starts_with("/files?path="))

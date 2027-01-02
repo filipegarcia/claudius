@@ -1570,6 +1570,38 @@ fn highlight_line_scrolls_to_middle_once_and_draws_accent_band() {
     );
 }
 
+/// GF657: the linked line is in place by the page's own redraws.
+#[test]
+fn a_linked_line_scrolls_without_another_redraw() {
+    let mut app = app();
+    let long: String = (1..=120).map(|i| format!("let line_{i:03};\n")).collect();
+    let data = demo().with_file("primary", "src/long.rs", &long);
+    let mut s = open_at(&mut app, data, info(None, None));
+    let at = RouteInfo {
+        line: Some(60),
+        ..info(None, Some("src/long.rs"))
+    };
+    // The page reads the link as it mounts.
+    let away = RouteInfo {
+        on_files: false,
+        ..info(None, None)
+    };
+    s.view.update_in(s.cx, |v, window, cx| {
+        v.sync_route(away, window, cx);
+        v.sync_route(at, window, cx);
+    });
+    s.cx.run_until_parked();
+    let y = s.cx.read(|cx| {
+        let editor = s.view.read(cx).editor().expect("editor");
+        editor.read(cx).scroll_offset().y
+    });
+    assert!(y < px(0.), "scrolled down to line 60: {y:?}");
+    let band = s.cx.read(|cx| s.view.read(cx).highlight_band());
+    s.settle();
+    let settled = s.cx.read(|cx| s.view.read(cx).highlight_band());
+    assert!(band.is_some() && band == settled, "{band:?} {settled:?}");
+}
+
 #[test]
 fn highlight_line_repositions_when_wrapping_moves_the_line() {
     let mut app = app();

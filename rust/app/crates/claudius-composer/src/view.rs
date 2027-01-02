@@ -440,6 +440,13 @@ pub enum ComposerEvent {
     /// The resize handle's write to the window's `localStorage` (U21c2l):
     /// [`resize::STORAGE_KEY`] set or removed.
     Store(resize::Store),
+    /// The goal editor ([`ComposerView::for_goal`]) was sent.
+    Submit {
+        text: String,
+        images: Vec<AttachedImage>,
+    },
+    /// Its Stop, or Ctrl+C (`onInterrupt`).
+    Interrupt,
 }
 
 /// What the host knows that `handleSend` reads: whether a model picker
@@ -456,6 +463,9 @@ pub struct HostFacts {
 pub struct ComposerView {
     target: Arc<dyn ComposerTarget>,
     model: Composer,
+    /// The session whose goal is edited here ([`Self::for_goal`]): the box
+    /// follows its status and folder, and keeps no draft in it.
+    goal_of: Option<String>,
     /// The calls on their way, oldest first, by token.
     outgoing: BTreeMap<u64, Shared<oneshot::Receiver<serde_json::Value>>>,
     /// The target has them now: it saves what isn't sent.
@@ -539,6 +549,8 @@ pub struct ComposerView {
     /// place or gave it back.
     end_swap: Option<EndSwap>,
     audio: Option<Arc<dyn AudioSource>>,
+    /// Why this system has no dictation ([`Self::set_no_dictation`]).
+    no_dictation: Option<&'static str>,
     voice_lang: String,
     /// The open event source's reader (dropping it closes the source).
     voice_stream: Option<Task<()>>,
@@ -632,7 +644,7 @@ impl ComposerView {
         // PromptInput's window `focus` listener (U07f).
         let on_activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                let mounted = this.mounted_in(window, cx);
+                let mounted = this.goal_of.is_none() && this.mounted_in(window, cx);
                 this.pending_focus.on_activation(mounted);
                 cx.notify();
             }
@@ -660,6 +672,7 @@ impl ComposerView {
                     if this
                         .model
                         .session_id()
+                        .or(this.goal_of.as_deref())
                         .is_some_and(|s| mine.iter().any(|m| m == s))
                     {
                         this.on_session_change(window, cx);
@@ -686,6 +699,7 @@ impl ComposerView {
         ComposerView {
             target,
             model,
+            goal_of: None,
             outgoing: BTreeMap::new(),
             handed_over: Rc::default(),
             view: SessionView::default(),
@@ -727,6 +741,7 @@ impl ComposerView {
             voice_link: None,
             end_swap: None,
             audio: None,
+            no_dictation: None,
             voice_lang: crate::voice::language_of(DEFAULT_LANGUAGE),
             voice_stream: None,
             capture: None,
@@ -744,6 +759,35 @@ impl ComposerView {
             ],
             _listen: listen,
             _watch_drafts: watch_drafts,
+        }
+    }
+
+    /// The goal editor (`GoalBanner`'s `PromptInput`): a box for `session`'s
+    /// goal, holding `text`. It takes pictures and `@` files, runs no
+    /// command, and hands what is sent to its host
+    /// ([`ComposerEvent::Submit`]).
+    pub fn for_goal(
+        target: Arc<dyn ComposerTarget>,
+        session: &str,
+        text: &str,
+        theme: ThemeName,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::new(target, theme, window, cx);
+        this.model = Composer::plain();
+        this.goal_of = Some(session.to_owned());
+        this.reread(window, cx);
+        this.inject(text, window, cx);
+        this
+    }
+
+    /// A selector of this box: the goal editor's are its own
+    /// (`testIdPrefix="goal-prompt"`).
+    fn sel(&self, name: &'static str) -> String {
+        match &self.goal_of {
+            Some(_) => name.replacen("composer", "goal-prompt", 1),
+            None => name.to_owned(),
         }
     }
 
@@ -1713,6 +1757,13 @@ impl ComposerView {
         if let Some(id) = self.model.session_id() {
             self.target.read(id, &mut |s| view = SessionView::of(s));
         }
+        if let Some(id) = &self.goal_of {
+            self.target.read(id, &mut |s| {
+                view.ready = s.ready;
+                view.pending = s.pending;
+                view.cwd = s.cwd.as_str().map(str::to_owned);
+            });
+        }
         view.send_disabled |= self.send_paused;
         view
     }
@@ -2005,7 +2056,10 @@ impl ComposerView {
         let spellcheck = self.model.spellcheck_enabled();
         self.editor
             .update(cx, |s, cx| s.set_spellcheck(spellcheck, cx));
-        let placeholder = rules::placeholder(self.view.ready, self.view.pending);
+        let placeholder = match &self.goal_of {
+            Some(_) => rules::GOAL_PLACEHOLDER,
+            None => rules::placeholder(self.view.ready, self.view.pending),
+        };
         if placeholder != self.placeholder {
             self.placeholder = placeholder;
             self.editor
@@ -2089,6 +2143,11 @@ impl ComposerView {
     fn run(&mut self, outs: Vec<Out>, window: &mut Window, cx: &mut Context<Self>) {
         for out in outs {
             match out {
+                Out::Call {
+                    call: SessionCall::Interrupt,
+                    ..
+                } if self.goal_of.is_some() => cx.emit(ComposerEvent::Interrupt),
+                Out::Submit { text, images } => cx.emit(ComposerEvent::Submit { text, images }),
                 Out::Call { token, call } => {
                     let Some(id) = self.model.session_id().map(str::to_owned) else {
                         // `useSession`'s unbound answers.
@@ -2916,7 +2975,10 @@ impl ComposerView {
         let queue_btn = pending.then(|| {
             div()
                 .id("composer-queue")
-                .debug_selector(|| "composer-queue".into())
+                .debug_selector({
+                    let s = self.sel("composer-queue");
+                    move || s
+                })
                 .h(px(32.))
                 .flex_none()
                 .flex()
@@ -2957,7 +3019,10 @@ impl ComposerView {
         let end_btn = if pending {
             div()
                 .id("composer-interrupt")
-                .debug_selector(|| "composer-interrupt".into())
+                .debug_selector({
+                    let s = self.sel("composer-interrupt");
+                    move || s
+                })
                 .size(px(32.))
                 .flex_none()
                 .flex()
@@ -2982,7 +3047,10 @@ impl ComposerView {
         } else {
             div()
                 .id("composer-send")
-                .debug_selector(|| "composer-send".into())
+                .debug_selector({
+                    let s = self.sel("composer-send");
+                    move || s
+                })
                 .size(px(32.))
                 .flex_none()
                 .flex()
@@ -3015,7 +3083,10 @@ impl ComposerView {
                 )
         };
         div()
-            .debug_selector(|| "composer-frame".into())
+            .debug_selector({
+                let s = self.sel("composer-frame");
+                move || s
+            })
             .flex()
             .items_end()
             .gap(px(8.))
@@ -3034,7 +3105,10 @@ impl ComposerView {
             .child(
                 div()
                     .id("composer-attach")
-                    .debug_selector(|| "composer-attach".into())
+                    .debug_selector({
+                        let s = self.sel("composer-attach");
+                        move || s
+                    })
                     .size(px(28.))
                     .flex_none()
                     .flex()
@@ -3053,7 +3127,10 @@ impl ComposerView {
             )
             .child(
                 div()
-                    .debug_selector(|| "composer-input".into())
+                    .debug_selector({
+                        let s = self.sel("composer-input");
+                        move || s
+                    })
                     .flex_1()
                     .min_w_0()
                     .text_color(h(c.foreground))
@@ -3675,7 +3752,10 @@ impl Render for ComposerView {
             // Names the composer in the focus path, around the box and
             // its controls alike (U22g): no binding reads it.
             .key_context(KEY_CONTEXT)
-            .debug_selector(|| "composer".into())
+            .debug_selector({
+                let s = self.sel("composer");
+                move || s
+            })
             .on_action(|_: &Mounted, _, _| {})
             .flex_none()
             .w_full()
@@ -3730,6 +3810,7 @@ impl ComposerView {
         }
         let n = images.len();
         let red400 = h(step("red-400"));
+        let sel = self.sel("composer-images");
         let chips = images.into_iter().enumerate().map(|(i, im)| {
             let thumb = self
                 .thumbs
@@ -3849,7 +3930,7 @@ impl ComposerView {
         });
         Some(
             div()
-                .debug_selector(|| "composer-images".into())
+                .debug_selector(move || sel)
                 .mb(px(8.))
                 .flex()
                 .flex_wrap()

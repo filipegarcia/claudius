@@ -162,6 +162,8 @@ struct CardsClosed {
 pub(crate) struct Microphone {
     source: Option<Arc<dyn AudioSource>>,
     rev: u64,
+    /// Why there is none ([`no_dictation`]).
+    missing: Option<&'static str>,
 }
 
 /// One pane's dictation (GF49): the voice routes over its own chat, and the
@@ -251,6 +253,17 @@ pub(crate) fn platform_audio() -> Option<Arc<dyn AudioSource>> {
     claudius_audio_mac::platform_audio()
 }
 
+/// What the message box says where the microphone button would be on a system
+/// the app can't record on (GF12).
+pub const NO_DICTATION: &str = "Dictation isn't available in the app on this system yet";
+
+/// Why there is no dictation on `os` ([`std::env::consts::OS`]): only macOS
+/// has a microphone backend. A Mac build that may not use the microphone has
+/// nothing to say.
+fn no_dictation(os: &str) -> Option<&'static str> {
+    (os != "macos").then_some(NO_DICTATION)
+}
+
 /// `navigator.language`: on macOS the first of the system's preferred
 /// languages, as Chromium takes it (U07c3a); elsewhere `$LANG`, else
 /// en-US.
@@ -292,6 +305,7 @@ impl PaneVoice {
         };
         composer.update(cx, |v, cx| {
             v.set_wide_drop_target(true);
+            v.set_no_dictation(mic.missing, cx);
             if let Some((link, audio)) = wire {
                 v.set_voice(link, audio, &language(), cx);
             }
@@ -537,6 +551,7 @@ impl Shell {
         self.slash.audio = Some(Microphone {
             source: Some(audio),
             rev,
+            missing: None,
         });
         let mic = self.microphone();
         for entry in self.detached_chats.values() {
@@ -552,6 +567,7 @@ impl Shell {
             .get_or_insert_with(|| Microphone {
                 source: platform_audio(),
                 rev: 0,
+                missing: no_dictation(std::env::consts::OS),
             })
             .clone()
     }
@@ -725,6 +741,8 @@ impl Shell {
                 }
                 return;
             }
+            // The goal editor's: the goal banner takes them.
+            ComposerEvent::Submit { .. } | ComposerEvent::Interrupt => return,
         };
         match h.clone() {
             Host::Help { topic } => self.open_help_in(pane, topic, window, cx),
@@ -754,7 +772,7 @@ impl Shell {
             Host::ModelPicker { .. } => {
                 let status = match pane {
                     PaneId::Main => self.status_view(),
-                    _ => self.card_status(pane, cx),
+                    _ => self.pane_status(pane, cx),
                 };
                 if let Some(v) = status
                     && v.read(cx).open() != Some(Popup::Model)
@@ -851,6 +869,14 @@ pub(crate) fn picker_claim(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_mac_has_dictation() {
+        assert_eq!(super::no_dictation("macos"), None);
+        for os in ["windows", "linux"] {
+            assert_eq!(super::no_dictation(os), Some(super::NO_DICTATION));
+        }
+    }
+
     #[test]
     fn a_push_to_the_root_leaves_the_chat_page() {
         // `router.push("/?session=…")` (ChatSurface.tsx:1900, :2680) goes

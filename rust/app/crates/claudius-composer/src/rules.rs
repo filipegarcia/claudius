@@ -1184,6 +1184,10 @@ pub fn queue_hint(pending: bool, queued_count: usize) -> String {
     }
 }
 
+/// The goal editor's placeholder (GoalBanner.tsx).
+pub const GOAL_PLACEHOLDER: &str =
+    "What should this session accomplish? Press Enter to start Claude.";
+
 /// The textarea's placeholder (PromptInput.tsx:2223), for a mounted
 /// composer.
 pub fn placeholder(ready: bool, pending: bool) -> &'static str {

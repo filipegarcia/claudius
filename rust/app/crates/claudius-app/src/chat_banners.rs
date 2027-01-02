@@ -28,6 +28,7 @@
 //!   new session remembers this one, and this session's tab closes without
 //!   binding a neighbour (`setOpenTabs(prev.filter(...))`).
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,7 +42,7 @@ use claudius_client::effect::Effect;
 use claudius_client::state::ChatState;
 use claudius_client::types::Role;
 use claudius_gpui_theme::motion::spinning;
-use claudius_gpui_theme::{ThemeName, density, fonts};
+use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -409,21 +410,37 @@ impl Shell {
     /// messages in the session it asks first ([`Confirm`]), then
     /// [`Self::clear_confirmed`].
     pub fn clear_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.chat_tab() else {
+        self.clear_session_in(PaneId::Main, window, cx);
+    }
+
+    /// [`Self::clear_session`] of `at`'s. The question is the main window's.
+    pub(crate) fn clear_session_in(
+        &mut self,
+        at: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.pane(at, cx) else {
             return;
         };
-        let count = read_bound(self, &tab, |s| s.messages.len()).unwrap_or(0);
+        let Some(tab) = pane.tab.clone() else {
+            return;
+        };
+        let count = pane.read(|s| s.messages.len()).unwrap_or(0);
         if !clear_asks_first(count) {
-            self.clear_confirmed(window, cx);
+            self.clear_confirmed_in(at, window, cx);
             return;
         }
         // An answer to another question isn't one to this.
         if self.confirm.is_none() {
             self.confirm = Some(Confirm {
                 message: CLEAR_CONFIRM.into(),
-                yes: OnYes::Clear(tab),
+                yes: OnYes::Clear(at, tab),
             });
             cx.notify();
+            if !at.in_main_window() {
+                crate::main_window::show(self.main_window, cx);
+            }
         }
     }
 
@@ -433,15 +450,33 @@ impl Shell {
     /// and drops its tab without binding a neighbour; the new session binds
     /// (and joins the strip) when the chat makes it.
     pub fn clear_confirmed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(composer) = self.composer() else {
+        self.clear_confirmed_in(PaneId::Main, window, cx);
+    }
+
+    /// [`Self::clear_confirmed`] in `at`, whose window is `window`. The split
+    /// pane's tab goes once its new session is here; a pop-out has no tabs,
+    /// and the main window's stay.
+    pub(crate) fn clear_confirmed_in(
+        &mut self,
+        at: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(composer) = self.pane(at, cx).and_then(|p| p.composer) else {
             return;
         };
         let old = composer.read(cx).model().session_id().map(str::to_owned);
         composer.update(cx, |c, cx| c.clear_session(window, cx));
         if let Some(old) = old {
             self.mark_session_read(&old, cx);
-            let effects = self.state.drop_tab(&old);
-            self.run(effects, cx);
+            match at {
+                PaneId::Main => {
+                    let effects = self.state.drop_tab(&old);
+                    self.run(effects, cx);
+                }
+                PaneId::Split => self.split.cleared = Some(old),
+                PaneId::Window(_) => {}
+            }
         }
         cx.notify();
     }
@@ -904,14 +939,14 @@ pub(crate) struct Notices {
     /// The viewport's width at the last render.
     width: Pixels,
     sink: Option<NoticeSink>,
-    /// ContextWarningBanner's elapsed clock while compacting (U09n): when
-    /// the status line's `compacting` turned on, and the 150 ms tick.
-    compact_clock: Option<(Instant, Task<()>)>,
-    /// The "Resume from summary" offer the user last answered
+    /// Each pane's ContextWarningBanner clock while compacting (U09n): when
+    /// its status line's `compacting` turned on, and the 150 ms tick.
+    compact_clock: HashMap<PaneId, (Instant, Task<()>)>,
+    /// The "Resume from summary" offer the user last answered in each pane
     /// (`resumeOfferAnswered`, U09r), with the chat route's pathname it was
     /// answered on: ChatSurface's state, so it goes when the page leaves
-    /// that route (a remount).
-    resume_answered: Option<(String, String)>,
+    /// that route (a remount). A pop-out's has none.
+    resume_answered: HashMap<PaneId, (String, String)>,
     /// `MemoryIndexLimitNotice`'s check and dismissals (CC 2.1.354).
     pub(crate) memory: crate::chat_notices::MemoryNotice,
 }
@@ -921,6 +956,8 @@ impl Notices {
     pub(crate) fn drop_pane(&mut self, at: PaneId) {
         self.fades.retain(|(p, ..)| *p != at);
         self.memory.drop_pane(at);
+        self.compact_clock.remove(&at);
+        self.resume_answered.remove(&at);
     }
 }
 
@@ -930,10 +967,10 @@ impl Notices {
 /// route none runs, and a panel shown again starts anew, as a remount.
 pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     this.notices.width = window.viewport_size().width;
-    sync_compact_clock(this, cx);
-    if answered_off_route(this) {
-        this.notices.resume_answered = None;
-    }
+    let here = this.state.route().pathname();
+    let on_chat = this.chat_tab().is_some();
+    (this.notices.resume_answered)
+        .retain(|at, (path, _)| !at.in_main_window() || (on_chat && *path == here));
     for at in [PaneId::Main, PaneId::Split] {
         sync_pane_notices(this, at, cx);
     }
@@ -941,6 +978,7 @@ pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Conte
 
 /// [`sync_notices`] for what `at` shows of its own session.
 pub(crate) fn sync_pane_notices(this: &mut Shell, at: PaneId, cx: &mut Context<Shell>) {
+    sync_compact_clock(this, at, cx);
     crate::chat_notices::sync_memory_notice(this, at, cx);
     crate::chat_surface_banners::sync_pane_banners(this, at, cx);
     let current: Vec<(NoticeKind, Value)> = this
@@ -1488,11 +1526,28 @@ pub fn context_banner(i: &BannerInputs) -> Option<ContextBanner> {
 /// The banner's inputs over the chat route's status line (none off the
 /// chat route or without a status line).
 pub fn banner_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<BannerInputs> {
-    this.chat_tab()?;
-    let v = this.status_view()?;
+    banner_inputs_in(this, PaneId::Main, cx)
+}
+
+/// What `at`'s context warning shows.
+pub(crate) fn context_facts(this: &Shell, at: PaneId, cx: &App) -> Option<ContextBanner> {
+    context_banner(&banner_inputs_in(this, at, cx)?)
+}
+
+/// What `at`'s resume-from-summary offer shows, and its key.
+pub(crate) fn resume_facts(
+    this: &Shell,
+    at: PaneId,
+    cx: &App,
+) -> Option<(ResumeSummaryOffer, String)> {
+    resume_offer(&resume_inputs_in(this, at, cx)?)
+}
+
+fn banner_inputs_in(this: &Shell, at: PaneId, cx: &App) -> Option<BannerInputs> {
+    let v = this.pane_status(at, cx)?;
     let v = v.read(cx);
     let props = v.props()?;
-    let elapsed_ms = match &this.notices.compact_clock {
+    let elapsed_ms = match this.notices.compact_clock.get(&at) {
         Some((since, _)) if v.compacting() => {
             let now = cx.background_executor().now();
             now.saturating_duration_since(*since).as_millis() as u64
@@ -1506,10 +1561,7 @@ pub fn banner_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<BannerInputs> {
         compacting: v.compacting(),
         settling: v.settling(),
         pending: props.pending,
-        resume_offer: resume_inputs(this, cx)
-            .as_ref()
-            .and_then(resume_offer)
-            .is_some(),
+        resume_offer: resume_facts(this, at, cx).is_some(),
         elapsed_ms,
     })
 }
@@ -1517,23 +1569,24 @@ pub fn banner_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<BannerInputs> {
 impl Shell {
     /// Whether the compaction banner's clock ticks.
     pub fn compact_clock_ticks(&self) -> bool {
-        self.notices.compact_clock.is_some()
+        !self.notices.compact_clock.is_empty()
     }
 }
 
-fn is_compacting(this: &Shell, cx: &App) -> bool {
-    this.chat_tab().is_some() && this.status_view().is_some_and(|v| v.read(cx).compacting())
+fn is_compacting(this: &Shell, at: PaneId, cx: &App) -> bool {
+    this.pane_status(at, cx)
+        .is_some_and(|v| v.read(cx).compacting())
 }
 
 /// The elapsed clock (the banner's `useEffect` on `[compacting]`): it
 /// starts when `compacting` turns on and ticks every 150 ms; off, it
 /// stops, so the next compaction opens at 0:00.
-fn sync_compact_clock(this: &mut Shell, cx: &mut Context<Shell>) {
-    if !is_compacting(this, cx) {
-        this.notices.compact_clock = None;
+fn sync_compact_clock(this: &mut Shell, at: PaneId, cx: &mut Context<Shell>) {
+    if !is_compacting(this, at, cx) {
+        this.notices.compact_clock.remove(&at);
         return;
     }
-    if this.notices.compact_clock.is_some() {
+    if this.notices.compact_clock.contains_key(&at) {
         return;
     }
     let since = cx.background_executor().now();
@@ -1543,12 +1596,12 @@ fn sync_compact_clock(this: &mut Shell, cx: &mut Context<Shell>) {
                 .timer(Duration::from_millis(COMPACT_TICK_MS))
                 .await;
             let on = this.update(cx, |this, cx| {
-                cx.notify();
+                this.notices_changed(at, cx);
                 // Here too: a covered window draws nothing that would stop
                 // it (GP07).
-                let on = is_compacting(this, cx);
+                let on = is_compacting(this, at, cx);
                 if !on {
-                    this.notices.compact_clock = None;
+                    this.notices.compact_clock.remove(&at);
                 }
                 on
             });
@@ -1557,14 +1610,14 @@ fn sync_compact_clock(this: &mut Shell, cx: &mut Context<Shell>) {
             }
         }
     });
-    this.notices.compact_clock = Some((since, tick));
+    this.notices.compact_clock.insert(at, (since, tick));
 }
 
-/// ContextWarningBanner (ChatSurface.tsx:2895) over the chat route's
-/// status line: `mx-auto w-full max-w-[var(--chat-col)] px-4 pb-2`, the
+/// ContextWarningBanner (ChatSurface.tsx:2895) over the pane's status
+/// line: `mx-auto w-full max-w-[var(--chat-col)] px-4 pb-2`, the
 /// box `rounded-md border px-3 py-2 text-[11px] leading-5`.
-pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<AnyElement> {
-    let b = context_banner(&banner_inputs(this, cx)?)?;
+pub(crate) fn context_banner_el(h: &NoticeHost) -> Option<AnyElement> {
+    let b = h.facts.context.as_ref()?;
     let (border, bg, text) = match b.tone {
         BannerTone::Amber => (
             step_alpha("amber-500", 0.3),
@@ -1581,7 +1634,7 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
         a: text.a * a,
         ..text
     };
-    let (col, _) = density::chat_column(this.notices.width, this.chat_size());
+    let col = h.col();
     let sans = font(fonts::SANS);
     let medium = gpui_kit::Font {
         weight: FontWeight::MEDIUM,
@@ -1610,7 +1663,6 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
         line.push_str(&tail);
     }
     let disabled = b.disabled;
-    let status = this.status_view();
     let button = div()
         .id("context-warning-compact")
         .debug_selector(move || {
@@ -1654,18 +1706,13 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
         // `disabled={compacting || blocked}` (ContextWarningBanner.tsx:156):
         // out of the Tab order while disabled. `onCompact={startCompaction}`:
         // the status line's latch and the page's `/compact`, as the header's
-        // button. Not a shell listener: the send comes back through the
-        // shell.
+        // button.
         .clickable_or_disabled(
             disabled,
             A11yRole::Button,
             b.button,
-            this.theme(),
-            move |_, window, cx| {
-                if let Some(v) = &status {
-                    v.update(cx, |v, cx| v.start_compaction(window, cx));
-                }
-            },
+            h.theme,
+            h.on(|this, at, window, cx| this.start_compaction_in(at, window, cx)),
         );
     let bar = b.marquee.clone().map(|m| {
         div()
@@ -1900,29 +1947,27 @@ pub fn resume_offer(i: &ResumeInputs) -> Option<(ResumeSummaryOffer, String)> {
 
 /// The answered key, while the page is still on the route it was
 /// answered on.
-fn answered_key(this: &Shell) -> Option<String> {
-    let (path, key) = this.notices.resume_answered.as_ref()?;
-    (this.chat_tab().is_some() && *path == this.state.route().pathname()).then(|| key.clone())
-}
-
-/// An answer kept from a route the page has left.
-fn answered_off_route(this: &Shell) -> bool {
-    this.notices.resume_answered.is_some() && answered_key(this).is_none()
+fn answered_key(this: &Shell, at: PaneId) -> Option<String> {
+    let (path, key) = this.notices.resume_answered.get(&at)?;
+    (!at.in_main_window() || *path == this.state.route().pathname()).then(|| key.clone())
 }
 
 /// The offer's inputs over the chat route's status line and its chat
 /// (none off the chat route or without a status line; no session without
 /// a chat).
 pub fn resume_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<ResumeInputs> {
-    this.chat_tab()?;
-    let v = this.status_view()?;
+    resume_inputs_in(this, PaneId::Main, cx)
+}
+
+fn resume_inputs_in(this: &Shell, at: PaneId, cx: &App) -> Option<ResumeInputs> {
+    let v = this.pane_status(at, cx)?;
     let v = v.read(cx);
     let mut i = ResumeInputs {
         enabled: resume_summary_enabled(this.store().get(RESUME_SUMMARY_KEY)),
         compacting: v.compacting(),
         settling: v.settling(),
         reading: v.context_summary(),
-        answered: answered_key(this),
+        answered: answered_key(this, at),
         ..ResumeInputs::default()
     };
     v.read_chat(&mut |s: &ChatState| {
@@ -1941,49 +1986,61 @@ impl Shell {
     /// is just this; "Resume from summary" (`onSummarize`) is this, then
     /// `startCompaction()` (see [`resume_offer_el`]).
     pub fn answer_resume_offer(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.answer_resume_in(PaneId::Main, key, cx);
+    }
+
+    fn answer_resume_in(&mut self, at: PaneId, key: &str, cx: &mut Context<Self>) {
         let path = self.state.route().pathname();
-        self.notices.resume_answered = Some((path, key.to_owned()));
-        cx.notify();
+        (self.notices.resume_answered).insert(at, (path, key.to_owned()));
+        self.notices_changed(at, cx);
+    }
+
+    /// `startCompaction()`: the latch of `at`'s status line and the page's
+    /// `/compact`, which comes back through the shell, so after this.
+    fn start_compaction_in(&self, at: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(v) = self.pane_status(at, cx) {
+            window.defer(cx, move |window, cx| {
+                v.update(cx, |v, cx| v.start_compaction(window, cx));
+            });
+        }
     }
 
     /// "Don't ask me again" (`onNever`): answered, the pref off
     /// (`setResumeSummaryEnabled(false)`; the Settings page reads it as the
     /// route opens it) and ChatSurface's toast (the composer's).
-    pub fn never_resume_from_summary(&mut self, key: &str, cx: &mut Context<Self>) {
-        self.answer_resume_offer(key, cx);
+    fn never_resume_in(&mut self, at: PaneId, key: &str, cx: &mut Context<Self>) {
+        self.answer_resume_in(at, key, cx);
         self.store.set(RESUME_SUMMARY_KEY, "false");
-        if let Some(c) = self.composer() {
-            c.update(cx, |c, cx| c.show_toast(RESUME_NEVER_TOAST, cx));
+        if let Some(p) = self.pane(at, cx) {
+            p.toast(RESUME_NEVER_TOAST.to_owned(), None, cx);
         }
     }
 }
 
 /// ResumeFromSummaryPanel (ChatSurface.tsx:2880, ResumeFromSummaryPanel.tsx)
-/// over the chat route's status line: `mx-auto w-full
+/// over the pane's status line: `mx-auto w-full
 /// max-w-[var(--chat-col)] px-4 pb-2`, the box `rounded-md border
 /// border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5
 /// text-amber-200`; a `History` icon, the bold line, the body at 80%, and
 /// the three buttons (`mt-1.5 flex flex-wrap items-center gap-2`).
-pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
-    let (offer, key) = resume_offer(&resume_inputs(this, cx)?)?;
+pub(crate) fn resume_offer_el(h: &NoticeHost) -> Option<AnyElement> {
+    let (offer, key) = h.facts.resume.as_ref()?;
     let amber = Amber::new();
     let text = amber.text;
     let current = |a: f32| Hsla {
         a: text.a * a,
         ..text
     };
-    let (col, _) = density::chat_column(this.notices.width, this.chat_size());
-    let key: Arc<str> = key.into();
+    let col = h.col();
+    let key: Arc<str> = key.as_str().into();
     // `flex items-center gap-1 rounded-md border border-current/40
     // bg-current/15 px-2 py-0.5 font-medium hover:bg-current/25`.
     let summarize = {
         let key = key.clone();
         let hover = current(0.25);
-        let shell = cx.entity();
-        let status = this.status_view();
         div()
             .id("resume-summary-compact")
-            .pressable(A11yRole::Button, RESUME_SUMMARIZE_LABEL, this.theme())
+            .pressable(A11yRole::Button, RESUME_SUMMARIZE_LABEL, h.theme)
             .debug_selector(|| "resume-summary-compact".into())
             .flex()
             .flex_none()
@@ -2001,14 +2058,11 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
             .child(RESUME_SUMMARIZE_LABEL)
             .tooltip(tooltip(RESUME_SUMMARIZE_TITLE.into()))
             // Answered, then `startCompaction()` as the context banner's
-            // Compact runs it: not a shell listener, the status line's
-            // `/compact` comes back through the shell.
-            .on_click(move |_, window, cx| {
-                shell.update(cx, |this, cx| this.answer_resume_offer(&key, cx));
-                if let Some(v) = &status {
-                    v.update(cx, |v, cx| v.start_compaction(window, cx));
-                }
-            })
+            // Compact runs it.
+            .on_click(h.on(move |this, at, window, cx| {
+                this.answer_resume_in(at, &key, cx);
+                this.start_compaction_in(at, window, cx);
+            }))
             .a11y()
     };
     // `rounded-md border border-current/25 px-2 py-0.5 hover:bg-current/10`.
@@ -2017,7 +2071,7 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
         let hover = current(0.1);
         div()
             .id("resume-summary-continue")
-            .pressable(A11yRole::Button, RESUME_CONTINUE_LABEL, this.theme())
+            .pressable(A11yRole::Button, RESUME_CONTINUE_LABEL, h.theme)
             .debug_selector(|| "resume-summary-continue".into())
             .flex_none()
             .rounded(px(6.))
@@ -2028,14 +2082,14 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
             .hover(move |d| d.bg(hover))
             .child(RESUME_CONTINUE_LABEL)
             .tooltip(tooltip(RESUME_CONTINUE_TITLE.into()))
-            .on_click(cx.listener(move |this, _, _, cx| this.answer_resume_offer(&key, cx)))
+            .on_click(h.on(move |this, at, _, cx| this.answer_resume_in(at, &key, cx)))
             .a11y()
     };
     // `ml-auto rounded px-1 py-0.5 opacity-70 hover:underline
     // hover:opacity-100`.
     let never = div()
         .id("resume-summary-never")
-        .pressable(A11yRole::Button, RESUME_NEVER_LABEL, this.theme())
+        .pressable(A11yRole::Button, RESUME_NEVER_LABEL, h.theme)
         .debug_selector(|| "resume-summary-never".into())
         .flex_none()
         .ml_auto()
@@ -2046,7 +2100,7 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
         .hover(|d| d.opacity(1.).underline())
         .child(RESUME_NEVER_LABEL)
         .tooltip(tooltip(RESUME_NEVER_TITLE.into()))
-        .on_click(cx.listener(move |this, _, _, cx| this.never_resume_from_summary(&key, cx)))
+        .on_click(h.on(move |this, at, _, cx| this.never_resume_in(at, &key, cx)))
         .a11y();
     Some(
         div()
@@ -2087,7 +2141,7 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
                                         div()
                                             .debug_selector(|| "resume-summary-title".into())
                                             .font_weight(FontWeight::MEDIUM)
-                                            .child(resume_offer_title(&offer)),
+                                            .child(resume_offer_title(offer)),
                                     )
                                     .child(div().text_color(current(0.8)).child(RESUME_BODY))
                                     .child(

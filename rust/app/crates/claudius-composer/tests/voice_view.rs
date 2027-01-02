@@ -821,3 +821,21 @@ fn a_starting_microphones_loader_turns() {
     emit(cx, &rig, ready());
     assert!(!drawn(cx, "composer-mic-spin"));
 }
+
+/// GF12: a system the app can't record on says so where the mic button would
+/// be; one with a microphone shows the button.
+#[test]
+fn a_system_without_dictation_says_so_in_place_of_the_button() {
+    claudius_a11y::probe::enable();
+    let mut app = app();
+    let (view, cx, _rig) = open(&mut app, FakeAudio::new(), false);
+    assert!(!drawn(cx, "composer-no-dictation"));
+    view.update(cx, |v, cx| {
+        v.set_no_dictation(Some("No dictation here"), cx)
+    });
+    settle(cx);
+    assert!(drawn(cx, "composer-no-dictation") && !drawn(cx, "composer-mic"));
+    let said = cx.update(|window, _| claudius_a11y::probe::find(window, "composer-no-dictation"));
+    let said = said.expect("its node");
+    assert_eq!(said.node().label(), Some("No dictation here"));
+}

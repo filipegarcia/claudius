@@ -59,6 +59,7 @@ use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_prompts::{ChatPrompts, PromptSource};
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Image, InteractiveElement as _,
@@ -66,7 +67,7 @@ use gpui_kit::{
     WindowAppearance, WindowVisibility, div,
 };
 
-use crate::chat::{ChatPage, ChatSync, LiveChat, bound_tab_state};
+use crate::chat::{ChatPage, ChatSync, LiveChat, PickNotice, bound_tab_state};
 use crate::data::{ActiveSessionState, ShellChange, ShellData, WorkspaceIcon, active_tab_status};
 use crate::nav::FocusLevel;
 use crate::pane::{Claim, PaneId};
@@ -188,8 +189,8 @@ pub enum OnYes {
     CloseAll(String, Vec<String>),
     /// Leaves the unsaved text (`unsaved.rs`).
     Leave(crate::unsaved::Leaving),
-    /// The header's Clear of this session (`chat_banners.rs`).
-    Clear(String),
+    /// The header's Clear of this session, in its pane (`chat_banners.rs`).
+    Clear(PaneId, String),
     /// "Move to main window" of the chat in this window goes on
     /// (`chat_window.rs`).
     Dock(gpui_kit::AnyWindowHandle),
@@ -224,7 +225,7 @@ pub struct Shell {
     /// `transcripts` is this.
     pub(crate) live_transcripts: Option<LiveTranscripts>,
     /// Over a live chat, the composer's target (U07e): the mounted chat.
-    live_composer: Option<Arc<LiveComposer>>,
+    pub(crate) live_composer: Option<Arc<LiveComposer>>,
     /// One view per recently shown tab, most recent last.
     chat_views: Vec<(String, Entity<TranscriptView>)>,
     /// The settings the pop-outs' transcripts last got (GF45).
@@ -236,9 +237,11 @@ pub struct Shell {
     /// Over a live chat, the mounted chat for the status line (U09a), and
     /// its view once the chat route showed it.
     live_status: Option<LiveStatus>,
-    /// A pick wasn't made ([`LiveStatus::unsent`]), and the page is yet to
+    /// A pick wasn't made ([`Self::pick_unsent`]), and the page is yet to
     /// say so.
     pick_not_sent: bool,
+    /// Hears of the picks that aren't made, by their pane.
+    pub(crate) unsent_picks: UnboundedSender<PaneId>,
     /// New chats' prompts that got no reply, for their tabs' boxes: the
     /// session and the text.
     lost_seeds: Vec<(String, String)>,
@@ -585,6 +588,7 @@ impl Shell {
         // Over a live chat, the transcripts are the mounted chat's (U04h).
         let live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
         let live_status = data.has_live_chat().then(LiveStatus::new);
+        let (unsent_picks, mut unsent) = unbounded();
         let transcripts = match &live_transcripts {
             Some(l) => Arc::new(l.clone()) as Arc<dyn TranscriptSource>,
             None => transcripts,
@@ -638,6 +642,7 @@ impl Shell {
             row_host: Default::default(),
             live_status,
             pick_not_sent: false,
+            unsent_picks,
             lost_seeds: Vec::new(),
             owned_elsewhere: Default::default(),
             status_target: None,
@@ -739,22 +744,44 @@ impl Shell {
                 crate::chrome::intercept_dialog_escape(window, cx),
             ],
         };
-        if let Some(mut unsent) = shell.live_status.as_ref().map(LiveStatus::unsent) {
-            shell._tasks.push(cx.spawn(async move |this, cx| {
-                while unsent.next().await.is_some() {
-                    let told = this.update(cx, |this, cx| {
-                        this.pick_not_sent = true;
-                        cx.notify();
-                    });
-                    if told.is_err() {
-                        break;
-                    }
-                }
-            }));
+        let notice = |pane| PickNotice {
+            tx: shell.unsent_picks.clone(),
+            pane,
+        };
+        if let Some(l) = &shell.live_status {
+            l.report_to(notice(PaneId::Main));
         }
+        if let Some(c) = &shell.live_composer {
+            c.report_to(notice(PaneId::Main));
+        }
+        if let Some(c) = &shell.split.live_composer {
+            c.report_to(notice(PaneId::Split));
+        }
+        shell.split.status.report_to(notice(PaneId::Split));
+        shell._tasks.push(cx.spawn(async move |this, cx| {
+            while let Some(pane) = unsent.next().await {
+                if this.update(cx, |s, cx| s.pick_unsent(pane, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
         shell.load_workspaces(cx);
         shell.load_customizations(cx);
         shell
+    }
+
+    /// A pick made in `pane` didn't reach its session: the pane says so, or
+    /// the page does once the pane is gone (GF386).
+    fn pick_unsent(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        match self.pane(pane, cx) {
+            Some(p) if pane != PaneId::Main && p.tab.is_some() && p.composer.is_some() => {
+                p.toast(crate::status::PICK_NOT_SENT.to_owned(), None, cx);
+            }
+            _ => {
+                self.pick_not_sent = true;
+                cx.notify();
+            }
+        }
     }
 
     /// Overrides the `CLAUDIUS_A11Y_DUMP` output path for this window (U22n).
@@ -996,6 +1023,45 @@ impl Shell {
         self.status_view.clone()
     }
 
+    /// The status line of `at`, while it shows a session.
+    pub fn pane_status(
+        &self,
+        at: PaneId,
+        cx: &App,
+    ) -> Option<Entity<claudius_status::StatusLineView>> {
+        match at {
+            PaneId::Main => self.status_view().filter(|_| self.chat_tab().is_some()),
+            PaneId::Split => (self.split.status_view.clone())
+                .filter(|_| self.split_open() && self.split_chat_tab().is_some()),
+            PaneId::Window(id) => self.detached_view(id)?.read(cx).status_view(),
+        }
+    }
+
+    /// Runs `f` with `at`'s window: `window`, or the pop-out's, which comes
+    /// to the front.
+    fn in_window_of(
+        &mut self,
+        at: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let PaneId::Window(id) = at else {
+            return f(self, window, cx);
+        };
+        let mut open = self.detached_chats.values().map(|e| e.window);
+        let Some(own) = open.find(|w| w.window_id() == id) else {
+            return;
+        };
+        let this = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = own.update(cx, |_, window, cx| {
+                window.activate_window();
+                let _ = this.update(cx, |s, cx| f(s, window, cx));
+            });
+        });
+    }
+
     /// The status line's target without a live chat (U09e: the
     /// fixture's); a live chat's is its own.
     pub fn set_status_target(
@@ -1033,29 +1099,8 @@ impl Shell {
                     return;
                 };
                 let host = crate::status::host(self);
-                // The header's Clear (U07j), live and over the fixture.
                 let shell = cx.entity().downgrade();
-                let view = cx.new(|cx| {
-                    let mut v = claudius_status::StatusLineView::new(target, theme, cx);
-                    let compact = shell.clone();
-                    v.set_on_clear(
-                        move |window, cx| {
-                            shell.update(cx, |s, cx| s.clear_session(window, cx)).ok();
-                        },
-                        cx,
-                    );
-                    // The header's Compact (U09h).
-                    v.set_on_compact(
-                        move |window, cx| {
-                            compact
-                                .update(cx, |s, cx| s.compact_session(window, cx))
-                                .ok();
-                        },
-                        cx,
-                    );
-                    v.set_host(host, cx);
-                    v
-                });
+                let view = crate::status::view(shell, PaneId::Main, target, theme, host, cx);
                 self._subscriptions.push(cx.subscribe_in(
                     &view,
                     window,
@@ -2815,7 +2860,7 @@ impl Shell {
             }
             // Only of a call nobody waits on (GF178): the banners'.
             Some(e @ ChatEffect::ActionResolved { .. }) => {
-                crate::chat_surface_banners::on_action_resolved(self, &e, cx);
+                crate::chat_surface_banners::on_action_resolved(self, PaneId::Main, &e, cx);
             }
             Some(ChatEffect::SeedElsewhere { session }) => {
                 let effects = self.state.add_tab_in(ws, &session);
@@ -2899,9 +2944,12 @@ impl Shell {
                     self.run(effects, cx);
                 }
                 // Another chat may be shown by now.
-                OnYes::Clear(tab) => {
-                    if self.chat_tab().as_ref() == Some(&tab) {
-                        self.clear_confirmed(window, cx);
+                OnYes::Clear(at, tab) => {
+                    let shown = self.pane(at, cx).and_then(|p| p.tab);
+                    if shown.as_ref() == Some(&tab) {
+                        self.in_window_of(at, window, cx, move |s, window, cx| {
+                            s.clear_confirmed_in(at, window, cx);
+                        });
                     }
                 }
                 OnYes::Dock(from) => self.dock_confirmed(from, cx),

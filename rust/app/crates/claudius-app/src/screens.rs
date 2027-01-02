@@ -499,10 +499,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 cx,
             ))
             .children(crate::notice_host::todos(&pane, &host))
-            .children(
-                crate::chat_surface_banners::feedback_banner_el(this, window, cx)
-                    .map(|e| e.pane("feedback-banner")),
-            )
+            .children(crate::notice_host::feedback(&host, window, cx))
             .children(crate::notice_host::nudges(&pane, &host))
             // The notice panels (U04m).
             .children(crate::chat_banners::notice_panels_el(&pane, &host))
@@ -541,8 +538,8 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             // ResumeFromSummaryPanel, ContextWarningBanner (U09n), and
             // SessionRecapBanner (ChatSurface.tsx:2903).
             .children(crate::limits::cap_banner_el(this, PaneId::Main, cx))
-            .children(crate::chat_banners::resume_offer_el(this, cx))
-            .children(crate::chat_banners::context_banner_el(this, cx))
+            .children(crate::chat_banners::resume_offer_el(&host))
+            .children(crate::chat_banners::context_banner_el(&host))
             .children(
                 crate::chat_surface_banners::session_recap_el(&pane, &host)
                     .map(|e| e.pane("session-recap")),
@@ -837,7 +834,7 @@ pub(crate) fn pane_title(this: &Shell, session_id: Option<&str>) -> String {
 fn split_chat(
     this: &Shell,
     c: &Colors,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     // A session that can't start says why.
@@ -881,7 +878,7 @@ fn split_chat(
             .size_full()
             .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
             .children(prompts.as_ref().map(|p| p.banner.clone()))
-            .children(crate::notice_host::above(&pane, &host, cx))
+            .children(crate::notice_host::above(&pane, &host, window, cx))
             .child(
                 div()
                     .flex()
@@ -902,6 +899,8 @@ fn split_chat(
                 cx,
             ))
             .children(crate::limits::cap_banner_el(this, PaneId::Split, cx))
+            .children(crate::chat_banners::resume_offer_el(&host))
+            .children(crate::chat_banners::context_banner_el(&host))
             .children(crate::notice_host::recap(&pane, &host))
             .children(prompts.as_ref().map(|p| p.docked_permission.clone()))
             .children(composer)
@@ -992,6 +991,11 @@ fn split_view(
             c,
             cx,
         ))
+        .children(
+            (this.pane_status(PaneId::Split, cx))
+                .filter(|_| !this.status_line_hidden)
+                .map(|s| s.pane("chat-header")),
+        )
         .child(split_chat(this, c, window, cx))
         .children(split_prompts.as_ref().map(|p| p.ask_overlay.clone()))
         .children(crate::overlays::chat_element(this, PaneId::Split, cx))

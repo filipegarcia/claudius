@@ -30,6 +30,7 @@
 //! header, as `rust/scripts/tool-cards-layout.test.mjs` measures (U21p11g).
 
 use claudius_a11y::{A11yExt as _, Live, Messages as _, Pressable as _, Ring, Role as AxRole};
+use claudius_gpui_theme::selectable::{dragged, selectable_line};
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{fonts, inner_radius, motion};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -37,7 +38,7 @@ use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Element, ElementId, FontFeatures, FontWeight,
     GlobalElementId, HighlightStyle, Hsla, InspectorElementId, InteractiveElement as _,
     IntoElement, LayoutId, ObjectFit, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, StyledText, Window, div, px,
 };
 
 use super::block_flow::{self, Flow};
@@ -721,6 +722,12 @@ impl TranscriptView {
             })
             .a11y();
         let path = t.path.as_ref().map(|p| {
+            // One text to the selection, cut in its middle.
+            let head = StyledText::new(p.head.clone());
+            let mut tail = selectable_line(sid(format!("path-text-{}", t.key)), p.tail.clone());
+            if !p.head.is_empty() {
+                tail = tail.after(p.head.clone(), head.layout().clone());
+            }
             let row = header_text(10.)
                 .id(sid(format!("path-{}", t.key)))
                 .debug_selector(|| "tool-call-path".into())
@@ -736,10 +743,10 @@ impl TranscriptView {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child(p.head.clone()),
+                            .child(head),
                     )
                 })
-                .child(div().flex_none().whitespace_nowrap().child(p.tail.clone()))
+                .child(div().flex_none().whitespace_nowrap().child(tail))
                 .tooltip(tip(p.full.clone()));
             match &p.files {
                 // ToolCall.tsx:263-273: a link named by the path it shows.
@@ -748,8 +755,10 @@ impl TranscriptView {
                     row.pressable(AxRole::Link, p.full.clone(), c.accent)
                         .cursor_pointer()
                         .hover(|s| s.text_color(h(c.accent)))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.act(CardAction::OpenFiles(link.clone()), window, cx)
+                        .on_click(cx.listener(move |this, ev, window, cx| {
+                            if !dragged(ev, window, cx) {
+                                this.act(CardAction::OpenFiles(link.clone()), window, cx)
+                            }
                         }))
                         .a11y()
                         .into_any_element()

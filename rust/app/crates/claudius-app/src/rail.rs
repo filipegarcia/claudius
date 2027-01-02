@@ -16,6 +16,7 @@
 use std::sync::{Arc, Mutex};
 
 use claudius_chat::TranscriptSource;
+use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
@@ -74,16 +75,14 @@ impl StatusTarget for LiveRail {
 }
 
 impl RailTarget for LiveRail {
-    fn send(&self, text: String, opts: SendOpts) -> oneshot::Receiver<Value> {
+    fn send(
+        &self,
+        text: String,
+        images: Vec<AttachedImage>,
+        opts: SendOpts,
+    ) -> oneshot::Receiver<Value> {
         match (&self.composer, self.session_id()) {
-            (Some(c), Some(sid)) => c.call(
-                &sid,
-                SessionCall::Send {
-                    text,
-                    images: Vec::new(),
-                    opts,
-                },
-            ),
+            (Some(c), Some(sid)) => c.call(&sid, SessionCall::Send { text, images, opts }),
             _ => closed(),
         }
     }
@@ -95,18 +94,20 @@ impl RailTarget for LiveRail {
         }
     }
 
-    fn start_goal(&self, text: String, opts: SendOpts) -> Option<oneshot::Receiver<Value>> {
+    fn start_goal(
+        &self,
+        goal: String,
+        text: String,
+        images: Vec<AttachedImage>,
+        opts: SendOpts,
+    ) -> Option<oneshot::Receiver<Value>> {
         let (Some(c), Some(sid)) = (&self.composer, self.session_id()) else {
             return Some(closed());
         };
-        let send = SessionCall::Send {
-            text: text.clone(),
-            images: Vec::new(),
-            opts,
-        };
+        let send = SessionCall::Send { text, images, opts };
         // The banner reads only the goal's result: the send reports its own
         // failure in the chat.
-        c.start_goal(&sid, text, send, true).map(|(goal, _)| goal)
+        c.start_goal(&sid, goal, send, true).map(|(goal, _)| goal)
     }
 }
 
@@ -196,7 +197,12 @@ impl StatusTarget for FixtureShellRail {
 }
 
 impl RailTarget for FixtureShellRail {
-    fn send(&self, _text: String, _opts: SendOpts) -> oneshot::Receiver<Value> {
+    fn send(
+        &self,
+        _text: String,
+        _images: Vec<AttachedImage>,
+        _opts: SendOpts,
+    ) -> oneshot::Receiver<Value> {
         closed()
     }
 
@@ -306,7 +312,7 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert!(block_on(rail.send("hi".into(), SendOpts::default())).is_err());
+        assert!(block_on(rail.send("hi".into(), Vec::new(), SendOpts::default())).is_err());
         assert!(block_on(rail.set_goal("ship it".into())).is_err());
     }
 }

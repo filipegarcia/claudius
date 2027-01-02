@@ -88,6 +88,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
 use crate::data::ActiveSessionState;
+use crate::pane::PaneId;
 use crate::tab_store::{TabPage, TabStore};
 
 /// How often, at most, a busy chat publishes a snapshot.
@@ -342,6 +343,20 @@ struct Opening {
     answer: Answer,
 }
 
+/// Who hears that a call without an answer (a pick of model, mode, ...) made
+/// in `pane` wasn't sent (GF386).
+#[derive(Clone)]
+pub(crate) struct PickNotice {
+    pub(crate) tx: UnboundedSender<PaneId>,
+    pub(crate) pane: PaneId,
+}
+
+impl PickNotice {
+    pub(crate) fn send(&self) {
+        let _ = self.tx.unbounded_send(self.pane);
+    }
+}
+
 /// A call made for one session.
 struct SessionCall {
     session: String,
@@ -352,7 +367,7 @@ struct SessionCall {
     /// What the page shows of it while it waits for the wake.
     show: Option<ShowFn>,
     /// Told when it isn't sent, for a call without an answer (GF386).
-    unsent: Option<UnboundedSender<()>>,
+    unsent: Option<PickNotice>,
 }
 
 impl SessionCall {
@@ -364,8 +379,8 @@ impl SessionCall {
         if let Some(o) = self.opening {
             o.answer.send(no_session());
         }
-        if let Some(tx) = self.unsent {
-            let _ = tx.unbounded_send(());
+        if let Some(n) = self.unsent {
+            n.send();
         }
     }
 }
@@ -920,7 +935,7 @@ impl LiveChat {
         &self,
         session: &str,
         f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
-        unsent: Option<UnboundedSender<()>>,
+        unsent: Option<PickNotice>,
     ) -> u64 {
         self.call(Call::Session(SessionCall {
             session: session.to_owned(),

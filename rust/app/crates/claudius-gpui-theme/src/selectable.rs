@@ -49,13 +49,13 @@ use std::rc::Rc;
 
 use crate::tab_text::{TabText, TabTextLayout, tab_text};
 use gpui_kit::base::{
-    SelectableText, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun,
+    SelectableText, TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun,
 };
 use gpui_kit::{
-    AnyElement, App, AvailableSpace, BorderStyle, Bounds, Corners, Edges, Element, ElementId,
-    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, PaintQuad,
-    ParentElement as _, Pixels, SharedString, Style, Styled as _, StyledText, Subscription,
-    TextLayout, Window, div, point, px, size, transparent_black,
+    AnyElement, App, AvailableSpace, BorderStyle, Bounds, ClickEvent, Corners, Edges, Element,
+    ElementId, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
+    PaintQuad, ParentElement as _, Pixels, SharedString, Style, Styled as _, StyledText,
+    Subscription, TextLayout, Window, div, point, px, size, transparent_black,
 };
 
 /// `text` in the window's selection, drawn in the parent's text style. `id` is
@@ -73,6 +73,18 @@ pub fn selectable_line(id: impl Into<ElementId>, text: impl Into<SharedString>) 
         id: id.into(),
         styled: StyledText::new(text.clone()),
         text,
+        before: None,
+    }
+}
+
+/// Whether `event` ends a drag that selected a text: a row whose text can be
+/// selected leaves such a click alone.
+pub fn dragged(event: &ClickEvent, window: &mut Window, cx: &mut App) -> bool {
+    match event {
+        ClickEvent::Mouse(e) => {
+            e.down.position != e.up.position && TextSelection::has_selection(window, cx)
+        }
+        _ => false,
     }
 }
 
@@ -96,6 +108,24 @@ pub struct SelectableLine {
     id: ElementId,
     text: SharedString,
     styled: StyledText,
+    before: Option<(SharedString, TextLayout)>,
+}
+
+impl SelectableLine {
+    /// The line goes on from `text`, an unselectable [`StyledText`] drawn just
+    /// before it whose layout is `layout` (a path cut in its middle): the two
+    /// are one text to the selection.
+    pub fn after(mut self, text: impl Into<SharedString>, layout: TextLayout) -> Self {
+        self.before = Some((text.into(), layout));
+        self
+    }
+
+    fn whole(&self) -> SharedString {
+        match &self.before {
+            Some((before, _)) => format!("{before}{}", self.text).into(),
+            None => self.text.clone(),
+        }
+    }
 }
 
 impl IntoElement for SelectableLine {
@@ -127,7 +157,7 @@ impl Element for SelectableLine {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let state = retained(
             id.expect("SelectableLine has an id"),
-            &self.text,
+            &self.whole(),
             window,
             cx,
         );
@@ -146,9 +176,14 @@ impl Element for SelectableLine {
     ) {
         self.styled
             .prepaint(id, inspector, bounds, &mut (), window, cx);
+        let mut texts = vec![bounds];
+        if let Some((_, before)) = &self.before {
+            texts.insert(0, before.bounds());
+        }
+        let bounds = texts.iter().fold(bounds, |all, b| all.union(b));
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let registration = TextSelectionRegistration::new(hitbox, bounds)
-            .with_text_bounds(vec![bounds])
+            .with_text_bounds(texts)
             .with_rendered_element(handle, window, cx)
             .in_paint_order();
         handle.register(registration, window, cx);
@@ -164,39 +199,46 @@ impl Element for SelectableLine {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let layout = self.styled.layout().clone();
-        let shown = SharedString::from(layout.text());
-        let projection = handle.update_runs(
-            &[TextSelectionRun::new(shown.clone(), layout.clone(), bounds)],
-            cx,
-        );
-        let selected = projection
-            .ranges()
-            .first()
-            .cloned()
-            .flatten()
-            .filter(|r| !r.is_empty());
+        let mut parts = vec![(self.text.clone(), self.styled.layout().clone(), bounds)];
+        if let Some((text, layout)) = &self.before {
+            parts.insert(0, (text.clone(), layout.clone(), layout.bounds()));
+        }
+        let runs: Vec<_> = (parts.iter())
+            .map(|(_, layout, bounds)| {
+                TextSelectionRun::new(layout.text(), layout.clone(), *bounds)
+            })
+            .collect();
+        let projection = handle.update_runs(&runs, cx);
+        let selected: Vec<_> = (projection.ranges().iter())
+            .map(|r| r.clone().filter(|r| !r.is_empty()))
+            .collect();
         let participates = handle.snapshot(cx).is_some() || handle.has_local_selection(cx);
         let copy = participates.then(|| {
-            selected.clone().map_or_else(String::new, |r| {
-                self.text[cut_range(&self.text, &shown, r)].to_owned()
-            })
+            let mut copy = String::new();
+            for ((text, layout, _), r) in parts.iter().zip(&selected) {
+                if let Some(r) = r {
+                    copy.push_str(&text[cut_range(text, &layout.text(), r.clone())]);
+                }
+            }
+            copy
         });
         if *copied.borrow() != copy {
             *copied.borrow_mut() = copy;
             window.refresh();
         }
-        if let Some(range) = selected
-            && let (Some(start), Some(end)) = (
-                layout.position_for_index(range.start),
-                layout.position_for_index(range.end),
-            )
-        {
-            let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
-            window.paint_quad(gpui_kit::fill(
-                Bounds::from_corners(start, point(end.x, end.y + layout.line_height())),
-                color,
-            ));
+        let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
+        for ((_, layout, _), range) in parts.iter().zip(&selected) {
+            if let Some(range) = range
+                && let (Some(start), Some(end)) = (
+                    layout.position_for_index(range.start),
+                    layout.position_for_index(range.end),
+                )
+            {
+                window.paint_quad(gpui_kit::fill(
+                    Bounds::from_corners(start, point(end.x, end.y + layout.line_height())),
+                    color,
+                ));
+            }
         }
         self.styled
             .paint(id, inspector, bounds, &mut (), &mut (), window, cx);

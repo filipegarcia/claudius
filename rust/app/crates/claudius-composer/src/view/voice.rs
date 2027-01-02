@@ -199,6 +199,15 @@ impl ComposerView {
         cx.notify();
     }
 
+    /// This system has no dictation: where the mic button would be, a crossed
+    /// out one says `why` (GF12).
+    pub fn set_no_dictation(&mut self, why: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.no_dictation != why {
+            self.no_dictation = why;
+            cx.notify();
+        }
+    }
+
     /// `voice.supported`: the host gave the composer a microphone and the
     /// voice routes.
     pub fn voice_supported(&self) -> bool {
@@ -393,7 +402,25 @@ impl ComposerView {
     /// a self-stop.
     pub(super) fn mic_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.voice_supported() {
-            return None;
+            let why = self.no_dictation?;
+            let muted = h(self.colors().muted);
+            return Some(
+                div()
+                    .id("composer-no-dictation")
+                    .debug_selector(|| "composer-no-dictation".into())
+                    .size(px(28.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.5)
+                    .children(icon("MicOff", 14., muted))
+                    .tooltip(tip(why.into()))
+                    .role(Role::Image)
+                    .aria_label(why)
+                    .a11y()
+                    .into_any_element(),
+            );
         }
         let v = self.model.voice();
         let tone = v.mic_tone();

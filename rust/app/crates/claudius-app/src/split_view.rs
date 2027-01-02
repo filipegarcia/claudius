@@ -151,6 +151,9 @@ pub(crate) struct SplitPaneState {
     /// True while a freshly opened split (with no second tab) is booting a new
     /// session on its own [`LiveChat`].
     pub(crate) new_pending: bool,
+    /// The session the status line's Clear left: its tab goes once the new
+    /// one is here.
+    pub(crate) cleared: Option<String>,
     /// The main pane's only tab, on its way here: until the main pane has its
     /// new session, both would show it (GF521).
     pub(crate) moving: Option<String>,
@@ -171,6 +174,10 @@ pub(crate) struct SplitPaneState {
     pub(crate) live_composer: Option<Arc<LiveComposer>>,
     /// Split pane's composer view (independent draft & focus).
     pub(crate) composer: Option<Entity<ComposerView>>,
+    /// The pane's status line (over a live backend), and its chat.
+    pub(crate) status: crate::status::LiveStatus,
+    pub(crate) status_view: Option<Entity<claudius_status::StatusLineView>>,
+    pub(crate) status_subs: Vec<Subscription>,
     /// The pane's own dictation.
     pub(crate) voice: crate::composer_host::PaneVoice,
     /// Subscription to the split composer's slash/host events.
@@ -200,6 +207,8 @@ impl SplitPaneState {
         if let Some(l) = &self.live_transcripts {
             l.set_chat(None);
         }
+        self.status.set_chat(None);
+        self.cleared = None;
         self.new_pending = false;
         self.moving = None;
         self.claim = None;
@@ -623,6 +632,7 @@ impl Shell {
         if let Some(l) = &self.split.live_transcripts {
             l.set_chat(self.split.chat.as_ref().map(|c| c.chat.clone()));
         }
+        (self.split.status).set_chat(self.split.chat.as_ref().map(|c| c.chat.clone()));
         // If the split pane is already mounted and switched to another tab,
         // drive its independent LiveChat to that session.
         let Some(target_id) = split_id else {
@@ -638,6 +648,7 @@ impl Shell {
         {
             let seq = slot.chat.switch_to(&id);
             slot.sync.switching(seq);
+            self.split.cleared = None;
         }
     }
 
@@ -706,10 +717,19 @@ impl Shell {
                     self.store.set_split_session(ws, Some(&id));
                     let effects = self.state.add_split_tab(ws, &id);
                     self.run(effects, cx);
+                    let main = self.chat_tab();
+                    if let Some(old) = self.split.cleared.take()
+                        && old != id
+                        && main.as_ref() != Some(&old)
+                    {
+                        let effects = self.state.drop_tab(&old);
+                        self.run(effects, cx);
+                    }
                 }
                 if let Some(l) = &self.split.live_transcripts {
                     l.changed();
                 }
+                self.split.status.changed();
                 if let Some(slot) = &self.split.chat {
                     Claim::check(&mut self.split.claim, &slot.chat, cx);
                 }
@@ -727,6 +747,10 @@ impl Shell {
             }
             Some(ChatEffect::UnhandledRejection { error }) => {
                 eprintln!("[split-chat] unhandled rejection: {error}")
+            }
+            // The banners' (the survey's reply).
+            Some(e @ ChatEffect::ActionResolved { .. }) => {
+                crate::chat_surface_banners::on_action_resolved(self, PaneId::Split, &e, cx);
             }
             Some(_) => {}
         }
@@ -764,6 +788,7 @@ impl Shell {
             }
             return;
         }
+        self.sync_split_status(window, cx);
         self.sync_split_chat_view(cx);
         self.sync_split_composer(window, cx);
         self.sync_split_chat_prompts(cx);
@@ -774,6 +799,35 @@ impl Shell {
             let inline = self.split_chat_prompts(&tab).map(|p| p.inline);
             view.update(cx, |v, cx| v.set_tail(inline, cx));
         }
+    }
+
+    /// The pane's status line over its own chat, as `sync_status_view` keeps
+    /// the main pane's.
+    fn sync_split_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.split_chat_tab();
+        if tab.is_none() || self.split.live_transcripts.is_none() {
+            return;
+        }
+        let workspace = self.state.chat_workspace().map(|w| w.id.clone());
+        let host = crate::status::host_of(self, workspace.as_deref(), tab, false);
+        let theme = self.theme;
+        if let Some(v) = &self.split.status_view {
+            return v.update(cx, |v, cx| {
+                v.set_theme(theme, cx);
+                v.set_host(host, cx);
+            });
+        }
+        let target = Arc::new(self.split.status.clone());
+        let shell = cx.entity().downgrade();
+        let view = crate::status::view(shell, PaneId::Split, target, theme, host, cx);
+        self.split.status_subs = vec![
+            cx.subscribe_in(&view, window, |this, _, ev, window, cx| {
+                this.on_status_event_in(PaneId::Split, ev, window, cx)
+            }),
+            // The context warning follows it.
+            cx.observe(&view, |_, _, cx| cx.notify()),
+        ];
+        self.split.status_view = Some(view);
     }
 
     fn sync_split_chat_view(&mut self, cx: &mut Context<Self>) {

@@ -478,6 +478,56 @@ pub struct FeedbackResult {
     pub reason: Option<String>,
 }
 
+/// One pane's `FeedbackBanner`.
+#[derive(Default)]
+struct Feedback {
+    active: Option<JsObject>,
+    closed: Option<JsObject>,
+    phase: FeedbackPhase,
+    rating: Option<FeedbackRating>,
+    input: Option<Entity<InputState>>,
+    /// Its text.
+    comment: String,
+    _sub: Option<Subscription>,
+    attach_transcript: bool,
+    result: Option<FeedbackResult>,
+    timer: Option<Task<()>>,
+    /// The thumbs-down `<button>`'s focus handle, which the thanks and fail
+    /// rows' Dismiss take over (T07b2d6b): React reconciles the result row's
+    /// children against the prompt row's by position, and both have a
+    /// `<button>` 4th (FeedbackBanner.tsx:146-160, :204-211, :233). So a
+    /// Send or comment that goes under the focus leaves Chromium's starting
+    /// point after the result's Dismiss (`rust/scripts/removed-focus.test.mjs`).
+    down: Option<FocusHandle>,
+}
+
+/// What a pane's `FeedbackBanner` shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FeedbackFacts {
+    phase: FeedbackPhase,
+    rating: Option<FeedbackRating>,
+    attach_transcript: bool,
+    result: Option<FeedbackResult>,
+    has_comment: bool,
+    input: Option<Entity<InputState>>,
+    down: Option<FocusHandle>,
+}
+
+/// `at`'s survey, while it is up.
+pub(crate) fn feedback_facts(this: &Shell, at: PaneId) -> Option<FeedbackFacts> {
+    let f = this.surface_banners.feedback.get(&at)?;
+    f.active.as_ref()?;
+    Some(FeedbackFacts {
+        phase: f.phase,
+        rating: f.rating,
+        attach_transcript: f.attach_transcript,
+        result: f.result.clone(),
+        has_comment: !f.comment.trim().is_empty(),
+        input: f.input.clone(),
+        down: f.down.clone(),
+    })
+}
+
 /// Shell-owned interactive state for the U26 chat surface banners.
 #[derive(Default)]
 pub struct SurfaceBanners {
@@ -503,25 +553,8 @@ pub struct SurfaceBanners {
     recap_reveal: RecapReveal,
     // TodosAutoClearedToast auto-dismiss timer (per pane, for payload.id)
     todos_cleared_timer: HashMap<PaneId, (i64, Task<()>)>,
-    // FeedbackBanner state
-    feedback_active: Option<JsObject>,
-    feedback_closed: Option<JsObject>,
-    feedback_phase: FeedbackPhase,
-    feedback_rating: Option<FeedbackRating>,
-    feedback_input: Option<Entity<InputState>>,
-    /// Its text.
-    feedback_comment: String,
-    _feedback_sub: Option<Subscription>,
-    feedback_attach_transcript: bool,
-    feedback_result: Option<FeedbackResult>,
-    feedback_timer: Option<Task<()>>,
-    /// The thumbs-down `<button>`'s focus handle, which the thanks and fail
-    /// rows' Dismiss take over (T07b2d6b): React reconciles the result row's
-    /// children against the prompt row's by position, and both have a
-    /// `<button>` 4th (FeedbackBanner.tsx:146-160, :204-211, :233). So a
-    /// Send or comment that goes under the focus leaves Chromium's starting
-    /// point after the result's Dismiss (`rust/scripts/removed-focus.test.mjs`).
-    feedback_down: Option<FocusHandle>,
+    /// Each pane's `FeedbackBanner`.
+    feedback: HashMap<PaneId, Feedback>,
     // TokenExpiringPanel mount timestamp snapshot
     token_expiring_mounted_at: HashMap<PaneId, f64>,
 }
@@ -709,9 +742,6 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
     if this.surface_banners.recap_focus.is_none() {
         this.surface_banners.recap_focus = Some(RecapFocus::new(cx));
     }
-    if this.surface_banners.feedback_down.is_none() {
-        this.surface_banners.feedback_down = Some(cx.focus_handle());
-    }
     // 1. Focus composer after a committed Enter rename (deferred one frame).
     if this.surface_banners.recap_pending_focus_composer {
         this.surface_banners.recap_pending_focus_composer = false;
@@ -735,46 +765,53 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
     if this.surface_banners.recap_editing && this.surface_banners.recap_tab != tab {
         this.cancel_recap_edit(cx);
     }
-    let survey = tab
-        .as_deref()
-        .and_then(|t| read_bound(this, t, |s| s.feedback_survey.clone()))
-        .flatten();
+    // 3. FeedbackBanner.
+    for at in [PaneId::Main, PaneId::Split] {
+        sync_feedback(this, at, window, cx);
+    }
+}
 
-    // 3. FeedbackBanner adoption & auto-dismiss timers.
-    let should_adopt = survey.as_ref().is_some_and(|s| {
-        this.surface_banners.feedback_active.as_ref() != Some(s)
-            && this.surface_banners.feedback_closed.as_ref() != Some(s)
-            && !in_feedback_cooldown(this)
-    });
-    if should_adopt {
-        this.surface_banners.feedback_active = survey;
-        this.surface_banners.feedback_phase = FeedbackPhase::Prompt;
-        this.surface_banners.feedback_rating = None;
-        this.surface_banners.feedback_attach_transcript = false;
-        this.surface_banners.feedback_result = None;
-        if let Some(input) = &this.surface_banners.feedback_input {
+/// `at`'s `FeedbackBanner`, in its `window`: adopts a new survey, and makes
+/// the comment field.
+pub(crate) fn sync_feedback(
+    this: &mut Shell,
+    at: PaneId,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let pane = this.pane(at, cx).filter(|p| p.tab.is_some());
+    if pane.is_none() && at != PaneId::Main {
+        this.surface_banners.feedback.remove(&at);
+        return;
+    }
+    let survey = pane
+        .and_then(|p| p.read(|s| s.feedback_survey.clone()))
+        .flatten();
+    let cooldown = in_feedback_cooldown(this);
+    let f = this.surface_banners.feedback.entry(at).or_default();
+    let prompts =
+        |f: &Feedback| matches!(f.phase, FeedbackPhase::Prompt | FeedbackPhase::Submitting);
+    let adopt = survey.is_some() && f.active != survey && f.closed != survey && !cooldown;
+    if adopt {
+        f.active = survey;
+        f.phase = FeedbackPhase::Prompt;
+        f.rating = None;
+        f.attach_transcript = false;
+        f.result = None;
+        f.down.get_or_insert_with(|| cx.focus_handle());
+        f.comment.clear();
+        if let Some(input) = f.input.clone() {
             input.update(cx, |i, cx| i.set_value(String::new(), window, cx));
         }
-        arm_feedback_timer(this, FEEDBACK_AUTO_DISMISS_MS, cx);
-    } else if survey.is_none()
-        && this.surface_banners.feedback_active.is_some()
-        && matches!(
-            this.surface_banners.feedback_phase,
-            FeedbackPhase::Prompt | FeedbackPhase::Submitting
-        )
-    {
-        this.surface_banners.feedback_active = None;
-        this.surface_banners.feedback_timer = None;
+        arm_feedback_timer(this, at, FEEDBACK_AUTO_DISMISS_MS, cx);
+    } else if survey.is_none() && f.active.is_some() && prompts(f) {
+        f.active = None;
+        f.timer = None;
     }
 
-    // Ensure feedback input exists when active in Prompt/Submitting phase.
-    if this.surface_banners.feedback_active.is_some()
-        && matches!(
-            this.surface_banners.feedback_phase,
-            FeedbackPhase::Prompt | FeedbackPhase::Submitting
-        )
-        && this.surface_banners.feedback_input.is_none()
-    {
+    // The comment field, while the survey can be answered.
+    let f = this.surface_banners.feedback.entry(at).or_default();
+    if f.active.is_some() && prompts(f) && f.input.is_none() {
         // `placeholder:text-[var(--muted)]` (FeedbackBanner.tsx:269, U43a2).
         let input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -784,23 +821,30 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
         let sub = cx.subscribe_in(
             &input,
             window,
-            |this: &mut Shell, input, ev: &InputEvent, window, cx| match ev {
+            move |this: &mut Shell, input, ev: &InputEvent, window, cx| match ev {
                 // `maxLength={1000}` (FeedbackBanner.tsx:268).
                 InputEvent::Change => {
-                    let old = std::mem::take(&mut this.surface_banners.feedback_comment);
-                    let kept = max_length::keep(input, &old, COMMENT_MAX_LEN, window, cx);
-                    this.surface_banners.feedback_comment = kept;
+                    let Some(f) = this.surface_banners.feedback.get_mut(&at) else {
+                        return;
+                    };
+                    let old = std::mem::take(&mut f.comment);
+                    f.comment = max_length::keep(input, &old, COMMENT_MAX_LEN, window, cx);
+                    this.notices_changed(at, cx);
                 }
                 InputEvent::PressEnter { shift: false, .. } => {
-                    this.submit_feedback_banner(cx);
+                    this.submit_feedback_in(at, cx);
                 }
-                InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                // The field's border.
+                InputEvent::Focus | InputEvent::Blur => {
+                    cx.notify();
+                    window.refresh();
+                }
                 _ => {}
             },
         );
-        this.surface_banners.feedback_comment.clear();
-        this.surface_banners.feedback_input = Some(input);
-        this.surface_banners._feedback_sub = Some(sub);
+        f.comment.clear();
+        f.input = Some(input);
+        f._sub = Some(sub);
     }
 }
 
@@ -858,20 +902,25 @@ pub(crate) fn sync_pane_banners(this: &mut Shell, at: PaneId, cx: &mut Context<S
     }
 }
 
-fn arm_feedback_timer(this: &mut Shell, ms: u64, cx: &mut Context<Shell>) {
+fn arm_feedback_timer(this: &mut Shell, at: PaneId, ms: u64, cx: &mut Context<Shell>) {
     let task = cx.spawn(async move |this, cx| {
         cx.background_executor()
             .timer(Duration::from_millis(ms))
             .await;
-        this.update(cx, |this, cx| this.close_feedback_banner(cx))
+        this.update(cx, |this, cx| this.close_feedback_in(at, cx))
             .ok();
     });
-    this.surface_banners.feedback_timer = Some(task);
+    this.surface_banners.feedback.entry(at).or_default().timer = Some(task);
 }
 
 /// Handles `ActionResolved` effects from the live chat for `RenameTitle` and
 /// `SubmitFeedback`.
-pub(crate) fn on_action_resolved(this: &mut Shell, effect: &Effect, cx: &mut Context<Shell>) {
+pub(crate) fn on_action_resolved(
+    this: &mut Shell,
+    at: PaneId,
+    effect: &Effect,
+    cx: &mut Context<Shell>,
+) {
     let Effect::ActionResolved {
         action,
         outcome: value,
@@ -898,7 +947,7 @@ pub(crate) fn on_action_resolved(this: &mut Shell, effect: &Effect, cx: &mut Con
                     .filter(|s| !s.is_empty())
                     .map(str::to_owned),
             };
-            this.resolve_feedback_result(res, cx);
+            this.resolve_feedback_in(at, res, cx);
         }
         _ => {}
     }
@@ -907,11 +956,8 @@ pub(crate) fn on_action_resolved(this: &mut Shell, effect: &Effect, cx: &mut Con
 impl SurfaceBanners {
     /// `FeedbackBanner` unmounted: its state goes, with no cooldown.
     pub(crate) fn drop_feedback(&mut self) {
-        self.feedback_active = None;
-        self.feedback_closed = None;
-        self.feedback_phase = FeedbackPhase::Prompt;
-        self.feedback_result = None;
-        self.feedback_timer = None;
+        self.feedback.remove(&PaneId::Main);
+        self.feedback.remove(&PaneId::Split);
     }
 
     pub(crate) fn token_expiring_at(&self, at: PaneId) -> Option<f64> {
@@ -922,6 +968,7 @@ impl SurfaceBanners {
     pub(crate) fn drop_pane(&mut self, at: PaneId) {
         self.todos_cleared_timer.remove(&at);
         self.token_expiring_mounted_at.remove(&at);
+        self.feedback.remove(&at);
     }
 }
 
@@ -941,19 +988,27 @@ impl Shell {
 
     /// Delivers a `FeedbackResult` directly (tests without a live backend).
     pub fn resolve_feedback_result(&mut self, res: FeedbackResult, cx: &mut Context<Self>) {
+        self.resolve_feedback_in(PaneId::Main, res, cx);
+    }
+
+    /// The reply to `at`'s survey.
+    pub fn resolve_feedback_in(&mut self, at: PaneId, res: FeedbackResult, cx: &mut Context<Self>) {
+        // Closed meanwhile, with its pane or by the chat.
+        let Some(f) = self.surface_banners.feedback.get_mut(&at) else {
+            return;
+        };
         let ok = res.ok && res.forwarded;
-        self.surface_banners.feedback_result = Some(res);
-        self.surface_banners.feedback_phase = if ok {
+        f.result = Some(res);
+        f.timer = None;
+        f.phase = if ok {
             FeedbackPhase::Ok
         } else {
             FeedbackPhase::Fail
         };
         if ok {
-            arm_feedback_timer(self, FEEDBACK_THANKS_LINGER_MS, cx);
-        } else {
-            self.surface_banners.feedback_timer = None;
+            arm_feedback_timer(self, at, FEEDBACK_THANKS_LINGER_MS, cx);
         }
-        cx.notify();
+        self.notices_changed(at, cx);
     }
 
     /// `renameTitle`'s reply (`onRecapRename`, then `commitEdit`): a rename
@@ -1026,7 +1081,7 @@ impl Shell {
                         let Ok(outcome) = renamed.await else { return };
                         let action = Action::RenameTitle;
                         let done = Effect::ActionResolved { action, outcome };
-                        let _ = this.update(cx, |this, cx| on_action_resolved(this, &done, cx));
+                        let _ = this.update(cx, |this, cx| on_action_resolved(this, at, &done, cx));
                     })
                     .detach();
                 }
@@ -1260,68 +1315,65 @@ impl Shell {
         self.notices_changed(at, cx);
     }
 
+    /// `at`'s survey, while it can be answered.
+    fn answers_feedback(&mut self, at: PaneId) -> Option<&mut Feedback> {
+        let f = self.surface_banners.feedback.get_mut(&at)?;
+        (f.phase == FeedbackPhase::Prompt).then_some(f)
+    }
+
     /// Toggles the `FeedbackBanner` rating (`up` / `down`).
-    pub fn toggle_feedback_rating(&mut self, rating: FeedbackRating, cx: &mut Context<Self>) {
-        if self.surface_banners.feedback_phase == FeedbackPhase::Submitting {
-            return;
+    fn toggle_feedback_rating(
+        &mut self,
+        at: PaneId,
+        rating: FeedbackRating,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(f) = self.answers_feedback(at) {
+            f.rating = (f.rating != Some(rating)).then_some(rating);
+            self.notices_changed(at, cx);
         }
-        self.surface_banners.feedback_rating =
-            if self.surface_banners.feedback_rating == Some(rating) {
-                None
-            } else {
-                Some(rating)
-            };
-        cx.notify();
     }
 
     /// Toggles `FeedbackBanner`'s "Transcript" attachment switch.
-    pub fn toggle_feedback_transcript(&mut self, cx: &mut Context<Self>) {
-        if self.surface_banners.feedback_phase == FeedbackPhase::Submitting {
-            return;
+    fn toggle_feedback_transcript(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        if let Some(f) = self.answers_feedback(at) {
+            f.attach_transcript = !f.attach_transcript;
+            self.notices_changed(at, cx);
         }
-        self.surface_banners.feedback_attach_transcript =
-            !self.surface_banners.feedback_attach_transcript;
-        cx.notify();
     }
 
     /// Submits `FeedbackBanner` if a rating or non-empty comment is present.
-    pub fn submit_feedback_banner(&mut self, cx: &mut Context<Self>) {
-        if self.surface_banners.feedback_phase != FeedbackPhase::Prompt {
+    fn submit_feedback_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        let Some(f) = self.answers_feedback(at) else {
             return;
-        }
-        let comment = self
-            .surface_banners
-            .feedback_input
-            .as_ref()
-            .map(|i| i.read(cx).value().trim().to_owned())
-            .unwrap_or_default();
-        let rating = self
-            .surface_banners
-            .feedback_rating
-            .map(|r| r.as_str().to_owned());
+        };
+        let comment = f.comment.trim().to_owned();
+        let rating = f.rating.map(|r| r.as_str().to_owned());
         if rating.is_none() && comment.is_empty() {
             return;
         }
-        let attach_transcript = self.surface_banners.feedback_attach_transcript;
-        self.surface_banners.feedback_phase = FeedbackPhase::Submitting;
-        self.surface_banners.feedback_timer = None;
-        self.surface_banner_act(
-            SurfaceBannerAct::SubmitFeedback {
-                rating,
-                comment,
-                attach_transcript,
-            },
-            cx,
-        );
+        let attach_transcript = f.attach_transcript;
+        f.phase = FeedbackPhase::Submitting;
+        f.timer = None;
+        let act = SurfaceBannerAct::SubmitFeedback {
+            rating,
+            comment,
+            attach_transcript,
+        };
+        self.surface_banner_act_in(at, act, cx);
+        self.notices_changed(at, cx);
     }
 
     /// Closes `FeedbackBanner`, records the 7-day cooldown, and dismisses the
     /// survey in `ChatState`.
-    pub fn close_feedback_banner(&mut self, cx: &mut Context<Self>) {
+    fn close_feedback_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
         mark_feedback_cooldown(self);
-        self.surface_banners.feedback_closed = self.surface_banners.feedback_active.take();
-        self.surface_banners.feedback_timer = None;
-        self.surface_banner_act(SurfaceBannerAct::DismissFeedback, cx);
+        if let Some(f) = self.surface_banners.feedback.get_mut(&at) {
+            f.closed = f.active.take();
+            f.timer = None;
+        }
+        self.surface_banner_act_in(at, SurfaceBannerAct::DismissFeedback, cx);
+        self.notices_changed(at, cx);
     }
 
     /// `LongContextCreditsPanel` "Switch model": dismisses the nudge and
@@ -2149,23 +2201,14 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
 }
 
 /// 5. `FeedbackBanner` (`ChatSurface.tsx:2593`).
-pub(crate) fn feedback_banner_el(
-    this: &Shell,
-    window: &Window,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    this.surface_banners.feedback_active.as_ref()?;
-    let c = Colors::of(this.theme);
-    let wide = this.surface_banners.width >= px(SM_BREAKPOINT_PX);
-    let phase = this.surface_banners.feedback_phase;
+pub(crate) fn feedback_banner_el(h: &NoticeHost, window: &Window, cx: &App) -> Option<AnyElement> {
+    let f = h.facts.feedback.as_ref()?;
+    let c = Colors::of(h.theme);
+    let wide = h.width >= px(SM_BREAKPOINT_PX);
+    let phase = f.phase;
     // The thumbs-down's `<button>`, the result rows' Dismiss: a Tab stop
     // while enabled.
-    let down = |stop: bool| {
-        this.surface_banners
-            .feedback_down
-            .as_ref()
-            .map(|h| h.clone().tab_stop(stop))
-    };
+    let down = |stop: bool| f.down.as_ref().map(|h| h.clone().tab_stop(stop));
 
     match phase {
         FeedbackPhase::Ok => Some(
@@ -2213,14 +2256,14 @@ pub(crate) fn feedback_banner_el(
                                 .text_color(c.foreground)
                         })
                         .child(Icon::new(IconName::X).size(px(14.)))
-                        .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
+                        .on_click(h.on(|this, at, _, cx| this.close_feedback_in(at, cx)))
                         .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
                 )
                 .into_any_element(),
         ),
         FeedbackPhase::Fail => {
-            let res = this.surface_banners.feedback_result.as_ref();
+            let res = f.result.as_ref();
             let saved_locally = res.is_some_and(|r| r.stored);
             let refusal = res.and_then(|r| r.reason.clone());
             // FeedbackBanner.tsx:182-196: the first span, drawn and read out
@@ -2291,13 +2334,20 @@ pub(crate) fn feedback_banner_el(
                 row = row
                     .child(
                         div()
+                            .min_w_0()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(c.foreground)
                             .test_text(headline)
                             .child(headline),
                     )
                     .when(wide, |d| {
-                        d.child(div().text_color(c.muted).test_text(share).child(share))
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .text_color(c.muted)
+                                .test_text(share)
+                                .child(share),
+                        )
                     });
             }
 
@@ -2322,9 +2372,9 @@ pub(crate) fn feedback_banner_el(
                         .cursor_pointer()
                         .child("Open an issue")
                         .child(icon(IconName::ExternalLink, 12., c.foreground))
-                        .on_click(cx.listener(|_, _, _, cx| {
+                        .on_click(|_, _, cx| {
                             crate::link_target::open(FEEDBACK_FALLBACK_URL, cx);
-                        }))
+                        })
                         .a11y(),
                 )
                 .child(
@@ -2339,7 +2389,7 @@ pub(crate) fn feedback_banner_el(
                         .text_color(c.muted)
                         .hover(|d| d.bg(step_alpha("amber-500", 0.2)).text_color(c.foreground))
                         .child(Icon::new(IconName::X).size(px(14.)))
-                        .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
+                        .on_click(h.on(|this, at, _, cx| this.close_feedback_in(at, cx)))
                         .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
                 )
@@ -2348,14 +2398,9 @@ pub(crate) fn feedback_banner_el(
         }
         FeedbackPhase::Prompt | FeedbackPhase::Submitting => {
             let submitting = phase == FeedbackPhase::Submitting;
-            let rating = this.surface_banners.feedback_rating;
-            let attach = this.surface_banners.feedback_attach_transcript;
-            let has_comment = this
-                .surface_banners
-                .feedback_input
-                .as_ref()
-                .is_some_and(|i| !i.read(cx).value().trim().is_empty());
-            let can_send = !submitting && (rating.is_some() || has_comment);
+            let rating = f.rating;
+            let attach = f.attach_transcript;
+            let can_send = !submitting && (rating.is_some() || f.has_comment);
 
             let mut row = div()
                 .id("feedback-banner")
@@ -2422,8 +2467,8 @@ pub(crate) fn feedback_banner_el(
                             A11yRole::Button,
                             "Thumbs up",
                             c.accent,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_feedback_rating(FeedbackRating::Up, cx);
+                            h.on(|this, at, _, cx| {
+                                this.toggle_feedback_rating(at, FeedbackRating::Up, cx);
                             }),
                         ),
                 )
@@ -2468,14 +2513,14 @@ pub(crate) fn feedback_banner_el(
                             A11yRole::Button,
                             "Thumbs down",
                             c.accent,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_feedback_rating(FeedbackRating::Down, cx);
+                            h.on(|this, at, _, cx| {
+                                this.toggle_feedback_rating(at, FeedbackRating::Down, cx);
                             }),
                         )
                         .when_some(down(!submitting), |d, h| d.track_focus(&h)),
                 );
 
-            if let Some(input) = &this.surface_banners.feedback_input {
+            if let Some(input) = &f.input {
                 let focused = input.read(cx).focus_handle(cx).is_focused(window);
                 row = row.child(
                     div()
@@ -2544,8 +2589,8 @@ pub(crate) fn feedback_banner_el(
                             A11yRole::Button,
                             "Transcript",
                             c.accent,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_feedback_transcript(cx);
+                            h.on(|this, at, _, cx| {
+                                this.toggle_feedback_transcript(at, cx);
                             }),
                         ),
                 )
@@ -2585,8 +2630,8 @@ pub(crate) fn feedback_banner_el(
                             A11yRole::Button,
                             "Send",
                             c.accent,
-                            cx.listener(|this, _, _, cx| {
-                                this.submit_feedback_banner(cx);
+                            h.on(|this, at, _, cx| {
+                                this.submit_feedback_in(at, cx);
                             }),
                         ),
                 )
@@ -2612,7 +2657,7 @@ pub(crate) fn feedback_banner_el(
                             A11yRole::Button,
                             "Dismiss",
                             c.accent,
-                            cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)),
+                            h.on(|this, at, _, cx| this.close_feedback_in(at, cx)),
                         ),
                 )
                 .into_any_element(),

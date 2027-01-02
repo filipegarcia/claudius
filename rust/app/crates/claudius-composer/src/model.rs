@@ -137,6 +137,12 @@ pub enum Out {
     },
     /// `onNotice(message)`: ChatSurface's toast.
     Notice(String),
+    /// A box without commands ([`Composer::plain`]) was sent: its text and
+    /// pictures, for the host.
+    Submit {
+        text: String,
+        images: Vec<AttachedImage>,
+    },
     /// `showToast(message, ms)` for a time of its own.
     NoticeFor(String, f64),
     /// A slash command's host half (U07d): an overlay, a page, a picker,
@@ -413,6 +419,8 @@ enum CallThen {
 /// The composer.
 #[derive(Clone, Debug)]
 pub struct Composer {
+    /// [`Self::plain`].
+    plain: bool,
     value: String,
     caret: usize,
     text_rev: u64,
@@ -665,6 +673,7 @@ fn strip_partial_token(text: &str, ord: f64) -> String {
 impl Composer {
     pub fn new() -> Self {
         Composer {
+            plain: false,
             value: String::new(),
             caret: 0,
             text_rev: 0,
@@ -741,6 +750,16 @@ impl Composer {
 
     // ------------------------------------------------------------ reads
 
+    /// `disableSlash` with an `onSend` of its own (the goal editor's
+    /// `PromptInput`): no slash menu, no command and no `!`; what is sent is
+    /// the host's ([`Out::Submit`]).
+    pub fn plain() -> Self {
+        Composer {
+            plain: true,
+            ..Self::new()
+        }
+    }
+
     pub fn value(&self) -> &str {
         &self.value
     }
@@ -786,7 +805,7 @@ impl Composer {
 
     /// `isBashMode` (PromptInput.tsx:1904).
     pub fn is_bash_mode(&self) -> bool {
-        self.value.starts_with('!')
+        !self.plain && self.value.starts_with('!')
     }
 
     pub fn bash_running(&self) -> bool {
@@ -1026,9 +1045,9 @@ impl Composer {
     pub fn refresh_picker_state(&mut self, value: &str, caret: usize) {
         let caret_b = slash::floor_boundary(value, caret);
         let before = &value[..caret_b];
-        let slash_tok = mention::caret_token(value, caret_b, '/');
+        let slash_tok = mention::caret_token(value, caret_b, '/').filter(|_| !self.plain);
         let at_tok = mention::caret_token(value, caret_b, '@');
-        let arg_token = if at_tok.is_none() {
+        let arg_token = if at_tok.is_none() && !self.plain {
             slash_args::slash_arg_token_before_caret(value, caret_b)
         } else {
             None
@@ -1863,7 +1882,7 @@ impl Composer {
         }
         // The dictation self-stop notice is about the draft being sent now.
         self.voice.dismiss_notice();
-        if self.value.starts_with('!') {
+        if self.is_bash_mode() {
             if voice_action == voice::VoiceSendAction::Defer {
                 self.hold_send_for_dictation(view, &mut out);
             } else {
@@ -1901,6 +1920,16 @@ impl Composer {
         }
         // :1407, CC 2.1.347 / CC 2.1.348: the first line keeps its indent.
         let wire = intake::send_wire(&strip.cleaned);
+        if self.plain {
+            out.push(Out::Submit {
+                text: wire,
+                images: self.images.clone(),
+            });
+            self.clear_input(&mut out);
+            self.cleared_draft = None;
+            self.commit_into(&mut out);
+            return out;
+        }
         let facts = self.send_facts(Some(view));
         // Before anything is let go: a mistyped command is still the user's
         // text, with its draft, its question and its dictation (GF1076).
