@@ -175,6 +175,9 @@ pub struct SessionsList {
     action_error: Option<String>,
     notice: Option<String>,
     selected: Option<String>,
+    /// The arrows chose `selected` since the last typing: the search box's
+    /// Enter opens it.
+    chosen: bool,
     confirm_delete: Option<String>,
 }
 
@@ -205,6 +208,7 @@ impl SessionsList {
             action_error: None,
             notice: None,
             selected: None,
+            chosen: false,
             confirm_delete: None,
         }
     }
@@ -597,6 +601,7 @@ impl SessionsList {
     pub fn set_filter(&mut self, text: &str) {
         if self.filter != text {
             self.filter = text.to_owned();
+            self.chosen = false;
             self.content_seq += 1;
         }
     }
@@ -653,8 +658,12 @@ impl SessionsList {
         self.unread_only = !self.unread_only;
     }
 
-    /// Enter in the box: the best match.
+    /// Enter in the box: the row the arrows went to since the last typing
+    /// (GF349), else the best match.
     pub fn open_best(&mut self) -> Vec<ListEffect> {
+        if self.chosen && self.selected().is_some() {
+            return self.open_selected();
+        }
         let best = self.filtered().first().map(|s| s.session_id.clone());
         best.map(|id| self.open(&id)).unwrap_or_default()
     }
@@ -710,6 +719,7 @@ impl SessionsList {
             (Some(i), false) => i.saturating_sub(1),
         };
         self.selected = Some(ids[next].clone());
+        self.chosen = true;
     }
 
     /// Home / End.
@@ -724,6 +734,7 @@ impl SessionsList {
         } else {
             ids.first().cloned()
         };
+        self.chosen = true;
     }
 
     pub fn select(&mut self, id: &str) {

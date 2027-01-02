@@ -297,6 +297,22 @@ fn typing_in_the_search_box_narrows_the_list_and_enter_opens_the_best() {
     assert_eq!(ui.route(), session_route(LOGIN_PAGE));
 }
 
+/// GF349: from the search box, Enter opens the row the arrows went to, and
+/// only that.
+#[test]
+fn enter_in_the_search_box_opens_the_row_the_arrows_chose() {
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    ui.keys("cmd-f");
+    ui.type_text("login");
+    let second = ui.listed()[1].clone();
+    ui.keys("down");
+    ui.keys("down");
+    assert_eq!(ui.selected(), Some(second.clone()));
+    ui.keys("enter");
+    assert_eq!(ui.route(), session_route(&second));
+}
+
 #[test]
 fn a_query_with_no_match_says_so() {
     let mut app = app();
