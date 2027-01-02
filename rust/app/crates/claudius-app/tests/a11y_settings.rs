@@ -1232,6 +1232,11 @@ fn a_paused_import_is_a_modal_dialog_with_named_buttons() {
         ui.find("import-cancel").description(),
         Some("Nothing has been changed yet: Cancel leaves everything on this machine as it is.")
     );
+    ui.click("import-cancel");
+    assert_eq!(
+        ui.read(|s| s.backup_notice().map(str::to_owned)).as_deref(),
+        Some("Import cancelled. Nothing was changed.")
+    );
 }
 
 /// ImportHealDialog.tsx:257-291: the collision's three choices; the rename

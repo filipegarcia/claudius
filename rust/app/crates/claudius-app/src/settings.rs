@@ -638,6 +638,11 @@ impl SettingsScreen {
         claudius_settings::search::visibility(&self.query, self.show_raw, true)
     }
 
+    /// The Backup section's line after a cancelled import.
+    pub fn backup_notice(&self) -> Option<&str> {
+        self.backup_notice.as_deref()
+    }
+
     /// The import's progress, while its dialog is open.
     pub fn import_progress(&self) -> Option<&claudius_settings::import::ImportProgress> {
         self.import.progress.as_ref()
