@@ -48,7 +48,7 @@ use claudius_select::{self as select, Answer, PageSelect};
 
 use crate::data::McpData;
 use crate::form::{Texts, Transport};
-use crate::page::{McpPage, Out};
+use crate::page::{McpPage, Out, SignIn, SignInStep};
 use crate::types::{self, Row, Scope, Tone};
 
 /// What the screen asks its host for.
@@ -59,6 +59,9 @@ pub enum McpEvent {
     /// `<a href target="_blank">` (a claude.ai connector's "Remove on
     /// claude.ai").
     External(String),
+    /// A sign-in's page, for the system's browser whatever the link setting:
+    /// the user's own sign-ins are there.
+    SignIn(String),
 }
 
 /// The form's `<select>`s (page.tsx:460, :471).
@@ -152,6 +155,8 @@ pub struct McpScreen {
     /// The servers' rows.
     list: Part<McpScreen>,
     inputs: Option<Inputs>,
+    /// The box for the address a sign-in ended on, and which sign-in's.
+    callback: Option<(u64, Entity<InputState>, Subscription)>,
     /// The remove `confirm()`, while the page has one.
     dialog: Option<PageDialog>,
     /// The form's scope and transport selects, while it shows.
@@ -174,6 +179,7 @@ impl McpScreen {
             rows: RefCell::default(),
             list: Part::new(Self::draw_list, cx),
             inputs: None,
+            callback: None,
             dialog: None,
             scope_select: None,
             transport_select: None,
@@ -444,6 +450,29 @@ impl McpScreen {
                     })
                     .detach();
                 }
+                Out::SignIn { id, name, session } => {
+                    let fut = data.sign_in(&name, &session);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.sign_in_settled(id, reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::OpenSignIn(url) => cx.emit(McpEvent::SignIn(url)),
+                Out::CheckSignIn { id } => {
+                    cx.spawn(async move |this, cx| {
+                        let wait = Duration::from_millis(crate::page::SIGN_IN_CHECK_MS);
+                        cx.background_executor().timer(wait).await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.check_sign_in(id))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
                 Out::RefreshIn { ms } => {
                     cx.spawn(async move |this, cx| {
                         cx.background_executor()
@@ -626,6 +655,58 @@ impl McpScreen {
             Field::Headers => i.headers.update(cx, |s, cx| s.set_value(text, window, cx)),
             Field::Env => i.env.update(cx, |s, cx| s.set_value(text, window, cx)),
         }
+    }
+
+    /// The box for the address a sign-in ended on (GF505): a new one for each
+    /// sign-in, gone with it.
+    fn ensure_callback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.page().and_then(McpPage::sign_in_box) else {
+            self.callback = None;
+            return;
+        };
+        if self.callback.as_ref().is_some_and(|(of, ..)| *of == id) {
+            return;
+        }
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("http://localhost:…/callback?code=…")
+        });
+        let sub = cx.subscribe(&input, |this: &mut Self, _, ev: &InputEvent, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                this.send_callback(cx);
+            }
+        });
+        self.callback = Some((id, input, sub));
+    }
+
+    /// The address box, for tests.
+    pub fn callback_input(&self) -> Option<&Entity<InputState>> {
+        self.callback.as_ref().map(|(_, input, _)| input)
+    }
+
+    /// Sends the address in the box, and keeps no copy.
+    fn send_callback(&mut self, cx: &mut Context<Self>) {
+        let Some(typed) = self.callback_input().map(|i| i.read(cx).value()) else {
+            return;
+        };
+        let typed = typed.trim();
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let mount = m.generation;
+        if let Some((id, name, session)) = m.page.finish_sign_in(typed) {
+            let fut = self.data.finish_sign_in(&name, &session, typed);
+            cx.spawn(async move |this, cx| {
+                let reply = fut.await;
+                this.update(cx, |this, cx| {
+                    if this.mounted.as_ref().map(|m| m.generation) == Some(mount) {
+                        this.act(|p| p.finish_settled(id, reply), cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        self.changed(cx);
     }
 
     /// The form's inputs, made when a form shows (a new form starts
@@ -865,6 +946,7 @@ const BARE_ELICITATION: &str = "bareElicitationCapability — only if this serve
 impl Render for McpScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.ensure_callback(window, cx);
         self.sm = density::is_sm(window.viewport_size().width);
         self.forget_unmounted_area();
         self.sync_selects(cx);
@@ -1332,6 +1414,21 @@ impl McpScreen {
                         .a11y(),
                 );
             }
+            if st.status_str() == Some("needs-auth") {
+                let n = name.clone();
+                buttons = buttons.child(
+                    chip_button(format!("mcp-sign-in-{key}"), c)
+                        .text_size(px(11.))
+                        .child(icon("LogIn", 12., h(c.foreground)))
+                        .child("Sign in")
+                        .pressable(Role::Button, "Sign in", c.accent)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let n = n.clone();
+                            this.act(move |p| p.sign_in(&n), cx)
+                        }))
+                        .a11y(),
+                );
+            }
             let disabled = st.is_disabled();
             let label = if disabled { "Enable" } else { "Disable" };
             let n = name.clone();
@@ -1627,6 +1724,9 @@ impl McpScreen {
                     )),
             );
         }
+        if let Some(s) = p.sign_in_to(&key) {
+            d = d.child(self.sign_in(s, c, cx));
+        }
         if let Some(err) = p.reconnect_attempt(&key).and_then(|r| r.error.as_deref()) {
             d = d.child(tone_box(
                 format!("mcp-reconnect-error-{key}"),
@@ -1701,11 +1801,19 @@ impl McpScreen {
         );
         if raw_open {
             d = d.child(
+                // `overflow-auto`, and no wrap: a long line scrolls sideways
+                // (GF618). GPUI counts only the box of the text, so that one
+                // is as wide as its longest line.
                 div()
+                    .id(SharedString::from(format!("mcp-raw-config-{key}")))
                     .debug_selector({
                         let sel = format!("mcp-raw-config-{key}");
                         move || sel.clone()
                     })
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .flex()
+                    .items_start()
                     .mt(px(4.))
                     .rounded(px(4.))
                     .bg(h(c.panel_2))
@@ -1807,20 +1915,84 @@ impl McpScreen {
         d
     }
 
+    /// A sign-in under way (GF505): what to do in the browser, and the box for
+    /// the address it ends on. That one is for a browser on another computer
+    /// than Claude Code, which its last step can't reach.
+    fn sign_in(&self, s: &SignIn, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let mut d = div()
+            .debug_selector(|| "mcp-sign-in".into())
+            .mb(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .text_size(px(11.));
+        if let Some(e) = &s.error {
+            d = d.child(tone_box(
+                "mcp-sign-in-error",
+                "red",
+                format!("Couldn't sign in: {e}"),
+            ));
+        }
+        match s.step {
+            SignInStep::Failed => return d,
+            SignInStep::Starting => {
+                return d.child(div().text_color(muted).child("Opening the sign-in page…"));
+            }
+            SignInStep::Waiting | SignInStep::Finishing => {}
+        }
+        let Some(input) = self.callback_input() else {
+            return d;
+        };
+        let sending = s.step == SignInStep::Finishing;
+        d.child(wraps(
+            "Finish signing in in your browser; the server connects by itself after that.",
+        ))
+        .child(field(
+            "If the browser ends on a page it can't open, paste that page's address",
+            scroll::field(
+                input_frame("mcp-sign-in-address".into(), c)
+                    .px(px(8.))
+                    .py(px(6.))
+                    .child(
+                        TextBox::XS
+                            .mono()
+                            .bare(Input::new(input).aria_label("The address the browser ended on")),
+                    ),
+            ),
+            c,
+        ))
+        .child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(
+                    chip_button("mcp-sign-in-send", c)
+                        .text_size(px(11.))
+                        .child(if sending { "Signing in…" } else { "Continue" })
+                        .pressable(Role::Button, "Continue", c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| this.send_callback(cx)))
+                        .a11y(),
+                )
+                .child(
+                    chip_button("mcp-sign-in-cancel", c)
+                        .text_size(px(11.))
+                        .child("Cancel")
+                        .pressable(Role::Button, "Cancel the sign-in", c.accent)
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.act(McpPage::cancel_sign_in, cx)),
+                        )
+                        .a11y(),
+                ),
+        )
+    }
+
     /// `AddServerForm` (page.tsx:450).
-                // `overflow-auto`, and no wrap: a long line scrolls sideways
-                // (GF618). GPUI counts only the box of the text, so that one
-                // is as wide as its longest line.
     fn form(&self, p: &McpPage, c: &Colors, cx: &mut Context<Self>) -> Div {
-                    .id(SharedString::from(format!("mcp-raw-config-{key}")))
         let f = &p.form;
         let muted = h(c.muted);
         let Some(i) = &self.inputs else {
             return div();
-                    .overflow_x_scroll()
-                    .restrict_scroll_to_axis()
-                    .flex()
-                    .items_start()
         };
         let scopes = self.form_select(FormSelect::Scope, cx);
         let transports = self.form_select(FormSelect::Transport, cx);

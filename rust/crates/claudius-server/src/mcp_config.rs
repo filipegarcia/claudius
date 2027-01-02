@@ -47,6 +47,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/mcp/{name}", delete(remove))
         .route("/api/mcp/{name}/toggle", post(toggle))
         .route("/api/mcp/{name}/reconnect", post(reconnect))
+        .route("/api/mcp/{name}/sign-in", post(sign_in))
+        .route("/api/mcp/{name}/sign-in/callback", post(finish_sign_in))
 }
 
 /// `NextResponse.json(body, {status})`.
@@ -244,4 +246,70 @@ async fn reconnect(
         Ok(()) => ok(),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
+}
+
+/// `POST /api/mcp/:name/sign-in {sessionId}`, the native app's own (GF505,
+/// the web has no such button): starts a sign-in on that live session.
+/// `{authUrl, requiresUserAction}` as the CLI answers, `authUrl` `null` when
+/// there is no page to open.
+async fn sign_in(State(app): State<AppState>, Path(name): Path<String>, body: Bytes) -> Response {
+    let Ok(b) = serde_json::from_slice::<Value>(&body) else {
+        return error(StatusCode::BAD_REQUEST, "invalid JSON");
+    };
+    let s = match live_session(&app, &b) {
+        Ok(s) => s,
+        Err(res) => return res,
+    };
+    match s.sign_in_mcp(&name).await {
+        Ok(reply) => json_text(
+            StatusCode::OK,
+            &json!({
+                "authUrl": reply["authUrl"],
+                "requiresUserAction": js::truthy(&reply["requiresUserAction"]),
+            }),
+        ),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// `POST /api/mcp/:name/sign-in/callback {sessionId, callbackUrl}`: ends it
+/// with the address the browser was sent to. That address is the CLI's alone:
+/// it goes in the body, and no log or reply has it.
+async fn finish_sign_in(
+    State(app): State<AppState>,
+    Path(name): Path<String>,
+    body: Bytes,
+) -> Response {
+    let Ok(b) = serde_json::from_slice::<Value>(&body) else {
+        return error(StatusCode::BAD_REQUEST, "invalid JSON");
+    };
+    let Some(url) = b["callbackUrl"].as_str().filter(|u| !u.is_empty()) else {
+        return error(StatusCode::BAD_REQUEST, "callbackUrl required");
+    };
+    let s = match live_session(&app, &b) {
+        Ok(s) => s,
+        Err(res) => return res,
+    };
+    match s.finish_mcp_sign_in(&name, url).await {
+        Ok(()) => ok(),
+        // The CLI's own words, unless they quote the address.
+        Err(e) if e.contains(url) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The sign-in couldn't be finished with that address.",
+        ),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// The body's `sessionId`, live, as [`toggle`] answers without one.
+#[allow(clippy::result_large_err)]
+fn live_session(
+    app: &AppState,
+    b: &Value,
+) -> Result<std::sync::Arc<claudius_core::session::Session>, Response> {
+    let Some(id) = b["sessionId"].as_str().filter(|id| !id.is_empty()) else {
+        return Err(error(StatusCode::BAD_REQUEST, "sessionId required"));
+    };
+    let found = app.mgr.get(id);
+    found.ok_or_else(|| error(StatusCode::NOT_FOUND, "session not found"))
 }

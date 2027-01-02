@@ -53,12 +53,24 @@ pub enum Call {
         name: String,
         session: String,
     },
+    SignIn {
+        name: String,
+        session: String,
+    },
+    FinishSignIn {
+        name: String,
+        session: String,
+        callback: String,
+    },
     Toggle {
         name: String,
         session: String,
         enabled: bool,
     },
 }
+
+/// The page a sign-in opens.
+pub const DEMO_SIGN_IN: &str = "https://mcp.linear.app/authorize?client_id=demo";
 
 /// The answers that can be held back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +93,8 @@ struct State {
     remove_override: Option<Result<(), String>>,
     reconnect_error: Option<String>,
     reconnect_errors: HashMap<String, String>,
+    sign_in: Result<Option<String>, String>,
+    finish_sign_in: Result<(), String>,
     toggle_ok: bool,
     held: Vec<(Gate, oneshot::Sender<()>)>,
     holding: Vec<Gate>,
@@ -115,6 +129,8 @@ impl FixtureMcpData {
                 remove_override: None,
                 reconnect_error: None,
                 reconnect_errors: HashMap::new(),
+                sign_in: Ok(Some(DEMO_SIGN_IN.into())),
+                finish_sign_in: Ok(()),
                 toggle_ok: true,
                 held: Vec::new(),
                 holding: Vec::new(),
@@ -252,6 +268,17 @@ impl FixtureMcpData {
     /// The error text a remove returns, or `None` for the default lookup.
     pub fn set_remove_error(&self, e: Option<&str>) {
         self.with(|s| s.remove_override = e.map(|msg| Err(msg.to_owned())));
+    }
+
+    /// What a sign-in answers: the page to open, none, or its error.
+    pub fn set_sign_in(&self, reply: Result<Option<&str>, &str>) {
+        let reply = reply.map(|u| u.map(str::to_owned));
+        self.with(|s| s.sign_in = reply.map_err(str::to_owned));
+    }
+
+    /// What sending the address the browser ended on answers.
+    pub fn set_finish_sign_in(&self, reply: Result<(), &str>) {
+        self.with(|s| s.finish_sign_in = reply.map_err(str::to_owned));
     }
 
     pub fn set_reconnect_ok(&self, ok: bool) {
@@ -477,6 +504,29 @@ impl McpData for FixtureMcpData {
             })
         }
         .boxed()
+    }
+
+    fn sign_in(&self, name: &str, session: &str) -> McpFuture<Option<String>> {
+        let reply = self.with(|s| {
+            s.calls.push(Call::SignIn {
+                name: name.into(),
+                session: session.into(),
+            });
+            s.sign_in.clone()
+        });
+        async move { reply }.boxed()
+    }
+
+    fn finish_sign_in(&self, name: &str, session: &str, callback: &str) -> McpFuture<()> {
+        let reply = self.with(|s| {
+            s.calls.push(Call::FinishSignIn {
+                name: name.into(),
+                session: session.into(),
+                callback: callback.into(),
+            });
+            s.finish_sign_in.clone()
+        });
+        async move { reply }.boxed()
     }
 
     fn toggle(&self, name: &str, session: &str, enabled: bool) -> BoxFuture<'static, bool> {

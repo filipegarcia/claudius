@@ -9,6 +9,8 @@
 //! | [`McpData::upsert`] | `POST /api/mcp {scope, cwd, name, config}` | `res.ok` |
 //! | [`McpData::remove`] | `DELETE /api/mcp/<name>?scope=&cwd=` | `res.ok` |
 //! | [`McpData::reconnect`] | `POST /api/mcp/<name>/reconnect?sessionId=` | `res.ok` |
+//! | [`McpData::sign_in`] | `POST /api/mcp/<name>/sign-in {sessionId}` | the page to open, if any |
+//! | [`McpData::finish_sign_in`] | `POST /api/mcp/<name>/sign-in/callback {sessionId, callbackUrl}` | `res.ok` |
 //! | [`McpData::toggle`] | `POST /api/mcp/<name>/toggle {sessionId, enabled}` | `res.ok` |
 //!
 //! A rejected fetch on a `res.ok` call is `false`: the TS throws there,
@@ -36,6 +38,12 @@ pub trait McpData: Send + Sync + 'static {
     /// `scope` as the row has it (a live-only row's can be any string).
     fn remove(&self, scope: &str, cwd: &str, name: &str) -> McpFuture<()>;
     fn reconnect(&self, name: &str, session: &str) -> McpFuture<()>;
+    /// The page to sign in on; `None` when the server takes the sign-in it
+    /// has.
+    fn sign_in(&self, name: &str, session: &str) -> McpFuture<Option<String>>;
+    /// `callback`: the address the browser was sent to. Only for the request:
+    /// not to be kept or logged.
+    fn finish_sign_in(&self, name: &str, session: &str, callback: &str) -> McpFuture<()>;
     fn toggle(&self, name: &str, session: &str, enabled: bool) -> BoxFuture<'static, bool>;
 }
 
@@ -136,6 +144,21 @@ pub mod request {
             encode_uri_component(name),
             encode_uri_component(session)
         ))
+    }
+
+    /// The server's own route (GF505).
+    pub fn sign_in(name: &str, session: &str) -> Request {
+        post_json(
+            format!("/api/mcp/{}/sign-in", encode_uri_component(name)),
+            &serde_json::json!({"sessionId": session}),
+        )
+    }
+
+    pub fn finish_sign_in(name: &str, session: &str, callback: &str) -> Request {
+        post_json(
+            format!("/api/mcp/{}/sign-in/callback", encode_uri_component(name)),
+            &serde_json::json!({"sessionId": session, "callbackUrl": callback}),
+        )
     }
 
     /// `JSON.stringify({ sessionId, enabled })`.
@@ -252,6 +275,23 @@ impl McpData for TransportMcpData {
 
     fn reconnect(&self, name: &str, session: &str) -> McpFuture<()> {
         self.unit(request::reconnect(name, session))
+    }
+
+    fn sign_in(&self, name: &str, session: &str) -> McpFuture<Option<String>> {
+        let res = self.send(request::sign_in(name, session));
+        async move {
+            let r = res.await?;
+            if !r.ok() {
+                return Err(read_error(&r));
+            }
+            let reply = res_json(&r)?;
+            Ok(reply["authUrl"].as_str().map(str::to_owned))
+        }
+        .boxed()
+    }
+
+    fn finish_sign_in(&self, name: &str, session: &str, callback: &str) -> McpFuture<()> {
+        self.unit(request::finish_sign_in(name, session, callback))
     }
 
     fn toggle(&self, name: &str, session: &str, enabled: bool) -> BoxFuture<'static, bool> {

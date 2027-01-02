@@ -72,10 +72,52 @@ pub enum Out {
         session: String,
         enabled: bool,
     },
+    /// `POST /api/mcp/<name>/sign-in`, answered through
+    /// [`McpPage::sign_in_settled`].
+    SignIn {
+        id: u64,
+        name: String,
+        session: String,
+    },
+    /// Opens the sign-in's page in the system's browser.
+    OpenSignIn(String),
+    /// [`McpPage::check_sign_in`] in [`SIGN_IN_CHECK_MS`].
+    CheckSignIn { id: u64 },
     /// `setTimeout(refresh, ms)`: [`McpPage::refresh`] when it fires.
     RefreshIn { ms: u64 },
     /// `<Link href="/">` (the header's "Chat").
     Navigate(String),
+}
+
+/// How often the list is read while a sign-in is open in the browser: the CLI
+/// connects the server by itself once the browser comes back to it, and tells
+/// nobody.
+pub const SIGN_IN_CHECK_MS: u64 = 3000;
+/// How many times: ten minutes' worth.
+const SIGN_IN_CHECKS: u32 = 200;
+
+/// A sign-in to a server that wants one (GF505). The web page only says that
+/// it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignIn {
+    id: u64,
+    pub name: String,
+    session: String,
+    pub step: SignInStep,
+    pub error: Option<String>,
+    checks: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignInStep {
+    /// Asking for the page to open.
+    Starting,
+    /// The browser has it; the address it ends on can be pasted.
+    Waiting,
+    /// That address is on its way.
+    Finishing,
+    /// It didn't start; the error says why.
+    Failed,
 }
 
 /// The open `confirm()` before a remove.
@@ -129,6 +171,10 @@ pub struct McpPage {
     /// Pending / settled Reconnect attempts per server (CC 2.1.330).
     reconnects: HashMap<String, ReconnectAttempt>,
     pub confirm: Option<Confirm>,
+    sign_in: Option<SignIn>,
+    sign_ins: u64,
+    /// A check's list read hasn't answered yet.
+    checking: bool,
 }
 
 impl McpPage {
@@ -158,6 +204,9 @@ impl McpPage {
             remove_errors: HashMap::new(),
             reconnects: HashMap::new(),
             confirm: None,
+            sign_in: None,
+            sign_ins: 0,
+            checking: false,
         };
         let outs = vec![
             Out::Sessions { generation: 1 },
@@ -289,6 +338,8 @@ impl McpPage {
         // `setSessionId` re-runs the list effect, aborting the read in
         // flight.
         self.session_id = next;
+        // It was the other session's.
+        self.sign_in = None;
         vec![self.list()]
     }
 
@@ -314,6 +365,14 @@ impl McpPage {
             Err(e) => self.error = Some(e),
         }
         self.loading = false;
+        self.checking = false;
+        let signed_in = self.sign_in.as_ref().is_some_and(|s| {
+            let status = self.status_for(&s.name);
+            status.and_then(LiveStatus::status_str) == Some("connected")
+        });
+        if signed_in {
+            self.sign_in = None;
+        }
         // A row that left the list loses its open state (React's key).
         let names: HashSet<String> = self.rows().iter().map(Row::key).collect();
         self.open.retain(|n| names.contains(n));
@@ -523,6 +582,125 @@ impl McpPage {
         vec![Out::RefreshIn { ms: 800 }]
     }
 
+    /// The sign-in going on, for the server it is to.
+    pub fn sign_in_to(&self, name: &str) -> Option<&SignIn> {
+        self.sign_in.as_ref().filter(|s| s.name == name)
+    }
+
+    /// Whether the address box shows, and the sign-in it is for.
+    pub fn sign_in_box(&self) -> Option<u64> {
+        let s = self.sign_in.as_ref()?;
+        matches!(s.step, SignInStep::Waiting | SignInStep::Finishing).then_some(s.id)
+    }
+
+    /// A row's "Sign in": asks for the page to open, and opens the row, where
+    /// the rest of it is. One started before is given up.
+    pub fn sign_in(&mut self, name: &str) -> Vec<Out> {
+        let Some(session) = self.session_id.clone() else {
+            return Vec::new();
+        };
+        self.sign_ins += 1;
+        let id = self.sign_ins;
+        self.open.insert(name.to_owned());
+        self.sign_in = Some(SignIn {
+            id,
+            name: name.to_owned(),
+            session: session.clone(),
+            step: SignInStep::Starting,
+            error: None,
+            checks: 0,
+        });
+        let name = name.to_owned();
+        vec![Out::SignIn { id, name, session }]
+    }
+
+    fn signing_in(&mut self, id: u64) -> Option<&mut SignIn> {
+        self.sign_in.as_mut().filter(|s| s.id == id)
+    }
+
+    pub fn sign_in_settled(&mut self, id: u64, reply: Result<Option<String>, String>) -> Vec<Out> {
+        let Some(s) = self.signing_in(id) else {
+            return Vec::new();
+        };
+        let failed = match reply {
+            // It has one that works: the server only has to be asked again.
+            Ok(None) => return self.signed_in(),
+            Ok(Some(url)) if is_web(&url) => {
+                s.step = SignInStep::Waiting;
+                return vec![Out::OpenSignIn(url), Out::CheckSignIn { id }];
+            }
+            Ok(Some(_)) => "The server's sign-in page isn't a web address.".to_owned(),
+            Err(e) => e,
+        };
+        s.step = SignInStep::Failed;
+        s.error = Some(failed);
+        Vec::new()
+    }
+
+    fn signed_in(&mut self) -> Vec<Out> {
+        let done = self.sign_in.take();
+        done.map_or_else(Vec::new, |s| self.reconnect(&s.name))
+    }
+
+    /// Whether the browser is done: reads the list, without "loading…".
+    pub fn check_sign_in(&mut self, id: u64) -> Vec<Out> {
+        let checking = self.checking;
+        let Some(s) = self.signing_in(id) else {
+            return Vec::new();
+        };
+        s.checks += 1;
+        if s.checks > SIGN_IN_CHECKS {
+            return Vec::new();
+        }
+        let read = !checking && s.step == SignInStep::Waiting;
+        let mut outs = Vec::new();
+        if read {
+            outs.push(self.list());
+            self.checking = true;
+        }
+        outs.push(Out::CheckSignIn { id });
+        outs
+    }
+
+    /// Done with the address box: the sign-in the address is for (its id, the
+    /// server and the session), once what was typed can be one. The address
+    /// itself stays out of the page's state.
+    pub fn finish_sign_in(&mut self, callback: &str) -> Option<(u64, String, String)> {
+        let s = self.sign_in.as_mut()?;
+        if s.step != SignInStep::Waiting || callback.is_empty() {
+            return None;
+        }
+        if !is_web(callback) {
+            s.error = Some(
+                "That isn't a web address. Paste the whole address from the browser's address bar."
+                    .into(),
+            );
+            return None;
+        }
+        s.step = SignInStep::Finishing;
+        s.error = None;
+        Some((s.id, s.name.clone(), s.session.clone()))
+    }
+
+    pub fn finish_settled(&mut self, id: u64, reply: Result<(), String>) -> Vec<Out> {
+        let Some(s) = self.signing_in(id) else {
+            return Vec::new();
+        };
+        match reply {
+            Ok(()) => self.signed_in(),
+            Err(e) => {
+                s.step = SignInStep::Waiting;
+                s.error = Some(e);
+                Vec::new()
+            }
+        }
+    }
+
+    pub fn cancel_sign_in(&mut self) -> Vec<Out> {
+        self.sign_in = None;
+        Vec::new()
+    }
+
     /// The header's "Reconnect all": every failed / needs-auth server.
     pub fn reconnect_all(&mut self) -> Vec<Out> {
         if self.reconnecting_all {
@@ -631,6 +809,12 @@ impl McpPage {
             }
         }
     }
+}
+
+/// An `http(s)` address: the only kind that is opened, or taken from the box.
+fn is_web(url: &str) -> bool {
+    let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
+    matches!(scheme.as_deref(), Some("http" | "https"))
 }
 
 /// The page's session pick (page.tsx:70): of the live sessions, the first
