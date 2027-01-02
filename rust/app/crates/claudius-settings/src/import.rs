@@ -87,6 +87,9 @@ pub enum ImportProgress {
         processed: i64,
         total: i64,
         log: Vec<ImportLogEntry>,
+        /// The server asks everything before it writes: a cancel leaves every
+        /// file as it was. The TS server doesn't (GF698).
+        nothing_written: bool,
     },
     Done {
         import_id: String,
@@ -194,6 +197,7 @@ impl ImportProgress {
                 processed: int(v, "processed"),
                 total: int(v, "total"),
                 log,
+                nothing_written: v.get("nothingWritten") == Some(&Value::Bool(true)),
             },
             "done" => ImportProgress::Done {
                 import_id,

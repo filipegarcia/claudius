@@ -1221,6 +1221,17 @@ fn a_paused_import_is_a_modal_dialog_with_named_buttons() {
         )
     );
     assert_eq!(ui.fields(), [SEARCH].map(|(r, n)| (r, n.to_owned())));
+
+    // A server that wrote nothing so far (GF698).
+    let mut paused = paused_missing_root();
+    paused["processed"] = 0.into();
+    paused["log"] = json!([]);
+    paused["nothingWritten"] = true.into();
+    let (mut ui, _) = importing(&mut app, vec![paused], false);
+    assert_eq!(
+        ui.find("import-cancel").description(),
+        Some("Nothing has been changed yet: Cancel leaves everything on this machine as it is.")
+    );
 }
 
 /// ImportHealDialog.tsx:257-291: the collision's three choices; the rename
