@@ -210,7 +210,6 @@ fn the_header_drags_the_panel_and_its_buttons_do_not() {
             draggable: true,
             ..FrameProps::default()
         },
-        false,
     );
     let panel = |cx: &mut VisualTestContext| cx.debug_bounds("frame").unwrap();
     let drag = |cx: &mut VisualTestContext, from: gpui::Point<gpui::Pixels>, by: (f32, f32)| {
