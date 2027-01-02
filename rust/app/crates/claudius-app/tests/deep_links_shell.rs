@@ -249,3 +249,33 @@ fn the_channel_feeds_the_shell() {
     settle(cx);
     assert_eq!(route(&shell, cx), chat(W2, Some(W2_TAB)));
 }
+
+/// GF60: a link to the app's own server opens its page here; what is no page
+/// goes to the system browser.
+#[test]
+fn a_link_to_the_own_address_opens_in_the_app() {
+    use claudius_app::link_target;
+    let mut app = app();
+    let (shell, cx) = open(&mut app, &[]);
+    cx.update(|_, cx| {
+        link_target::set_app_origin("http://studio.local:3000", cx);
+        claudius_app::internal_links::install(&shell, cx);
+    });
+    // From inside the shell's update, as a click in the chat comes.
+    let click = |cx: &mut VisualTestContext, path: &str| {
+        let url = format!("http://studio.local:3000{path}");
+        shell.update(cx, |_, cx| link_target::open(&url, cx));
+        settle(cx);
+    };
+    click(cx, &format!("/{W2}?session={W2_TAB}"));
+    assert_eq!(route(&shell, cx), chat(W2, Some(W2_TAB)));
+    click(cx, "/settings");
+    assert_eq!(route(&shell, cx), Route::Settings);
+    assert_eq!(cx.opened_url(), None);
+    click(cx, "/api/sessions");
+    assert_eq!(route(&shell, cx), Route::Settings);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("http://studio.local:3000/api/sessions")
+    );
+}

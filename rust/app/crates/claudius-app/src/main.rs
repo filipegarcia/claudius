@@ -428,7 +428,14 @@ fn main() -> anyhow::Result<()> {
                     b.quit();
                 }
             };
-            let hide = claudius_app::quit::hide_windows;
+            // First of all: a launch from here on waits for this one's end.
+            let quitting = single_instance_guard.as_ref().map(|g| g.quitting());
+            let hide = move || {
+                if let Some(q) = quitting {
+                    q.begin();
+                }
+                claudius_app::quit::hide_windows();
+            };
             claudius_app::quit::on_quit(hide, stop, single_instance_guard, cx);
             // The Git page (U12a): the engine's git routes, or the demo
             // repository over the fixture.
@@ -686,6 +693,7 @@ fn main() -> anyhow::Result<()> {
                 // GF536); the app quits with its last window.
                 let hide = claudius_app::main_window::hide;
                 claudius_app::main_window::keep(shell, hide, |cx| cx.quit(), cx);
+                claudius_app::internal_links::install(shell, cx);
             }
             match opened {
                 Ok(shell) => shell.update(cx, |s, cx| {

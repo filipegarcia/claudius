@@ -8,6 +8,9 @@
 //!
 //! This module implements the native equivalent using only the standard library
 //! plus `serde`/`serde_json`/`futures`/`uuid` (zero new crate dependencies):
+//! An app that is quitting ([`InstanceGuard::quitting`]) answers
+//! `"quitting\n"` instead of taking the launch: the second one waits until
+//! the lock is free, then starts as usual (GF851).
 //!
 //! - **Linux (and Unix tests on macOS)**: a Unix domain socket
 //!   (`UnixListener`/`UnixStream`). A primary binds the socket and spawns a
@@ -40,7 +43,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(any(unix, windows))]
 use std::thread::JoinHandle;
 #[cfg(any(unix, windows))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::{self, UnboundedReceiver};
 #[cfg(any(unix, windows))]
@@ -58,6 +61,19 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
 /// Wire acknowledgement written by the primary once a message has been queued.
 #[cfg(any(unix, windows))]
 const ACK: &str = "ok";
+
+/// The answer of a primary whose quit has begun: it opens nothing any more.
+#[cfg(any(unix, windows))]
+const QUITTING: &str = "quitting";
+
+/// How long a launch waits for a quitting app, longer than a whole quit: the
+/// drafts, the running writes and the engine's end, each with its own limit.
+#[cfg(any(unix, windows))]
+const QUIT_WAIT: Duration = Duration::from_secs(40);
+
+/// Between two looks at a lock that isn't free yet.
+#[cfg(any(unix, windows))]
+const RETRY: Duration = Duration::from_millis(50);
 
 /// Maximum bind/connect retry attempts when racing with another launch over a
 /// stale socket or lock file.
@@ -100,19 +116,58 @@ enum GuardInner {
     #[cfg(unix)]
     Unix {
         path: PathBuf,
-        shutdown: Arc<AtomicBool>,
+        /// Listens until the socket file is gone, so no other launch takes
+        /// the file for a dead app's.
+        listener: std::os::unix::net::UnixListener,
+        flags: Flags,
         thread: Option<JoinHandle<()>>,
     },
     #[cfg(windows)]
     Windows {
         lock_path: PathBuf,
         port: u16,
-        shutdown: Arc<AtomicBool>,
+        /// As on Unix.
+        listener: std::net::TcpListener,
+        flags: Flags,
         thread: Option<JoinHandle<()>>,
     },
 }
 
+/// What the listener's thread reads of the app.
+#[cfg(any(unix, windows))]
+#[derive(Clone, Default)]
+struct Flags {
+    /// The listener ends.
+    shutdown: Arc<AtomicBool>,
+    /// The app is quitting.
+    quitting: Arc<AtomicBool>,
+}
+
+/// Tells other launches that this app is quitting.
+#[derive(Clone)]
+pub struct Quitting(#[cfg(any(unix, windows))] Arc<AtomicBool>);
+
+impl Quitting {
+    /// From now on a launch waits for the lock instead of handing over.
+    pub fn begin(&self) {
+        #[cfg(any(unix, windows))]
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 impl InstanceGuard {
+    /// For the quit to call first, while it still holds the guard.
+    pub fn quitting(&self) -> Quitting {
+        match &self.inner {
+            #[cfg(target_os = "macos")]
+            GuardInner::Noop => Quitting(Arc::default()),
+            #[cfg(unix)]
+            GuardInner::Unix { flags, .. } => Quitting(flags.quitting.clone()),
+            #[cfg(windows)]
+            GuardInner::Windows { flags, .. } => Quitting(flags.quitting.clone()),
+        }
+    }
+
     #[cfg(target_os = "macos")]
     fn noop() -> Self {
         Self {
@@ -129,29 +184,35 @@ impl Drop for InstanceGuard {
             #[cfg(unix)]
             GuardInner::Unix {
                 path,
-                shutdown,
+                listener: _listener,
+                flags,
                 thread,
             } => {
-                shutdown.store(true, Ordering::Release);
+                flags.shutdown.store(true, Ordering::Release);
                 // Wake the blocking `accept()` call so the thread exits promptly.
-                let _ = std::os::unix::net::UnixStream::connect(&*path);
-                if let Some(handle) = thread.take() {
+                let woken = std::os::unix::net::UnixStream::connect(&*path).is_ok();
+                if let Some(handle) = thread.take().filter(|_| woken) {
                     let _ = handle.join();
                 }
+                // Before the socket closes, which happens after this: a
+                // launch that finds it closed removes the file, and this
+                // would then remove that launch's own.
                 let _ = std::fs::remove_file(&*path);
             }
             #[cfg(windows)]
             GuardInner::Windows {
                 lock_path,
                 port,
-                shutdown,
+                listener: _listener,
+                flags,
                 thread,
             } => {
-                shutdown.store(true, Ordering::Release);
-                let _ = std::net::TcpStream::connect(("127.0.0.1", *port));
-                if let Some(handle) = thread.take() {
+                flags.shutdown.store(true, Ordering::Release);
+                let woken = std::net::TcpStream::connect(("127.0.0.1", *port)).is_ok();
+                if let Some(handle) = thread.take().filter(|_| woken) {
                     let _ = handle.join();
                 }
+                // As on Unix.
                 let _ = std::fs::remove_file(&*lock_path);
             }
         }
@@ -275,113 +336,162 @@ pub fn acquire_unix_at(socket_path: &Path, urls: Vec<String>) -> io::Result<Acqu
         std::fs::create_dir_all(parent)?;
     }
 
-    for attempt in 0..MAX_ACQUIRE_ATTEMPTS {
+    let mut attempts = 0;
+    let mut wait = QuitWait::default();
+    loop {
         match UnixListener::bind(socket_path) {
             Ok(listener) => {
                 let (tx, rx) = mpsc::unbounded();
-                let shutdown = Arc::new(AtomicBool::new(false));
-                let thread_shutdown = Arc::clone(&shutdown);
+                let flags = Flags::default();
+                let (accepting, seen) = (listener.try_clone()?, flags.clone());
                 let thread = std::thread::Builder::new()
                     .name("claudius-single-instance".to_owned())
-                    .spawn(move || run_unix_listener(listener, thread_shutdown, tx))?;
+                    .spawn(move || run_unix_listener(accepting, seen, tx))?;
                 return Ok(Acquire::Primary {
                     guard: InstanceGuard {
                         inner: GuardInner::Unix {
                             path: socket_path.to_path_buf(),
-                            shutdown,
+                            listener,
+                            flags,
                             thread: Some(thread),
                         },
                     },
                     rx,
                 });
             }
-            Err(err) if err.kind() == io::ErrorKind::AddrInUse => {
-                match try_forward_unix(socket_path, &urls) {
-                    Ok(()) => return Ok(Acquire::Secondary),
-                    Err(ForwardError::Stale) => {
-                        // No live process is listening on this socket file —
-                        // remove the stale entry and retry binding.
-                        let _ = std::fs::remove_file(socket_path);
-                    }
-                    Err(ForwardError::Io(io_err)) => {
-                        if attempt + 1 == MAX_ACQUIRE_ATTEMPTS {
-                            return Err(io_err);
-                        }
-                    }
-                }
-            }
+            Err(err) if err.kind() == io::ErrorKind::AddrInUse => {}
             Err(err) => return Err(err),
         }
+        let failed = match try_forward_unix(socket_path, &urls) {
+            Ok(Reply::Taken) => return Ok(Acquire::Secondary),
+            Ok(Reply::Quitting) => {
+                wait.begin();
+                None
+            }
+            // It went between the two.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Some(err),
+            Err(err) if err.kind() == io::ErrorKind::ConnectionRefused => {
+                // No live process is listening on this socket file — remove
+                // the stale entry and retry binding.
+                let _ = std::fs::remove_file(socket_path);
+                Some(err)
+            }
+            // The app hung up (its quit ended) or didn't answer in time.
+            Err(err) => {
+                std::thread::sleep(RETRY);
+                Some(err)
+            }
+        };
+        match wait.goes_on() {
+            Some(true) => std::thread::sleep(RETRY),
+            Some(false) => return Ok(given_up()),
+            None => {
+                attempts += 1;
+                if let Some(err) = failed.filter(|_| attempts == MAX_ACQUIRE_ATTEMPTS) {
+                    return Err(err);
+                }
+            }
+        }
+    }
+}
+
+/// A launch's wait for an app that is quitting.
+#[cfg(any(unix, windows))]
+#[derive(Default)]
+struct QuitWait(Option<Instant>);
+
+#[cfg(any(unix, windows))]
+impl QuitWait {
+    fn begin(&mut self) {
+        self.0.get_or_insert_with(|| Instant::now() + QUIT_WAIT);
     }
 
-    Err(io::Error::new(
-        io::ErrorKind::AddrInUse,
-        format!(
-            "could not acquire or forward to single-instance socket at {}",
-            socket_path.display()
-        ),
-    ))
+    /// Whether to look again; `None`: no app said it is quitting.
+    fn goes_on(&self) -> Option<bool> {
+        self.0.map(|until| Instant::now() < until)
+    }
+}
+
+/// The quitting app is stuck: no second engine on the same data.
+#[cfg(any(unix, windows))]
+fn given_up() -> Acquire {
+    eprintln!("claudius-app: another Claudius is still quitting; not starting a second one");
+    Acquire::Secondary
+}
+
+/// What a primary said to a launch.
+#[cfg(any(unix, windows))]
+#[derive(Debug, PartialEq)]
+enum Reply {
+    Taken,
+    Quitting,
+}
+
+/// Reads the primary's answer. It hung up without one: `UnexpectedEof`.
+#[cfg(any(unix, windows))]
+fn read_reply(stream: impl io::Read) -> io::Result<Reply> {
+    let mut ack = String::new();
+    BufReader::new(stream.take(64)).read_line(&mut ack)?;
+    match ack.trim() {
+        ACK => Ok(Reply::Taken),
+        QUITTING => Ok(Reply::Quitting),
+        _ => Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "primary instance did not acknowledge forwarded message",
+        )),
+    }
+}
+
+/// Hands a launch to the app, or tells it the app is quitting.
+#[cfg(any(unix, windows))]
+fn answer(
+    mut stream: impl io::Write,
+    urls: Vec<String>,
+    flags: &Flags,
+    tx: &mpsc::UnboundedSender<SecondInstance>,
+) {
+    let reply = if flags.quitting.load(Ordering::Acquire) {
+        QUITTING
+    } else if tx.unbounded_send(SecondInstance { urls }).is_ok() {
+        ACK
+    } else {
+        return;
+    };
+    let _ = stream.write_all(format!("{reply}\n").as_bytes());
+    let _ = stream.flush();
 }
 
 #[cfg(unix)]
-enum ForwardError {
-    Stale,
-    Io(io::Error),
-}
-
-#[cfg(unix)]
-fn try_forward_unix(socket_path: &Path, urls: &[String]) -> Result<(), ForwardError> {
+fn try_forward_unix(socket_path: &Path, urls: &[String]) -> io::Result<Reply> {
     use std::os::unix::net::UnixStream;
 
-    let mut stream = match UnixStream::connect(socket_path) {
-        Ok(s) => s,
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-            ) =>
-        {
-            return Err(ForwardError::Stale);
-        }
-        Err(err) => return Err(ForwardError::Io(err)),
-    };
+    let mut stream = UnixStream::connect(socket_path)?;
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
     let msg = UnixWireMessage {
         urls: urls.to_vec(),
     };
-    let mut payload = serde_json::to_vec(&msg)
-        .map_err(|e| ForwardError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
+    let mut payload =
+        serde_json::to_vec(&msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     payload.push(b'\n');
-    stream.write_all(&payload).map_err(ForwardError::Io)?;
-    stream.flush().map_err(ForwardError::Io)?;
-
-    let mut ack = String::new();
-    let mut reader = BufReader::new(stream.take(64));
-    reader.read_line(&mut ack).map_err(ForwardError::Io)?;
-    if ack.trim() == ACK {
-        Ok(())
-    } else {
-        Err(ForwardError::Io(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "primary instance did not acknowledge forwarded message",
-        )))
-    }
+    stream.write_all(&payload)?;
+    stream.flush()?;
+    read_reply(stream)
 }
 
 #[cfg(unix)]
 fn run_unix_listener(
     listener: std::os::unix::net::UnixListener,
-    shutdown: Arc<AtomicBool>,
+    flags: Flags,
     tx: mpsc::UnboundedSender<SecondInstance>,
 ) {
     for incoming in listener.incoming() {
-        if shutdown.load(Ordering::Acquire) {
+        if flags.shutdown.load(Ordering::Acquire) {
             break;
         }
-        let Ok(mut stream) = incoming else {
-            if shutdown.load(Ordering::Acquire) {
+        let Ok(stream) = incoming else {
+            if flags.shutdown.load(Ordering::Acquire) {
                 break;
             }
             continue;
@@ -399,10 +509,7 @@ fn run_unix_listener(
         let Ok(msg) = serde_json::from_str::<UnixWireMessage>(line.trim()) else {
             continue;
         };
-        if tx.unbounded_send(SecondInstance { urls: msg.urls }).is_ok() {
-            let _ = stream.write_all(b"ok\n");
-            let _ = stream.flush();
-        }
+        answer(&stream, msg.urls, &flags, &tx);
     }
 }
 
@@ -433,16 +540,37 @@ pub fn acquire_tcp_at(lock_path: &Path, urls: Vec<String>) -> io::Result<Acquire
         std::fs::create_dir_all(parent)?;
     }
 
-    for attempt in 0..MAX_ACQUIRE_ATTEMPTS {
-        if let Ok(raw) = std::fs::read_to_string(lock_path)
-            && let Ok(lock) = serde_json::from_str::<WindowsLockFile>(&raw)
-            && try_forward_tcp(lock.port, &lock.token, &urls).is_ok()
-        {
-            return Ok(Acquire::Secondary);
+    let mut attempts = 0;
+    let mut wait = QuitWait::default();
+    loop {
+        if let Ok(raw) = std::fs::read_to_string(lock_path) {
+            let reply = serde_json::from_str::<WindowsLockFile>(&raw)
+                .map_err(io::Error::from)
+                .and_then(|lock| try_forward_tcp(lock.port, &lock.token, &urls));
+            match reply {
+                Ok(Reply::Taken) => return Ok(Acquire::Secondary),
+                Ok(Reply::Quitting) => {
+                    wait.begin();
+                    if wait.goes_on() == Some(false) {
+                        return Ok(given_up());
+                    }
+                    std::thread::sleep(RETRY);
+                    continue;
+                }
+                Err(_) => {
+                    // The previous owner is gone, unless another launch has
+                    // written its own file since (or is still writing it).
+                    std::thread::sleep(RETRY);
+                    match std::fs::read_to_string(lock_path) {
+                        Ok(now) if now != raw => continue,
+                        Ok(_) => {
+                            let _ = std::fs::remove_file(lock_path);
+                        }
+                        Err(_) => {}
+                    }
+                }
+            }
         }
-
-        // Either no lock file exists or the previous owner is gone.
-        let _ = std::fs::remove_file(lock_path);
 
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let port = listener.local_addr()?.port();
@@ -464,17 +592,18 @@ pub fn acquire_tcp_at(lock_path: &Path, urls: Vec<String>) -> io::Result<Acquire
                 drop(file);
 
                 let (tx, rx) = mpsc::unbounded();
-                let shutdown = Arc::new(AtomicBool::new(false));
-                let thread_shutdown = Arc::clone(&shutdown);
+                let flags = Flags::default();
+                let (accepting, seen) = (listener.try_clone()?, flags.clone());
                 let thread = std::thread::Builder::new()
                     .name("claudius-single-instance".to_owned())
-                    .spawn(move || run_tcp_listener(listener, token, thread_shutdown, tx))?;
+                    .spawn(move || run_tcp_listener(accepting, token, seen, tx))?;
                 return Ok(Acquire::Primary {
                     guard: InstanceGuard {
                         inner: GuardInner::Windows {
                             lock_path: lock_path.to_path_buf(),
                             port,
-                            shutdown,
+                            listener,
+                            flags,
                             thread: Some(thread),
                         },
                     },
@@ -483,25 +612,18 @@ pub fn acquire_tcp_at(lock_path: &Path, urls: Vec<String>) -> io::Result<Acquire
             }
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
                 // Lost a race to another starting instance; retry and forward.
-                if attempt + 1 == MAX_ACQUIRE_ATTEMPTS {
+                attempts += 1;
+                if attempts == MAX_ACQUIRE_ATTEMPTS {
                     return Err(err);
                 }
             }
             Err(err) => return Err(err),
         }
     }
-
-    Err(io::Error::new(
-        io::ErrorKind::AddrInUse,
-        format!(
-            "could not acquire or forward to single-instance lock at {}",
-            lock_path.display()
-        ),
-    ))
 }
 
 #[cfg(windows)]
-fn try_forward_tcp(port: u16, token: &str, urls: &[String]) -> io::Result<()> {
+fn try_forward_tcp(port: u16, token: &str, urls: &[String]) -> io::Result<Reply> {
     use std::net::{SocketAddr, TcpStream};
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -518,33 +640,22 @@ fn try_forward_tcp(port: u16, token: &str, urls: &[String]) -> io::Result<()> {
     payload.push(b'\n');
     stream.write_all(&payload)?;
     stream.flush()?;
-
-    let mut ack = String::new();
-    let mut reader = BufReader::new(stream.take(64));
-    reader.read_line(&mut ack)?;
-    if ack.trim() == ACK {
-        Ok(())
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "primary instance did not acknowledge forwarded message",
-        ))
-    }
+    read_reply(stream)
 }
 
 #[cfg(windows)]
 fn run_tcp_listener(
     listener: std::net::TcpListener,
     expected_token: String,
-    shutdown: Arc<AtomicBool>,
+    flags: Flags,
     tx: mpsc::UnboundedSender<SecondInstance>,
 ) {
     for incoming in listener.incoming() {
-        if shutdown.load(Ordering::Acquire) {
+        if flags.shutdown.load(Ordering::Acquire) {
             break;
         }
-        let Ok(mut stream) = incoming else {
-            if shutdown.load(Ordering::Acquire) {
+        let Ok(stream) = incoming else {
+            if flags.shutdown.load(Ordering::Acquire) {
                 break;
             }
             continue;
@@ -565,10 +676,7 @@ fn run_tcp_listener(
         if msg.token != expected_token {
             continue;
         }
-        if tx.unbounded_send(SecondInstance { urls: msg.urls }).is_ok() {
-            let _ = stream.write_all(b"ok\n");
-            let _ = stream.flush();
-        }
+        answer(&stream, msg.urls, &flags, &tx);
     }
 }
 
@@ -720,6 +828,38 @@ mod tests {
             panic!("launch after clean shutdown should be primary");
         };
         assert!(sock.exists());
+        drop(guard);
+        assert!(!sock.exists());
+    }
+
+    /// GF851: a launch during the quit waits for its end, then is an app like
+    /// any other.
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_during_the_quit_takes_over_once_it_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("quit.sock");
+        let Acquire::Primary { guard, mut rx } = acquire_unix_at(&sock, vec![]).unwrap() else {
+            panic!("first launch should be primary");
+        };
+        guard.quitting().begin();
+
+        let (tx, second) = std::sync::mpsc::channel();
+        let path = sock.clone();
+        std::thread::spawn(move || tx.send(acquire_unix_at(&path, vec![])));
+        let early = second.recv_timeout(Duration::from_millis(400));
+        assert!(early.is_err(), "the second launch waits for the quit");
+        assert!(rx.try_recv().is_err(), "the quitting app opens nothing");
+
+        drop(guard);
+        let took = second.recv_timeout(Duration::from_secs(20)).unwrap();
+        let Ok(Acquire::Primary { guard, mut rx }) = took else {
+            panic!("the second launch should be primary after the quit");
+        };
+        // The first one's end left the second one's socket alone.
+        let third = acquire_unix_at(&sock, vec![]).unwrap();
+        assert!(matches!(third, Acquire::Secondary));
+        assert!(rx.try_recv().is_ok());
         drop(guard);
         assert!(!sock.exists());
     }
