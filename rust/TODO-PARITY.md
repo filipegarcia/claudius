@@ -2368,7 +2368,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Backend 2 lane; Rust only, the TS stays as it is. Newest messages first, then the stall and unreadable files, then moved and linked folders and chats in use elsewhere.
   - Done 2027-01-01 in 0e5a6889b and 9ad78869a. Full check: fmt and clippy clean in both workspaces, 2,391 backend and 7,343 native tests passed.
 - [~] **GF1124** Security hardening for pictures in the native app, a follow-up to GF911. Medium priority. Details are held locally.
-- [ ] **GF1125** Native: the split pane and the pop-outs still lack the session header with goal and Cmd+Opt+T rename, the status line, the context warning with resume-from-summary, the feedback survey and the skipped-session notice. Low to medium priority, large; the rest of GF43 and GF47.
+- [~] **GF1125** Native: the split pane and the pop-outs still lack the session header with goal and Cmd+Opt+T rename, the status line, the context warning with resume-from-summary, the feedback survey and the skipped-session notice. Low to medium priority, large; the rest of GF43 and GF47.
 - [~] **GF1126** A native test run can hang: the scheduler the UI tests use (`gpui-pre-scheduler` 0.3.12, `test_scheduler.rs`) takes two locks in one order in `block_until` and in the other when a background thread schedules work. Tests only; the app uses the system's scheduler. Medium priority, as it can stop a CI job. Found by a hung `quit_drafts` on 2027-01-01. Accept: a vendored copy reads `timeout_ticks` before it takes the random generator, and a test that schedules from threads during a blocking wait ends every time.
 - [x] **GF1122** Native: pictures still held after they are gone from view: a chat's own byte limit and release when another tab is shown, workspace icons, and pictures in plain Markdown. Low to medium priority (memory); the rest of GF669, with GF647. Accept: after switching away from a chat with 50 pictures the decoded ones are freed, measured.
   - Plan (claimed 2027-01-01): free the pictures of a chat that is not shown, workspace icons and pictures in plain Markdown. Rust and native only.
@@ -3445,14 +3445,14 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 2 lane; the native app only. Lost or misplaced text first, then prompts and notifications that lead nowhere, then keys.
   - Fixed in 9c6d5334e. Not tried with a real sleep or network change.
   - Done 2027-01-01 in 9c6d5334e. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
-- [ ] **GF453** Remote: Import's "Pick new folder…" opens this computer's folder dialog, not the server's. Medium priority. Found by GA51.
+- [~] **GF453** Remote: Import's "Pick new folder…" opens this computer's folder dialog, not the server's. Medium priority. Found by GA51.
   - TS: `DirectoryPicker` in `ImportHealDialog.tsx`. Rust: `pick_heal_folder` in `settings/backup_view.rs`. Accept: the server's folders are listed, as in New workspace, in every mode.
-- [ ] **GF454** Remote: state saved for one server is used on another (community consent and nickname, last page), and two open apps overwrite each other's saved state. Medium priority. Found by GA51.
+- [~] **GF454** Remote: state saved for one server is used on another (community consent and nickname, last page), and two open apps overwrite each other's saved state. Medium priority. Found by GA51.
   - Rust: one file for all, `default_path` and `flush` in `claudius-app/src/store.rs`. Accept: consent given on A sends no `PUT /api/community/prefs` to B, and two open apps keep both sets of changes.
-- [ ] **GF455** Remote: nothing shows which server is in use or that its version differs, and the start-up message is wrong. Medium priority. Found by GA51.
+- [~] **GF455** Remote: nothing shows which server is in use or that its version differs, and the start-up message is wrong. Medium priority. Found by GA51.
   - Accept: the window shows the server's address in remote mode, another version gives one clear notice, and the message is correct.
   - GA69: no version check exists in either direction; the table of what breaks is in GA69's part 2. A server before 0.3.324 refuses saved settings, and nothing is lost.
-- [ ] **GF456** Remote, low to medium priority: Community uses this computer's chat server, and on Linux and Windows a launch for a remote server is ignored while the app is open. Found by GA51.
+- [~] **GF456** Remote, low to medium priority: Community uses this computer's chat server, and on Linux and Windows a launch for a remote server is ignored while the app is open. Found by GA51.
 - [x] **GF458** Security fixes, native only, medium to high priority. Details are held locally until they are fixed. Found by GA51.
   - Plan (claimed 2026-12-31): with GF459, all but its first part, which needs its own change afterwards.
   - Fixed 2026-12-31 and reviewed (commits stacked on GF401: 82b16e61e, e4f725e7d, ac3bd3056, 307145118); own run 2,279 passed, 0 failed, fail-first proven; not yet pushed. Still open here: S1.
@@ -3476,7 +3476,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Accept: focus a change's checkbox and press each key: nothing happens; ↑/↓ behave as on the web.
 - [ ] **GF481** Switch tab before the session of a Git conflict's "open in chat" is created, and that session gets its prompt but no tab: it should appear only on the Sessions page. Low priority, by reading only. Found while fixing GF317.
   - Accept: delay the create, switch tab, let it finish: the new session has a tab in the strip and the current tab doesn't change.
-- [ ] **GF492** Dates, clock times and grouped numbers are always US English in the native app, in about 20 places; the web follows the browser's language. 6 December reads `12/6/2026`. Medium to low priority, by reading only. Found by GA49.
+- [~] **GF492** Dates, clock times and grouped numbers are always US English in the native app, in about 20 places; the web follows the browser's language. 6 December reads `12/6/2026`. Medium to low priority, by reading only. Found by GA49.
   - Cause: a separate fixed-format copy in each crate (table in GA49). Fix: one locale module (language, region, hour cycle) set at start, compared with recorded `Intl` output before choosing an engine. Money, `toFixed` values, cron text and `YYYY-MM-DD` keys stay fixed, as on the web. PORT_PLAN.md records en-US dates as deliberate for Usage and Release notes: correct both lines with the fix.
   - First settle which language and clock Chrome and Electron use on a Mac. Accept: a golden from Node for en-US, en-GB, de-DE, pt-PT and ja-JP with midnight, noon and clock changes; every formatter matches; en-US doesn't change.
 - [~] **GF493** When a rename from the chat header fails, the native app closes the box, shows no error and loses the typed title. Medium to low priority; do it with GF384 and GF308. Found by GA49.
@@ -3548,10 +3548,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Claimed 2026-12-31 with GF580.
   - Fixed and reviewed 2026-12-31, not pushed yet: fixed, tests in `permission_reading.rs`. Waits for the combined check.
   - Done 2026-12-31 (`3e53f58af`): the rule line and long names wrap in the card. Tests: `permission_reading.rs`.
-- [ ] **GF606** macOS: the area that drags the window doesn't follow the zoom. Zoomed out, dragging a tab by its top half can move the window; zoomed in, the lower part of the title bar doesn't drag. Medium priority. Found by GA93, by reading.
+- [~] **GF606** macOS: the area that drags the window doesn't follow the zoom. Zoomed out, dragging a tab by its top half can move the window; zoomed in, the lower part of the title bar doesn't drag. Medium priority. Found by GA93, by reading.
   - Cause: `app_owns_titlebar_drag` is never set, so macOS uses its own fixed area; `zoom.rs`'s test reads a value macOS ignores. Fix: set it in `main_window_options` and `chat_window_options` and use the Linux move gesture. Settle first on a real screen, at level -2.
   - Accept: at levels -2, 0, 1 and 4 a press and move on the bar starts one window move, on a tab none; a double-click zooms once.
-- [ ] **GF607** macOS, zoomed out: Back and Forward slide under the window's close, minimize and full screen buttons, so a click on Back can minimize the window. Medium priority; do it with GF606. Found by GA93, by arithmetic.
+- [~] **GF607** macOS, zoomed out: Back and Forward slide under the window's close, minimize and full screen buttons, so a click on Back can minimize the window. Medium priority; do it with GF606. Found by GA93, by arithmetic.
   - Rust: `padding_left()` in `traffic_lights.rs` is 78 logical px; it needs `max(78, 78 / zoom)`. Accept: at levels -3, -2, -1, 0 and 4 Back's left edge is at least 78 points from the window's edge, the title in a pop-out too.
 - [ ] **GF608** Linux on Wayland: HTML previews and the in-app browser can't open at any zoom; a link opens a window that closes at once. Medium priority, before Linux packages (U20h), after GF610. Found by GA93, by reading.
   - Fix: start in X11 mode, or keep Wayland and use the system browser. Accept: a preview shows its page or a clear message, and a link always opens somewhere.
@@ -3693,7 +3693,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA125: a title with a line break is rewritten too by opening and leaving it (native only), and one with spaces at an end in both versions; compare with the text the box was filled with.
   - Plan (claimed 2026-12-31): Native 2 lane; first the ones that lose or change data, then what the split pane and the pop-outs still lack.
   - Done 2027-01-01 in 16e952075. Full check: fmt and clippy clean in both workspaces, 2,391 backend and 7,343 native tests passed.
-- [ ] **GF761** "Add to-dos" shows a long pasted text whole but sends Claude only the first 200 characters; the feedback comment has no 1,000 limit. Medium to low priority. Found by GA123, by reading.
+- [~] **GF761** "Add to-dos" shows a long pasted text whole but sends Claude only the first 200 characters; the feedback comment has no 1,000 limit. Medium to low priority. Found by GA123, by reading.
   - TS: `maxLength` in `AddTodosForm.tsx` and `FeedbackBanner.tsx`. Native: `row_changed` in `claudius-panels/src/view.rs`, `submit_feedback_banner` in `chat_surface_banners.rs`. One shared limited field, in UTF-16 units, never splitting a pair.
   - Accept: after a paste the field shows what is sent; an emoji across the limit is dropped whole.
 - [x] **GF770** Native Settings: pressing Enter in a box you didn't change, then Save, can damage the stored value: a glob with a comma in braces is split in two, a value with line breaks is joined, a value of the wrong type is deleted. Medium to low priority; before or with GF233, which would otherwise do this without Enter. Found by GA125, by reading.
@@ -3709,7 +3709,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Native: `LocalStore::open` and `flush` in `claudius-app/src/store.rs`; the first chat view of each launch triggers the write. A browser keeps each key apart.
   - Accept: with a cut file, a copy is kept beside it before anything is written; with a read error other than "not found" nothing is written; values that aren't text survive a save.
   - GA122: any read error (EMFILE, EACCES, EIO) counts as an empty file, not only a damaged one; a failed `flush` is dropped silently and leaves its temp file.
-- [ ] **GF813** Native dictation with a muted microphone stops after 2 s with "Microphone permission denied", though it is allowed. Low to medium priority. Found by GA132, by reading; that a muted device sends only zeros needs a real Mac.
+- [~] **GF813** Native dictation with a muted microphone stops after 2 s with "Microphone permission denied", though it is allowed. Low to medium priority. Found by GA132, by reading; that a muted device sends only zeros needs a real Mac.
   - TS: `lib/client/useVoice.ts` shows that text only for `NotAllowedError`. Native: `Heard::Silent` becomes `CaptureError::Denied` in `claudius-audio-mac/src/mic.rs`; the test `only_silence_reads_as_a_refused_mic_and_releases_it` records it.
   - Accept: when allowed and only zeros arrive, the message says that no sound is arriving, or recording goes on; a real refusal keeps today's text.
 - [ ] **GF817** About 105 native pixel checks pass when Metal is missing, so CI could stay green with no pixels tested. Low priority. Found by GA132. Accept: with a "Metal required" variable set in the macOS job of `rust-app.yml`, a missing renderer fails the run.
@@ -3747,10 +3747,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch of high-priority native faults outside the restored tabs and the split pane.
   - Fixed in cc01587c3.
   - Done 2026-12-31 in cc01587c3 and e03508005. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF848** The in-app browser ignores the keyboard until you click in the page. Low to medium priority; with GF350 and GF571. Found by GA143, by reading. Accept: open a long page from a link and press Space: it scrolls, also after another window had the focus.
+- [~] **GF848** The in-app browser ignores the keyboard until you click in the page. Low to medium priority; with GF350 and GF571. Found by GA143, by reading. Accept: open a long page from a link and press Space: it scrolls, also after another window had the focus.
 - [ ] **GF849** Unconfirmed: a preview coming into view may bring Claudius in front of another app, because wry activates the app each time it makes a web view. Low priority. Found by GA143, by reading; needs a Mac. Accept: making a preview never changes the active app.
   - GA145: only a patch of wry can prevent it; vendor wry if a Mac confirms this, or before Linux and Windows ship.
-- [ ] **GF850** Helper Claude runs (commit message, recap, model probe) get no stop signal when the native app quits. Low to medium priority; with GF185 and GF739. Found by GA143, by reading.
+- [~] **GF850** Helper Claude runs (commit message, recap, model probe) get no stop signal when the native app quits. Low to medium priority; with GF185 and GF739. Found by GA143, by reading.
   - TS: the SDK's exit handler signals every CLI. Native: `Engine::shutdown` in `claudius-app/src/engine.rs` ends the scheduler, previews and sessions only, and on macOS the runtime is never dropped, so `kill_on_drop` doesn't run (PORT_PLAN says it does). Accept: with a fake CLI that ignores closed pipes, quitting during a commit message leaves no such process.
 - [ ] **GF851** Linux and Windows: starting the native app again while it quits starts a second engine on the same data, for up to 5 s. Low priority; before U20h. Found by GA143, by reading: `main.rs` releases the single-instance lock before the engine stops. Accept: with a CLI that needs 3 s to stop, a second start opens a working window and two engines never run together.
 - [x] **GF852** In the in-app browser `alert()`, `confirm()` and `prompt()` do nothing, so a site's "Delete?" question always answers no. Low to medium priority; with GF855. Found by GA143, by reading. Accept: `confirm()` asks, naming the site, and OK returns true.
@@ -3766,7 +3766,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch of high-priority native faults outside the restored tabs and the split pane.
   - Fixed in d8722ea5f.
   - Done 2026-12-31 in d8722ea5f. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF868** Cmd+Z and Shift+Cmd+Z don't work in web pages, and in a save dialog they may undo in the draft behind it. Low to medium priority, macOS only; with GF571 and GF847. Found by GA145, by reading: gpui-macos maps Undo and Redo to its own action, Electron sends `undo:` and `redo:` to whatever has the keyboard. Accept: both work in a page's text field and in the message box, and never change the draft from a save dialog.
+- [~] **GF868** Cmd+Z and Shift+Cmd+Z don't work in web pages, and in a save dialog they may undo in the draft behind it. Low to medium priority, macOS only; with GF571 and GF847. Found by GA145, by reading: gpui-macos maps Undo and Redo to its own action, Electron sends `undo:` and `redo:` to whatever has the keyboard. Accept: both work in a page's text field and in the message box, and never change the draft from a save dialog.
 - [x] **GF869** A page's file chooser in the in-app browser blocks every Claudius window and ignores the accepted file types. Low priority; with GF852 and GF855. Found by GA145, by reading. Accept: with it open the main window still takes typing; closing the browser window closes it; the type filter works.
   - GA147: quitting with it open should work (flag and script, not run with a real chooser).
   - Fixed 2026-12-31 on macOS, reviewed, waiting for the third batch's full check: `claudius-webview` 24 and `claudius-app` 1,313 tests pass, and both hidden WebKit checks. Open: the steps on a real Mac (GA19).
