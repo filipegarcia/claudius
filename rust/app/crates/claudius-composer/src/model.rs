@@ -1321,7 +1321,8 @@ impl Composer {
     ///
     /// Kept: the `cleared:<id>` keys (the window's `sessionStorage`
     /// outlives the page), the messages still on their way (one that comes
-    /// back undelivered goes to its session's draft, GF177), and the
+    /// back undelivered goes to its session's draft, GF177), a Clear whose
+    /// new session is on its way (it remembers the old one), and the
     /// request ids, so a reply to any other request the old mount made
     /// finds nothing here (a React state setter on an unmounted component
     /// does nothing). [`Self::text_rev`] moves on, so
@@ -1338,6 +1339,8 @@ impl Composer {
                     ..
                 } => Some((token, then)),
                 CallThen::Goal { delivered, .. } => delivered.map(|d| (token, *d)),
+                // The page writes `cleared:<new>` whatever it draws by then.
+                CallThen::Native(Then::Cleared { .. }) => Some((token, then)),
                 CallThen::Pick | CallThen::Native(_) => None,
             })
             .collect();

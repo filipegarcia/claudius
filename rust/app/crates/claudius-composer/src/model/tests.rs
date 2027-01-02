@@ -489,6 +489,19 @@ fn the_first_escape_is_never_a_double() {
 }
 
 #[test]
+fn a_clear_remembers_the_old_session_over_a_remount() {
+    // Clear closes the only tab: the page draws no box until the new
+    // session's tab is there, and the next box is a new one.
+    let mut c = Composer::new();
+    c.set_session_storage(Arc::new(MemSessionStorage::default()));
+    c.bind(Some("s1"));
+    let t = token(&c.clear_session());
+    c.remount();
+    c.call_resolved(t, Some(json!("s2")), 0.0);
+    assert_eq!(c.cleared_from("s2").as_deref(), Some("s1"));
+}
+
+#[test]
 fn a_remount_drops_the_old_mounts_replies_and_keeps_the_window_storage() {
     // U07n: a reply to a request the old PromptInput made lands on an
     // unmounted component (its state setter does nothing); the
