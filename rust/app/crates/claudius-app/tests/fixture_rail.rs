@@ -741,7 +741,9 @@ fn the_context_bar_says_the_tokens_and_the_window() {
             s.pending = false;
             s.replaying = false;
         });
-        chat.reply(
+        // Goes before the fixture's own reading, set as the session shows.
+        chat.reply_to(
+            "GET",
             &claudius_status::picker::context_url(ids::DEMO),
             200,
             json!({ "percentage": 62.0, "totalTokens": 124_000, "maxTokens": 200_000 }),

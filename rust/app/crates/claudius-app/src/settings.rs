@@ -2612,6 +2612,7 @@ impl SettingsScreen {
             row = row.child(
                 div()
                     .id(SharedString::from(format!("env-remove-{index}")))
+                    .debug_selector(move || format!("env-remove-{index}"))
                     // page.tsx:933-943: named by its `title`.
                     .pressable(Role::Button, "Remove", c.accent)
                     .flex_none()

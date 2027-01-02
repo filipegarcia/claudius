@@ -1456,7 +1456,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Mirrored TS quirks: the quit window counts exactly 2500 ms as inside (`<=`); Quit, Hide and Minimize are fixed chords, not rebindable; the HUD says "⌘Q" on every platform. The shortcuts card's badge (U18a3) follows `electronMenuOwned`, so Command Palette, Toggle Sidebar and Keyboard Shortcuts have a menu item and no badge, and Reload and the developer tools have the badge and no menu item; Toggle fullscreen's chip shows ⌘F, so it and Find session show as colliding by default.
 
 **Shell-level page screenshots (U36)**
-- Gaps: the native window has no minimum size (U36a); the Memory page's narrow editor column clips its tab row in both apps (U36b); no shot shows the composer and status line (U36e). Left as the TS: at narrow width the new-workspace footer scrolls with the form, the nav rail clips at 600 px high, the hooks search placeholder clips.
+- Gaps: the native window has no minimum size (U36a); the Memory page's narrow editor column clips its tab row in both apps (U36b); no shot shows the composer and status line (U36e). Left as the TS: at narrow width the new-workspace footer scrolls with the form, the nav rail clipped at 600 px high (it scrolls since GF584), the hooks search placeholder clips.
 
 **Native updater and packaging (U19, U20; the updater built and wired into Settings, U19b–U19f)**
 - The contract to keep: every mac client self-replaces from `github.com/filipegarcia/claudius` releases (`/releases/latest` JSON → tag → `download/<tag>/latest-mac.yml`, `semver` plus the `.N` re-release counter, sha512 base64 per zip, the swap script and the pending marker). The native app is to read a sibling `latest-native-mac.yml` in the same shape, so `latest-mac.yml` stays Electron's (decided by U19a).
@@ -1993,6 +1993,55 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
     most 760 px, the part the list has measured (GF614, GF627).
   - The page's Clear outlives the message box: a remount keeps the pending
     `Then::Cleared`, so the new session still offers the old one.
+  - On another computer's server (`CLAUDIUS_APP_REMOTE`) the app keeps a state
+    file of its own, `local-storage-<hash>.json`, started once with the
+    appearance and keyboard keys; the title bar names the server, a notice says
+    when the versions differ, and the settings import lists the server's
+    folders. `GET /api/community/admin/check` also sends `x-claudius-version`
+    and `x-claudius-chat-server` (Rust only). Linux and Windows run one app per
+    server (GF453 to GF456).
+  - macOS: the app starts title bar drags itself, as the system's drag area
+    ignores the zoom (GF606). Edit > Undo and Redo go to what has the keyboard
+    (GF868), and an in-app browser page has it from the start (GF848). A
+    microphone that gives only silence reports "No sound" (GF813).
+  - Each pane and pop-out has its own overlay; the palette and the cheatsheet
+    cover the window (GF570). A pop-out that can't open keeps its tab and text
+    (GF106); its menu prompts start the chat in the main window, in the
+    pop-out's workspace, and ask first if text would be lost (GF524).
+  - Generate, Commit, Commit & Push and a patch finish after the Git page is
+    left, and a failure shows on the next visit; a workspace switch still cuts
+    them off (GF169). A workspace form closed during a save that fails comes
+    back with its error (GF180).
+  - "Stop all" and "Close all" act on what their question counted; a
+    notification clicked under a question is followed after the answer (GF201).
+  - Both rails scroll in a short window (GF584), and the workspace form's model
+    picker moves up to fit (GF583). Boxes that scroll up and down draw a thin
+    bar over their content, taking no room (GF617).
+  - Read-only text is selectable through `claudius_gpui_theme::selectable`, in
+    paint order; the vendored gpui-base makes `in_paint_order` public (GF269).
+  - Off the Mac, the other windows have the key context `ClaudiusWindow` with
+    the menu's chords, Close, Preferences, Open Workspace and the palette
+    (GF348). A focus that is lost goes to the open overlay, then to the Git,
+    Sessions or Files page, then to the shell (GF476).
+  - Popping out a workspace's only tab leaves no session open; coming back to
+    the chat starts a new one (GF329). A new chat's `?prompt=` that gets no
+    reply goes to that session's message box or stored draft, retried for 5
+    minutes (GF518).
+  - Until the transcript is answered the chat shows "Catching up" without the
+    message box (GF31). The update check after a missing file uses the check's
+    own tag, and its 6-hour timer the wall clock (GF118). The port of the Next
+    behind the Rust server is never offered to a preview (GF425).
+  - Cost limits start empty when the folder changes (GF205); a failed read of
+    the detail level is tried again when the chat next shows (GF142).
+  - Exports, backups and patches are written beside the target and renamed, and
+    a patch counts as saved only then (GF186). Debug builds don't open "What's
+    new" by themselves (GF24).
+  - A panic leaves its time, version, source line and first line in
+    `native-app/panic.log` (owner only, 50 entries a run, set aside at 64 KB),
+    without quoted text or paths (GF853).
+  - A link to a file outside the workspace is one unbreakable plain text;
+    reference links still look like links (GF277). Right-to-left text covers
+    the question card only (GF134).
   - HTML previews are shown on macOS only (GF932). `gpui-pre-scheduler` is
     vendored for the order of its locks, tests only (GF1126).
 
