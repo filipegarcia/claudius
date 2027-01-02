@@ -578,7 +578,8 @@ fn tab_scrolls_the_focused_field_into_the_body() {
     ui.settle();
     let screen = ui.screen.clone();
     let text = |f| ui.cx.read(|cx| screen.read(cx).input_text(last, f, cx));
-    assert_eq!(text(Field::Context).unwrap().len(), "Global".len() + 1);
+    // Tab selected its text, as in the browser (GF630).
+    assert_eq!(text(Field::Context).as_deref(), Some("x"));
     assert_eq!(
         text(Field::Command).as_deref(),
         Some("app:toggleTranscript")

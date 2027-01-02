@@ -559,6 +559,8 @@ fn the_editor_remounts_from_raw_when_another_skill_opens() {
     p.select(SkillScope::Project, "p1");
     assert_eq!(p.editor.as_ref().unwrap().draft, "changed");
     p.select(SkillScope::Project, "p2");
+    assert_eq!(p.editor.as_ref().unwrap().draft, "changed", "asks first");
+    p.answer_confirm(true);
     let e = p.editor.as_ref().unwrap();
     assert_eq!(
         (e.draft.as_str(), e.dirty, e.saving),
