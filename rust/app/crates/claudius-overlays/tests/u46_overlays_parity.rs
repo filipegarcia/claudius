@@ -847,7 +847,7 @@ mod views {
     /// GF126: many repos' tabs scroll sideways, by the wheel and by Tab.
     #[test]
     fn a_long_repo_strip_scrolls() {
-        let mut app = app();
+        let app = app();
         probe::enable();
         let fx = Arc::new(FixtureOverlayData::demo());
         let repos: Vec<_> = (0..20)
