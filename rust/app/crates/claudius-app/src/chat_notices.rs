@@ -203,6 +203,11 @@ struct MemoryCheck {
 }
 
 impl MemoryNotice {
+    /// A new page load: a warning dismissed on the last one shows again.
+    pub(crate) fn loaded(&mut self) {
+        self.dismissed.clear();
+    }
+
     pub(crate) fn drop_pane(&mut self, at: PaneId) {
         self.panes.remove(&at);
     }

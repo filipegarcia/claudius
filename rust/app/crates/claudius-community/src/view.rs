@@ -87,8 +87,8 @@ pub use admin::AdminSelect;
 use crate::data::CommunityData;
 use crate::notify::CacheOp;
 use crate::page::{
-    Chat, CommunityPage, Dialog, LS_MESSAGES, Local, PERSIST_DEBOUNCE_MS, PRESENCE_POLL_MS, Reply,
-    Req,
+    AdminAction, Chat, CommunityPage, Dialog, LS_MESSAGES, Local, PERSIST_DEBOUNCE_MS,
+    PRESENCE_POLL_MS, Reply, Req,
 };
 use crate::types::{self, Consent, Message, Segment};
 
@@ -101,6 +101,9 @@ pub enum CommunityEvent {
     External(String),
     /// The header's bell (`toggleNotifications`): the notifier flips it.
     ToggleNotifications,
+    /// An `alert()` for a moderation call that failed after the page was
+    /// left (GF181).
+    Alert(String),
 }
 
 /// What the community notifications give the page
@@ -189,6 +192,9 @@ pub struct CommunityScreen {
     local: Local,
     mounted: Option<Mounted>,
     generation: u64,
+    /// The moderation calls of pages that were left: the page's generation,
+    /// the ticket and what it does.
+    left: Vec<(u64, u64, AdminAction)>,
     stream: Option<Task<()>>,
     presence: Option<Task<()>>,
     persist: Option<Task<()>>,
@@ -243,6 +249,7 @@ impl CommunityScreen {
             local,
             mounted: None,
             generation: 0,
+            left: Vec::new(),
             stream: None,
             presence: None,
             persist: None,
@@ -336,6 +343,9 @@ impl CommunityScreen {
         match (shown, self.mounted.is_some()) {
             (false, true) => {
                 if let Some(mut m) = self.mounted.take() {
+                    let calls = m.page.take_admin_calls();
+                    let at = m.generation;
+                    self.left.extend(calls.into_iter().map(|(t, a)| (at, t, a)));
                     let _ = m.page.unmount();
                     self.local = m.page.local;
                 }
@@ -383,6 +393,14 @@ impl CommunityScreen {
     fn reply(&mut self, generation: u64, reply: Reply, cx: &mut Context<Self>) {
         if self.mounted.as_ref().map(|m| m.generation) == Some(generation) {
             self.act(|p| p.reply(reply), cx);
+        } else if let Reply::Admin(ticket, r) = reply
+            && let Some(i) = self
+                .left
+                .iter()
+                .position(|(at, t, _)| (*at, *t) == (generation, ticket))
+            && let Some(message) = self.left.remove(i).2.failed(&r)
+        {
+            cx.emit(CommunityEvent::Alert(message));
         }
     }
 

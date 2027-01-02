@@ -648,7 +648,11 @@ impl CommunityData for FixtureCommunityData {
                 body.map(|b| b.to_string()).unwrap_or_default()
             ),
         );
-        async { AdminReply::Ok }.boxed()
+        let key = format!("{method} {path}");
+        let state = self.state.lock().unwrap();
+        let error = state.admin_db.errors.iter().find(|(k, _)| *k == key);
+        let reply = error.map_or(AdminReply::Ok, |(_, e)| AdminReply::Failed(e.clone()));
+        async { reply }.boxed()
     }
 
     fn admin_data(

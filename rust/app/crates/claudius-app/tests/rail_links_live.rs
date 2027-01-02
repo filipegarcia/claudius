@@ -218,8 +218,7 @@ fn the_rail_s_links_run_over_the_in_process_engine() {
     settle(cx);
     assert!(cx.read(|cx| shell.read(cx).bash_viewer().is_none()));
     assert!(!drawn(cx, "bash-viewer"));
-    // It belongs to the chat it was opened on: off the chat route it
-    // isn't drawn (nor modal), and it's back with the chat.
+    // It goes with the chat page, and isn't back with it (GF397).
     click(cx, "bash-command-toolu_bg");
     assert!(drawn(cx, "bash-viewer"));
     shell.update(cx, |s, cx| {
@@ -230,9 +229,7 @@ fn the_rail_s_links_run_over_the_in_process_engine() {
     assert!(!drawn(cx, "bash-viewer"));
     shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
     settle(cx);
-    assert!(drawn(cx, "bash-viewer"), "back on the chat");
-    click(cx, "bash-viewer-close");
-    assert!(cx.read(|cx| shell.read(cx).bash_viewer().is_none()));
+    assert!(!drawn(cx, "bash-viewer"), "back on the chat");
     // The X and "Close" close it too.
     for close in ["bash-viewer-close", "bash-viewer-close-button"] {
         click(cx, "bash-command-toolu_bg");

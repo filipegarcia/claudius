@@ -458,6 +458,15 @@ impl Shell {
     pub fn select_tab_routed(&mut self, id: &str, cx: &mut Context<Self>) {
         // Back on the tab itself: it stays where it is.
         self.split.moving = None;
+        // The active tab, scrolled away or listed as hidden, comes back into
+        // view (`revealActive`; GF100).
+        let strip = self.state.chat_workspace().map(|ws| ws.id.clone());
+        let strip = strip.and_then(|ws| self.state.strip(&ws));
+        if strip.is_some_and(|s| s.active() == Some(id)) {
+            self.chrome.tab_scroll.manual_scroll = false;
+            self.refit();
+            cx.notify();
+        }
         for slot in [&mut self.chat, &mut self.split.chat].into_iter().flatten() {
             let failed = slot
                 .chat

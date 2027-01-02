@@ -109,13 +109,15 @@ impl WelcomeScreen {
             match out {
                 Out::Start => {
                     let fut = self.data.oauth_start();
-                    cx.spawn(async move |this, cx| {
+                    // The screen stays until it can open the page, also once
+                    // it was left.
+                    let screen = cx.entity();
+                    cx.spawn(async move |_, cx| {
                         let answer = fut.await;
-                        this.update(cx, |this, cx| {
+                        screen.update(cx, |this, cx| {
                             let outs = this.model.started(answer);
                             this.run(outs, cx);
-                        })
-                        .ok();
+                        });
                     })
                     .detach();
                 }

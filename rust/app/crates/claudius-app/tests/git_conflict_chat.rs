@@ -393,6 +393,15 @@ fn the_prompt_goes_to_its_own_session_whatever_is_open() {
             assert_eq!(server.inputs(B), [""; 0], "{what}");
             assert_eq!(server.inputs(A), [""; 0], "{what}");
             once(&server, &prompt, &what);
+            if to_tab {
+                // GF481: it has its tab, and the one shown stays.
+                let (tabs, active) = cx.read(|cx| {
+                    let strip = shell.read(cx).state().strip(HERE).unwrap();
+                    (strip.tabs().to_vec(), strip.active().map(str::to_owned))
+                });
+                let fresh = tabs.iter().filter(|t| *t == "fresh-1").count();
+                assert_eq!((fresh, active.as_deref()), (1, Some(B)), "{what}");
+            }
         }
     }
 }

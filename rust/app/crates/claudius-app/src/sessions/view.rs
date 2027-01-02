@@ -38,7 +38,7 @@ use gpui_kit::{
 
 use super::data::{SessionsChange, SessionsData};
 use super::detail::{COPY_RESET_MS, CopyState, DetailCall, DetailEffect, SessionDetail};
-use super::list::{EmptyState, ListEffect, RowView, SessionsList, badge_count};
+use super::list::{EmptyState, ListCall, ListEffect, RowView, SessionsList, badge_count};
 use super::transcript::{
     Block, COMPACTION_LABEL, Prose, Row, Shown, fold, prompt_prose, reply_prose, summary_parts,
 };
@@ -106,6 +106,9 @@ pub struct SessionsScreen {
     detail_workspace: String,
     /// Bumped with each new page: an answer for an older one is dropped.
     generation: u64,
+    /// Bumped where the TS loads another document: that stops what the page
+    /// before it was doing, which a route change doesn't (GF181).
+    document: u64,
     scope: Option<Scope>,
     search: Entity<InputState>,
     rename: Entity<InputState>,
@@ -224,6 +227,7 @@ impl SessionsScreen {
             page: Page::None,
             detail_workspace: String::new(),
             generation: 0,
+            document: 0,
             scope: None,
             search,
             rename,
@@ -467,8 +471,13 @@ impl SessionsScreen {
         });
     }
 
-    fn save(&mut self, filename: String, text: String, cx: &mut Context<Self>) {
-        let generation = self.generation;
+    /// Another document loaded (a workspace switch).
+    pub(crate) fn document_loaded(&mut self) {
+        self.document += 1;
+    }
+
+    /// Saves for the page of `generation`, which is told how it went.
+    fn save(&self, generation: u64, filename: String, text: String, cx: &mut Context<Self>) {
         let fixed = self.export_dir.clone();
         let dialog = fixed.is_none().then(|| {
             let dir = std::env::var_os("HOME")
@@ -521,16 +530,62 @@ impl SessionsScreen {
         .detach();
     }
 
+    fn new_chat(&self, text: String, cx: &mut Context<Self>) {
+        let shell = self.shell.clone();
+        cx.defer(move |cx| {
+            let start = |s: &mut Shell, cx: &mut Context<Shell>| {
+                s.start_new_chat_with_text(&text, cx);
+            };
+            shell.update(cx, start).ok();
+        });
+    }
+
+    /// What a reply does after its page (of `generation`) was left: the TS's
+    /// handlers run on, so the file, the copy and the page to open still
+    /// come. Its messages went with the page, and so does a refetch (GF181).
+    fn list_left(&mut self, generation: u64, effects: Vec<ListEffect>, cx: &mut Context<Self>) {
+        for effect in effects {
+            match effect {
+                ListEffect::Open(url) => self.open_url(url, cx),
+                ListEffect::Save { filename, text } => self.save(generation, filename, text, cx),
+                ListEffect::NewChat(text) => self.new_chat(text, cx),
+                ListEffect::Send(..) => {}
+            }
+        }
+    }
+
+    /// [`Self::list_left`] for a session's page.
+    fn detail_left(&mut self, generation: u64, effects: Vec<DetailEffect>, cx: &mut Context<Self>) {
+        for effect in effects {
+            match effect {
+                DetailEffect::Open(url) => self.open_url(url, cx),
+                DetailEffect::Save { filename, text } => self.save(generation, filename, text, cx),
+                DetailEffect::Copy(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                DetailEffect::Send(..) | DetailEffect::ScheduleCopyReset => {}
+            }
+        }
+    }
+
     fn run_list(&mut self, effects: Vec<ListEffect>, cx: &mut Context<Self>) {
         for effect in effects {
             match effect {
                 ListEffect::Send(call, request) => {
                     let fut = self.data.send(request);
-                    let generation = self.generation;
+                    let (generation, document) = (self.generation, self.document);
+                    let sender = self.list().map(|l| l.workspace_id().to_owned());
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await.map_err(|e| e.to_string());
                         this.update(cx, |this, cx| {
                             if this.generation != generation {
+                                let load = this.document != document;
+                                if let Some(id) = sender
+                                    && (!load || matches!(call, ListCall::Export { .. }))
+                                {
+                                    let more = SessionsList::new(&id, None).replied(call, reply);
+                                    this.list_left(generation, more, cx);
+                                }
                                 return;
                             }
                             if let Page::List(l) = &mut this.page {
@@ -543,16 +598,10 @@ impl SessionsScreen {
                     .detach();
                 }
                 ListEffect::Open(url) => self.open_url(url, cx),
-                ListEffect::Save { filename, text } => self.save(filename, text, cx),
-                ListEffect::NewChat(text) => {
-                    let shell = self.shell.clone();
-                    cx.defer(move |cx| {
-                        let start = |s: &mut Shell, cx: &mut Context<Shell>| {
-                            s.start_new_chat_with_text(&text, cx);
-                        };
-                        shell.update(cx, start).ok();
-                    });
+                ListEffect::Save { filename, text } => {
+                    self.save(self.generation, filename, text, cx);
                 }
+                ListEffect::NewChat(text) => self.new_chat(text, cx),
             }
         }
         if let Page::List(l) = &mut self.page {
@@ -586,11 +635,19 @@ impl SessionsScreen {
                 }
                 DetailEffect::Send(call, request) => {
                     let fut = self.data.send(request);
-                    let generation = self.generation;
+                    let (generation, document) = (self.generation, self.document);
+                    let sender = self.detail().map(|d| SessionDetail::new(d.id(), d.dir()));
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await.map_err(|e| e.to_string());
                         this.update(cx, |this, cx| {
                             if this.generation != generation {
+                                let load = this.document != document;
+                                if let Some(mut sender) = sender
+                                    && (!load || matches!(call, DetailCall::Export))
+                                {
+                                    let more = sender.replied(call, reply);
+                                    this.detail_left(generation, more, cx);
+                                }
                                 return;
                             }
                             if let Page::Detail(d) = &mut this.page {
@@ -608,7 +665,9 @@ impl SessionsScreen {
                     .detach();
                 }
                 DetailEffect::Open(url) => self.open_url(url, cx),
-                DetailEffect::Save { filename, text } => self.save(filename, text, cx),
+                DetailEffect::Save { filename, text } => {
+                    self.save(self.generation, filename, text, cx);
+                }
                 DetailEffect::Copy(text) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     if let Page::Detail(d) = &mut self.page {

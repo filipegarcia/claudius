@@ -245,6 +245,8 @@ impl Harness<'_> {
                 }
                 // Rust's own (GF518): no recorded run loses a prompt.
                 Effect::SeedLost { text, .. } => panic!("{}: lost {text}", self.at),
+                // And GF481: nor switches away from one.
+                Effect::SeedElsewhere { session } => panic!("{}: {session}", self.at),
                 Effect::UnhandledRejection { error } => {
                     self.log
                         .logs

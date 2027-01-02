@@ -603,7 +603,7 @@ impl RecapFocus {
 /// A `title=` tooltip: the shell's [`tooltip`], in a view whose test
 /// selector is `tooltip: {text}` and whose text a test reads as drawn
 /// (`test_text`), as the composer's and claudius-schedule's `tip`.
-fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+pub(crate) fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| {
         let tip = tooltip(text.clone())(window, cx);
         let text = text.clone();
@@ -904,6 +904,15 @@ pub(crate) fn on_action_resolved(this: &mut Shell, effect: &Effect, cx: &mut Con
 }
 
 impl SurfaceBanners {
+    /// `FeedbackBanner` unmounted: its state goes, with no cooldown.
+    pub(crate) fn drop_feedback(&mut self) {
+        self.feedback_active = None;
+        self.feedback_closed = None;
+        self.feedback_phase = FeedbackPhase::Prompt;
+        self.feedback_result = None;
+        self.feedback_timer = None;
+    }
+
     pub(crate) fn token_expiring_at(&self, at: PaneId) -> Option<f64> {
         self.token_expiring_mounted_at.get(&at).copied()
     }

@@ -358,6 +358,26 @@ fn the_memory_notice_s_x_hides_it_and_no_problem_shows_nothing() {
     assert!(cx.debug_bounds("memory-index-limit-notice").is_none());
 }
 
+/// GF222: the dismissal lasts until the page loads anew, as another
+/// workspace's does.
+#[test]
+fn a_dismissed_memory_notice_is_back_after_another_workspace() {
+    let mut app = app();
+    let (shell, _, cx) = open_shell(&mut app, Some(MEMORY), true);
+    let here = workspace(&shell, cx);
+    let go = |cx: &mut VisualTestContext, to: Route| {
+        shell.update(cx, |s, cx| s.navigate(to, cx));
+        settle(cx);
+    };
+    click(cx, "memory-index-limit-dismiss");
+    go(cx, Route::page(&here, WorkspacePage::Memory));
+    go(cx, Route::chat(&here));
+    assert!(cx.debug_bounds("memory-index-limit-notice").is_none());
+    go(cx, Route::chat("wks_7b41e05c92aa"));
+    go(cx, Route::chat(&here));
+    assert!(cx.debug_bounds("memory-index-limit-notice").is_some());
+}
+
 #[test]
 fn the_memory_check_waits_for_a_session() {
     // `workspaceId && sessionId ? ... : null`: no session, no check.

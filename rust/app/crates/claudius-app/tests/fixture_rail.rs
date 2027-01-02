@@ -755,3 +755,37 @@ fn the_context_bar_says_the_tokens_and_the_window() {
     });
     assert_eq!(title, "124,000 / 200,000 tokens (62.0%)");
 }
+
+/// GF100, GF197: with the tabs docked right, the Activity panel is behind
+/// their column; its notifications drawer closes with the page.
+#[test]
+fn the_panel_is_behind_a_right_docked_column_and_its_drawer_goes_with_the_page() {
+    use claudius_app::route::{Route, WorkspacePage};
+    use claudius_app::tabs::TabPlacement;
+
+    let mut app = app();
+    let (shell, _, cx) = open(&mut app, true);
+    shell.update(cx, |s, cx| s.set_tab_placement(TabPlacement::Right, cx));
+    settle(cx);
+    let chat = cx.debug_bounds("chat-session").expect("the chat");
+    let tabs = cx.debug_bounds("session-tabs-right").expect("the tabs");
+    let panel = cx.debug_bounds("right-rail").expect("the panel");
+    assert!(chat.right() <= tabs.left() && tabs.right() <= panel.left());
+    assert_eq!(panel.right(), px(1440.));
+    assert_eq!(panel.size.height, tabs.size.height);
+
+    let data = Arc::new(FixtureNotificationsData::demo());
+    shell.update(cx, |s, cx| s.set_notifications_data(data, cx));
+    settle(cx);
+    let center = cx
+        .read(|cx| shell.read(cx).notification_center())
+        .expect("the center");
+    cx.update(|window, cx| center.update(cx, |c, cx| c.toggle(window, cx)));
+    settle(cx);
+    assert!(cx.read(|cx| center.read(cx).drawer().open));
+    shell.update(cx, |s, cx| {
+        s.navigate(Route::page(W1, WorkspacePage::Memory), cx);
+    });
+    settle(cx);
+    assert!(!cx.read(|cx| center.read(cx).drawer().open));
+}

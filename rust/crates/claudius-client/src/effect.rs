@@ -180,6 +180,10 @@ pub enum Effect {
     /// host puts `text` in that session's message box. The page has no such
     /// thing: it loses the prompt.
     SeedLost { session: String, text: String },
+    /// The `?prompt=` seed's `session` was made, but the page shows another
+    /// by now (GF481): the host gives it a tab. In the page only the
+    /// Sessions list has it.
+    SeedElsewhere { session: String },
     /// `console.warn(...)`, as the recorder prints it (the arguments joined
     /// by a space, an `Error` as `<name>: <message>`): a todo action's
     /// failure (U01g).

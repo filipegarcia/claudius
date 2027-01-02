@@ -1406,7 +1406,9 @@ async fn host(
         let on_page = Arc::new(AtomicBool::new(true));
         let (ui_tx, shown) = (ui_tx.clone(), on_page.clone());
         let mut driver = Driver::new(state, env, transport.clone(), move |e| {
-            if shown.load(Ordering::SeqCst) {
+            // A new session's tab comes, also once this machine is retired.
+            let anyway = matches!(e, Effect::SeedElsewhere { .. });
+            if anyway || shown.load(Ordering::SeqCst) {
                 let _ = ui_tx.unbounded_send(e);
             }
         })

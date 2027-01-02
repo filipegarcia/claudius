@@ -121,7 +121,8 @@ fn the_tabs_dock_above_left_or_right_of_the_chat_and_the_choice_is_stored() {
     let close_all = cx.bounds("tabs-close-all");
     assert_eq!(close_all.bottom(), col.bottom());
 
-    // Right: the same column against the window's right edge.
+    // Right: the same column against the window's right edge (no Activity
+    // panel here, which would be behind it: `fixture_rail.rs`).
     set(&shell, cx, TabPlacement::Right);
     assert_eq!(stored(&shell, cx).as_deref(), Some("right"));
     assert!(!cx.drawn("session-tabs-left"));
@@ -583,4 +584,124 @@ fn the_rails_scroll_in_a_short_window() {
         let tile = cx.bounds(last);
         assert!(tile.bottom() <= at.bottom(), "{last}: {tile:?} in {at:?}");
     }
+}
+
+/// The strip's state, scrolled `by` px with the wheel over its first tab.
+fn wheel_over_strip(cx: &mut VisualTestContext, by: f32) {
+    let strip = cx.bounds("session-tabs");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: point(strip.origin.x + px(40.), strip.center().y),
+        delta: gpui::ScrollDelta::Pixels(point(px(-by), px(0.))),
+        ..Default::default()
+    });
+    cx.settle();
+}
+
+/// GF197: the strip's menu goes with the page, and when the window loses the
+/// focus or changes size.
+#[test]
+fn the_tab_menu_closes_with_the_page_a_blur_and_a_resize() {
+    use claudius_app::route::{Route, WorkspacePage};
+
+    let mut app = app();
+    let (_, shell, cx) = open(&mut app);
+    cx.update(|window, _| window.activate_window());
+    cx.settle();
+    let menu = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).tab_menu().is_some());
+    cx.right_click("tab-1");
+    assert!(menu(cx));
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.navigate(Route::page(W1, WorkspacePage::Memory), cx)
+        })
+    });
+    cx.settle();
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::chat(W1), cx)));
+    cx.settle();
+    assert!(!menu(cx), "after another page");
+
+    cx.right_click("tab-1");
+    assert!(menu(cx));
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    cx.settle();
+    assert!(!menu(cx), "after a resize");
+
+    cx.right_click("tab-1");
+    assert!(menu(cx));
+    cx.deactivate_window();
+    cx.settle();
+    assert!(!menu(cx), "after a blur");
+}
+
+/// GF417: the workspace menu closes as the window goes to another workspace,
+/// and says "Active" of the one that is.
+#[test]
+fn the_workspace_menu_closes_on_a_switch() {
+    use claudius_app::route::{Route, WorkspacePage};
+    use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
+
+    const W2: &str = "wks_7b41e05c92aa";
+    let mut app = app();
+    let (_, shell, cx) = open(&mut app);
+    let menu = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).workspace_menu());
+    let go = |cx: &mut VisualTestContext, to: Route| {
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.navigate(to, cx)));
+        cx.settle();
+    };
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_workspaces_data(Arc::new(FixtureWorkspacesData::demo()), cx);
+            s.open_workspace_menu(W1, (28., 60.), cx);
+        })
+    });
+    cx.settle();
+    // A page of the same workspace keeps it, as the rail stays mounted.
+    go(cx, Route::page(W1, WorkspacePage::Memory));
+    let open = menu(cx).expect("the menu");
+    assert!(cx.read(|cx| open.read(cx).model().is_active));
+    go(cx, Route::chat(W2));
+    assert!(menu(cx).is_none());
+}
+
+/// GF478, GF100: what turns "follow the active tab" off and on again.
+#[test]
+fn the_strip_follows_its_active_tab() {
+    use claudius_app::route::{Route, WorkspacePage};
+
+    let mut app = app();
+    let (_, shell, cx) = open(&mut app);
+    let manual =
+        |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).tab_strip_manual_scroll());
+    // Every tab fits: a swipe changes nothing.
+    assert!(cx.read(|cx| shell.read(cx).hidden_tabs().is_empty()));
+    wheel_over_strip(cx, 40.);
+    assert!(!manual(cx));
+
+    // The active tab is scrolled out of view.
+    cx.simulate_resize(size(px(620.), px(900.)));
+    cx.settle();
+    let first = tabs(&shell, cx)[0].clone();
+    let select = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.select_tab_routed(&first, cx)));
+        cx.settle();
+    };
+    let hidden =
+        |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).hidden_tabs().contains(&first));
+    select(cx);
+    assert!(!hidden(cx));
+    wheel_over_strip(cx, 2000.);
+    assert!(manual(cx) && hidden(cx));
+    // Picked in the list, where it is the active one already.
+    cx.click("tabs-overflow");
+    cx.click("overflow-0");
+    assert!(!hidden(cx), "picked in the list");
+
+    // Away from the chat and back.
+    wheel_over_strip(cx, 2000.);
+    assert!(hidden(cx));
+    for to in [Route::page(W1, WorkspacePage::Memory), Route::chat(W1)] {
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.navigate(to, cx)));
+        cx.settle();
+    }
+    assert!(!hidden(cx), "back on the chat");
 }

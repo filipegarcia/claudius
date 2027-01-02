@@ -1417,13 +1417,16 @@ fn main_column(
         return main.into_any_element();
     }
     // The column docks beside the chat (ChatSurface.tsx: `left` between the
-    // side nav and `<main>`, `right` after everything else in the row).
+    // side nav and `<main>`, `right` between `<main>` and the Activity panel).
     let column = tab_strip(this, c, window, cx).pane("session-tabs");
     let row = div().flex().flex_1().min_w_0().h_full();
     if placement == TabPlacement::Left {
         row.child(column).child(main).into_any_element()
     } else {
-        row.child(main).child(column).into_any_element()
+        row.child(main)
+            .child(column)
+            .children(crate::screens::rail(this, cx))
+            .into_any_element()
     }
 }
 

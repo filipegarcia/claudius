@@ -538,6 +538,36 @@ fn feedback_banner_prompt_submit_ok_fail_and_cooldown() {
     assert!(bounds(cx, "feedback-banner").is_none());
 }
 
+/// GF397: the "Couldn't send" strip goes with the chat page, and leaves no
+/// cooldown behind.
+#[test]
+fn a_failed_feedback_strip_goes_with_the_page() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s1"}))));
+    settle(cx);
+    click(cx, "feedback-thumbs-up");
+    click(cx, "feedback-send");
+    shell.update(cx, |s, cx| {
+        let failed = FeedbackResult {
+            ok: false,
+            stored: true,
+            forwarded: false,
+            reason: None,
+        };
+        s.resolve_feedback_result(failed, cx);
+    });
+    tr.edit(|s| s.feedback_survey = None);
+    settle(cx);
+    assert!(bounds(cx, "feedback-banner-fail").is_some());
+    for to in [Route::page(W1, WorkspacePage::Memory), Route::chat(W1)] {
+        shell.update(cx, |s, cx| s.navigate(to, cx));
+        settle(cx);
+    }
+    assert!(bounds(cx, "feedback-banner-fail").is_none());
+    assert!(shell.read_with(cx, |s, _| s.store().get(FEEDBACK_COOLDOWN_KEY).is_none()));
+}
+
 #[test]
 fn nudges_switch_dismiss_and_navigate() {
     let mut app = app();

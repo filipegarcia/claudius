@@ -130,6 +130,8 @@ pub(crate) struct Chrome {
     title_edit: u64,
     /// `ctxMenu`: the strip's right-click menu, while it is open.
     pub(crate) tab_menu: Option<TabMenu>,
+    /// The window's size as it opened: a resize closes it.
+    tab_menu_in: Pt,
     /// Horizontal tab-strip scroll state (IntelliJ "scroll tabs" mode).
     pub(crate) tab_scroll: TabStripScroll,
     /// Keeps the strip scrolling while a tab is held at its end.
@@ -476,6 +478,7 @@ impl Shell {
     ) {
         let clamp = |v: f32, max: f32| v.min(max).max(4.);
         self.overflow_open = false;
+        self.chrome.tab_menu_in = viewport;
         self.chrome.tab_menu = Some(TabMenu {
             pos: (
                 clamp(pos.0, viewport.0 - TAB_MENU_W - 4.),
@@ -486,7 +489,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// A press outside the menu, Escape, or one of its rows.
+    /// A press outside the menu, Escape, one of its rows, or the window
+    /// losing the focus or its size (`blur`, `resize`).
     pub fn close_tab_menu(&mut self, cx: &mut Context<Self>) {
         if self.chrome.tab_menu.take().is_some() {
             cx.notify();
@@ -597,6 +601,10 @@ impl Shell {
         }
         let max_scroll =
             (self.chrome.tab_scroll.content_width - self.chrome.tab_scroll.view_width).max(0.);
+        // A strip that fits keeps following its active tab (GF478).
+        if max_scroll <= 0. {
+            return;
+        }
         let next = (self.chrome.tab_scroll.scroll_x + delta).clamp(0., max_scroll);
         self.chrome.tab_scroll.manual_scroll = true;
         if (next - self.chrome.tab_scroll.scroll_x).abs() > 0.01 {
@@ -817,7 +825,13 @@ fn sync_motion_setting(shell: &mut Shell, cx: &mut Context<Shell>) {
 /// On each render (React's render-time "previous value" checks): a moved
 /// pathname closes the drawer, the glyph's ticker follows `running`, and
 /// a new chat cwd reads the reduced-motion setting again.
-pub(crate) fn sync(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) {
+pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let size = window.viewport_size();
+    if shell.chrome.tab_menu.is_some()
+        && shell.chrome.tab_menu_in != (f32::from(size.width), f32::from(size.height))
+    {
+        shell.chrome.tab_menu = None;
+    }
     if shell.chrome.drawer_at.is_some() && !shell.drawer_open() {
         shell.chrome.drawer_at = None;
     }

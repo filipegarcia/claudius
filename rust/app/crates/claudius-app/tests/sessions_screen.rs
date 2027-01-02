@@ -1364,6 +1364,71 @@ fn u34_delete_rename_and_fork_failures_show_alerts_and_clear_on_retry() {
     );
 }
 
+/// GF181: what a session's page was asked for still comes once the page was
+/// left, as the TS's handlers run on. Another workspace is a new document in
+/// the TS: only a download outlives it.
+#[test]
+fn a_session_s_page_that_was_left_finishes() {
+    let clicked = |app: &mut TestAppContext, button: &'static str, to: &str| {
+        let inner = Arc::new(FixtureSessionsData::builtin());
+        let held = Held::new(inner.clone(), |r| {
+            matches!(
+                r,
+                SessionsRequest::Fork { .. } | SessionsRequest::Export { .. }
+            )
+        });
+        let mut ui = open_with(app, ThemeName::Dark, inner, held.clone());
+        ui.cx
+            .write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
+        let dir = std::env::temp_dir().join(format!("claudius-left-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(format!("claudius-session-{SHELL}.txt"));
+        std::fs::remove_file(&file).ok();
+        let screen = ui.screen.clone();
+        ui.cx
+            .update(|_, cx| screen.update(cx, |s, _| s.set_export_dir(dir)));
+        ui.open(&format!("/{W1}/sessions/{SHELL}?dir={ROOT_Q}"));
+        ui.click(button);
+        ui.open(to);
+        for gate in held.take() {
+            gate.send(()).unwrap();
+        }
+        ui.settle();
+        let copied = ui.cx.read_from_clipboard().and_then(|c| c.text());
+        let saved = file.exists();
+        (
+            ui.route(),
+            ui.active_tab(),
+            copied,
+            saved,
+            ui.drawn("session-notice"),
+        )
+    };
+    let new = "f0f0f0f0-0000-4000-8000-000000000001";
+    let other = format!("/{W1}/sessions/{FLAKY}?dir={ROOT_Q}");
+    let away = format!("/{W2}/sessions");
+    let mut app = app();
+
+    assert_eq!(
+        clicked(&mut app, "session-fork", &other).0,
+        session_route(new)
+    );
+    let rewound = clicked(&mut app, "transcript-rewind-0", &other);
+    assert_eq!(rewound.1.as_deref(), Some(new));
+    let copied = clicked(&mut app, "session-copy-conversation", &other).2;
+    assert!(copied.unwrap().starts_with("User: Port the Next.js"));
+    // Saved, and the page shown since doesn't say so.
+    let (route, _, _, saved, notice) = clicked(&mut app, "session-export", &other);
+    assert!(saved && !notice);
+    assert_eq!(route, session_route(FLAKY));
+
+    let sessions = clicked(&mut app, "session-fork", &away).0;
+    assert_eq!(sessions, Route::page(W2, WorkspacePage::Sessions));
+    let copied = clicked(&mut app, "session-copy-conversation", &away).2;
+    assert_eq!(copied.as_deref(), Some("before"));
+    assert!(clicked(&mut app, "session-export", &away).3);
+}
+
 #[test]
 fn copy_conversation_writes_clipboard_shows_confirmation_and_resets() {
     probe::enable();
