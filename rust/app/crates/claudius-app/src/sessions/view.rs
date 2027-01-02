@@ -20,6 +20,7 @@ use claudius_a11y::{A11yExt as _, ListRows, Live, Message, Messages as _, Pressa
 use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::selectable::selectable;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_notifications::NotificationCenter;
@@ -151,6 +152,11 @@ fn now_ms() -> f64 {
 }
 
 impl SessionsScreen {
+    /// The screen's own focus, where its keys are heard.
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
     pub fn new(
         data: Arc<dyn SessionsData>,
         shell: WeakEntity<Shell>,
@@ -2159,7 +2165,7 @@ impl SessionsScreen {
                 .font_family(fonts::MONO)
                 .map(text_px(10.5, 16.))
                 .text_color(c.muted)
-                .child(d.raw())
+                .child(selectable("session-raw-copy", d.raw()))
                 .into_any_element()
         } else {
             // `TranscriptViewer`'s `space-y-6 px-4 py-6` column, one list
