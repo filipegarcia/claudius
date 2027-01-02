@@ -300,7 +300,7 @@ fn requests_match_the_ts_bodies() {
         request::rules("/Users/me/my app?x").url,
         "/api/settings/permissions?cwd=%2FUsers%2Fme%2Fmy%20app%3Fx"
     );
-    let auto = request::update_auto_mode("soft_deny", &json!(["$defaults", "x"]));
+    let auto = request::update_auto_mode("soft_deny", &json!(["$defaults", "x"]), None);
     assert_eq!(auto.method, "POST");
     assert_eq!(auto.url, "/api/settings/auto-mode");
     assert_eq!(
@@ -1104,6 +1104,7 @@ fn blur_commits_trimmed_lines_with_the_sentinel() {
             generation: 1,
             key: "soft_deny".into(),
             value: json!(["$defaults", "force push", "delete prod"]),
+            base: Some(json!(["$defaults", "old"])),
         }]
     );
     let a = p.auto.as_ref().unwrap();
@@ -1120,9 +1121,10 @@ fn blur_commits_trimmed_lines_with_the_sentinel() {
         a.config["soft_deny"],
         json!(["$defaults", "force push", "delete prod"])
     );
-    // A blur with nothing changed still saves (as the TS's onBlur).
-    assert_eq!(p.blur_section(Section::Allow).len(), 1);
-    assert_eq!(p.auto.as_ref().unwrap().config["allow"], json!([]));
+    // A blur with nothing changed saves nothing.
+    assert_eq!(p.blur_section(Section::SoftDeny), []);
+    assert_eq!(p.blur_section(Section::Allow), []);
+    assert_eq!(p.auto.as_ref().unwrap().config.get("allow"), None);
 }
 
 #[test]
@@ -1140,25 +1142,27 @@ fn a_typed_sentinel_line_leaves_the_draft_and_keeps_the_defaults() {
 
 #[test]
 fn a_first_rule_comes_with_the_built_in_ones() {
-    let save = |value: serde_json::Value| {
+    let save = |value: serde_json::Value, base: serde_json::Value| {
         [Out::AutoSave {
             generation: 1,
             key: "soft_deny".into(),
             value,
+            base: Some(base),
         }]
     };
     let mut p = auto_page(json!({}));
     let keeps = |p: &PermissionsPage| p.auto.as_ref().unwrap().keep_defaults(Section::SoftDeny);
     assert!(keeps(&p));
     // Left as it was.
-    assert_eq!(p.blur_section(Section::SoftDeny), save(json!([])));
+    assert_eq!(p.blur_section(Section::SoftDeny), []);
     assert!(keeps(&p));
     p.edit_section(Section::SoftDeny, "my rule");
     let outs = p.blur_section(Section::SoftDeny);
-    assert_eq!(outs, save(json!(["$defaults", "my rule"])));
+    assert_eq!(outs, save(json!(["$defaults", "my rule"]), json!([])));
     // Unticked, with a rule in the list or with none yet.
     let outs = p.set_keep_defaults(Section::SoftDeny, false);
-    assert_eq!(outs, save(json!(["my rule"])));
+    let both = json!(["$defaults", "my rule"]);
+    assert_eq!(outs, save(json!(["my rule"]), both));
     assert!(!keeps(&p));
     let mut p = auto_page(json!({}));
     p.set_keep_defaults(Section::SoftDeny, false);
@@ -1167,7 +1171,36 @@ fn a_first_rule_comes_with_the_built_in_ones() {
     assert!(!keeps(&p));
     p.edit_section(Section::SoftDeny, "my rule");
     let outs = p.blur_section(Section::SoftDeny);
-    assert_eq!(outs, save(json!(["my rule"])));
+    assert_eq!(outs, save(json!(["my rule"]), json!([])));
+}
+
+/// GF220: what couldn't be read isn't saved over, and the page says so.
+#[test]
+fn nothing_is_saved_before_the_rules_were_read() {
+    let mut p = mounted();
+    p.set_ia_scope(IaScope::Account);
+    p.set_tab(Tab::AutoMode);
+    let (ticket, generation) = (1, 1);
+    p.auto_settled(generation, ticket, Err("HTTP 500".into()));
+    p.edit_section(Section::HardDeny, "mine");
+    for outs in [
+        p.blur_section(Section::HardDeny),
+        p.set_keep_defaults(Section::HardDeny, false),
+        p.set_classify_all_shell(true),
+    ] {
+        assert_eq!(outs, []);
+    }
+    let said = p.auto.as_ref().unwrap().save_error.as_deref();
+    assert!(
+        said.is_some_and(|e| e.starts_with("Not saved: ")),
+        "{said:?}"
+    );
+    // The read lands after all: the message goes, what was typed stays.
+    p.auto_settled(generation, ticket, Ok(Default::default()));
+    let a = p.auto.as_ref().unwrap();
+    assert_eq!(a.save_error, None);
+    assert_eq!(a.section(Section::HardDeny).draft, "mine");
+    assert_eq!(p.blur_section(Section::HardDeny).len(), 1);
 }
 
 #[test]
@@ -1181,6 +1214,7 @@ fn keep_defaults_commits_the_current_draft() {
             generation: 1,
             key: "hard_deny".into(),
             value: json!(["$defaults", "rm -rf /", "wipe db"]),
+            base: Some(json!(["rm -rf /"])),
         }]
     );
     assert!(p.auto.as_ref().unwrap().keep_defaults(Section::HardDeny));
@@ -1191,6 +1225,7 @@ fn keep_defaults_commits_the_current_draft() {
             generation: 1,
             key: "hard_deny".into(),
             value: json!(["rm -rf /", "wipe db"]),
+            base: Some(json!(["$defaults", "rm -rf /", "wipe db"])),
         }]
     );
 }
@@ -1304,6 +1339,7 @@ fn classify_all_shell_patches_its_key_in_place() {
             generation: 1,
             key: "classifyAllShell".into(),
             value: json!(true),
+            base: None,
         }]
     );
     let keys: Vec<_> = p.auto.as_ref().unwrap().config.keys().cloned().collect();

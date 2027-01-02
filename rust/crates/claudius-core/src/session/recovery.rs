@@ -48,6 +48,7 @@ impl From<&str> for Replay {
             from_goal: false,
             created_at_ms: now_ms(),
             held_by_stop: false,
+            inline_pastes: vec![],
         };
         let first = TurnInput {
             row,
@@ -283,6 +284,7 @@ impl Session {
                 uuid: input::uuid_or_new(None),
                 session_id: self.id.clone(),
                 held_by_stop: held,
+                inline_pastes: i.inline_pastes,
                 ..i.row
             })
             .collect();

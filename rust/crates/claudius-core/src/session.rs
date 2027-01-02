@@ -263,6 +263,9 @@ struct PendingPlan {
     tool_use_id: Option<Value>,
     plan: String,
     raw: Value,
+    /// The subagent that wrote it. Its answer is about that one only, and
+    /// leaves the chat's own mode and plan as they are (GF790).
+    agent_id: Option<Value>,
 }
 struct PendingElicitation {
     tx: oneshot::Sender<Value>,
@@ -366,6 +369,9 @@ struct State {
     /// Whether the user picked the mode, in the mode selector or by
     /// accepting a plan.
     permission_mode_picked: bool,
+    /// Claude switched to plan mode itself: the CLI said so, and the chat's
+    /// own mode doesn't show it (GF779).
+    planning: bool,
     /// `appliedEffort`: the effort the next request will send, as the CLI's
     /// `get_settings` last reported it. `None` = not read yet (`undefined`),
     /// `Some(null)` = no effort parameter.
@@ -1609,6 +1615,7 @@ impl State {
         let Some(goal) = self.goal.goal.as_ref().filter(|_| !self.goal_announced) else {
             return String::new();
         };
+        let goal = crate::reminders::as_content(goal);
         let out = format!(
             "<session-goal>\nThe user has set this goal for the session: {goal}\n\n\
              Work toward it. When you are confident it is fully accomplished, call the \
@@ -1644,6 +1651,7 @@ impl State {
                 p.tool_use_id.as_ref(),
                 &p.plan,
                 raw,
+                p.agent_id.as_ref(),
             ));
         }
         out
@@ -2165,6 +2173,7 @@ impl Session {
             model_raw: opts.odd.model.clone(),
             agent: opts.agent.clone(),
             permission_mode: mode,
+            planning: false,
             tips: events::DEFAULT_TIPS.clone(),
             latest_user_prompt_at: f64::NEG_INFINITY,
             latest_todos_at: f64::NEG_INFINITY,
@@ -2260,7 +2269,7 @@ impl Session {
         crate::blocking::lock(&self.order).unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn handle(&self) -> Option<QueryHandle> {
+    pub(crate) fn handle(&self) -> Option<QueryHandle> {
         self.query
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -2489,7 +2498,10 @@ impl Session {
             (
                 st.model.clone(),
                 st.agent.clone(),
-                st.permission_mode.clone(),
+                match st.planning {
+                    true => "plan".to_owned(),
+                    false => st.permission_mode.clone(),
+                },
             )
         });
         SessionOptions {
@@ -3456,10 +3468,7 @@ impl Session {
         }) {
             fwd.insert("workflowSizeGuideline".into(), v.clone());
         }
-        if let Some(v) = user_settings
-            .get("crossSessionInbound")
-            .filter(|v| matches!(v.as_str(), Some("accept" | "hold" | "refuse")))
-        {
+        if let Some(v) = crate::cross_session::of(user_settings) {
             fwd.insert("crossSessionInbound".into(), v.clone());
         }
         if !fwd.is_empty() {
@@ -4236,6 +4245,12 @@ impl Session {
         self.with(|st| {
             st.note_taken(&msg);
             st.note_own_turn(&msg);
+            if mtype == "system"
+                && subtype == "status"
+                && let Some(mode) = msg.get("permissionMode").and_then(Value::as_str)
+            {
+                st.planning = mode == "plan";
+            }
             st.track_scheduled_loops(&msg, None, false);
             st.recent_read_paths.extend(read_paths);
         });
@@ -4794,6 +4809,7 @@ impl Session {
                 from_goal: false,
                 created_at_ms: now_ms(),
                 held_by_stop: false,
+                inline_pastes: opts.inline_pastes.clone(),
             };
             let mut input = recovery::TurnInput {
                 row: row.clone(),
@@ -5013,7 +5029,10 @@ impl Session {
 
     fn enqueue_ordered(&self, order: &Ordered, m: NewMessage) -> anyhow::Result<()> {
         self.load_queue(order);
-        let row = queue_db::enqueue_tail(
+        if !m.inline_pastes.is_empty() && !self.with(|st| st.ephemeral) {
+            queue_db::keep_pastes(&self.cwd, &self.id, [(&m.uuid, &m.inline_pastes[..])]);
+        }
+        let mut row = queue_db::enqueue_tail(
             &self.cwd,
             NewQueued {
                 session_id: &self.id,
@@ -5025,6 +5044,7 @@ impl Session {
                 from_goal: m.from_goal,
             },
         )?;
+        row.inline_pastes = m.inline_pastes;
         self.with(|st| st.queue.push(row));
         self.queue_changed();
         Ok(())
@@ -5142,7 +5162,7 @@ impl Session {
         let Some(row) = queue_db::pop_by_uuid(&self.cwd, &self.id, uuid)? else {
             return Ok(false);
         };
-        self.send_popped(order, &row, priority_now)
+        self.send_popped(order, row, priority_now)
             .map_err(anyhow::Error::msg)
     }
 
@@ -5151,9 +5171,10 @@ impl Session {
     fn send_popped(
         &self,
         order: &Ordered,
-        row: &queue_db::QueuedRow,
+        mut row: queue_db::QueuedRow,
         priority_now: bool,
     ) -> Result<bool, String> {
+        row.inline_pastes = queue_db::pastes_of(&self.cwd, &row);
         self.with(|st| st.queue.retain(|r| r.uuid != row.uuid));
         self.broadcast_queue();
         let sent = self.send_ordered(
@@ -5164,16 +5185,21 @@ impl Session {
                 uuid: Some(row.uuid.clone()),
                 slash: row.slash,
                 priority_now,
-                ..Default::default()
+                inline_pastes: row.inline_pastes.clone(),
             },
         )?;
         if !sent {
-            self.put_back_queued(row);
-        } else if let Some(u) = self.state().untaken.last_mut() {
-            // Taken back, it's the row it was.
-            u.row.clone_from(row);
+            self.put_back_queued(&row);
+            return Ok(false);
         }
-        Ok(sent)
+        if !row.inline_pastes.is_empty() {
+            queue_db::keep_pastes(&self.cwd, &self.id, []);
+        }
+        if let Some(u) = self.state().untaken.last_mut() {
+            // Taken back, it's the row it was.
+            u.row = row;
+        }
+        Ok(true)
     }
 
     pub fn queue_length(&self) -> usize {
@@ -5302,7 +5328,7 @@ impl Session {
         let Ok(Some(head)) = next else {
             return;
         };
-        if let Err(e) = self.send_popped(order, &head, false) {
+        if let Err(e) = self.send_popped(order, head, false) {
             tracing::warn!(target: log::API, id = %self.id, "[queue] flushQueueIfIdle: {e}");
         }
     }
@@ -5443,11 +5469,15 @@ impl Session {
             match kind {
                 Kind::Plan => {
                     let plan = prompt_events::plan_text(&input);
+                    let agent_id = js::prop(Some(&ctx.raw), "agent_id")
+                        .filter(|a| js::truthy(a))
+                        .cloned();
                     let ev = prompt_events::plan_event(
                         &request_id,
                         tool_use_id.as_ref(),
                         &plan,
                         Some(&input),
+                        agent_id.as_ref(),
                     );
                     st.pending_plans.insert(
                         request_id.clone(),
@@ -5456,6 +5486,7 @@ impl Session {
                             tool_use_id,
                             plan,
                             raw: input,
+                            agent_id,
                         },
                     );
                     st.broadcast(ev);
@@ -5487,7 +5518,8 @@ impl Session {
                             safety_reason: crate::hook_ask::safety_ask_reason(
                                 ctx.decision_reason.as_deref(),
                                 ctx.decision_reason_type.as_deref(),
-                            ),
+                            )
+                            .or_else(|| crate::hook_ask::other_ask_reason(&ctx)),
                             worktree_removal: crate::hook_ask::worktree_removal_ask(
                                 tool_name,
                                 &input,
@@ -5649,9 +5681,11 @@ impl Session {
                     let _ = p.tx.send(deny);
                     st.broadcast_turn_status_if_changed();
                 });
-                let mut patch = Map::new();
-                patch.insert("priorPlan".into(), json!(p.plan));
-                let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+                if p.agent_id.is_none() {
+                    let mut patch = Map::new();
+                    patch.insert("priorPlan".into(), json!(p.plan));
+                    let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+                }
             }
             PlanDecision::Accept { edited_plan, mode } => {
                 // CC 2.1.328 — "Accept & use auto mode": execute in `auto`
@@ -5659,7 +5693,7 @@ impl Session {
                 // (`disableAutoMode` in user settings and `supportsAutoMode`
                 // on the model's catalog row). Falls back to `acceptEdits`.
                 let mut target_mode = "acceptEdits";
-                if mode.as_deref() == Some("auto") {
+                if mode.as_deref() == Some("auto") && p.agent_id.is_none() {
                     let gate = settings::read_settings_js(Scope::User, &self.cwd)
                         .unwrap_or_else(|_| Some(Map::new()))
                         .map(Value::Object);
@@ -5690,6 +5724,14 @@ impl Session {
                 {
                     updated_input["plan"] = json!(e);
                 }
+                if p.agent_id.is_some() {
+                    self.with(|st| {
+                        let _ = p.tx.send(PermissionResult::allow(updated_input));
+                        st.broadcast_turn_status_if_changed();
+                    });
+                    self.spawn_flush_queue();
+                    return true;
+                }
                 // CC 2.1.317 — the plan's target mode is recorded in the same
                 // merge as `priorPlan`, so a reap before the next prompt
                 // doesn't revive the session in plan from the transcript's
@@ -5709,6 +5751,7 @@ impl Session {
                     let saved = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
                     st.permission_mode = target_mode.into();
                     st.permission_mode_picked = true;
+                    st.planning = false;
                     st.plan_awaiting_verify = true;
                     let _ = p.tx.send(PermissionResult::Allow {
                         updated_input: Some(updated_input),
@@ -6088,6 +6131,7 @@ impl Session {
         if let Some(h) = self.handle() {
             match h.set_permission_mode(&mode).await {
                 Ok(answer) => {
+                    self.with(|st| st.planning = false);
                     // SDK 0.3.332: resolves with the mode now in effect, which
                     // is not always the mode asked for (one of the SDK's
                     // `PermissionMode`s, `"manual"` read as `"default"`).

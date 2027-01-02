@@ -1365,3 +1365,31 @@ fn local_reads_the_store() {
     assert_eq!(l.current_room.as_deref(), Some("help"));
     assert!(!l.cache["help"].has_more);
 }
+
+/// GF420: what is typed in a room stays in it, and so does a send's answer.
+#[test]
+fn each_room_has_its_own_composer() {
+    let (mut p, _) = connected(Some("ada"));
+    let value = |p: &CommunityPage| p.chat.as_ref().unwrap().composer.value.clone();
+    p.type_message("for general");
+    let sent = p.send();
+    let [Req::Send { ticket, room, .. }] = sent.as_slice() else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(room, "general");
+    p.select_room("help");
+    assert_eq!(value(&p), "");
+    assert!(!p.chat.as_ref().unwrap().composer.busy);
+    p.type_message("for help");
+    let settled = p.chat.as_ref().unwrap().composer.settled;
+    p.reply(Reply::Sent(*ticket, Err("rate limited".into())));
+    let c = &p.chat.as_ref().unwrap().composer;
+    assert_eq!((c.err.as_deref(), c.settled), (None, settled));
+    p.select_room("general");
+    let c = &p.chat.as_ref().unwrap().composer;
+    assert_eq!(c.value, "for general");
+    assert_eq!(c.err.as_deref(), Some("rate limited"));
+    assert!(!c.busy);
+    p.select_room("help");
+    assert_eq!(value(&p), "for help");
+}

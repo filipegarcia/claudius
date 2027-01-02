@@ -1015,7 +1015,8 @@ fn a_new_root_looks_the_session_up_and_reads_the_list_again() {
     assert!(p.loading);
     assert_eq!(p.toggle_error, None, "toggleErrorCtx sees another cwd");
     assert_eq!(p.scope, Scope::Local);
-    assert!(p.open.contains("a@m"));
+    // GF420: the other root's rows and what was open in them go.
+    assert!(p.scopes.is_empty() && p.open.is_empty() && p.markets().is_none());
     assert_eq!(p.draft, "x@m");
     assert_eq!(p.available.len(), 1, "the catalog isn't read again");
 
@@ -1039,7 +1040,6 @@ fn a_new_root_looks_the_session_up_and_reads_the_list_again() {
     };
     p.list_settled(cwd, Err("HTTP 500".into()), After::Toggled);
     assert_eq!(p.error, None);
-    assert_eq!(p.scopes.len(), 3);
     assert!(!p.loading);
     assert_eq!(p.toggle_error, None);
     // The new root's lookup finds another session, which reads again.

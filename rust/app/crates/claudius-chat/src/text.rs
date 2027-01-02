@@ -53,106 +53,23 @@ pub enum Segment {
 pub fn bash_segments(raw: &str) -> Vec<Segment> {
     let mut out = Vec::new();
     let mut cursor = 0;
-    let mut from = 0;
-    while let Some(found) = next_bash_block(raw, from) {
-        let (start, end, command, stdout, stderr) = found;
-        if start > cursor {
-            out.push(Segment::Text(raw[cursor..start].to_owned()));
+    while let Some(b) = claudius_core::bash_io::next_block(raw, cursor) {
+        if b.start > cursor {
+            out.push(Segment::Text(raw[cursor..b.start].to_owned()));
         }
         // CC 2.1.337 — strip ANSI escapes from `!` shell output (transcripts
         // written before server-side stripping may still carry them).
         out.push(Segment::Bash {
-            command: command.to_owned(),
-            stdout: claudius_core::hook_ask::strip_ansi(stdout),
-            stderr: claudius_core::hook_ask::strip_ansi(stderr),
+            command: b.command.to_owned(),
+            stdout: claudius_core::hook_ask::strip_ansi(b.stdout),
+            stderr: claudius_core::hook_ask::strip_ansi(b.stderr),
         });
-        cursor = end;
-        from = end;
+        cursor = b.end;
     }
     if cursor < raw.len() {
         out.push(Segment::Text(raw[cursor..].to_owned()));
     }
     out
-}
-
-type Block<'a> = (usize, usize, &'a str, &'a str, &'a str);
-
-/// The leftmost match of `BASH_IO_RE` at or after `from`: the regex tries
-/// each `<bash-input>` in turn, and the lazy groups take the first closing
-/// tag that lets the rest match.
-fn next_bash_block(raw: &str, mut from: usize) -> Option<Block<'_>> {
-    const IN: &str = "<bash-input>";
-    while let Some(rel) = raw[from..].find(IN) {
-        let start = from + rel;
-        if let Some(found) = bash_block_at(raw, start) {
-            return Some(found);
-        }
-        from = start + 1;
-    }
-    None
-}
-
-fn bash_block_at(raw: &str, start: usize) -> Option<Block<'_>> {
-    let body = start + "<bash-input>".len();
-    // Lazy `([\s\S]*?)</bash-input>`: try each closing tag in order.
-    let mut search = body;
-    while let Some(rel) = raw[search..].find("</bash-input>") {
-        let cmd_end = search + rel;
-        let after = cmd_end + "</bash-input>".len();
-        if let Some((out_body, out_end, err_body, end)) = bash_tail(raw, after) {
-            return Some((
-                start,
-                end,
-                &raw[body..cmd_end],
-                &raw[out_body..out_end],
-                &raw[err_body..end - "</bash-stderr>".len()],
-            ));
-        }
-        search = cmd_end + 1;
-    }
-    None
-}
-
-/// `\n?<bash-stdout>([\s\S]*?)</bash-stdout>\n?<bash-stderr>([\s\S]*?)</bash-stderr>`
-/// at `at`: (stdout start, stdout end, stderr start, match end).
-fn bash_tail(raw: &str, at: usize) -> Option<(usize, usize, usize, usize)> {
-    for skip in [1, 0] {
-        if skip == 1 && !raw[at..].starts_with('\n') {
-            continue;
-        }
-        let open = at + skip;
-        if !raw[open..].starts_with("<bash-stdout>") {
-            continue;
-        }
-        let out_body = open + "<bash-stdout>".len();
-        let mut search = out_body;
-        while let Some(rel) = raw[search..].find("</bash-stdout>") {
-            let out_end = search + rel;
-            let after = out_end + "</bash-stdout>".len();
-            if let Some((err_body, end)) = bash_stderr(raw, after) {
-                return Some((out_body, out_end, err_body, end));
-            }
-            search = out_end + 1;
-        }
-    }
-    None
-}
-
-fn bash_stderr(raw: &str, at: usize) -> Option<(usize, usize)> {
-    for skip in [1, 0] {
-        if skip == 1 && !raw[at..].starts_with('\n') {
-            continue;
-        }
-        let open = at + skip;
-        if !raw[open..].starts_with("<bash-stderr>") {
-            continue;
-        }
-        let body = open + "<bash-stderr>".len();
-        if let Some(rel) = raw[body..].find("</bash-stderr>") {
-            return Some((body, body + rel + "</bash-stderr>".len()));
-        }
-    }
-    None
 }
 
 /// `firstLine`: the first line with something besides whitespace, trimmed.

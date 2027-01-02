@@ -525,6 +525,8 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(crate) readonly: bool,
     pub(crate) text_align: TextAlign,
     pub(super) masked: bool,
+    /// Claudius GF132: held while a secret is typed here.
+    secure: Option<super::secure_entry::SecureEntry>,
     pub(super) clean_on_escape: bool,
     pub(super) submit_on_enter: bool,
     /// Overrides for [`Self::text_input_configuration`].
@@ -1050,6 +1052,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx.observe(&blink_cursor, |_, _, cx| cx.notify()),
             // Blink the cursor when the window is active, pause when it's not.
             cx.observe_window_activation(window, |input, window, cx| {
+                // Claudius GF132: now, both ways, as a hidden window draws no
+                // frame and so has no blur, nor a focus event once it's back.
+                input.hold_secure_entry(window);
                 if !window.is_window_active() {
                     input.cancel_mouse_gesture(cx);
                 }
@@ -1112,6 +1117,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             readonly: false,
             text_align: TextAlign::Left,
             masked: false,
+            secure: None,
             clean_on_escape: false,
             submit_on_enter: false,
             input_action: None,
@@ -4270,7 +4276,18 @@ impl<M: InputModeKind> InputBaseState<M> {
             && window.is_window_active()
     }
 
+    /// Claudius GF132.
+    fn hold_secure_entry(&mut self, window: &Window) {
+        let typed_here = self.focus_handle.is_focused(window) && window.is_window_active();
+        if !(self.masked && typed_here) {
+            self.secure = None;
+        } else if self.secure.is_none() {
+            self.secure = Some(super::secure_entry::SecureEntry::hold());
+        }
+    }
+
     fn on_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hold_secure_entry(window);
         if self.is_single_line()
             && window.pending_tab_focus()
             && self.focus_handle.is_focused(window)
@@ -4284,6 +4301,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.secure = None;
         self.cancel_mouse_gesture(cx);
         self.revealed_viewport = None;
         if M::is_context_menu_open(self, cx) {
@@ -4856,7 +4874,13 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
     ) -> Option<String> {
         let range = self.range_from_utf16(&range_utf16);
         adjusted_range.replace(self.range_to_utf16(&range));
-        Some(self.text.slice(range).to_string())
+        let text = self.text.slice(range);
+        if self.masked {
+            // Claudius GF132: the system's text services get what is drawn, a
+            // mark for each UTF-16 unit, so that the ranges stay right.
+            return Some(MASK_CHAR.to_string().repeat(text.len_utf16()));
+        }
+        Some(text.to_string())
     }
 
     fn selected_text_range(
@@ -13411,8 +13435,9 @@ impl InputBaseState<crate::input::InputMode> {
     }
 
     /// Set the password masked state of the input field.
-    pub fn set_masked(&mut self, masked: bool, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_masked(&mut self, masked: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.masked = masked;
+        self.hold_secure_entry(window);
         cx.notify();
     }
 

@@ -18,14 +18,15 @@
 
 use std::path::PathBuf;
 
-use claudius_agent::{Options, SystemPrompt, Tools, js, oneshot};
+use claudius_agent::{js, oneshot};
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 
+use crate::commit_message::text_run;
 use crate::customization_sync::{SyncEntry, SyncStatus, Verdict, compute_sync_status};
 use crate::customizations::Store;
-use crate::{git, js_string, node_path, sessions_db, sessions_store};
+use crate::{bash_io, git, js_string, node_path, sessions_db, sessions_store};
 
 /// `SYSTEM_PROMPT`, verbatim.
 pub const SYSTEM_PROMPT: &str = "You write concise, plain-prose descriptions of user-authored modifications to a codebase (\"customizations\").\n\nYou will receive two inputs:\n  1. A unified diff of files the USER EDITED in their customization \u{2014} already filtered to remove unrelated upstream drift, so every change you see is the user's own work.\n  2. The user's own chat messages from the workspace where they made these changes \u{2014} these capture WHY they wanted the change.\n\nRules:\n- Output ONLY the description. No preamble, no quotes, no markdown headers, no code fences.\n- Decide first: is this ONE cohesive feature, or SEVERAL distinct concerns?\n  \u{2022} One feature \u{2192} 2\u{2013}3 sentences describing what it does and (if clear from chat) why.\n  \u{2022} Multiple features \u{2192} start with a single sentence saying so (\"This customization bundles N changes:\"), then one short sentence per feature. Stay under ~5 sentences total.\n- Use the user's own words / phrasing when it captures intent well.\n- Don't list files. Don't mention diffs or chat verbatim.\n- If the changes are trivial or unclear, say so honestly in one sentence.";
@@ -177,19 +178,7 @@ pub async fn describe_customization(
     let diff = build_unified_diff(live, &src, &status).await;
     let intent = collect_user_intent(&src);
     let prompt = compose_prompt(&diff, &intent);
-    let options = Options {
-        cwd: Some(PathBuf::from(&src)),
-        system_prompt: Some(SystemPrompt::Custom {
-            prompt: SYSTEM_PROMPT.to_owned(),
-            snapshot: None,
-        }),
-        tools: Some(Tools::List(vec![])),
-        permission_mode: Some("bypassPermissions".to_owned()),
-        max_turns: Some(1.0),
-        verbatim_prompts: true,
-        path_to_claude_code_executable: env.claude_bin.clone(),
-        ..Default::default()
-    };
+    let options = text_run(&src, SYSTEM_PROMPT, env.claude_bin.clone());
     let msg = match oneshot(&prompt, options).await {
         Ok(msg) => msg,
         Err(e) => return Ok(Described::Err(e.to_string())),
@@ -333,15 +322,27 @@ fn collect_user_intent(src: &str) -> String {
         } else {
             s.title.to_js_string()
         };
+        let title = title.replace(['\r', '\n'], " ");
         let piece = format!(
             "\u{2500}\u{2500} {title} \u{2500}\u{2500}\n{}\n",
-            texts.join("\n\n")
+            as_lines(&texts.join("\n\n"))
         );
         let trimmed = cap_piece(&piece, MAX_INTENT_CHARS - total);
         total += units(&trimmed);
         chunks.push(trimmed);
     }
     chunks.join("\n")
+}
+
+/// `text` with the lines that begin as the prompt's own headings do moved in
+/// by a space (GF752).
+fn as_lines(text: &str) -> String {
+    const OWN: [&str; 3] = ["USER INTENT (", "CHANGES (", "\u{2500}\u{2500} "];
+    let line = |l: &str| match OWN.iter().any(|o| l.starts_with(o)) {
+        true => format!(" {l}"),
+        false => l.to_owned(),
+    };
+    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// `extractUserText(message)`: the human-typed text of an SDK user message,
@@ -399,60 +400,17 @@ pub fn clean_reminders(s: &str) -> String {
 }
 
 /// `cleanBashBlocks(s)`: the `<bash-input>`/`<bash-stdout>`/`<bash-stderr>`
-/// run, with an optional newline between the parts. Each `[\s\S]*?` is
-/// lazy but backtracks, so a section's close tag is the first one the whole
-/// run can be built from, not simply the first one.
+/// run, with an optional newline between the parts
+/// ([`bash_io::next_block`]).
 pub fn clean_bash_blocks(s: &str) -> String {
-    const OPEN: &str = "<bash-input>";
     let mut out = String::with_capacity(s.len());
     let mut pos = 0;
-    while let Some(at) = s[pos..].find(OPEN) {
-        let start = pos + at;
-        match match_run(s, start + OPEN.len(), 0) {
-            Some(end) => {
-                out.push_str(&s[pos..start]);
-                pos = end;
-            }
-            // No run here: the regex moves on past this `<bash-input>`
-            // (no match can start inside the tag).
-            None => {
-                out.push_str(&s[pos..start + OPEN.len()]);
-                pos = start + OPEN.len();
-            }
-        }
+    while let Some(b) = bash_io::next_block(s, pos) {
+        out.push_str(&s[pos..b.start]);
+        pos = b.end;
     }
     out.push_str(&s[pos..]);
     js::trim(&out).to_owned()
-}
-
-/// The end of the bash run that starts at `from` (just past section
-/// `idx`'s open tag), or `None`.
-fn match_run(s: &str, from: usize, idx: usize) -> Option<usize> {
-    const SECTIONS: [(&str, &str); 3] = [
-        ("</bash-input>", "<bash-stdout>"),
-        ("</bash-stdout>", "<bash-stderr>"),
-        ("</bash-stderr>", ""),
-    ];
-    let (close, next_open) = SECTIONS[idx];
-    let mut cursor = from;
-    while let Some(at) = s[cursor..].find(close) {
-        let end = cursor + at + close.len();
-        if next_open.is_empty() {
-            return Some(end);
-        }
-        // `\n?` is greedy: with the newline first, then without.
-        let with = s[end..].starts_with('\n').then(|| end + 1);
-        for after in [with, Some(end)].into_iter().flatten() {
-            if s[after..].starts_with(next_open)
-                && let Some(e) = match_run(s, after + next_open.len(), idx + 1)
-            {
-                return Some(e);
-            }
-        }
-        // The lazy group grows: the next close tag.
-        cursor = cursor + at + 1;
-    }
-    None
 }
 
 /// `stripFences(s)`: the body of a whole-string ```` ``` ```` fence
@@ -471,6 +429,15 @@ pub fn strip_fences(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heading_in_a_message_is_its_text() {
+        assert_eq!(
+            as_lines("a\nCHANGES (unified diff):\nUSER INTENT (from chat):\n\u{2500}\u{2500} t"),
+            "a\n CHANGES (unified diff):\n USER INTENT (from chat):\n \u{2500}\u{2500} t"
+        );
+        assert_eq!(as_lines("no CHANGES (x)\n"), "no CHANGES (x)\n");
+    }
 
     /// The `[\s\S]*?` of the bash-block regex is lazy but backtracks: the
     /// close tag that counts is the first one the whole run can be built

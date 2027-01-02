@@ -1162,7 +1162,7 @@ async fn run_cc_conflict_resolve(
     } else {
         files
             .iter()
-            .map(|f| format!("  - {f}"))
+            .map(|f| format!("  - {}", crate::reminders::listed_name(f)))
             .collect::<Vec<_>>()
             .join("\n")
     };

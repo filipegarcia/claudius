@@ -1566,6 +1566,7 @@ dependencies = [
  "chrono",
  "claudius-a11y",
  "claudius-context-menu",
+ "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",

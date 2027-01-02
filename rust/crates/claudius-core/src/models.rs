@@ -735,9 +735,11 @@ pub fn probe_options(model: &str, claude_bin: Option<PathBuf>) -> Options {
         max_turns: Some(1.0),
         persist_session: Some(false),
         permission_mode: Some("default".into()),
-        settings: Some(js::stringify(&json!({"advisorModel": model}))),
+        settings: Some(js::stringify(
+            &json!({"advisorModel": model, "disableAllHooks": true}),
+        )),
         path_to_claude_code_executable: claude_bin,
-        ..Default::default()
+        ..crate::commit_message::by_itself()
     }
 }
 

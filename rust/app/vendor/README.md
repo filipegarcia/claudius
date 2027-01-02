@@ -767,6 +767,15 @@ U22h3: an input names the list it drives. `InputAccessibility::with_controls`
 editor's node, so the command palette's search field keeps the focus while
 the results' highlighted row is its active descendant.
 
+GF132: a masked input keeps its text from the system. `text_for_range`
+(`src/input/base/state.rs`), which macOS's text services call, gives a mask
+for each UTF-16 unit, and the new `src/input/base/secure_entry.rs` (all of it
+Claudius GF132) tells the app when a secret starts and stops being typed
+(`set_secure_entry`), for macOS's secure keyboard entry: held by the focused
+masked input of the active window, and let go with the focus, the mask, the
+window's activation or the input. Tested in
+`claudius-composer/tests/masked_fields.rs`.
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,

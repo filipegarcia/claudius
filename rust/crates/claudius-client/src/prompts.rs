@@ -154,6 +154,9 @@ impl ChatState {
         if let Some(raw) = e.raw.filter(|r| truthy(Some(r))) {
             next.insert("raw".into(), raw);
         }
+        if let Some(agent) = e.agent_id.filter(|a| truthy(Some(a))) {
+            next.insert("agentId".into(), agent);
+        }
         self.pending_plan = Value::Object(next);
     }
 

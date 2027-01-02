@@ -381,8 +381,11 @@ impl PluginsPage {
     /// earlier one dropped) and `refresh` with the session it has
     /// (usePlugins.ts:44-77, "loading…"). A lookup that finds another
     /// session reads again ([`PluginsPage::sessions_settled`]). The scope,
-    /// the rows, the forms, the catalog and the writes in flight stay. The
-    /// same root does nothing.
+    /// the catalog, the install form and the writes in flight stay. The same
+    /// root does nothing.
+    ///
+    /// The rows, their forms, the Marketplaces section and its question go:
+    /// they are the other root's (GF420).
     pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
         if self.cwd == cwd {
             return Vec::new();
@@ -392,7 +395,11 @@ impl PluginsPage {
         if !self.scope_available(self.scope) {
             outs.extend(self.set_scope(Scope::User));
         }
+        self.scopes.clear();
+        self.forms.clear();
+        self.open.clear();
         self.toggle_error = None;
+        self.reconcile_markets();
         self.lookup += 1;
         outs.push(Out::Sessions {
             ticket: self.lookup,

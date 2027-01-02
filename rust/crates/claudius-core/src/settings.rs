@@ -764,8 +764,41 @@ pub fn update_permission_rule_list(
 
 /// `updateAutoMode(cwd, patch)`: `patch` spread over the user scope's
 /// `autoMode` (upstream reads it from `~/.claude/settings.json` only).
-pub fn update_auto_mode(project_cwd: &str, patch: &Value) -> Result<Value, UpdateError> {
-    patch_key(Scope::User, project_cwd, "autoMode", patch)
+///
+/// `base`, which is optional (GF220), has the values the sender
+/// started from. A list in both then changes the file's by what the sender
+/// added and removed, so a rule someone else added meanwhile stays.
+pub fn update_auto_mode(
+    project_cwd: &str,
+    patch: &Value,
+    base: Option<&Value>,
+) -> Result<Value, UpdateError> {
+    with_settings_lock(Scope::User, project_cwd, || {
+        let Some(base) = base.and_then(Value::as_object) else {
+            return patch_key(Scope::User, project_cwd, "autoMode", patch);
+        };
+        let current = read_settings_twin(Scope::User, project_cwd)?;
+        let now = get_twin(&current, "autoMode")?;
+        let mut patch = spread_twin(patch);
+        for (key, next) in &mut patch {
+            let lists = (now.and_then(|n| n.get(key)), base.get(key), &*next);
+            if let (Some(Value::Array(now)), Some(Value::Array(base)), Value::Array(wanted)) = lists
+                && !now.is_empty()
+                && now != base
+            {
+                let gone = |v: &&Value| !base.contains(v) || wanted.contains(v);
+                let added = wanted.iter().filter(|v| !base.contains(v));
+                let mut merged: Vec<Value> = now.iter().filter(gone).cloned().collect();
+                for v in added {
+                    if !merged.contains(v) {
+                        merged.push(v.clone());
+                    }
+                }
+                *next = Value::Array(merged);
+            }
+        }
+        patch_key(Scope::User, project_cwd, "autoMode", &Value::Object(patch))
+    })
 }
 
 /// `resetAutoMode(cwd)`: drop the user scope's `autoMode` key, writing only

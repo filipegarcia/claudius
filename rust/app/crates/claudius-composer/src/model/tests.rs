@@ -240,6 +240,49 @@ fn switching_sessions_flushes_the_pending_draft_to_its_own_session() {
     assert!(!outs.iter().any(|o| matches!(o, Out::SetTimer { .. })));
 }
 
+/// GF420: the box is the chat's. What was written in one is never in front of
+/// another, nor sent there by an Enter that waited for a menu.
+#[test]
+fn another_chat_starts_with_an_empty_box() {
+    let saved = |outs: &[Out]| {
+        outs.iter().find_map(|o| match o {
+            Out::SaveToDraft { session, text, .. } => Some((session.clone(), text.clone())),
+            _ => None,
+        })
+    };
+    let mut c = seeded_to("a", "");
+    typed(&mut c, "for a");
+    let rev = c.text_rev();
+    assert_eq!(saved(&c.bind(Some("b"))), None, "the flush has it");
+    assert_eq!((c.value(), c.images().len()), ("", 0));
+    assert_ne!(c.text_rev(), rev, "the editor takes the empty text");
+
+    // Written before b's draft landed: no save had it.
+    typed(&mut c, "for b");
+    let outs = c.bind(Some("a"));
+    assert_eq!(saved(&outs), Some(("b".into(), "for b".into())));
+    assert_eq!(c.value(), "");
+
+    // Through no chat at all, as while a tab wakes.
+    let mut c = seeded_to("a", "");
+    typed(&mut c, "for a");
+    c.bind(None);
+    assert_eq!(c.value(), "for a");
+    c.bind(Some("a"));
+    assert_eq!(c.value(), "for a", "the same chat again");
+    assert_eq!(saved(&c.bind(None)), None, "its draft has it already");
+    c.bind(Some("b"));
+    assert_eq!(c.value(), "");
+
+    // Written while there was none: the next chat's.
+    c.bind(None);
+    typed(&mut c, "for the next");
+    c.bind(Some("c"));
+    assert_eq!(c.value(), "for the next");
+    let outs = c.bind(Some("a"));
+    assert_eq!(saved(&outs), Some(("c".into(), "for the next".into())));
+}
+
 #[test]
 fn unmount_flushes_with_keepalive_when_unloading() {
     let mut c = seeded();

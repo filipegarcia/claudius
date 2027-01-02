@@ -123,7 +123,7 @@ async fn put_limits(RawQuery(query): RawQuery, body: Bytes) -> Response {
             };
             next.insert(cap.into(), v);
         }
-        match store::write_limits(&home(), &cwd, Value::Object(next)) {
+        match store::write_limits_from(&home(), &cwd, Value::Object(next), b.get("base")) {
             Ok(state) => json_text(StatusCode::OK, store::to_text(&state, false)),
             Err(t) => {
                 tracing::error!(target: log::API, "[api/limits] PUT failed: {t}");

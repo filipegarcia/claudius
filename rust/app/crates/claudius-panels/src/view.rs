@@ -95,6 +95,8 @@ pub enum RailEvent {
 
 /// The add-todos form and its inputs (one per row).
 struct AddTodos {
+    /// The chat it was opened in.
+    chat: String,
     form: AddForm,
     inputs: Vec<Entity<InputState>>,
     subs: Vec<Subscription>,
@@ -463,6 +465,7 @@ impl RailPanel {
     pub fn toggle_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.add.take().is_none() {
             self.add = Some(AddTodos {
+                chat: self.chat_id(),
                 form: AddForm::default(),
                 inputs: Vec::new(),
                 subs: Vec::new(),
@@ -566,9 +569,33 @@ impl RailPanel {
         }
     }
 
+    /// The chat shown, `""` while there is none.
+    fn chat_id(&self) -> String {
+        let mut id = String::new();
+        self.target.read(&mut |s: &ChatState| {
+            id = s.session_id.clone().unwrap_or_default();
+        });
+        id
+    }
+
+    /// The form goes with the chat it was opened in: what it holds isn't for
+    /// another one (GF420).
+    fn leave_add(&mut self) {
+        let now = self.chat_id();
+        let Some(add) = self.add.as_mut().filter(|_| !now.is_empty()) else {
+            return;
+        };
+        if add.chat.is_empty() {
+            add.chat = now;
+        } else if add.chat != now {
+            self.add = None;
+        }
+    }
+
     /// "Add" (and ⌘/Ctrl+Enter): `onAddTodos(texts)`, the form closing
     /// once the prompt went and keeping its error when it didn't.
     pub fn submit_add(&mut self, cx: &mut Context<Self>) {
+        self.leave_add();
         let Some(add) = self.add.as_mut() else { return };
         if add.form.submitting {
             return;
@@ -741,6 +768,7 @@ impl RailPanel {
         if now - self.usage_now >= 60_000.0 {
             self.usage_now = now;
         }
+        self.leave_add();
         let mut picker_open = false;
         let mut picker_here = false;
         if let Some(st) = &self.status {

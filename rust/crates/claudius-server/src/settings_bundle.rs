@@ -33,14 +33,14 @@
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::Path as AxumPath;
+use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
 use claudius_core::settings_import as import;
 use claudius_core::skills::Thrown;
-use claudius_core::{js_string, log, now_ms, settings_export};
+use claudius_core::{cross_session, js_string, log, now_ms, settings_export};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -111,7 +111,7 @@ async fn export() -> Response {
 
 // ── POST /api/settings/import ────────────────────────────────────────────
 
-async fn start(headers: HeaderMap, body: Bytes) -> Response {
+async fn start(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     let raw_ct = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -165,7 +165,10 @@ async fn start(headers: HeaderMap, body: Bytes) -> Response {
         return bad_request("bundle failed validation (missing version or workspaces array)");
     }
     let _job = crate::finish::job();
-    match import::start_import(&parsed) {
+    let inbound = cross_session::saved();
+    let started = import::start_import(&parsed);
+    cross_session::tell_chats(&app.mgr, inbound);
+    match started {
         Ok(progress) => ok(&progress),
         Err(e) => failed("settings/import", &e),
     }
@@ -188,7 +191,11 @@ async fn discard(AxumPath(id): AxumPath<String>) -> Response {
 
 // ── POST /api/settings/import/:id/resolve ────────────────────────────────
 
-async fn resolve(AxumPath(id): AxumPath<String>, body: Bytes) -> Response {
+async fn resolve(
+    State(app): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    body: Bytes,
+) -> Response {
     let body = match JsonBody::parse_or_message(&body) {
         Ok(v) => v,
         Err(message) => return bad_request(&format!("invalid JSON: {message}")),
@@ -227,7 +234,10 @@ async fn resolve(AxumPath(id): AxumPath<String>, body: Bytes) -> Response {
         ));
     }
     let _job = crate::finish::job();
-    let progress = match import::resolve(&id, ws_index, decision) {
+    let inbound = cross_session::saved();
+    let resolved = import::resolve(&id, ws_index, decision);
+    cross_session::tell_chats(&app.mgr, inbound);
+    let progress = match resolved {
         Ok(p) => p,
         Err(e) => return failed("settings/import/[id]/resolve", &e),
     };

@@ -13,6 +13,8 @@ pub struct PendingPlan {
     pub request_id: String,
     pub tool_use_id: String,
     pub plan: String,
+    /// `Subagent · {agentId}` for a subagent's plan (GF790).
+    pub agent_badge: Option<String>,
 }
 
 impl PendingPlan {
@@ -27,6 +29,10 @@ impl PendingPlan {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
+            agent_badge: o
+                .get("agentId")
+                .filter(|a| js::truthy(a))
+                .map(|a| format!("Subagent \u{00B7} {}", js::to_string(Some(a)))),
         })
     }
 }
@@ -234,6 +240,7 @@ mod tests {
             request_id: "plan-1".into(),
             tool_use_id: "toolu_1".into(),
             plan: text.into(),
+            agent_badge: None,
         }
     }
 
@@ -248,9 +255,12 @@ mod tests {
             PendingPlan {
                 request_id: "r".into(),
                 tool_use_id: "t".into(),
-                plan: "# P".into()
+                plan: "# P".into(),
+                agent_badge: None,
             }
         );
+        let p = PendingPlan::from_state(&json!({ "plan": "# P", "agentId": "a-7" })).unwrap();
+        assert_eq!(p.agent_badge.as_deref(), Some("Subagent \u{00B7} a-7"));
         // A plan without its toolUseId prints `undefined`, as the footer's
         // template literal does.
         assert_eq!(

@@ -42,14 +42,17 @@ fn utf16_head(s: &str, n: usize) -> &str {
 }
 
 /// The user prompt: the diff (cut past [`MAX_DIFF_CHARS`]) in a `diff`
-/// fence.
+/// fence. The fence is longer than any run of backticks in the diff
+/// (GF738).
 pub fn user_prompt(diff: &str) -> String {
     let trimmed = if js_string::len16(diff) > MAX_DIFF_CHARS {
         format!("{}\n\n[diff truncated]", utf16_head(diff, MAX_DIFF_CHARS))
     } else {
         diff.to_owned()
     };
-    format!("Generate a commit message for this diff:\n\n```diff\n{trimmed}\n```")
+    let ticks = trimmed.split(|c| c != '`').map(str::len).max();
+    let fence = "`".repeat(ticks.map_or(3, |n| 3.max(n + 1)));
+    format!("Generate a commit message for this diff:\n\n{fence}diff\n{trimmed}\n{fence}")
 }
 
 /// `generateCommitMessage`'s result: `Ok` is `{ok: true, message}`, `Err`
@@ -77,6 +80,34 @@ fn outcome_of(msg: &Value) -> Generated {
     }
 }
 
+/// What a run that only writes a text starts from: no hooks and no MCP
+/// servers, whatever the folder's or the user's settings name. Those files
+/// are still read, as they can hold the sign-in (GF174).
+pub(crate) fn by_itself() -> Options {
+    Options {
+        strict_mcp_config: true,
+        settings: Some(r#"{"disableAllHooks":true}"#.to_owned()),
+        ..Default::default()
+    }
+}
+
+/// The options of a run that answers one prompt with a text.
+pub(crate) fn text_run(cwd: &str, system_prompt: &str, claude_bin: Option<PathBuf>) -> Options {
+    Options {
+        cwd: Some(PathBuf::from(cwd)),
+        system_prompt: Some(SystemPrompt::Custom {
+            prompt: system_prompt.to_owned(),
+            snapshot: None,
+        }),
+        tools: Some(Tools::List(vec![])),
+        permission_mode: Some("bypassPermissions".to_owned()),
+        max_turns: Some(1.0),
+        verbatim_prompts: true,
+        path_to_claude_code_executable: claude_bin,
+        ..by_itself()
+    }
+}
+
 /// `generateCommitMessage(cwd, diff)`. `claude_bin` is the CLI the server
 /// runs (TS lets the SDK find it).
 pub async fn generate_commit_message(
@@ -87,19 +118,7 @@ pub async fn generate_commit_message(
     if js::trim(diff).is_empty() {
         return Err("no changes to summarise".to_owned());
     }
-    let options = Options {
-        cwd: Some(PathBuf::from(cwd)),
-        system_prompt: Some(SystemPrompt::Custom {
-            prompt: SYSTEM_PROMPT.to_owned(),
-            snapshot: None,
-        }),
-        tools: Some(Tools::List(vec![])),
-        permission_mode: Some("bypassPermissions".to_owned()),
-        max_turns: Some(1.0),
-        verbatim_prompts: true,
-        path_to_claude_code_executable: claude_bin,
-        ..Default::default()
-    };
+    let options = text_run(cwd, SYSTEM_PROMPT, claude_bin);
     match oneshot(&user_prompt(diff), options).await {
         Ok(Some(msg)) => outcome_of(&msg),
         Ok(None) => Err("no result from claude".to_owned()),
@@ -129,6 +148,35 @@ mod tests {
             "{}\n\n[diff truncated]\n```",
             "x".repeat(MAX_DIFF_CHARS - 1)
         )));
+    }
+
+    #[test]
+    fn the_fence_is_longer_than_the_diffs_own() {
+        for (diff, fence) in [(" ```", "````"), ("+`````", "``````"), ("+``", "```")] {
+            assert_eq!(
+                user_prompt(diff),
+                format!("Generate a commit message for this diff:\n\n{fence}diff\n{diff}\n{fence}")
+            );
+        }
+    }
+
+    /// GF174.
+    #[test]
+    fn a_run_for_a_text_brings_no_hooks_and_no_servers() {
+        let settings = |o: &Options| {
+            assert!(o.strict_mcp_config && o.mcp_servers.is_empty());
+            // The sign-in can be in them.
+            assert_eq!(o.setting_sources, None);
+            serde_json::from_str::<Value>(o.settings.as_deref().unwrap()).unwrap()
+        };
+        assert_eq!(
+            settings(&text_run("/w", SYSTEM_PROMPT, None)),
+            json!({"disableAllHooks": true})
+        );
+        assert_eq!(
+            settings(&crate::models::probe_options("m", None)),
+            json!({"advisorModel": "m", "disableAllHooks": true})
+        );
     }
 
     #[test]

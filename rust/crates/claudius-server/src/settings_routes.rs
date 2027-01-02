@@ -26,7 +26,9 @@
 //!   `POST {scope, cwd?, patch}` spreads `patch` over the scope's
 //!   `permissions`. Either answers the whole new value.
 //! * `/api/settings/auto-mode`: the user scope's `autoMode` (GET), `patch`
-//!   spread over it (POST), or the key dropped (DELETE, `cwd` in the query).
+//!   spread over it (POST; with the values the sender started from in the
+//!   optional `base`, its lists are merged: GF220), or the key dropped
+//!   (DELETE, `cwd` in the query).
 //! * `POST /api/settings/additional-dirs {scope, cwd?, add?, remove?}`:
 //!   `permissions.additionalDirectories` as a JS `Set` (SameValueZero, the
 //!   file's entries first), `add`ed then `remove`d; the key goes when the
@@ -50,11 +52,13 @@
 //! ([`settings::settings_save_failure`]), 422 when the file doesn't load and
 //! 500 otherwise (with the errno's hint, or `couldn't update` for a
 //! `TypeError`, a non-iterable `remove` included), and nothing is logged.
-//! No live session is told: the CLI reads these files at its next start.
+//! No live session is told: the CLI reads these files at its next start. The
+//! exception is `crossSessionInbound`, which Claudius itself hands to each CLI
+//! ([`claudius_core::cross_session`], GF689).
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::RawQuery;
+use axum::extract::{RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -64,8 +68,8 @@ use claudius_core::permission_rule_lint::{
 };
 use claudius_core::settings::{self, Scope, UpdateError};
 use claudius_core::{
-    db_agents, js_string, log, model_pricing_override, project_grants, save_guard, settings_check,
-    settings_patch, trusted_cwd,
+    cross_session, db_agents, js_string, log, model_pricing_override, project_grants, save_guard,
+    settings_check, settings_patch, trusted_cwd,
 };
 use serde_json::{Map, Value, json};
 
@@ -232,7 +236,7 @@ fn unread(current: &Value, next: &Value) -> Option<String> {
 }
 
 /// `PUT /api/settings/full`.
-async fn put_full(bytes: Bytes) -> Response {
+async fn put_full(State(app): State<AppState>, bytes: Bytes) -> Response {
     const ROUTE: &str = "settings/full";
     let b = match body(ROUTE, &bytes) {
         Ok(b) => b,
@@ -262,6 +266,7 @@ async fn put_full(bytes: Bytes) -> Response {
     let Some(cwd) = trusted(text(&b, "cwd")).await else {
         return unknown_cwd();
     };
+    let inbound = cross_session::saved();
     // CC 2.1.327 — a save that didn't reach disk (the file doesn't load, or
     // can't be written) returns a message naming the file instead of a bare 500.
     let written = match patch {
@@ -296,6 +301,7 @@ async fn put_full(bytes: Bytes) -> Response {
             project_grants::write(scope, &cwd, &next)
         }
     };
+    cross_session::tell_chats(&app.mgr, inbound);
     match written {
         Ok(()) => ok(&json!({ "ok": true })),
         Err(e) => save_failed(ROUTE, scope, &cwd, &UpdateError::Settings(e)),
@@ -467,7 +473,7 @@ async fn post_auto_mode(bytes: Bytes) -> Response {
         return unknown_cwd();
     };
     // CC 2.1.327 — name ~/.claude/settings.json when the change couldn't be saved.
-    match settings::update_auto_mode(&cwd, &b["patch"]) {
+    match settings::update_auto_mode(&cwd, &b["patch"], b.get("base")) {
         Ok(next) => ok(&json!({
             "ok": true,
             "autoMode": settings::plain(&settings::or_empty(next.get("autoMode"))),

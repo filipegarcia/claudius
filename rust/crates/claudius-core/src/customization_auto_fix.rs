@@ -14,7 +14,7 @@ pub fn compose_prompt(template: &str, paths: &[&str]) -> String {
     let count = paths.len().to_string();
     let listed = paths
         .iter()
-        .map(|p| format!("  - {p}"))
+        .map(|p| format!("  - {}", crate::reminders::listed_name(p)))
         .collect::<Vec<_>>()
         .join("\n");
     let composed = replace_all(template, "{{conflict_count}}", &count);
@@ -80,6 +80,14 @@ fn substitute(to: &str, matched: &str, before: &str, after: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_name_is_one_line() {
+        assert_eq!(
+            compose_prompt("{{conflict_paths}}", &["a b.md", "a\n\"b\"\u{2028}.md"]),
+            "  - a b.md\n  - \"a\\n\\\"b\\\"\\u2028.md\""
+        );
+    }
 
     #[test]
     fn substitution_patterns_match_js() {

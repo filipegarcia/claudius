@@ -93,9 +93,16 @@ fn plans_match() {
 #[test]
 fn labels_match() {
     for c in cases("labels", 30) {
+        let (name, mut want) = (c["name"].as_str().unwrap(), c["label"].as_str().unwrap());
+        // GF175: a tag goes from a bare name too, and one that isn't dropped
+        // is text.
+        let bare = want == name;
+        if bare {
+            want = want.trim_end_matches("<system-reminder>");
+        }
         assert_eq!(
-            describe_tool_use(c["name"].as_str().unwrap(), Some(&c["input"])),
-            c["label"].as_str().unwrap(),
+            describe_tool_use(name, Some(&c["input"])),
+            claudius_core::reminders::as_content(want),
             "{c}"
         );
     }

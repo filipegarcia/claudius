@@ -49,6 +49,7 @@ pub enum Call {
     AutoSave {
         key: String,
         value: Value,
+        base: Option<Value>,
     },
     AutoReset,
     Sessions {
@@ -418,11 +419,17 @@ impl PermissionsData for FixturePermissionsData {
         .boxed()
     }
 
-    fn update_auto_mode(&self, key: &str, value: &Value) -> BoxFuture<'static, Reply> {
+    fn update_auto_mode(
+        &self,
+        key: &str,
+        value: &Value,
+        base: Option<&Value>,
+    ) -> BoxFuture<'static, Reply> {
         let reply = self.with(|s| {
             s.calls.push(Call::AutoSave {
                 key: key.to_owned(),
                 value: value.clone(),
+                base: base.cloned(),
             });
             match s.auto_save_failure.clone() {
                 Some(reply) => reply,

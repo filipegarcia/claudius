@@ -50,6 +50,7 @@ fn the_requests() {
             session_usd: 0.0,
             max_web_searches: 50.0,
             max_subagents: 10.0,
+            base: None,
         },
     );
     assert_eq!(save.method, "PUT");
@@ -61,6 +62,15 @@ fn the_requests() {
     assert_eq!(
         save.body.as_deref(),
         Some(&b"{\"projectDailyUsd\":2.5,\"sessionUsd\":0,\"maxWebSearches\":50,\"maxSubagents\":10}"[..])
+    );
+    let edit = LimitsInput {
+        session_usd: 1.0,
+        base: Some([0.0, 2.0, 0.0, 0.0]),
+        ..LimitsInput::default()
+    };
+    assert_eq!(
+        edit.to_json(),
+        r#"{"projectDailyUsd":0,"sessionUsd":1,"maxWebSearches":0,"maxSubagents":0,"base":{"projectDailyUsd":0,"sessionUsd":2,"maxWebSearches":0,"maxSubagents":0}}"#
     );
 }
 

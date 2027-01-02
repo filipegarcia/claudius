@@ -19,7 +19,7 @@
 //! [`crate::admin`]: [`Chat::panel`], its effects
 //! ([`CommunityPage::panel_effects`]) after every change.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use claudius_agent::js;
 use indexmap::IndexMap;
@@ -360,6 +360,9 @@ pub struct Chat {
     pub members: Vec<String>,
     pub community_state: CommunityState,
     pub composer: Composer,
+    /// The composers of the rooms left: what is typed in a room stays there
+    /// (GF420).
+    kept: HashMap<String, Composer>,
     pub nick_modal: NickModal,
     /// The shield toggle.
     pub admin_open: bool,
@@ -597,6 +600,7 @@ impl CommunityPage {
             members: Vec::new(),
             community_state: CommunityState::default(),
             composer: Composer::default(),
+            kept: HashMap::new(),
             nick_modal: NickModal::default(),
             admin_open: false,
             panel: None,
@@ -806,6 +810,12 @@ impl CommunityPage {
             },
         );
         let cached = self.local.cache.get(slug).cloned();
+        // `settled` counts for the focus, which a room's change doesn't move.
+        let settled = c.composer.settled;
+        let next = c.kept.remove(slug).unwrap_or_default();
+        let left = std::mem::replace(&mut c.composer, next);
+        c.composer.settled = settled;
+        c.kept.insert(c.current_room.clone(), left);
         c.current_room = slug.to_owned();
         c.messages = cached
             .as_ref()
@@ -1144,23 +1154,23 @@ impl CommunityPage {
                 let Some(c) = self.chat.as_mut() else {
                     return Vec::new();
                 };
-                let Some((t, sent)) = c.composer.pending.take() else {
+                // The room it was sent in can be another one by now.
+                let all = std::iter::once(&mut c.composer).chain(c.kept.values_mut());
+                let of = |b: &&mut Composer| b.pending.as_ref().is_some_and(|(t, _)| *t == ticket);
+                let Some(b) = all.into_iter().find(of) else {
                     return Vec::new();
                 };
-                if t != ticket {
-                    c.composer.pending = Some((t, sent));
-                    return Vec::new();
-                }
-                c.composer.busy = false;
+                let sent = b.pending.take().map(|(_, sent)| sent);
+                b.busy = false;
                 match r {
                     Ok(()) => {
-                        if c.composer.value == sent {
-                            c.composer.value.clear();
+                        if Some(&b.value) == sent.as_ref() {
+                            b.value.clear();
                         }
                     }
-                    Err(e) => c.composer.err = Some(e),
+                    Err(e) => b.err = Some(e),
                 }
-                c.composer.settled += 1;
+                b.settled += 1;
                 Vec::new()
             }
             Reply::Stream(id, msg) => {

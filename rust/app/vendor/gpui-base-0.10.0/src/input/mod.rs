@@ -70,6 +70,9 @@ mod rope_ext;
 mod scrollbar_presentation;
 #[path = "editor/search.rs"]
 mod search;
+// Claudius GF132: a masked input's secure keyboard entry.
+#[path = "base/secure_entry.rs"]
+mod secure_entry;
 #[path = "base/selection.rs"]
 mod selection;
 // Claudius U18c1b: spelling in the inputs.
@@ -136,6 +139,7 @@ pub use native::{NativeMenu, NativeMenuItem};
 pub use rope_ext::{InputEdit, Point, RopeExt, RopeLines};
 pub use ropey::Rope;
 pub use search::{SearchMatcher, SearchSession};
+pub use secure_entry::set_secure_entry;
 // Claudius U18c1b: the spelling service, actions and underline.
 pub use spelling::{
     AddToDictionary, CHECK_IDLE, ReplaceMisspelling, SpellChecker, SpellingMark, mac_marks,

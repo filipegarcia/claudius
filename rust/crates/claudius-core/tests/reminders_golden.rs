@@ -53,7 +53,10 @@ fn str_of(v: &Value) -> &str {
 #[test]
 fn the_wrapper_matches() {
     for c in cases("wrap", 5) {
-        assert_eq!(wrap_reminder(str_of(&c["body"])), str_of(&c["xml"]));
+        // A tag of the wrapper inside the body is text here (GF752).
+        let (body, xml) = (str_of(&c["body"]), str_of(&c["xml"]));
+        let plain = claudius_core::reminders::as_content(body);
+        assert_eq!(wrap_reminder(body), xml.replacen(body, &plain, 1));
     }
 }
 

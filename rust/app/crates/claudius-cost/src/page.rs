@@ -165,6 +165,10 @@ pub struct SpendBody {
     ticket: u64,
 }
 
+/// A save before the caps were read.
+const NOT_READ: &str =
+    "The saved limits haven't been read, so nothing was saved. Open Limits again.";
+
 /// The four inputs, in LimitsPanel's order.
 pub const LIMIT_FIELDS: usize = 4;
 
@@ -172,6 +176,9 @@ pub const LIMIT_FIELDS: usize = 4;
 #[derive(Clone, Debug, PartialEq)]
 pub struct LimitsPanel {
     pub state: Option<LimitsState>,
+    /// Whether the saved caps have been read: nothing is saved over what
+    /// wasn't (GF220).
+    pub read: bool,
     pub loading: bool,
     pub error: Option<String>,
     /// projectDailyUsd, sessionUsd, maxWebSearches, maxSubagents.
@@ -188,6 +195,7 @@ impl LimitsPanel {
     fn new(ticket: u64) -> Self {
         LimitsPanel {
             state: None,
+            read: false,
             loading: true,
             error: None,
             inputs: Default::default(),
@@ -231,6 +239,16 @@ impl LimitsPanel {
             session_usd: read(1, "The session cap", false)?,
             max_web_searches: read(2, "The cap on web searches", true)?,
             max_subagents: read(3, "The cap on subagents", true)?,
+            base: self.state.as_ref().map(|s| {
+                let l = &s.limits;
+                [
+                    l.project_daily_usd,
+                    l.session_usd,
+                    l.max_web_searches,
+                    l.max_subagents,
+                ]
+                .map(Option::unwrap_or_default)
+            }),
         })
     }
 
@@ -470,6 +488,10 @@ impl CostPage {
         if l.saving || l.loading {
             return Vec::new();
         }
+        if !l.read {
+            l.error = Some(NOT_READ.to_owned());
+            return Vec::new();
+        }
         let limits = match l.parsed() {
             Ok(limits) => limits,
             Err(why) => {
@@ -552,6 +574,7 @@ impl CostPage {
                     match r {
                         Ok(state) => {
                             l.take_state(state);
+                            l.read = true;
                             l.error = None;
                         }
                         Err(e) => l.error = Some(e),

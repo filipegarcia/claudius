@@ -736,6 +736,7 @@ pub fn conflict_prompt(c: &Conflicts, status: Option<&GitStatusPayload>) -> Stri
         .iter()
         .map(|p| {
             let path = status.map_or_else(|| p.clone(), |d| d.more.from_workspace(p));
+            let path = claudius_core::reminders::listed_name(&path);
             format!("- {path}{}", conflict_note(status, p, rebase))
         })
         .collect();
