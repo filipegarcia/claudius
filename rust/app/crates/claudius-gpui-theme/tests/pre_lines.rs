@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use claudius_gpui_theme::pre_lines::{lines_laid, pre_lines};
+use claudius_gpui_theme::pre_lines::{lines_laid, lines_measured, pre_lines};
 use claudius_gpui_theme::selectable::selectable;
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
@@ -186,6 +186,21 @@ fn only_the_lines_that_show_are_laid_out() {
     ui.scroll_to(4_500);
     assert!(ui.laid() <= 23);
     assert!(ui.copied() == got);
+}
+
+/// A dash in each line, as in most of a chat's: only the lines that can be the
+/// widest are laid out to find it, once.
+#[test]
+fn a_dash_in_each_line_has_few_of_them_measured() {
+    let line = |i: usize| format!("\u{2014} {}", "x".repeat(20 + i * 7919 % 1000));
+    let text: Vec<String> = (0..5_000).map(line).collect();
+    let before = lines_measured();
+    let mut ui = Ui::open(&text.join("\n"), false);
+    let measured = lines_measured() - before;
+    assert!((1..=40).contains(&measured), "{measured}");
+    ui.scroll_to(3_000);
+    assert_eq!(lines_measured() - before, measured);
+    assert!(ui.laid() <= 21);
 }
 
 #[test]

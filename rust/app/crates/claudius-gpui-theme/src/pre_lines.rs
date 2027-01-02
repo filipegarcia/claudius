@@ -23,12 +23,19 @@ use gpui_kit::{
 
 thread_local! {
     static LINES_LAID: Cell<usize> = const { Cell::new(0) };
+    static LINES_MEASURED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// How many lines this thread laid out to draw (tests).
 #[doc(hidden)]
 pub fn lines_laid() -> usize {
     LINES_LAID.with(Cell::get)
+}
+
+/// How many lines this thread laid out to find a text's widest (tests).
+#[doc(hidden)]
+pub fn lines_measured() -> usize {
+    LINES_MEASURED.with(Cell::get)
 }
 
 /// `text` in the parent's text style, which is of a fixed-width font. `id` is
@@ -82,6 +89,7 @@ impl Lines {
         let (font, font_size) = &self.font;
         let style = window.text_style();
         let laid = |text: &str| {
+            LINES_MEASURED.with(|n| n.set(n.get() + 1));
             let run = style.to_run(text.len());
             let system = window.text_system();
             system.layout_line(text, *font_size, &[run], None).width
@@ -93,17 +101,20 @@ impl Lines {
         let mut others = Vec::new();
         for line in 0..self.starts.len() {
             let text = &self.text[self.range(line)];
-            if text.bytes().all(|b| (0x20..0x7f).contains(&b)) {
-                widest = widest.max(advance * text.len() as f32);
+            let ascii = text.bytes().filter(|b| (0x20..0x7f).contains(b)).count();
+            let plain = advance * ascii as f32;
+            if ascii == text.len() {
+                widest = widest.max(plain);
             } else {
-                // No character is wider than two ems, but for a few
+                // No other character is wider than two ems, but for a few
                 // ligatures: `prepaint` widens the box when one shows.
-                others.push((text.chars().count(), text));
+                let other = text.chars().count() - ascii;
+                others.push((plain + *font_size * 2. * other as f32, text));
             }
         }
-        others.sort_by_key(|(count, _)| std::cmp::Reverse(*count));
-        for (count, text) in others {
-            if *font_size * 2. * count as f32 <= widest {
+        others.sort_by(|(a, _), (b, _)| b.as_f32().total_cmp(&a.as_f32()));
+        for (at_most, text) in others {
+            if at_most <= widest {
                 break;
             }
             widest = widest.max(laid(text));
