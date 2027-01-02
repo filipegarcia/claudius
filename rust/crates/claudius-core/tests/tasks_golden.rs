@@ -149,7 +149,8 @@ fn saves_store_and_list_like_ts() {
     let after = save["after"].as_array().unwrap();
     assert_eq!(entries.len(), after.len());
     for (i, (e, want)) in entries.iter().zip(after).enumerate() {
-        save_session_task(&cwd, sid, &entry(e)).unwrap();
+        let e = entry(e);
+        save_session_task(&cwd, sid, &e, &e.inner_messages).unwrap();
         assert_eq!(
             stored_rows(&cwd, sid),
             want["rows"].to_string(),

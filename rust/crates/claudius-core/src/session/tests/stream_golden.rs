@@ -100,6 +100,14 @@ fn project(st: &State) -> Value {
         .collect();
     let inner: std::collections::BTreeMap<&String, usize> =
         st.subagent_msgs.iter().map(|(k, v)| (k, v.len())).collect();
+    // A finished subagent's are in the database only (GP03).
+    let saved = st.saved_msgs.iter().map(|(k, task)| {
+        let (cwd, id) = st.state_key.as_ref().unwrap();
+        let task = session_tasks_db::session_task(cwd, id, task).unwrap();
+        (k, task.inner_messages.len())
+    });
+    let inner: std::collections::BTreeMap<&String, usize> =
+        inner.into_iter().chain(saved).collect();
     json!({
         "prompt": st.latest_user_prompt,
         "todos": st.latest_todos,

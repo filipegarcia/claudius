@@ -466,7 +466,12 @@ fn run(op: &str, a: &[Value]) -> Value {
                 ..Default::default()
             };
             js(
-                session_tasks_db::save_session_task(s(&a[0]), s(&a[1]), &task),
+                session_tasks_db::save_session_task(
+                    s(&a[0]),
+                    s(&a[1]),
+                    &task,
+                    &task.inner_messages,
+                ),
                 |_| Value::Null,
             )
         }

@@ -85,10 +85,17 @@ impl TaskEntry {
 }
 
 /// `saveSessionTask`: upsert the task's row (best effort: no database, no
-/// row).
-pub fn save_session_task(cwd: &str, session_id: &str, task: &TaskEntry) -> anyhow::Result<()> {
+/// row). `messages` is its conversation, in place of `inner_messages`: it can
+/// be long, and is written often.
+pub fn save_session_task(
+    cwd: &str,
+    session_id: &str,
+    task: &TaskEntry,
+    messages: &[Value],
+) -> anyhow::Result<()> {
     let db = open_db(cwd, Mode::ReadWrite)?;
     let flag = |b: Option<bool>| b.map(i64::from);
+    let messages: Vec<String> = messages.iter().map(js::stringify).collect();
     let links = task
         .resource_links
         .as_ref()
@@ -136,7 +143,7 @@ pub fn save_session_task(cwd: &str, session_id: &str, task: &TaskEntry) -> anyho
                 task.duration_ms,
                 task.summary,
                 task.error,
-                js::stringify(&Value::Array(task.inner_messages.clone())),
+                format!("[{}]", messages.join(",")),
                 flag(task.is_backgrounded),
                 task.spawn_depth,
                 flag(task.ambient),

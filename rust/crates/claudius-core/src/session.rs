@@ -510,6 +510,9 @@ struct State {
     /// `subagentMsgsByToolUseId`: `{at?, message}` envelopes of each
     /// subagent's conversation, by parent Task `tool_use_id`.
     subagent_msgs: HashMap<String, Vec<Value>>,
+    /// Those of them that are only in the database, with the task they are
+    /// saved under: its subagent is done.
+    saved_msgs: HashMap<String, String>,
     /// `taskPersistThrottleAt`: last write per task id (ms).
     task_persist_throttle_at: HashMap<String, i64>,
     /// The clock (`Date.now`) of the throttle and of `last_task_event_at`;
@@ -1308,7 +1311,7 @@ impl State {
                 rec.insert("at".into(), at.clone());
             }
             rec.insert("message".into(), m.clone());
-            let list = self.subagent_msgs.entry(parent.to_owned()).or_default();
+            let list = self.subagent_msgs_of(parent);
             list.push(Value::Object(rec));
             if list.len() > MAX_INNER_MESSAGES {
                 list.drain(..list.len() - MAX_INNER_MESSAGES);
@@ -1480,7 +1483,9 @@ impl State {
             return now;
         }
         if let (Some(old), Some(new)) = (&before.tool_use_id, &now.tool_use_id) {
-            let earlier = self.subagent_msgs.get(old).cloned().unwrap_or_default();
+            // The task has the new id from now on.
+            let earlier = std::mem::take(self.subagent_msgs_of(old));
+            self.subagent_msgs.remove(old);
             self.prepend_subagent_msgs(new.clone(), earlier);
         }
         TaskEntry {
@@ -1493,8 +1498,33 @@ impl State {
         }
     }
 
+    /// The conversation of the subagent that `tool_use_id` started.
+    fn subagent_msgs_of(&mut self, tool_use_id: &str) -> &mut Vec<Value> {
+        self.read_back_msgs(tool_use_id);
+        self.subagent_msgs
+            .entry(tool_use_id.to_owned())
+            .or_default()
+    }
+
+    /// Reads a conversation that only the database has (`saved_msgs`) back,
+    /// in front of what came since. Whether it is all here now.
+    fn read_back_msgs(&mut self, tool_use_id: &str) -> bool {
+        let Some(task_id) = self.saved_msgs.get(tool_use_id) else {
+            return true;
+        };
+        let Some((cwd, id)) = &self.state_key else {
+            return false;
+        };
+        let Some(saved) = session_tasks_db::session_task(cwd, id, task_id) else {
+            return false;
+        };
+        self.saved_msgs.remove(tool_use_id);
+        self.prepend_subagent_msgs(tool_use_id.to_owned(), saved.inner_messages);
+        true
+    }
+
     fn prepend_subagent_msgs(&mut self, tool_use_id: String, mut earlier: Vec<Value>) {
-        let list = self.subagent_msgs.entry(tool_use_id).or_default();
+        let list = self.subagent_msgs_of(&tool_use_id);
         earlier.append(list);
         let over = earlier.len().saturating_sub(MAX_INNER_MESSAGES);
         earlier.drain(..over);
@@ -1518,6 +1548,9 @@ impl State {
     /// `persistTask`: write the task with its subagent's conversation
     /// (best effort). `throttle` skips it inside the window since the last
     /// write; any write restarts the window.
+    ///
+    /// A subagent that is done stays in the database only: a long chat has
+    /// thousands.
     fn persist_task(&mut self, task_id: &str, throttle: bool) {
         let now = self.task_now();
         if throttle {
@@ -1532,17 +1565,25 @@ impl State {
         }
         self.task_persist_throttle_at
             .insert(task_id.to_owned(), now);
+        let meta = self.task_meta.get(task_id);
+        let tool = meta.and_then(|m| m.tool_use_id.clone());
+        // The whole row is written.
+        if tool.as_ref().is_some_and(|t| !self.read_back_msgs(t)) {
+            return;
+        }
         let (Some(meta), Some((cwd, id))) = (self.task_meta.get(task_id), &self.state_key) else {
             return;
         };
-        let mut entry = meta.clone();
-        entry.inner_messages = meta
-            .tool_use_id
-            .as_ref()
-            .and_then(|t| self.subagent_msgs.get(t))
-            .cloned()
-            .unwrap_or_default();
-        let _ = session_tasks_db::save_session_task(cwd, id, &entry);
+        let messages = tool.as_ref().and_then(|t| self.subagent_msgs.get(t));
+        let messages = messages.map_or(&[][..], Vec::as_slice);
+        let saved = session_tasks_db::save_session_task(cwd, id, meta, messages).is_ok();
+        if saved
+            && !task_is_live(meta)
+            && let Some(tool) = tool
+            && self.subagent_msgs.remove(&tool).is_some()
+        {
+            self.saved_msgs.insert(tool, task_id.to_owned());
+        }
     }
 
     /// `persistTaskForToolUse`: the throttled write for the first task
@@ -8855,6 +8896,24 @@ pub(crate) mod tests {
             ..before
         };
         assert_eq!(after, want);
+        // A subagent that is done is in the database only, and what still
+        // comes joins what is there.
+        assert!(second.subagent_msgs.is_empty());
+        let mut late = state();
+        late.state_key = Some((cwd.clone(), "tasks-late".into()));
+        let end = json!({"subtype": "task_notification", "task_id": "t1", "status": "completed"});
+        late.capture_task_state(&sys(json!({"subtype": "task_started", "task_id": "t1",
+            "tool_use_id": "toolu_1"})));
+        late.capture_task_state(&said("toolu_1", 0));
+        late.capture_task_state(&sys(end.clone()));
+        assert!(late.subagent_msgs.is_empty());
+        late.capture_task_state(&said("toolu_1", 1));
+        assert_eq!(late.subagent_msgs["toolu_1"].len(), 2);
+        late.capture_task_state(&sys(end.clone()));
+        late.capture_task_state(&sys(end));
+        assert!(late.subagent_msgs.is_empty());
+        let all = session_tasks_db::session_task(&cwd, "tasks-late", "t1").unwrap();
+        assert_eq!(all.inner_messages.len(), 2);
 
         let mut third = state();
         let started = json!({"subtype": "task_started", "task_id": "t1",
@@ -8867,6 +8926,8 @@ pub(crate) mod tests {
             json!({"subtype": "task_notification", "task_id": "t1",
             "status": "stopped", "run_id": "r1"}),
         ));
+        // While it runs, its conversation is at hand; the old one isn't kept twice.
+        assert_eq!(third.subagent_msgs.len(), 1);
         let again = saved();
         assert_eq!(again.status, "running");
         assert_eq!(again.tool_use_id.as_deref(), Some("toolu_2"));
