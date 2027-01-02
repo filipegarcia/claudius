@@ -244,8 +244,25 @@ static ACCEPTED: LazyLock<Mutex<HashMap<String, (String, Instant)>>> =
 /// blocks as [`resolve_trusted_cwd`] does.
 pub fn folder_of_worktree(folders: &[String], cwd: &str) -> Option<String> {
     let roots = with_realpaths(folders, folder::ALIAS).known;
-    let root = root_of_worktree(&roots, &resolve(cwd)).0?;
+    let names = with_real_name(resolve(cwd));
+    let root = names.iter().find_map(|n| root_of_worktree(&roots, n).0)?;
     Some(root.stored.clone())
+}
+
+/// A worktree's path, then its real one if that is another: git can list it
+/// by that, and `~/.claude`, where the forks' are, can be a link (GF812).
+fn with_real_name(path: String) -> Vec<String> {
+    let mut names = vec![path];
+    for real in folder::real_paths(&names, folder::ALIAS)
+        .into_iter()
+        .flatten()
+    {
+        let real = real.display().to_string();
+        if !names.contains(&real) {
+            names.push(real);
+        }
+    }
+    names
 }
 
 /// `projectConfigRootFor(cwd)` — the trusted root a worktree belongs to.
@@ -265,18 +282,7 @@ pub fn project_config_root_for(cwd: &str) -> Result<Option<String>, String> {
     if ask.contains(&wanted) {
         return Ok(None);
     }
-    // Git lists a worktree by its real path; `~/.claude`, where the forks'
-    // are, can be a link (GF812).
-    let mut names = vec![wanted];
-    for real in folder::real_paths(&names, folder::ALIAS)
-        .into_iter()
-        .flatten()
-    {
-        let real = real.display().to_string();
-        if !names.contains(&real) {
-            names.push(real);
-        }
-    }
+    let names = with_real_name(wanted);
     for limit in [folder::ALIAS, folder::ANSWER] {
         let roots = with_realpaths(&ask, limit);
         if roots.known.iter().any(|r| names.contains(&r.path)) {

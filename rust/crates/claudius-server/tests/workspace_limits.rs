@@ -74,7 +74,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Fixture {
-        let world = World::new();
+        Fixture::of(World::new())
+    }
+
+    fn of(world: World) -> Fixture {
         let (argv, env) = (
             world.root.path().join("argv"),
             world.root.path().join("env"),
@@ -182,7 +185,23 @@ fn a_chat_in_the_folder_a_link_or_a_worktree_has_its_limits() {
 
 #[test]
 fn a_fork_has_the_limits_of_a_workspace_inside_its_repository_and_of_a_moved_one() {
-    let f = Fixture::new();
+    fork_and_move(Fixture::new());
+}
+
+/// As a `~/.claude` kept with the dotfiles is: git lists the forks' worktrees
+/// by their real path once they were repaired.
+#[test]
+fn a_fork_has_them_also_when_the_folder_of_the_forks_is_a_link() {
+    let world = World::new();
+    for dir in [&world.home, &world.config] {
+        let real = dir.with_extension("real");
+        std::fs::rename(dir, &real).unwrap();
+        std::os::unix::fs::symlink(&real, dir).unwrap();
+    }
+    fork_and_move(Fixture::of(world));
+}
+
+fn fork_and_move(f: Fixture) {
     repository(&f.world.project);
     let app = f.world.project.join("app");
     let ws = f.workspace(&app);
