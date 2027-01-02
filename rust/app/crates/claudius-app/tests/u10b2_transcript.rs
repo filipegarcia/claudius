@@ -92,6 +92,44 @@ fn click(cx: &mut VisualTestContext, s: &str) {
     settle(cx);
 }
 
+/// GF32: on macOS Ctrl+F in the message box moves the caret; with no field
+/// focused it opens the find bar, as ⌘F (and ⌘⇧F) always do.
+#[test]
+fn ctrl_f_in_the_message_box_moves_the_caret() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app);
+    let searching = |cx: &mut VisualTestContext| {
+        settle(cx);
+        cx.read(|cx| shell.read(cx).transcript_search_open())
+    };
+    let composer = cx.read(|cx| shell.read(cx).composer().unwrap());
+    let focus = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let f = gpui::Focusable::focus_handle(composer.read(cx), cx);
+            window.focus(&f, cx);
+        });
+        settle(cx);
+    };
+    focus(cx);
+    cx.simulate_input("abc");
+    cx.simulate_keystrokes("left left left ctrl-f");
+    assert!(!searching(cx));
+    cx.simulate_input("X");
+    settle(cx);
+    let text = cx.read(|cx| composer.read(cx).model().value().to_owned());
+    assert_eq!(text, "aXbc");
+    for keys in ["cmd-f", "cmd-shift-f"] {
+        focus(cx);
+        cx.simulate_keystrokes(keys);
+        assert!(searching(cx), "{keys}");
+        cx.simulate_keystrokes("escape");
+        assert!(!searching(cx));
+    }
+    cx.update(|window, cx| window.blur(cx));
+    cx.simulate_keystrokes("ctrl-f");
+    assert!(searching(cx));
+}
+
 #[test]
 fn cmd_f_opens_transcript_search_jumps_highlights_and_escape_closes() {
     let mut app = app();

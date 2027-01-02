@@ -442,7 +442,7 @@ impl DetachedChatWindow {
                 cx.stop_propagation();
                 return;
             }
-            if let Some(key) = crate::chrome::find_key(e, self.search.is_some()) {
+            if let Some(key) = crate::chrome::find_key(e, self.search.is_some(), window) {
                 cx.stop_propagation();
                 self.ask_shell(
                     move |s, pane, window, cx| {
