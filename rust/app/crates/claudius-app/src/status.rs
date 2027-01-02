@@ -30,13 +30,13 @@ use claudius_status::target::closed;
 use claudius_status::verbose;
 use claudius_status::{Act, FixtureStatus, StatusEvent, StatusHost, StatusTarget};
 use futures::StreamExt as _;
-use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
 use gpui_kit::{AnyWindowHandle, App, Context, Focusable as _, Window};
 use serde_json::{Value, json};
 
-use crate::chat::LiveChat;
+use crate::chat::{LiveChat, PickNotice};
 use crate::data::{Workspace, WorkspaceIcon};
 use crate::fixture::FixtureShellData;
 use crate::nav::FocusLevel;
@@ -48,7 +48,7 @@ struct Inner {
     chat: Option<LiveChat>,
     subscribers: Vec<UnboundedSender<()>>,
     /// Who hears of a pick that wasn't made.
-    unsent: Option<UnboundedSender<()>>,
+    unsent: Option<PickNotice>,
 }
 
 /// What the page says of a model, mode or other pick made in a tab that was
@@ -98,11 +98,9 @@ impl LiveStatus {
         self.inner.lock().unwrap().chat.clone()
     }
 
-    /// The picks that weren't made, as they fail.
-    pub(crate) fn unsent(&self) -> UnboundedReceiver<()> {
-        let (tx, rx) = unbounded();
-        self.inner.lock().unwrap().unsent = Some(tx);
-        rx
+    /// Tells `notice` of the picks that aren't made, as they fail.
+    pub(crate) fn report_to(&self, notice: PickNotice) {
+        self.inner.lock().unwrap().unsent = Some(notice);
     }
 }
 

@@ -36,6 +36,7 @@ use claudius_prompts::{ChatPrompts, PromptSource};
 use claudius_theme::chat::ChatSize;
 use claudius_transport::Lanes;
 use futures::StreamExt as _;
+use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
@@ -45,7 +46,7 @@ use gpui_kit::{
     WindowVisibility, div, point, px, size,
 };
 
-use crate::chat::{ChatPage, ChatSync, LiveChat};
+use crate::chat::{ChatPage, ChatSync, LiveChat, PickNotice};
 use crate::chat_surface_banners::SurfaceBannerAct;
 use crate::composer_host::{Microphone, PaneVoice};
 use crate::data::ShellData;
@@ -213,6 +214,8 @@ pub(crate) struct DetachedChatInit {
     /// The main window's write lanes (GF520).
     pub lanes: Lanes,
     pub(crate) mic: Microphone,
+    /// Hears of the picks here that aren't made.
+    pub(crate) picks: UnboundedSender<PaneId>,
 }
 
 /// Standalone native GPUI window hosting a single detached chat session.
@@ -285,6 +288,16 @@ impl DetachedChatWindow {
             .zip(live_composer.clone())
             .map(|(t, c)| Arc::new(LivePromptSource::new(t, c)) as Arc<dyn PromptSource>);
 
+        let rail = WindowRail::default();
+        let notice = PickNotice {
+            tx: init.picks,
+            pane: PaneId::Window(window.window_handle().window_id()),
+        };
+        if let Some(c) = &live_composer {
+            c.report_to(notice.clone());
+        }
+        rail.report_to(notice);
+
         let session_id = init.session_id;
         let window_subs = [
             cx.observe_window_activation(window, |this, window, cx| {
@@ -337,7 +350,7 @@ impl DetachedChatWindow {
             _composer_sub: None,
             voice: PaneVoice::default(),
             mic: init.mic,
-            rail: WindowRail::default(),
+            rail,
             prompt_source: live_prompts.or(init.prompt_source),
             prompts: None,
             transcript: None,
@@ -373,6 +386,7 @@ impl DetachedChatWindow {
             },
             view: self.transcript.clone(),
             prompts: self.prompts.clone(),
+            picks: (self.live_composer.as_ref()).and_then(|c| c.pick_notice()),
         }
     }
 
@@ -1499,6 +1513,7 @@ impl Shell {
             main_window: self.main_window,
             lanes: self.tab.lanes(),
             mic: self.microphone(),
+            picks: self.unsent_picks.clone(),
         };
 
         let bounds = Some(WindowBounds::Windowed(Bounds::centered(

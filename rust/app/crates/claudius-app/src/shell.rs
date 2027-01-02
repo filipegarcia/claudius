@@ -59,6 +59,7 @@ use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_prompts::{ChatPrompts, PromptSource};
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Image, InteractiveElement as _,
@@ -66,7 +67,7 @@ use gpui_kit::{
     WindowAppearance, WindowVisibility, div,
 };
 
-use crate::chat::{ChatPage, ChatSync, LiveChat, bound_tab_state};
+use crate::chat::{ChatPage, ChatSync, LiveChat, PickNotice, bound_tab_state};
 use crate::data::{ActiveSessionState, ShellChange, ShellData, WorkspaceIcon, active_tab_status};
 use crate::nav::FocusLevel;
 use crate::pane::{Claim, PaneId};
@@ -224,7 +225,7 @@ pub struct Shell {
     /// `transcripts` is this.
     pub(crate) live_transcripts: Option<LiveTranscripts>,
     /// Over a live chat, the composer's target (U07e): the mounted chat.
-    live_composer: Option<Arc<LiveComposer>>,
+    pub(crate) live_composer: Option<Arc<LiveComposer>>,
     /// One view per recently shown tab, most recent last.
     chat_views: Vec<(String, Entity<TranscriptView>)>,
     /// The settings the pop-outs' transcripts last got (GF45).
@@ -236,9 +237,11 @@ pub struct Shell {
     /// Over a live chat, the mounted chat for the status line (U09a), and
     /// its view once the chat route showed it.
     live_status: Option<LiveStatus>,
-    /// A pick wasn't made ([`LiveStatus::unsent`]), and the page is yet to
+    /// A pick wasn't made ([`Self::pick_unsent`]), and the page is yet to
     /// say so.
     pick_not_sent: bool,
+    /// Hears of the picks that aren't made, by their pane.
+    pub(crate) unsent_picks: UnboundedSender<PaneId>,
     /// New chats' prompts that got no reply, for their tabs' boxes: the
     /// session and the text.
     lost_seeds: Vec<(String, String)>,
@@ -585,6 +588,7 @@ impl Shell {
         // Over a live chat, the transcripts are the mounted chat's (U04h).
         let live_transcripts = data.has_live_chat().then(LiveTranscripts::new);
         let live_status = data.has_live_chat().then(LiveStatus::new);
+        let (unsent_picks, mut unsent) = unbounded();
         let transcripts = match &live_transcripts {
             Some(l) => Arc::new(l.clone()) as Arc<dyn TranscriptSource>,
             None => transcripts,
@@ -638,6 +642,7 @@ impl Shell {
             row_host: Default::default(),
             live_status,
             pick_not_sent: false,
+            unsent_picks,
             lost_seeds: Vec::new(),
             owned_elsewhere: Default::default(),
             status_target: None,
@@ -739,22 +744,43 @@ impl Shell {
                 crate::chrome::intercept_dialog_escape(window, cx),
             ],
         };
-        if let Some(mut unsent) = shell.live_status.as_ref().map(LiveStatus::unsent) {
-            shell._tasks.push(cx.spawn(async move |this, cx| {
-                while unsent.next().await.is_some() {
-                    let told = this.update(cx, |this, cx| {
-                        this.pick_not_sent = true;
-                        cx.notify();
-                    });
-                    if told.is_err() {
-                        break;
-                    }
-                }
-            }));
+        let notice = |pane| PickNotice {
+            tx: shell.unsent_picks.clone(),
+            pane,
+        };
+        if let Some(l) = &shell.live_status {
+            l.report_to(notice(PaneId::Main));
         }
+        if let Some(c) = &shell.live_composer {
+            c.report_to(notice(PaneId::Main));
+        }
+        if let Some(c) = &shell.split.live_composer {
+            c.report_to(notice(PaneId::Split));
+        }
+        shell._tasks.push(cx.spawn(async move |this, cx| {
+            while let Some(pane) = unsent.next().await {
+                if this.update(cx, |s, cx| s.pick_unsent(pane, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
         shell.load_workspaces(cx);
         shell.load_customizations(cx);
         shell
+    }
+
+    /// A pick made in `pane` didn't reach its session: the pane says so, or
+    /// the page does once the pane is gone (GF386).
+    fn pick_unsent(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        match self.pane(pane, cx) {
+            Some(p) if pane != PaneId::Main && p.tab.is_some() && p.composer.is_some() => {
+                p.toast(crate::status::PICK_NOT_SENT.to_owned(), None, cx);
+            }
+            _ => {
+                self.pick_not_sent = true;
+                cx.notify();
+            }
+        }
     }
 
     /// Overrides the `CLAUDIUS_A11Y_DUMP` output path for this window (U22n).

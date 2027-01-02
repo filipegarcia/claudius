@@ -17,7 +17,7 @@ use claudius_status::{StatusEvent, StatusHost, StatusLineView, StatusTarget};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
 use gpui_kit::{IntoElement as _, ParentElement as _, StyleRefinement, Styled as _, div, px};
 
-use crate::chat::LiveChat;
+use crate::chat::{LiveChat, PickNotice};
 use crate::chat_window::DetachedChatWindow;
 use crate::pane::{Pane, PaneId};
 use crate::rail::{FixtureShellRail, LiveRail};
@@ -53,6 +53,11 @@ impl WindowRail {
 
     pub(crate) fn changed(&self) {
         self.live.changed();
+    }
+
+    /// Tells `notice` of the picks here that aren't made.
+    pub(crate) fn report_to(&self, notice: PickNotice) {
+        self.live.report_to(notice);
     }
 
     /// The rail, while it is on screen.

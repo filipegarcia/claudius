@@ -20,6 +20,7 @@ use claudius_app::pane::PaneId;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use claudius_app::split_view::{SplitPaneId, split_session_key};
+use claudius_app::status::PICK_NOT_SENT;
 use claudius_app::store::LocalStore;
 use claudius_chat::verbose::Verbose;
 use claudius_chat::view::{CardAction, PillAction, RowAction};
@@ -1784,4 +1785,70 @@ fn an_answer_queued_from_any_pane_is_announced() {
     let (own, mut own_cx) = pop_out(&shell, cx, B);
     wake(&shell, &mut own_cx, own, B);
     assert_eq!(heard(&mut own_cx, own), 1);
+}
+
+/// GF386: a pick made in the split pane or a pop-out while its session still
+/// opens is said not to be set: there, or in the main window once the pane is
+/// gone. Once it is open, the pick is made.
+#[test]
+fn a_pick_in_a_pane_whose_session_opens_is_reported() {
+    for window in [false, true] {
+        for closes in [false, true] {
+            let server = Gated::new();
+            let gate = server.hold_wake(B);
+            let mut app = app();
+            let (shell, cx) = open(&mut app, Data::new(&server));
+            wake(&shell, cx, PaneId::Main, A);
+            let (at, mut own) = if window {
+                pop_out(&shell, cx, B)
+            } else {
+                shell.update(cx, |s, cx| s.open_in_split(B, cx));
+                (PaneId::Split, cx.clone())
+            };
+            let what = format!("{at:?} closes: {closes}");
+            wait(&mut own, "the pane's box", |cx| {
+                let pane = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap());
+                cx.read(|cx| {
+                    (pane.composer).is_some_and(|c| c.read(cx).model().session_id() == Some(B))
+                })
+            });
+            let pick = "/model claude-sonnet-5-6";
+            let picks = || {
+                let sent = writes(&server, 0).into_iter();
+                sent.filter(|r| r.url.contains(B) && r.body["model"] == "claude-sonnet-5-6")
+                    .count()
+            };
+            if closes {
+                let c = composer(&shell, &mut own, at);
+                c.update_in(&mut own, |c, window, cx| {
+                    c.append(pick, window, cx);
+                    c.submit(window, cx);
+                });
+                if window {
+                    own.update(|window, _| window.remove_window());
+                } else {
+                    shell.update(cx, |s, cx| s.close_split(cx));
+                }
+                wait(cx, &what, |cx| {
+                    toast(&shell, cx, PaneId::Main).as_deref() == Some(PICK_NOT_SENT)
+                });
+                gate.open();
+                settle(cx);
+                assert_eq!(picks(), 0, "{what}");
+                continue;
+            }
+            say(&shell, &mut own, at, pick);
+            wait(&mut own, &what, |cx| {
+                toast(&shell, cx, at).as_deref() == Some(PICK_NOT_SENT)
+            });
+            assert_eq!(toast(&shell, cx, PaneId::Main), None, "{what}");
+            gate.open();
+            wait(&mut own, "the pane open", |cx| {
+                live(&shell, cx, at).as_deref() == Some(B)
+            });
+            assert_eq!(picks(), 0, "{what}");
+            say(&shell, &mut own, at, pick);
+            wait(&mut own, "the pick", |_| picks() == 1);
+        }
+    }
 }

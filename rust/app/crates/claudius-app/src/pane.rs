@@ -20,7 +20,7 @@ use claudius_status::target::Act;
 use futures::channel::oneshot;
 use gpui_kit::{App, Context, Entity, WindowId};
 
-use crate::chat::LiveChat;
+use crate::chat::{LiveChat, PickNotice};
 use crate::shell::Shell;
 use crate::split_view::SplitPaneId;
 
@@ -64,6 +64,8 @@ pub struct Pane {
     pub(crate) target: Option<Arc<dyn ComposerTarget>>,
     pub(crate) view: Option<Entity<TranscriptView>>,
     pub prompts: Option<ChatPrompts>,
+    /// Who hears of a pick in it that isn't made.
+    pub(crate) picks: Option<PickNotice>,
 }
 
 impl Pane {
@@ -122,7 +124,7 @@ impl Pane {
     /// Runs `f` on the pane's session, waking a restored tab for it.
     pub(crate) fn act(&self, f: Act) {
         if let (Some(chat), Some(tab)) = (&self.chat, &self.tab) {
-            chat.tell(tab, move |s, env| f(s, env));
+            chat.tell_or(tab, move |s, env| f(s, env), self.picks.clone());
         }
     }
 
@@ -222,6 +224,7 @@ impl Shell {
                     target: self.composer_target.clone(),
                     view: tab.as_ref().and_then(|t| self.chat_view(t)),
                     prompts: self.prompt_tab().and_then(|t| self.tab_prompts(&t)),
+                    picks: self.live_composer.as_ref().and_then(|c| c.pick_notice()),
                     tab,
                 }
             }
@@ -243,6 +246,7 @@ impl Shell {
                     },
                     view: tab.as_ref().and_then(|t| self.split_chat_view(t)),
                     prompts: tab.as_ref().and_then(|t| self.split_chat_prompts(t)),
+                    picks: (self.split.live_composer.as_ref()).and_then(|c| c.pick_notice()),
                     tab,
                 }
             }

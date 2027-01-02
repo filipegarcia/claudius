@@ -30,7 +30,7 @@ use futures::channel::oneshot;
 use futures::stream::BoxStream;
 use serde_json::Value;
 
-use crate::chat::{LiveChat, PageIo, bash_session, encode_component};
+use crate::chat::{LiveChat, PageIo, PickNotice, bash_session, encode_component};
 use crate::transcripts::LiveTranscripts;
 
 pub struct LiveComposer {
@@ -41,6 +41,8 @@ pub struct LiveComposer {
     /// Where a prompt card's message goes to be sent from the box
     /// ([`Self::page_sends`]).
     prompts: Mutex<Option<UnboundedSender<(String, String)>>>,
+    /// Who hears of a pick (`/model`, `/effort`, ...) that isn't made.
+    picks: Mutex<Option<PickNotice>>,
     /// The window's write lanes, which know the drafts not saved yet.
     lanes: Lanes,
 }
@@ -51,8 +53,18 @@ impl LiveComposer {
             transcripts,
             pages: Mutex::default(),
             prompts: Mutex::default(),
+            picks: Mutex::default(),
             lanes: Lanes::new(),
         }
+    }
+
+    /// Tells `notice` of the picks that aren't made.
+    pub(crate) fn report_to(&self, notice: PickNotice) {
+        *self.picks.lock().unwrap() = Some(notice);
+    }
+
+    pub(crate) fn pick_notice(&self) -> Option<PickNotice> {
+        self.picks.lock().unwrap().clone()
     }
 
     /// Reads the unsaved drafts of the window's `lanes` (GF969).
@@ -187,7 +199,20 @@ impl ComposerTarget for LiveComposer {
     }
 
     fn call(&self, session_id: &str, call: SessionCall) -> oneshot::Receiver<Value> {
+        let pick = matches!(
+            call,
+            SessionCall::SetModel { .. }
+                | SessionCall::SetPermissionMode { .. }
+                | SessionCall::SetEffort { .. }
+                | SessionCall::SetUltracode { .. }
+                | SessionCall::SetAdvisorModel { .. }
+        );
+        let picks = self.pick_notice().filter(|_| pick);
         let Some(chat) = self.chat_for(session_id) else {
+            // A split pane or pop-out whose session still opens (GF386).
+            if let Some(n) = picks {
+                n.send();
+            }
             return not_sent(&call);
         };
         // A new session isn't a call on this one: it doesn't wake it.
@@ -198,7 +223,7 @@ impl ComposerTarget for LiveComposer {
             return chat.rename(session_id, title);
         }
         if call.resolves_as().is_none() {
-            chat.tell(session_id, move |s, env| call.apply(s, env));
+            chat.tell_or(session_id, move |s, env| call.apply(s, env), picks);
             return closed();
         }
         let unsent = call.unsent();
