@@ -89,6 +89,22 @@ pub fn normalize_spinner_verbs(setting: &Value) -> Option<SpinnerVerbs> {
     })
 }
 
+/// `SpinnerVerbs` as the session's `tips` event carries it: the backend
+/// normalized the setting already (`{ verbs, includeDefault }`).
+pub fn sent_spinner_verbs(sent: &Value) -> Option<SpinnerVerbs> {
+    let verbs: Vec<String> = sent
+        .get("verbs")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    (!verbs.is_empty()).then(|| SpinnerVerbs {
+        verbs,
+        include_default: sent.get("includeDefault") == Some(&Value::Bool(true)),
+    })
+}
+
 /// `pickSpinnerVerb(spinnerVerbs, roll)` (`lib/shared/spinner-verbs.ts`,
 /// CC 2.1.332): pick a verb for `roll` in `[0, 1)`, or `None` for the default
 /// `"Claude is working…"` line.
@@ -303,6 +319,23 @@ pub fn line(retry: Option<&ApiRetryState>, list: &[Tip], spinner: &SpinnerTip) -
 mod tests {
     use super::*;
     use claudius_client::api_retry::ApiRetryNoResponse;
+    use serde_json::json;
+
+    /// GF86: the verbs as the `tips` event has them.
+    #[test]
+    fn the_sent_verbs_are_read_as_sent() {
+        let sent = |v: Value| sent_spinner_verbs(&v);
+        let only = sent(json!({"verbs": ["Crafting"], "includeDefault": false})).unwrap();
+        assert_eq!(pick_spinner_verb(Some(&only), 0.99), Some("Crafting"));
+        let both = sent(json!({"verbs": ["Crafting"], "includeDefault": true})).unwrap();
+        assert_eq!(pick_spinner_verb(Some(&both), 0.), Some("Crafting"));
+        assert_eq!(
+            pick_spinner_verb(Some(&both), 0.99),
+            None,
+            "the default line"
+        );
+        assert!(sent(json!(null)).is_none() && sent(json!({"verbs": []})).is_none());
+    }
 
     fn retry(attempt: f64, max: f64, error: &str) -> ApiRetryState {
         ApiRetryState {

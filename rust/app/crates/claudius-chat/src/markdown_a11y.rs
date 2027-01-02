@@ -1614,6 +1614,10 @@ fn inline(node: &Md, cx: &Cx, runs: &mut Vec<Run>) {
         Md::Break(_) => push_text(runs, "\n"),
         Md::Link(l) => {
             let text = text_of(&inlines(&l.children, cx));
+            // Drawn as plain text: a file outside the workspace (GF277).
+            if cx.links.is_some_and(|b| b.outside(&l.url).is_some()) {
+                return push_text(runs, &text);
+            }
             runs.push(Run::Link {
                 text,
                 url: l.url.clone(),

@@ -611,8 +611,13 @@ impl MarkdownBlocks {
             return Some(ext.clone());
         }
         let p = Tokens::of(theme).palette;
+        let base = Arc::new(linked.links.base.clone());
+        let outside = inline_code_view::OutsideLinks {
+            base: base.clone(),
+            code_bg: hsla(p.panel_2),
+        };
         let plugin = InlineCodeLinks {
-            base: Arc::new(linked.links.base.clone()),
+            base,
             open: linked.links.open.clone(),
             colors: (hsla(p.accent), hsla(p.panel_2)),
         };
@@ -626,10 +631,12 @@ impl MarkdownBlocks {
                     )),
                     text_px,
                 )
-                .plugin(plugin),
+                .plugin(plugin)
+                .plugin(outside),
             None => base
                 .parser_revision(inline_code_view::parser_revision(&linked.links.base, 0))
-                .plugin(plugin),
+                .plugin(plugin)
+                .plugin(outside),
         };
         if let Some(linked) = self.links.as_mut() {
             linked.exts.push((key, ext.clone()));

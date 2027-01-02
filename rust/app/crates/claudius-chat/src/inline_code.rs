@@ -10,8 +10,10 @@
 //! (`rust/scripts/inline-code-link-golden.mjs`: `Markdown` drawn by
 //! react-dom/server under `FileLinkProvider`).
 
+use crate::text::js_trim;
 use crate::tool_text::{
-    files_href_at, looks_like_file_path, parse_line_suffix, to_workspace_relative_in,
+    files_href_at, is_local_file_ref, link_href_workspace_target, looks_like_file_path,
+    normalize_local_path, parse_line_suffix, to_workspace_relative_in,
 };
 
 /// `FileLinkBase` (`lib/client/file-link-context.ts`): the workspace a span's
@@ -67,6 +69,20 @@ impl InlineLinkBase {
             title: link_title(line),
             rel_path,
             line,
+        })
+    }
+
+    /// `MarkdownLink`'s plain span: the `title` of a link whose `href` names a
+    /// file on this computer outside the workspace, which opens nothing (CC
+    /// 2.1.296). `None` for any other.
+    pub fn outside(&self, href: &str) -> Option<String> {
+        let raw = js_trim(href);
+        let inside = link_href_workspace_target(raw, &self.cwd, self.agent_cwd.as_deref());
+        (inside.is_none() && is_local_file_ref(raw)).then(|| {
+            format!(
+                "{} \u{2014} outside this workspace, not linked",
+                normalize_local_path(raw)
+            )
         })
     }
 

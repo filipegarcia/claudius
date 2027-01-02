@@ -113,7 +113,7 @@ impl Spin {
         }
         if self.raw_verbs != state.spinner_verbs {
             self.raw_verbs = state.spinner_verbs.clone();
-            self.spinner_verbs = spinner::normalize_spinner_verbs(&self.raw_verbs);
+            self.spinner_verbs = spinner::sent_spinner_verbs(&self.raw_verbs);
             changed = true;
         }
         if self.api_retry != state.api_retry {

@@ -7371,23 +7371,26 @@ impl Session {
     }
 }
 
-/// `resolveSpinnerVerbsSetting(cwd, userValue)` (CC 2.1.332): read
-/// `spinnerVerbs` from the merged settings (managed > local > project > user),
-/// falling back to `user_value` when absent or unreadable.
+/// `resolveSpinnerVerbsSetting(cwd, userValue)` (CC 2.1.332): the merged
+/// settings' `spinnerVerbs`, as the SDK's `resolveSettings` merges it over
+/// user, project, local and managed: the strongest `mode`, and every scope's
+/// `verbs`, the weakest first, each once.
 pub fn resolve_spinner_verbs_setting(cwd: &str, user_value: Option<&Value>) -> Option<Value> {
-    if let Some(managed) = crate::managed_settings::resolve_managed_raw()
-        && let Some(v) = managed.get("spinnerVerbs").filter(|v| !v.is_null())
-    {
-        return Some(v.clone());
-    }
-    for scope in [Scope::Local, Scope::Project] {
-        if let Ok(Some(map)) = settings::read_settings_js(scope, cwd)
-            && let Some(v) = map.get("spinnerVerbs").filter(|v| !v.is_null())
-        {
-            return Some(v.clone());
+    let of = |m: Map<String, Value>| m.get("spinnerVerbs").cloned();
+    let read = |scope| settings::read_settings_js(scope, cwd).ok().flatten();
+    let scopes = [
+        user_value.cloned(),
+        read(Scope::Project).and_then(of),
+        read(Scope::Local).and_then(of),
+        crate::managed_settings::resolve_managed_raw().and_then(of),
+    ];
+    let mut merged: Option<Value> = None;
+    for v in scopes.into_iter().flatten().filter(|v| !v.is_null()) {
+        if let Some(whole) = crate::managed_settings::merge_value(merged.as_mut(), v, false) {
+            merged = Some(whole);
         }
     }
-    user_value.cloned()
+    merged
 }
 
 /// What [`Session::run_bash_command`] returns: the uuid it broadcast under

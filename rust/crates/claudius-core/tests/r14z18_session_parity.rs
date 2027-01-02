@@ -323,6 +323,13 @@ async fn spinner_verbs_cached_at_start_and_sent_on_tips() {
     )
     .unwrap();
 
+    // The scopes' lists add up, as the SDK's settings do (GF86).
+    std::fs::write(
+        cwd.join(".claude/settings.local.json"),
+        json!({"spinnerVerbs": {"verbs": ["Scheming", "Local"]}}).to_string(),
+    )
+    .unwrap();
+
     let script = json!({});
     let mgr = Arc::new(SessionManager::default());
     let s = mgr
@@ -348,7 +355,7 @@ async fn spinner_verbs_cached_at_start_and_sent_on_tips() {
     let tips_ev = tips_ev.expect("tips frame on subscribe");
     assert_eq!(
         tips_ev["spinnerVerbs"],
-        json!({"verbs": ["Crafting", "Scheming"], "includeDefault": false})
+        json!({"verbs": ["Crafting", "Scheming", "Local"], "includeDefault": false})
     );
 
     mgr.remove(&s.id).await;
