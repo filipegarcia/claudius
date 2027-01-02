@@ -2631,6 +2631,7 @@ impl TranscriptView {
         if !self.lightbox_still_shown() {
             self.lightbox = None;
         }
+        self.note_head();
         self.pin = PinnedGroup::of(&self.transcript.rows);
         let pin_key = self.pin.map(|g| self.transcript.rows[g.row].key());
         if self.pin_focus_for != pin_key {
