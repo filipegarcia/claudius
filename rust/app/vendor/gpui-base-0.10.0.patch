@@ -221,13 +221,10 @@
          return None;
      };
      let [Node::Paragraph(paragraph)] = root.children.as_mut_slice() else {
-@@ -1124,6 +1145,24 @@
-     ParsedDocument {
-         source: source.to_string().into(),
-         blocks: Arc::new(blocks),
-+    }
-+}
-+
+@@ -1127,6 +1148,24 @@
+     }
+ }
+ 
 +/// Claudius I45: `source` as it is, for a text [`parse`] failed on with
 +/// [`PANICKED`]: one paragraph, its line breaks and spaces kept (a newline
 +/// in a run is a line break), spanning the whole source so that text
@@ -243,9 +240,32 @@
 +    ParsedDocument {
 +        source: source.to_string().into(),
 +        blocks: Arc::new(vec![BlockNode::Paragraph(paragraph)]),
-     }
- }
- 
++    }
++}
++
+ /// A top-level blockquote, which is a block surface when it opens with the
+ /// marker of a registered one.
+ fn blockquote_to_node(
+@@ -1288,10 +1327,18 @@
+             }
+         }
+         Node::List(list) => {
++            // Claudius GF134: a blank line anywhere makes every item loose.
++            let loose = list.spread
++                || (list.children.iter()).any(|c| matches!(c, Node::ListItem(i) if i.spread));
+             let children = list
+                 .children
+                 .into_iter()
+-                .map(|c| ast_to_node(source, c, cx))
++                .map(|mut c| {
++                    if let Node::ListItem(item) = &mut c {
++                        item.spread = loose;
++                    }
++                    ast_to_node(source, c, cx)
++                })
+                 .collect();
+             BlockNode::List {
+                 ordered: list.ordered,
 --- a/src/text/state.rs
 +++ b/src/text/state.rs
 @@ -131,6 +131,7 @@

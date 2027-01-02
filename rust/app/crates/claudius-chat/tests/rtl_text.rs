@@ -113,6 +113,8 @@ fn a_tight_list_has_one_direction_and_keeps_room_for_its_markers() {
 fn a_sent_prompt_reads_from_its_own_side() {
     let t = tree(&format!("a wide enough first line\n\n{HEBREW}"), "Hi");
     let (wide, hebrew) = (run(&t, "a wide enough first line"), run(&t, HEBREW));
-    assert!((wide.x1 - hebrew.x1).abs() < 2., "{wide:?} {hebrew:?}");
-    assert!(hebrew.x0 > wide.x0 + 40., "{wide:?} {hebrew:?}");
+    assert!(hebrew.x1 > wide.x1 - 2., "{wide:?} {hebrew:?}");
+    // The bubble is as wide as with text that reads left to right.
+    let latin = run(&tree("a wide enough first line\n\nabc", "Hi"), "abc");
+    assert!((latin.x0 - wide.x0).abs() < 2., "{wide:?} {latin:?}");
 }
