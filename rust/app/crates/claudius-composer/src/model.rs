@@ -62,6 +62,7 @@
 
 use std::collections::HashMap;
 
+use claudius_agent::js;
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest, TimerId};
 use claudius_client::state::ChatState;
@@ -2721,13 +2722,12 @@ impl Composer {
                 let caret = slash::floor_boundary(&self.value, caret.min(self.value.len()));
                 let before = &self.value[..caret];
                 let after = &self.value[caret..];
-                let sep = if !before.is_empty() && !before.ends_with(' ') {
-                    " "
-                } else {
-                    ""
-                };
-                let next = format!("{before}{sep}{inserted} {after}");
-                let at = before.len() + sep.len() + inserted.len() + 1;
+                // A space on each side, unless whitespace is there already.
+                let space = |has: bool| if has { "" } else { " " };
+                let lead = space(before.is_empty() || before.ends_with(js::is_whitespace));
+                let trail = space(after.starts_with(js::is_whitespace));
+                let next = format!("{before}{lead}{inserted}{trail}{after}");
+                let at = before.len() + lead.len() + inserted.len() + trail.len();
                 self.set_value(next, at);
             }
             self.commit_into(&mut out);

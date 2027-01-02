@@ -840,3 +840,24 @@ fn drawing_and_typing_dont_copy_the_attached_pictures() {
     assert!(box_text(&view, cx).contains("aaaaaaaaaa"));
     assert_eq!((draws, letters), (0, 0), "copies of a picture");
 }
+
+/// GF75: the `!` branch of `ingestFiles` puts the focus in the box.
+#[test]
+fn a_file_dropped_into_a_bash_command_focuses_the_box() {
+    let dir = Scratch::new("bash-drop");
+    let notes = dir.file("notes.txt", b"hello");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    cx.simulate_keystrokes("! c a t");
+    settle(cx);
+    cx.update(|window, cx| window.blur(cx));
+    // The pointer comes back from the Finder: after a key, GPUI takes a drop
+    // only once the pointer has moved.
+    cx.simulate_mouse_move(gpui::point(px(1.), px(1.)), None, Modifiers::default());
+    drop_files(cx, vec![notes]);
+    assert_eq!(box_text(&view, cx), "!cat notes.txt ");
+    cx.simulate_keystrokes("x");
+    settle(cx);
+    assert_eq!(box_text(&view, cx), "!cat notes.txt x");
+}

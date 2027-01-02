@@ -1487,13 +1487,15 @@ impl ComposerView {
     /// Attaches files already read (a host that read them itself).
     pub fn ingest(&mut self, incoming: Vec<Incoming>, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.model.images().len();
+        let bash = self.model.is_bash_mode();
+        let text = self.model.value().to_owned();
         let caret = self.editor.read(cx).cursor();
         let outs = self
             .model
             .ingest(incoming, caret, &mut claudius_client::env::SystemEnv);
         self.run(outs, window, cx);
-        // The image branch's `el.focus()`.
-        if self.model.images().len() > before {
+        // The `!` branch's and the image branch's `el.focus()`.
+        if self.model.images().len() > before || (bash && self.model.value() != text) {
             let focus = self.focus_handle(cx);
             window.focus(&focus, cx);
         }

@@ -2364,3 +2364,24 @@ fn clearing_the_box_ends_dictation_and_its_held_send() {
         assert_eq!(c.value(), "", "held {held}, escape {escape}");
     }
 }
+
+/// GF75: a file dropped into a `!` command gets one space on each side, and
+/// none where whitespace is already there.
+#[test]
+fn a_drop_into_a_bash_command_adds_only_the_missing_spaces() {
+    for (text, caret, want, at) in [
+        ("!cat | wc", 4, "!cat /x | wc", 7),
+        ("!ls\n", 4, "!ls\n/x ", 7),
+        ("!cat", 4, "!cat /x ", 8),
+        ("!catwc", 4, "!cat /x wc", 8),
+    ] {
+        let mut c = seeded();
+        typed(&mut c, text);
+        let file = Incoming::File {
+            path: Some("/x".into()),
+            name: "x".into(),
+        };
+        c.ingest(vec![file], caret, &mut env());
+        assert_eq!((c.value(), c.caret()), (want, at), "{text:?}");
+    }
+}
