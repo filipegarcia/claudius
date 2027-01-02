@@ -78,7 +78,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Ring, Role};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Ring, Role,
+};
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
@@ -3114,7 +3116,7 @@ impl ComposerView {
                     .mb(px(8.))
                     .max_h(px(max_h))
                     .overflow_y_scroll()
-                    .track_scroll(&self.menu_scroll)
+                    .scroll_focus_into_view(&self.menu_scroll)
                     .rounded(px(12.))
                     .border_1()
                     .border_color(h(c.border))
@@ -3122,8 +3124,7 @@ impl ComposerView {
                     .p(px(4.))
                     .shadow_2xl()
                     .text_color(h(c.foreground))
-                    .children(body)
-                    .a11y(),
+                    .children(body),
             )
             .with_priority(1)
             .into_any_element(),

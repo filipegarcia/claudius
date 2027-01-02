@@ -961,3 +961,33 @@ fn a_wheel_over_an_inner_area_scrolls_the_page_only_at_its_end() {
     turn(&mut ui, -30.);
     assert_eq!((ui.scrolled(), ui.outer_scrolled()), (end, 30.));
 }
+
+/// GF617: an area with more than it shows has a scrollbar over its edge,
+/// which takes no room and drags the content; one that fits, or that only
+/// scrolls sideways, has none.
+#[test]
+fn an_area_shows_where_it_is_in_its_content() {
+    let mut app = app();
+    let mut ui = open(&mut app, |_| {});
+    let area = ui.bounds("list");
+    let bar = ui.cx.debug_bounds("scrollbar-list").expect("its scrollbar");
+    assert_eq!((bar.top(), bar.right()), (area.top(), area.right()));
+    assert_eq!(f32::from(bar.size.width), 8.);
+    let grab = bar.origin + point(px(4.), px(4.));
+    ui.cx
+        .simulate_mouse_down(grab, gpui::MouseButton::Left, Modifiers::none());
+    for dy in [10., 30.] {
+        let to = grab + point(px(0.), px(dy));
+        ui.cx
+            .simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::none());
+    }
+    ui.cx
+        .simulate_mouse_up(grab, gpui::MouseButton::Left, Modifiers::none());
+    ui.settle();
+    assert!(ui.scrolled() > 30., "{}", ui.scrolled());
+
+    let mut app = self::app();
+    let mut ui = open(&mut app, |p| p.across = true);
+    assert!(ui.cx.debug_bounds("scrollbar-list").is_none());
+    assert!(ui.cx.debug_bounds("scrollbar-list-x").is_none());
+}

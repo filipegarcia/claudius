@@ -28,14 +28,15 @@
 
 use std::rc::Rc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, rounded::clipped_fill};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
     FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, px,
 };
 
 use super::frame::{Overlay, PANEL_RADIUS};
@@ -329,6 +330,10 @@ impl Render for CommandPaletteView {
                     .text_color(h(c.muted))
                     .child("ESC"),
             );
+        let scroll = window
+            .use_keyed_state("command-palette-scroll", cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
         let results = tagged("command-palette-results")
             .role(Role::ListBox)
             .aria_label(RESULTS_LABEL)
@@ -338,8 +343,8 @@ impl Render for CommandPaletteView {
             .py(px(4.))
             .flex()
             .flex_col()
-            .children(rows)
-            .a11y();
+            .scroll_focus_into_view(&scroll)
+            .children(rows);
         let this = cx.entity().downgrade();
         let on_close = Rc::new(move |_: &mut Window, cx: &mut gpui_kit::App| {
             this.update(cx, |v, cx| v.close(cx)).ok();
