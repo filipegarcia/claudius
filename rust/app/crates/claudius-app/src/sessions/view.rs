@@ -1362,10 +1362,11 @@ impl SessionsScreen {
 
         let branches = l.branches();
         let branch_bar = (branches.len() > 1).then(|| {
-            let chip = |id: String, active: bool, c: &Colors| {
+            // `id`: by branch, as the web's `key` (GF594).
+            let chip = |id: &str, sel: String, active: bool, c: &Colors| {
                 div()
-                    .id(ElementId::Name(id.clone().into()))
-                    .debug_selector(move || id.clone())
+                    .id(ElementId::Name(format!("branch-chip-{id}").into()))
+                    .debug_selector(move || sel.clone())
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1404,7 +1405,7 @@ impl SessionsScreen {
                         .child("BRANCH"),
                 )
                 .child(
-                    chip("branch-all".into(), l.branch().is_none(), c)
+                    chip("", "branch-all".into(), l.branch().is_none(), c)
                         .pressable(Role::Button, "all", c.accent)
                         .toggle(l.branch().is_none())
                         .child("all")
@@ -1420,7 +1421,7 @@ impl SessionsScreen {
                     let active = l.branch() == Some(b.as_str());
                     let pick = b.clone();
                     let label = format!("{b} {n}");
-                    chip(format!("branch-{i}"), active, c)
+                    chip(&b, format!("branch-{i}"), active, c)
                         .pressable(Role::Button, label, c.accent)
                         .toggle(active)
                         .on_click(cx.listener(move |this, _, _, cx| {

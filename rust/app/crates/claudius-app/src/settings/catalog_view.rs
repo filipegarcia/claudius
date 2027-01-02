@@ -780,11 +780,13 @@ impl SettingsScreen {
                         // PerModelAutoCompactRow (page.tsx:2595-2603): a
                         // `Trash2`, muted, `hover:text-red-400`.
                         icon_button(
-                            format!("acw-remove-{i}"),
+                            // By model, as the web's `key` (GF594).
+                            format!("acw-remove-{model}"),
                             IconName::Trash,
                             AUTO_COMPACT_REMOVE_TITLE,
                             c,
                         )
+                        .debug_selector(move || format!("acw-remove-{i}"))
                         .text_color(c.muted)
                         .hover(move |d| d.text_color(red_400))
                         .cursor_pointer()

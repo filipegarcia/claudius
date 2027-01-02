@@ -288,12 +288,18 @@ fn the_picker_s_toolbar_crumbs_rows_and_footer_are_named_buttons() {
     ui.assert_button("dir-picker-refresh", "Refresh");
     ui.assert_button("directory-picker-new-folder", "New folder here");
     // :382-388: "/", Users, demo, projects.
-    for (i, label) in ["/", "Users", "demo", "projects"].into_iter().enumerate() {
-        ui.assert_button(&format!("dir-picker-crumb-{i}"), label);
+    // Each is its path, as the TS's `key` (GF594).
+    for (path, label) in [
+        ("/", "/"),
+        ("/Users", "Users"),
+        ("/Users/demo", "demo"),
+        ("/Users/demo/projects", "projects"),
+    ] {
+        ui.assert_button(&format!("dir-picker-crumb-{path}"), label);
     }
     // :455-477: a row is named by its folder.
-    for (i, name) in ["claudius", "notes", "website"].into_iter().enumerate() {
-        let id = format!("dir-picker-entry-{i}");
+    for name in ["claudius", "notes", "website"] {
+        let id = format!("dir-picker-entry-/Users/demo/projects/{name}");
         ui.assert_button(&id, name);
         assert_eq!(ui.find(&id).description(), None);
     }
@@ -305,14 +311,15 @@ fn the_picker_s_toolbar_crumbs_rows_and_footer_are_named_buttons() {
     ui.click("dir-picker-home");
     assert_eq!(listed(&mut ui), HOME);
     ui.assert_button(
-        "directory-picker-protected-entry-0",
+        "dir-picker-entry-/Users/demo/Desktop",
         "Desktop macOS-protected",
     );
     assert_eq!(
-        ui.find("directory-picker-protected-entry-0").description(),
+        ui.find("dir-picker-entry-/Users/demo/Desktop")
+            .description(),
         Some("macOS-protected \u{2014} Claudius will ask before reading this folder")
     );
-    ui.assert_button("dir-picker-entry-4", "projects");
+    ui.assert_button("dir-picker-entry-/Users/demo/projects", "projects");
 }
 
 #[test]
