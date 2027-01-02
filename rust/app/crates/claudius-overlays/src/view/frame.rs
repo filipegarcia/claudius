@@ -9,9 +9,12 @@
 //! reaches it. A click on the dimmed layer closes; a click on the panel
 //! doesn't. The rules are [`crate::frame`]'s.
 //!
+//! A `draggable` panel moves by its header (GF59): its offset lasts as long
+//! as the overlay is drawn, by the rules in [`crate::frame`]. Its layer must
+//! fill the window.
+//!
 //! Not drawn: the backdrop's blur (`backdrop-blur-sm`: GPUI has no
-//! backdrop filter) and the `draggable` header (its clamp and drag rules
-//! are ported in [`crate::frame`]; no overlay here is draggable yet).
+//! backdrop filter).
 //!
 //! Accessibility (U22h): the panel is a `Dialog` named by its title
 //! ([`Overlay::title`] given text, or [`Overlay::name`]), modal while it has
@@ -31,13 +34,15 @@ use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    AnyElement, App, DispatchPhase, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 
 use super::style::{Colors, h, icon, tagged};
-use crate::frame::{FrameProps, SIDE_PADDING, top_offset};
+use crate::frame::{
+    Drag, DragState, FrameProps, SIDE_PADDING, TITLE_BAR, drag_starts, on_resize, top_offset,
+};
 
 gpui_kit::actions!(overlay, [Dismiss]);
 
@@ -157,6 +162,20 @@ impl Overlay {
         } = self;
         let vp = window.viewport_size();
         let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
+        let drag = props.draggable.then(|| {
+            let state =
+                window.use_keyed_state(SharedString::from(format!("{id}-drag")), cx, |_, _| {
+                    DragState::default()
+                });
+            state.update(cx, |s, _| {
+                if s.viewport != (vw, vh) {
+                    s.viewport = (vw, vh);
+                    s.offset = on_resize(s.offset, s.rect(&props, (vw, vh)), (vw, vh), TITLE_BAR);
+                }
+            });
+            state
+        });
+        let offset = drag.as_ref().map(|s| s.read(cx).offset).unwrap_or_default();
         let button = |name: &'static str, label: &'static str, sel: String, f: Handler| {
             let id = SharedString::from(sel);
             div()
@@ -170,6 +189,12 @@ impl Overlay {
                 .cursor_pointer()
                 .hover(|d| d.bg(h(c.panel_2)))
                 .children(icon(name, 16., h(c.muted)))
+                .when_some(drag.clone(), |d, state| {
+                    // A press on a button starts no drag.
+                    d.on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        state.update(cx, |s, _| s.on_button = true);
+                    })
+                })
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     f(window, cx)
@@ -189,6 +214,23 @@ impl Overlay {
             .border_color(h(c.border))
             .px(px(16.))
             .py(px(12.))
+            .when_some(drag.clone(), |d, state| {
+                d.cursor_move()
+                    .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                        let at = (f32::from(e.position.x), f32::from(e.position.y));
+                        let started = state.update(cx, |s, _| {
+                            let on_button = std::mem::take(&mut s.on_button);
+                            if drag_starts(true, on_button) {
+                                s.drag =
+                                    Some(Drag::start(at, s.offset, s.rect(&props, s.viewport)));
+                            }
+                            !on_button
+                        });
+                        if started {
+                            window.prevent_default();
+                        }
+                    })
+            })
             .child(
                 div()
                     .min_w_0()
@@ -250,6 +292,9 @@ impl Overlay {
             .bg(h(c.panel))
             .text_color(h(c.foreground))
             .shadow_2xl()
+            .when(offset.is_moved(), |d| {
+                d.relative().left(px(offset.x)).top(px(offset.y))
+            })
             // A click on the panel stays on the panel (`stopPropagation`):
             // it occludes the layer under it.
             .occlude()
@@ -270,7 +315,8 @@ impl Overlay {
                     // Overlay.tsx:188. Only overflowing bodies without a
                     // Tab stop of their own (e.g. Context) become stops.
                     .keyboard_scroll(c.accent),
-            );
+            )
+            .children(drag.map(drag_listeners));
         let panel = if props.layer_takes_pointer() {
             // Modal: a focus trap. Its container focus is the overlay's own
             // (Escape's), or one the frame keeps while it is drawn.
@@ -320,6 +366,47 @@ impl Overlay {
             .child(panel)
             .into_any_element()
     }
+}
+
+/// Keeps a draggable panel's height, and follows its drag wherever the
+/// pointer goes in the window (`setPointerCapture`).
+fn drag_listeners(state: Entity<DragState>) -> impl IntoElement {
+    let drawn = state.clone();
+    canvas(
+        // Inside the panel's 1 px border.
+        move |bounds, _, cx| {
+            drawn.update(cx, |s, _| s.height = f32::from(bounds.size.height) + 2.);
+        },
+        move |_, _, window, _| {
+            let moved = state.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                let Some(drag) = moved
+                    .read(cx)
+                    .drag
+                    .filter(|_| phase == DispatchPhase::Capture)
+                else {
+                    return;
+                };
+                let at = (f32::from(e.position.x), f32::from(e.position.y));
+                moved.update(cx, |s, cx| {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        s.offset = drag.moved(at, s.viewport, TITLE_BAR);
+                        cx.notify();
+                    } else {
+                        // Released outside the window.
+                        s.drag = None;
+                    }
+                });
+            });
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && e.button == MouseButton::Left {
+                    state.update(cx, |s, _| s.drag = None);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// The header's subtitle as the TS draws it: `uppercase` text.

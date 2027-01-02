@@ -16,8 +16,7 @@
 //! releases on GitHub", "Full diff on GitHub") open in the browser through
 //! the host ([`crate::banner_view::BannerEvent::External`]).
 //!
-//! Not drawn: the header drag (the Overlay port doesn't draw `draggable`
-//! yet), and the progress bar's `transition-[width]`.
+//! Not drawn: the progress bar's `transition-[width]`.
 
 use std::rc::Rc;
 
