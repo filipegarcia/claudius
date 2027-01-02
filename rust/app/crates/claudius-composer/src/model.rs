@@ -2575,6 +2575,16 @@ impl Composer {
             own_images.len(),
         ) {
             rules::InjectionMerge::Keep => {
+                // The draft is under an old prompt: it comes back (GF753).
+                if browsing {
+                    let caret = own_text.len();
+                    self.ordinal_counter = js_max(self.ordinal_counter, max_ordinal(&own_images));
+                    self.set_value(own_text, caret);
+                    self.set_images(own_images);
+                }
+                if recalled {
+                    self.close_pickers();
+                }
                 self.reset_history();
                 self.focus_request = true;
                 self.commit_into(&mut out);

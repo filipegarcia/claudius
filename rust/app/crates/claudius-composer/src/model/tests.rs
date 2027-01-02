@@ -2364,3 +2364,30 @@ fn clearing_the_box_ends_dictation_and_its_held_send() {
         assert_eq!(c.value(), "", "held {held}, escape {escape}");
     }
 }
+
+/// GF753: "Edit & retry" twice, the second time over an old prompt: the
+/// draft with the retried prompt comes back, once, with its pictures.
+#[test]
+fn a_retry_over_an_old_prompt_brings_the_draft_back() {
+    let mut c = seeded();
+    let v = history_view(&["a", "/old"]);
+    typed(&mut c, "mine");
+    let img = AttachedImage {
+        id: "i1".into(),
+        ordinal: 1.,
+        data: "AAAA".into(),
+        media_type: "image/png".into(),
+    };
+    c.inject_keep_draft("refused [Image #1]", vec![img], true);
+    let whole = c.value().to_owned();
+    assert!(whole.starts_with("mine\n"), "{whole}");
+    press(&mut c, with("ArrowUp", |k| k.meta = true), &v);
+    assert_eq!(c.value(), "/old");
+    assert!(c.images().is_empty());
+    c.inject_keep_draft("refused [Image #1]", Vec::new(), true);
+    assert_eq!(c.value(), whole);
+    assert_eq!(c.images().len(), 1);
+    assert_eq!(c.picker().slash_open_start, None);
+    // The browsing is over: ↓ has nowhere to go.
+    assert!(!press(&mut c, with("ArrowDown", |k| k.meta = true), &v).handled);
+}
