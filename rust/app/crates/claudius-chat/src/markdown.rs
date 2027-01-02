@@ -24,8 +24,9 @@ use gpui_kit::component::text::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, HighlightStyle, Image,
-    ImageCacheError, ImageSource, IntoElement as _, ParentElement as _, PictureFit, Pixels,
-    RenderImage, SharedString, SharedUri, Styled as _, Window, div, px, relative,
+    ImageCacheError, ImageSource, IntoElement as _, Overflow, ParentElement as _, PictureFit,
+    Pixels, RenderImage, SharedString, SharedUri, StyleRefinement, Styled as _, Window, div, px,
+    relative,
 };
 use serde_json::Value;
 
@@ -435,15 +436,21 @@ pub fn md_style(theme: ThemeName, text_px: f32) -> TextViewStyle {
     let p = Tokens::of(theme).palette;
     let block_bg = color::parse(code::CODE_BLOCK_BACKGROUND).expect("a color");
     let block_fg = color::parse(code::FOREGROUND).expect("a color");
-    let code_block = fonts::code_style()
+    let mut code_block = fonts::code_style()
         .bg(hsla(block_bg))
         .text_color(hsla(block_fg))
         .border_color(hsla(p.border))
         .rounded(px(8.))
         .text_size(px(text_px * density::CODE_EM as f32))
         .line_height(relative(1.5));
+    // `overflow-auto` (`CodeBlock.tsx`), `overflow-x-auto` (`Markdown.tsx`).
+    let mut table = StyleRefinement::default();
+    for wide in [&mut code_block, &mut table] {
+        wide.overflow.x = Some(Overflow::Scroll);
+    }
     TextViewStyle {
         code_block,
+        table,
         inline_code: HighlightStyle {
             background_color: Some(hsla(p.panel_2)),
             ..Default::default()

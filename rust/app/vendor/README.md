@@ -776,6 +776,13 @@ masked input of the active window, and let go with the focus, the mask, the
 window's activation or the input. Tested in
 `claudius-composer/tests/masked_fields.rs`.
 
+GF616: a code block's long lines scroll sideways, as the web's `<pre>` does.
+`CodeBlock::render` (`src/text/node.rs`) lays its text out unwrapped in the
+tables' `horizontal_scroll_area` when its style's `overflow.x` is `Scroll`;
+any other style wraps as before. `reveal_sideways` scrolls these areas to what a
+`reveal_range` asks for inside them. Tested in
+`claudius-chat/tests/code_block_view.rs` and `find_boxes.rs`.
+
 ### Files
 
 - `gpui-base-0.10.0/`: the published crate's `src/`, `README.md`,

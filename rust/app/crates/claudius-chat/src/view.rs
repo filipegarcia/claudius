@@ -2486,7 +2486,11 @@ impl TranscriptView {
                     if m.role != Role::Assistant {
                         continue;
                     }
-                    if m.streaming == Some(true) {
+                    // Not in a replay, which marks every reply (GF635). One
+                    // still being written when the chat was opened has lost
+                    // its mark.
+                    let writing = || state.scope_message_id.values().any(|id| *id == m.uuid);
+                    if !state.replaying && (m.streaming == Some(true) || writing()) {
                         for i in 0..m.blocks.len() {
                             opts.toggled.insert(Toggle::Fold(m.uuid.clone(), i).key());
                         }

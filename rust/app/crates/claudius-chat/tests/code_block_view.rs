@@ -332,3 +332,48 @@ fn max_prose_width_caps_prose_and_leaves_tables_and_code_alone() {
     assert_eq!(width(cx, "codeblock"), full);
     assert!(full > 600., "{full}");
 }
+
+/// GF616: a long line stays one line and a wide table keeps its columns;
+/// the wheel brings the end of both into view, and only sideways.
+#[test]
+fn long_lines_and_wide_tables_scroll_sideways() {
+    let cells = |s: &str| format!("|{}", format!(" {s} |").repeat(12));
+    let code = |line: &str| format!("```js\n{line}\n```");
+    let table = [cells("a long column"), cells("---"), cells("a long column")].join("\n");
+    let mut app = app();
+    let (_, cx) = open(
+        &mut app,
+        &Arc::new(Source::default()),
+        vec![reply("a1", &code("x"))],
+    );
+    let short = cx.debug_bounds("codeblock").unwrap().size.height;
+    for (text, track) in [
+        (code(&"long ".repeat(40)), "codeblock-track"),
+        (table, "table-track"),
+    ] {
+        let mut app = self::app();
+        let message = reply("a1", &format!("Above.\n\n{text}"));
+        let (_, cx) = open(&mut app, &Arc::new(Source::default()), vec![message]);
+        cx.simulate_resize(size(px(800.), px(600.)));
+        settle(cx);
+        if track == "codeblock-track" {
+            let height = cx.debug_bounds("codeblock").unwrap().size.height;
+            assert_eq!(height, short, "one line");
+        }
+        let at = cx.debug_bounds(track).expect(track);
+        assert!(at.right() > px(800.), "{track}: {at:?}");
+        let mut wheel = |x: f32, y: f32| {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: gpui::point(at.left() + px(40.), at.center().y),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(x), px(y))),
+                ..Default::default()
+            });
+            settle(cx);
+            cx.debug_bounds(track).expect(track)
+        };
+        assert_eq!(wheel(0., -40.).left(), at.left(), "{track}: up and down");
+        let end = wheel(-5000., 0.);
+        assert!(end.left() < at.left(), "{track} scrolled: {end:?}");
+        assert!(end.right() < px(800.), "{track}'s end is in view: {end:?}");
+    }
+}
