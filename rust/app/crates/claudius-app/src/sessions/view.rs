@@ -25,6 +25,7 @@ use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_notifications::NotificationCenter;
 use claudius_theme::{color, tailwind};
+use claudius_workspaces_ui::types::shown_in_field;
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Escape as InputEscape, Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, tooltip::Tooltip};
@@ -1857,15 +1858,17 @@ impl SessionsScreen {
             .into_any_element()
     }
 
-    fn render_detail(
-        &self,
-        c: &Colors,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_detail(&self, c: &Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Page::Detail(d) = &self.page else {
             return div().into_any_element();
         };
+        // The title came while the box was open with nothing typed (GF668).
+        if d.renaming() && self.rename.read(cx).value().as_ref() != shown_in_field(d.title_draft())
+        {
+            let title = shown_in_field(d.title_draft());
+            self.rename
+                .update(cx, |s, cx| s.set_value(title, window, cx));
+        }
         let red = tw("red-400", 100.);
         let title_part = if d.renaming() {
             div()
