@@ -13,13 +13,14 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::tracking::{TRACKING_TIGHT, tracked_text};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, Focusable as _, FontWeight, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, img, px,
+    App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, FontWeight, Image,
+    ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, PictureFit, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use super::{Colors, a, h, hit, icon, spinner, step, tag};
@@ -55,7 +56,7 @@ pub struct WelcomeScreen {
     /// (`autoFocus`).
     code: Option<(Entity<InputState>, Subscription)>,
     focus_code: bool,
-    mark: Option<(ThemeName, Arc<Image>)>,
+    mark: Option<(ThemeName, Picture)>,
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeScreen {}
@@ -207,7 +208,7 @@ impl WelcomeScreen {
     }
 
     /// The mark in the theme's foreground (`color="var(--foreground)"`).
-    fn mark(&mut self, c: &Colors) -> Arc<Image> {
+    fn mark(&mut self, c: &Colors, cx: &mut App) -> Picture {
         if let Some((t, m)) = &self.mark
             && *t == self.theme
         {
@@ -215,7 +216,8 @@ impl WelcomeScreen {
         }
         let [r, g, b, _] = c.foreground.to_rgba8();
         let svg = MARK_SVG.replace("fill=\"#000\"", &format!("fill=\"#{r:02x}{g:02x}{b:02x}\""));
-        let m = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        let m = Picture::open(image, PictureFit::FULL, cx);
         self.mark = Some((self.theme, m.clone()));
         m
     }
@@ -455,7 +457,7 @@ impl Render for WelcomeScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_code(window, cx);
         let c = Colors::of(self.theme);
-        let mark = self.mark(&c);
+        let mark = self.mark(&c, cx);
         let (muted, fg, accent) = (h(c.muted), h(c.foreground), h(c.accent));
         let mut list = div().mb(px(32.)).w_full().flex().flex_col().gap(px(16.));
         for s in self.model.steps() {
@@ -579,7 +581,7 @@ impl Render for WelcomeScreen {
                     .aria_label(MARK_LABEL)
                     .mb(px(24.))
                     .opacity(0.9)
-                    .child(img(mark).w(px(96.)).h(px(120.)))
+                    .child(mark.img().w(px(96.)).h(px(120.)))
                     .a11y(),
             )
             .child(
