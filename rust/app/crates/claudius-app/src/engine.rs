@@ -39,17 +39,24 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use claudius_core::scheduler::{self, RunnerOptions};
 use claudius_core::scheduler_lock::LockState;
 use claudius_core::session::RuntimeOptions;
 use claudius_core::session_manager::session_manager;
-use claudius_server::AppState;
-use claudius_transport::{CookieJar, InProcessTransport, RemoteTransport, Transport};
+use claudius_server::{AppState, exit};
+use claudius_transport::{CookieJar, InProcessTransport, RemoteTransport, Transport, Writes};
 
 /// The folder the engine runs in when the app was started in `/`.
 const NO_WORKSPACE_DIR: &str = "no-workspace";
+
+/// How long a quit waits for running writes. With [`STOP`] and the drafts
+/// of `quit.rs` below the 20 s an update waits for the app to go.
+const WRITES: Duration = Duration::from_secs(6);
+
+/// For the engine's end, which has [`exit::ENGINE`] itself.
+const STOP: Duration = Duration::from_secs(7);
 
 /// Where to run instead of `cwd`: a folder of Claudius's own when `cwd` is
 /// the filesystem's root, else `None` (stay).
@@ -229,6 +236,7 @@ impl Engine {
         let state = AppState::new(mgr, None, opts.dev_routes)
             .with_local_schedule()
             .inside_the_app();
+        claudius_server::move_sessions::finish_cut_off(state.clone());
         Engine {
             pages: InProcessTransport::new(state.clone()),
             state,
@@ -253,12 +261,24 @@ impl Engine {
         claudius_core::preview_server::shutdown().await;
         self.state.mgr.close_all().await;
     }
+
+    /// [`Self::shutdown`] when the process ends after it: everything stops
+    /// at the same time, and nothing can start again.
+    async fn stop_for_good(&self) {
+        if self.scheduler {
+            // As above, but a boot that hangs holds nothing up.
+            let boot = scheduler::scheduler().started();
+            let _ = tokio::time::timeout(Duration::from_millis(500), boot).await;
+        }
+        exit::stop(&self.state.mgr, self.scheduler, exit::ENGINE).await;
+    }
 }
 
 /// The shell's backend: the runtime, and where requests go.
 pub struct Backend {
     rt: Arc<tokio::runtime::Runtime>,
     kind: Kind,
+    writes: Writes,
 }
 
 enum Kind {
@@ -275,6 +295,7 @@ impl Backend {
         Ok(Backend {
             rt,
             kind: Kind::InProcess(engine),
+            writes: Writes::default(),
         })
     }
 
@@ -289,6 +310,7 @@ impl Backend {
         Ok(Backend {
             rt: Arc::new(runtime()?),
             kind: Kind::Remote(origin.to_owned(), token),
+            writes: Writes::default(),
         })
     }
 
@@ -309,20 +331,49 @@ impl Backend {
     /// door, or one workspace's chat).
     pub fn transport(&self, jar: Arc<CookieJar>) -> Arc<dyn Transport> {
         match &self.kind {
-            Kind::InProcess(e) => Arc::new(e.pages.clone().with_cookie_jar(jar)),
+            Kind::InProcess(e) => {
+                let page = e.pages.clone().with_cookie_jar(jar);
+                Arc::new(page.with_writes(self.writes.clone()))
+            }
             Kind::Remote(origin, token) => Arc::new(
                 RemoteTransport::new(origin)
                     .and_then(|t| t.with_access_token(token.as_deref()))
                     .expect("checked in Backend::remote")
-                    .with_cookie_jar(jar),
+                    .with_cookie_jar(jar)
+                    .with_writes(self.writes.clone()),
             ),
+        }
+    }
+
+    /// The process ends after this (GF725, GF185): running saves, moves and
+    /// commits get up to [`WRITES`], then the whole engine stops at once.
+    /// Blocks on the OS clock, so a runtime with every thread stuck can't
+    /// hold the quit up (GF946).
+    pub fn quit(&self) {
+        let end = Instant::now() + WRITES;
+        let writes = self.writes.wait(end);
+        let jobs = claudius_server::finish::wait_for_jobs(end);
+        if writes.max(jobs) > 0 {
+            eprintln!("claudius-app: still saving after {WRITES:?}; quitting anyway");
+        }
+        let Some(engine) = self.engine().cloned() else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.rt.spawn(async move {
+            engine.stop_for_good().await;
+            let _ = tx.send(());
+        });
+        if rx.recv_timeout(STOP).is_err() {
+            eprintln!("claudius-app: the engine didn't stop in time");
+            exit::kill_left();
         }
     }
 
     /// Ends the engine's sessions (in-process), waiting up to `limit`.
     /// Commits, pulls, moves and the like get what is left of it (GF1109).
     pub fn shutdown(&self, limit: Duration) {
-        let end = std::time::Instant::now() + limit;
+        let end = Instant::now() + limit;
         if let Some(engine) = self.engine().cloned() {
             let done = self.rt.spawn(async move { engine.shutdown().await });
             let _ = self

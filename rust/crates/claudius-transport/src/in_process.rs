@@ -40,7 +40,10 @@ use http_body_util::BodyExt;
 use tokio::sync::{mpsc, oneshot};
 use tower::ServiceExt;
 
-use crate::{CookieJar, Origin, Request, StreamResponse, Target, Transport, TransportError, build};
+use crate::{
+    CookieJar, Origin, Request, StreamResponse, Target, Transport, TransportError, Writes, Writing,
+    build,
+};
 
 /// The origin an in-process "page" is on: `Host` and `Origin` say this.
 pub const IN_PROCESS_ORIGIN: &str = "http://localhost";
@@ -52,6 +55,7 @@ pub struct InProcessTransport {
     router: Router,
     origin: Arc<Origin>,
     jar: Arc<CookieJar>,
+    writes: Writes,
 }
 
 impl std::fmt::Debug for InProcessTransport {
@@ -74,6 +78,7 @@ impl InProcessTransport {
             router,
             origin: Arc::new(Origin::parse(IN_PROCESS_ORIGIN).expect("a valid origin")),
             jar: Arc::new(CookieJar::new()),
+            writes: Writes::default(),
         }
     }
 
@@ -81,6 +86,12 @@ impl InProcessTransport {
     /// say).
     pub fn with_cookie_jar(mut self, jar: Arc<CookieJar>) -> Self {
         self.jar = jar;
+        self
+    }
+
+    /// Count its writes in `writes` (its clones do already).
+    pub fn with_writes(mut self, writes: Writes) -> Self {
+        self.writes = writes;
         self
     }
 
@@ -92,6 +103,8 @@ impl InProcessTransport {
 #[async_trait]
 impl Transport for InProcessTransport {
     async fn send(&self, req: Request) -> Result<StreamResponse, TransportError> {
+        // With the handler, which runs on when its caller is gone.
+        let writing = self.writes.begin(&req.method, &req.url);
         let req = build(&self.origin, &self.jar, req, Target::OriginForm)?.map(Body::from);
         let router = self.router.clone();
         let (head_tx, head_rx) = oneshot::channel();
@@ -99,6 +112,7 @@ impl Transport for InProcessTransport {
         tokio::spawn(async move {
             let Ok(res) = router.oneshot(req).await;
             let (parts, body) = res.into_parts();
+            drop(writing);
             if head_tx.send(parts).is_err() {
                 return;
             }
@@ -120,6 +134,10 @@ impl Transport for InProcessTransport {
         // On the server's runtime, as `send` is.
         let read = claudius_server::sessions_collection::transcript_messages(session.to_owned());
         tokio::spawn(read).await.ok()
+    }
+
+    fn writing(&self, method: &str, url: &str) -> Option<Writing> {
+        self.writes.begin(method, url)
     }
 
     fn shared(&self) -> Arc<dyn Transport> {
