@@ -1370,6 +1370,7 @@ impl Shell {
             // `/clear`'s `cleared:<id>` keys in the window's storage (U07k).
             let storage = Arc::new(self.tab_store().clone());
             let probe = crate::composer_host::focus_probe(cx);
+            let next = crate::composer_host::next_stop_for_pane(PaneId::Main, cx);
             // The resize handle's pinned height (U21c2l), from the
             // window's `localStorage` as PromptInput's mount reads it.
             let max_height = self
@@ -1380,6 +1381,7 @@ impl Shell {
                 v.set_session_storage(storage);
                 // What its focus frame asks the page (U07f).
                 v.set_focus_probe(probe);
+                v.set_next_stop(next);
                 v.set_stored_max_height(max_height.as_deref(), cx);
             });
             // A slash command's host half (U07d).

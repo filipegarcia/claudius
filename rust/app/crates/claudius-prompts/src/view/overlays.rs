@@ -226,6 +226,12 @@ impl PromptOverlays {
         self.permission.as_ref().map(|_| self.focus.clone())
     }
 
+    /// The focus of the layer around a permission or an MCP server's card.
+    pub(super) fn modal_handle(&self) -> Option<FocusHandle> {
+        let up = self.permission.is_some() || self.elicitation.is_some();
+        up.then(|| self.focus.clone())
+    }
+
     /// A key as the window's capture listener sees it (`noteFieldKeydown`),
     /// before the field it goes to takes it.
     fn note_field_key(&mut self, key: &str, window: &Window, cx: &mut App) {

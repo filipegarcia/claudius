@@ -801,6 +801,17 @@ fn the_rail_s_review_focuses_the_docked_card_itself() {
     let card =
         p.cx.read(|cx| cards.docked_permission.read(cx).view().cloned())
             .expect("the docked card");
+    // So does Tab from the message box (GF1127).
+    let composer = p.composer();
+    let message = p.cx.read(|cx| composer.read(cx).focus_handle(cx));
+    p.cx.update(|window, cx| window.focus(&message, cx));
+    settle(p.cx);
+    p.press("tab");
+    let on =
+        p.cx.update(|window, cx| card.read(cx).docked_handle().is_focused(window));
+    assert!(on, "Tab");
+    p.cx.update(|window, cx| window.focus(&message, cx));
+    settle(p.cx);
     p.cx.update(|window, cx| cards.focus_permission(true, window, cx));
     settle(p.cx);
     let on =

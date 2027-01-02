@@ -924,6 +924,7 @@ impl Shell {
             let view = cx.new(|cx| ComposerView::new(target, theme, window, cx));
             let storage = Arc::new(self.tab_store().clone());
             let probe = crate::composer_host::focus_probe_for_pane(SplitPaneId::Split, cx);
+            let next = crate::composer_host::next_stop_for_pane(PaneId::Split, cx);
             let max_height = self
                 .store
                 .get(claudius_composer::resize::STORAGE_KEY)
@@ -931,6 +932,7 @@ impl Shell {
             view.update(cx, |v, cx| {
                 v.set_session_storage(storage);
                 v.set_focus_probe(probe);
+                v.set_next_stop(next);
                 v.set_stored_max_height(max_height.as_deref(), cx);
             });
             self.split.composer_sub =

@@ -60,13 +60,15 @@ use std::sync::{Arc, Mutex};
 use claudius_chat::TranscriptView;
 use claudius_composer::dispatch::{Host, PickerClaim};
 use claudius_composer::focus::{FocusAt, HostFocus};
-use claudius_composer::view::{AudioSource, DEFAULT_LANGUAGE, VoiceLink, VoiceStream, focus_where};
+use claudius_composer::view::{
+    AudioSource, DEFAULT_LANGUAGE, MoveFocus, NextStop, VoiceLink, VoiceStream, focus_where,
+};
 use claudius_composer::voice::{StreamEvent, posix_language};
 use claudius_composer::{ComposerEvent, ComposerView, FocusProbe, HostFacts};
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::ChatPrompts;
 use claudius_prompts::arm::UNREAD_FIELD;
-use claudius_prompts::view::{FieldProbe, PromptOverlays};
+use claudius_prompts::view::{CardStop, FieldProbe, PromptOverlays};
 use claudius_status::view::Popup;
 use claudius_transport::Request;
 use claudius_transport::event_source::{EventSource, EventSourceEvent, EventSourceOptions};
@@ -338,6 +340,31 @@ pub(crate) fn focus_probe_for_pane(
             }
         })
     })
+}
+
+/// Where Tab goes from a pane's box while one of its cards waits (GF1127): to
+/// the card, which the transcript shows if the question is in it.
+pub(crate) fn next_stop_for_pane(pane: PaneId, cx: &mut Context<Shell>) -> NextStop {
+    let shell = cx.entity().downgrade();
+    Rc::new(move |cx| {
+        let pane = shell.upgrade()?.read(cx).pane(pane, cx)?;
+        move_to_card(pane.prompts.as_ref()?, pane.view, cx)
+    })
+}
+
+/// The move of a [`NextStop`] to the card of `prompts` that waits.
+pub(crate) fn move_to_card(
+    prompts: &ChatPrompts,
+    transcript: Option<Entity<TranscriptView>>,
+    cx: &App,
+) -> Option<MoveFocus> {
+    let stop = prompts.next_stop(cx)?;
+    Some(Box::new(move |window, cx| {
+        if let (CardStop::InTranscript(_), Some(view)) = (&stop, transcript) {
+            view.update(cx, |v, cx| v.jump_to_latest(cx));
+        }
+        stop.focus(window, cx);
+    }))
 }
 
 /// Whether a prompt card that gates the chat is up: a permission (blocking

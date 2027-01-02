@@ -56,6 +56,8 @@ pub struct PlanView {
     feedback: Option<Entity<TextareaState>>,
     /// Focus stop for the markdown preview region (Shift-F10 / VO-Shift-M, U22h2).
     preview_focus: Option<FocusHandle>,
+    /// "Minimize", the panel's first control (made on first render).
+    first_control: Option<FocusHandle>,
     preview_pictures: claudius_chat::markdown::DocumentPictures,
     /// The preview's parsed draft (made on first render). Held here, not
     /// keyed in the window as `TextView::markdown` keeps it, so the view
@@ -150,6 +152,7 @@ impl PlanView {
             editor: None,
             feedback: None,
             preview_focus: None,
+            first_control: None,
             preview_pictures: Default::default(),
             preview_text: None,
             prepared: None,
@@ -404,6 +407,10 @@ impl PlanView {
         cx.notify();
     }
 
+    pub(super) fn first_control(&self) -> Option<&FocusHandle> {
+        self.first_control.as_ref()
+    }
+
     pub fn set_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
         self.form.minimized = minimized;
         if minimized {
@@ -553,6 +560,10 @@ impl Render for PlanView {
         let c = self.colors;
         let plan = self.plan.plan.clone();
         let editing = self.form.editing;
+        let first_control = self
+            .first_control
+            .get_or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone();
         // PlanOverlay.tsx:94-99 (CC 2.1.300): the preview follows Settings
         // → Chat size, `text-[length:var(--chat-text)] leading-7
         // 2xl:leading-8`.
@@ -604,6 +615,7 @@ impl Render for PlanView {
             .child(
                 header_button("plan-overlay-minimize", "Minus", &c)
                     .pressable(Role::Button, "Minimize", c.accent)
+                    .track_focus(&first_control)
                     .on_click(cx.listener(|this, _, _, cx| this.set_minimized(true, cx)))
                     .a11y(),
             )

@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
 use claudius_theme::chat::ChatSize;
-use gpui_kit::{App, AppContext as _, Entity, KeyDownEvent, Window};
+use gpui_kit::{App, AppContext as _, Entity, FocusHandle, KeyDownEvent, Window};
 use serde_json::Value;
 
 pub use ask::{AskEvent, AskView};
@@ -32,6 +32,33 @@ pub use permission::{PermissionEvent, PermissionView};
 pub use plan::{PlanBanner, PlanEvent, PlanView};
 
 use crate::target::PromptTarget;
+
+/// Where Tab goes from the message box while a card waits
+/// ([`ChatPrompts::next_stop`]).
+pub enum CardStop {
+    /// The first control in the element with this focus.
+    Within(FocusHandle),
+    /// This control, or a card that is a region of its own.
+    At(FocusHandle),
+    /// The marked option of a question, or of the one in the transcript.
+    Question(Entity<AskView>),
+    InTranscript(Entity<AskView>),
+}
+
+impl CardStop {
+    pub fn focus(self, window: &mut Window, cx: &mut App) {
+        match self {
+            CardStop::Within(h) => {
+                window.focus(&h, cx);
+                window.focus_next(cx);
+            }
+            CardStop::At(h) => window.focus(&h, cx),
+            CardStop::Question(v) | CardStop::InTranscript(v) => {
+                v.update(cx, |v, cx| v.focus_highlighted_option(window, cx));
+            }
+        }
+    }
+}
 
 /// One chat's prompt views.
 #[derive(Clone)]
@@ -117,6 +144,34 @@ impl ChatPrompts {
         if let Some(handle) = handle {
             window.focus(&handle, cx);
         }
+    }
+
+    /// The card that Tab goes to from the message box, the topmost first. In
+    /// the page's order the controls of a card come up to 70 presses after
+    /// the box (GF1127). Never one that answers a permission request.
+    pub fn next_stop(&self, cx: &App) -> Option<CardStop> {
+        let overlays = self.overlays.read(cx);
+        if let Some(handle) = overlays.modal_handle() {
+            return Some(CardStop::Within(handle));
+        }
+        if let Some(plan) = overlays.plan().map(|v| v.read(cx))
+            && !plan.form().minimized
+        {
+            return plan.first_control().cloned().map(CardStop::At);
+        }
+        let asks = |v: &&Entity<AskView>| {
+            let q = v.read(cx).form().question();
+            q.is_some_and(|q| !q.options.is_empty())
+        };
+        // Nothing under a question over the page.
+        if let Some(v) = overlays.resurrected() {
+            return Some(v).filter(asks).cloned().map(CardStop::Question);
+        }
+        if let Some(v) = self.docked_permission.read(cx).view() {
+            return Some(CardStop::At(v.read(cx).docked_handle().clone()));
+        }
+        let v = self.inline.read(cx).view().filter(asks)?;
+        Some(CardStop::InTranscript(v.clone()))
     }
 
     /// A transcript ask row's "Reopen" (U06's row calls it); `true` when it

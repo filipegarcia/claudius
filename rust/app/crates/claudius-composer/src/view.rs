@@ -246,6 +246,12 @@ gpui_kit::actions!(
 /// PromptInput.tsx:504), a window overlay holding the keys.
 pub type FocusProbe = Rc<dyn Fn(&Window, &App) -> HostFocus>;
 
+/// What takes the focus when Tab leaves the box, while a card of the chat
+/// waits for an answer; `None` leaves Tab to the window's order. Run once the
+/// composer is free.
+pub type NextStop = Rc<dyn Fn(&App) -> Option<MoveFocus>>;
+pub type MoveFocus = Box<dyn FnOnce(&mut Window, &mut App)>;
+
 /// Where `window`'s focus is, for the focus rules: the box (`editor`), a
 /// text field (any element under an `Input` key context: gpui-component's
 /// inputs, textareas and code editors), or elsewhere.
@@ -510,6 +516,14 @@ pub struct ComposerView {
     focus_deps: ReadyDeps,
     pending_focus: Pending,
     focus_probe: Option<FocusProbe>,
+    next_stop: Option<NextStop>,
+    /// Tab brought the focus here past the card that waits, and nothing was
+    /// typed since: the next Tab goes on in the window's order, so that it
+    /// reaches every control.
+    passed_card: bool,
+    /// The control of a card that Tab went to from here: Shift+Tab as the
+    /// next key comes back.
+    card_stop: Option<FocusHandle>,
     /// The sudo card was drawn last frame (its field takes focus on mount).
     sudo_shown: bool,
     /// The sudo card's own focus: its Tab trap's container (U22g4), and
@@ -611,6 +625,9 @@ impl ComposerView {
         );
         let focus = editor.read(cx).focus_handle(cx);
         let weak = cx.entity().downgrade();
+        let on_focus = cx.on_focus(&focus, window, |this, window, cx| {
+            this.passed_card = window.pending_tab_focus() && this.waiting_card(cx).is_some();
+        });
         let intercept = cx.intercept_keystrokes(move |ev, window, cx| {
             // A web page's keys are its own.
             if ev.context_stack.iter().any(|c| c.contains(WEB_PAGE)) {
@@ -621,6 +638,12 @@ impl ComposerView {
             // Escape closes it, and goes no further.
             if view.read(cx).lightbox_closes_on(&ev.keystroke.key, window) {
                 view.update(cx, |v, cx| v.close_lightbox(cx));
+                cx.stop_propagation();
+                return;
+            }
+            if view.read(cx).card_stop.is_some()
+                && view.update(cx, |v, cx| v.back_from_card(&ev.keystroke, window, cx))
+            {
                 cx.stop_propagation();
                 return;
             }
@@ -723,6 +746,9 @@ impl ComposerView {
             focus_deps: ReadyDeps::default(),
             pending_focus: Pending::default(),
             focus_probe: None,
+            next_stop: None,
+            passed_card: false,
+            card_stop: None,
             sudo_shown: false,
             sudo_trap: cx.focus_handle(),
             menu_scroll: ScrollHandle::new(),
@@ -751,6 +777,7 @@ impl ComposerView {
                 on_edit,
                 on_select,
                 on_sudo,
+                on_focus,
                 intercept,
                 on_activation,
                 on_visibility,
@@ -983,6 +1010,32 @@ impl ComposerView {
     /// card, no overlay).
     pub fn set_focus_probe(&mut self, probe: FocusProbe) {
         self.focus_probe = Some(probe);
+    }
+
+    /// Where Tab goes from the box while a card waits (GF1127).
+    pub fn set_next_stop(&mut self, next: NextStop) {
+        self.next_stop = Some(next);
+    }
+
+    /// Shift+Tab right after Tab went to a card: back to the box. Once the
+    /// focus went on from there, Shift+Tab follows the window's order.
+    /// Whether it did.
+    fn back_from_card(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let there = (self.card_stop.take()).is_some_and(|at| at.is_focused(window));
+        let back = there && key.key == "tab" && key.modifiers == gpui_kit::Modifiers::shift();
+        if back {
+            window.focus(&self.focus_handle(cx), cx);
+        }
+        back
+    }
+
+    fn waiting_card(&self, cx: &App) -> Option<MoveFocus> {
+        self.next_stop.as_ref()?(cx)
     }
 
     /// The focus frames queued (U07f), for tests.
@@ -1945,7 +1998,15 @@ impl ComposerView {
         };
         self.run(outcome.out, window, cx);
         if let Some(forward) = outcome.move_focus {
-            if forward {
+            let card = (forward && !self.passed_card).then(|| self.waiting_card(cx));
+            if let Some(go) = card.flatten() {
+                let this = cx.weak_entity();
+                window.defer(cx, move |window, cx| {
+                    go(window, cx);
+                    let at = window.focused(cx);
+                    this.update(cx, |this, _| this.card_stop = at).ok();
+                });
+            } else if forward {
                 window.focus_next(cx);
             } else {
                 window.focus_prev(cx);
@@ -1985,6 +2046,7 @@ impl ComposerView {
         if composing && value.as_ref() == self.model.value() {
             return;
         }
+        self.passed_card = false;
         let outs = self.model.edited(&value, caret, composing);
         self.run(outs, window, cx);
     }

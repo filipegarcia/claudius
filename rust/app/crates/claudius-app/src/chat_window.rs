@@ -950,8 +950,15 @@ impl DetachedChatWindow {
                 let page = format!("/{}", self.workspace_id);
                 let chat_size = self.chat_size;
                 let this = cx.entity().downgrade();
+                let chat = this.clone();
                 view.update(cx, |v, cx| {
                     v.set_session_storage(storage);
+                    v.set_next_stop(Rc::new(move |cx| {
+                        let w = chat.upgrade()?;
+                        let w = w.read(cx);
+                        let transcript = w.transcript.clone();
+                        crate::composer_host::move_to_card(w.prompts.as_ref()?, transcript, cx)
+                    }));
                     v.set_focus_probe(Rc::new(move |_, cx| {
                         this.upgrade().map_or_else(HostFocus::default, |w| {
                             let w = w.read(cx);

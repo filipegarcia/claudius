@@ -18,13 +18,14 @@ use std::time::{Duration, Instant};
 use claudius_a11y::Tree;
 use claudius_app::data::ShellData;
 use claudius_app::overlays::OverlayKind;
+use claudius_app::pane::PaneId;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_gpui_theme::ThemeName;
 use claudius_overlays::view::frame::CONTEXT;
 use gpui::{
-    AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, TestAppContext,
-    TestDispatcher, VisualTestContext, WindowOptions, px, size,
+    AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, ListOffset,
+    TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -40,7 +41,7 @@ struct Page {
 
 impl Page {
     fn settle(&mut self) {
-        for _ in 0..3 {
+        for _ in 0..2 {
             self.cx.run_until_parked();
             self.cx.update(|window, cx| {
                 window.refresh();
@@ -135,14 +136,18 @@ impl Page {
         let right = self.box_focused();
         self.check(step, right);
         if !right {
-            let shell = self.shell.clone();
-            self.cx.update(|window, cx| {
-                let c = shell.read(cx).composer().unwrap();
-                let f = c.read(cx).focus_handle(cx);
-                window.focus(&f, cx);
-            });
-            self.settle();
+            self.back_to_the_box();
         }
+    }
+
+    fn back_to_the_box(&mut self) {
+        let shell = self.shell.clone();
+        self.cx.update(|window, cx| {
+            let c = shell.read(cx).composer().unwrap();
+            let f = c.read(cx).focus_handle(cx);
+            window.focus(&f, cx);
+        });
+        self.settle();
     }
 
     fn says(&mut self, text: &str) -> bool {
@@ -166,10 +171,23 @@ impl Page {
         self.check(&format!("{card} opens"), right);
     }
 
+    /// From the message box one Tab is enough to get to the card that waits,
+    /// and Shift+Tab comes back to the box.
+    fn at_hand(&mut self, card: &str, first: &str) {
+        for (key, want) in [
+            ("tab", first),
+            ("shift-tab", "MultilineTextInput Message Claudius"),
+        ] {
+            self.keys(key);
+            let right = self.focus().starts_with(want);
+            self.check(&format!("{card}, {key}"), right);
+        }
+    }
+
     /// Tab until the control named `name` has the focus.
     fn tab_to(&mut self, step: &str, name: &str) -> bool {
         let mut passed = vec![];
-        for _ in 0..80 {
+        for _ in 0..12 {
             let focus = self.focus();
             if focus.contains(name) {
                 return true;
@@ -241,6 +259,8 @@ fn a_chat_works_with_the_keyboard_alone() {
         wrong: vec![],
     };
     p.cx.simulate_resize(size(px(1440.), px(900.)));
+    // Focus listeners run in the active window.
+    p.cx.update(|window, _| window.activate_window());
     p.wait("the chat", |p| {
         p.cx.read(|cx| {
             let s = p.shell.read(cx);
@@ -268,6 +288,7 @@ fn a_chat_works_with_the_keyboard_alone() {
     ] {
         p.send("tool: ls");
         p.opens("the permission card", "permission-modal");
+        p.at_hand("the permission card", "Button Tool input");
         if p.tab_to("the permission card", button) {
             p.keys("enter");
         }
@@ -286,6 +307,49 @@ fn a_chat_works_with_the_keyboard_alone() {
     // A question: an option by its arrow keys, then sent.
     p.send("ask: now");
     p.opens("the question", "ask-question");
+    p.at_hand("the question", "RadioButton A");
+    // Once Tab went on, Shift+Tab goes back through the card's own order.
+    p.keys("tab tab shift-tab shift-tab");
+    let focus = p.focus();
+    p.check("back through the question", focus == "Button Cancel");
+    // The question scrolled out of sight.
+    p.back_to_the_box();
+    p.cx.simulate_resize(size(px(1440.), px(500.)));
+    let shell = p.shell.clone();
+    p.cx.update(|_, cx| {
+        let chat = shell.read(cx).pane_transcript(PaneId::Main, cx);
+        chat.expect("the transcript").update(cx, |v, cx| {
+            v.list_state().scroll_to(ListOffset::default());
+            cx.notify();
+        });
+    });
+    p.settle();
+    let hidden = !p.drawn("ask-option-0");
+    p.check("the question is out of sight", hidden);
+    p.keys("tab");
+    let focus = p.focus();
+    let right = focus == "RadioButton A a 1" && p.drawn("ask-option-0");
+    p.check("a question out of sight", right);
+    p.cx.simulate_resize(size(px(1440.), px(900.)));
+    p.back_to_the_box();
+    // Tab goes on from the card through the box to the rest of the window.
+    p.keys("tab");
+    for _ in 0..8 {
+        if p.box_focused() {
+            break;
+        }
+        p.keys("tab");
+    }
+    p.keys("tab");
+    let focus = p.focus();
+    p.check("past the question", focus == "Button Hide Activity panel");
+    p.keys("shift-tab");
+    // Tab in a list moves the line, card or not.
+    p.cx.simulate_input("- a");
+    p.keys("tab");
+    let in_box = p.box_focused();
+    p.check("Tab in a list", in_box);
+    p.keys("cmd-a backspace");
     if p.tab_to("the question", "RadioButton B") {
         p.keys("enter");
     }
@@ -298,6 +362,7 @@ fn a_chat_works_with_the_keyboard_alone() {
     // A plan.
     p.send("plan: now");
     p.opens("the plan", "plan-overlay-panel");
+    p.at_hand("the plan", "Button Minimize");
     if p.tab_to("the plan", "Accept") {
         p.keys("enter");
     }
@@ -312,8 +377,15 @@ fn a_chat_works_with_the_keyboard_alone() {
                 "properties": {"title": {"type": "string", "title": "Title"}}}}},
         {"$text": "form answered"},
     ]});
-    p.send(&format!("script:{form}"));
+    // Put there at once: typed, each of its keys is a frame.
+    let shell = p.shell.clone();
+    p.cx.update(|window, cx| {
+        let c = shell.read(cx).composer().unwrap();
+        c.update(cx, |c, cx| c.inject(&format!("script:{form}"), window, cx));
+    });
+    p.send("");
     p.opens("the form", "mcp-elicitation-modal");
+    p.at_hand("the form", "TextInput Title");
     if p.tab_to("the form", "Title") {
         p.cx.simulate_input("a title");
         p.settle();
