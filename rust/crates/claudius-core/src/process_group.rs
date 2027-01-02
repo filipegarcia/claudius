@@ -88,11 +88,12 @@ pub fn end_work(grace: Duration) -> usize {
         let mut left = BTreeSet::new();
         loop {
             // One that was just being started shows up a moment later.
-            for target in working().iter() {
-                if asked.insert(*target) {
-                    signal(*target, libc::SIGINT);
-                    left.insert(*target);
-                }
+            let mut new: Vec<i32> = working().difference(&asked).copied().collect();
+            asked.extend(&new);
+            new.extend(below(&new));
+            for target in new {
+                signal(target, libc::SIGINT);
+                left.insert(target);
             }
             left.retain(|target| signal(*target, 0));
             if left.is_empty() && working().is_empty() {
@@ -113,6 +114,38 @@ pub fn end_work(grace: Duration) -> usize {
         let _ = (grace, Instant::now());
         0
     }
+}
+
+/// What the programs in `targets` that lead no group have started (a push's
+/// hook or ssh), all the way down.
+#[cfg(unix)]
+fn below(targets: &[i32]) -> Vec<i32> {
+    let mut found: Vec<i32> = targets.iter().copied().filter(|t| *t > 0).collect();
+    let roots = found.len();
+    if roots == 0 {
+        return found;
+    }
+    let listed = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .stdin(std::process::Stdio::null())
+        .output();
+    let text = listed.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let pairs: Vec<(i32, i32)> = text
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace().map(str::parse);
+            Some((words.next()?.ok()?, words.next()?.ok()?))
+        })
+        .collect();
+    let mut at = 0;
+    while let Some(parent) = found.get(at).copied() {
+        at += 1;
+        let children = pairs.iter().filter(|(_, p)| *p == parent).map(|(c, _)| *c);
+        let children: Vec<i32> = children.filter(|c| !found.contains(c)).collect();
+        found.extend(children);
+    }
+    found.split_off(roots)
 }
 
 /// A leader that must not outlive this process.
