@@ -208,9 +208,16 @@ fn take_swap_failure(dir: &str) -> Option<String> {
 /// next launch ([`check_after_launch`]) and right before a swap
 /// ([`crate::apply::apply`]). `staging_dir` must be the updater's own
 /// directory, as the stage's.
+///
+/// Nothing is removed while another running app has an update there
+/// ([`crate::staging_lock`]).
 pub fn clear_staged_bundles(staging_dir: &str, keep: Option<&str>) -> Vec<String> {
     let root = node_path::resolve(&[staging_dir]);
-    let Ok(entries) = std::fs::read_dir(&root) else {
+    crate::staging_lock::alone(&root, || clear(&root, keep)).unwrap_or_default()
+}
+
+fn clear(root: &str, keep: Option<&str>) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
     };
     let inside = format!("{root}/");
@@ -222,7 +229,7 @@ pub fn clear_staged_bundles(staging_dir: &str, keep: Option<&str>) -> Vec<String
         if !name.starts_with(EXTRACT_PREFIX) && !name.ends_with(PART_SUFFIX) {
             continue;
         }
-        let path = node_path::resolve(&[&root, &name]);
+        let path = node_path::resolve(&[root, &name]);
         if !path.starts_with(&inside) || path[inside.len()..].contains('/') {
             continue;
         }

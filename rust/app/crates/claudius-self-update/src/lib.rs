@@ -42,6 +42,7 @@ pub mod markers;
 pub mod release;
 pub mod signature;
 pub mod stage;
+mod staging_lock;
 pub mod status;
 pub mod updater;
 

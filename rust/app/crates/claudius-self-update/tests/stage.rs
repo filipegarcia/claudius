@@ -377,6 +377,10 @@ async fn a_good_download_is_verified_unpacked_and_staged() {
             target_release: Some(1.),
         }
     );
+    // Held against another app's clearing (GF259).
+    let other = std::fs::File::open(&w.staging).unwrap();
+    let clears = rustix::fs::FlockOperation::NonBlockingLockExclusive;
+    assert!(rustix::fs::flock(&other, clears).is_err());
     // GitHub's redirect to the CDN, followed.
     assert_eq!(
         *fixture.seen.lock().unwrap(),

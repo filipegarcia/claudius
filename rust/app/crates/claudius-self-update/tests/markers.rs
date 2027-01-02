@@ -614,6 +614,22 @@ fn clearing_removes_every_stage_leftover_but_the_one_kept() {
     assert!(clear_staged_bundles(&s(&h.root.join("missing")), None).is_empty());
 }
 
+/// GF259: another running app's update stays (its lock is on another open
+/// file, as another process's).
+#[test]
+fn clearing_leaves_what_another_app_staged() {
+    use rustix::fs::{FlockOperation, flock};
+    let h = home();
+    let dir = staging(&h.root);
+    let before = names(&dir);
+    let other = std::fs::File::open(&dir).unwrap();
+    flock(&other, FlockOperation::LockShared).unwrap();
+    assert!(clear_staged_bundles(&s(&dir), None).is_empty());
+    assert_eq!(names(&dir), before);
+    drop(other);
+    assert_eq!(clear_staged_bundles(&s(&dir), None).len(), 5);
+}
+
 #[test]
 fn clearing_resolves_the_directory_as_given() {
     // A relative-looking spelling (`..`, a trailing slash) clears the same
