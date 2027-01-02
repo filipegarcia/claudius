@@ -1278,7 +1278,11 @@ impl Render for DetachedChatWindow {
                     crate::main_window::show(main_window, cx);
                 },
             ))
-            .child(titlebar)
+            .child(match scale > 1. {
+                // Its buttons hang over the page below.
+                true => gpui_kit::deferred(titlebar).into_any_element(),
+                false => titlebar.into_any_element(),
+            })
             .child(pane_header)
             .child(self.rail.beside(body, cx))
             .children(self.rail.bash())
