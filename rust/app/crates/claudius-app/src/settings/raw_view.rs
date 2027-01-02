@@ -206,7 +206,6 @@ impl SettingsScreen {
                 .py(px(2.))
                 .rounded(px(6.))
                 .text_size(px(12.))
-                .cursor_pointer()
         };
         // page.tsx:300-325: Refresh, the mode toggle and Save, named by their text.
         let refresh = button("settings-refresh")
@@ -214,6 +213,7 @@ impl SettingsScreen {
             .border_1()
             .border_color(c.border)
             .bg(c.panel_2)
+            .hover(|d| d.bg(c.panel))
             .child(icon(IconName::RefreshCw, 12., c.foreground))
             .child("Refresh")
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
@@ -227,6 +227,7 @@ impl SettingsScreen {
             .border_1()
             .border_color(c.border)
             .bg(if self.show_raw { c.panel } else { c.panel_2 })
+            .hover(|d| d.bg(c.panel))
             .child(header::mode_toggle_label(self.show_raw))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_raw(cx)))
             .a11y();
@@ -240,7 +241,7 @@ impl SettingsScreen {
         // focus it held kept in its place (T07b2d6d). The ring is the
         // foreground: the button is filled with the accent.
         let save = if enabled {
-            save
+            save.hover(|d| d.opacity(0.9))
         } else {
             save.opacity(0.4).cursor_default()
         };

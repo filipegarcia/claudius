@@ -112,7 +112,7 @@ fn primary(id: &'static str, label: &str, disabled: bool, c: &Colors) -> Statefu
     if disabled {
         b.opacity(0.4)
     } else {
-        b.cursor_pointer()
+        b.hover(|d| d.opacity(0.9))
     }
 }
 
@@ -133,7 +133,7 @@ fn secondary(id: &'static str, label: &str, disabled: bool, c: &Colors) -> State
     if disabled {
         b.opacity(0.4)
     } else {
-        b.cursor_pointer()
+        b.hover(|d| d.bg(c.panel))
     }
 }
 
@@ -784,7 +784,7 @@ impl SettingsScreen {
                     let b = if busy {
                         b.opacity(0.4)
                     } else {
-                        b.cursor_pointer()
+                        b.hover(|d| d.bg(tint("red-500", 0.2)))
                     };
                     b.clickable_or_disabled(
                         busy,

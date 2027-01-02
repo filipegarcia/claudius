@@ -39,6 +39,7 @@ use std::ops::Range;
 
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     ClickEvent, Context, Div, FocusHandle, FontWeight, HighlightStyle, Hsla,
@@ -385,7 +386,6 @@ impl SettingsScreen {
                     .border_color(c.border)
                     .bg(c.panel_2)
                     .text_size(px(11.))
-                    .cursor_pointer()
                     .hover(|d| d.bg(c.panel))
                     .child(icon(IconName::RotateCcw, 12., c.foreground))
                     .child("Reset all")
@@ -584,7 +584,7 @@ impl SettingsScreen {
                 let red_border = Hsla { a: 0.3, ..red_500 };
                 let red_bg = Hsla { a: 0.1, ..red_500 };
                 let red_fg = Colors::step("red-400");
-                let panel_2 = c.panel_2;
+                let (panel_2, foreground) = (c.panel_2, c.foreground);
                 div()
                     .id(SharedString::from(selector.clone()))
                     .debug_selector(move || selector.clone())
@@ -596,15 +596,16 @@ impl SettingsScreen {
                     .border_1()
                     .border_color(c.border)
                     .bg(c.panel)
-                    .cursor_pointer()
                     .hover(move |d| {
                         if danger {
                             d.border_color(red_border).bg(red_bg).text_color(red_fg)
                         } else {
-                            d.bg(panel_2)
+                            d.bg(panel_2).text_color(foreground)
                         }
                     })
-                    .child(icon(glyph, 12., c.muted))
+                    // The glyph takes the button's colour.
+                    .text_color(c.muted)
+                    .child(Icon::new(glyph).size(px(12.)))
                     .tooltip(tooltip(tip.to_owned()))
             };
             if binding.is_some() && !recording {
@@ -720,7 +721,7 @@ impl SettingsScreen {
             })
             .text_size(px(11.))
             .text_color(fg)
-            .cursor_pointer()
+            .when(!recording, |d| d.hover(|d| d.bg(c.panel_2)))
             .child(icon(glyph, 12., fg))
             .child(label)
             .tooltip(tooltip(tip.to_owned()))

@@ -130,7 +130,6 @@ impl SettingsScreen {
                     .rounded(px(4.))
                     .text_color(c.muted)
                     .hover(|s| s.text_color(c.foreground))
-                    .cursor_pointer()
                     .tooltip(tooltip("Clear search".to_owned()))
                     // The X takes the button's colour, muted or hovered.
                     .child(Icon::new(IconName::X).size(px(CLEAR_X)))
@@ -198,8 +197,8 @@ impl SettingsScreen {
                     .border_1()
                     .border_color(c.border)
                     .bg(c.panel_2)
+                    .hover(|d| d.bg(c.panel))
                     .text_color(c.foreground)
-                    .cursor_pointer()
                     .child("Clear filter")
                     .on_click(cx.listener(|this, _, window, cx| this.clear_query(window, cx)))
                     .a11y(),
