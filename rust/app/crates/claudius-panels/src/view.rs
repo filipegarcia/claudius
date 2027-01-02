@@ -121,6 +121,8 @@ pub struct RailPanel {
     picker_down_open: bool,
     context: Option<ContextSummary>,
     add: Option<AddTodos>,
+    /// The section the next frame scrolls to.
+    reveal: Option<&'static str>,
     cancelling: HashSet<String>,
     /// The open question's session and the tasks it counted.
     confirm_stop_all: Option<(Option<String>, Vec<String>)>,
@@ -183,6 +185,7 @@ impl RailPanel {
             picker_down_open: false,
             context: None,
             add: None,
+            reveal: None,
             cancelling: HashSet::new(),
             confirm_stop_all: None,
             dialog: None,
@@ -382,12 +385,14 @@ impl RailPanel {
     }
 
     /// The header's "N running" (`revealBackground`): opens the section
-    /// that holds them.
+    /// that holds them and scrolls to it.
     pub fn reveal_background(&mut self, cx: &mut Context<Self>) {
         let Some(r) = self.model.as_ref().and_then(|m| m.header.running.clone()) else {
             return;
         };
         self.set_pref(&collapsed_key(r.reveal), "0", cx);
+        self.reveal = Some(r.reveal);
+        cx.notify();
     }
 
     /// The usage card's minimize / expand (`writeCollapsed`).
@@ -883,6 +888,17 @@ impl Render for RailPanel {
         // Tools list (a box that grows, with a scroll of its own), is not
         // held, so that it can change without moving the rows after it.
         let handle = area_handle("rail-scroll-handle", window, cx);
+        if let Some(section) = self.reveal.take() {
+            // The section's place among the children below: the scroll
+            // applies to this frame's layout, so a section that just opened
+            // counts in full.
+            let mut ix = 5 + usize::from(m.permission.is_some());
+            if section == "running" {
+                let over = [m.tasks.is_some(), m.system.is_some(), m.loops.is_some()];
+                ix += 1 + over.into_iter().filter(|s| *s).count();
+            }
+            handle.scroll_to_top_of_item(ix);
+        }
         let scroll = div()
             .id("rail-scroll")
             .debug_selector(|| "rail-scroll".into())
@@ -1071,7 +1087,7 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
                 .text_color(c.accent())
                 .cursor_pointer()
                 .hover(|d| d.bg(c.at(Paint::Panel2, 100.)))
-                .pressable(Role::Button, format!("{} running", r.count), c.accent)
+                .pressable(Role::Button, r.aria.clone(), c.accent)
                 .children(icon(
                     if r.agents { "Bot" } else { "Terminal" },
                     12.,

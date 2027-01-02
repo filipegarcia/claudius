@@ -2528,3 +2528,43 @@ fn the_add_form_closes_with_its_chat() {
     click(o.cx, "add-todos-submit");
     assert_eq!(chat.held().len(), 1);
 }
+
+/// GF289: the cue scrolls its section into view, also one that was closed or
+/// is already open, and has the web's full name.
+#[gpui::test]
+fn the_running_cue_scrolls_to_the_section() {
+    probe::enable();
+    for collapsed in ["0", "1"] {
+        let mut app = app();
+        let chat = chat();
+        update(&chat, |s| {
+            running_work(s);
+            s.tasks.shift_remove("a1");
+        });
+        let mut prefs = Prefs::new();
+        prefs.insert(
+            "claudius.activity.running.collapsed".into(),
+            collapsed.into(),
+        );
+        let o = open(&mut app, &chat, prefs);
+        o.cx.simulate_resize(size(px(1280.), px(260.)));
+        settle(o.cx);
+        let at = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap();
+        let rail = at(o.cx, "rail-scroll");
+        assert!(at(o.cx, "activity-section-running").top() > rail.bottom());
+        click(o.cx, "activity-running-cue");
+        let section = at(o.cx, "activity-section-running");
+        assert!(section.top() >= rail.top(), "{collapsed}: {section:?}");
+        assert!(
+            section.bottom() <= rail.bottom(),
+            "{collapsed}: {section:?}"
+        );
+        let name = o.cx.update(|window, _| {
+            probe::find(window, "activity-running-cue").and_then(|n| n.name().map(str::to_owned))
+        });
+        assert_eq!(
+            name.as_deref(),
+            Some("1 background task running \u{2014} show them")
+        );
+    }
+}
