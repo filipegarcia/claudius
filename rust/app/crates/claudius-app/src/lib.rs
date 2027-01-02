@@ -42,6 +42,8 @@ mod mcp;
 mod memory;
 pub mod menu_bar;
 pub mod motion;
+#[cfg(target_os = "macos")]
+pub mod native_undo;
 pub mod nav;
 mod notice_host;
 mod notifications;
