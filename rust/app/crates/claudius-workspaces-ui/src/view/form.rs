@@ -23,9 +23,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, Entity, EventEmitter,
-    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, PathPromptOptions, Pixels, Point, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, deferred, div, px,
+    FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, PathPromptOptions, Pixels,
+    Point, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, deferred,
+    div, px,
 };
 use serde_json::Value;
 
@@ -39,7 +40,9 @@ use crate::data::WorkspacesData;
 use crate::form::{
     Field, FormModel, MODE_UNSET_LABEL, Out, PERMISSION_MODES, PendingImage, Reply, Toggle,
 };
-use crate::types::{ModelOption, ProbeOption, WorkspaceInfo, find_model_entry};
+use crate::types::{
+    ModelOption, ProbeOption, WorkspaceInfo, find_model_entry, model_matches, needs_model_search,
+};
 
 /// What the form asks its host for.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +118,8 @@ pub struct WorkspaceForm {
     _subscriptions: Vec<Subscription>,
     picker: Option<(Entity<DirectoryPicker>, Subscription)>,
     models: Models,
+    /// The open picker's search box, over a long list.
+    model_search: Option<Entity<InputState>>,
     probe: ProbeState,
     /// Position of the mouse-down outside that just closed the model picker:
     /// if the trigger's click finishes at the same point, don't re-open it.
@@ -163,6 +168,7 @@ impl WorkspaceForm {
             _subscriptions: Vec::new(),
             picker: None,
             models: Models::default(),
+            model_search: None,
             probe: ProbeState::default(),
             model_picker_closed_at: None,
             pending_image: None,
@@ -510,6 +516,27 @@ impl WorkspaceForm {
             self.model.show_model_picker = false;
             self.probe = ProbeState::default();
             cx.notify();
+        }
+    }
+
+    /// The search box of the open picker: made empty and focused, as the TS's
+    /// mounts with `autoFocus`; a closed picker hands the focus back.
+    fn sync_model_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.model.show_model_picker || !needs_model_search(self.models.list.len()) {
+            if let Some(i) = self.model_search.take()
+                && i.focus_handle(cx).is_focused(window)
+            {
+                window.focus(&self.body_focus, cx);
+            }
+        } else if self.model_search.is_none() {
+            let i = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Search models")
+                    .placeholder_color(claudius_gpui_theme::placeholder_muted(100.))
+            });
+            i.update(cx, |i, cx| i.focus(window, cx));
+            cx.observe(&i, |_, _, cx| cx.notify()).detach();
+            self.model_search = Some(i);
         }
     }
 
@@ -939,6 +966,7 @@ impl Render for WorkspaceForm {
             self.sync_letter(window, cx);
         }
         self.sync_selects(cx);
+        self.sync_model_search(window, cx);
         let c = Colors::of(self.theme);
         let this = cx.entity().downgrade();
         let on_close: claudius_overlays::view::frame::Handler = Rc::new(move |_, cx| {
@@ -1257,6 +1285,34 @@ impl WorkspaceForm {
             let current = &self.model.default_model;
             let active_idx = find_model_entry(&self.models.list, current);
             let inherit_selected = current.is_empty();
+            // ModelPicker.tsx:405-425: over a long list, the search box.
+            let mut query = String::new();
+            if let Some(search) = &self.model_search {
+                query = search.read(cx).value().to_string();
+                let field =
+                    tag(div(), "model-picker-search")
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(panel_2)
+                        .px(px(8.))
+                        .py(px(4.))
+                        .child(icon("Search", 12., muted))
+                        .child(div().flex_1().min_w_0().child(
+                            TextBox::PX11.bare(Input::new(search).aria_label("Search models")),
+                        ));
+                panel = panel.child(
+                    div()
+                        .border_b_1()
+                        .border_color(a(c.border, 60.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .child(field),
+                );
+            }
             let inherit_sub = "Use whatever the host CLI picks. New sessions can still override.";
             let mut list = tag(div(), "ws-form-model-list")
                 .id("ws-form-model-list")
@@ -1320,7 +1376,20 @@ impl WorkspaceForm {
             );
 
             // ModelPicker.tsx:433-511: model rows.
+            if !self.models.list.iter().any(|m| model_matches(m, &query)) {
+                list = list.child(
+                    tag(div(), "model-picker-no-match")
+                        .px(px(12.))
+                        .py(px(8.))
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .child("No models match."),
+                );
+            }
             for (i, mo) in self.models.list.iter().enumerate() {
+                if !model_matches(mo, &query) {
+                    continue;
+                }
                 let is_current = active_idx == Some(i);
                 // CC 2.1.354: the row the default already is (`opus` for a
                 // saved `opus[1m]`) keeps the saved spelling; `onRepick`
