@@ -1273,6 +1273,8 @@ fn takes_drops_and_speech(
     transcript: &'static str,
     audio: &FakeAudio,
 ) {
+    // A chat that moves to its own window takes its draft along.
+    let draft = text(shell, cx, at);
     let center = cx.debug_bounds(transcript).expect("the pane").center();
     cx.simulate_event(FileDropEvent::Entered {
         position: center,
@@ -1283,7 +1285,9 @@ fn takes_drops_and_speech(
     cx.simulate_event(FileDropEvent::Submit { position: center });
     settle(cx);
     assert!(cx.debug_bounds("prompt-wide-drop-overlay").is_none());
-    assert_eq!(text(shell, cx, at), "@/tmp/notes.md ");
+    let dropped = text(shell, cx, at);
+    let added = dropped.strip_prefix(&draft).expect("the draft, kept");
+    assert_eq!(added.trim_start(), "@/tmp/notes.md ");
 
     let starts = audio.starts();
     let c = composer(shell, cx, at);
@@ -1317,9 +1321,6 @@ fn drops_and_dictation_go_to_their_own_pane() {
     settle(cx);
     takes_drops_and_speech(&shell, cx, PaneId::Split, "split-chat-session", &audio);
 
-    let c = composer(&shell, cx, PaneId::Split);
-    c.update_in(cx, |c, window, cx| c.inject("", window, cx));
-    settle(cx);
     let (own, mut own_cx) = pop_out(&shell, cx, B);
     wake(&shell, &mut own_cx, own, B);
     takes_drops_and_speech(&shell, &mut own_cx, own, "chat-window-body", &audio);
