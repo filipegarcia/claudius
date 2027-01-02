@@ -423,6 +423,22 @@ fn main() -> anyhow::Result<()> {
             }
             // Every session ends with the app, its CLI with it.
             let engine = backend.clone();
+            // What a quit cuts off (GF854).
+            if let Some(mgr) = backend
+                .as_ref()
+                .and_then(|b| b.engine())
+                .map(|e| e.state().mgr.clone())
+            {
+                let untitled = || "Untitled chat".to_owned();
+                let at_work = move || {
+                    let chats = mgr.list_with_starting();
+                    let busy = chats.iter().filter(|s| s.is_at_work());
+                    busy.map(|s| s.title().unwrap_or_else(untitled)).collect()
+                };
+                claudius_app::at_work::watch(Arc::new(at_work), cx);
+                #[cfg(target_os = "macos")]
+                claudius_app::at_work::dock_quit::listen(cx);
+            }
             let stop = move || {
                 if let Some(b) = engine {
                     b.quit();
@@ -742,6 +758,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_agents_data(agents, cx);
                     s.set_pill_settings(settings.clone(), cx);
                     s.set_deep_links(deep_links_rx, cx);
+                    s.tell_cut_off(cx);
                     s.set_settings_data(settings.clone(), String::new(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.

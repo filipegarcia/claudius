@@ -155,7 +155,10 @@ pub fn forward_open_urls(app: Application, urls: UnboundedSender<Vec<String>>) -
     // The Dock's icon (macOS).
     app.on_reopen(crate::main_window::show_main);
     #[cfg(target_os = "macos")]
-    crate::main_window::dock::watch();
+    {
+        crate::main_window::dock::watch();
+        crate::at_work::dock_quit::watch();
+    }
     app
 }
 

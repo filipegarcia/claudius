@@ -44,6 +44,7 @@ pub fn on_quit(
         for l in &lanes {
             l.begin_quit();
         }
+        crate::at_work::note(cx);
         let once = once.take();
         async move {
             let Some((hide, stop, held)) = once else {
