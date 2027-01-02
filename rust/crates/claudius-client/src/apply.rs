@@ -190,6 +190,11 @@ impl ChatState {
             TimerFn::StreamRecovery => self.stream_recovery_fired(&mut cx),
             TimerFn::ReconnectBadge => self.reconnect_badge_fired(),
             TimerFn::PromptSeed { wait } => self.prompt_seed_fired(wait, &mut cx),
+            TimerFn::SeedDraft => {
+                if let Some(seed) = self.prompt_seed.take() {
+                    self.read_seed_draft(seed, &mut cx);
+                }
+            }
             TimerFn::UrlWriter => self.url_write_fired(&mut cx),
         }
         self.commit(&mut cx);
