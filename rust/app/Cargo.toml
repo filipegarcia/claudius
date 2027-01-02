@@ -168,7 +168,9 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [profile.release]
 lto = "thin"
-codegen-units = 16
+# One unit per crate: the compiler sees more at once, so the program is smaller and no
+# slower; the build takes longer (GP11).
+codegen-units = 1
 debug = false
 # Drop the symbol table from shipped binaries: 118 -> 90 MB for the native
 # app, 32 -> 25 MB for the bundled server. Panic messages keep their

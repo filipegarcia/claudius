@@ -654,7 +654,7 @@ mod tests {
 
     #[test]
     fn every_bundled_face_slants_and_keeps_its_metrics() {
-        for f in FILES {
+        for f in &FILES {
             let slanted = synthesize(f.data, SANS, "Italic").unwrap();
             let (up, it) = (
                 Tables::parse(f.data).unwrap(),

@@ -9,10 +9,13 @@
 //! WebKit's mock microphone (never the Mac's own) and for a window, opens a dialog, and follows links by
 //! itself, then again after a click the example posts to its own hidden window (which opens
 //! one). It exits 1 when something got through that shouldn't, or a file of the page's own
-//! didn't load.
+//! didn't load. Before that it asks what VoiceOver is told about a page (`support/voiceover.rs`).
 
 #[cfg(target_os = "macos")]
 mod support;
+#[cfg(target_os = "macos")]
+#[path = "support/voiceover.rs"]
+mod voiceover;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -118,6 +121,8 @@ mod mac {
         let pump = |time: Duration| {
             support::pump_until(&app, time, || false);
         };
+
+        crate::voiceover::check(&app);
 
         // Where the page's connections would arrive.
         let tcp = TcpListener::bind("127.0.0.1:0").unwrap();

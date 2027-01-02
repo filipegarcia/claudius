@@ -362,6 +362,7 @@ pub fn open(
                 #[cfg(target_os = "macos")]
                 {
                     use crate::{page_ui, sheets};
+                    crate::voiceover::include_pages(webview.raw());
                     let requests = page_requests(events);
                     let sheets = Rc::new(sheets::AppKit);
                     ui = Some(page_ui::install(webview.raw(), requests, sheets));

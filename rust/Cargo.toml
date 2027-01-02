@@ -36,6 +36,10 @@ getrandom = "0.4"
 # `String.prototype.localeCompare`: ICU collation with the root (en) data, as
 # V8 compares with ICU4C (fs/dirs entry order).
 icu_collator = "2"
+# The collator's data without the languages' own orders (`claudius_core::collate`).
+# Both already in the tree through icu_collator.
+icu_normalizer = "2"
+icu_provider = "2"
 # Unicode properties for the skill-name rules (`\p{L}`, `\p{sc=Latin}`,
 # Default_Ignorable_Code_Point, ...): ICU 78 data, as V8 builds its
 # `/u` property classes from ICU (lib/shared/skill-names.ts).
@@ -51,8 +55,11 @@ httpdate = "1"
 # The dictation socket's handshake response (`claudius_core::voice_ws`), as
 # Node's HTTP parser reads it. Already in the tree through hyper.
 httparse = "1"
-hyper = { version = "1", features = ["client", "http1", "http2"] }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
+# HTTP/1.1 only, as the Node server's: nothing asks for HTTP/2 without TLS
+# (the desktop app's own proxy speaks it to the browser and HTTP/1.1 to us),
+# and it is 1 MB of program (GP12).
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 libc = "0.2"
 # `fs.watch` on the session's transcript dir (JSONL watcher).
 notify = "8.2"

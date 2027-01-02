@@ -44,3 +44,9 @@ serde_json.workspace = true
 # `TestAppContext` and `VisualTestContext` (headless windows: no WebView
 # is ever made in a test, the pane factory is a fake).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# gpui's own adapter on a window of the guard example, for what VoiceOver is told. The
+# versions gpui links.
+accesskit = "0.24"
+accesskit_macos = "0.26"

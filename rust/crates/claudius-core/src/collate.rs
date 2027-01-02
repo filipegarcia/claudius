@@ -16,12 +16,51 @@ use std::cmp::Ordering;
 use std::sync::LazyLock;
 
 use icu_collator::options::CollatorOptions;
-use icu_collator::{Collator, CollatorBorrowed};
+use icu_collator::provider::{
+    CollationDiacriticsV1, CollationJamoV1, CollationMetadataV1, CollationReorderingV1,
+    CollationRootV1, CollationSpecialPrimariesV1, CollationTailoringV1,
+};
+use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
+use icu_normalizer::provider::{NormalizerNfdDataV1, NormalizerNfdTablesV1};
+use icu_provider::{DataError, DataErrorKind, DataMarker, DataProvider, DataRequest, DataResponse};
 
-static ROOT: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {
-    Collator::try_new(Default::default(), CollatorOptions::default())
-        .expect("the root collation data is compiled in")
-});
+static ROOT: LazyLock<CollatorBorrowed<'static>> =
+    LazyLock::new(|| root_collator(Default::default(), Default::default()));
+
+/// A collator on the root data, for a `static`. `Collator::try_new` would do the
+/// same, but it can take any language, so the linker keeps every language's own order
+/// in the program: 0.9 MB that nothing here asks for (GP11, GP12).
+pub fn root_collator(
+    prefs: CollatorPreferences,
+    options: CollatorOptions,
+) -> CollatorBorrowed<'static> {
+    let collator = Collator::try_new_unstable(&RootData, prefs, options)
+        .expect("the root collation data is compiled in");
+    Box::leak(Box::new(collator)).as_borrowed()
+}
+
+/// ICU4X's compiled-in data, without the languages' own orders.
+struct RootData;
+
+macro_rules! compiled_in {
+    ($baked:expr => $($marker:ty),+) => {$(
+        impl DataProvider<$marker> for RootData {
+            fn load(&self, req: DataRequest) -> Result<DataResponse<$marker>, DataError> {
+                DataProvider::<$marker>::load(&$baked, req)
+            }
+        }
+    )+};
+}
+
+compiled_in!(icu_collator::provider::Baked => CollationDiacriticsV1, CollationJamoV1,
+    CollationMetadataV1, CollationReorderingV1, CollationRootV1, CollationSpecialPrimariesV1);
+compiled_in!(icu_normalizer::provider::Baked => NormalizerNfdDataV1, NormalizerNfdTablesV1);
+
+impl DataProvider<CollationTailoringV1> for RootData {
+    fn load(&self, req: DataRequest) -> Result<DataResponse<CollationTailoringV1>, DataError> {
+        Err(DataErrorKind::IdentifierNotFound.with_req(CollationTailoringV1::INFO, req))
+    }
+}
 
 /// `a.localeCompare(b)` (see the module docs for the locale).
 pub fn locale_compare(a: &str, b: &str) -> Ordering {

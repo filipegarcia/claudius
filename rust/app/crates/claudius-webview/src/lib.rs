@@ -10,6 +10,7 @@
 //! - [`mac`]: what the pane needs from WebKit and AppKit past wry on macOS.
 //! - [`page_ui`]: what a page may ask of the app on macOS (capture, windows, dialogs,
 //!   files), with [`dialogs`] as its decisions and [`sheets`] as what the user sees.
+//! - [`voiceover`]: web pages in the window's accessibility tree on macOS.
 //! - [`native`]: the wry implementations; [`install`] makes them the panes' factory.
 //!   Nothing in the tests reaches them: a web view needs a real window on screen.
 
@@ -24,6 +25,8 @@ pub mod pane;
 pub mod sandbox;
 #[cfg(target_os = "macos")]
 pub mod sheets;
+#[cfg(target_os = "macos")]
+pub mod voiceover;
 
 use std::rc::Rc;
 

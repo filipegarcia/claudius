@@ -1102,7 +1102,7 @@ fn refused() {
 fn fonts() -> Arc<usvg::fontdb::Database> {
     static DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
         let mut db = usvg::fontdb::Database::new();
-        for face in claudius_gpui_theme::fonts::FILES {
+        for face in &claudius_gpui_theme::fonts::FILES {
             db.load_font_data(face.data.to_vec());
         }
         let sans = claudius_gpui_theme::fonts::SANS;

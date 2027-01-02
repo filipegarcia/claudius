@@ -52,8 +52,10 @@ pub struct Face {
     pub data: &'static [u8],
 }
 
-/// The bundled faces: Geist and Geist Mono at 400, 500, 600 and 700.
-pub const FILES: [Face; 8] = [
+/// The bundled faces: Geist and Geist Mono at 400, 500, 600 and 700. A
+/// `static`: as a `const`, each crate that names it put its own copy of the
+/// files in the program (GP11).
+pub static FILES: [Face; 8] = [
     Face {
         family: SANS,
         weight: FontWeight::NORMAL,

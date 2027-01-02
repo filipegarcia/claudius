@@ -160,6 +160,7 @@ impl PaneFactory for WryPanes {
         #[cfg(target_os = "macos")]
         {
             use crate::{mac, page_ui, sheets};
+            crate::voiceover::include_pages(webview.raw());
             let requests = page_ui::Requests::default();
             let ui = page_ui::install(webview.raw(), requests, Rc::new(sheets::AppKit));
             if !config.webrtc && !mac::webrtc_off(webview.raw()) {

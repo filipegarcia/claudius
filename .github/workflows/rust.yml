@@ -94,6 +94,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> target
+      # The script that checks a release build's size (GP14), on made-up files:
+      # no release build here. release.yml, which makes one, runs the check.
+      - name: size limits (the script)
+        run: python3 scripts/test_size_limits.py
       - name: fmt
         run: cargo fmt --all -- --check
       - name: clippy

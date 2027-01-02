@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use icu_collator::options::{CollatorOptions, Strength};
 use icu_collator::preferences::CollationNumericOrdering;
-use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
+use icu_collator::{CollatorBorrowed, CollatorPreferences};
 use indexmap::IndexMap;
 
 use crate::types::GitFileChange;
@@ -214,7 +214,7 @@ static BY_NAME: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {
     prefs.numeric_ordering = Some(CollationNumericOrdering::True);
     let mut opts = CollatorOptions::default();
     opts.strength = Some(Strength::Primary);
-    Collator::try_new(prefs, opts).expect("the root collation data is compiled in")
+    claudius_core::collate::root_collator(prefs, opts)
 });
 
 /// `byName` (ChangesList.tsx:202): `Intl.Collator(undefined, { numeric:

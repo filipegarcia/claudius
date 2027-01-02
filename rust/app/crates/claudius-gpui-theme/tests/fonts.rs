@@ -62,7 +62,7 @@ fn the_bundle_is_the_weights_the_ui_uses() {
         assert_eq!(have.len(), want.len(), "{family}: one face per weight");
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
-    for face in FILES {
+    for face in &FILES {
         // TrueType outlines (the `ttf/` files).
         assert_eq!(face.data[..4], [0, 1, 0, 0], "{}", face.file);
         assert_eq!(fs::read(dir.join(face.file)).unwrap(), face.data);

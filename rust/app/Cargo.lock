@@ -1434,7 +1434,9 @@ dependencies = [
  "httparse",
  "hyper",
  "icu_collator",
+ "icu_normalizer",
  "icu_properties",
+ "icu_provider",
  "indexmap",
  "jiff",
  "libc",
@@ -2153,6 +2155,8 @@ dependencies = [
 name = "claudius-webview"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
+ "accesskit_macos",
  "anyhow",
  "block2 0.6.2",
  "claudius-context-menu",

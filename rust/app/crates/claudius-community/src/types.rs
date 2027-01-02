@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 use chrono::TimeZone;
 use claudius_agent::js;
 use icu_collator::options::CollatorOptions;
-use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
+use icu_collator::{CollatorBorrowed, CollatorPreferences};
 use serde_json::{Map, Value, json};
 
 /// `MAX_BODY_LEN` (community.ts:204): the composer's `maxLength`.
@@ -474,8 +474,10 @@ pub fn format_time<Tz: TimeZone>(now: f64, ts: f64, tz: &Tz) -> String {
 }
 
 static MEMBER_COLLATOR: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {
-    Collator::try_new(CollatorPreferences::default(), CollatorOptions::default())
-        .expect("the root collation data is compiled in")
+    claudius_core::collate::root_collator(
+        CollatorPreferences::default(),
+        CollatorOptions::default(),
+    )
 });
 
 /// MembersList.tsx:38: own nick first (case-insensitive), then

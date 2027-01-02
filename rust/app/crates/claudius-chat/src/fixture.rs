@@ -236,14 +236,15 @@ pub mod ids {
 /// The card sessions' workspace root.
 pub const CARDS_ROOT: &str = "/Users/demo/Projects/claudius";
 
-/// claudius-client's recorded scenarios, one log each.
+/// claudius-client's recorded scenarios, one log each. `static`, not `const`: the composer's
+/// fixture uses them too, and the program would hold each log twice.
 pub mod golden {
-    pub const HOOKS: &str = include_str!("../fixtures/golden-hooks.jsonl");
-    pub const PILLS: &str = include_str!("../fixtures/golden-pills.jsonl");
-    pub const BUBBLES: &str = include_str!("../fixtures/golden-bubbles.jsonl");
-    pub const STREAMED: &str = include_str!("../fixtures/golden-streamed.jsonl");
-    pub const TOOLS: &str = include_str!("../fixtures/golden-tools.jsonl");
-    pub const COMPACTION: &str = include_str!("../fixtures/golden-compaction.jsonl");
+    pub static HOOKS: &str = include_str!("../fixtures/golden-hooks.jsonl");
+    pub static PILLS: &str = include_str!("../fixtures/golden-pills.jsonl");
+    pub static BUBBLES: &str = include_str!("../fixtures/golden-bubbles.jsonl");
+    pub static STREAMED: &str = include_str!("../fixtures/golden-streamed.jsonl");
+    pub static TOOLS: &str = include_str!("../fixtures/golden-tools.jsonl");
+    pub static COMPACTION: &str = include_str!("../fixtures/golden-compaction.jsonl");
 }
 
 /// Every log the fixture knows, each with the session id it was made
