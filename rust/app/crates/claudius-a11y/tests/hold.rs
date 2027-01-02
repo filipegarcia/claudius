@@ -437,6 +437,9 @@ fn holding_asks_for_no_frame() {
     assert_eq!(ui.renders(), before + 1, "the change's own");
     // A frame in which nothing changed moves nothing.
     ui.wheel(0.5);
+    // The scrollbar fades after a scroll, and draws for it.
+    ui.cx.executor().advance_clock(Duration::from_secs(5));
+    ui.cx.run_until_parked();
     let y = ui.scrolled();
     let renders = ui.renders();
     ui.change("r5", |_| {});
