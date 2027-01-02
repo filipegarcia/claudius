@@ -86,7 +86,9 @@ use crate::changes_rows::{self, ChangesList, What};
 use crate::commit_box::CommitBox;
 use crate::console::{self as git_console, ConsoleStatus};
 use crate::data::GitData;
-use crate::diff::{DiffView, Line, ParsedDiff, diff_rows_view, page_diff_rows};
+use crate::diff::{
+    DIFF_ROW_PAGE, DiffPage, DiffView, Line, ParsedDiff, diff_rows_view, page_diff_rows,
+};
 use crate::editor::{self as file_editor, shows_split};
 use crate::menu::{self as change_menu, MenuItem};
 use crate::motion;
@@ -3881,70 +3883,28 @@ impl GitScreen {
                 if page.hidden == 0 {
                     table
                 } else {
-                    let panel_2 = h(c.panel_2);
                     let total = page.total;
-                    let summary = page.summary_text();
-                    let more_label = page.show_more_label();
-                    let all_label = page.show_all_label();
-                    let mut footer = div()
-                        .debug_selector(|| "diff-truncated".into())
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(12.))
-                        .border_t_1()
-                        .border_color(h(c.border))
-                        .bg(h(c.panel))
-                        .px(px(12.))
-                        .py(px(8.))
-                        .map(text_px(11., 14.))
-                        .text_color(h(c.muted))
-                        .child(summary);
-                    if page.show_more {
-                        footer = footer.child(
-                            hit("diff-show-more")
-                                .pressable(Role::Button, more_label.clone(), c.accent)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.act(
-                                        |p| {
-                                            p.diff_show_more();
-                                            Vec::new()
-                                        },
-                                        cx,
-                                    );
-                                }))
-                                .rounded(px(4.))
-                                .border_1()
-                                .border_color(h(c.border))
-                                .px(px(8.))
-                                .py(px(2.))
-                                .text_color(h(c.foreground))
-                                .hover(move |s| s.bg(panel_2))
-                                .child(more_label)
-                                .a11y(),
-                        );
-                    }
-                    footer = footer.child(
-                        hit("diff-show-all")
-                            .pressable(Role::Button, all_label.clone(), c.accent)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.act(
-                                    |p| {
-                                        p.diff_show_all(total);
-                                        Vec::new()
-                                    },
-                                    cx,
-                                );
-                            }))
-                            .rounded(px(4.))
-                            .border_1()
-                            .border_color(h(c.border))
-                            .px(px(8.))
-                            .py(px(2.))
-                            .text_color(h(c.foreground))
-                            .hover(move |s| s.bg(panel_2))
-                            .child(all_label)
-                            .a11y(),
+                    let footer = diff_footer(
+                        &page,
+                        c,
+                        cx.listener(|this, _, _, cx| {
+                            this.act(
+                                |p| {
+                                    p.diff_show_more();
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }),
+                        cx.listener(move |this, _, _, cx| {
+                            this.act(
+                                |p| {
+                                    p.diff_show_all(total);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }),
                     );
                     div()
                         .flex()
@@ -4029,9 +3989,58 @@ fn centered(id: &'static str, text: &'static str, c: &Colors) -> AnyElement {
         .into_any_element()
 }
 
+/// A long diff's footer (`diff-truncated`, DiffViewer.tsx:117-152).
+fn diff_footer(
+    page: &DiffPage<'_>,
+    c: &Colors,
+    more: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    all: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    let (border, fg, panel_2, accent) = (h(c.border), h(c.foreground), h(c.panel_2), c.accent);
+    let button = |id: &'static str, label: String| {
+        hit(id)
+            .pressable(Role::Button, label.clone(), accent)
+            .rounded(px(4.))
+            .border_1()
+            .border_color(border)
+            .px(px(8.))
+            .py(px(2.))
+            .text_color(fg)
+            .hover(move |s| s.bg(panel_2))
+            .child(label)
+    };
+    div()
+        .debug_selector(|| "diff-truncated".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.))
+        .border_t_1()
+        .border_color(border)
+        .bg(h(c.panel))
+        .px(px(12.))
+        .py(px(8.))
+        .map(text_px(11., 14.))
+        .text_color(h(c.muted))
+        .child(page.summary_text())
+        .when(page.show_more, |d| {
+            d.child(
+                button("diff-show-more", page.show_more_label())
+                    .on_click(more)
+                    .a11y(),
+            )
+        })
+        .child(
+            button("diff-show-all", page.show_all_label())
+                .on_click(all)
+                .a11y(),
+        )
+}
+
 /// `<DiffViewer diff={diff} binary={binary} />` with no loading or error
 /// (the `/diff` overlay's, U10b1): the binary notice, "No textual
-/// changes.", or the table.
+/// changes.", or the table, its first 2,000 rows until the footer asks for
+/// more. Draw it under an id of its file, so another one starts over.
 pub fn diff_viewer(diff: impl Into<SharedString>, binary: bool, theme: ThemeName) -> AnyElement {
     DiffViewer {
         diff: diff.into(),
@@ -4056,23 +4065,46 @@ impl RenderOnce for DiffViewer {
         }
         // Parsed once for as long as the same diff is drawn.
         let kept = window.use_keyed_state("diff-viewer", cx, |_, _| {
-            (self.diff.clone(), Arc::new(ParsedDiff::new(&self.diff)))
+            let parsed = Arc::new(ParsedDiff::new(&self.diff));
+            (self.diff.clone(), parsed, DIFF_ROW_PAGE)
         });
-        let diff = kept.update(cx, |kept, _| {
+        let (diff, limit) = kept.update(cx, |kept, _| {
             if kept.0 != self.diff {
-                *kept = (self.diff.clone(), Arc::new(ParsedDiff::new(&self.diff)));
+                kept.1 = Arc::new(ParsedDiff::new(&self.diff));
+                kept.0 = self.diff.clone();
             }
-            kept.1.clone()
+            (kept.1.clone(), kept.2)
         });
         if diff.lines.is_empty() {
             return centered("diff-empty", "No textual changes.", &c);
         }
-        DiffRows {
-            shown: diff.lines.len(),
-            diff,
+        let page = page_diff_rows(&diff.lines, limit);
+        let table = DiffRows {
+            shown: page.shown.len(),
+            diff: diff.clone(),
             theme: self.theme,
+        };
+        if page.hidden == 0 {
+            return table.into_any_element();
         }
-        .into_any_element()
+        let set = |limit: usize| {
+            let kept = kept.clone();
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                kept.update(cx, |kept, cx| {
+                    kept.2 = limit;
+                    cx.notify();
+                });
+            }
+        };
+        let footer = diff_footer(&page, &c, set(limit + DIFF_ROW_PAGE), set(page.total));
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(table)
+            .child(footer)
+            .into_any_element()
     }
 }
 

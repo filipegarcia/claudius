@@ -237,6 +237,9 @@ pub struct Shell {
     /// A pick wasn't made ([`LiveStatus::unsent`]), and the page is yet to
     /// say so.
     pick_not_sent: bool,
+    /// New chats' prompts that got no reply, for their tabs' boxes: the
+    /// session and the text.
+    lost_seeds: Vec<(String, String)>,
     /// The sessions another Claudius process had when this window last showed
     /// them: going back to one asks again (GF385).
     owned_elsewhere: std::collections::HashSet<String>,
@@ -617,6 +620,7 @@ impl Shell {
             row_host: Default::default(),
             live_status,
             pick_not_sent: false,
+            lost_seeds: Vec::new(),
             owned_elsewhere: Default::default(),
             status_target: None,
             status_view: None,
@@ -1335,6 +1339,15 @@ impl Shell {
             v.set_page(page.as_deref(), window, cx);
             v.set_session(tab.as_deref(), window, cx);
         });
+        // A new chat's prompt that got no reply (GF518), once its tab shows.
+        let lost = std::mem::take(&mut self.lost_seeds);
+        for (session, text) in lost {
+            if tab.as_deref() == Some(session.as_str()) {
+                composer.update(cx, |c, cx| c.append(&text, window, cx));
+            } else {
+                self.lost_seeds.push((session, text));
+            }
+        }
         if tab.is_some() && std::mem::take(&mut self.pick_not_sent) {
             composer.update(cx, |c, cx| {
                 c.show_toast(crate::status::PICK_NOT_SENT, cx);
@@ -2704,6 +2717,10 @@ impl Shell {
             // Only of a call nobody waits on (GF178): the banners'.
             Some(e @ ChatEffect::ActionResolved { .. }) => {
                 crate::chat_surface_banners::on_action_resolved(self, &e, cx);
+            }
+            Some(ChatEffect::SeedLost { session, text }) => {
+                self.lost_seeds.push((session, text));
+                cx.notify();
             }
             Some(ChatEffect::ConsoleWarn { text }) => eprintln!("[chat] {text}"),
             Some(ChatEffect::BadPayload { error }) => {

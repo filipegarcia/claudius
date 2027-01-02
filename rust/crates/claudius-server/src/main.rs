@@ -370,6 +370,9 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
     let token = access_token_for(&addr, args.token.as_deref())?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     claudius_core::preview_server::reserve_port(listener.local_addr()?.port());
+    if let Some(proxy) = &proxy {
+        claudius_core::preview_server::reserve_ui_port(proxy.port());
+    }
     tracing::info!(
         "claudius (rust) listening on http://{addr}{}",
         proxy

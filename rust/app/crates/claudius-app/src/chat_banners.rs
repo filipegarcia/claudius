@@ -713,18 +713,22 @@ pub fn warning_line(text: &str) -> WarningLine {
 /// `modeChangeRefusedText(requested, mode)`
 /// (ModeChangeRefusedNoticePanel.tsx:29): each mode's
 /// `PERMISSION_MODE_META` label, else the mode itself.
-pub fn mode_change_refused_text(requested: Option<&Value>, mode: Option<&Value>) -> String {
+pub fn mode_change_refused_text(
+    requested: Option<&Value>,
+    mode: Option<&Value>,
+    kind: Option<&Value>,
+) -> String {
     let label = |v: Option<&Value>| {
         let m = template(v);
         claudius_status::modes::mode_meta(&m)
             .map(|meta| meta.label.to_owned())
             .unwrap_or(m)
     };
-    format!(
-        "Couldn't switch to {}: the session refused. Still in {}.",
-        label(requested),
-        label(mode)
-    )
+    let (requested, mode) = (label(requested), label(mode));
+    if kind.and_then(Value::as_str) == Some("substituted") {
+        return format!("Asked for {requested}: the session switched to {mode} instead.");
+    }
+    format!("Couldn't switch to {requested}: the session refused. Still in {mode}.")
 }
 
 /// What `kind`'s panel shows for `notice`, or nothing (`if (!notice)
@@ -882,7 +886,7 @@ pub fn notice_panel(kind: NoticeKind, notice: &Value) -> Option<NoticePanel> {
                 ..base(
                     NoticeTone::Amber,
                     IconName::ShieldAlert,
-                    mode_change_refused_text(field("requested"), field("mode")),
+                    mode_change_refused_text(field("requested"), field("mode"), field("kind")),
                 )
             }
         }
@@ -2370,6 +2374,15 @@ mod tests {
             "Couldn't switch to weird: the session refused. Still in Accept edits."
         );
         assert_eq!((p.detail, p.detail_title), (None, None));
+        // The engine took the switch, to another mode (GF68).
+        let p = panel(
+            NoticeKind::ModeChangeRefused,
+            json!({"kind": "substituted", "requested": "plan", "mode": "acceptEdits", "reason": ""}),
+        );
+        assert_eq!(
+            p.headline,
+            "Asked for Plan: the session switched to Accept edits instead."
+        );
     }
 
     #[test]

@@ -348,6 +348,11 @@ impl DiffOverlayView {
             Pane::Loading => self.message("diff-overlay-diff-loading", LOADING_DIFF, false),
             Pane::Error(e) => self.message("diff-overlay-diff-error", e, true),
             Pane::Viewer { diff, binary } => div()
+                // `key={`${selected.path}:${selected.mode}`}`.
+                .id(SharedString::from(match &self.model.selected {
+                    Some(s) => format!("{}:{:?}", s.path, s.mode),
+                    None => String::new(),
+                }))
                 .debug_selector(|| "diff-overlay-viewer".into())
                 .flex()
                 .flex_col()
@@ -365,13 +370,14 @@ impl DiffOverlayView {
             .child(div().min_w_0().flex_1().flex().flex_col().child(pane))
             .into_any_element()
     }
-    fn repo_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn repo_strip(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.model.show_repo_strip() {
             return None;
         }
         let repos = self.model.repos.as_deref()?;
         let active_id = self.model.active_repo_id();
         let c = self.colors;
+        let scroll = scroll::area_handle("diff-repo-strip-scroll", window, cx);
         let tabs = repos.iter().enumerate().map(|(i, r)| {
             let active = active_id == Some(r.id.as_str());
             let id = r.id.clone();
@@ -399,17 +405,21 @@ impl DiffOverlayView {
                 .a11y()
         });
         Some(
-            div()
+            tagged("diff-repo-strip")
                 .flex()
                 .flex_none()
+                .overflow_x_scroll()
                 .items_center()
                 .border_b_1()
                 .border_color(h(c.border))
                 .bg(h(c.panel))
                 .px(px(12.))
                 .py(px(6.))
+                .scroll_focus_into_view(&scroll)
                 .child(
                     tagged("diff-repo-tabs")
+                        .role(Role::TabList)
+                        .aria_label("Repositories")
                         .flex()
                         .flex_none()
                         .overflow_hidden()
@@ -417,7 +427,8 @@ impl DiffOverlayView {
                         .border_1()
                         .border_color(h(c.border))
                         .bg(h(c.panel))
-                        .children(tabs),
+                        .children(tabs)
+                        .a11y(),
                 )
                 .into_any_element(),
         )
@@ -427,7 +438,7 @@ impl DiffOverlayView {
 impl Render for DiffOverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.colors;
-        let strip = self.repo_strip(cx);
+        let strip = self.repo_strip(window, cx);
         let body = match self.model.body() {
             Body::Unavailable => self.message("diff-overlay-unavailable", UNAVAILABLE, false),
             Body::Loading => self.message("diff-overlay-loading", LOADING, false),

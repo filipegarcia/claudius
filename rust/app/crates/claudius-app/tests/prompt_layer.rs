@@ -432,7 +432,7 @@ fn a_live_chat_shows_the_layer_once_its_transcript_is_held() {
         })
     });
     settle(cx);
-    assert!(drawn(cx, "chat-session"));
+    assert!(drawn(cx, "catching-up"));
     assert!(!drawn(cx, "transcript"));
     assert!(!drawn(cx, "prompt-overlays"));
     assert!(!drawn(cx, "permission-modal"));

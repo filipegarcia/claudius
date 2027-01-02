@@ -200,6 +200,8 @@ impl<'f> Harness<'f> {
                 Effect::ActionResolved { action, outcome } => {
                     self.log.resolved.push(resolution(&action, outcome));
                 }
+                // Rust's own (GF518): the TS loses the prompt.
+                Effect::SeedLost { .. } => {}
                 Effect::UnhandledRejection { error } => {
                     self.log
                         .logs

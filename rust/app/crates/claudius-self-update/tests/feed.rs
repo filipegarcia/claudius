@@ -482,17 +482,23 @@ async fn no_latest_release_is_feed_unavailable_and_no_tag_an_error() {
         )
     );
 
-    // A 500 there is an error.
-    let (base, _fx) = serve(&[(LATEST, status(500, "oops"))]).await;
-    let got = client(&base).check(&running()).await;
-    assert_eq!(
-        got.status,
-        UpdaterStatus::Error {
-            message: format!(
-                "Unable to find latest version on GitHub ({base}/filipegarcia/claudius/releases/latest), please ensure a production release exists: HttpError: 500 Internal Server Error"
-            )
-        }
-    );
+    // A 5xx or a 429 there is GitHub's bad moment (GF117).
+    for (code, reason) in [
+        (500, "500 Internal Server Error"),
+        (504, "504 Gateway Timeout"),
+        (429, "429 Too Many Requests"),
+    ] {
+        let (base, _fx) = serve(&[(LATEST, status(code, "oops"))]).await;
+        let got = client(&base).check(&running()).await;
+        assert_eq!(
+            got.status,
+            UpdaterStatus::Offline {
+                message: format!(
+                    "Unable to find latest version on GitHub ({base}/filipegarcia/claudius/releases/latest), please ensure a production release exists: HttpError: {reason}"
+                )
+            }
+        );
+    }
 
     // JSON without a tag, or no body at all: "No published versions".
     for reply in [ok(r#"{"id":1}"#), ok(""), status(204, "")] {
@@ -536,35 +542,35 @@ async fn a_failing_manifest_request_names_its_url() {
         (LATEST, latest_json("v0.3.330.1")),
         (
             &download("v0.3.330.1", DEFAULT_MANIFEST),
-            status(500, "oops"),
+            status(503, "oops"),
         ),
         (
             &download("v0.3.330.1", "latest-mac.yml"),
             redirect("/cdn/asset?filename=latest-mac.yml"),
         ),
-        ("/cdn/asset", status(502, "")),
+        ("/cdn/asset", status(429, "")),
     ])
     .await;
     // fetchData rethrows the HttpError as it is (its message names the URL).
     let got = client(&base).check(&running()).await;
     assert_eq!(
         got.status,
-        UpdaterStatus::Error {
+        UpdaterStatus::Offline {
             message: format!(
-                "500 Internal Server Error\nmethod: GET url: {base}/filipegarcia/claudius/releases/download/v0.3.330.1/latest-native-mac.yml"
+                "HttpError: 503 Service Unavailable\nmethod: GET url: {base}/filipegarcia/claudius/releases/download/v0.3.330.1/latest-native-mac.yml"
             )
         }
     );
-    // ... so under `latest-mac.yml` L1086 sees the name: feed-unavailable.
+    // The manifest's name in it blames no release.
     let got = client(&base)
         .with_manifest("latest-mac.yml")
         .check(&running())
         .await;
     assert_eq!(
         got.status,
-        UpdaterStatus::FeedUnavailable {
+        UpdaterStatus::Offline {
             message: format!(
-                "502 Bad Gateway\nmethod: GET url: {base}/cdn/asset?filename=latest-mac.yml"
+                "HttpError: 429 Too Many Requests\nmethod: GET url: {base}/cdn/asset?filename=latest-mac.yml"
             )
         }
     );
@@ -999,7 +1005,15 @@ fn manifest_parsing() {
 
 #[test]
 fn check_errors_classify_as_updater_ts() {
-    // L674 before L678 before L682.
+    // A network error before a missing manifest before no feed.
+    assert_eq!(
+        classify_check_error(
+            "Cannot find latest-mac.yml: net::ERR_TIMED_OUT ENOENT",
+            "darwin"
+        )
+        .kind(),
+        "offline"
+    );
     assert_eq!(
         classify_check_error("Cannot find latest-mac.yml ... ENOENT", "darwin").kind(),
         "feed-unavailable"

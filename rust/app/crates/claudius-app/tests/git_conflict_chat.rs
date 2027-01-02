@@ -397,6 +397,31 @@ fn the_prompt_goes_to_its_own_session_whatever_is_open() {
     }
 }
 
+/// GF518: the prompt's request gets no reply: it is in the new session's
+/// message box, and its draft.
+#[test]
+fn a_prompt_with_no_reply_is_in_the_message_box() {
+    let server = Gated::new();
+    server.answer(|r| (r.url.ends_with("/input")).then(|| (gate::CUT, serde_json::Value::Null)));
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    let prompt = conflict(&shell, cx, Op::Merge);
+    wait(cx, "the prompt in the box", |cx| {
+        cx.read(|cx| {
+            let Some(c) = shell.read(cx).composer() else {
+                return false;
+            };
+            let m = c.read(cx).model();
+            m.session_id() == Some("fresh-1") && m.value() == prompt
+        })
+    });
+    wait(cx, "its draft", |_| {
+        let puts = server.seen("PUT", "/api/sessions/fresh-1/prompt-draft");
+        puts.iter().any(|r| r.body["text"] == prompt.as_str())
+    });
+    once(&server, &prompt, "cut");
+}
+
 /// The boot is the Git page's own: `open_url` goes to the plain chat.
 #[test]
 fn open_url_opens_the_plain_chat() {

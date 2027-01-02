@@ -21,7 +21,7 @@ use claudius_workspaces_ui::fixture::{
 };
 use claudius_workspaces_ui::form::{Field, IconKind, Toggle};
 use claudius_workspaces_ui::move_sessions::MoveSessionsPreview;
-use claudius_workspaces_ui::types::WorkspaceInfo;
+use claudius_workspaces_ui::types::{ModelOption, WorkspaceInfo};
 use claudius_workspaces_ui::view::Colors;
 use claudius_workspaces_ui::view::form::FormSelect;
 use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
@@ -1605,6 +1605,53 @@ fn model_picker_overlay_selects_clears_and_saves() {
             .get("model")
             .is_none()
     );
+}
+
+/// GF102: more than 25 models get a search box.
+#[test]
+fn a_long_model_list_has_a_search_box() {
+    let mut app = app();
+    let model = |i: usize| ModelOption {
+        value: format!("model-{i}"),
+        display_name: format!("Name {i}"),
+        resolved_model: Some(format!("claude-full-{i}")),
+        description: String::new(),
+        supports_effort: false,
+        supports_fast_mode: false,
+    };
+    let data = FixtureWorkspacesData::demo();
+    data.set_models((0..25).map(model).collect());
+    let mut ui = form(&mut app, data, None);
+    ui.click("ws-form-model");
+    assert!(ui.drawn("ws-form-model-24"));
+    assert!(!ui.drawn("model-picker-search"));
+
+    let data = FixtureWorkspacesData::demo();
+    data.set_models((0..26).map(model).collect());
+    let mut ui = form(&mut app, data, None);
+    for query in ["name 17", "MODEL-17", "full-17"] {
+        // Focused and empty each time it opens.
+        ui.click("ws-form-model");
+        assert!(ui.drawn("model-picker-search"));
+        assert!(ui.drawn("ws-form-model-3"));
+        ui.cx.simulate_input(query);
+        ui.settle();
+        assert!(ui.drawn("ws-form-model-17"), "{query}");
+        assert!(!ui.drawn("ws-form-model-3"), "{query}");
+        assert!(ui.drawn("ws-form-model-inherit"));
+        ui.cx.simulate_input("zz");
+        ui.settle();
+        assert!(ui.drawn("model-picker-no-match"));
+        assert!(ui.drawn("ws-form-model-inherit"));
+        ui.cx.simulate_keystrokes("escape");
+        ui.settle();
+        assert!(!ui.drawn("model-picker-panel"));
+        assert!(ui.take_events().is_empty());
+    }
+    // The form still has the keyboard.
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert_eq!(ui.take_events(), [FormEvent::Cancel]);
 }
 
 #[test]

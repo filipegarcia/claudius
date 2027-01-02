@@ -36,6 +36,10 @@ struct Inner {
     gates: Mutex<Vec<(Match, watch::Receiver<bool>)>>,
 }
 
+/// A rule's status for a request whose connection is cut.
+#[allow(dead_code)]
+pub const CUT: u16 = 0;
+
 /// Holds the requests it matches until it is opened (or dropped).
 pub struct Gate(watch::Sender<bool>);
 
@@ -90,7 +94,8 @@ impl Gated {
         g
     }
 
-    /// Adds a rule; the newest that answers wins.
+    /// Adds a rule; the newest that answers wins. The status [`CUT`] is no
+    /// reply at all.
     pub fn answer(&self, f: impl Fn(&Seen) -> Option<(u16, Value)> + Send + Sync + 'static) {
         self.0.rules.lock().unwrap().push(Arc::new(f));
     }
@@ -204,6 +209,9 @@ impl Transport for Gated {
         }
         headers.insert("content-type", "application/json".parse().unwrap());
         let (status, body) = self.reply(&seen);
+        if status == CUT {
+            return Err(TransportError::Network("cut".into()));
+        }
         let body = Bytes::from(body.to_string());
         Ok(StreamResponse {
             status,

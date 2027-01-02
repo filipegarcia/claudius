@@ -9,6 +9,8 @@
 //! - [`Updater::mount`] is the hook's mount effect (L49-52): one check, the
 //!   first time a window shows it. The app calls it when its first window
 //!   gets the updater; later calls do nothing.
+//!   It also starts `periodicTimer`: a check every [`PERIODIC_CHECK`], by
+//!   the wall clock, so time asleep counts.
 //! - [`Updater::check`], [`Updater::download`], [`Updater::apply`] and
 //!   [`Updater::open_app_management_settings`] are `updater:check`,
 //!   `updater:download`, `updater:apply` and
@@ -22,14 +24,24 @@
 //! [`UpdaterEvent::Quit`].
 
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
-use claudius_self_update::{QUIT_DELAY, RELEASES_URL, Staged, UpdateTarget, UpdaterStatus};
+use claudius_self_update::{
+    QUIT_DELAY, RELEASES_URL, StageFailure, Staged, UpdateTarget, UpdaterStatus,
+    is_missing_asset_error, same_release_tag,
+};
 use futures::channel::mpsc;
 use futures::{FutureExt as _, StreamExt as _};
-use gpui_kit::{AppContext as _, Context, EventEmitter, Task};
+use gpui_kit::{AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::card::Action;
 use crate::ops::UpdaterOps;
+
+/// `PERIODIC_CHECK_MS`: how often a running app looks for a release.
+pub const PERIODIC_CHECK: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How often the wall clock is read for [`PERIODIC_CHECK`].
+pub const PERIODIC_TICK: Duration = Duration::from_secs(60);
 
 /// What the updater tells its owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +63,13 @@ pub struct Updater {
     pending: Option<UpdateTarget>,
     /// `customStaged`: the bundle the last download staged.
     staged: Option<Staged>,
+    /// `selfReplaceInFlight`: a download runs, its second try included.
+    downloading: bool,
+    /// `staleTagRetryUsed`: a missing asset was already looked for under
+    /// another tag, until a download succeeds.
+    stale_tag_retry_used: bool,
+    /// `Date.now()`.
+    clock: fn() -> SystemTime,
     /// An apply runs: another press starts no second swap script (GF1062).
     applying: bool,
     /// The app is quitting into the swap.
@@ -59,6 +78,7 @@ pub struct Updater {
     download_task: Option<Task<()>>,
     apply_task: Option<Task<()>>,
     quit_task: Option<Task<()>>,
+    periodic_task: Option<Task<()>>,
 }
 
 impl EventEmitter<UpdaterEvent> for Updater {}
@@ -73,13 +93,22 @@ impl Updater {
             post_quit_checked: false,
             pending: None,
             staged: None,
+            downloading: false,
+            stale_tag_retry_used: false,
+            clock: SystemTime::now,
             applying: false,
             quitting: false,
             check_task: None,
             download_task: None,
             apply_task: None,
             quit_task: None,
+            periodic_task: None,
         }
+    }
+
+    /// Another wall clock (tests), before [`Updater::mount`].
+    pub fn set_clock(&mut self, clock: fn() -> SystemTime) {
+        self.clock = clock;
     }
 
     /// What the card shows.
@@ -130,7 +159,44 @@ impl Updater {
         if !self.mounted {
             self.mounted = true;
             self.check(cx);
+            self.start_periodic(cx);
         }
+    }
+
+    /// `periodicTimer`: [`Updater::check`] again every [`PERIODIC_CHECK`],
+    /// unless it would replace something the user sees: an update waiting
+    /// for consent, a download, a staged bundle.
+    fn start_periodic(&mut self, cx: &mut Context<Self>) {
+        if !self.ops.armed() {
+            return;
+        }
+        let clock = self.clock;
+        let mut last = clock();
+        self.periodic_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(PERIODIC_TICK).await;
+                let now = clock();
+                match now.duration_since(last) {
+                    Ok(passed) if passed < PERIODIC_CHECK => continue,
+                    Ok(_) => {}
+                    // The clock was set back.
+                    Err(_) => {
+                        last = now;
+                        continue;
+                    }
+                }
+                last = now;
+                let checked = this.update(cx, |u, cx| {
+                    let busy = u.downloading || u.staged.is_some() || u.pending.is_some();
+                    if !busy && !u.restarting() {
+                        u.check(cx);
+                    }
+                });
+                if checked.is_err() {
+                    return;
+                }
+            }
+        }));
     }
 
     /// A card button.
@@ -179,7 +245,9 @@ impl Updater {
     /// as the stage reaches it. Unarmed, or with nothing parked, it does
     /// nothing (the TS's guard against a stray call). A staged bundle is
     /// kept for [`Updater::apply`] before its `downloaded` shows; a failed
-    /// stage forgets the last one (`customStaged = null`).
+    /// stage forgets the last one (`customStaged = null`). An asset that
+    /// isn't at its tag is looked for under the newest one first, once
+    /// ([`Updater::newer_tag`]).
     pub fn download(&mut self, cx: &mut Context<Self>) {
         // A stage clears the folder the swap script copies from.
         if !self.ops.armed() || self.restarting() {
@@ -188,33 +256,90 @@ impl Updater {
         let Some(target) = self.pending.take() else {
             return;
         };
-        let (tx, rx) = mpsc::unbounded();
-        let stage = self.ops.stage(target, tx);
+        self.downloading = true;
+        let ops = self.ops.clone();
         self.download_task = Some(cx.spawn(async move |this, cx| {
-            let mut rx = rx.fuse();
-            let mut stage = stage.fuse();
-            let result = loop {
-                futures::select_biased! {
-                    result = stage => break result,
-                    status = rx.select_next_some() => {
-                        this.update(cx, |u, cx| u.set_status(status, cx)).ok();
-                    }
-                }
-            };
+            let mut result = Self::stage(&ops, target.clone(), &this, cx).await;
+            if let Err(failure) = &result
+                && is_missing_asset_error(&failure.reason)
+                && let Some(newer) = Self::newer_tag(&ops, &target, &this, cx).await
+            {
+                result = Self::stage(&ops, newer, &this, cx).await;
+            }
             this.update(cx, |u, cx| {
+                u.downloading = false;
                 match result {
-                    Ok(staged) => u.staged = Some(staged),
+                    Ok(staged) => {
+                        u.stale_tag_retry_used = false;
+                        u.set_status(
+                            UpdaterStatus::Downloaded {
+                                version: staged.label.clone(),
+                            },
+                            cx,
+                        );
+                        u.staged = Some(staged);
+                    }
                     Err(failure) => {
                         eprintln!("claudius-updater: the download failed: {}", failure.reason);
                         u.staged = None;
+                        u.set_status(failure.status, cx);
                     }
-                }
-                while let Ok(status) = rx.get_mut().try_recv() {
-                    u.set_status(status, cx);
                 }
             })
             .ok();
         }));
+    }
+
+    /// One stage, each status shown as it comes but the last, which goes
+    /// with the result.
+    async fn stage(
+        ops: &Arc<dyn UpdaterOps>,
+        target: UpdateTarget,
+        this: &WeakEntity<Self>,
+        cx: &mut AsyncApp,
+    ) -> Result<Staged, StageFailure> {
+        let (tx, rx) = mpsc::unbounded();
+        let mut stage = ops.stage(target, tx).fuse();
+        let mut rx = rx.fuse();
+        loop {
+            futures::select_biased! {
+                result = stage => return result,
+                status = rx.select_next_some() => {
+                    let last = matches!(
+                        status,
+                        UpdaterStatus::Downloaded { .. } | UpdaterStatus::ManualDownload { .. }
+                    );
+                    if !last {
+                        this.update(cx, |u, cx| u.set_status(status, cx)).ok();
+                    }
+                }
+            }
+        }
+    }
+
+    /// `recheckAfterMissingAsset`: the update under the newest release's
+    /// tag, when that isn't the one whose asset is missing.
+    async fn newer_tag(
+        ops: &Arc<dyn UpdaterOps>,
+        missing: &UpdateTarget,
+        this: &WeakEntity<Self>,
+        cx: &mut AsyncApp,
+    ) -> Option<UpdateTarget> {
+        let used = this.update(cx, |u, cx| {
+            if !u.stale_tag_retry_used {
+                u.set_status(UpdaterStatus::Checking, cx);
+            }
+            u.stale_tag_retry_used
+        });
+        if used.unwrap_or(true) {
+            return None;
+        }
+        let newer = ops.check().await.update?;
+        if same_release_tag(&newer.tag, &missing.tag) {
+            return None;
+        }
+        this.update(cx, |u, _| u.stale_tag_retry_used = true).ok()?;
+        Some(newer)
     }
 
     /// `updater:apply` (L712-736). Unarmed it does nothing. With a staged

@@ -2571,7 +2571,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `token_expiring_el` is mounted only in the main pane (`claudius-app/src/screens.rs`); `split_chat` and `chat_window.rs` lack it.
   - Confirmed: by reading both layouts.
   - Accept: the event draws `token-expiring-panel` in each pane type.
-- [ ] **GF24** Closing a What's new window opened by hand marks the version as seen even when the notes failed to load, so it never opens by itself. Dev builds also auto-open it; the TS does so only in production. Low priority. Found by GA03.
+- [~] **GF24** Closing a What's new window opened by hand marks the version as seen even when the notes failed to load, so it never opens by itself. Dev builds also auto-open it; the TS does so only in production. Low priority. Found by GA03.
   - TS: `close` in `components/updater/WhatsNewWindow.tsx` only clears the view.
   - Rust: `close_whats_new` in `claudius-app/src/release_notes.rs` always saves the version.
   - Confirmed: by reading.
@@ -2612,7 +2612,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Confirmed: by reading, not at runtime.
   - Accept: on macOS with the composer focused, Ctrl+F moves the caret and find stays closed; Cmd+F opens it, and so does Ctrl+F with no field focused. Elsewhere Ctrl+F still opens find from the composer.
   - GA16: `on_key` in `claudius-app/src/chrome.rs` accepts Control+F without checking for typing; row `cc-parity-2.1.330-mac-ctrl-f` should not be `covered`.
-- [ ] **GF33** The Git page can't copy a file's path with Cmd/Ctrl+C on a focused change row, and shows no "Copied" marker. Low priority. Found by GA02.
+- [~] **GF33** The Git page can't copy a file's path with Cmd/Ctrl+C on a focused change row, and shows no "Copied" marker. Low priority. Found by GA02.
   - TS: `copyPath` and the key handler in `components/git/ChangesList.tsx`.
   - Rust: `bind` in `claudius-git/src/view.rs` has no copy binding; `CopyPath` is only in the context menu.
   - Confirmed: by reading and grep.
@@ -2659,7 +2659,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF55 to GF114; Rust only, tests that fail without the fix.
   - Fixed in 6390d1c8c, with tests.
   - Done 2026-12-31 in 6390d1c8c. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF58** The rail's context bar tooltip shows "0 / 0 tokens" next to the right percentage. Low priority. Found by GA22.
+- [~] **GF58** The rail's context bar tooltip shows "0 / 0 tokens" next to the right percentage. Low priority. Found by GA22.
   - TS: `components/panels/widgets/ContextBar.tsx`. Rust: `claudius-panels/src/view.rs` always sets `total_tokens` and `max_tokens` to `None`; `claudius-status/src/picker.rs` drops `maxTokens`.
   - Accept: a `/context` reply of 124,000 of 200,000 gives "124,000 / 200,000 tokens (62.0%)".
 - [ ] **GF59** The What's New and update windows can't be dragged off what they cover. Low priority. Found by GA22.
@@ -2713,7 +2713,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF55 to GF114; Rust only, tests that fail without the fix.
   - Fixed in 9c7f965e3, with tests.
   - Done 2026-12-31 in 9c7f965e3. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF74** The Settings links `#mcp` and `#rate-limit-warning` open the page without scrolling to their section. Low priority. Found by GA02.
+- [~] **GF74** The Settings links `#mcp` and `#rate-limit-warning` open the page without scrolling to their section. Low priority. Found by GA02.
   - Rust: `sync_hash` in `claudius-app/src/settings/self_update_anchor.rs` handles only `#self-update`.
   - Accept: each link puts its section at the top, and `#self-update` still works.
 - [ ] **GF75** Dropping a file into a `!` command spaces it differently and doesn't focus the composer. Low priority. Found by GA02.
@@ -2762,7 +2762,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF08 to GF97; Rust only, tests that fail without the fix.
   - Fixed in 8b1d66d74.
   - Done 2026-12-31 in 8b1d66d74. Full check: fmt and clippy clean in both workspaces, 2,202 backend tests plus `bash_golden` on its own (its timing limit is tight on a loaded machine), 7,209 native tests.
-- [ ] **GF86** The `spinnerVerbs` setting has no effect: the row always says "Claude is working...". Low priority. Found by GA02.
+- [~] **GF86** The `spinnerVerbs` setting has no effect: the row always says "Claude is working...". Low priority. Found by GA02.
   - TS: `pickSpinnerVerb` in `lib/shared/spinner-verbs.ts` (CC 2.1.332, `f150d78b4`). Rust: the backend sends the normalised shape, and `claudius-chat/src/view/working_view.rs` normalises it again, which always gives `None`.
   - Accept: a test fed the backend's real frame shows a configured verb and honours `includeDefault`. Correct the `cc-parity-2.1.332-spinner-verbs` row. Check how the SDK merges arrays across scopes.
 - [ ] **GF87** On the docked "auto mode blocked this" card, a long description is cut off and can't be scrolled. Low priority; do it with GF14. Found by GA02.
@@ -2816,7 +2816,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF103** Text and tooltips, low priority. Settings describes the context warning as a share of the window, but it counts toward auto-compact (`claudius-app/src/settings.rs`). A running tool's tooltip in the Activity rail lacks the call's description (`tool_row` in `claudius-panels/src/rows.rs`). Found by GA02.
   - Accept: the presets and descriptions match the TS word for word; a running Bash call reads "Run tests · bun test".
   - GA26: the custom text in `settings.rs` differs too.
-- [ ] **GF104** Small composer and tab differences, low priority. Found by GA02.
+- [~] **GF104** Small composer and tab differences, low priority. Found by GA02.
   - Held Send: the button stays enabled without its "Sending once dictation finishes..." title; clicking the mic cancels the Send; it uses the session state from when Send was pressed.
   - Argument menu: no "Tab" hint, value label or 16-row limit; the highlight reset ignores the command name; `has_fable_model` matches "fable" anywhere.
   - Tabs: drag scrolling only while the pointer moves, no maximum height on the hidden-tabs menu, different wording, missing tooltips.
@@ -2974,7 +2974,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 2 lane, one batch with GF193 to GF101; Rust only, tests that fail without the fix.
   - Fixed in b9c34fe86, with tests.
   - Done 2026-12-31 in b9c34fe86. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF142** The chat detail level set elsewhere (web app, another client) doesn't reach the native app until the workspace changes, and a failed or early first read is never repeated. Low priority. Found by GA15.
+- [~] **GF142** The chat detail level set elsewhere (web app, another client) doesn't reach the native app until the workspace changes, and a failed or early first read is never repeated. Low priority. Found by GA15.
   - TS: `useVerbose` reads it each time the chat mounts. Rust: `sync_verbose` in `claudius-status/src/seams_view.rs`; `LiveStatus::fetch` refuses while the chat rests. Same pattern as GF111.
   - Accept: start resting with an empty cache and a server level of `ultra`: after waking, the level is `ultra`; a change on the server is followed after a visit to Settings.
 - [x] **GF143** The last half second of typing may be lost on quit. Low priority. Found by GA15.
@@ -3109,7 +3109,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA143: logout and shutdown go the same way; macOS only sends `applicationWillTerminate`, so a wait blocks the main thread, and if the 5 s run out the pending SIGKILLs are lost.
   - GA147: nothing hides the windows during the wait of up to 5.2 s.
   - Done 2027-01-02 in 515c180d5. Full check: fmt and clippy clean in both workspaces, 2,672 backend and 7,608 native tests passed.
-- [ ] **GF186** "Create patch" ignores a failed save, and quitting during `/export` can leave a short file under the final name. Low priority. Found by GA37.
+- [~] **GF186** "Create patch" ignores a failed save, and quitting during `/export` can leave a short file under the final name. Low priority. Found by GA37.
   - Rust: `claudius-git/src/view.rs`, `claudius-app/src/download.rs`.
   - Accept: saving to a read-only folder shows an error; an interrupted export leaves no file under the final name.
   - GA14: "Create patch" logs "Saved X.patch" before the save dialog is answered, also after Cancel, and drops a write error (`claudius-git/src/page.rs`, `view.rs`). Accept: Cancel logs nothing, and "Saved" appears only after the write.
@@ -3183,10 +3183,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): with GF192.
   - Fixed in `4d81be72c`.
   - Closed 2026-12-31: 350e8db80. Combined check of both workspaces: 2,141 and 7,088 tests passed, none failed.
-- [ ] **GF204** On the Settings page, an older read that lands last replaces newer values. Low priority. Do it with GF146. Found by GA38.
+- [~] **GF204** On the Settings page, an older read that lands last replaces newer values. Low priority. Do it with GF146. Found by GA38.
   - TS: `useSettings` aborts the older read. Rust: `reload` in `claudius-app/src/settings.rs` checks only the folder.
   - Accept: start reads 1 and 2, answer 2, then 1: the page keeps 2.
-- [ ] **GF205** Cost limits can show the old folder's caps after a workspace's folder moves, and Save then writes them to the new folder. Low priority. Found by GA38.
+- [~] **GF205** Cost limits can show the old folder's caps after a workspace's folder moves, and Save then writes them to the new folder. Low priority. Found by GA38.
   - TS: `useLimits` aborts when the folder changes. Rust: `set_cwd` in `claudius-cost/src/page.rs`.
   - Accept: move the root with the first reply held: the late reply changes nothing.
 - [x] **GF221** A reopened question, with its picks and typed text, covers the chat again after you leave it and come back. Low to medium priority. Do it with GF193. Found by GA39.
@@ -3236,7 +3236,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA49: `context_text_stale` in `claudius-app/src/settings.rs` already solves this for the context box: copy it.
   - GA77: a custom key under "Other" that is removed and added again keeps its old box text.
   - GA95, native: after adding a variable whose name exists, its row keeps showing the old value while Save writes the new one.
-- [ ] **GF271** Removing an environment variable in the native Settings reorders the others in the file, and the rows are listed alphabetically. Low priority. Found by GA14.
+- [~] **GF271** Removing an environment variable in the native Settings reorders the others in the file, and the rows are listed alphabetically. Low priority. Found by GA14.
   - `Map::remove` is a swap with ordered JSON; use `shift_remove` and drop the sort. Check every other `Map::remove` on a user's file in `rust/`. Accept: removing the first of four keys keeps the order in the file and in the rows.
   - GA125: `Map::remove` is used in eight more setters; only nested keys (`env`, `worktree`, `statusLine`) can change the order.
 - [ ] **GF272** A session's Raw view wraps long lines instead of scrolling sideways, and draws the whole transcript as one text. Low priority. Time a 10 MB transcript with GP02. Found by GA14.
@@ -3251,10 +3251,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - TS: `StatusLine.tsx`, `onOpenContext`. Rust: `claudius-status/src/view.rs` has only a tooltip there.
   - Accept: a click, or Enter while focused, opens `/context` for the pane's session, with a button role and the web's hover colours.
   - Done 2027-01-02 in a2aa0be6f. Full check: fmt and clippy clean in both workspaces, 2,672 backend and 7,608 native tests passed.
-- [ ] **GF277** A link to a file outside the workspace looks clickable but does nothing, and nothing says why. Low priority. Found by GA13.
+- [~] **GF277** A link to a file outside the workspace looks clickable but does nothing, and nothing says why. Low priority. Found by GA13.
   - TS: `Markdown.tsx` draws plain text with a tooltip. Rust: `claudius-chat/src/view.rs`. Unconfirmed: the exact look.
   - Accept: plain text with the tooltip "<path> — outside this workspace, not linked", not a link for screen readers and not a Tab stop.
-- [ ] **GF278** Renaming from the session header doesn't select the old title, so typing doesn't replace it. Low priority. Do it with GF17. Found by GA13.
+- [~] **GF278** Renaming from the session header doesn't select the old title, so typing doesn't replace it. Low priority. Do it with GF17. Found by GA13.
   - Rust: `start_recap_edit` in `claudius-app/src/chat_surface_banners.rs`. Accept: open the editor and type one letter: the title is that letter, the first time and later.
 - [ ] **GF279** An MCP form's date field accepts any text, such as "tomorrow". Low priority. Found by GA13.
   - TS: `type="date"` in `McpElicitationPrompt.tsx`. Rust: `Field::input_type` in `claudius-prompts/src/elicitation.rs` is used only by its test.
@@ -3299,7 +3299,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [x] **GF290** `/context`, `/skills`, `/help` and `/worktrees` keep what they had when opened, so they stay empty or loading if opened while a session starts. Low to medium priority. Do it with GF287. Found by GA50.
   - Rust: their models are filled once in `claudius-app/src/overlays.rs`. Accept: open each before the session is ready, and the content appears when it is.
   - Done 2027-01-02 in a2aa0be6f. Full check: fmt and clippy clean in both workspaces, 2,672 backend and 7,608 native tests passed.
-- [ ] **GF291** `/cost` rounds exact halves differently: 1,250 tokens reads "1.2K" (web "1.3K"). Low priority. Found by GA50.
+- [~] **GF291** `/cost` rounds exact halves differently: 1,250 tokens reads "1.2K" (web "1.3K"). Low priority. Found by GA50.
   - Rust: `fmt_ms`, `fmt_tokens` and `fmt_usd` in `claudius-overlays/src/cost.rs`; `context::to_fixed` already rounds as JavaScript does.
   - GA26: money and durations in `claudius-overlays/src/cost.rs` too, and `doctor_macos.rs:86` in the backend.
 - [ ] **GF292** Tooltips are missing outside the chat cards: Settings' preset, editor and chat width buttons and "Cancel import"; the rail's quiet-hold chip, thinking estimate, cut-off output path and collapsed counts; Schedule's quiet-hold chip; "Move sessions" folder paths; and Show or Hide on bash, reminder and hook output. Low priority. Do it with GF282. Found by GA50.
@@ -3896,7 +3896,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - GA145: confirmed with a small WebKit program; do it after GF855.
   - Fixed 2026-12-31 on macOS, reviewed, waiting for the third batch's full check: `claudius-webview` 24 and `claudius-app` 1,313 tests pass, and both hidden WebKit checks. Open: the steps on a real Mac (GA19).
   - Done 2026-12-31 in 9819268f3. Full check: fmt and clippy clean in both workspaces, 2,202 backend tests plus `bash_golden` on its own (its timing limit is tight on a loaded machine), 7,209 native tests.
-- [ ] **GF853** If the native app crashes, the reason is lost: no panic hook and no log file. Low priority. Found by GA143, by reading. Accept: a forced panic leaves its text, file, line and version in a log of limited size.
+- [~] **GF853** If the native app crashes, the reason is lost: no panic hook and no log file. Low priority. Found by GA143, by reading. Accept: a forced panic leaves its text, file, line and version in a log of limited size.
   - GA122: a panic from GF856 leaves no trace either.
 - [x] **GF867** While a right-click menu is open, every native window stops updating: streamed text, timers, permission cards and notifications wait until it closes. Medium to low priority, macOS only. Found by GA145; the mechanism is confirmed with a small AppKit program, not in the app.
   - Electron: the menu runs in the main process, so the page goes on. Native: `app/vendor/gpui-component-0.10.0/src/native_menu/macos.rs` runs the blocking menu inside a main-queue task. Fix: start it from a run-loop block (`CFRunLoopPerformBlock`, common modes). Accept: with a menu open during a fake stream, text keeps arriving and a permission card appears; choosing an item still acts on the row that was clicked.

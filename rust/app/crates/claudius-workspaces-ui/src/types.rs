@@ -2,6 +2,7 @@
 //! icon palette, `letterFallback`, the directory listing and its macOS TCC
 //! sentinel (`lib/shared/tcc-protected.ts`), the breadcrumbs.
 
+use claudius_core::js_string;
 use serde_json::{Map, Value, json};
 
 /// `PRESET_COLORS` (WorkspaceForm.tsx:10, WorkspaceContextMenu.tsx:13).
@@ -118,7 +119,7 @@ pub fn utf16_prefix(s: &str, n: usize) -> String {
     let mut used = 0;
     let mut out = String::new();
     for c in s.chars() {
-        used += match claudius_core::js_string::lone_unit(c) {
+        used += match js_string::lone_unit(c) {
             Some(_) => 1,
             None => c.len_utf16(),
         };
@@ -414,6 +415,19 @@ pub fn find_model_entry(models: &[ModelOption], current: &str) -> Option<usize> 
         .copied()
         .find(|&i| models[i].value != "default")
         .or_else(|| by_resolved.first().copied())
+}
+
+/// `needsModelSearch(count)` (lib/shared/model-picker-filter.ts).
+pub fn needs_model_search(count: usize) -> bool {
+    count > 25
+}
+
+/// `filterModels(models, query)` (lib/shared/model-picker-filter.ts) on one
+/// row: its name, `value` or `resolvedModel` contains `query`, any case.
+pub fn model_matches(m: &ModelOption, query: &str) -> bool {
+    let q = js_string::to_lower(claudius_agent::js::trim(query));
+    let has = |s: &str| js_string::to_lower(s).contains(&q);
+    has(&m.display_name) || has(&m.value) || m.resolved_model.as_deref().is_some_and(has)
 }
 
 /// A live-probed model entry (`GET /api/models/probe`'s `ProbeResult`,

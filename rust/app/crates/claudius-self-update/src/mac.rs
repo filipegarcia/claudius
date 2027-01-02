@@ -42,6 +42,21 @@ pub fn pick_mac_zip<'a>(files: &'a [ReleaseFile], arch: &str) -> Option<&'a Rele
         .find(|f| f.url.contains(&dash) || f.url.contains(&under))
 }
 
+/// `sameReleaseTag`: whether two tags name one release, a leading `v` or not.
+pub fn same_release_tag(a: &str, b: &str) -> bool {
+    let strip = |s: &str| {
+        let s = crate::js_trim(s);
+        s.strip_prefix('v').unwrap_or(s).to_owned()
+    };
+    strip(a) == strip(b)
+}
+
+/// `isMissingAssetError`: a download that failed because the asset isn't at
+/// that tag ([`crate::Stager::stage`]'s reason), worth a new check.
+pub fn is_missing_asset_error(reason: &str) -> bool {
+    matches!(reason, "download HTTP 403" | "download HTTP 404")
+}
+
 /// `releaseAssetUrl` (L30-53): the GitHub Releases download URL for an asset.
 /// `version_or_tag` must be the real release tag when the caller has it (the
 /// four-part `v0.3.268.4`); a bare version gets a `v` prefix. The tag and the

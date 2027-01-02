@@ -176,6 +176,10 @@ pub enum Effect {
     /// browser's "Uncaught (in promise)" (`resolvePermission`'s POST when
     /// the fetch itself fails). `error` is the rejection's text.
     UnhandledRejection { error: String },
+    /// The `?prompt=` seed's POST to `session` got no reply (GF518): the
+    /// host puts `text` in that session's message box. The page has no such
+    /// thing: it loses the prompt.
+    SeedLost { session: String, text: String },
     /// `console.warn(...)`, as the recorder prints it (the arguments joined
     /// by a space, an `Error` as `<name>: <message>`): a todo action's
     /// failure (U01g).

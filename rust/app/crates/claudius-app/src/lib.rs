@@ -99,15 +99,23 @@ pub use ui::VERSION_DISPLAY;
 pub fn init(theme: ThemeName, cx: &mut App) {
     gpui_kit::init(cx);
     // The boxes' "⌘/Ctrl+Enter": the text field binds only ⌘Enter on macOS.
+    // And macOS's own Ctrl+F in a text field, one character forward (GF32).
     #[cfg(target_os = "macos")]
-    cx.bind_keys([gpui_kit::KeyBinding::new(
-        "ctrl-enter",
-        gpui_kit::component::input::Enter {
-            secondary: true,
-            shift: false,
-        },
-        Some("Input"),
-    )]);
+    cx.bind_keys([
+        gpui_kit::KeyBinding::new(
+            "ctrl-enter",
+            gpui_kit::component::input::Enter {
+                secondary: true,
+                shift: false,
+            },
+            Some("Input"),
+        ),
+        gpui_kit::KeyBinding::new(
+            "ctrl-f",
+            gpui_kit::component::input::MoveRight,
+            Some("Input"),
+        ),
+    ]);
     claudius_gpui_theme::init(theme, cx);
     // The menu bar's own chords go first: a shortcut on the same chord wins.
     menu_bar::bind(cx);

@@ -213,7 +213,9 @@ pub fn changed_between(prev: &ChatState, next: &ChatState) -> Changed {
     let unhinted = prev.session_id == next.session_id
         && prev.has_more_above == next.has_more_above
         && prev.loading_older == next.loading_older
-        && prev.transcript_path == next.transcript_path;
+        && prev.transcript_path == next.transcript_path
+        // Only an empty transcript shows it.
+        && (prev.catching_up == next.catching_up || !next.messages.is_empty());
     let (a, b) = (&prev.messages, &next.messages);
     let (x, y) = (&prev.system_entries, &next.system_entries);
     if !unhinted || b.len() < a.len() || y.len() < x.len() {

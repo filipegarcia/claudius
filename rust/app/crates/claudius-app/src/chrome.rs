@@ -35,6 +35,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use claudius_composer::focus::WEB_PAGE;
+use claudius_composer::rules::is_find_chord;
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::{
     Context, FocusHandle, KeyDownEvent, Pixels, ScrollDelta, ScrollEvent, ScrollHandle,
@@ -672,12 +673,16 @@ pub(crate) enum FindKey {
     Prev,
 }
 
-/// ⌘/Ctrl+F; over an `open` find bar also Escape and ⌘/Ctrl+(Shift+)G.
-pub(crate) fn find_key(e: &KeyDownEvent, open: bool) -> Option<FindKey> {
+/// ⌘/Ctrl+F (`isFindChord`: on macOS Ctrl+F in a text field is the
+/// field's); over an `open` find bar also Escape and ⌘/Ctrl+(Shift+)G.
+pub(crate) fn find_key(e: &KeyDownEvent, open: bool, window: &Window) -> Option<FindKey> {
     let m = e.keystroke.modifiers;
+    let typing = crate::pane_labels::is_typing(&window.context_stack());
+    let (key, mac) = (&e.keystroke.key, cfg!(target_os = "macos"));
+    let find = is_find_chord(key, "", m.platform, m.control, m.alt, mac, typing);
     let mod_key = m.platform || m.control;
     let is = |key: &str| e.keystroke.key.eq_ignore_ascii_case(key);
-    if mod_key && !m.alt && !m.shift && is("f") {
+    if find && !m.alt {
         Some(FindKey::Open)
     } else if !open || m.alt {
         None
@@ -707,7 +712,7 @@ pub(crate) fn on_key(
     if shell.state.on_chat() && shell.main_overlay_kind().is_none() {
         let at = PaneId::from(shell.focused_pane());
         let open = shell.transcript_search_open() && shell.transcript_search_pane() == at;
-        if let Some(key) = find_key(e, open)
+        if let Some(key) = find_key(e, open, window)
             && shell.find_in(at, key, window, cx)
         {
             cx.stop_propagation();

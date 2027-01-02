@@ -1911,7 +1911,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
     let mut rows = Vec::new();
     let placeholder = if !messages.is_empty() || has_more_above {
         Placeholder::List
-    } else if opts.catching_up {
+    } else if opts.catching_up || state.catching_up {
         Placeholder::CatchingUp { disconnected }
     } else {
         Placeholder::Splash

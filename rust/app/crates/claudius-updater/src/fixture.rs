@@ -41,6 +41,8 @@ struct State {
     /// The stage's statuses before it ends, and whether it ends staged.
     stage_steps: Option<Vec<UpdaterStatus>>,
     stage_ok: bool,
+    /// Why the next stages fail, oldest first, before `stage_ok` counts.
+    stage_failures: VecDeque<String>,
     apply: Result<(), ApplyFailure>,
     held: bool,
     holds: Vec<oneshot::Sender<()>>,
@@ -146,6 +148,7 @@ impl FixtureOps {
                 }),
                 stage_steps: None,
                 stage_ok: true,
+                stage_failures: VecDeque::new(),
                 apply: Ok(()),
                 held: false,
                 holds: Vec::new(),
@@ -178,6 +181,11 @@ impl FixtureOps {
         let mut s = self.state();
         s.stage_steps = Some(steps);
         s.stage_ok = ok;
+    }
+
+    /// The next stage (queued) fails for `reason`.
+    pub fn push_stage_failure(&self, reason: &str) {
+        self.state().stage_failures.push_back(reason.to_owned());
     }
 
     /// What an apply answers.
@@ -265,11 +273,12 @@ impl UpdaterOps for FixtureOps {
     ) -> OpFuture<Result<Staged, StageFailure>> {
         let label = target.label.clone();
         let gate = self.enter(Call::Stage(label.clone()));
-        let (steps, ok) = {
-            let s = self.state();
+        let (steps, failure) = {
+            let mut s = self.state();
+            let failed = (!s.stage_ok).then(|| "fixture: the download failed".to_owned());
             (
                 s.stage_steps.clone().unwrap_or_else(|| stage_steps(&label)),
-                s.stage_ok,
+                s.stage_failures.pop_front().or(failed),
             )
         };
         async move {
@@ -277,19 +286,15 @@ impl UpdaterOps for FixtureOps {
                 let _ = progress.unbounded_send(step);
             }
             wait(gate).await;
-            if ok {
+            let Some(reason) = failure else {
                 let _ = progress.unbounded_send(UpdaterStatus::Downloaded {
                     version: label.clone(),
                 });
-                Ok(staged(&label))
-            } else {
-                let status = manual_download(&label);
-                let _ = progress.unbounded_send(status.clone());
-                Err(StageFailure {
-                    status,
-                    reason: "fixture: the download failed".to_string(),
-                })
-            }
+                return Ok(staged(&label));
+            };
+            let status = manual_download(&label);
+            let _ = progress.unbounded_send(status.clone());
+            Err(StageFailure { status, reason })
         }
         .boxed()
     }

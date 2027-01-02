@@ -338,9 +338,11 @@ fn the_overlays_run_over_the_in_process_engine() {
         rt.block_on(overlay_data.skill_overrides("/not/a/workspace")),
         Ok(None)
     );
-    assert_eq!(
-        rt.block_on(overlay_data.set_skill_override(&ws.root_path, "pdf", "maybe")),
-        None
+    let refused = rt.block_on(overlay_data.set_skill_override(&ws.root_path, "pdf", "maybe"));
+    let why = refused.unwrap_err();
+    assert!(
+        !why.starts_with("Not saved: couldn't"),
+        "the route's: {why}"
     );
     assert_eq!(
         rt.block_on(overlay_data.context("no-such-session")),

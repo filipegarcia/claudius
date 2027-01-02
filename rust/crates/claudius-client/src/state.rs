@@ -175,6 +175,8 @@ pub enum TimerFn {
     /// The boot's `?prompt=` seed (U01k): the 100 ms wait for a bound
     /// session (`wait`), then the 600 / 250 ms ticks until the turn is idle.
     PromptSeed { wait: bool },
+    /// The next try at keeping a lost seed as its session's draft.
+    SeedDraft,
     /// The URL writer's 500 ms deferral of `?session=` (U01k).
     UrlWriter,
 }

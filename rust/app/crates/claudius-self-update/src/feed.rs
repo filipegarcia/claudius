@@ -18,9 +18,10 @@
 //!    same-version re-release check against the running build's counter
 //!    ([`detect_same_version_rerelease`], updater.ts L839-854), else
 //!    `up-to-date`;
-//! 4. a failure is classified as updater.ts L668-683 does: a missing manifest
-//!    is `feed-unavailable`, no local feed `idle`, a dropped connection
-//!    `offline`, the rest [`classify_updater_error`].
+//! 4. a failure is classified as `classifyCheckFailure` does: a dropped
+//!    connection, a 5xx or a 429 is `offline`, a missing manifest
+//!    `feed-unavailable`, no local feed `idle`, the rest
+//!    [`classify_updater_error`].
 //!
 //! **The manifest** (decided by U19a): `latest-native-mac.yml`, a sibling
 //! of Electron's `latest-mac.yml` in the same GitHub release, listing the
@@ -69,8 +70,8 @@
 //! left out. The words the classifiers look for (`HttpError: 404`, `Cannot
 //! find ... in the latest release`, the manifest's file name in its URL) are
 //! where the TS has them, so a manifest named `latest-mac.yml` makes an
-//! unreadable or failing manifest `feed-unavailable`, as in the TS, and one
-//! named `latest-native-mac.yml` doesn't.
+//! unreadable manifest `feed-unavailable`, as in the TS, and one named
+//! `latest-native-mac.yml` doesn't.
 
 use std::io;
 use std::sync::OnceLock;
@@ -86,7 +87,7 @@ use crate::release::{
 use crate::status::UpdaterStatus;
 use crate::updater::{
     InstalledRelease, RELEASE_OWNER, RELEASE_REPO, RELEASES_URL, classify_updater_error,
-    is_benign_no_feed_error, is_missing_release_manifest,
+    is_benign_no_feed_error, is_missing_release_manifest, is_transient_network_error,
 };
 use crate::{js_number, js_trim};
 
@@ -192,12 +193,17 @@ pub fn is_before_native_releases(message: &str) -> bool {
         && message.contains("HttpError: 404")
 }
 
-/// updater.ts L668-683 (and its `u.on("error")`, L870-884): a check's
-/// failure message as a status. A missing release manifest is
-/// `feed-unavailable` (before anything else: a remote 404 is never benign),
-/// an absent local feed config `idle`, and the rest
+/// `classifyCheckFailure`: a check's failure message as a status. A
+/// transient failure is `offline` first (a 5xx on the manifest names the
+/// manifest), a missing release manifest `feed-unavailable` (a remote 404 is
+/// never benign), an absent local feed config `idle`, and the rest
 /// [`classify_updater_error`] on `platform`.
 pub fn classify_check_error(message: &str, platform: &str) -> UpdaterStatus {
+    if is_transient_network_error(message) {
+        return UpdaterStatus::Offline {
+            message: message.to_string(),
+        };
+    }
     if is_missing_release_manifest(message) {
         return UpdaterStatus::FeedUnavailable {
             message: message.to_string(),
@@ -421,11 +427,11 @@ impl FeedClient {
             ));
         }
         if status.as_u16() >= 400 {
-            // Rethrown as it is (`HttpError.message`, which names the URL).
+            // Rethrown as it is (`HttpError.message`, which names the URL),
+            // with the prefix `errorMessage` adds.
             return Err(format!(
-                "{} {}\nmethod: GET url: {}",
-                status.as_u16(),
-                status.canonical_reason().unwrap_or(""),
+                "{}\nmethod: GET url: {}",
+                http_error(status),
                 res.url()
             ));
         }

@@ -532,7 +532,8 @@ impl PlanView {
                     .children(icon("Maximize2", 14., h(c.muted)))
                     .pressable(Role::Button, "Plan ready for review", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.set_minimized(false, cx)))
-                    .a11y(),
+                    .a11y()
+                    .map(|b| titled(b, "Restore the plan for review", "")),
             ),
         )
         .with_priority(Self::PILL_PRIORITY)

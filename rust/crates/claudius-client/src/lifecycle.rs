@@ -110,6 +110,10 @@ pub fn open_tabs_url(ctx: Option<&ChatContextRef>) -> String {
     format!("/api/sessions/open-tabs?{key}={encoded}")
 }
 
+/// How often, and for how long, a lost seed's draft is tried again.
+const SEED_RETRY_MS: f64 = 2_000.;
+const SEED_KEEP_MS: f64 = 5. * 60_000.;
+
 /// A lifecycle fetch's continuation.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LifeThen {
@@ -148,8 +152,10 @@ pub(crate) enum LifeThen {
     Badges { goal: bool, seq: u64 },
     /// The `?prompt=` seed's `/input` POST (no `.catch`).
     SeedInput { session: String, text: String },
-    /// The draft a refused seed is kept as.
-    SeedDraft,
+    /// The draft a seed that didn't arrive is kept as.
+    SeedDraft { seed: PromptSeed },
+    /// The session's own draft, read before that.
+    SeedDraftRead { seed: PromptSeed },
 }
 
 /// Who awaits a `createSession`.
@@ -965,23 +971,92 @@ impl ChatState {
             LifeThen::SeedInput { session, text } => match outcome {
                 FetchOutcome::Failed(error) => {
                     cx.out.push(Effect::UnhandledRejection { error });
+                    if !self.unmounted {
+                        cx.out.push(Effect::SeedLost { session, text });
+                        return;
+                    }
+                    let since = cx.env.now_ms();
+                    self.read_seed_draft(
+                        PromptSeed {
+                            text,
+                            session,
+                            since,
+                        },
+                        cx,
+                    );
                 }
                 // The session is gone or can't take it: its draft keeps it.
                 FetchOutcome::Response { .. } if !outcome.ok() => {
-                    let body = claudius_core::js_string::stringify(&json!({ "text": text }));
-                    self.fetch(
+                    let since = cx.env.now_ms();
+                    self.keep_seed(
+                        PromptSeed {
+                            text,
+                            session,
+                            since,
+                        },
+                        json!({}),
                         cx,
-                        "PUT",
-                        format!("/api/sessions/{session}/prompt-draft"),
-                        vec![("Content-Type", "application/json")],
-                        Some(body),
-                        Then::Life(LifeThen::SeedDraft),
                     );
                 }
                 FetchOutcome::Response { .. } => {}
             },
-            LifeThen::SeedDraft => {}
+            LifeThen::SeedDraft { seed } => {
+                if matches!(outcome, FetchOutcome::Failed(_)) {
+                    self.seed_draft_later(seed, cx);
+                }
+            }
+            LifeThen::SeedDraftRead { seed } => match outcome {
+                FetchOutcome::Failed(_) => self.seed_draft_later(seed, cx),
+                FetchOutcome::Response { .. } if outcome.ok() => {
+                    let draft = outcome.json().unwrap_or_default();
+                    // An earlier try arrived after all.
+                    if draft["text"] != seed.text.as_str() {
+                        self.keep_seed(seed, draft, cx);
+                    }
+                }
+                FetchOutcome::Response { .. } => {}
+            },
         }
+    }
+
+    fn seed_draft_later(&mut self, seed: PromptSeed, cx: &mut Cx<'_>) {
+        if cx.env.now_ms() - seed.since < SEED_KEEP_MS {
+            self.prompt_seed = Some(seed);
+            self.set_timer(&mut cx.out, TimerFn::SeedDraft, SEED_RETRY_MS, false);
+        }
+    }
+
+    /// The session may have been opened again, and typed in, since the seed
+    /// was lost: its draft is read first.
+    pub(crate) fn read_seed_draft(&mut self, seed: PromptSeed, cx: &mut Cx<'_>) {
+        self.fetch(
+            cx,
+            "GET",
+            format!("/api/sessions/{}/prompt-draft", seed.session),
+            vec![],
+            None,
+            Then::Life(LifeThen::SeedDraftRead { seed }),
+        );
+    }
+
+    /// Keeps a seed that didn't arrive as its session's draft, after what
+    /// `draft` holds.
+    fn keep_seed(&mut self, seed: PromptSeed, draft: Value, cx: &mut Cx<'_>) {
+        let mut body = json!({ "text": seed.text });
+        if let Some(typed) = draft["text"].as_str().filter(|t| !t.is_empty()) {
+            body["text"] = format!("{typed}\n\n{}", seed.text).into();
+        }
+        if let Some(images) = draft["images"].as_array().filter(|i| !i.is_empty()) {
+            body["images"] = images.clone().into();
+        }
+        self.fetch(
+            cx,
+            "PUT",
+            format!("/api/sessions/{}/prompt-draft", seed.session),
+            vec![("Content-Type", "application/json")],
+            Some(claudius_core::js_string::stringify(&body)),
+            Then::Life(LifeThen::SeedDraft { seed }),
+        );
     }
 
     /// `createSession`'s reply.
@@ -1149,7 +1224,11 @@ impl ChatState {
         self.prompt_seed.is_some()
             || self.in_flight.values().any(|t| match t {
                 Then::Life(LifeThen::Create { by, .. }) => seeded(by),
-                Then::Life(LifeThen::SeedInput { .. } | LifeThen::SeedDraft) => true,
+                Then::Life(
+                    LifeThen::SeedInput { .. }
+                    | LifeThen::SeedDraft { .. }
+                    | LifeThen::SeedDraftRead { .. },
+                ) => true,
                 _ => false,
             })
             || self
@@ -1803,9 +1882,15 @@ mod tests {
         );
         assert_eq!(
             fx,
-            vec![Effect::UnhandledRejection {
-                error: "TypeError: x".into()
-            }]
+            vec![
+                Effect::UnhandledRejection {
+                    error: "TypeError: x".into()
+                },
+                Effect::SeedLost {
+                    session: "a".into(),
+                    text: "hi".into()
+                }
+            ]
         );
 
         // After 5 s of no session, it goes ahead anyway, to its own.
@@ -1910,6 +1995,63 @@ mod tests {
             );
             assert!(s.owes_seed());
             s.fetch_settled(draft.id, ok("{}"), &mut env);
+            assert!(!s.owes_seed());
+        }
+    }
+
+    /// GF518: a seed whose POST gets no reply goes to the page, for the
+    /// message box; with no page left, to the draft, until the server answers.
+    #[test]
+    fn a_prompt_seed_with_no_reply_is_kept() {
+        let lost = || FetchOutcome::Failed("TypeError: Failed to fetch".into());
+        for leave in [false, true] {
+            let mut env = FixedEnv::new(NOW);
+            let (mut s, boot) = booting("http://x/?new=1&prompt=hi", &mut env);
+            let fx = if leave {
+                s.unmount();
+                s.fetch_settled(boot, ok(r#"{"id":"mine"}"#), &mut env)
+            } else {
+                let fx = s.fetch_settled(boot, ok(r#"{"id":"mine"}"#), &mut env);
+                settle_all(&mut s, fx, &mut env);
+                s.prompt_seed = None;
+                let mut out = Vec::new();
+                s.send_seed("mine".into(), "hi".into(), &mut out);
+                out
+            };
+            let sent = seed_posts(&fx)[0].0;
+            let fx = s.fetch_settled(sent, lost(), &mut env);
+            let to_box = Effect::SeedLost {
+                session: "mine".into(),
+                text: "hi".into(),
+            };
+            assert_eq!(fx.contains(&to_box), !leave);
+            assert_eq!(s.owes_seed(), leave);
+            if !leave {
+                continue;
+            }
+            let mut fx = fx;
+            // The server is away twice; by then something was typed there.
+            let typed = r#"{"text":"typed","images":[]}"#;
+            let put = r#"{"text":"typed\n\nhi"}"#;
+            for (method, body, answer) in [
+                ("GET", None, lost()),
+                ("GET", None, ok(typed)),
+                ("PUT", Some(put), lost()),
+                ("GET", None, ok(typed)),
+                ("PUT", Some(put), ok("{}")),
+            ] {
+                let draft = fetches(&fx).pop().unwrap();
+                assert_eq!(
+                    (draft.method, draft.url.as_str(), draft.body.as_deref()),
+                    (method, "/api/sessions/mine/prompt-draft", body)
+                );
+                fx = s.fetch_settled(draft.id, answer, &mut env);
+                let next = s.armed_timers().find(|(_, f)| *f == TimerFn::SeedDraft);
+                if let Some((id, _)) = next {
+                    assert!(s.owes_seed());
+                    fx = s.timer_fired(id, &mut env);
+                }
+            }
             assert!(!s.owes_seed());
         }
     }

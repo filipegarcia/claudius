@@ -1237,6 +1237,63 @@ fn shows_its_own_notices(
     assert!(notice.left() >= left);
 }
 
+/// GF31: an empty transcript whose history is still on its way says so,
+/// not the new session's splash.
+#[test]
+fn each_pane_says_it_is_catching_up() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    for at in [PaneId::Main, PaneId::Split] {
+        let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+        wait(cx, "the chat read", |_| {
+            let s = chat.state();
+            s.ready && !s.replaying && !s.pending
+        });
+        let set = |on: bool, status: &'static str| {
+            chat.act(move |s, _| {
+                s.messages.clear();
+                s.has_more_above = None;
+                s.catching_up = on;
+                s.stream_status = status;
+                Vec::new()
+            });
+        };
+        let live = chat.state().stream_status;
+        let (up, down) = ("catching-up", "catching-up-disconnected");
+        for (on, status, shows) in [
+            (true, live, [true, false]),
+            (true, "reconnecting", [false, true]),
+            (true, live, [true, false]),
+            // The replay was empty: the splash.
+            (false, live, [false, false]),
+        ] {
+            set(on, status);
+            wait(cx, &format!("{at:?} {on} {status}"), |cx| {
+                [up, down].map(|s| cx.debug_bounds(s).is_some()) == shows
+            });
+        }
+    }
+}
+
+/// GF31: a tab whose transcript the server hasn't sent says so too.
+#[test]
+fn a_switch_on_its_way_says_it_is_catching_up() {
+    let server = Gated::new();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    wake(&shell, cx, PaneId::Main, A);
+    let held = server.hold(|r| r.url.starts_with(&format!("/api/sessions/transcript/{B}")));
+    tab(&shell, cx, 2);
+    wait(cx, "the switch", |cx| {
+        cx.debug_bounds("catching-up").is_some()
+    });
+    held.open();
+    wait(cx, "B", |cx| {
+        cx.debug_bounds("catching-up").is_none() && cx.debug_bounds("composer").is_some()
+    });
+}
+
 fn memory_problem(server: &Gated) {
     server.answer(|r| {
         let hit = r.url.starts_with("/api/doctor/files?") && r.url.ends_with("kind=memory");
