@@ -24,7 +24,6 @@ use claudius_gpui_theme::density::{self, stack_below_sm};
 use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::selectable::{SelectableTabText, selectable};
-use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -1710,18 +1709,25 @@ impl McpScreen {
                     .mt(px(4.))
                     .rounded(px(4.))
                     .bg(h(c.panel_2))
-                    .p(px(8.))
                     .font_family(fonts::MONO)
                     .text_size(px(11.))
-                    .whitespace_normal()
-                    .child({
-                        let raw = types::raw_config(&server.config);
-                        SelectableTabText::from_tab_text(
-                            SharedString::from(format!("mcp-raw-config-{key}-text")),
-                            raw.clone(),
-                            tab_text(raw).break_words(),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .debug_selector({
+                                let sel = format!("mcp-raw-config-{key}-line");
+                                move || sel.clone()
+                            })
+                            .flex_none()
+                            .min_w_full()
+                            .whitespace_nowrap()
+                            .p(px(8.))
+                            .child(SelectableTabText::new(
+                                SharedString::from(format!("mcp-raw-config-{key}-text")),
+                                types::raw_config(&server.config),
+                            )),
+                    )
+                    .a11y()
+                    .keyboard_scroll(c.accent),
             );
         }
         let tools = status.map(|s| s.listed_tools()).unwrap_or(&[]);
@@ -1802,11 +1808,19 @@ impl McpScreen {
     }
 
     /// `AddServerForm` (page.tsx:450).
+                // `overflow-auto`, and no wrap: a long line scrolls sideways
+                // (GF618). GPUI counts only the box of the text, so that one
+                // is as wide as its longest line.
     fn form(&self, p: &McpPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+                    .id(SharedString::from(format!("mcp-raw-config-{key}")))
         let f = &p.form;
         let muted = h(c.muted);
         let Some(i) = &self.inputs else {
             return div();
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .flex()
+                    .items_start()
         };
         let scopes = self.form_select(FormSelect::Scope, cx);
         let transports = self.form_select(FormSelect::Transport, cx);

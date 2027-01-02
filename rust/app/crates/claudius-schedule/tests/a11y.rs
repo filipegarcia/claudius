@@ -896,35 +896,48 @@ fn tab_scrolls_the_cron_and_prompt_fields_into_the_form() {
     }
 }
 
+/// The pane, or the events in it once they are more than 60% of the window:
+/// Chromium's innermost box that overflows is the stop.
 #[test]
 fn the_run_pane_takes_tab_and_scrolls_only_when_it_overflows() {
-    let mut app = app();
-    let mut ui = demo(&mut app);
-    ui.data.set_runs(vec![json!({
-        "id": "run-long", "jobId": "job-digest", "startedAt": DEMO_NOW - 60_000.0,
-        "endedAt": DEMO_NOW, "status": "success",
-        "transcript": vec![json!({"type": "text", "text": "line"}); 30]
-    })]);
-    ui.select("job-deps");
-    ui.select("job-digest");
-    ui.act(|p| p.select_run("run-long"));
-    assert!(!ui.find("schedule-run-pane").focusable());
+    for (lines, stop, other) in [
+        (6, "schedule-run-pane", "schedule-transcript-pre"),
+        (30, "schedule-transcript-pre", "schedule-run-pane"),
+    ] {
+        let mut app = app();
+        let mut ui = demo(&mut app);
+        ui.data.set_runs(vec![json!({
+            "id": "run-long", "jobId": "job-digest", "startedAt": DEMO_NOW - 60_000.0,
+            "endedAt": DEMO_NOW, "status": "success",
+            "transcript": vec![json!({"type": "text", "text": "line"}); lines]
+        })]);
+        ui.select("job-deps");
+        ui.select("job-digest");
+        ui.act(|p| p.select_run("run-long"));
+        for id in [stop, other] {
+            assert!(!ui.find(id).focusable(), "{id}");
+        }
 
-    ui.cx.simulate_resize(size(px(1400.), px(400.)));
-    ui.settle();
-    let pane = ui.find("schedule-run-pane");
-    assert_eq!(pane.role(), Some(Role::Group));
-    assert!(pane.focusable());
+        ui.cx.simulate_resize(size(px(1400.), px(300.)));
+        ui.settle();
+        assert!(!ui.find(other).focusable(), "{other}");
+        let found = ui.find(stop);
+        assert_eq!(found.role(), Some(Role::Group), "{stop}");
+        assert!(found.focusable());
 
-    // The pane follows the only run button.
-    ui.tab(18);
-    let top = |ui: &mut Ui| ui.cx.debug_bounds("schedule-transcript-pre").unwrap().top();
-    let before = top(&mut ui);
-    ui.press("down");
-    // Past the keyboard scroll's motion (U22k2d1m13).
-    ui.cx
-        .executor()
-        .advance_clock(claudius_a11y::scroller::GLIDE);
-    ui.settle();
-    assert!(top(&mut ui) < before);
+        // It follows the only run button.
+        ui.tab(18);
+        let top = |ui: &mut Ui| {
+            let b = ui.cx.debug_bounds("schedule-transcript-lines");
+            b.unwrap().top()
+        };
+        let before = top(&mut ui);
+        ui.press("down");
+        // Past the keyboard scroll's motion (U22k2d1m13).
+        ui.cx
+            .executor()
+            .advance_clock(claudius_a11y::scroller::GLIDE);
+        ui.settle();
+        assert!(top(&mut ui) < before, "{stop}");
+    }
 }

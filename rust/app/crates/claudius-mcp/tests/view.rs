@@ -1473,3 +1473,26 @@ fn a_long_name_leaves_the_row_s_buttons_in_the_window() {
     let name = ui.cx.debug_bounds(sel).unwrap();
     assert!(name.right() <= remove.left(), "{name:?} {remove:?}");
 }
+
+/// GF618: a raw configuration's long line scrolls sideways.
+#[test]
+fn a_long_raw_config_line_scrolls_sideways() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    let config = json!({"command": "long/".repeat(80)});
+    data.set_servers(vec![ConfiguredServer::new("user", "github", config)]);
+    let mut ui = open(&mut app, data);
+    ui.click("mcp-row-github");
+    ui.click("mcp-raw-github");
+    let frame = ui.cx.debug_bounds("mcp-raw-config-github").unwrap();
+    let was = ui.cx.debug_bounds("mcp-raw-config-github-line").unwrap();
+    assert!(was.right() > frame.right(), "{was:?} in {frame:?}");
+    ui.cx.simulate_event(gpui::ScrollEvent {
+        position: frame.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(-10_000.), px(0.))),
+        ..Default::default()
+    });
+    ui.settle();
+    let end = ui.cx.debug_bounds("mcp-raw-config-github-line").unwrap();
+    assert!((end.right() - frame.right()).abs() < px(1.), "{end:?}");
+}
