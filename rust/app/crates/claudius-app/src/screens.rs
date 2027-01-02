@@ -13,8 +13,8 @@ use claudius_gpui_theme::fonts;
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, CursorStyle, Div, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
+    AnyElement, App, Context, CursorStyle, Div, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
 };
 
@@ -297,7 +297,7 @@ pub(crate) fn rail(this: &Shell, cx: &App) -> Option<AnyElement> {
 /// The session header's goal row (ChatSurface.tsx:2527): over a live chat
 /// bound to the shown tab (over the fixture, the shown tab's, which its
 /// target reads), hidden in zen.
-fn goal_banner(this: &Shell, tab: &str) -> Option<AnyElement> {
+fn goal_banner(this: &Shell, tab: &str) -> Option<Entity<claudius_panels::GoalBannerView>> {
     let bound = if this.state.is_live_chat() {
         this.live_chat()
             .is_some_and(|l| l.shown_session().as_deref() == Some(tab))
@@ -305,9 +305,7 @@ fn goal_banner(this: &Shell, tab: &str) -> Option<AnyElement> {
         this.chat_tab().as_deref() == Some(tab)
     };
     let shown = rail_mounted(this) && bound && this.state.effective_focus() != FocusLevel::Zen;
-    this.goal_view()
-        .filter(|_| shown)
-        .map(|g| g.into_any_element())
+    this.goal_view().filter(|_| shown)
 }
 
 fn row(key: &str, value: impl Into<SharedString>, c: &Colors) -> Div {
@@ -492,9 +490,9 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
             .children(prompts.as_ref().map(|p| p.banner.clone()))
             .children(crate::chat_surface_banners::session_header_el(
-                this,
-                &tab.id,
-                goal_banner(this, &tab.id),
+                &pane,
+                &host,
+                goal_banner(this, &tab.id).as_ref(),
                 window,
                 cx,
             ))
@@ -878,6 +876,13 @@ fn split_chat(
             .size_full()
             .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
             .children(prompts.as_ref().map(|p| p.banner.clone()))
+            .children(crate::chat_surface_banners::session_header_el(
+                &pane,
+                &host,
+                this.goal_view_in(PaneId::Split, cx).as_ref(),
+                window,
+                cx,
+            ))
             .children(crate::notice_host::above(&pane, &host, window, cx))
             .child(
                 div()

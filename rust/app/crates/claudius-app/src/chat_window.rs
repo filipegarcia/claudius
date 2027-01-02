@@ -465,6 +465,28 @@ impl DetachedChatWindow {
             return;
         }
         if self.overlay.is_none() && self.rail.bash().is_none() {
+            let recap = &self.notices.recap;
+            if e.keystroke.key == "escape" && recap.editing() {
+                cx.stop_propagation();
+                return self.ask_shell(|s, at, _, cx| s.cancel_recap_edit_in(at, cx), cx);
+            }
+            if crate::shortcuts::matches_on(
+                "session.focusTitle",
+                &e.keystroke,
+                crate::shortcuts::active(cx),
+                &crate::shortcuts::Layout::current(cx),
+            ) {
+                cx.stop_propagation();
+                self.ask_shell(
+                    |s, at, window, cx| {
+                        if s.session_header_shown(at) {
+                            s.start_recap_edit_in(at, window, cx);
+                        }
+                    },
+                    cx,
+                );
+                return;
+            }
             if self
                 .prompts
                 .clone()
@@ -663,6 +685,10 @@ impl DetachedChatWindow {
             p.set_chat_size(size, cx);
         }
         cx.notify();
+    }
+
+    pub(crate) fn chat_size(&self) -> ChatSize {
+        self.chat_size
     }
 
     /// Settings changed the rate-limit warning threshold (GF109).
@@ -1230,6 +1256,13 @@ impl Render for DetachedChatWindow {
                 .size_full()
                 .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
                 .children(prompts.map(|p| p.banner.clone()))
+                .children(crate::chat_surface_banners::session_header_el(
+                    &pane,
+                    &host,
+                    self.rail.goal().as_ref(),
+                    window,
+                    cx,
+                ))
                 .children(crate::notice_host::above(&pane, &host, window, cx))
                 .child(
                     div()
@@ -1686,6 +1719,7 @@ impl Shell {
         }
         crate::notifications::sync(self, cx);
         crate::chat_banners::sync_pane_notices(self, at, cx);
+        crate::chat_surface_banners::sync_recap(self, at, window, cx);
         crate::chat_surface_banners::sync_feedback(self, at, window, cx);
         let facts = NoticeFacts::of(self, &pane, cx);
         let zen = self.state.focus() == crate::nav::FocusLevel::Zen;

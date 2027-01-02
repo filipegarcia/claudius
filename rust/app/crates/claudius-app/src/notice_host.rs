@@ -25,6 +25,8 @@ pub(crate) struct NoticeFacts {
     pub(crate) token_expiring_at: Option<f64>,
     /// `MemoryIndexLimitNotice`'s workspace and text.
     pub(crate) memory: Option<(String, String)>,
+    /// The session header.
+    pub(crate) recap: chat_surface_banners::RecapFacts,
     /// `FeedbackBanner`.
     pub(crate) feedback: Option<chat_surface_banners::FeedbackFacts>,
     /// `ContextWarningBanner`.
@@ -39,6 +41,7 @@ impl NoticeFacts {
             todos_expanded: chat_surface_banners::todos_expanded(shell),
             token_expiring_at: shell.surface_banners.token_expiring_at(pane.id),
             memory: chat_notices::memory_reason(shell, pane),
+            recap: chat_surface_banners::recap_facts(shell, pane.id, cx),
             feedback: chat_surface_banners::feedback_facts(shell, pane.id),
             context: chat_banners::context_facts(shell, pane.id, cx),
             resume: chat_banners::resume_facts(shell, pane.id, cx),

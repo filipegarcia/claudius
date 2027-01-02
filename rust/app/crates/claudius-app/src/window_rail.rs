@@ -11,8 +11,11 @@ use std::sync::Arc;
 
 use claudius_chat::rate_limit::THRESHOLD_HREF;
 use claudius_composer::ComposerView;
+use claudius_panels::goal::GOAL_HIDDEN_KEY;
 use claudius_panels::rail::{ACTIVITY_PANEL_COLLAPSED_KEY, Prefs, pref_keys};
-use claudius_panels::{BashViewerEvent, BashViewerView, RailEvent, RailPanel, RailTarget};
+use claudius_panels::{
+    BashViewerEvent, BashViewerView, GoalBannerView, RailEvent, RailPanel, RailTarget,
+};
 use claudius_status::{StatusEvent, StatusHost, StatusLineView, StatusTarget};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
 use gpui_kit::{IntoElement as _, ParentElement as _, StyleRefinement, Styled as _, div, px};
@@ -28,6 +31,8 @@ use crate::status::LiveStatus;
 pub(crate) struct RailHost {
     status: StatusHost,
     prefs: Prefs,
+    /// `claudius.goalBannerHidden`.
+    goal_hidden: bool,
     /// The fixture's answers, where the main rail has any.
     fixture: Option<Arc<dyn RailTarget>>,
 }
@@ -39,6 +44,8 @@ pub(crate) struct WindowRail {
     target: Option<Arc<dyn RailTarget>>,
     status: Option<Entity<StatusLineView>>,
     rail: Option<Entity<RailPanel>>,
+    /// The session header's goal row.
+    goal: Option<Entity<GoalBannerView>>,
     /// Focus mode hides it.
     shown: bool,
     bash: Option<(Entity<BashViewerView>, Subscription)>,
@@ -76,6 +83,10 @@ impl WindowRail {
     /// The chat's status line.
     pub(crate) fn status(&self) -> Option<Entity<StatusLineView>> {
         self.status.clone()
+    }
+
+    pub(crate) fn goal(&self) -> Option<Entity<GoalBannerView>> {
+        self.goal.clone()
     }
 
     pub(crate) fn bash(&self) -> Option<Entity<BashViewerView>> {
@@ -136,6 +147,7 @@ pub(crate) fn sync(shell: &Shell, pane: &Pane, window: &mut Window, cx: &mut Con
             .into_iter()
             .filter_map(|k| shell.store().get(&k).map(|v| (k.clone(), v.to_owned())))
             .collect(),
+        goal_hidden: shell.goal_prompt_hidden(),
         fixture: shell.fixture_rail(),
     };
     view.update(cx, |v, cx| v.sync_rail(host, shown, window, cx));
@@ -185,6 +197,14 @@ impl DetachedChatWindow {
                 cx.notify();
             }
         }
+        if let Some(g) = &self.rail.goal {
+            let size = self.chat_size();
+            g.update(cx, |g, cx| {
+                g.set_theme(theme, cx);
+                g.set_chat_size(size, cx);
+                g.sync_hidden(host.goal_hidden, cx);
+            });
+        }
         if let Some((v, _)) = &self.rail.bash {
             v.update(cx, |v, cx| v.set_theme(theme, cx));
         }
@@ -228,6 +248,14 @@ impl DetachedChatWindow {
             window,
             |this: &mut Self, _, ev: &RailEvent, window, cx| this.on_rail_event(ev, window, cx),
         ));
+        let hidden = host.goal_hidden.then_some("1");
+        let goal = cx.new(|cx| GoalBannerView::new(target.clone(), theme, hidden, cx));
+        self.rail._subs.push(cx.subscribe_in(
+            &goal,
+            window,
+            |this: &mut Self, _, ev: &RailEvent, window, cx| this.on_rail_event(ev, window, cx),
+        ));
+        self.rail.goal = Some(goal);
         self.rail.target = Some(target);
         self.rail.rail = Some(rail);
         cx.notify();
@@ -336,7 +364,7 @@ impl DetachedChatWindow {
 impl Shell {
     /// A rail over the fixture's transcripts for another window, where the
     /// main one has one.
-    fn fixture_rail(&self) -> Option<Arc<dyn RailTarget>> {
+    pub(crate) fn fixture_rail(&self) -> Option<Arc<dyn RailTarget>> {
         self.rail_target.as_ref()?;
         let status = self.status_target.clone()?;
         Some(FixtureShellRail::new(self.transcripts.clone(), status))
@@ -346,6 +374,8 @@ impl Shell {
     fn set_rail_pref(&mut self, key: &str, value: &str, cx: &mut Context<Self>) {
         if key == ACTIVITY_PANEL_COLLAPSED_KEY {
             self.set_activity_panel_collapsed(value == "1", cx);
+        } else if key == GOAL_HIDDEN_KEY {
+            self.set_goal_banner_hidden(value == "1", cx);
         } else {
             self.store.set(key, value);
         }

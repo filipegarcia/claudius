@@ -915,6 +915,12 @@ impl ComposerView {
         cx.notify();
     }
 
+    /// Another field was opened by what was just sent, and keeps the caret: in
+    /// the page its frame comes after the send's.
+    pub fn give_up_focus(&mut self) {
+        self.pending_focus.cancel();
+    }
+
     /// The chat page the composer is drawn on (U07n): the workspace whose
     /// chat route shows it, `None` on any other route. ChatSurface is the
     /// page of `app/[workspaceId]/page.tsx`, so leaving it for another

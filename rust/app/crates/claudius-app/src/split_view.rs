@@ -19,6 +19,7 @@ use std::sync::Arc;
 use claudius_chat::{TranscriptSource, TranscriptView};
 use claudius_client::effect::Effect as ChatEffect;
 use claudius_composer::ComposerView;
+use claudius_panels::{GoalBannerView, RailEvent, RailTarget};
 use claudius_prompts::{ChatPrompts, PromptSource};
 use futures::StreamExt as _;
 use gpui_kit::{
@@ -27,6 +28,7 @@ use gpui_kit::{
 
 use crate::chat::{ChatPage, ChatSync, LiveChat};
 use crate::pane::{Claim, PaneId};
+use crate::rail::LiveRail;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{ChatSlot, PAGE_ORIGIN, Shell};
 use crate::tab_store::TabPage;
@@ -178,6 +180,8 @@ pub(crate) struct SplitPaneState {
     pub(crate) status: crate::status::LiveStatus,
     pub(crate) status_view: Option<Entity<claudius_status::StatusLineView>>,
     pub(crate) status_subs: Vec<Subscription>,
+    /// The session header's goal row, and what it reads.
+    pub(crate) goal: Option<SplitGoal>,
     /// The pane's own dictation.
     pub(crate) voice: crate::composer_host::PaneVoice,
     /// Subscription to the split composer's slash/host events.
@@ -194,7 +198,17 @@ pub(crate) struct SplitPaneState {
     pub(crate) claim: Option<Claim>,
 }
 
+pub(crate) struct SplitGoal {
+    view: Entity<GoalBannerView>,
+    target: Arc<dyn RailTarget>,
+    _sub: Subscription,
+}
+
 impl SplitPaneState {
+    pub(crate) fn goal_view(&self) -> Option<Entity<GoalBannerView>> {
+        self.goal.as_ref().map(|g| g.view.clone())
+    }
+
     /// Current effective split ratio: live drag ratio if dragging, else stored.
     pub(crate) fn effective_ratio(&self, stored: f64) -> f64 {
         self.drag_ratio.unwrap_or(stored)
@@ -780,6 +794,7 @@ impl Shell {
             // Closed, or off the chat page: PromptInput unmounted (GF393).
             // What it held goes to its session's draft, and its overlay goes.
             self.close_overlay_of(PaneId::Split, cx);
+            self.split.goal = None;
             if let Some(c) = &self.split.composer {
                 c.update(cx, |c, cx| {
                     c.set_page(None, window, cx);
@@ -789,6 +804,7 @@ impl Shell {
             return;
         }
         self.sync_split_status(window, cx);
+        self.sync_split_goal(window, cx);
         self.sync_split_chat_view(cx);
         self.sync_split_composer(window, cx);
         self.sync_split_chat_prompts(cx);
@@ -828,6 +844,42 @@ impl Shell {
             cx.observe(&view, |_, _, cx| cx.notify()),
         ];
         self.split.status_view = Some(view);
+    }
+
+    /// The pane's goal row over its own chat, as `sync_rail_view` keeps the
+    /// main pane's.
+    fn sync_split_goal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.split_chat_tab();
+        let (theme, size) = (self.theme, self.chat_size());
+        let hidden = self.goal_prompt_hidden();
+        if let Some(g) = &self.split.goal {
+            g.target.show(tab.as_deref());
+            return g.view.update(cx, |g, cx| {
+                g.set_theme(theme, cx);
+                g.set_chat_size(size, cx);
+                g.sync_hidden(hidden, cx);
+            });
+        }
+        let target: Arc<dyn RailTarget> = match self.split.live_composer.clone() {
+            Some(c) => Arc::new(LiveRail::new(self.split.status.clone(), Some(c))),
+            None => match self.fixture_rail() {
+                Some(t) => t,
+                None => return,
+            },
+        };
+        target.show(tab.as_deref());
+        let (t, hidden) = (target.clone(), hidden.then_some("1"));
+        let view = cx.new(|cx| {
+            let mut g = GoalBannerView::new(t, theme, hidden, cx);
+            g.set_chat_size(size, cx);
+            g
+        });
+        let _sub = cx.subscribe_in(&view, window, |this, _, ev, _, cx| match ev {
+            RailEvent::Pref { value, .. } => this.set_goal_banner_hidden(value == "1", cx),
+            RailEvent::Toast(text) => this.pane_toast(PaneId::Split, text.clone(), None, cx),
+            _ => {}
+        });
+        self.split.goal = Some(SplitGoal { view, target, _sub });
     }
 
     fn sync_split_chat_view(&mut self, cx: &mut Context<Self>) {

@@ -32,6 +32,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -62,7 +63,7 @@ use gpui_kit::{
 use serde_json::Value;
 
 use crate::chat::AppEnv;
-use crate::chat_banners::{SM_BREAKPOINT_PX, read_bound};
+use crate::chat_banners::SM_BREAKPOINT_PX;
 use crate::nav::FocusLevel;
 use crate::notice_host::NoticeHost;
 use crate::pane::{Pane, PaneId};
@@ -528,29 +529,88 @@ pub(crate) fn feedback_facts(this: &Shell, at: PaneId) -> Option<FeedbackFacts> 
     })
 }
 
+/// One pane's `RecapBanner`: the title's inline rename, and the hover.
+#[derive(Default)]
+struct Recap {
+    editing: bool,
+    /// What the title field was filled with, and what it held last.
+    filled: String,
+    draft: String,
+    /// The tab whose title the open editor holds.
+    tab: Option<String>,
+    /// A rename waiting for its reply (`await onRename(value)`): the editor
+    /// stays open, and whether Enter sent it (the composer takes the focus).
+    saving: Option<bool>,
+    input: Option<Entity<InputState>>,
+    _sub: Option<Subscription>,
+    save_err: Option<String>,
+    seen_nonce: u64,
+    pending_focus_composer: bool,
+    focus: Option<RecapFocus>,
+    reveal: RecapReveal,
+}
+
+impl Recap {
+    fn close(&mut self, focus_composer: bool) {
+        self.editing = false;
+        self.saving = None;
+        self.save_err = None;
+        self.pending_focus_composer = focus_composer;
+    }
+}
+
+/// What a pane's session header shows that the shell knows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct RecapFacts {
+    /// The header is drawn at all.
+    shown: bool,
+    editing: bool,
+    save_err: Option<String>,
+    input: Option<Entity<InputState>>,
+    focus: Option<RecapFocus>,
+    reveal: RecapReveal,
+    /// `useGoalBannerHidden`.
+    goal_hidden: bool,
+}
+
+impl RecapFacts {
+    pub(crate) fn editing(&self) -> bool {
+        self.editing
+    }
+}
+
+/// `at`'s session header.
+pub(crate) fn recap_facts(this: &Shell, at: PaneId, cx: &App) -> RecapFacts {
+    let goal_hidden = this
+        .goal_view_in(at, cx)
+        .map(|g| g.read(cx).hidden())
+        .unwrap_or_else(|| this.goal_prompt_hidden());
+    let facts = RecapFacts {
+        shown: this.session_header_shown(at),
+        goal_hidden,
+        ..RecapFacts::default()
+    };
+    let Some(r) = this.surface_banners.recap.get(&at) else {
+        return facts;
+    };
+    RecapFacts {
+        editing: r.editing,
+        save_err: r.save_err.clone(),
+        input: r.input.clone(),
+        focus: r.focus.clone(),
+        reveal: r.reveal.clone(),
+        ..facts
+    }
+}
+
 /// Shell-owned interactive state for the U26 chat surface banners.
 #[derive(Default)]
 pub struct SurfaceBanners {
     width: Pixels,
     sink: Option<SurfaceBannerSink>,
     now_ms: Option<f64>,
-    // RecapBanner inline rename state
-    recap_editing: bool,
-    /// What the title field was filled with, and what it held last.
-    recap_filled: String,
-    recap_draft: String,
-    /// The tab whose title the open editor holds.
-    recap_tab: Option<String>,
-    /// A rename waiting for its reply (`await onRename(value)`): the editor
-    /// stays open, and whether Enter sent it (the composer takes the focus).
-    recap_saving: Option<bool>,
-    recap_input: Option<Entity<InputState>>,
-    _recap_sub: Option<Subscription>,
-    recap_save_err: Option<String>,
-    recap_seen_nonce: u64,
-    recap_pending_focus_composer: bool,
-    recap_focus: Option<RecapFocus>,
-    recap_reveal: RecapReveal,
+    /// Each pane's `RecapBanner`.
+    recap: HashMap<PaneId, Recap>,
     // TodosAutoClearedToast auto-dismiss timer (per pane, for payload.id)
     todos_cleared_timer: HashMap<PaneId, (i64, Task<()>)>,
     /// Each pane's `FeedbackBanner`.
@@ -591,7 +651,7 @@ pub struct RecapRevealSnapshot {
 
 /// Hover and 150 ms opacity transition state for `RecapBanner`'s reveal
 /// controls (`RecapBanner.tsx:257, :275, :287`, U21p2a).
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct RecapReveal {
     row_hovered: bool,
     pencil_hovered: bool,
@@ -599,7 +659,26 @@ struct RecapReveal {
     pencil: TransitionState<f32>,
     chip: TransitionState<f32>,
     goal: TransitionState<f32>,
-    last: Cell<Option<RecapRevealSnapshot>>,
+    last: Rc<Cell<Option<RecapRevealSnapshot>>>,
+}
+
+/// The transitions are their row's own, drawn or not: two differ by what is
+/// hovered.
+impl PartialEq for RecapReveal {
+    fn eq(&self, o: &Self) -> bool {
+        let hovered = |r: &Self| (r.row_hovered, r.pencil_hovered, r.goal_hovered);
+        hovered(self) == hovered(o)
+    }
+}
+
+impl std::fmt::Debug for RecapReveal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecapReveal")
+            .field("row_hovered", &self.row_hovered)
+            .field("pencil_hovered", &self.pencil_hovered)
+            .field("goal_hovered", &self.goal_hovered)
+            .finish()
+    }
 }
 
 /// The focus handles of `RecapBanner`'s three controls (the title, the
@@ -609,6 +688,7 @@ struct RecapReveal {
 /// that tracked a handle would take the focus on a press of its padding
 /// (GPUI focuses a tracked element on mouse down), where the page's row,
 /// a plain div, takes none.
+#[derive(Clone, Debug, PartialEq)]
 struct RecapFocus {
     title: FocusHandle,
     pencil: FocusHandle,
@@ -739,35 +819,58 @@ pub(crate) fn todos_expanded(this: &Shell) -> bool {
 /// and `TokenExpiringPanel` mount timestamp.
 pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     this.surface_banners.width = window.viewport_size().width;
-    if this.surface_banners.recap_focus.is_none() {
-        this.surface_banners.recap_focus = Some(RecapFocus::new(cx));
-    }
-    // 1. Focus composer after a committed Enter rename (deferred one frame).
-    if this.surface_banners.recap_pending_focus_composer {
-        this.surface_banners.recap_pending_focus_composer = false;
-        if let Some(c) = this.composer() {
-            let handle = c.read(cx).focus_handle(cx);
-            window.focus(&handle, cx);
-        }
-    }
-
-    // 2. `session.focusTitle` nonce bump -> open RecapBanner inline editor.
-    let nonce = this.title_edit_nonce();
-    if nonce != this.surface_banners.recap_seen_nonce {
-        this.surface_banners.recap_seen_nonce = nonce;
-        if nonce > 0 && this.chat_tab().is_some() {
-            this.start_recap_edit(window, cx);
-        }
-    }
-
-    let tab = this.chat_tab();
-    // `RecapBanner` is its chat's: another tab or page closes the editor.
-    if this.surface_banners.recap_editing && this.surface_banners.recap_tab != tab {
-        this.cancel_recap_edit(cx);
-    }
-    // 3. FeedbackBanner.
     for at in [PaneId::Main, PaneId::Split] {
+        sync_recap(this, at, window, cx);
         sync_feedback(this, at, window, cx);
+    }
+}
+
+/// `at`'s `RecapBanner`, in its `window`: the composer's focus after a
+/// rename, `titleEditNonce`, and an editor whose chat is gone.
+pub(crate) fn sync_recap(
+    this: &mut Shell,
+    at: PaneId,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let pane = this.pane(at, cx).filter(|p| p.tab.is_some());
+    if pane.is_none() && at != PaneId::Main {
+        this.surface_banners.recap.remove(&at);
+        return;
+    }
+    let nonce = match at {
+        PaneId::Main => this.title_edit_nonce(),
+        PaneId::Split => this.split_title_edit_nonce(),
+        PaneId::Window(_) => 0,
+    };
+    let shown = this.session_header_shown(at);
+    let (tab, composer) = pane.map_or((None, None), |p| (p.tab, p.composer));
+    let recap = this.surface_banners.recap.entry(at).or_insert_with(|| {
+        // `useState(openEditNonce)`: one from before the header came opens
+        // nothing.
+        Recap {
+            seen_nonce: nonce,
+            ..Recap::default()
+        }
+    });
+    recap.focus.get_or_insert_with(|| RecapFocus::new(cx));
+    // Focus the composer after a committed Enter rename (deferred one frame).
+    if std::mem::take(&mut recap.pending_focus_composer)
+        && let Some(c) = composer
+    {
+        let handle = c.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    }
+    // `session.focusTitle` nonce bump -> open RecapBanner inline editor.
+    let asked = nonce != recap.seen_nonce;
+    recap.seen_nonce = nonce;
+    // `RecapBanner` is its chat's: another tab or page closes the editor.
+    if recap.editing && (recap.tab != tab || !shown) {
+        recap.close(false);
+        cx.notify();
+    }
+    if asked && shown && tab.is_some() {
+        this.start_recap_edit_in(at, window, cx);
     }
 }
 
@@ -929,7 +1032,7 @@ pub(crate) fn on_action_resolved(
         return;
     };
     match action {
-        Action::RenameTitle => this.resolve_recap_rename(value, cx),
+        Action::RenameTitle => this.resolve_recap_rename_in(at, value, cx),
         Action::SubmitFeedback => {
             let res = FeedbackResult {
                 ok: value.get("ok").and_then(Value::as_bool).unwrap_or(false),
@@ -969,6 +1072,7 @@ impl SurfaceBanners {
         self.todos_cleared_timer.remove(&at);
         self.token_expiring_mounted_at.remove(&at);
         self.feedback.remove(&at);
+        self.recap.remove(&at);
     }
 }
 
@@ -1015,31 +1119,26 @@ impl Shell {
     /// that worked closes the editor and shows its warning; one that failed
     /// keeps the editor open with the typed name and the error.
     pub fn resolve_recap_rename(&mut self, value: &Value, cx: &mut Context<Self>) {
-        let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(false);
-        let saving = self.surface_banners.recap_saving.take();
-        if ok {
-            if let Some(w) = value.get("warning").filter(|w| truthy(w)) {
-                self.chat_toast_for(rename_toast_text(Some(w)), Some(WARNING_TOAST_MS), cx);
-            }
-            if let Some(focus_composer) = saving {
-                self.close_recap_edit(focus_composer);
-            }
-        } else if saving.is_some() {
-            let err = value
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("Failed to rename")
-                .to_owned();
-            self.surface_banners.recap_save_err = Some(err);
-        }
-        cx.notify();
+        self.resolve_recap_rename_in(PaneId::Main, value, cx);
     }
 
-    fn close_recap_edit(&mut self, focus_composer: bool) {
-        self.surface_banners.recap_editing = false;
-        self.surface_banners.recap_saving = None;
-        self.surface_banners.recap_save_err = None;
-        self.surface_banners.recap_pending_focus_composer = focus_composer;
+    fn resolve_recap_rename_in(&mut self, at: PaneId, value: &Value, cx: &mut Context<Self>) {
+        let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(false);
+        if ok && let Some(w) = value.get("warning").filter(|w| truthy(w)) {
+            self.pane_toast(at, rename_toast_text(Some(w)), Some(WARNING_TOAST_MS), cx);
+        }
+        // A pane that closed meanwhile has none.
+        if let Some(recap) = self.surface_banners.recap.get_mut(&at)
+            && let Some(focus_composer) = recap.saving.take()
+        {
+            if ok {
+                recap.close(focus_composer);
+            } else {
+                let err = value.get("error").and_then(Value::as_str);
+                recap.save_err = Some(err.unwrap_or("Failed to rename").to_owned());
+            }
+        }
+        self.notices_changed(at, cx);
     }
 
     /// Runs a surface banner action on the sink (tests) or bound live chat;
@@ -1100,14 +1199,41 @@ impl Shell {
         taken
     }
 
+    /// Whether `at`'s chat has its session header: zen hides it, and so can
+    /// the main window's screenshots (T07b3e, T07b2b1).
+    pub(crate) fn session_header_shown(&self, at: PaneId) -> bool {
+        match at {
+            PaneId::Window(_) => self.state.focus() != FocusLevel::Zen,
+            _ => self.state.effective_focus() != FocusLevel::Zen && !self.session_header_hidden,
+        }
+    }
+
+    /// `session.sessionTitle` in `at`.
+    fn title_in(&self, at: PaneId, cx: &App) -> String {
+        self.pane(at, cx)
+            .and_then(|p| p.read(|s| s.session_title.as_str().map(str::to_owned)))
+            .flatten()
+            .unwrap_or_default()
+    }
+
     /// Opens the inline session title editor in `RecapBanner`.
     pub fn start_recap_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self
-            .chat_tab()
-            .and_then(|t| read_bound(self, &t, |s| s.session_title.as_str().map(str::to_owned)))
-            .flatten()
-            .unwrap_or_default();
-        let input = match &self.surface_banners.recap_input {
+        self.start_recap_edit_in(PaneId::Main, window, cx);
+    }
+
+    /// [`Self::start_recap_edit`] in `at`, whose window is `window`.
+    pub(crate) fn start_recap_edit_in(
+        &mut self,
+        at: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.pane(at, cx).map(|p| p.tab) else {
+            return;
+        };
+        let current = self.title_in(at, cx);
+        let recap = self.surface_banners.recap.entry(at).or_default();
+        let input = match &recap.input {
             Some(e) => {
                 e.update(cx, |e, cx| e.set_value(current, window, cx));
                 e.clone()
@@ -1121,45 +1247,50 @@ impl Shell {
                 let sub = cx.subscribe_in(
                     &e,
                     window,
-                    |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
+                    move |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
                         InputEvent::PressEnter { shift: false, .. } => {
-                            this.commit_recap_edit(true, cx);
+                            this.commit_recap_edit_in(at, true, cx);
                         }
-                        InputEvent::Blur if this.surface_banners.recap_editing => {
-                            this.commit_recap_edit(false, cx);
+                        InputEvent::Blur if this.recap_editing_in(at) => {
+                            this.commit_recap_edit_in(at, false, cx);
                         }
-                        InputEvent::Change => this.limit_recap_draft(window, cx),
-                        InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                        InputEvent::Change => this.limit_recap_draft(at, window, cx),
+                        InputEvent::Focus | InputEvent::Blur => {
+                            cx.notify();
+                            window.refresh();
+                        }
                         _ => {}
                     },
                 );
-                self.surface_banners._recap_sub = Some(sub);
-                self.surface_banners.recap_input = Some(e.clone());
+                recap._sub = Some(sub);
+                recap.input = Some(e.clone());
                 e
             }
         };
         // As the box shows it: a one-line field drops line breaks.
         let filled = input.read(cx).value().to_string();
-        self.surface_banners.recap_draft.clone_from(&filled);
-        self.surface_banners.recap_filled = filled;
-        self.surface_banners.recap_editing = true;
-        self.surface_banners.recap_tab = self.chat_tab();
-        self.surface_banners.recap_saving = None;
-        self.surface_banners.recap_save_err = None;
-        self.surface_banners.recap_reveal.pencil_hovered = false;
-        self.surface_banners.recap_reveal.goal_hovered = false;
+        recap.close(false);
+        recap.draft.clone_from(&filled);
+        recap.filled = filled;
+        recap.editing = true;
+        recap.tab = tab;
+        recap.reveal.pencil_hovered = false;
+        recap.reveal.goal_hovered = false;
         // The old title selected, so typing replaces it (GF278).
         input.update(cx, |e, cx| {
             e.focus(window, cx);
             e.select_all(window, cx);
         });
-        cx.notify();
+        self.notices_changed(at, cx);
     }
 
     /// The title field's `maxLength={120}`: what is typed or pasted is cut
     /// to fit; a longer title that was already there isn't.
-    fn limit_recap_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = self.surface_banners.recap_input.clone() else {
+    fn limit_recap_draft(&mut self, at: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(recap) = self.surface_banners.recap.get_mut(&at) else {
+            return;
+        };
+        let Some(input) = recap.input.clone() else {
             return;
         };
         let (value, caret, composing) = input.update(cx, |e, cx| {
@@ -1170,12 +1301,7 @@ impl Shell {
         if composing {
             return;
         }
-        let kept = match cut_to_fit(
-            &self.surface_banners.recap_draft,
-            &value,
-            caret,
-            RECAP_MAX_UNITS,
-        ) {
+        let kept = match cut_to_fit(&recap.draft, &value, caret, RECAP_MAX_UNITS) {
             Some((cut, caret)) => {
                 input.update(cx, |e, cx| {
                     e.set_value(cut.clone(), window, cx);
@@ -1185,89 +1311,136 @@ impl Shell {
             }
             None => value,
         };
-        self.surface_banners.recap_draft = kept;
+        recap.draft = kept;
     }
 
     /// Cancels the inline title editor (`Escape`).
     pub fn cancel_recap_edit(&mut self, cx: &mut Context<Self>) {
-        self.close_recap_edit(false);
-        cx.notify();
+        self.cancel_recap_edit_in(PaneId::Main, cx);
+    }
+
+    pub(crate) fn cancel_recap_edit_in(&mut self, at: PaneId, cx: &mut Context<Self>) {
+        self.close_recap_edit(at, false, cx);
+    }
+
+    fn close_recap_edit(&mut self, at: PaneId, focus_composer: bool, cx: &mut Context<Self>) {
+        if let Some(recap) = self.surface_banners.recap.get_mut(&at) {
+            recap.close(focus_composer);
+        }
+        self.notices_changed(at, cx);
     }
 
     /// Commits the inline title editor (`Enter` or blur).
     pub fn commit_recap_edit(&mut self, focus_composer: bool, cx: &mut Context<Self>) {
+        self.commit_recap_edit_in(PaneId::Main, focus_composer, cx);
+    }
+
+    fn commit_recap_edit_in(&mut self, at: PaneId, focus_composer: bool, cx: &mut Context<Self>) {
+        let tab = self.pane(at, cx).and_then(|p| p.tab);
+        let current = self.title_in(at, cx);
+        let Some(recap) = self.surface_banners.recap.get_mut(&at) else {
+            return;
+        };
         // The title already shows the name being saved: a blur meanwhile
         // must not read as "unchanged".
-        if self.surface_banners.recap_saving.is_some() {
+        if recap.saving.is_some() {
             return;
         }
-        if self.surface_banners.recap_tab != self.chat_tab() {
-            self.cancel_recap_edit(cx);
-            return;
+        if recap.tab != tab {
+            return self.close_recap_edit(at, false, cx);
         }
-        let draft = self
-            .surface_banners
-            .recap_input
+        let draft = recap
+            .input
             .as_ref()
             .map(|i| i.read(cx).value().to_string())
             .unwrap_or_default();
-        // Left as it was: nothing to save, however long or oddly spaced.
-        if draft == self.surface_banners.recap_filled {
-            self.close_recap_edit(focus_composer);
-            cx.notify();
-            return;
-        }
         let trimmed = claudius_agent::js::trim(&draft).to_owned();
-        let current = self
-            .chat_tab()
-            .and_then(|t| read_bound(self, &t, |s| s.session_title.as_str().map(str::to_owned)))
-            .flatten()
-            .unwrap_or_default();
-        if trimmed.is_empty() || trimmed == current {
-            self.close_recap_edit(focus_composer);
-            cx.notify();
-            return;
+        // Left as it was: nothing to save, however long or oddly spaced.
+        if draft == recap.filled || trimmed.is_empty() || trimmed == current {
+            return self.close_recap_edit(at, focus_composer, cx);
         }
-        self.surface_banners.recap_save_err = None;
-        self.surface_banners.recap_saving = Some(focus_composer);
-        if !self.surface_banner_act(SurfaceBannerAct::RenameTitle(trimmed), cx) {
-            self.close_recap_edit(false);
+        recap.save_err = None;
+        recap.saving = Some(focus_composer);
+        if !self.surface_banner_act_in(at, SurfaceBannerAct::RenameTitle(trimmed), cx) {
+            return self.close_recap_edit(at, false, cx);
         }
+        self.notices_changed(at, cx);
     }
 
     /// What the title field holds.
     pub fn recap_draft(&self, cx: &App) -> String {
-        let input = self.surface_banners.recap_input.as_ref();
+        let recap = self.surface_banners.recap.get(&PaneId::Main);
+        let input = recap.and_then(|r| r.input.as_ref());
         input.map_or_else(String::new, |i| i.read(cx).value().to_string())
     }
 
     /// Whether `RecapBanner` is currently in inline edit mode.
     pub fn recap_editing(&self) -> bool {
-        self.surface_banners.recap_editing
+        self.recap_editing_in(PaneId::Main)
+    }
+
+    pub fn recap_editing_in(&self, at: PaneId) -> bool {
+        let recap = self.surface_banners.recap.get(&at);
+        recap.is_some_and(|r| r.editing)
     }
 
     /// Whether the keyboard is on one of `RecapBanner`'s controls: the
     /// row's `:focus-within`, which shows the chord chip.
     pub fn recap_focus_within(&self, window: &Window) -> bool {
-        self.surface_banners
-            .recap_focus
-            .as_ref()
+        let recap = self.surface_banners.recap.get(&PaneId::Main);
+        recap
+            .and_then(|r| r.focus.as_ref())
             .is_some_and(|f| f.within(window))
     }
 
     /// Last sampled `RecapBanner` reveal opacities and icon hover colours
     /// (U21p2a, tests).
     pub fn recap_reveal(&self) -> Option<RecapRevealSnapshot> {
-        self.surface_banners.recap_reveal.last.get()
+        let recap = self.surface_banners.recap.get(&PaneId::Main)?;
+        recap.reveal.last.get()
     }
 
     /// Sets the `RecapBanner` input draft (tests).
     pub fn set_recap_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(e) = &self.surface_banners.recap_input {
+        let recap = self.surface_banners.recap.entry(PaneId::Main).or_default();
+        if let Some(e) = &recap.input {
             let t = text.to_owned();
-            self.surface_banners.recap_draft.clone_from(&t);
+            recap.draft.clone_from(&t);
             e.update(cx, |e, cx| e.set_value(t, window, cx));
         }
+    }
+
+    /// The pointer came over one of the title row's parts, or left it.
+    fn recap_hover(
+        &mut self,
+        at: PaneId,
+        part: fn(&mut RecapReveal) -> &mut bool,
+        hovered: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(recap) = self.surface_banners.recap.get_mut(&at)
+            && std::mem::replace(part(&mut recap.reveal), hovered) != hovered
+        {
+            self.notices_changed(at, cx);
+        }
+    }
+
+    /// `at`'s goal row, once it is made.
+    pub fn goal_view_in(
+        &self,
+        at: PaneId,
+        cx: &App,
+    ) -> Option<Entity<claudius_panels::GoalBannerView>> {
+        match at {
+            PaneId::Main => self.goal_view(),
+            PaneId::Split => self.split.goal_view(),
+            PaneId::Window(id) => self.detached_view(id)?.read(cx).rail.goal(),
+        }
+    }
+
+    /// `claudius.goalBannerHidden`.
+    pub(crate) fn goal_prompt_hidden(&self) -> bool {
+        self.store.get(claudius_panels::goal::GOAL_HIDDEN_KEY) == Some("1")
     }
 
     /// `useGoalBannerHidden`'s `setHidden` (useGoalBannerHidden.ts:44-53),
@@ -1276,8 +1449,8 @@ impl Shell {
     /// (its [`claudius_panels::RailEvent::Pref`]), the title row's "show
     /// goal" and Settings' checkbox (GoalBannerSection.tsx:36). Then the
     /// readers re-read, as the hook's same-tab event makes them: the
-    /// mounted goal row (`goal_view`, made once per shell), and the title
-    /// row on this render.
+    /// mounted goal row (`goal_view`, made once per shell), the title row on
+    /// this render, and the other panes' as they are brought in step.
     pub fn set_goal_banner_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         let key = claudius_panels::goal::GOAL_HIDDEN_KEY;
         if hidden {
@@ -1286,18 +1459,28 @@ impl Shell {
             self.store.remove(key);
         }
         if let Some(g) = self.goal_view() {
-            g.update(cx, |g, cx| g.set_hidden(hidden, cx));
+            g.update(cx, |g, cx| g.sync_hidden(hidden, cx));
         }
         cx.notify();
+        let windows: Vec<_> = self.detached_chats.values().map(|e| e.window).collect();
+        for window in windows {
+            self.tell_pop_out(window, cx);
+        }
     }
 
     /// Click on `RecapBanner`'s "show goal" button: un-hides the goal banner
     /// and opens its inline editor immediately (ChatSurface.tsx:2536-2545).
     pub fn show_goal_from_recap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.surface_banners.recap_reveal.goal_hovered = false;
-        self.surface_banners.recap_reveal.goal = TransitionState::default();
+        self.show_goal_in(PaneId::Main, window, cx);
+    }
+
+    fn show_goal_in(&mut self, at: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(recap) = self.surface_banners.recap.get_mut(&at) {
+            recap.reveal.goal_hovered = false;
+            recap.reveal.goal = TransitionState::default();
+        }
         self.set_goal_banner_hidden(false, cx);
-        if let Some(g) = self.goal_view() {
+        if let Some(g) = self.goal_view_in(at, cx) {
             g.update(cx, |g, cx| g.open_editor(window, cx));
         }
     }
@@ -1538,39 +1721,40 @@ pub(crate) fn loading_bar_el(p: &Pane, h: &NoticeHost) -> AnyElement {
 }
 
 /// `session-header` (`ChatSurface.tsx:2527-2568`): `RecapBanner` + `GoalBanner`
-/// sharing one border and background, hidden in Zen mode (and while
-/// [`Shell::set_chat_chrome_hidden`] leaves it out).
+/// sharing one border and background, over each pane's own session; hidden
+/// in Zen mode (and while [`Shell::set_chat_chrome_hidden`] leaves it out).
 pub(crate) fn session_header_el(
-    this: &Shell,
-    tab: &str,
-    goal_el: Option<AnyElement>,
+    p: &Pane,
+    h: &NoticeHost,
+    goal: Option<&Entity<claudius_panels::GoalBannerView>>,
     window: &mut Window,
-    cx: &mut Context<Shell>,
+    cx: &mut App,
 ) -> Option<AnyElement> {
-    // Zen hides it, and so can the screenshots (T07b3e, T07b2b1).
-    if this.state.effective_focus() == FocusLevel::Zen || this.session_header_hidden {
+    let facts = &h.facts.recap;
+    if !facts.shown {
         return None;
     }
-    let (session_id, title, has_goal) = read_bound(this, tab, |s| {
-        let sid = s.session_id.clone().filter(|id| !id.is_empty());
+    let (title, has_goal) = p.read(|s| {
         let title = s
             .session_title
             .as_str()
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .map(str::to_owned);
-        (sid, title, s.goal.is_some())
+        (title, s.goal.is_some())
     })?;
-    let _sid = session_id.or_else(|| Some(tab.to_owned()))?;
-    let goal_hidden = this
-        .goal_view()
-        .map(|g| g.read(cx).hidden())
-        .unwrap_or_else(|| this.store.get(claudius_panels::goal::GOAL_HIDDEN_KEY) == Some("1"));
+    // The goal row of the session shown here: a chat on its way to another
+    // has none yet.
+    let goal = goal.filter(|_| {
+        let chat = p.chat.as_ref();
+        chat.is_none_or(|c| c.shown_session().as_deref() == p.tab.as_deref())
+    });
+    let goal_hidden = facts.goal_hidden;
     let goal_row_below = has_goal || !goal_hidden;
     let show_goal = !has_goal && goal_hidden;
 
-    let c = Colors::of(this.theme);
-    let col = chat_col(this);
+    let c = Colors::of(h.theme);
+    let col = h.col();
     let rename_shortcut = shortcuts::active(cx)
         .resolve("session.focusTitle")
         .map(|b| shortcuts::format_binding(b, cfg!(target_os = "macos")));
@@ -1579,23 +1763,18 @@ pub(crate) fn session_header_el(
         .map(|s| format!(" ({s})"))
         .unwrap_or_default();
     let has_title = title.is_some();
-    let editing = this.surface_banners.recap_editing;
-    let focus = this.surface_banners.recap_focus.as_ref();
+    let editing = facts.editing;
+    let focus = facts.focus.as_ref();
     let focus_within = focus.is_some_and(|f| f.within(window));
     let pencil_focused = focus.is_some_and(|f| f.pencil.is_focused(window));
     let goal_focused = focus.is_some_and(|f| f.goal.is_focused(window));
-    let reveal = &this.surface_banners.recap_reveal;
+    let reveal = &facts.reveal;
     let row_hovered = reveal.row_hovered;
 
     let mut inner = div()
         .id(RECAP_ROW_GROUP)
         .group(RECAP_ROW_GROUP)
-        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-            if this.surface_banners.recap_reveal.row_hovered != *hovered {
-                this.surface_banners.recap_reveal.row_hovered = *hovered;
-                cx.notify();
-            }
-        }))
+        .on_hover(hover(h, |r| &mut r.row_hovered))
         .mx_auto()
         .w_full()
         .max_w(col)
@@ -1619,8 +1798,8 @@ pub(crate) fn session_header_el(
         );
 
     if editing {
-        if let Some(input) = &this.surface_banners.recap_input {
-            let err_border = this.surface_banners.recap_save_err.is_some();
+        if let Some(input) = &facts.input {
+            let err_border = facts.save_err.is_some();
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             inner = inner.child(
                 div()
@@ -1640,7 +1819,7 @@ pub(crate) fn session_header_el(
                     .child(Input::new(input).small().cleanable(false)),
             );
         }
-        if let Some(err) = &this.surface_banners.recap_save_err {
+        if let Some(err) = &facts.save_err {
             inner = inner.child(
                 div()
                     .debug_selector(|| "recap-title-error".into())
@@ -1748,8 +1927,8 @@ pub(crate) fn session_header_el(
                     })
                     .when(!has_title, |d| d.italic())
                     .tooltip(tip(title_tip))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.start_recap_edit(window, cx);
+                    .on_click(h.on(|s, at, window, cx| {
+                        s.start_recap_edit_in(at, window, cx);
                     }))
                     .child(
                         div()
@@ -1775,16 +1954,11 @@ pub(crate) fn session_header_el(
                         let fg = c.foreground;
                         move |d| d.bg(bg).text_color(fg)
                     })
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        if this.surface_banners.recap_reveal.pencil_hovered != *hovered {
-                            this.surface_banners.recap_reveal.pencil_hovered = *hovered;
-                            cx.notify();
-                        }
-                    }))
+                    .on_hover(hover(h, |r| &mut r.pencil_hovered))
                     .tooltip(tip(format!("{rename_label}{shortcut_suffix}")))
                     .child(icon(IconName::Pencil, 12., pencil_color))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.start_recap_edit(window, cx);
+                    .on_click(h.on(|s, at, window, cx| {
+                        s.start_recap_edit_in(at, window, cx);
                     }))
                     .a11y(),
             );
@@ -1826,16 +2000,11 @@ pub(crate) fn session_header_el(
                         let accent = c.accent;
                         move |d| d.bg(bg).text_color(accent)
                     })
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        if this.surface_banners.recap_reveal.goal_hovered != *hovered {
-                            this.surface_banners.recap_reveal.goal_hovered = *hovered;
-                            cx.notify();
-                        }
-                    }))
+                    .on_hover(hover(h, |r| &mut r.goal_hovered))
                     .tooltip(tip("Set a session goal".into()))
                     .child(icon(IconName::Target, 12., goal_color))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.show_goal_from_recap(window, cx);
+                    .on_click(h.on(|s, at, window, cx| {
+                        s.show_goal_in(at, window, cx);
                     }))
                     .a11y(),
             );
@@ -1852,9 +2021,20 @@ pub(crate) fn session_header_el(
             .border_color(c.border)
             .bg(c.alpha(c.panel_2, 40.))
             .child(recap)
-            .children(goal_el)
+            .children(goal.cloned())
             .into_any_element(),
     )
+}
+
+/// A part of `h`'s title row under the pointer.
+fn hover(
+    h: &NoticeHost,
+    part: fn(&mut RecapReveal) -> &mut bool,
+) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    let (shell, at) = (h.shell.clone(), h.at);
+    move |hovered, _, cx| {
+        let _ = shell.update(cx, |s, cx| s.recap_hover(at, part, *hovered, cx));
+    }
 }
 
 /// 3. `TodosAutoClearedToast` (`ChatSurface.tsx:2569`).

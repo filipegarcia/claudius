@@ -230,6 +230,14 @@ impl GoalBannerView {
         self.refresh(cx);
     }
 
+    /// The stored choice changed elsewhere.
+    pub fn sync_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.hidden != hidden {
+            self.hidden = hidden;
+            self.refresh(cx);
+        }
+    }
+
     /// "Set a session goal", the pencil, and `/goal` with no argument
     /// (`openEditNonce`): the editor over the goal's text, focused.
     pub fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {

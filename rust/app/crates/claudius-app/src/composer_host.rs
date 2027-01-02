@@ -89,8 +89,6 @@ use crate::targets::LiveComposer;
 /// (ChatSurface.tsx:1913).
 pub const SPLIT_ADVISOR: &str = "In the split pane, use /advisor <model> or /advisor off";
 pub const WINDOW_ADVISOR: &str = "In this window, use /advisor <model> or /advisor off";
-/// A bare `/goal` where no goal banner is mounted.
-pub const PANE_GOAL: &str = "Here, use /goal <text> or /goal clear";
 
 /// A host request a seam took.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -832,15 +830,14 @@ impl Shell {
             // `setGoalEditNonce(n + 1)`: the goal banner opens its editor
             // while it is mounted (`session.sessionId && !isZen`,
             // ChatSurface.tsx:2527); a later mount ignores an old nonce.
-            Host::EditGoal if pane != PaneId::Main => {
-                // Neither has the session header yet (GF43).
-                self.pane_toast(pane, PANE_GOAL.into(), None, cx);
-            }
             Host::EditGoal => {
                 if self.state.focus() != FocusLevel::Zen
-                    && let Some(g) = self.goal_view()
+                    && let Some(g) = self.goal_view_in(pane, cx)
                 {
                     g.update(cx, |g, cx| g.open_editor(window, cx));
+                    if let Some(c) = self.pane(pane, cx).and_then(|p| p.composer) {
+                        c.update(cx, |c, _| c.give_up_focus());
+                    }
                 }
             }
         }

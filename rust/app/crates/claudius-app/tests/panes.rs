@@ -34,6 +34,7 @@ use claudius_composer::view::FakeAudio;
 use claudius_git::data::TransportGitData;
 use claudius_notifications::fixture::{FixtureNotificationsData, row as note};
 use claudius_overlays::{OverlaySources, TransportOverlayData};
+use claudius_panels::goal::Banner;
 use claudius_prompts::target::samples;
 use claudius_settings::TransportSettingsData;
 use claudius_status::picker::Pick;
@@ -2048,4 +2049,162 @@ fn a_pick_in_a_pane_whose_session_opens_is_reported() {
             wait(&mut own, "the pick", |_| picks() == 1);
         }
     }
+}
+
+/// The title `at`'s session has.
+fn title(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId) -> Option<String> {
+    cx.read(|cx| {
+        let pane = shell.read(cx).pane(at, cx)?;
+        pane.read(|s| s.session_title.as_str().map(str::to_owned))?
+    })
+}
+
+/// How many new names `id` was sent.
+fn renames(server: &Gated, id: &str) -> usize {
+    let sent = server.seen("POST", "/api/sessions/rename");
+    sent.iter().filter(|r| r.body["sessionId"] == id).count()
+}
+
+/// Who opened its title for renaming.
+fn renaming(shell: &Entity<Shell>, cx: &mut VisualTestContext, ats: [PaneId; 2]) -> [bool; 2] {
+    cx.read(|cx| ats.map(|at| shell.read(cx).recap_editing_in(at)))
+}
+
+/// What the goal row of `at` shows.
+fn goal_row(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId) -> Option<Banner> {
+    cx.read(|cx| {
+        let goal = shell.read(cx).goal_view_in(at, cx)?;
+        goal.read(cx).banner().cloned()
+    })
+}
+
+/// GF1125: the title shortcut and the field it opens are the pane's that has
+/// the keyboard; the name goes to that pane's session, the focus to its box.
+#[test]
+fn each_pane_renames_its_own_session() {
+    let server = Gated::new();
+    each_pane(&server, |shell, cx, own, at| {
+        let names = |id: &str| renames(&server, id);
+        let before = names(B);
+        write(shell, own, at, "");
+        // Escape leaves the name as it is.
+        own.simulate_keystrokes("cmd-alt-t");
+        settle(own);
+        assert_eq!(renaming(shell, own, [PaneId::Main, at]), [false, true]);
+        own.simulate_input("not this");
+        settle(own);
+        own.simulate_keystrokes("escape");
+        settle(own);
+        assert_eq!(renaming(shell, own, [PaneId::Main, at]), [false, false]);
+        assert_eq!(names(B), before);
+
+        write(shell, own, at, "");
+        own.simulate_keystrokes("cmd-alt-t");
+        settle(own);
+        own.simulate_input("Second chat");
+        settle(own);
+        assert!(own.debug_bounds("recap-title-input").is_some());
+        own.simulate_keystrokes("enter");
+        wait(own, "the new name", |cx| {
+            title(shell, cx, at).as_deref() == Some("Second chat")
+                && renaming(shell, cx, [PaneId::Main, at]) == [false, false]
+        });
+        assert_eq!(names(B), before + 1);
+        assert_eq!(names(A), 0);
+        assert!(focused(shell, own, at), "{at:?}");
+        assert_ne!(
+            title(shell, cx, PaneId::Main).as_deref(),
+            Some("Second chat")
+        );
+    });
+}
+
+/// GF1125: a pane has its own goal row: a bare `/goal` opens it, and the goal
+/// and its first message, typed at once, go to that pane's session.
+#[test]
+fn each_pane_sets_its_own_goal() {
+    let server = Gated::new();
+    each_pane(&server, |shell, cx, own, at| {
+        let goals = |id: &str| {
+            let url = format!("/api/sessions/{id}/goal");
+            server.seen("POST", &url).len()
+        };
+        let sent = |id: &str| server.inputs(id).iter().filter(|t| *t == "ship it").count();
+        let before = (goals(B), sent(B));
+        say(shell, own, at, "/goal");
+        wait(own, "the editor", |cx| {
+            matches!(goal_row(shell, cx, at), Some(Banner::Editor { .. }))
+        });
+        assert!(own.debug_bounds("goal-banner-editor").is_some());
+        let main = goal_row(shell, cx, PaneId::Main);
+        assert!(!matches!(main, Some(Banner::Editor { .. })), "{main:?}");
+        own.simulate_input("ship it");
+        settle(own);
+        own.simulate_keystrokes("enter");
+        wait(own, "the goal and its message", |_| {
+            (goals(B), sent(B)) == (before.0 + 1, before.1 + 1)
+        });
+        assert_eq!((goals(A), sent(A)), (0, 0));
+    });
+}
+
+/// GF1125: the cross of one pane's empty goal row hides it in all of them, and
+/// "Set a session goal" brings it back with that pane's editor open.
+#[test]
+fn hiding_the_goal_row_hides_it_in_every_pane() {
+    let server = Gated::new();
+    each_pane(&server, |shell, cx, own, at| {
+        wait(own, "the row", |cx| {
+            goal_row(shell, cx, at) == Some(Banner::Empty)
+        });
+        let goal = own.read(|cx| shell.read(cx).goal_view_in(at, cx).unwrap());
+        goal.update(own, |g, cx| g.set_hidden(true, cx));
+        settle(own);
+        settle(cx);
+        for p in [PaneId::Main, at] {
+            assert_eq!(goal_row(shell, cx, p), Some(Banner::Hidden), "{p:?}");
+        }
+        // Over the row: the button shows on its hover.
+        click(own, "recap-show-goal");
+        settle(own);
+        settle(cx);
+        assert!(matches!(
+            goal_row(shell, own, at),
+            Some(Banner::Editor { .. })
+        ));
+        assert_eq!(goal_row(shell, cx, PaneId::Main), Some(Banner::Empty));
+        let hidden = cx.read(|cx| {
+            let key = claudius_panels::goal::GOAL_HIDDEN_KEY;
+            shell.read(cx).store().get(key).map(str::to_owned)
+        });
+        assert_eq!(hidden, None);
+    });
+}
+
+/// GF1125: what was open in the split pane's header goes with the pane, also
+/// when the shortcut was used before.
+#[test]
+fn a_closed_split_pane_forgets_its_header() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    write(&shell, cx, PaneId::Split, "");
+    cx.simulate_keystrokes("cmd-alt-t");
+    settle(cx);
+    assert_eq!(
+        renaming(&shell, cx, [PaneId::Main, PaneId::Split]),
+        [false, true]
+    );
+    shell.update(cx, |s, cx| s.close_split(cx));
+    settle(cx);
+    assert!(cx.read(|cx| shell.read(cx).goal_view_in(PaneId::Split, cx).is_none()));
+    shell.update(cx, |s, cx| s.open_in_split(B, cx));
+    wait(cx, "the split pane", |cx| {
+        goal_row(&shell, cx, PaneId::Split).is_some()
+    });
+    assert_eq!(
+        renaming(&shell, cx, [PaneId::Main, PaneId::Split]),
+        [false, false]
+    );
+    assert_eq!(renames(&server, B), 0);
 }

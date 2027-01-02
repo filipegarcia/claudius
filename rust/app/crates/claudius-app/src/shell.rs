@@ -950,8 +950,9 @@ impl Shell {
         {
             return;
         }
-        if e.keystroke.key == "escape" && self.recap_editing() {
-            self.cancel_recap_edit(cx);
+        let at = crate::pane::PaneId::from(self.focused_pane());
+        if e.keystroke.key == "escape" && self.recap_editing_in(at) {
+            self.cancel_recap_edit_in(at, cx);
             cx.stop_propagation();
             return;
         }
