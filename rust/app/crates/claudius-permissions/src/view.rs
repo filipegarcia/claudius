@@ -983,7 +983,7 @@ impl PermissionsScreen {
                         .truncate()
                         .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
-                        .child(e),
+                        .child(selectable_line("permissions-error-text", e)),
                 )
             })
             .when(p.loading, |d| {

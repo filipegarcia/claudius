@@ -1915,7 +1915,7 @@ impl MemoryScreen {
                         .min_w_0()
                         .truncate()
                         .text_color(h(step("red-400")))
-                        .child(e),
+                        .child(selectable_line(format!("{}-error-text", pre(section)), e)),
                 )
             })
             .child(

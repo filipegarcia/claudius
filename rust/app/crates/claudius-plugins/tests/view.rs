@@ -37,7 +37,7 @@ use claudius_plugins::view::{
 };
 use gpui::{
     AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, TestDispatcher,
-    VisualTestContext, WindowOptions, px, size,
+    VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -2478,4 +2478,38 @@ fn an_enum_option_is_the_ts_s_select() {
     let (_, _, width, height) = ui.frame(&sel);
     assert_eq!((width, height), (160., 26.));
     assert_eq!(ui.select_text(&sel), (11., 6., 14.));
+}
+
+/// Drags over `selector` from its first character past its last:
+/// what Cmd+C copies.
+fn drag_copy(cx: &mut VisualTestContext, selector: &'static str) -> String {
+    let b = cx.debug_bounds(selector).expect("on screen");
+    let end = b.bottom_right() - point(px(1.), px(2.));
+    cx.simulate_mouse_down(
+        b.origin + point(px(0.), px(2.)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(gpui_kit::base::TextSelection::selected_text)
+}
+
+/// GF269: an error cut at the header's edge is copied whole.
+#[test]
+fn the_header_s_errors_are_copied_whole() {
+    let long = format!("HTTP 500: {}", "a long reason ".repeat(40).trim_end());
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.set_installed_error(Some(&long));
+    let mut ui = open(&mut app, data);
+    assert_eq!(
+        drag_copy(&mut ui.cx, "plugins-installed-error"),
+        format!("live status: {long}")
+    );
+    ui.data.set_installed_error(None);
+    ui.data.fail_list(Some("HTTP 400"));
+    ui.click("plugins-refresh");
+    assert_eq!(drag_copy(&mut ui.cx, "plugins-error"), "HTTP 400");
 }

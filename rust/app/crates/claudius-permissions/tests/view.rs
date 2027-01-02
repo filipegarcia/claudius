@@ -1799,3 +1799,14 @@ fn a_rule_is_selected_by_a_drag_and_copied_whole() {
     ui.settle();
     assert_eq!(drag_copy(&mut ui.cx, "permission-rule-text-allow-4"), long);
 }
+
+/// GF269: an error cut at the header's edge is copied whole.
+#[test]
+fn the_header_s_error_is_copied_whole() {
+    let long = format!("HTTP 500: {}", "a long reason ".repeat(40).trim_end());
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.fail_rules(Some(&long));
+    let mut ui = open(&mut app, data);
+    assert_eq!(drag_copy(&mut ui.cx, "permissions-error"), long);
+}

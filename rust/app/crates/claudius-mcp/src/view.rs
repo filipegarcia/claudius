@@ -23,7 +23,7 @@ use claudius_gpui_theme::clamp::collapse_white_space;
 use claudius_gpui_theme::density::{self, stack_below_sm};
 use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
-use claudius_gpui_theme::selectable::{SelectableTabText, selectable};
+use claudius_gpui_theme::selectable::{SelectableTabText, selectable, selectable_line};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -1158,7 +1158,7 @@ impl McpScreen {
                         .truncate()
                         .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
-                        .child(e),
+                        .child(selectable_line("mcp-error-text", e)),
                 )
             })
             .when_some(p.status_error.clone(), |d, e| {
@@ -1169,7 +1169,7 @@ impl McpScreen {
                         .truncate()
                         .tooltip(tooltip(e.clone()))
                         .text_color(h(step("amber-400")))
-                        .child(e),
+                        .child(selectable_line("mcp-status-error-text", e)),
                 )
             })
             .child(div().flex_1())

@@ -27,7 +27,7 @@ use claudius_mcp::types::{ConfiguredServer, McpConfigFileError, Scope};
 use claudius_mcp::view::{Field, FormSelect, McpEvent, McpScreen};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -1585,4 +1585,38 @@ fn a_sign_in_opens_only_web_pages_and_says_why_it_failed() {
         ui.data.calls().last(),
         Some(Call::Reconnect { .. })
     ));
+}
+
+/// Drags over `selector` from its first character past its last:
+/// what Cmd+C copies.
+fn drag_copy(cx: &mut VisualTestContext, selector: &'static str) -> String {
+    let b = cx.debug_bounds(selector).expect("on screen");
+    let end = b.bottom_right() - point(px(1.), px(2.));
+    cx.simulate_mouse_down(
+        b.origin + point(px(0.), px(2.)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(gpui_kit::base::TextSelection::selected_text)
+}
+
+/// GF269: an error cut at the header's edge is copied whole.
+#[test]
+fn the_header_s_errors_are_copied_whole() {
+    let long = format!("HTTP 500: {}", "a long reason ".repeat(40).trim_end());
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.fail_list(Some(&long));
+    let mut ui = open(&mut app, data);
+    assert_eq!(drag_copy(&mut ui.cx, "mcp-error"), long);
+    let data = FixtureMcpData::demo();
+    data.set_status_error(Some(&long));
+    let mut ui = open(&mut app, data);
+    assert_eq!(
+        drag_copy(&mut ui.cx, "mcp-status-error"),
+        format!("live status: {long}")
+    );
 }

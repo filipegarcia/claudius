@@ -52,6 +52,7 @@ use claudius_a11y::{
 };
 use claudius_dialog::{Ids as DialogIds, PageDialog, Spec as DialogSpec};
 use claudius_gpui_theme::clamp::clamped_text;
+use claudius_gpui_theme::selectable::selectable_line;
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -1608,7 +1609,7 @@ impl PluginsScreen {
                     tag("plugins-error")
                         .flex_none()
                         .text_color(h(step("red-400")))
-                        .child(e),
+                        .child(selectable_line("plugins-error-text", e)),
                 )
             })
             .when_some(p.installed_error.clone(), |d, e| {
@@ -1617,7 +1618,10 @@ impl PluginsScreen {
                         .min_w_0()
                         .truncate()
                         .text_color(h(step("amber-400")))
-                        .child(format!("live status: {e}")),
+                        .child(selectable_line(
+                            "plugins-installed-error-text",
+                            format!("live status: {e}"),
+                        )),
                 )
             })
             .when_some(p.managed_not_read.clone(), |d, why| {
@@ -1628,7 +1632,7 @@ impl PluginsScreen {
                         .truncate()
                         .text_color(h(step("amber-400")))
                         .tooltip(tooltip(why.clone()))
-                        .child(why),
+                        .child(selectable_line("plugins-managed-not-read-text", why)),
                 )
             })
             .child(div().flex_1())

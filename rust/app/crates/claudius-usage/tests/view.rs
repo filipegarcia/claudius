@@ -1060,3 +1060,19 @@ fn a_long_command_scrolls_sideways() {
         assert!((end - frame.right()).abs() < px(1.), "{id}: {end:?}");
     }
 }
+
+/// GF269: an error cut at the header's edge is copied whole.
+#[test]
+fn the_header_s_error_is_copied_whole() {
+    let long = format!("HTTP 500: {}", "a long reason ".repeat(40).trim_end());
+    let mut app = app();
+    let data = FixtureUsageData::demo();
+    data.set_sessions(Answer::Ready(Ok(Some(serde_json::json!({"id": "s1"})))));
+    data.set_accounts(Some(Answer::Ready(Err("HTTP 500".into()))));
+    data.set_account(Answer::Ready(Err(long.clone())));
+    let mut ui = open(&mut app, data);
+    assert_eq!(
+        drag_copy(&mut ui.cx, "usage-account-error"),
+        format!("account: {long}")
+    );
+}

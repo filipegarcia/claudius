@@ -1249,7 +1249,7 @@ impl HooksScreen {
                         .truncate()
                         .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
-                        .child(e),
+                        .child(selectable_line("hooks-error-text", e)),
                 )
             })
             .child(search_box)

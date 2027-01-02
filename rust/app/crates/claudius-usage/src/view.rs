@@ -62,7 +62,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
-use claudius_gpui_theme::selectable::SelectableTabText;
+use claudius_gpui_theme::selectable::{SelectableTabText, selectable_line};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
@@ -1460,7 +1460,7 @@ impl UsageScreen {
                         .truncate()
                         .tooltip(tooltip(e.clone()))
                         .text_color(h(step("amber-400")))
-                        .child(e),
+                        .child(selectable_line("usage-account-error-text", e)),
                 )
             })
             .child(
