@@ -287,3 +287,23 @@ fn changelog_command_and_release_notes_alias() {
     assert_eq!(rows[0].name, "changelog");
     assert_eq!(rows[0].aliases, ["release-notes"]);
 }
+
+/// A command typed in full is the first row, so Enter runs it: `/status`
+/// starts `/statusline`, which the list has before it.
+#[test]
+fn a_command_typed_in_full_is_the_first_row() {
+    let all = merge_suggestions(&[], &[], None);
+    for name in ["status", "statusline", "STATUS"] {
+        let rows = filter_suggestions(&all, &picker_filter(name));
+        assert_eq!(rows[0].name, name.to_lowercase(), "{name}");
+    }
+    let started = filter_suggestions(&all, &picker_filter("statu"));
+    assert_eq!(started[0].name, "statusline");
+    for c in &all {
+        for name in c.aliases.iter().chain([&c.name]) {
+            let first = filter_suggestions(&all, &picker_filter(name))[0];
+            let own = first.aliases.contains(name) || &first.name == name;
+            assert!(own, "{name}: {}", first.name);
+        }
+    }
+}

@@ -2876,11 +2876,7 @@ impl CodeBlock {
         };
         let block = match &node_cx.code_block_frame {
             Some(frame) => div()
-                .id(block_element_id(
-                    "codeblock-frame",
-                    self.span,
-                    options.ix,
-                ))
+                .id(block_element_id("codeblock-frame", self.span, options.ix))
                 .w_full()
                 .min_w_0()
                 .child(frame(self, block, window, cx))
@@ -3345,6 +3341,18 @@ impl Paragraph {
         self.state.lock().ok().and_then(|state| state.editor_key)
     }
 
+    /// Claudius GF134: the direction of its first strong character.
+    fn first_strong(&self) -> Option<bool> {
+        self.children.iter().find_map(|child| {
+            let text = child.custom.as_ref().map_or(&*child.text, |n| n.as_text());
+            crate::layout_direction::first_strong(text)
+        })
+    }
+
+    fn is_rtl(&self) -> bool {
+        self.first_strong() == Some(true)
+    }
+
     fn should_render_inline_flow(&self) -> bool {
         let images = self
             .children
@@ -3641,6 +3649,22 @@ fn block_gap(options: &NodeRenderOptions, style: &TextViewStyle) -> Rems {
     } else {
         style.paragraph_gap()
     }
+}
+
+/// Claudius GF134: `block` at the right edge when it reads right to left. Its
+/// box moves, not its text, for the reason the table's cells give.
+fn start_edge(block: AnyElement, rtl: bool) -> AnyElement {
+    if !rtl {
+        return block;
+    }
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .items_end()
+        .child(block)
+        .into_any_element()
 }
 
 /// `block` with `gap` below it. The box only exists to hold the padding,
@@ -4038,7 +4062,9 @@ impl BlockNode {
         line_height: Pixels,
         indent: Pixels,
     ) -> Div {
+        let rtl = options.rtl == Some(true);
         h_flex()
+            .when(rtl, |this| this.flex_row_reverse())
             .w_full()
             .min_w_0()
             .relative()
@@ -4052,8 +4078,13 @@ impl BlockNode {
                     div()
                         .flex_none()
                         .min_w(indent)
-                        .pr(indent * 0.3)
-                        .text_right()
+                        .map(|this| {
+                            if rtl {
+                                this.pl(indent * 0.3).text_left()
+                            } else {
+                                this.pr(indent * 0.3).text_right()
+                            }
+                        })
                         .text_color(style.muted_foreground())
                         .refine_style(style.list_style())
                         .child(
@@ -4078,7 +4109,7 @@ impl BlockNode {
                 this.child(
                     div()
                         .flex()
-                        .mr_2()
+                        .map(|this| if rtl { this.ml_2() } else { this.mr_2() })
                         .h(line_height)
                         .flex_none()
                         .items_center()
@@ -4136,6 +4167,33 @@ impl BlockNode {
             )
     }
 
+    /// Claudius GF134: the direction a list gives its items, as `dir="auto"`
+    /// on the `<ul>`: a tight list's first strong character decides for all of
+    /// them, markers included, nested lists aside. In a loose list each
+    /// paragraph is a `<p dir="auto">` of its own, which the list doesn't read
+    /// (`None`), and the markers stay on the left.
+    fn list_direction(items: &[BlockNode]) -> Option<bool> {
+        let mut rtl = None;
+        for item in items {
+            let BlockNode::ListItem {
+                children, spread, ..
+            } = item
+            else {
+                continue;
+            };
+            if *spread {
+                return None;
+            }
+            rtl = rtl.or_else(|| {
+                children.iter().find_map(|child| match child {
+                    BlockNode::Paragraph(paragraph) => paragraph.first_strong(),
+                    _ => None,
+                })
+            });
+        }
+        Some(rtl == Some(true))
+    }
+
     fn render_list_item(
         item: &BlockNode,
         ix: usize,
@@ -4154,6 +4212,14 @@ impl BlockNode {
             } => {
                 let body = body_font_size(node_cx, window);
                 let indent = body * 1.4;
+                let rtl = options.rtl == Some(true);
+                let indented = |this: Div| {
+                    if rtl {
+                        this.pr(indent)
+                    } else {
+                        this.pl(indent)
+                    }
+                };
                 let task_toggle = match (&node_cx.task_toggle_handler, checked, span, task_marker) {
                     (Some(handler), Some(checked), Some(item), Some(marker)) => Some((
                         handler.clone(),
@@ -4205,7 +4271,7 @@ impl BlockNode {
                                                 div().child(preceding_row).child(
                                                     div()
                                                         .w_full()
-                                                        .pl(indent)
+                                                        .map(indented)
                                                         .overflow_hidden()
                                                         .child(text),
                                                 ),
@@ -4222,7 +4288,7 @@ impl BlockNode {
                                             div()
                                                 .w_full()
                                                 .min_w_0()
-                                                .pl(indent)
+                                                .map(indented)
                                                 .overflow_hidden()
                                                 .child(text),
                                         );
@@ -4241,17 +4307,27 @@ impl BlockNode {
                                     ));
                                 }
                                 BlockNode::List { .. } => {
-                                    items.push(div().ml(indent).child(child.render_block(
-                                        NodeRenderOptions {
-                                            depth: options.depth + 1,
-                                            todo: checked.is_some(),
-                                            is_last: true,
-                                            ..options
-                                        },
-                                        node_cx,
-                                        window,
-                                        cx,
-                                    )));
+                                    items.push(
+                                        div()
+                                            .map(|this| {
+                                                if rtl {
+                                                    this.mr(indent)
+                                                } else {
+                                                    this.ml(indent)
+                                                }
+                                            })
+                                            .child(child.render_block(
+                                                NodeRenderOptions {
+                                                    depth: options.depth + 1,
+                                                    todo: checked.is_some(),
+                                                    is_last: true,
+                                                    ..options
+                                                },
+                                                node_cx,
+                                                window,
+                                                cx,
+                                            )),
+                                    );
                                 }
                                 BlockNode::Root { .. }
                                 | BlockNode::Heading { .. }
@@ -4292,7 +4368,7 @@ impl BlockNode {
                                             div()
                                                 .w_full()
                                                 .min_w_0()
-                                                .pl(indent)
+                                                .map(indented)
                                                 .overflow_hidden()
                                                 .child(block),
                                         );
@@ -4562,7 +4638,19 @@ impl BlockNode {
             let mut cells = Vec::with_capacity(col_count * 2);
             for (ix, column) in columns.iter().enumerate() {
                 let is_last_col = ix + 1 == col_count;
-                let align = table.column_align(ix);
+                // Claudius GF134: a cell reading right to left starts at the
+                // right.
+                let align = match table.column_align(ix) {
+                    ColumnumnAlign::None
+                        if row
+                            .children
+                            .get(ix)
+                            .is_some_and(|cell| cell.children.is_rtl()) =>
+                    {
+                        ColumnumnAlign::Right
+                    }
+                    align => align,
+                };
                 let content = row.children.get(ix).map(|cell| {
                     let fade_key = table
                         .span
@@ -4691,14 +4779,19 @@ impl BlockNode {
                     window,
                     cx,
                 );
+                let rtl = options.rtl.unwrap_or_else(|| paragraph.is_rtl());
+                let text = start_edge(text, rtl);
                 let cap = prose_max_width(body_font_size(node_cx, window), None, node_cx, window);
                 let text = match cap {
-                    Some(cap) => div()
-                        .debug_selector(|| "prose-cap".into())
-                        .w_full()
-                        .max_w(cap)
-                        .child(text)
-                        .into_any_element(),
+                    Some(cap) => start_edge(
+                        div()
+                            .debug_selector(|| "prose-cap".into())
+                            .w_full()
+                            .max_w(cap)
+                            .child(text)
+                            .into_any_element(),
+                        rtl,
+                    ),
                     None => text,
                 };
                 gapped(text, mb)
@@ -4736,7 +4829,8 @@ impl BlockNode {
                 };
 
                 let cap = prose_max_width(text_size, Some(FontWeight::SEMIBOLD), node_cx, window);
-                div()
+                let rtl = children.is_rtl();
+                let heading = div()
                     .when_some(cap, |this, cap| {
                         this.debug_selector(|| "prose-cap".into())
                             .w_full()
@@ -4752,13 +4846,17 @@ impl BlockNode {
                         this.text_color(node_cx.style.muted_foreground())
                     })
                     .refine_style(&refinement)
-                    .child(children.render(
-                        span.map(|span| TextLeafKey::block(span.start)),
-                        node_cx,
-                        window,
-                        cx,
+                    .child(start_edge(
+                        children.render(
+                            span.map(|span| TextLeafKey::block(span.start)),
+                            node_cx,
+                            window,
+                            cx,
+                        ),
+                        rtl,
                     ))
-                    .into_any_element()
+                    .into_any_element();
+                start_edge(heading, rtl && cap.is_some())
             }
             BlockNode::Blockquote { children, .. } => gapped(
                 div()
@@ -4785,6 +4883,7 @@ impl BlockNode {
                                         NodeRenderOptions {
                                             is_first,
                                             prev,
+                                            rtl: None,
                                             ..options.is_last(is_last)
                                         },
                                         node_cx,
@@ -4847,41 +4946,46 @@ impl BlockNode {
                 ordered,
                 start,
                 ..
-            } => div()
-                .w_full()
-                .min_w_0()
-                .when_some(
-                    prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
-                    |this, cap| this.max_w(cap),
-                )
-                .pb(mb)
-                .children({
-                    let mut items = Vec::with_capacity(children.len());
-                    let mut item_index = 0;
-                    for (ix, item) in children.into_iter().enumerate() {
-                        let is_item = item.is_list_item();
+            } => {
+                let rtl = Self::list_direction(children);
+                let list = div()
+                    .w_full()
+                    .min_w_0()
+                    .when_some(
+                        prose_max_width(body_font_size(node_cx, window), None, node_cx, window),
+                        |this, cap| this.max_w(cap),
+                    )
+                    .pb(mb)
+                    .children({
+                        let mut items = Vec::with_capacity(children.len());
+                        let mut item_index = 0;
+                        for (ix, item) in children.into_iter().enumerate() {
+                            let is_item = item.is_list_item();
 
-                        items.push(Self::render_list_item(
-                            item,
-                            item_index,
-                            NodeRenderOptions {
-                                ix,
-                                ordered: *ordered,
-                                list_start: *start,
-                                ..options
-                            },
-                            node_cx,
-                            window,
-                            cx,
-                        ));
+                            items.push(Self::render_list_item(
+                                item,
+                                item_index,
+                                NodeRenderOptions {
+                                    ix,
+                                    ordered: *ordered,
+                                    list_start: *start,
+                                    rtl,
+                                    ..options
+                                },
+                                node_cx,
+                                window,
+                                cx,
+                            ));
 
-                        if is_item {
-                            item_index += 1;
+                            if is_item {
+                                item_index += 1;
+                            }
                         }
-                    }
-                    items
-                })
-                .into_any_element(),
+                        items
+                    })
+                    .into_any_element();
+                start_edge(list, rtl == Some(true))
+            }
             BlockNode::CodeBlock(code_block) => code_block.render(&options, node_cx, window, cx),
             BlockNode::Custom { node, state } => {
                 let inner = match node_cx.markdown_extensions.render_block(node, window, cx) {

@@ -1329,7 +1329,8 @@ pub fn description_word_prefix_score(filter: &str, description: &str) -> i64 {
 
 /// The picker's `filtered` (SlashCommandPicker.tsx:126): everything for no
 /// filter, else the rows whose best score (name and aliases fuzzy, the
-/// description by word prefix) is positive, best first (stable).
+/// description by word prefix) is positive, best first (stable), a name
+/// typed in full ahead of the rest.
 pub fn filter_suggestions<'a>(
     all: &'a [SlashSuggestion],
     filter: &str,
@@ -1349,6 +1350,11 @@ pub fn filter_suggestions<'a>(
             ])
             .max()
             .unwrap_or(0);
+        // Typed in full, a command comes before those it only starts:
+        // `/status` and Enter is not `/statusline` (GA103; the TS scores
+        // both 100 and runs the first listed).
+        let full = (c.aliases.iter().chain([&c.name])).any(|n| fold_slash_text(n) == filter);
+        let score = score + i64::from(full);
         if score > 0 {
             scored.push((c, score));
         }

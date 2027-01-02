@@ -636,8 +636,8 @@ fn layout_marks(
         .zip(last_layout.lines.iter())
     {
         let mut offset = line_offset;
-        let alignment = last_layout.alignment_offset(line.longest_width);
         for (row, shaped) in line.wrapped_lines.iter().enumerate() {
+            let alignment = last_layout.alignment_offset(shaped.width);
             let end = offset + shaped.len;
             let indent = if row == 0 { px(0.) } else { line.wrap_indent };
             let (ascent, descent) = shaped.ascent_descent();

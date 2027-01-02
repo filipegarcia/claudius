@@ -528,6 +528,16 @@ and one parse. GF929 keeps what a field tells a screen reader
 was built for every draw. `crates/claudius-files/tests/editor_colors.rs` checks
 both.
 
+GF134 follows `dir="auto"`: `layout_direction::is_rtl_text` reads the first
+strong character, and a paragraph, heading, tight list or unaligned table cell
+that starts right to left sits at the right edge, a list's markers too
+(`text/node.rs`). `set_text_align` also works on a text area, where each
+wrapped row is placed by its own width. GPUI still wraps a laid-out paragraph
+in visual order, so a right-to-left reply over one row shows its rows in the
+wrong order, and the caret in right-to-left text is where GPUI puts it.
+`claudius-chat/tests/rtl_text.rs` and `claudius-composer/tests/rtl_field.rs`
+check it.
+
 ### Why
 
 U36c2y1: in the Git console's output (GitConsole.tsx:378, `whitespace-pre-wrap

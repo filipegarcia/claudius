@@ -140,8 +140,14 @@ fn a_move_that_was_cut_off_is_completed_by_the_next_start() {
     assert!(paths::set_home_override(world.home.clone()));
     // Alone in its folder, and beside another project's chats, where only
     // this one's rows may go along.
-    for shared in [false, true] {
-        let m = Move::new(world, if shared { "two" } else { "three" });
+    // Or killed (GA121), before the first chat moved and between the two.
+    for (name, shared, kill_at) in [
+        ("two", true, None),
+        ("three", false, None),
+        ("four", false, Some(A)),
+        ("five", false, Some(B)),
+    ] {
+        let m = Move::new(world, name);
         let sibling = m.from.with_file_name(
             m.from
                 .file_name()
@@ -179,15 +185,26 @@ fn a_move_that_was_cut_off_is_completed_by_the_next_start() {
 
         let server = m.server();
         let ws = m.workspace(&server);
-        m.hold(B);
+        let held = kill_at.unwrap_or(B);
+        m.hold(held);
         let asked = m.start(&server, &ws);
         wait_until("the move", LONG, || m.held());
-        let (status, log, _) = server.stop(LONG);
-        assert!(status.success(), "{status}: {log}");
+        if kill_at.is_some() {
+            let mut server = server;
+            server.child.kill().unwrap();
+            server.child.wait().unwrap();
+        } else {
+            let (status, log, _) = server.stop(LONG);
+            assert!(status.success(), "{status}: {log}");
+        }
         asked.join().unwrap();
         m.release();
-        // Cut off between the two.
-        m.assert_moved(A);
+        // Cut off before this one.
+        if held == A {
+            assert!(m.chats(&m.from).join(format!("{A}.jsonl")).exists());
+        } else {
+            m.assert_moved(A);
+        }
         assert!(m.chats(&m.from).join(format!("{B}.jsonl")).exists());
 
         let server = m.server();

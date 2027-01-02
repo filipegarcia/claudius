@@ -1327,10 +1327,18 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
             }
         }
         Node::List(list) => {
+            // Claudius GF134: a blank line anywhere makes every item loose.
+            let loose = list.spread
+                || (list.children.iter()).any(|c| matches!(c, Node::ListItem(i) if i.spread));
             let children = list
                 .children
                 .into_iter()
-                .map(|c| ast_to_node(source, c, cx))
+                .map(|mut c| {
+                    if let Node::ListItem(item) = &mut c {
+                        item.spread = loose;
+                    }
+                    ast_to_node(source, c, cx)
+                })
                 .collect();
             BlockNode::List {
                 ordered: list.ordered,

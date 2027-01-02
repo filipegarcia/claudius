@@ -35,6 +35,9 @@ pub(crate) struct NodeRenderOptions {
     /// The previous sibling block, whose own bottom gap counts toward the
     /// gap above a heading or a rule.
     pub(crate) prev: PrevBlock,
+    /// Claudius GF134: the direction a tight list gives its items' text
+    /// (`true`: right to left). Elsewhere each paragraph takes its own.
+    pub(crate) rtl: Option<bool>,
 }
 
 /// The kind of block before the one being rendered, as far as the gaps of

@@ -2962,7 +2962,11 @@ impl ComposerView {
         let editor = editor
             .text_size(px(editor_font(text, bash)))
             .line_height(gpui_kit::relative(EDITOR_LEADING))
-            .when(bash, |e| e.font_family(fonts::MONO));
+            .when(bash, |e| e.font_family(fonts::MONO))
+            // `dir="auto"`, one direction for the whole message (GF134).
+            .when(gpui_kit::base::is_rtl_text(self.model.value()), |e| {
+                e.text_right()
+            });
         // A `<textarea>` has no padding (PromptInput.tsx:2242): the
         // extra-small input is gpui-component's only size with none above
         // and below its rows, and its text size is overridden above. Past

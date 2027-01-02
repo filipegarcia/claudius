@@ -129,7 +129,7 @@ pub use history::History;
 pub use hover_card::{HoverCard, HoverCardState};
 pub use index_path::IndexPath;
 pub use input::{Editor, Input, InputBase, InputStyles, Textarea};
-pub use layout_direction::{LayoutDirection, LogicalStyledExt};
+pub use layout_direction::{LayoutDirection, LogicalStyledExt, is_rtl_text};
 pub use link::{Link, LinkStyles};
 pub use list_settings::ListSettings;
 #[cfg(all(target_os = "macos", not(test)))]

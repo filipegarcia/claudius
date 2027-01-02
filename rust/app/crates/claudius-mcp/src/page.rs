@@ -9,8 +9,9 @@
 //!   the list with its id, the earlier read dropped (the effect's abort);
 //! - Refresh re-reads the list, showing "loading…" until it answers;
 //! - a save that answers ok refreshes and closes the form; one that
-//!   doesn't leaves the form open with Save enabled again (the TS shows no
-//!   error); a remove that answers ok refreshes;
+//!   doesn't shows its error in the form, which stays open with Save
+//!   enabled again; a remove that answers ok refreshes, a refused one shows
+//!   its error on the row;
 //! - Reconnect (ok) refreshes 800 ms later, Enable / Disable (ok) 500 ms
 //!   later, "Reconnect all" 800 ms after every retry settled, whatever
 //!   they answered;
