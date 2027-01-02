@@ -361,7 +361,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Backend 2 lane, one batch on transcripts, by the two designs.
   - Fixed on the batch branch (picked from dfea49cae).
   - Done 2026-12-31 in 4dad2d436. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF158** Docs only: PORT_PLAN.md should say that the SDK reads files over 5 MiB only from the last compaction, while Rust reads them whole. Low priority. Found by GA21.
+- [~] **GF158** Docs only: PORT_PLAN.md should say that the SDK reads files over 5 MiB only from the last compaction, while Rust reads them whole. Low priority. Found by GA21.
   - Also: PORT_PLAN.md says `decisionClassification` isn't modelled; `permission.rs` now models it (GA33).
   - GA148: its cost is GF879.
 - [x] **GF159** Security fix. Details are held locally until it is fixed. Found by GA21.
@@ -397,7 +397,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Backend 2 lane, one batch on transcripts, by the two designs.
   - Fixed on the batch branch (picked from 279d8a89b).
   - Done 2026-12-31 in becfbbaa5 and 7b7e29483. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF167** Security hardening, Windows only, low priority. Details are held locally until it is done. Found by GA33.
+- [~] **GF167** Security hardening, Windows only, low priority. Details are held locally until it is done. Found by GA33.
 - [x] **GF168** Security fix, low priority. Details are held locally until it is fixed. Found during GF125.
   - Done 2027-01-02 in 0d9538263. Full check: fmt and clippy clean in both workspaces, 2,637 backend and 7,543 native tests passed.
 - [x] **GF170** A scheduled run cut off by quitting says "Claude Code process aborted by user" and sends a run-finished notification. Low priority. Found by GA28.
@@ -3736,7 +3736,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Fix: start in X11 mode, or keep Wayland and use the system browser. Accept: a preview shows its page or a clear message, and a link always opens somewhere.
 - [~] **GF609** Linux on Wayland, zoomed, where the desktop draws no frame: the right and bottom edges can't resize the window, and strips in the middle can. Medium priority, with U20h. Found by GA93.
   - `window_border.rs` in the vendored gpui-component mixes points and logical pixels; use `viewport_size()`.
-- [ ] **GF610** Security fix, native Linux only (no package ships yet), medium to high priority: before GF608 and before Linux packages. Details are held locally until it is fixed. Found by GA93.
+- [~] **GF610** Security fix, native Linux only (no package ships yet), medium to high priority: before GF608 and before Linux packages. Details are held locally until it is fixed. Found by GA93.
 - [~] **GF611** Windows: the window buttons shrink and grow with the zoom; at the lowest level they stop working. Low priority. Found by GA93.
 - [~] **GF612** SVG images look soft when zoomed in, as they are drawn once at a fixed size. Low priority. Found by GA93.
 - [x] **GF613** Tab moves the focus to controls outside the visible part of a list or card, and the view doesn't follow, so Space can act on something you can't see: the MCP form, the Sessions list (Resume, Export, Delete), the activity rail (Cancel loop, Clear todos), the model, workspace and session pickers, branch chips, the transcript viewer, the workspaces drawer. Medium priority, one fix and one shared test. Found by GA97.
@@ -4104,7 +4104,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF957** Native: Tab can't leave a web page (preview or in-app browser) back to the app. Low priority; with GF614. Found by GF914's design, by reading.
 - [x] **GF976** Native: when saving the tab strip fails it isn't tried again, so the change is gone after a restart unless the strip changes once more; the web sends it again at its next list refresh. Low to medium priority. Found by GA108, by reading (`claudius-app/src/shell.rs`, `state.rs`). Accept: one failed save is followed by another with the latest strip, without a user action.
   - Done 2027-01-02 in 3801551a4. Full check: fmt and clippy clean in both workspaces, 2,637 backend and 7,543 native tests passed.
-- [ ] **GF992** A check of the native web views on Linux and Windows before the app ships there. Medium priority; with GA98. Details are held locally. Found while fixing GF855.
+- [~] **GF992** A check of the native web views on Linux and Windows before the app ships there. Medium priority; with GA98. Details are held locally. Found while fixing GF855.
 
 ### Split pane and pop-out window (all found by GA20, at `e9011c2c7`, by reading both sides)
 
@@ -4222,7 +4222,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - GA107: the pop-out has no visibility observer, so its chat's polls never pause.
   - Plan (claimed 2026-12-31): Native 2 lane; first the ones that lose or change data, then what the split pane and the pop-outs still lack.
   - Done 2027-01-01 in 3afc553b5. Full check: fmt and clippy clean in both workspaces, 2,391 backend and 7,343 native tests passed.
-- [ ] **GF51** Correct `parity/native-ui-status.md`: the `split-view`, workflow resume and waiting-prompt rows say "covered", but their tests don't check GF36 to GF38, GF41 to GF43, GF48 or GF49.
+- [~] **GF51** Correct `parity/native-ui-status.md`: the `split-view`, workflow resume and waiting-prompt rows say "covered", but their tests don't check GF36 to GF38, GF41 to GF43, GF48 or GF49.
   - Also rows 601 and 624, which say the backend part is missing; both are done (GA02).
   - Rows 592 to 594, 602, 604, 605 and `cc-parity-2.1.347-memory-stale-save` say the Rust server lacks something it now has (GA02, batch 8).
   - From GA24, also correct: rows 300, 264, 306 and 468 (not covered while GF134, GF86 and GF14 are open); the GF number on each partly connected row; out-of-date notes on rows 150, 193, 200, 263, 270, 352, 370, 539, 589 and 621; and the evidence cited on rows 294, 296 and 480.
@@ -4313,7 +4313,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
 ## 3. Fixes: docs
 
 - [x] **GF13** PORT_PLAN.md's known gaps still say CC 2.1.319's rename `warning` isn't ported; R14w did it. Remove the line, and add the open `GF` items to the known gaps. — done 2026-12-30: stale line replaced by a pointer to the open `GF` items.
-- [ ] **GF26** Stale notes. The module doc of `claudius-core/src/files_preview.rs` still calls serving an empty file as empty a deliberate difference (`c3f930c0f` fixed the TS), and PORT_PLAN.md describes fork and message parity as SDK 0.3.327 / 0.3.312 while the code has 0.3.358 parts. Link GF20 to GF23 there. Found by GA03.
+- [~] **GF26** Stale notes. The module doc of `claudius-core/src/files_preview.rs` still calls serving an empty file as empty a deliberate difference (`c3f930c0f` fixed the TS), and PORT_PLAN.md describes fork and message parity as SDK 0.3.327 / 0.3.312 while the code has 0.3.358 parts. Link GF20 to GF23 there. Found by GA03.
   - Also the module doc of `claudius-mcp/src/page.rs`, which says the TS shows no error.
   - PORT_PLAN.md still says other native views paint `--border`, which U03f fixed.
   - From GA14, PORT_PLAN.md is also out of date about: U13g1 for Permissions (the save errors and rule checks exist), no `cwd` in Permissions requests (they send it), rule warnings saying "will still save as typed", and the MCP "Reconnect all" icon not spinning.
@@ -4661,7 +4661,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [x] **GA102** Native: every app-wide key interceptor (does it check its window, an open dialog, the split?), and every place that sets the focus from code (what gives it back, and is the target in view?). Filed from GA100. **Add findings here.**
   - Plan (claimed 2026-12-31): the eight interceptors against each dialog, window and pane in one table; then every `.focus(` call with its way back. Read only.
   - Done 2026-12-31, by reading only. Eight interceptors in a table (four are right); about 95 of 110 places that set the focus are right. Filed GF636 to GF641.
-- [ ] **GA103** A keyboard-only test through the real native shell with a live chat: send, answer each card, open and close each overlay, and check the focused control after each step. Filed from GA100; write it once GF626 to GF630 are fixed.
+- [~] **GA103** A keyboard-only test through the real native shell with a live chat: send, answer each card, open and close each overlay, and check the focused control after each step. Filed from GA100; write it once GF626 to GF630 are fixed.
 - [x] **GA104** Clicks on lists that change by themselves, both versions: every row action that acts without asking (revert, tick, dismiss, stop, remove, open) where a refresh can move the row between aiming and clicking; and place and selected row after an update in Files, Sessions, search results and the command palette. Filed from GA101. **Add findings here.**
   - Plan (claimed 2026-12-31): list each list that updates without the user, its trigger and order, then its row actions and what each does on the wrong row. Read only.
   - Done 2026-12-31, by reading; Git commands tried in throwaway repositories. No click sends a wrong id: the risk is the row moving before the press. Shared rule and tests are in GA104. Filed GF642 to GF645.
@@ -4713,7 +4713,7 @@ Order: GA01 to GA03 first, since partly ported commits are where the confirmed b
 - [x] **GA120** Every text Claudius builds for Claude or for a page from names, command output, diffs, tool results and messages: whether it arrives exactly as it was, in one block, in both directions (sent, stored, shown again, copied, exported). Both versions and native. Filed from GA117. **Add findings here.**
   - Plan (claimed 2026-12-31): one table of builders and one of readers with the characters that break each, run on the TS helpers; then one shared rule. Read only.
   - Done 2026-12-31: TS helpers and the SDK run on made-up text, Rust by reading. Filed GF745 to GF752.
-- [ ] **GA121** Crash test with the fake CLI: SIGKILL the host at each step of a turn, a move and a fork, start again and compare the data. Needs a build, so it uses a fix lane. Both backends. Filed from GA118. **Add findings here.**
+- [~] **GA121** Crash test with the fake CLI: SIGKILL the host at each step of a turn, a move and a fork, start again and compare the data. Needs a build, so it uses a fix lane. Both backends. Filed from GA118. **Add findings here.**
 - [x] **GA122** Power loss and a full disk: which files need a sync before the rename, and what each reader does with an empty or cut one; and SIGHUP (closing the terminal), which runs no clean-up in either server. Both versions. Filed from GA118. **Add findings here.**
   - Plan (claimed 2026-12-31): each file Claudius writes, with how it is written and what its reader does with an empty or cut one, TS against Rust; then a full disk; then SIGHUP. Read only.
   - Done 2026-12-31, by reading, with four small stand-in programs. Filed GF856 to GF866. For PORT_PLAN: SQLite `synchronous` is FULL in the Rust, NORMAL in the TS.
