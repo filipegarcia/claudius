@@ -690,6 +690,13 @@ fn a_tab_owned_elsewhere_says_so_on_every_return() {
     go(&shell, cx, Route::page(HERE, WorkspacePage::Git));
     go(&shell, cx, chat_page(HERE));
     banner(cx, "back from Git");
+    // A link's own session goes first.
+    go(&shell, cx, Route::page(HERE, WorkspacePage::Git));
+    shell.update(cx, |s, cx| s.open_url(&format!("/{HERE}?session={B}"), cx));
+    wait(cx, "the link's session", |cx| {
+        let shown = cx.read(|cx| shell.read(cx).live_chat().unwrap().shown_session());
+        shown.as_deref() == Some(B) && cx.debug_bounds("tab-claim-banner").is_none()
+    });
     let taken = server.seen("POST", "/api/sessions");
     assert!(taken.iter().all(|r| r.body["takeover"] != true));
 }

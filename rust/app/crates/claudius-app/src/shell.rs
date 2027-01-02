@@ -2556,12 +2556,19 @@ impl Shell {
         let new_chat = self.new_chat.take().filter(|(at, _)| at == ws);
         // A session a pop-out just handed back is named: the boot would read
         // the saved tabs, and the save with it may still be on its way.
-        // So is one another process has: the boot asks for it again (GF385).
-        let handed_over = self
-            .state
-            .strip(ws)
-            .and_then(|s| s.active())
-            .filter(|id| self.is_handed_over(id, cx) || self.owned_elsewhere.contains(*id));
+        // So is one another process has, unless the URL names one: the boot
+        // asks for it again (GF385).
+        let route_names = match route {
+            Route::Workspace {
+                page: WorkspacePage::Chat { session },
+                ..
+            } => session.as_deref(),
+            _ => None,
+        };
+        let handed_over = self.state.strip(ws).and_then(|s| s.active()).filter(|id| {
+            self.is_handed_over(id, cx)
+                || (route_names.is_none() && self.owned_elsewhere.contains(*id))
+        });
         let href = match (&new_chat, handed_over) {
             (Some((_, query)), _) => format!("{PAGE_ORIGIN}{}?{query}", route.pathname()),
             (None, Some(id)) => format!("{PAGE_ORIGIN}{}?session={id}", route.pathname()),
