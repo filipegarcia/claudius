@@ -40,6 +40,7 @@ pub mod picture;
 pub mod resize;
 pub mod reveal;
 pub mod rounded;
+pub mod selectable;
 pub mod tab_text;
 pub mod text_box;
 pub mod thin_scroll;

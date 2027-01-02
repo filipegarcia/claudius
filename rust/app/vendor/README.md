@@ -547,6 +547,14 @@ continues its hard line; `tab_text_selection.rs` checks it (each part, a
 double-click drag onto and from the word, and that a wrap at a space, a
 tab or a blank keeps its words apart).
 
+GF269: the native pages' read-only texts (raw views, configurations, rules,
+the cards' `<pre>`s) are in the window's selection, in reading order with the
+Markdown around them. The patch makes
+`TextSelectionRegistration::in_paint_order` public and adds
+`SelectableText::in_paint_order()` (`src/selectable_text.rs`, +17 lines): the
+text takes its place by where it is painted, as the kit's text views do.
+`claudius_gpui_theme::selectable` uses both; its tests check the order.
+
 I45: markdown-rs 1.0.0 (the latest release) panics on some short texts a
 reply writes: a list item that opens a code fence or `$$`, then a line of the
 other kind of list item (`` 1. ```\n- ``, a numbered step whose diff lines aren't

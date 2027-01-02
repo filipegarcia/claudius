@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use claudius_core::hooks;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::selectable::{selectable, selectable_line};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -48,8 +49,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
     FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled, Subscription,
-    Window, div, px,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
+    Subscription, Window, div, px,
 };
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
@@ -1384,7 +1385,7 @@ impl HooksScreen {
                 .font_family(fonts::MONO)
                 .text_size(px(10.))
                 .text_color(muted)
-                .child(path),
+                .child(selectable_line("hooks-path-text", path)),
         )
         .children(p.disabled_elsewhere().map(|note| {
             div()
@@ -1596,7 +1597,10 @@ impl HooksScreen {
                         .flex_none()
                         .text_color(h(c.accent))
                         .child(format!("{}\u{a0}", piece.text)),
-                    PieceKind::Text => div().min_w_0().child(piece.text),
+                    PieceKind::Text => div().min_w_0().child(selectable(
+                        SharedString::from(format!("hook-text-{event}-{index}-{j}-{k}")),
+                        piece.text,
+                    )),
                     PieceKind::Muted => div()
                         .flex_none()
                         .ml(px(8.))
@@ -1638,7 +1642,10 @@ impl HooksScreen {
                         tag(div(), format!("hook-matcher-{event}-{index}"))
                             .min_w_0()
                             .font_family(fonts::MONO)
-                            .child(types::matcher_text(g)),
+                            .child(selectable(
+                                SharedString::from(format!("hook-matcher-text-{event}-{index}")),
+                                types::matcher_text(g),
+                            )),
                     )
                     .when_some(types::matcher_problem(event, g), |d, (text, why)| {
                         let id = format!("hook-matcher-problem-{event}-{index}");

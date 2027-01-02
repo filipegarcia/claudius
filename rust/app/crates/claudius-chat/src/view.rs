@@ -915,7 +915,9 @@ impl TranscriptView {
     fn pre_wrap_text(&mut self, key: &str, text: &str) -> PreWrapText {
         let handle = PreWrapHandle::default();
         self.pre_wraps.insert(key.to_owned(), handle.clone());
-        PreWrapText::new(text.to_owned()).with_handle(handle)
+        PreWrapText::new(text.to_owned())
+            .with_handle(handle)
+            .selectable(SharedString::from(format!("text:{key}")))
     }
 
     pub fn list_state(&self) -> &ListState {
@@ -2260,6 +2262,21 @@ impl TranscriptView {
         )
     }
 
+    /// [`Self::find_styled_text`] for a text that stands on its own, which
+    /// the user can select (GF269), under `id`.
+    fn find_selectable(
+        &self,
+        id: String,
+        row_uuid: &str,
+        text: &str,
+        row_occ: &mut usize,
+    ) -> PreWrapText {
+        PreWrapText::new(text.to_owned())
+            .break_words()
+            .with_highlights(self.find_pre_wrap_highlights(row_uuid, text, row_occ))
+            .selectable(SharedString::from(id))
+    }
+
     /// Computes inline find highlight styles for `PreWrapText::with_highlights`.
     fn find_pre_wrap_highlights(
         &self,
@@ -3278,7 +3295,12 @@ impl TranscriptView {
                 ),
                 UserSegment::Plain { text: t } => div()
                     .whitespace_normal()
-                    .child(self.find_styled_text(&u.uuid, t, &mut row_occ))
+                    .child(self.find_selectable(
+                        format!("user-text:{}:{n}", u.uuid),
+                        &u.uuid,
+                        t,
+                        &mut row_occ,
+                    ))
                     .into_any_element(),
                 UserSegment::Images { parts } => {
                     self.images(&u.uuid, n, parts, &mut row_occ, c, cx)
@@ -4820,7 +4842,8 @@ fn thinking(
         .when(open, |d| {
             let (text, inner): (&str, _) = match body {
                 ThinkingBody::Text(t) => {
-                    let styled = view.find_styled_text(row_uuid, t, row_occ);
+                    let styled =
+                        view.find_selectable(format!("{body_key}:text"), row_uuid, t, row_occ);
                     (&**t, div().child(styled))
                 }
                 ThinkingBody::Note(n) => (*n, div().italic().child(*n)),

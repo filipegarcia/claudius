@@ -309,7 +309,8 @@ impl TextSelectionRegistration {
 
     /// Uses the order of the TextViews in a complete painted frame. A cached
     /// view keeps that order while only some of its siblings paint again.
-    pub(crate) fn in_paint_order(mut self) -> Self {
+    // Claudius GF269: public, for texts the app draws itself.
+    pub fn in_paint_order(mut self) -> Self {
         self.paint_order = true;
         self
     }

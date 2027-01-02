@@ -22,6 +22,8 @@ pub struct SelectableText {
     text: SharedString,
     styled_text: StyledText,
     document_order: u64,
+    // Claudius GF269 (`in_paint_order`).
+    paint_order: bool,
     text_style: Option<TextStyleRefinement>,
     selection_color: Option<Hsla>,
 }
@@ -48,6 +50,7 @@ impl SelectableText {
             styled_text: StyledText::new(text.clone()),
             text,
             document_order: 0,
+            paint_order: false,
             text_style: None,
             selection_color: None,
         }
@@ -56,6 +59,13 @@ impl SelectableText {
     /// Places this run in reading order among the others sharing its handle.
     pub fn document_order(mut self, order: u64) -> Self {
         self.document_order = order;
+        self
+    }
+
+    /// Claudius GF269: places this run among the window's text views by where
+    /// it is painted, as they are, instead of by a given order.
+    pub fn in_paint_order(mut self) -> Self {
+        self.paint_order = true;
         self
     }
 
@@ -217,6 +227,11 @@ impl Element for SelectableText {
             .with_document_order(self.document_order)
             .with_text_bounds(vec![bounds])
             .with_rendered_element(handle, window, cx);
+        let registration = if self.paint_order {
+            registration.in_paint_order()
+        } else {
+            registration
+        };
         handle.register(registration, window, cx);
         hitbox
     }

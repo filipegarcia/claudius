@@ -62,6 +62,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::selectable::SelectableTabText;
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
@@ -75,7 +76,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
     EventEmitter, Focusable as _, FontWeight, Hsla, InteractiveElement as _, InteractiveText,
-    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, Stateful,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, UnderlineStyle,
     Window, div, font, point, px, relative,
 };
@@ -1060,21 +1061,17 @@ fn note(text: &str, c: &Colors) -> Div {
 }
 
 /// A `<pre>`.
-fn pre(text: &str, size: f32, line: f32) -> Div {
-    let mut d = div()
-        .flex()
-        .flex_col()
+fn pre(id: impl Into<SharedString>, text: &str, size: f32, line: f32) -> Div {
+    let id = id.into();
+    div()
+        .debug_selector({
+            let id = id.clone();
+            move || id.to_string()
+        })
         .font_family(fonts::MONO)
-        .map(text_px(size, line));
-    for l in text.split('\n') {
-        d = d.child(
-            div()
-                .whitespace_nowrap()
-                .min_h(px(line))
-                .child(l.to_owned()),
-        );
-    }
-    d
+        .map(text_px(size, line))
+        .whitespace_nowrap()
+        .child(SelectableTabText::new(id, text.to_owned()))
 }
 
 /// The drawn checkbox.
@@ -3116,7 +3113,12 @@ impl UsageScreen {
                             .rounded(px(4.))
                             .bg(h(c.panel_2))
                             .p(px(8.))
-                            .child(pre(pr.env_snippet, 10.5, 16.)),
+                            .child(pre(
+                                SharedString::from(format!("usage-env-{}", pr.id)),
+                                pr.env_snippet,
+                                10.5,
+                                16.,
+                            )),
                     ),
             );
         }
@@ -3192,7 +3194,7 @@ impl UsageScreen {
                     .border_color(h(c.border))
                     .bg(h(c.panel_2))
                     .p(px(8.))
-                    .child(pre(LOGOUT_SNIPPET, 11., 16.)),
+                    .child(pre("usage-logout-commands", LOGOUT_SNIPPET, 11., 16.)),
             )
     }
 
