@@ -592,6 +592,15 @@ impl RailPanel {
         }
     }
 
+    /// The rail unmounted (another page or workspace): the form goes, and
+    /// what it knew of the loops being cancelled (GF196).
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.add = None;
+        self.cancelling.clear();
+        self.refresh(cx);
+        cx.notify();
+    }
+
     /// "Add" (and ⌘/Ctrl+Enter): `onAddTodos(texts)`, the form closing
     /// once the prompt went and keeping its error when it didn't.
     pub fn submit_add(&mut self, cx: &mut Context<Self>) {

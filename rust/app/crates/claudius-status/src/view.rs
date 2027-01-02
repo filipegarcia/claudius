@@ -1121,7 +1121,11 @@ impl StatusLineView {
         let was = self.wide();
         self.width = width;
         if was != self.wide() {
-            cx.notify();
+            // Called while drawing, where a redraw asked for is lost (GF657).
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                this.update(cx, |_, cx| cx.notify()).ok();
+            });
         }
     }
 }

@@ -716,6 +716,10 @@ fn a_loop_cancels() {
     // A second click can't send twice.
     o.rail.update(o.cx, |r, cx| r.cancel_loop("c1", cx));
     assert_eq!(chat.held().len(), 1);
+    // Back on the page, it can be tried again (GF196).
+    o.rail.update(o.cx, |r, cx| r.leave(cx));
+    settle(o.cx);
+    assert!(drawn(o.cx, "scheduled-loop-cancel-c1"));
 
     // The agent ran CronDelete.
     update(&chat, |s| {

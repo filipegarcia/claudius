@@ -268,6 +268,26 @@ fn a_goal_being_typed_closes_with_its_session() {
     }
 }
 
+/// GF196: the rail's form and a loop's "cancelling…" go with the page.
+#[test]
+fn the_rail_s_form_and_cancelled_loops_end_with_the_page() {
+    let mut app = app();
+    let (shell, held, cx) = open(&mut app, true);
+    assert!(held.advance(ids::DEMO));
+    settle(cx);
+    let rail = cx.read(|cx| shell.read(cx).rail_view()).expect("the rail");
+    rail.update_in(cx, |r, window, cx| {
+        r.toggle_add(window, cx);
+        r.set_add_row(0, "Ship", window, cx);
+    });
+    settle(cx);
+    assert!(drawn(cx, "add-todos-form"));
+    act(&shell, cx, |s| s.nav("nav.git"));
+    act(&shell, cx, ShellState::back);
+    assert!(drawn(cx, "right-rail"));
+    assert!(!drawn(cx, "add-todos-form"));
+}
+
 #[test]
 fn focus_hides_the_rail_and_zen_the_goal_row() {
     let mut app = app();

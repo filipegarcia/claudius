@@ -860,3 +860,16 @@ fn a_model_list_that_lands_after_a_switch_is_not_remembered() {
         "s1's aborted list counts for nothing: unknown, claims"
     );
 }
+
+/// GF657: one resize across 1024 px, and no redraw but the view's own.
+#[test]
+fn one_resize_gives_the_row_its_other_form() {
+    let mut app = app();
+    let (_view, cx, _) = open(&mut app, &FixtureStatus::new("s1"), host(), 1400.);
+    assert!(drawn(cx, "mode-selector-label"));
+    for (width, wide) in [(900., false), (1400., true)] {
+        cx.simulate_resize(size(px(width), px(720.)));
+        cx.run_until_parked();
+        assert_eq!(drawn(cx, "mode-selector-label"), wide, "{width}");
+    }
+}
