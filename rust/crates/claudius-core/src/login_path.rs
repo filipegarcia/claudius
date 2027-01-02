@@ -6,11 +6,18 @@
 //! So a start with no more than that asks the shell once, before anything
 //! else runs, and takes its PATH, nothing but the PATH. A start from a
 //! terminal has the user's own and keeps it.
+//!
+//! An interactive shell can take seconds, so its answer is kept in
+//! [`FILE`] and the next start takes it from there, while the shell's files
+//! are the same and the folders are still there. [`refresh`] then asks again,
+//! with nothing waiting for it, for the start after that.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use serde_json::{Value, json};
 
 /// `0` keeps the PATH as it is, for the tests: none may run the user's shell.
 pub const ENV: &str = "CLAUDIUS_LOGIN_PATH";
@@ -27,6 +34,53 @@ const MAX_OUTPUT: usize = 1 << 20;
 const MARK: &str = "__claudius_path__";
 
 static OUTCOME: OnceLock<String> = OnceLock::new();
+
+/// The last answer, in Claudius's own folder.
+const FILE: &str = "login-path.json";
+
+/// What decides the PATH of the usual shells: a change asks the shell again.
+/// The rest waits for [`refresh`].
+const SHELL_FILES: [&str; 10] = [
+    "/etc/paths",
+    "/etc/paths.d",
+    "/etc/profile",
+    "/etc/bashrc",
+    "/etc/zshenv",
+    "/etc/zprofile",
+    "/etc/zshrc",
+    "/etc/zlogin",
+    "/etc/csh.cshrc",
+    "/etc/csh.login",
+];
+const HOME_SHELL_FILES: [&str; 18] = [
+    ".zshenv",
+    ".zprofile",
+    ".zshrc",
+    ".zlogin",
+    ".bash_profile",
+    ".bash_login",
+    ".bashrc",
+    ".profile",
+    ".cshrc",
+    ".tcshrc",
+    ".login",
+    ".config/fish/config.fish",
+    ".config/fish/conf.d",
+    ".config/fish/fish_variables",
+    ".nvm/alias/default",
+    ".nvm/versions/node",
+    ".cargo/env",
+    ".local/bin/env",
+];
+
+/// The start that took a kept answer.
+struct Kept {
+    shell: PathBuf,
+    /// The PATH the process was started with.
+    path: String,
+}
+
+static KEPT: OnceLock<Kept> = OnceLock::new();
 
 /// What [`adopt`] did, for the log.
 pub fn outcome() -> Option<&'static str> {
@@ -45,15 +99,101 @@ pub unsafe fn adopt() {
         return;
     }
     let home = crate::paths::home_dir();
-    let asked = login_shell().and_then(|shell| ask(&shell, &home, LIMIT));
+    let file = crate::paths::claudius_root().join(FILE);
+    let asked = login_shell().and_then(|shell| {
+        if let Some(path) = kept(&file, &shell, &home, &now) {
+            let path_now = now.clone();
+            let _ = KEPT.set(Kept {
+                shell,
+                path: path_now,
+            });
+            return Ok((path, "as the login shell gave it last time"));
+        }
+        ask_and_keep(&file, &shell, &home, &now, LIMIT).map(|p| (p, "from the login shell"))
+    });
     let (found, how) = match asked {
-        Ok(path) => (split(&path), "from the login shell".to_owned()),
+        Ok((path, how)) => (split(&path), how.to_owned()),
         Err(why) => (usual_folders(&home), format!("usual folders ({why})")),
     };
     let path = join(found, &now);
     let _ = OUTCOME.set(format!("PATH {how}: {path}"));
     // SAFETY: the caller's.
     unsafe { std::env::set_var("PATH", path) };
+}
+
+/// Asks the shell for the next start, if this one took a kept answer. This
+/// process keeps its PATH: other threads run by now. Call it off the main
+/// thread, once the start is done.
+pub fn refresh() {
+    if let Some(now) = KEPT.get() {
+        let file = crate::paths::claudius_root().join(FILE);
+        let _ = ask_and_keep(
+            &file,
+            &now.shell,
+            &crate::paths::home_dir(),
+            &now.path,
+            LIMIT,
+        );
+    }
+}
+
+/// When and how long each of the shell's files is, and the folders of `path`
+/// that are there.
+fn state(home: &Path, path: &str) -> Value {
+    let there = SHELL_FILES.iter().map(PathBuf::from);
+    let files = there.chain(HOME_SHELL_FILES.iter().map(|f| home.join(f)));
+    let stamp = |file: PathBuf| {
+        let meta = file.metadata().ok()?;
+        let at = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(json!([at.as_nanos().to_string(), meta.len()]))
+    };
+    let folders: Vec<String> = split(path)
+        .into_iter()
+        .filter(|dir| Path::new(dir).is_dir())
+        .collect();
+    json!({ "files": files.map(stamp).collect::<Vec<_>>(), "folders": folders })
+}
+
+/// The answer in `file`, if `shell` gave it to a start with the PATH `now`
+/// and would give it again as far as can be told without running it.
+fn kept(file: &Path, shell: &Path, home: &Path, now: &str) -> Option<String> {
+    let all: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    let path = all.get("path")?.as_str()?;
+    let same = all.get("shell")?.as_str()? == shell.to_string_lossy()
+        && all.get("startedWith")?.as_str()? == now
+        && all.get("state")? == &state(home, path);
+    (same && !split(path).is_empty()).then(|| path.to_owned())
+}
+
+/// [`ask`], and what it says is kept in `file` if its folder is there.
+fn ask_and_keep(
+    file: &Path,
+    shell: &Path,
+    home: &Path,
+    now: &str,
+    limit: Duration,
+) -> Result<String, String> {
+    // A file that changes while the shell runs asks again.
+    let before = state(home, "");
+    let path = ask(shell, home, now, limit)?;
+    let mut state = state(home, &path);
+    state["files"] = before["files"].clone();
+    let all = json!({
+        "shell": shell.to_string_lossy(),
+        "startedWith": now,
+        "path": path,
+        "state": state,
+    });
+    if file.parent().is_some_and(Path::is_dir) {
+        let to = file.to_string_lossy();
+        let temp = crate::atomic_write::random_temp_path(&to);
+        let saved = crate::node_fs::write_bytes(&temp, all.to_string().as_bytes(), 0o600)
+            .and_then(|()| crate::node_fs::rename(&temp, &to));
+        if saved.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+    }
+    Ok(path)
 }
 
 /// Whether `path` is no more than the system's folders.
@@ -106,8 +246,8 @@ fn login_shell() -> Result<PathBuf, String> {
 }
 
 /// The PATH that `shell` has as an interactive login shell, once its files
-/// have run. They may print, fail or never come back.
-fn ask(shell: &Path, home: &Path, limit: Duration) -> Result<String, String> {
+/// have run on the PATH `now`. They may print, fail or never come back.
+fn ask(shell: &Path, home: &Path, now: &str, limit: Duration) -> Result<String, String> {
     use std::io::Read;
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
@@ -125,6 +265,7 @@ fn ask(shell: &Path, home: &Path, limit: Duration) -> Result<String, String> {
     cmd.args(flags)
         .arg(script)
         .current_dir(if home.is_dir() { home } else { Path::new("/") })
+        .env("PATH", now)
         // No question and no second program from oh-my-zsh.
         .env("DISABLE_AUTO_UPDATE", "true")
         .env("ZSH_TMUX_AUTOSTART", "false")
@@ -263,7 +404,12 @@ mod tests {
     fn answer(files: &str, limit: Duration) -> (Result<String, String>, Duration) {
         let dir = tempfile::tempdir().unwrap();
         let since = Instant::now();
-        let got = ask(&shell(dir.path(), files), dir.path(), limit);
+        let got = ask(
+            &shell(dir.path(), files),
+            dir.path(),
+            "/usr/bin:/bin",
+            limit,
+        );
         (got, since.elapsed())
     }
 
@@ -291,6 +437,63 @@ mod tests {
         assert!(answer("exit 1", Duration::from_secs(20)).0.is_err());
         let (got, _) = answer("exec /usr/bin/yes", Duration::from_secs(20));
         assert!(got.is_err(), "endless output");
+    }
+
+    /// GP04: a start doesn't wait for a shell that answered before.
+    #[test]
+    fn the_shell_isnt_run_again_for_the_same_answer() {
+        let home = tempfile::tempdir().unwrap();
+        let at = |name: &str| home.path().join(name);
+        let (runs, tools, file) = (at("runs"), at("tools"), at(FILE));
+        std::fs::create_dir(&tools).unwrap();
+        let sh = shell(
+            home.path(),
+            &format!(
+                "echo run >> {}\nexport PATH={}:$PATH",
+                runs.display(),
+                tools.display()
+            ),
+        );
+        let long = Duration::from_secs(20);
+        let bare = "/usr/bin:/bin";
+        let ran = || std::fs::read_to_string(&runs).map_or(0, |t| t.lines().count());
+        // As a start does it.
+        let start = |now: &str| {
+            kept(&file, &sh, home.path(), now)
+                .map_or_else(|| ask_and_keep(&file, &sh, home.path(), now, long), Ok)
+        };
+        let want = Ok(format!("{}:{bare}", tools.display()));
+        for _ in 0..3 {
+            assert_eq!(start(bare), want);
+        }
+        assert_eq!(ran(), 1);
+        // The next start's answer comes from the PATH this one began with.
+        assert_eq!(
+            ask_and_keep(&file, &sh, home.path(), bare, long),
+            want,
+            "asked again, nothing added up"
+        );
+        assert_eq!(start(bare), want);
+        assert_eq!(ran(), 2);
+        // Another start PATH, a changed shell file, a folder that is gone,
+        // and a file that can't be read: each asks.
+        assert!(start("/usr/bin").is_ok());
+        assert_eq!(ran(), 3);
+        assert!(start(bare).is_ok());
+        assert_eq!(ran(), 4);
+        std::fs::write(at(".zshrc"), "# new\n").unwrap();
+        assert!(start(bare).is_ok());
+        assert_eq!(ran(), 5);
+        std::fs::remove_dir(&tools).unwrap();
+        assert!(start(bare).is_ok());
+        assert_eq!(ran(), 6);
+        std::fs::write(&file, "{").unwrap();
+        assert!(start(bare).is_ok());
+        assert_eq!(ran(), 7);
+        assert!(start(bare).is_ok());
+        assert_eq!(ran(), 7);
+        let mode = file.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

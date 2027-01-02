@@ -775,8 +775,13 @@ fn main() -> anyhow::Result<()> {
             // The first code block needn't wait for the languages (GP06).
             if let Some(window) = cx.windows().first().copied() {
                 let load = |_: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
-                    cx.background_spawn(async { claudius_gpui_theme::code::load_languages() })
-                        .detach();
+                    cx.background_spawn(async {
+                        claudius_gpui_theme::code::load_languages();
+                        // For the next start, which doesn't wait then (GP04).
+                        #[cfg(unix)]
+                        claudius_core::login_path::refresh();
+                    })
+                    .detach();
                 };
                 window
                     .update(cx, |_, window, _| window.on_next_frame(load))
