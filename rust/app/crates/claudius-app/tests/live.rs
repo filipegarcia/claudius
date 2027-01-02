@@ -273,7 +273,9 @@ fn the_shell_reads_and_writes_the_engine() {
     });
     // A list that moved again (a rename, re-read as the page comes back
     // into view) is the cue again. (The turn's `result` refreshes it too,
-    // but its rows may read as they did before the turn.)
+    // but its rows may read as they did before the turn; or that refresh is
+    // the one that reads the new name.)
+    drain(&mut changes);
     let t = data.page(&w1.id);
     let body = json!({ "sessionId": sid, "title": "Renamed" }).to_string();
     let res = data
@@ -285,7 +287,6 @@ fn the_shell_reads_and_writes_the_engine() {
         })
         .unwrap();
     assert!(res.ok(), "{}", res.text());
-    drain(&mut changes);
     chat.act(|s, env| s.visibility_changed(false, env));
     wait_for(
         "the renamed row in the chat's list",

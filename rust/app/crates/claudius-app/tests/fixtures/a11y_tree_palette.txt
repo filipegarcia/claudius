@@ -130,60 +130,60 @@ Window
       ListBoxOption "Chat" selected=false 4/60
       ListBoxOption "Community" selected=false 5/60
       ListBoxOption "Cost" selected=false 6/60
-      ListBoxOption "Customize" selected=false 7/60
-      ListBoxOption "Database" selected=false 8/60
-      ListBoxOption "Docker" selected=false 9/60
-      ListBoxOption "Doctor" selected=false 10/60
-      ListBoxOption "Files" selected=false 11/60
-      ListBoxOption "Git" selected=false 12/60
-      ListBoxOption "Hooks" selected=false 13/60
-      ListBoxOption "Keybindings" selected=false 14/60
-      ListBoxOption "MCP" selected=false 15/60
-      ListBoxOption "Memory" selected=false 16/60
-      ListBoxOption "Notebooks" selected=false 17/60
-      ListBoxOption "Permissions" selected=false 18/60
-      ListBoxOption "Plugins" selected=false 19/60
-      ListBoxOption "Schedule" selected=false 20/60
-      ListBoxOption "Sessions" selected=false 21/60
-      ListBoxOption "Settings" selected=false 22/60
-      ListBoxOption "Skills" selected=false 23/60
-      ListBoxOption "Tracker" selected=false 24/60
-      ListBoxOption "Updater" selected=false 25/60
-      ListBoxOption "Usage / Billing" selected=false 26/60
-      ListBoxOption "Workspace settings" selected=false 27/60
-      ListBoxOption "/add-dir" description="<path> — Add a working directory to this session." selected=false 28/60
-      ListBoxOption "/advisor" description="[model|off] — Set the Advisor model (opus/sonnet/fable/off), or open the picker ..." selected=false 29/60
-      ListBoxOption "/agents" description="Manage subagent configurations." selected=false 30/60
-      ListBoxOption "/autofix-pr" description="[prompt] — Watch PR and auto-fix CI failures." selected=false 31/60
-      ListBoxOption "/batch" description="<instruction> — Large-scale changes across the codebase." selected=false 32/60
-      ListBoxOption "/btw" description="<question> — Side question — ephemeral, no tools, no history." selected=false 33/60
-      ListBoxOption "/changelog" description="What's new since your last update; searchable." selected=false 34/60
-      ListBoxOption "/chrome" description="Configure Chrome integration (no-op — Claudius runs in Chromium)." selected=false 35/60
-      ListBoxOption "/claude-api" description="Claude API reference / migration helper." selected=false 36/60
-      ListBoxOption "/clear" description="Start a fresh session (clears context)." selected=false 37/60
-      ListBoxOption "/color" description="[color|default] — Set prompt accent color." selected=false 38/60
-      ListBoxOption "/compact" description="[focus instructions] — Compact the conversation to free up context." selected=false 39/60
-      ListBoxOption "/context" description="Visualize context window usage." selected=false 40/60
-      ListBoxOption "/copy" description="[N] — Copy the last response to clipboard." selected=false 41/60
-      ListBoxOption "/cost" description="Show session cost & usage as an overlay." selected=false 42/60
-      ListBoxOption "/debug" description="Enable debug logging and troubleshoot." selected=false 43/60
-      ListBoxOption "/desktop" description="Open or recommend the Claudius desktop app." selected=false 44/60
-      ListBoxOption "/diff" description="Show uncommitted changes as an overlay." selected=false 45/60
-      ListBoxOption "/doctor" description="[prompt-audit] — Full setup checkup — diagnose and fix installation/auth/git/per..." selected=false 46/60
-      ListBoxOption "/effort" description="[level] | ultracode on|off — Set effort level, or toggle ultracode; open the pic..." selected=false 47/60
-      ListBoxOption "/exit" description="End the current session." selected=false 48/60
-      ListBoxOption "/export" description="[filename] — Download the current session as plain text." selected=false 49/60
-      ListBoxOption "/extra-usage" description="Configure extra usage for rate-limit recovery." selected=false 50/60
-      ListBoxOption "/fast" description="[on|off] — Toggle fast mode, or open the picker with no args." selected=false 51/60
-      ListBoxOption "/feedback" description="Submit feedback via GitHub Issues." selected=false 52/60
-      ListBoxOption "/fewer-permission-prompts" description="Allowlist common read-only tools." selected=false 53/60
-      ListBoxOption "/files" description="Browse files in the active workspace." selected=false 54/60
-      ListBoxOption "/focus" description="[off|focus|zen] — Cycle focus mode (off → focus → zen)." selected=false 55/60
-      ListBoxOption "/fork" description="[name] — Fork the current session at the latest message." selected=false 56/60
-      ListBoxOption "/goal" description="[goal text | clear] — Set a goal for this session — shown prominently and tracke..." selected=false 57/60
-      ListBoxOption "/heapdump" description="Write a heap snapshot + diagnostics report (agent subprocess)." selected=false 58/60
-      ListBoxOption "/help" description="Show all slash commands and shortcuts." selected=false 59/60
-      ListBoxOption "/hooks" description="View hook configurations." selected=false 60/60
+      ListBoxOption "Doctor" selected=false 7/60
+      ListBoxOption "Files" selected=false 8/60
+      ListBoxOption "Git" selected=false 9/60
+      ListBoxOption "Hooks" selected=false 10/60
+      ListBoxOption "Keybindings" selected=false 11/60
+      ListBoxOption "MCP" selected=false 12/60
+      ListBoxOption "Memory" selected=false 13/60
+      ListBoxOption "Permissions" selected=false 14/60
+      ListBoxOption "Plugins" selected=false 15/60
+      ListBoxOption "Schedule" selected=false 16/60
+      ListBoxOption "Sessions" selected=false 17/60
+      ListBoxOption "Settings" selected=false 18/60
+      ListBoxOption "Skills" selected=false 19/60
+      ListBoxOption "Updater" selected=false 20/60
+      ListBoxOption "Usage / Billing" selected=false 21/60
+      ListBoxOption "Workspace settings" selected=false 22/60
+      ListBoxOption "/add-dir" description="<path> — Add a working directory to this session." selected=false 23/60
+      ListBoxOption "/advisor" description="[model|off] — Set the Advisor model (opus/sonnet/fable/off), or open the picker ..." selected=false 24/60
+      ListBoxOption "/agents" description="Manage subagent configurations." selected=false 25/60
+      ListBoxOption "/autofix-pr" description="[prompt] — Watch PR and auto-fix CI failures." selected=false 26/60
+      ListBoxOption "/batch" description="<instruction> — Large-scale changes across the codebase." selected=false 27/60
+      ListBoxOption "/btw" description="<question> — Side question — ephemeral, no tools, no history." selected=false 28/60
+      ListBoxOption "/changelog" description="What's new since your last update; searchable." selected=false 29/60
+      ListBoxOption "/chrome" description="Configure Chrome integration (no-op — Claudius runs in Chromium)." selected=false 30/60
+      ListBoxOption "/claude-api" description="Claude API reference / migration helper." selected=false 31/60
+      ListBoxOption "/clear" description="Start a fresh session (clears context)." selected=false 32/60
+      ListBoxOption "/color" description="[color|default] — Set prompt accent color." selected=false 33/60
+      ListBoxOption "/compact" description="[focus instructions] — Compact the conversation to free up context." selected=false 34/60
+      ListBoxOption "/context" description="Visualize context window usage." selected=false 35/60
+      ListBoxOption "/copy" description="[N] — Copy the last response to clipboard." selected=false 36/60
+      ListBoxOption "/cost" description="Show session cost & usage as an overlay." selected=false 37/60
+      ListBoxOption "/debug" description="Enable debug logging and troubleshoot." selected=false 38/60
+      ListBoxOption "/desktop" description="Open or recommend the Claudius desktop app." selected=false 39/60
+      ListBoxOption "/diff" description="Show uncommitted changes as an overlay." selected=false 40/60
+      ListBoxOption "/doctor" description="[prompt-audit] — Full setup checkup — diagnose and fix installation/auth/git/per..." selected=false 41/60
+      ListBoxOption "/effort" description="[level] | ultracode on|off — Set effort level, or toggle ultracode; open the pic..." selected=false 42/60
+      ListBoxOption "/exit" description="End the current session." selected=false 43/60
+      ListBoxOption "/export" description="[filename] — Download the current session as plain text." selected=false 44/60
+      ListBoxOption "/extra-usage" description="Configure extra usage for rate-limit recovery." selected=false 45/60
+      ListBoxOption "/fast" description="[on|off] — Toggle fast mode, or open the picker with no args." selected=false 46/60
+      ListBoxOption "/feedback" description="Submit feedback via GitHub Issues." selected=false 47/60
+      ListBoxOption "/fewer-permission-prompts" description="Allowlist common read-only tools." selected=false 48/60
+      ListBoxOption "/files" description="Browse files in the active workspace." selected=false 49/60
+      ListBoxOption "/focus" description="[off|focus|zen] — Cycle focus mode (off → focus → zen)." selected=false 50/60
+      ListBoxOption "/fork" description="[name] — Fork the current session at the latest message." selected=false 51/60
+      ListBoxOption "/goal" description="[goal text | clear] — Set a goal for this session — shown prominently and tracke..." selected=false 52/60
+      ListBoxOption "/heapdump" description="Write a heap snapshot + diagnostics report (agent subprocess)." selected=false 53/60
+      ListBoxOption "/help" description="Show all slash commands and shortcuts." selected=false 54/60
+      ListBoxOption "/hooks" description="View hook configurations." selected=false 55/60
+      ListBoxOption "/ide" description="Claudius is the IDE — opens the Files browser." selected=false 56/60
+      ListBoxOption "/init" description="Initialize a CLAUDE.md for this project." selected=false 57/60
+      ListBoxOption "/insights" description="Generate report on session patterns." selected=false 58/60
+      ListBoxOption "/install-github-app" description="Install Claude GitHub Actions." selected=false 59/60
+      ListBoxOption "/install-slack-app" description="Install Claude Slack app." selected=false 60/60
   Button "Back" keys="⌘["
   Button "Forward" keys="⌘]"
   Button "Dark (click to switch)" keys="⌘⌥⇧L"
