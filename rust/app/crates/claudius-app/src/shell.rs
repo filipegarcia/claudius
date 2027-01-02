@@ -190,6 +190,9 @@ pub enum OnYes {
     Leave(crate::unsaved::Leaving),
     /// The header's Clear of this session (`chat_banners.rs`).
     Clear(String),
+    /// "Move to main window" of the chat in this window goes on
+    /// (`chat_window.rs`).
+    Dock(gpui_kit::AnyWindowHandle),
     /// Nothing: About only tells (`menu_bar.rs`).
     About,
 }
@@ -2754,6 +2757,7 @@ impl Shell {
                         self.clear_confirmed(window, cx);
                     }
                 }
+                OnYes::Dock(from) => self.dock_confirmed(from, cx),
                 OnYes::About => {}
             }
         }

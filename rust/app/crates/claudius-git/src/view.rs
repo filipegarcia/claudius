@@ -4290,6 +4290,13 @@ fn pr_badge_element(
         .into_any_element()
 }
 
+/// What the app shows over a file window, as over its own windows (the quit
+/// warning, GF538).
+#[derive(Clone, Copy)]
+pub struct WindowNotice(pub fn(ThemeName, &App) -> Option<AnyElement>);
+
+impl gpui_kit::Global for WindowNotice {}
+
 impl Render for GitScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_window_parts(window, cx);
@@ -4400,7 +4407,9 @@ impl Render for GitScreen {
         if p.window.is_some() {
             let body = self.window_body(p, &c, cx);
             let dialog = self.dialog(cx);
-            return root.child(body).children(dialog);
+            let notice = cx.try_global::<WindowNotice>().copied();
+            let notice = notice.and_then(|WindowNotice(el)| el(self.theme, cx));
+            return root.child(body).children(dialog).children(notice);
         }
         let header = self.header(p, &c, cx);
         let banner = self.banner(p, &c, cx);

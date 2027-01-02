@@ -220,3 +220,23 @@ fn closing_the_last_window_asks_first() {
     cx.simulate_click(yes.center(), Modifiers::none());
     assert!(cx.cx.update(|cx| cx.windows().is_empty()));
 }
+
+/// GF538.
+#[test]
+fn a_file_window_shows_the_quit_warning() {
+    let mut app = app();
+    let handle = app.clone();
+    let (shell, cx) = open(&mut app);
+    go(&shell, cx, &format!("/{W1}/git"));
+    let screen = cx.read(|cx| shell.read(cx).git_screen().cloned()).unwrap();
+    let sel = DiffSelection::new(LIST, DiffMode::Worktree);
+    screen.update(cx, |s, cx| s.open_file_window(sel, cx));
+    settle(cx);
+    let (window, _) = cx.read(|cx| screen.read(cx).file_windows().remove(0));
+    let mut win = VisualTestContext::from_window(window, &handle);
+    settle(&mut win);
+    assert!(win.debug_bounds("quit-warning-toast").is_none());
+    win.dispatch_action(Quit);
+    settle(&mut win);
+    assert!(win.debug_bounds("quit-warning-toast").is_some());
+}

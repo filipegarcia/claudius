@@ -1546,3 +1546,26 @@ fn a_failed_move_to_the_split_pane_is_over() {
     a_moment(cx);
     assert!(!cx.read(|cx| shell.read(cx).split_open()));
 }
+
+/// GF526.
+#[test]
+fn popping_out_a_chat_that_has_a_window_leaves_the_main_one() {
+    let server = Gated::new();
+    held_by_another(&server, B);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    wake(&shell, cx, PaneId::Main, A);
+    let (_, mut own) = pop_out(&shell, cx, B);
+    wait(&mut own, "the window's claim", |_| claims(&server, B) == 1);
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_tab(B)));
+    settle(cx);
+    let windows = cx.cx.update(|cx| cx.windows().len());
+    pop_out(&shell, cx, B);
+    assert_eq!(cx.cx.update(|cx| cx.windows().len()), windows);
+    let tabs = cx.read(|cx| {
+        let strip = shell.read(cx).state().strip(HERE).unwrap();
+        strip.tabs().to_vec()
+    });
+    assert_eq!(tabs, [A]);
+    wait(&mut own, "the lock back", |_| claims(&server, B) == 2);
+}

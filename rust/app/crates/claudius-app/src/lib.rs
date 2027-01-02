@@ -114,6 +114,7 @@ pub fn init(theme: ThemeName, cx: &mut App) {
     sessions::view::bind(cx);
     claudius_files::view::bind(cx);
     claudius_git::view::bind(cx);
+    cx.set_global(claudius_git::view::WindowNotice(menu_bar::quit_hud));
     claudius_overlays::bind(cx);
     claudius_dialog::bind(cx);
     menu_bar::install(cx);

@@ -57,7 +57,7 @@ use crate::menu_bar::{
 use crate::notice_host::{NoticeFacts, NoticeHost};
 use crate::pane::{Claim, Pane, PaneId};
 use crate::route::{Route, WorkspacePage};
-use crate::shell::{ChatSlot, PAGE_ORIGIN, Shell};
+use crate::shell::{ChatSlot, Confirm, OnYes, PAGE_ORIGIN, Shell};
 use crate::shortcuts::CloseTab;
 use crate::split_view::SplitPaneId;
 use crate::store::LocalStore;
@@ -392,6 +392,14 @@ impl DetachedChatWindow {
         cx.notify();
     }
 
+    /// The main window lets go of the session: its lock comes here.
+    fn claim_again(&mut self, cx: &mut Context<Self>) {
+        self.claim = Some(Claim::new(&self.session_id, cx));
+        if let Some(slot) = &self.chat {
+            Claim::check(&mut self.claim, &slot.chat, cx);
+        }
+    }
+
     pub(crate) fn set_search(
         &mut self,
         search: Option<Entity<TranscriptSearchView>>,
@@ -657,7 +665,20 @@ impl DetachedChatWindow {
     /// "Move to main window": release this window's live chat stream & write
     /// lock, hand the session back to the main window's tab strip, focus the
     /// main window, and close this window.
+    ///
+    /// Asks first when the main window's page would lose text (GF523); this
+    /// window stays as it is until a yes ([`OnYes::Dock`]).
     pub fn dock_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let own = self.window;
+        let asks = self.main_shell.update(cx, |shell, cx| {
+            shell.asks_before_docking(&self.workspace_id, own, cx)
+        });
+        if !asks.unwrap_or_default() {
+            self.dock(window, cx);
+        }
+    }
+
+    pub(crate) fn dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // What is typed is on its way to the draft before the main window's
         // box reads it (GF520).
         if let Some(c) = &self.composer {
@@ -1244,6 +1265,7 @@ impl Render for DetachedChatWindow {
             .child(pane_header)
             .child(self.rail.beside(body, cx))
             .children(self.rail.bash())
+            .children(crate::menu_bar::quit_hud(self.theme, cx))
     }
 }
 
@@ -1266,34 +1288,75 @@ impl Shell {
         self.detached_chats.get(session_id)
     }
 
-    /// Move `id` out of the main window's tab strip (or split pane) into a
-    /// standalone native GPUI window. If `id` is already open in a detached
-    /// window, activates/focuses that window instead of opening a duplicate.
-    ///
-    /// Returns `true` when the detached window is open/focused.
-    pub fn pop_out_session(
+    /// The unsaved text on the main window's page that leaving it drops. The
+    /// Files and the Git page keep theirs (`unsaved.rs`).
+    fn text_lost_by_leaving(&self, cx: &App) -> Option<&'static str> {
+        use claudius_settings::Scope;
+        let Route::Workspace { page, .. } = self.state.route() else {
+            let settings = matches!(self.state.route(), Route::Settings);
+            let dirty = self.settings.as_ref().is_some_and(|s| {
+                let s = s.read(cx);
+                Scope::ALL.into_iter().any(|scope| s.is_dirty(scope))
+            });
+            return (settings && dirty).then_some("Settings");
+        };
+        match page {
+            WorkspacePage::Schedule { .. } => self
+                .schedule_screen()
+                .is_some_and(|s| {
+                    let s = s.read(cx);
+                    let form = s.page().and_then(|p| p.form.as_ref());
+                    form.is_some_and(|f| f.dirty())
+                })
+                .then_some("the new scheduled job"),
+            WorkspacePage::Workspace => self
+                .workspace_screen()
+                .is_some_and(|s| s.read(cx).page().dirty())
+                .then_some("Workspace settings"),
+            _ => None,
+        }
+    }
+
+    /// Docking the chat of `from` takes the main window to `workspace`'s chat:
+    /// whether that has to wait for an answer, as its page has text that would
+    /// go. The question is up then.
+    fn asks_before_docking(
         &mut self,
-        id: &str,
-        window: &mut Window,
+        workspace: &str,
+        from: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) -> bool {
-        // Deduplicate: focus the existing detached window if still alive.
-        if let Some(existing) = self.detached_chats.get(id).cloned() {
-            if existing
-                .window
-                .update(cx, |_, w, _| w.activate_window())
-                .is_ok()
-            {
-                return true;
-            }
-            self.detached_chats.remove(id);
+        if self.chat_page().as_deref() == Some(workspace) {
+            return false;
         }
-
-        let Some(ws) = self.state.chat_workspace().map(|w| w.id.clone()) else {
+        let Some(what) = self.text_lost_by_leaving(cx) else {
             return false;
         };
-        let title = crate::screens::pane_title(self, Some(id));
+        self.confirm = Some(Confirm {
+            message: format!("Discard unsaved changes to {what}?"),
+            yes: OnYes::Dock(from),
+        });
+        crate::main_window::show(self.main_window, cx);
+        cx.notify();
+        true
+    }
 
+    /// The question's yes.
+    pub(crate) fn dock_confirmed(&self, from: AnyWindowHandle, cx: &mut Context<Self>) {
+        // Gone meanwhile: nothing to dock.
+        let Some(view) = self.detached_view(from.window_id()) else {
+            return;
+        };
+        cx.defer(move |cx| {
+            let _ = from.update(cx, |_, window, cx| {
+                view.update(cx, |v, cx| v.dock(window, cx));
+            });
+        });
+    }
+
+    /// Takes `id` out of the main window, for the window it has or gets: its
+    /// tab, its place in the split pane and the chat.
+    fn hand_out(&mut self, ws: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         // What is typed is on its way to the draft before the new window's
         // box reads it (GF520).
         for composer in [self.composer(), self.split_composer()]
@@ -1309,18 +1372,63 @@ impl Shell {
         // was the split pane's session) so the main window releases its write
         // lock on this session.
         self.close_tab_routed(id, cx);
-        if self.state.is_live_chat()
-            && self.state.strip(&ws).is_some_and(|s| s.tabs().is_empty())
-            && self
-                .chat
-                .as_ref()
-                .is_some_and(|c| c.chat.session_id().as_deref() == Some(id))
-        {
-            self.chat = None;
-            if let Some(l) = &self.live_transcripts {
-                l.set_chat(None);
+        let Some(strip) = self.state.strip(ws) else {
+            return;
+        };
+        match strip.tabs().first().cloned() {
+            // Its tab was closed before, the chat still on it (GF328).
+            Some(first) if strip.bound() == Some(id) => {
+                self.update_state(cx, |s| s.select_tab(&first));
             }
+            None if self.state.is_live_chat()
+                && self
+                    .chat
+                    .as_ref()
+                    .is_some_and(|c| c.chat.session_id().as_deref() == Some(id)) =>
+            {
+                self.chat = None;
+                if let Some(l) = &self.live_transcripts {
+                    l.set_chat(None);
+                }
+            }
+            _ => {}
         }
+    }
+
+    /// Move `id` out of the main window's tab strip (or split pane) into a
+    /// standalone native GPUI window. If `id` is already open in a detached
+    /// window, activates/focuses that window instead of opening a duplicate.
+    ///
+    /// Returns `true` when the detached window is open/focused.
+    pub fn pop_out_session(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let ws = self.state.chat_workspace().map(|w| w.id.clone());
+        // Deduplicate: focus the existing detached window if still alive.
+        if let Some(existing) = self.detached_chats.get(id).cloned() {
+            if existing
+                .window
+                .update(cx, |_, w, _| w.activate_window())
+                .is_ok()
+            {
+                // The main window had it too: now that window alone (GF526).
+                if let Some(ws) = ws {
+                    self.hand_out(&ws, id, window, cx);
+                }
+                existing.view.update(cx, |v, cx| v.claim_again(cx));
+                return true;
+            }
+            self.detached_chats.remove(id);
+        }
+
+        let Some(ws) = ws else {
+            return false;
+        };
+        let title = crate::screens::pane_title(self, Some(id));
+        self.hand_out(&ws, id, window, cx);
 
         let init = DetachedChatInit {
             workspace_id: ws.clone(),
