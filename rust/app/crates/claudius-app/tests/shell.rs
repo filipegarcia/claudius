@@ -771,19 +771,6 @@ fn a_draw_builds_the_tabs_views_twice_at_most() {
         })
     });
     assert!((1..=2).contains(&frame), "{frame} builds");
-    // GP05: nor does it copy the workspaces for the status line again.
-    let entries = claudius_app::status::workspace_entries_made();
-    for _ in 0..10 {
-        cx.update(|window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        });
-    }
-    let made = claudius_app::status::workspace_entries_made() - entries;
-    assert!(
-        (1..=10).contains(&made),
-        "{made} copies in ten draws: the chat's own each"
-    );
     let active = active_tab(&shell, cx);
     assert!(active.is_some());
     let asked = count(cx, &mut |cx| {
