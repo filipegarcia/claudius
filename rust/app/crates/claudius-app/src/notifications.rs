@@ -536,6 +536,36 @@ pub(crate) fn corner_badge(
         .into_any_element()
 }
 
+/// `SystemTile`'s `cornerChar`: `absolute -right-0.5 -top-0.5 h-3.5 w-3.5
+/// rounded-full bg-[var(--accent)] text-[8.5px] font-semibold leading-none
+/// text-white shadow ring-1`.
+pub(crate) fn corner_char(
+    text: String,
+    accent: gpui_kit::Hsla,
+    ring: gpui_kit::Hsla,
+) -> AnyElement {
+    div()
+        .debug_selector(|| "systemtile-corner-char".into())
+        .absolute()
+        .right(px(-2.))
+        .top(px(-2.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(14.))
+        .rounded_full()
+        .bg(accent)
+        .border_1()
+        .border_color(ring)
+        .shadow_sm()
+        .text_size(px(8.5))
+        .line_height(px(8.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(gpui_kit::white())
+        .child(text)
+        .into_any_element()
+}
+
 /// A tab's badge (`session-tab-unread`): `rounded-full px-1.5 py-px
 /// text-[9px] font-semibold leading-none bg-[var(--accent)]/85
 /// text-[var(--background)]`, titled "N unread notification(s)".

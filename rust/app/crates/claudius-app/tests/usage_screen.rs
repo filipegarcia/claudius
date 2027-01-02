@@ -14,7 +14,7 @@ use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_gpui_theme::ThemeName;
 use claudius_usage::UsageData;
-use claudius_usage::fixture::{Call, FixtureUsageData};
+use claudius_usage::fixture::{Answer, Call, FixtureUsageData};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -104,7 +104,7 @@ impl Ui {
     }
 
     fn mounts(&self) -> usize {
-        self.usage.count(|c| *c == Call::Accounts)
+        self.usage.count(|c| *c == Call::Overview)
     }
 }
 
@@ -112,7 +112,8 @@ impl Ui {
 fn the_usage_route_draws_the_account_page() {
     let mut app = app();
     let mut ui = open(&mut app);
-    assert!(ui.usage.calls().is_empty(), "nothing asked off the route");
+    // Off the route only the rail's tile asks, for the account in use.
+    assert_eq!(ui.usage.calls(), [Call::Accounts]);
     ui.open_url("/usage");
     assert_eq!(ui.route(), Route::Usage);
     assert!(ui.drawn("usage-screen"));
@@ -120,7 +121,8 @@ fn the_usage_route_draws_the_account_page() {
     assert!(ui.drawn("spend-overview-body"));
     assert!(!ui.drawn("placeholder"));
     assert_eq!(ui.mounts(), 1);
-    assert_eq!(ui.usage.count(|c| *c == Call::Overview), 1);
+    // The page's and the tile's, which reads again as the page opens.
+    assert_eq!(ui.usage.count(|c| *c == Call::Accounts), 3);
     assert_eq!(ui.usage.count(|c| *c == Call::Sessions), 1);
 
     // The page fits the content area and scrolls its body under a fixed
@@ -159,7 +161,6 @@ fn the_usage_route_draws_the_account_page() {
     ui.open_url("/usage");
     assert!(ui.mounted());
     assert_eq!(ui.mounts(), 2);
-    assert_eq!(ui.usage.count(|c| *c == Call::Overview), 2);
 
     // "← Chat" goes to `/` through the shell's history.
     ui.click("usage-back");
@@ -172,4 +173,29 @@ fn the_usage_route_draws_the_account_page() {
     ));
     assert!(!ui.drawn("accounts-section"));
     assert!(!ui.mounted());
+}
+
+/// GF131: the rail's Account tile names the account in use, and follows a
+/// switch once the page is left; a failed read keeps the name.
+#[test]
+fn the_account_tile_names_the_account_in_use() {
+    use claudius_a11y::probe;
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let tile = |ui: &mut Ui| {
+        let n = ui.cx.update(|window, _| probe::find(window, "sys-Account"));
+        n.expect("the tile").name().unwrap_or_default().to_owned()
+    };
+    assert_eq!(tile(&mut ui), "Account \u{2014} Personal Max");
+    assert!(ui.drawn("systemtile-corner-char"));
+    let mut accounts = claudius_usage::fixture::demo_accounts();
+    accounts.active_profile_id = Some("acc_51d0e9a2".into());
+    ui.usage.set_state(accounts);
+    ui.open_url("/usage");
+    assert_eq!(tile(&mut ui), "Account \u{2014} Work API");
+    ui.usage
+        .set_accounts(Some(Answer::Ready(Err("offline".into()))));
+    ui.open_url("/settings");
+    assert_eq!(tile(&mut ui), "Account \u{2014} Work API");
 }

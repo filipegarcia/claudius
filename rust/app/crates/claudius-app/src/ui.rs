@@ -788,8 +788,12 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
         let is_active = route_path.starts_with(t.prefix);
         // The Community tile carries the community notifications (U16c).
         let community = matches!(t.route, crate::route::Route::Community);
+        // The Account tile says which account is in use (GF131).
+        let account = matches!(t.route, crate::route::Route::Usage);
         let label = if community {
             crate::community_notifications::tile_label(this, cx)
+        } else if account {
+            crate::usage::tile_label(this)
         } else {
             t.label.into()
         };
@@ -820,6 +824,9 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
             .when(community, |d| {
                 d.relative()
                     .children(crate::community_notifications::tile_badge(this, c, cx))
+            })
+            .when(account, |d| {
+                d.relative().children(crate::usage::tile_initial(this, c))
             })
             .tooltip(tooltip(label.clone()))
             .pressable(Role::Link, label, c.accent)
