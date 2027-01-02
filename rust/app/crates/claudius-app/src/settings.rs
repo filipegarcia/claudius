@@ -31,21 +31,22 @@ use claudius_settings::{
     Scope, ScopedSettings, SettingsData, auto_memory, chat, model_picker, override_note,
 };
 use futures::FutureExt as _;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
-    App, AppContext as _, Context, Div, DragMoveEvent, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, point, px,
+    App, AppContext as _, Context, Div, DragMoveEvent, Entity, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div, point, px,
 };
 use serde_json::Value;
 
 // The thresholds the offer itself uses, as ResumeFromSummarySection.tsx imports
 // resume-from-summary.ts's (U09s).
 use crate::chat_banners::{RESUME_SUMMARY_MIN_IDLE_MINUTES, RESUME_SUMMARY_MIN_TOKENS};
-use crate::ui::Colors;
+use crate::ui::{Colors, icon};
 use hash_scroll::Anchor;
 
 /// The catalog section `/settings#mcp` names (page.tsx:881).
@@ -177,6 +178,17 @@ const CONTEXT_WARNING_BLURB: &str = "Controls when the context banner appears in
 
 /// The React default threshold (`DEFAULT_PCT`).
 const CONTEXT_DEFAULT_PCT: u8 = 90;
+
+/// What a custom threshold's box sets: `parseInt` of its text within 0..=100,
+/// `default` when that is no number (an emptied box).
+pub fn threshold_pct(text: &str, default: u8) -> u8 {
+    let n = claudius_agent::js::parse_int(text);
+    if n.is_nan() {
+        default
+    } else {
+        n.clamp(0., 100.) as u8
+    }
+}
 
 /// The React `clamp`: a threshold kept to 0..=100.
 pub fn clamp_context_pct(n: i64) -> u8 {
@@ -1259,8 +1271,10 @@ impl SettingsScreen {
         if (is_threshold(key) || self.draft_version(scope) != version)
             && let Some(editor) = self.editors.get_mut(&id)
         {
+            // What the draft makes of a status line's text (trimmed, a plain
+            // number) is what its box shows.
+            editor.filled = key.starts_with("statusLine.").then(|| text.clone());
             editor.seed = Some(text);
-            editor.filled = None;
         }
     }
 
@@ -1286,17 +1300,16 @@ impl SettingsScreen {
         {
             return;
         }
-        if key == "rateLimitWarning.custom" {
-            if let Ok(n) = text.trim().parse::<i64>() {
-                cx.emit(SettingsEvent::RateLimitPct(clamp_context_pct(n)));
-            }
-            return;
-        }
-        if key == "contextWarning.custom" {
-            // The threshold is an app preference, not part of the file.
-            if let Ok(n) = text.trim().parse::<i64>() {
-                cx.emit(SettingsEvent::ContextPct(clamp_context_pct(n)));
-            }
+        if is_threshold(key) {
+            // The threshold is an app preference, not part of the file. The
+            // box then shows what was stored, also when that didn't change.
+            self.threshold_text_stale = true;
+            cx.emit(if key == "rateLimitWarning.custom" {
+                SettingsEvent::RateLimitPct(threshold_pct(text, RATE_LIMIT_DEFAULT_PCT))
+            } else {
+                SettingsEvent::ContextPct(threshold_pct(text, CONTEXT_DEFAULT_PCT))
+            });
+            cx.notify();
             return;
         }
         let next = self.draft_of(scope).and_then(|s| match key {
@@ -1644,9 +1657,11 @@ pub fn set_choice(settings: &Value, key: &str, choice: Option<&str>) -> Option<V
     Some(Value::Object(next))
 }
 
-/// The status line's command: an empty text removes the whole `statusLine`.
+/// The status line's command, trimmed: an empty text removes the whole
+/// `statusLine`.
 pub fn set_status_command(settings: &Value, text: &str) -> Option<Value> {
     let mut next = settings.as_object()?.clone();
+    let text = claudius_agent::js::trim(text);
     if text.is_empty() {
         next.shift_remove("statusLine");
     } else {
@@ -1667,15 +1682,15 @@ pub fn set_status_command(settings: &Value, text: &str) -> Option<Value> {
 pub fn set_status_refresh(settings: &Value, text: &str) -> Option<Value> {
     let mut next = settings.as_object()?.clone();
     let mut line = next.get("statusLine")?.as_object()?.clone();
-    let text = text.trim();
+    let text = claudius_agent::js::trim(text);
     if text.is_empty() {
         line.shift_remove("refreshInterval");
     } else {
-        let seconds: f64 = text.parse().ok()?;
+        let seconds = claudius_agent::js::to_number(text);
         if !seconds.is_finite() || seconds < 0.0 {
             return None;
         }
-        line.insert("refreshInterval".to_owned(), serde_json::json!(seconds));
+        line.insert("refreshInterval".to_owned(), claudius_core::js_num(seconds));
     }
     next.insert("statusLine".to_owned(), Value::Object(line));
     Some(Value::Object(next))
@@ -1936,7 +1951,7 @@ impl Render for SettingsScreen {
             .to_owned();
         let refresh = line
             .and_then(|l| l.get("refreshInterval"))
-            .map(|v| v.to_string().trim_matches('"').to_owned())
+            .map(|v| claudius_agent::js::to_string(Some(v)))
             .unwrap_or_default();
         let directory = draft
             .get("autoMemoryDirectory")
@@ -2210,6 +2225,64 @@ fn section_title(title: &str, subtitle: Option<&str>, c: &Colors) -> Div {
         );
     }
     head
+}
+
+/// The chat size preview's texts (ChatSizeSection.tsx:279-340); `code` is
+/// between backticks.
+const PREVIEW_PROMPT: &str =
+    "Can you walk me through how the chat reading column is sized on big screens?";
+const PREVIEW_REPLY: &str = "The column width and base text size are driven by two CSS variables \u{2014} `--chat-col` and `--chat-text` \u{2014} which scale fluidly with viewport above 1536\u{a0}px. Anything you set here in Settings overrides the stylesheet rule for every chat.";
+const PREVIEW_REPLY_2: &str =
+    "Let me check the current rule and confirm the override path lands on the right element:";
+const PREVIEW_TAIL: &str = "Confirmed \u{2014} the inline style on `<html>` beats the `@media` rule at every viewport, and removing the inline style restores the responsive default.";
+
+/// A preview paragraph, its code on `--panel-2`.
+fn preview_text(marked: &str, c: &Colors) -> StyledText {
+    let mut text = String::new();
+    let mut code = Vec::new();
+    for (i, part) in marked.split('`').enumerate() {
+        let at = text.len();
+        text.push_str(part);
+        if i % 2 == 1 {
+            code.push((
+                at..text.len(),
+                HighlightStyle {
+                    background_color: Some(c.panel_2),
+                    ..HighlightStyle::default()
+                },
+            ));
+        }
+    }
+    StyledText::new(text).with_highlights(code)
+}
+
+/// A preview tool call (`PreviewToolCall`).
+fn preview_tool(name: &'static str, arg: &'static str, c: &Colors) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(c.border)
+        .bg(c.alpha(c.panel, 40.))
+        .px(px(12.))
+        .py(px(6.))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .font_family(claudius_gpui_theme::fonts::MONO)
+        .child(icon(IconName::ChevronRight, 14., c.foreground))
+        .child(icon(IconName::Wrench, 14., c.accent))
+        .child(name)
+        .child(div().min_w_0().truncate().text_color(c.muted).child(arg))
+        .child(
+            div()
+                .ml_auto()
+                .flex_none()
+                .size(px(6.))
+                .rounded_full()
+                .bg(Colors::step("emerald-400")),
+        )
 }
 
 /// Writes the bundle as `claudius-backup-<UTC date>.json` (the route's name)
@@ -2579,7 +2652,8 @@ impl SettingsScreen {
                 .map(|e| e.input.clone());
             let remove_name = name.clone();
             let mut row = div()
-                .id(SharedString::from(format!("env-{index}")))
+                // By variable, as the web's `key` (GF594).
+                .id(SharedString::from(format!("env-{name}")))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -2611,7 +2685,8 @@ impl SettingsScreen {
             }
             row = row.child(
                 div()
-                    .id(SharedString::from(format!("env-remove-{index}")))
+                    .id(SharedString::from(format!("env-remove-{name}")))
+                    .debug_selector(move || format!("env-remove-{index}"))
                     // page.tsx:933-943: named by its `title`.
                     .pressable(Role::Button, "Remove", c.accent)
                     .flex_none()
@@ -3494,29 +3569,65 @@ impl SettingsScreen {
         } else {
             preview.w(px(col_shown * 16.0))
         };
+        // ChatSizeSection.tsx:170-182: `mx-auto space-y-4 px-4 py-6`.
         let preview = preview
             .flex_none()
             .mx_auto()
-            .p(px(12.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(c.border)
-            .bg(c.panel_2)
+            .px(px(16.))
+            .py(px(24.))
             .text_size(px(text_shown))
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(16.))
             .child(
-                div()
-                    .debug_selector(|| "settings-chat-size-preview-prompt".into())
-                    .line_height(px(prompt_leading))
-                    .child("How does it keep up with streaming?"),
+                div().flex().justify_end().child(
+                    div()
+                        .max_w(gpui_kit::relative(0.8))
+                        .rounded(px(16.))
+                        .border_1()
+                        .border_color(c.border)
+                        .bg(c.panel_2)
+                        .px(px(16.))
+                        .py(px(8.))
+                        .child(
+                            div()
+                                .debug_selector(|| "settings-chat-size-preview-prompt".into())
+                                .line_height(px(prompt_leading))
+                                .child(PREVIEW_PROMPT),
+                        ),
+                ),
             )
             .child(
                 div()
-                    .debug_selector(|| "settings-chat-size-preview-reply".into())
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
                     .line_height(px(reply_leading))
-                    .child("The transcript is a virtualized list over the chat state, with long rows folded."),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_size(px(11.))
+                            .line_height(px(16.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c.muted)
+                            .child(div().size(px(6.)).rounded_full().bg(c.accent))
+                            .child("Claude"),
+                    )
+                    .child(preview_text(PREVIEW_REPLY, c))
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-chat-size-preview-reply".into())
+                            .child(PREVIEW_REPLY_2),
+                    ),
+            )
+            .child(preview_tool("Edit", "app/globals.css", c))
+            .child(preview_tool("Bash", "bun run lint app/globals.css", c))
+            .child(
+                div()
+                    .line_height(px(reply_leading))
+                    .child(preview_text(PREVIEW_TAIL, c)),
             );
 
         // The title gives way and wraps; the buttons keep their width
@@ -3558,16 +3669,27 @@ impl SettingsScreen {
                     .text_color(c.muted)
                     .child(tracked("LIVE PREVIEW", TRACKING_WIDE)),
             )
-            .child(div()
-                .id("settings-preview-pane")
-                .debug_selector(|| "settings-preview-pane".into())
-                .overflow_x_scroll()
-                .restrict_scroll_to_axis()
-                .flex()
-                .flex_col()
-                .child(preview)
-                .scroll_focus_into_view(&self.preview_pane)
-                .keyboard_scroll(c.accent))
+            .child(
+                // `rounded-md border bg-[var(--background)]/60`, around the
+                // pane Fit measures (`clientWidth`, without the border).
+                div()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.alpha(c.background, 60.))
+                    .child(
+                        div()
+                            .id("settings-preview-pane")
+                            .debug_selector(|| "settings-preview-pane".into())
+                            .overflow_x_scroll()
+                            .restrict_scroll_to_axis()
+                            .flex()
+                            .flex_col()
+                            .child(preview)
+                            .scroll_focus_into_view(&self.preview_pane)
+                            .keyboard_scroll(c.accent),
+                    ),
+            )
     }
 
     /// The React page's "Previews": one switch, stored in the app.
@@ -3923,8 +4045,8 @@ impl SettingsScreen {
 
     /// A Model & UI `<select>` (`settings-<key>`, its options
     /// `settings-<key>-<index>`): "(unset)" first, then each option. A
-    /// value that is none of them selects nothing, as `<select value>`
-    /// does. A pick edits the draft. `label` is its `Field`'s, the name the
+    /// value that is none of them shows the first, as React's
+    /// `<select value>` does. A pick edits the draft. `label` is its `Field`'s, the name the
     /// combo box is read by.
     fn choice_row(
         &self,
@@ -3938,7 +4060,10 @@ impl SettingsScreen {
         let choices: Vec<Option<&'static str>> = std::iter::once(None)
             .chain(options.iter().map(|o| Some(*o)))
             .collect();
-        let selected = choices.iter().position(|c| *c == current.as_deref());
+        let selected = choices
+            .iter()
+            .position(|c| *c == current.as_deref())
+            .or(Some(0));
         let id = format!("settings-{key}");
         let spec = claudius_select::Spec::new(
             claudius_select::Ids::new(id.clone()).options(id),
@@ -4236,7 +4361,15 @@ mod tests {
             json!({ "statusLine": { "type": "command", "command": "/bin/line.sh" } })
         );
         let refreshed = set_status_refresh(&with_cmd, "30").unwrap();
-        assert_eq!(refreshed["statusLine"]["refreshInterval"], json!(30.0));
+        assert_eq!(refreshed["statusLine"]["refreshInterval"], json!(30));
+        let halves = set_status_refresh(&with_cmd, " 2.5 ").unwrap();
+        assert_eq!(halves["statusLine"]["refreshInterval"], json!(2.5));
+        assert_eq!(
+            set_status_command(&s, " /bin/line.sh ").unwrap(),
+            with_cmd,
+            "trimmed"
+        );
+        assert_eq!(set_status_command(&with_cmd, "  ").unwrap(), json!({}));
         assert_eq!(
             set_status_refresh(&s, "5"),
             None,

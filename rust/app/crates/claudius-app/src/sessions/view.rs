@@ -1722,7 +1722,7 @@ impl SessionsScreen {
                         .mt(px(4.))
                         .flex()
                         .gap(px(4.))
-                        .items_center()
+                        .items_start()
                         .map(text_px(12., 16.))
                         .text_color(c.muted)
                         .child(
@@ -1735,7 +1735,14 @@ impl SessionsScreen {
                                 .text_color(c.accent)
                                 .child("IN TRANSCRIPT"),
                         )
-                        .child(div().min_w_0().truncate().font_family(fonts::MONO).child(s)),
+                        // `line-clamp-2` (sessions/page.tsx:528).
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .font_family(fonts::MONO)
+                                .child(clamped_text(s, 2)),
+                        ),
                 )
             })
             .a11y();

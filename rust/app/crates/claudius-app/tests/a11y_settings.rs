@@ -401,7 +401,7 @@ fn the_environment_and_other_rows_have_their_roles_and_names() {
     let mut ui = open(&mut app, fixture(user_file()));
     // page.tsx:933-943 (named by its `title`), :1053-1067 (disabled with
     // the KEY blank, U21p13h).
-    button(&ui.find("env-remove-0"), "Remove");
+    button(&ui.find("env-remove-FOO"), "Remove");
     let add = ui.find("env-add");
     assert_eq!((add.role(), add.name()), (Some(Role::Button), Some("Add")));
     assert!(add.disabled() && !add.focusable() && !add.clickable());
@@ -2036,7 +2036,7 @@ fn the_refresh_interval_is_disabled_without_a_command() {
     assert_eq!(
         ui.user_draft(),
         Some(
-            json!({ "statusLine": { "type": "command", "command": "/bin/sl.sh", "refreshInterval": 30.0 } })
+            json!({ "statusLine": { "type": "command", "command": "/bin/sl.sh", "refreshInterval": 30 } })
         ),
         "Enter wrote the interval"
     );
@@ -2103,7 +2103,7 @@ fn the_auto_compact_icon_buttons_are_named_by_their_titles() {
         fixture(json!({ "modelSettings": { "claude-x": { "autoCompactWindow": 200000 } } })),
     );
     ui.query("autocompact");
-    let remove = ui.find("acw-remove-0");
+    let remove = ui.find("acw-remove-claude-x");
     button(&remove, "Remove this model's window");
     assert_eq!(remove.description(), None);
     let add = ui.find("auto-compact-window-add");

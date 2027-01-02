@@ -507,7 +507,7 @@ impl SettingsScreen {
             }
             CatalogType::Enum => {
                 // Default, then the options (page.tsx:1768); a string that
-                // is none of them selects nothing.
+                // is none of them shows Default, as React's `<select>` does.
                 let current = catalog::enum_current(value);
                 let key = meta.key;
                 let choices: Vec<Option<&'static str>> = std::iter::once(None)
@@ -516,7 +516,7 @@ impl SettingsScreen {
                 let spec = select_spec(
                     format!("catalog-{key}"),
                     choices.iter().map(|c| c.unwrap_or("Default")),
-                    choices.iter().position(|c| *c == current),
+                    choices.iter().position(|c| *c == current).or(Some(0)),
                 );
                 self.page_select(scope, spec, cx, move |this, i, cx| {
                     if let Some(choice) = choices.get(i).copied() {
