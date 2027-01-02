@@ -763,21 +763,45 @@ pub fn fixed_bindings(mac: bool) -> Vec<(String, Command)> {
         .collect()
 }
 
-/// Binds the fixed chords and the app-wide handlers (the ones that need no
-/// window: quitting, hiding, the links). Call once from `init`, before
-/// [`shortcuts::bind`].
-pub fn bind(cx: &mut App) {
+/// The fixed chords' bindings in the key context `context`.
+pub fn bindings_in(context: &str, mac: bool, cx: &App) -> Vec<KeyBinding> {
     let context = std::rc::Rc::new(
-        KeyBindingContextPredicate::parse(shortcuts::CONTEXT).expect("a context is a predicate"),
+        KeyBindingContextPredicate::parse(context).expect("a context is a predicate"),
     );
-    let bindings: Vec<KeyBinding> = fixed_bindings(cfg!(target_os = "macos"))
+    fixed_bindings(mac)
         .into_iter()
         .filter_map(|(keys, command)| {
             let action = command.action()?;
             KeyBinding::load(&keys, action, Some(context.clone()), false, None, cx).ok()
         })
-        .collect();
-    cx.bind_keys(bindings);
+        .collect()
+}
+
+/// Closes the window in front if it is a Git file window. Deferred: it is
+/// being updated.
+fn close_front(cx: &mut App) {
+    if let Some(window) = cx.active_window() {
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                claudius_git::view::GitScreen::close_file_window(window, cx)
+            });
+        });
+    }
+}
+
+/// Binds the fixed chords and the app-wide handlers (the ones that need no
+/// window: quitting, hiding, the links). Call once from `init`, before
+/// [`shortcuts::bind`].
+pub fn bind(cx: &mut App) {
+    let mac = cfg!(target_os = "macos");
+    cx.bind_keys(bindings_in(shortcuts::CONTEXT, mac, cx));
+    if !mac {
+        // No menu bar serves the other windows there (GF348).
+        cx.bind_keys(bindings_in(shortcuts::WINDOW_CONTEXT, mac, cx));
+    }
+    // A Git file window in front (the others close themselves).
+    cx.on_action(|_: &shortcuts::CloseTab, cx| close_front(cx));
+    cx.on_action(|_: &CloseWindow, cx| close_front(cx));
     cx.on_action(|_: &Quit, cx| quit_pressed(cx));
     cx.on_action(|_: &HideApp, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());

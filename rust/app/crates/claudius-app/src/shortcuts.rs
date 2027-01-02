@@ -34,6 +34,19 @@ use crate::pane::PaneId;
 /// The key context of the shell's root element.
 pub const CONTEXT: &str = "ClaudiusShell";
 
+/// The key context of the other windows: a popped-out chat, a Git file, the
+/// in-app browser.
+pub const WINDOW_CONTEXT: &str = claudius_git::view::WINDOW_CONTEXT;
+
+/// The shortcuts that work in those windows too. On a Mac the menu bar
+/// serves them in every window; elsewhere there is none (GF348).
+const WINDOW_SHORTCUTS: [&str; 4] = [
+    "tab.close",
+    "app.preferences",
+    "app.openWorkspace",
+    "nav.commandPalette",
+];
+
 gpui_kit::actions!(
     shell,
     [
@@ -890,6 +903,29 @@ pub fn shortcut_keystrokes_on(
     out
 }
 
+/// The bindings of [`WINDOW_SHORTCUTS`] in [`WINDOW_CONTEXT`]: none on a Mac.
+pub fn window_bindings(mac: bool, overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
+    if mac {
+        return Vec::new();
+    }
+    let layout = Layout::current(cx);
+    let context = Rc::new(
+        KeyBindingContextPredicate::parse(WINDOW_CONTEXT).expect("a context is a predicate"),
+    );
+    effective(overrides)
+        .into_iter()
+        .filter(|s| WINDOW_SHORTCUTS.contains(&s.id))
+        .flat_map(|s| {
+            shortcut_keystrokes_on(s.id, s.binding, mac, &layout)
+                .into_iter()
+                .map(move |keys| (keys, (s.action)()))
+        })
+        .filter_map(|(keys, action)| {
+            KeyBinding::load(&keys, action, Some(context.clone()), false, None, cx).ok()
+        })
+        .collect()
+}
+
 /// The GPUI key bindings of the effective shortcuts, each in its context.
 fn key_bindings(overrides: &Overrides, layout: &Layout, cx: &App) -> Vec<KeyBinding> {
     let mac = cfg!(target_os = "macos");
@@ -915,6 +951,7 @@ fn key_bindings(overrides: &Overrides, layout: &Layout, cx: &App) -> Vec<KeyBind
             }
         }
     }
+    bindings.extend(window_bindings(mac, overrides, cx));
     bindings
 }
 
