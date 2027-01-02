@@ -288,7 +288,15 @@ fn odd_json_survives_a_save_as_in_the_ts() {
         if json!(status) != c["status"] {
             why.push("status");
         }
-        if s("text").is_some_and(|want| want != text) {
+        // No plugin that is installed declares these options, so the list
+        // leaves their values out.
+        let undeclared = r#""options":{"o\ud83d":"\ude00","n":1000}"#;
+        let is_list = (method, url) == ("GET", "/api/plugins");
+        let want = s("text").map(|want| match is_list {
+            true => want.replace(undeclared, r#""options":{}"#),
+            false => want.to_owned(),
+        });
+        if want.is_some_and(|want| want != text) {
             why.push("answer");
         }
         if Value::Object(changed) != c["changed"] {

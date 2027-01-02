@@ -531,7 +531,7 @@ fn ask_git(cwd: &str, args: &[&str]) -> Result<Vec<u8>, ()> {
         return Err(());
     }
     folder::test_hang(cwd.as_ref());
-    let mut git = Command::new("git");
+    let mut git = Command::new(crate::host_env::from_absolute_path("git"));
     crate::host_env::keep_server_env(&mut git);
     // `ai` (0.3.358) keeps credentials from git and from what it starts.
     for (name, _) in std::env::vars_os() {

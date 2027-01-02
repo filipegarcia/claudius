@@ -727,11 +727,7 @@ impl AccountsStore {
         let path = self.accounts_path();
         let tmp = self.tmp_name(&path);
         let next = crate::store_lock::settle(Path::new(&path), next.to_value());
-        node_fs::write_file(&tmp, &js_string::stringify_pretty(&next), 0o600)?;
-        if let Err(e) = node_fs::rename(&tmp, &path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e.into());
-        }
+        replace_private(&tmp, &js_string::stringify_pretty(&next), &path)?;
         let _ = node_fs::chmod(&path, 0o600);
         Ok(())
     }
@@ -1042,17 +1038,22 @@ impl AccountsStore {
         if profile.kind() == AccountKind::OauthToken {
             let blob = serde_json::json!({"claudeAiOauth": {"accessToken": profile.secret()}});
             let tmp = self.tmp_name(&creds);
-            node_fs::write_file(&tmp, &js::stringify_pretty(&blob), 0o600)?;
-            if let Err(e) = node_fs::rename(&tmp, &creds) {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(e.into());
-            }
+            replace_private(&tmp, &js::stringify_pretty(&blob), &creds)?;
             let _ = node_fs::chmod(&creds, 0o600);
         } else {
             let _ = std::fs::remove_file(&creds);
         }
         Ok(dir)
     }
+}
+
+/// `text` as `path`, mode 0600, through `tmp`, which a failure doesn't leave.
+fn replace_private(tmp: &str, text: &str, path: &str) -> Result<(), node_fs::FsError> {
+    let done = node_fs::write_file(tmp, text, 0o600).and_then(|()| node_fs::rename(tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    done
 }
 
 /// `env[key] = v` as the spawned CLI will see it: `String(v)`, and an

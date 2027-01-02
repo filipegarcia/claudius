@@ -192,7 +192,11 @@ pub(crate) enum Then {
     Recap,
     /// A prompt answer's POST (U01f, `prompts.rs`); `uncaught`: the hook
     /// has no `.catch` on it.
-    Answer { uncaught: bool },
+    Answer {
+        /// The prompt it answers, if it is for one.
+        answer: Option<crate::prompts::Answer>,
+        uncaught: bool,
+    },
     /// `setPermissionMode`'s POST (U01q, `prompts.rs`): the pick's number,
     /// the session it went to and the mode asked for; `for_plan`:
     /// `enter_plan_mode`'s caller waits for it; `allow`: the request to
@@ -202,7 +206,7 @@ pub(crate) enum Then {
         id: String,
         mode: String,
         for_plan: bool,
-        allow: Option<String>,
+        allow: Option<crate::prompts::Answer>,
     },
     /// One half of a `refreshSessions` (`disk` is `/api/sessions/all`).
     Sessions { op: u64, disk: bool },

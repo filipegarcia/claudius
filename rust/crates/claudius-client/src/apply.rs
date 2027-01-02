@@ -147,7 +147,9 @@ impl ChatState {
                     }
                 }
                 Then::Sessions { op, disk } => self.refresh_half(op, disk, outcome, &mut cx),
-                Then::Answer { uncaught } => self.answer_settled(uncaught, &outcome, &mut cx),
+                Then::Answer { answer, uncaught } => {
+                    self.answer_settled(answer, uncaught, &outcome, &mut cx);
+                }
                 Then::Mode {
                     req,
                     id,
@@ -155,10 +157,9 @@ impl ChatState {
                     for_plan,
                     allow,
                 } => {
-                    let to = id.clone();
                     self.mode_answered((req, id, mode, for_plan), &outcome, &mut cx);
-                    if let Some(request_id) = allow {
-                        self.allow_once(&to, request_id, &mut cx);
+                    if let Some(answer) = allow {
+                        self.allow_once(answer, &mut cx);
                     }
                 }
                 Then::Status(then) => self.status_settled(then, &outcome, &mut cx),
@@ -333,6 +334,7 @@ impl ChatState {
                 self.owned_elsewhere = e.owner;
                 // The CLI that asked is gone, and so is the stream that
                 // would settle its prompts.
+                self.forget_answered(None);
                 self.pending_permissions.clear();
                 self.pending_asks.clear();
                 self.pending_elicitations.clear();

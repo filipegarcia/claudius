@@ -33,7 +33,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_core::git::{self, MergeOutcome, RemoteOp};
-use claudius_core::{customizations, js_string, pr_status};
+use claudius_core::{customizations, js_string, plugins, pr_status};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -163,6 +163,7 @@ async fn remote_host(Path(id): Path<String>) -> Response {
     };
     let url = git::get_origin_remote_url(&root).await;
     let host = pr_status::detect_git_remote_host(url.as_deref());
+    let url = url.as_deref().map(plugins::url_without_credentials);
     json_text(StatusCode::OK, &json!({"host": host.as_str(), "url": url}))
 }
 

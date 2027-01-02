@@ -1,9 +1,12 @@
 //! GF763: half an emoji (a lone surrogate) in the jobs, the accounts or a
 //! stored agent is still there after another field is saved, as in the TS.
+//! GF762: and in a message and its chat's events.
 
 mod common;
 
-use common::{Server, World, http};
+use std::time::Duration;
+
+use common::{Server, World, http, read_until};
 use serde_json::json;
 
 #[test]
@@ -53,4 +56,17 @@ fn a_save_of_another_field_keeps_half_an_emoji() {
     );
     let path = format!("/api/agents/db?cwd={cwd}");
     kept(&call("GET", &path, ""), "the stored agents");
+}
+
+#[test]
+fn a_chat_sends_half_an_emoji_as_its_escape() {
+    let world = World::new();
+    let server = Server::spawn(&world, &[]);
+    let id = server.create_session(&world);
+    let mut events = server.open_stream(&id);
+    let input = format!("/api/sessions/{id}/input");
+    let (status, body) = http(server.port, "POST", &input, r#"{"text":"half \ud83d"}"#);
+    assert_eq!(status, 200, "{body}");
+    let got = read_until(&mut events, r"half \ud83d", Duration::from_secs(20));
+    assert!(got.contains(r"half \ud83d"), "{got}");
 }

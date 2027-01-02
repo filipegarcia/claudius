@@ -110,7 +110,7 @@ async fn run_stream(Path((_, run_id)): Path<(String, String)>) -> Response {
 
 /// One SSE message: `data: <JSON.stringify(event)>\n\n`.
 fn frame(ev: &Value) -> Bytes {
-    Bytes::from(format!("data: {}\n\n", js::stringify(ev)))
+    Bytes::from(format!("data: {}\n\n", js::stringify_lone(ev)))
 }
 
 struct Run<U, L> {

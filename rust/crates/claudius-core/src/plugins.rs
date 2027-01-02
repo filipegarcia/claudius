@@ -694,7 +694,7 @@ pub fn source_label(source: Option<&Value>) -> String {
     let field = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or_default();
     let kind = s.get("source").and_then(Value::as_str);
     match kind {
-        Some("url" | "git") => field("url").to_owned(),
+        Some("url" | "git") => url_without_credentials(field("url")),
         Some("github") => match field("ref") {
             "" => field("repo").to_owned(),
             r => format!("{}@{r}", field("repo")),
@@ -710,6 +710,59 @@ pub fn source_label(source: Option<&Value>) -> String {
         Some("skills-dir") => "skills-dir".into(),
         Some(other) => other.to_owned(),
         None => String::new(),
+    }
+}
+
+/// `url` to show: without the user and password an `http(s)` one can hold, or
+/// the password of another (`ssh://git@host` keeps its user).
+pub fn url_without_credentials(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    let Some(at) = rest[..end].rfind('@') else {
+        return url.to_owned();
+    };
+    let host = &rest[at + 1..];
+    let web = ["http", "https"]
+        .iter()
+        .any(|s| scheme.trim().eq_ignore_ascii_case(s));
+    match rest[..at].split_once(':') {
+        Some((user, _)) if !web && !user.is_empty() => format!("{scheme}://{user}@{host}"),
+        None if !web => url.to_owned(),
+        _ => format!("{scheme}://{host}"),
+    }
+}
+
+/// The scopes' `pluginConfigs` as a reply carries them: of the values, only
+/// those of options that an installed plugin declares and doesn't mark
+/// `sensitive`. The pages show no other.
+pub fn hide_option_values(scopes: &mut [Value], installed: &[Value]) {
+    let shown = |id: &str, name: &str| {
+        let row = installed.iter().rev().find(|row| {
+            let of = row.get("source").or_else(|| row.get("name"));
+            of.and_then(Value::as_str) == Some(id)
+        });
+        let declared = row.and_then(|r| r.get("userConfig")?.as_array());
+        declared.is_some_and(|options| {
+            options.iter().any(|o| {
+                o.get("name").and_then(Value::as_str) == Some(name)
+                    && o.get("sensitive") == Some(&Value::Bool(false))
+            })
+        })
+    };
+    for scope in scopes {
+        let Some(configs) = scope
+            .get_mut("pluginConfigs")
+            .and_then(Value::as_object_mut)
+        else {
+            continue;
+        };
+        for (id, config) in configs {
+            if let Some(options) = config.get_mut("options").and_then(Value::as_object_mut) {
+                options.retain(|name, _| shown(id, name));
+            }
+        }
     }
 }
 
@@ -1408,6 +1461,42 @@ pub fn remove_policy_marketplace_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shown_url_has_no_credentials() {
+        for (url, shown) in [
+            ("https://user:marker@host/x?a=b", "https://host/x?a=b"),
+            ("HTTP://marker@host", "HTTP://host"),
+            ("https://u:mar@ker@host/x", "https://host/x"),
+            ("https://host/a@b", "https://host/a@b"),
+            ("ssh://git@host/o/r.git", "ssh://git@host/o/r.git"),
+            ("ssh://git:marker@host/r", "ssh://git@host/r"),
+            ("git@host:o/r.git", "git@host:o/r.git"),
+            ("", ""),
+        ] {
+            assert_eq!(url_without_credentials(url), shown);
+        }
+        let source = json!({"source": "url", "url": "https://user:marker@host/x"});
+        assert_eq!(source_label(Some(&source)), "https://host/x");
+    }
+
+    #[test]
+    fn a_reply_has_only_the_option_values_a_page_shows() {
+        let config = json!({"options": {"level": "low", "token": "marker", "old": "marker"}});
+        let mut scopes = vec![
+            json!({"pluginConfigs": {"a@m": config, "b@m": config, "c@m": {"other": 1}}}),
+            json!({"pluginConfigs": {}}),
+        ];
+        let installed = [json!({"name": "a", "source": "a@m", "userConfig": [
+            {"name": "level", "sensitive": false},
+            {"name": "token", "sensitive": true},
+        ]})];
+        hide_option_values(&mut scopes, &installed);
+        assert_eq!(
+            scopes[0]["pluginConfigs"],
+            json!({"a@m": {"options": {"level": "low"}}, "b@m": {"options": {}}, "c@m": {"other": 1}})
+        );
+    }
 
     /// GF124: a page of an Anthropic website is no marketplace.
     #[test]

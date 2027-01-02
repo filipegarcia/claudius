@@ -60,7 +60,7 @@ impl ChatState {
             "POST",
             format!("/api/sessions/{id}/{route}"),
             JSON_HEADERS.to_vec(),
-            Some(claudius_agent::js::stringify(body)),
+            Some(claudius_agent::js::stringify_lone(body)),
             Then::Status(then),
         );
     }

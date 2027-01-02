@@ -862,6 +862,10 @@ fn a_worktree_chat_and_one_without_a_transcript_are_told_apart() {
     assert_eq!((st, &res["cwd"]), (200, &json!(tree)), "{res}");
     let (_, live) = json_request(port, "GET", "/api/sessions", &Value::Null);
     assert_eq!(of(&live[0]), (json!(one), json!("tree")), "{live}");
+    // GF517: the workspace's own list has it too.
+    let own = "/api/sessions?workspaceId=wks_one";
+    let (_, live) = json_request(port, "GET", own, &Value::Null);
+    assert_eq!(live[0]["id"], CHAT, "{live}");
 
     let text = std::fs::read_to_string(&file).unwrap();
     let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();

@@ -1464,6 +1464,7 @@ impl ChatState {
         self.system_entries.clear();
         self.tool_progress = JsRecord::new();
         self.queue.clear();
+        self.forget_answered(None);
         self.pending_permissions.clear();
         self.pending_asks.clear();
         self.pending_elicitations.clear();

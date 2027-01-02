@@ -75,6 +75,18 @@ pub fn temp_path(path: &Path, seq: &AtomicU64) -> PathBuf {
     ))
 }
 
+/// The mode a temp file is created with: never more open than the file it
+/// replaces (`old`), and writable. A new file has the umask's.
+pub(crate) fn temp_mode(old: Option<&std::fs::Metadata>) -> u32 {
+    #[cfg(unix)]
+    if let Some(old) = old {
+        use std::os::unix::fs::PermissionsExt;
+        return old.permissions().mode() & 0o777 | 0o200;
+    }
+    let _ = old;
+    0o666
+}
+
 /// Save `body` as `path` (an absolute, resolved path):
 /// 1. `fs.mkdir(dirname(path), { recursive: true })`;
 /// 2. `fs.lstat(path)`, any failure meaning there is no file;
@@ -82,8 +94,8 @@ pub fn temp_path(path: &Path, seq: &AtomicU64) -> PathBuf {
 ///    rename would replace a dotfiles link with a plain file, so this one
 ///    case gives up atomicity;
 /// 4. otherwise the body goes to [`temp_path`], which takes the old file's
-///    `mode & 0o777` (`chmod`, only when there was a file), and is renamed
-///    over `path`;
+///    `mode & 0o777` ([`temp_mode`], then a `chmod`, only when there was a
+///    file), and is renamed over `path`;
 /// 5. a failed write, chmod or rename removes the temp (`fs.rm(tmp,
 ///    { force: true })`, whose own failure is ignored: a directory there
 ///    stays, as `rm` without `recursive` refuses it) and fails with that
@@ -99,7 +111,7 @@ pub fn save(path: &Path, body: &[u8], seq: &AtomicU64) -> Result<(), NodeError> 
     }
     let tmp = temp_path(path, seq);
     let replaced = (|| {
-        node_fs::sys::write_file(&tmp, body)?;
+        node_fs::sys::write_file_mode(&tmp, body, temp_mode(meta.as_ref()))?;
         #[cfg(unix)]
         if let Some(m) = &meta {
             use std::os::unix::fs::PermissionsExt;
@@ -191,6 +203,21 @@ mod tests {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
             std::fs::remove_file(&file).unwrap();
         }
+    }
+
+    #[test]
+    fn a_temp_file_is_no_more_open_than_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("f.json");
+        std::fs::write(&file, "old").unwrap();
+        for m in [0o600, 0o640, 0o400] {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+            let meta = std::fs::symlink_metadata(&file).unwrap();
+            let at = tmp.path().join(format!("t{m:o}"));
+            node_fs::sys::write_file_mode(&at, b"x", temp_mode(Some(&meta))).unwrap();
+            assert_eq!(mode(&at) & !(m | 0o200), 0, "{m:o}");
+        }
+        assert_eq!(temp_mode(None), 0o666);
     }
 
     #[test]

@@ -678,6 +678,7 @@ fn replay(fx: &Value, min_scenarios: usize) {
                 .map(|(_, _, k)| *k)
                 .collect();
             drift_seen += drift.len();
+            leave_out_failed_answers(&mut h.state);
             h.check(step, &mut expected, &mut storage, &drift, &mut failures);
             if !drift.is_empty() {
                 // The recording, not the port, carries on.
@@ -701,6 +702,30 @@ fn replay(fx: &Value, min_scenarios: usize) {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// The prompts that came back because their answer failed (GF188): in the
+/// recording they are gone. `claudius_client::prompts`' own tests have them.
+fn leave_out_failed_answers(s: &mut ChatState) {
+    let failed = |p: &Value| p.get(claudius_client::prompts::ANSWER_FAILED).is_some();
+    let mut gone: Vec<String> = Vec::new();
+    for queue in [
+        &mut s.pending_permissions,
+        &mut s.pending_asks,
+        &mut s.pending_elicitations,
+    ] {
+        queue.retain(|p| {
+            if failed(&p.0) {
+                gone.extend(p.0["requestId"].as_str().map(str::to_owned));
+            }
+            !failed(&p.0)
+        });
+    }
+    if failed(&s.pending_plan) {
+        gone.extend(s.pending_plan_id().map(str::to_owned));
+        s.pending_plan = Value::Null;
+    }
+    s.prompt_gone.extend(gone);
 }
 
 /// After a [`DRIFT`] step, carry on from the TS's value of the drifted

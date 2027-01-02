@@ -355,14 +355,25 @@ pub fn put(src: &str, expect: &str, dst: &str, was: Option<&str>) -> anyhow::Res
 /// What a customization's copy at `src` still has that acts on the checkout
 /// at `live`: the daemon's state, with which `make down` in the copy stops
 /// the real app, and a linked worktree's `.git` file, with which Git there
-/// changes the real branch (GF444, GF496). Only a file that is still the
+/// changes the real branch (GF444, GF496); and the checkout's own settings,
+/// which [`belongs`] leaves out of a new copy. Only a file that is still the
 /// live one, byte for byte, goes: the copy's own daemon has its own.
 pub fn drop_live_handles(live: &str, src: &str) {
-    for rel in [
+    let mut rels: Vec<String> = [
         ".git",
         ".claudius/claudiusd.state",
         ".claudius/claudius.pid",
-    ] {
+        ".claudius/access-token",
+        ".claudius/sdk-updater/env",
+    ]
+    .map(str::to_owned)
+    .into();
+    let here = std::fs::read_dir(src).into_iter().flatten().flatten();
+    rels.extend(
+        here.filter_map(|e| e.file_name().into_string().ok())
+            .filter(|name| name.starts_with(".env") && !file_belongs(name)),
+    );
+    for rel in &rels {
         let copy = node_path::join(&[src, rel]);
         let is_file = std::fs::symlink_metadata(&copy).is_ok_and(|m| m.is_file());
         if !is_file {

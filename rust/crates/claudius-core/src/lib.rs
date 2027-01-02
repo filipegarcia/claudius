@@ -99,6 +99,7 @@ pub mod jsonl_lines;
 pub mod jsonl_watch;
 pub mod keybindings;
 pub mod last_chat;
+pub mod leftovers;
 pub mod limits_store;
 pub mod litellm_pricing;
 pub mod log;

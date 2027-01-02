@@ -311,7 +311,7 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
             }
         }
     });
-    tokio::task::spawn_blocking(claudius_core::settings_import::drop_left_imports);
+    tokio::task::spawn_blocking(claudius_core::leftovers::sweep);
     // Copies made before the copy left these out (GF444, GF496).
     tokio::task::spawn_blocking(|| {
         if claudius_core::customize_runtime::is_running_inside_customization_mirror() {

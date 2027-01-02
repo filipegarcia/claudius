@@ -316,7 +316,12 @@ impl Replay {
                     Some(b) => b.iter().map(|x| x.as_u64().unwrap() as u8).collect(),
                     None => self.to_real(op["text"].as_str().unwrap()).into_bytes(),
                 };
-                std::fs::write(&p, data)
+                std::fs::write(&p, data).map(|()| {
+                    if is_import(&p) {
+                        let own = std::fs::Permissions::from_mode(0o600);
+                        std::fs::set_permissions(&p, own).unwrap();
+                    }
+                })
             }
             "mkdir" => std::fs::create_dir_all(&p),
             "rm" => {
@@ -545,6 +550,10 @@ fn route_of(url: &str) -> &'static str {
     } else {
         "settings/import/[id]"
     }
+}
+
+fn is_import(path: &str) -> bool {
+    path.contains("/.claudius/imports/") && path.ends_with(".json")
 }
 
 fn replay(name: &str) {

@@ -401,7 +401,12 @@ fn record_deleted_transcript(file: &str, env: &ListEnv) {
         return;
     };
     let dir = config_dir.join("state").join("deleted-transcripts");
-    let _ = std::fs::create_dir_all(&dir);
+    // The SDK's modes: the owner's alone.
+    let mut make = std::fs::DirBuilder::new();
+    make.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    let _ = make.create(&dir);
     let path = std::path::Path::new(file);
     let Some(base) = path.file_name().and_then(|s| s.to_str()) else {
         return;
@@ -420,9 +425,13 @@ fn record_deleted_transcript(file: &str, env: &ListEnv) {
     }
     keys.push(base.to_owned());
     for key in keys {
-        let _ = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(dir.join(tombstone_hash(&key)));
+        let mut mark = std::fs::OpenOptions::new();
+        mark.create(true).append(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut mark, 0o600);
+        // One that is there already counts from now.
+        if let Ok(mark) = mark.open(dir.join(tombstone_hash(&key))) {
+            let _ = mark.set_modified(std::time::SystemTime::now());
+        }
     }
 }

@@ -495,5 +495,17 @@ fn open_chats_follow_the_setting_for_messages_from_others() {
     wait_until("the chat to be told again", STOP, || {
         told() == [json!("refuse"), Value::Null]
     });
+    // A folder's stricter one counts, as at a chat's start.
+    let folder = world.project.join(".claude");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("settings.json"),
+        r#"{"crossSessionInbound":"hold"}"#,
+    )
+    .unwrap();
+    save(json!({"set": {"crossSessionInbound": "accept"}}));
+    wait_until("the chat to be told the folder's", STOP, || {
+        told().last() == Some(&json!("hold"))
+    });
     server.stop(STOP);
 }

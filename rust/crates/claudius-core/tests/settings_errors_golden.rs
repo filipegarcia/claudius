@@ -343,6 +343,20 @@ fn errno_free(mut v: Value) -> Value {
     v
 }
 
+/// A recorded parse reason as `settings_load_error::file_parse_reason` says it.
+fn cut_echo(v: &mut Value) {
+    match v {
+        Value::String(s) if s.ends_with("is not valid JSON") => {
+            if let Some(at) = s.find(", ...\"") {
+                s.truncate(at);
+            }
+        }
+        Value::Object(m) => m.values_mut().for_each(cut_echo),
+        Value::Array(a) => a.iter_mut().for_each(cut_echo),
+        _ => {}
+    }
+}
+
 fn strip_errno(v: &mut Value) {
     match v {
         Value::Object(m) => {
@@ -371,7 +385,8 @@ impl Tally {
     }
 
     fn check(&mut self, name: &str, got: Value, want: Value) {
-        let (got, want) = (errno_free(got), errno_free(want));
+        let (got, mut want) = (errno_free(got), errno_free(want));
+        cut_echo(&mut want);
         let known = KNOWN
             .iter()
             .find(|(s, n, _)| *s == self.section && *n == name)

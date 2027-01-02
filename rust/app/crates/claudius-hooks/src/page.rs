@@ -420,6 +420,18 @@ impl HooksPage {
         }]
     }
 
+    /// The other scopes that set `disableAllHooks`, for a note beside the
+    /// shown scope's box.
+    pub fn disabled_elsewhere(&self) -> Option<String> {
+        let all = [IaScope::Account, IaScope::Workspace].map(IaScope::tabs);
+        let others = all.iter().copied().flatten().filter(|s| **s != self.scope);
+        let on: Vec<&str> = others
+            .filter(|s| self.scoped(**s).is_some_and(|sc| sc.disable_all_hooks))
+            .map(|s| s.label())
+            .collect();
+        (!on.is_empty()).then(|| format!("also set in {}", on.join(" and ")))
+    }
+
     /// The `disableAllHooks` box (page.tsx:171): the opposite of what it
     /// shows, for the shown scope.
     pub fn toggle_disabled(&mut self) -> Vec<Out> {

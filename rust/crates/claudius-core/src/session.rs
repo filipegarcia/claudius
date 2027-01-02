@@ -110,8 +110,34 @@ pub const SESSION_ALLOWED_TOOLS: [&str; 6] = [
     TODO_TASK_TOOL_NAMES[4],
     GOAL_TOOL_NAME,
 ];
-pub const RESTRICTED_MODE_DISALLOWED_TOOLS: [&str; 5] =
-    ["Bash", "BashOutput", "Monitor", "TaskStop", "WebFetch"];
+pub const RESTRICTED_MODE_DISALLOWED_TOOLS: [&str; 6] = [
+    "Bash",
+    "BashOutput",
+    "Monitor",
+    "TaskStop",
+    "WebFetch",
+    "PowerShell",
+];
+
+/// The `crossSessionInbound` passed on with the session, which wins over the
+/// settings files: the user's, unless the folder's own (`local`, else
+/// `project`) is stricter. `None`: the user has none, and the CLI reads the
+/// folder's itself.
+pub(crate) fn inbound_policy<'a>(
+    user: Option<&'a Value>,
+    project: Option<&'a Value>,
+    local: Option<&'a Value>,
+) -> Option<&'a str> {
+    let strictness = |v: &str| ["accept", "hold", "refuse"].iter().position(|p| *p == v);
+    let valid = |v: Option<&'a Value>| v?.as_str().filter(|v| strictness(v).is_some());
+    let user = valid(user)?;
+    let folder = valid(local).or_else(|| valid(project));
+    Some(
+        folder
+            .filter(|f| strictness(f) > strictness(user))
+            .unwrap_or(user),
+    )
+}
 
 /// `new Session(opts)` — deserializes straight from a `CreateSessionRequest`
 /// body (camelCase), plus Rust-only runtime knobs.
@@ -2717,6 +2743,10 @@ impl Session {
                 scope(Scope::Local),
             ]
         };
+        let inbound = |at: usize| layers.get(at).and_then(|l| l.get("crossSessionInbound"));
+        if let Some(policy) = inbound_policy(inbound(0), inbound(1), inbound(2)) {
+            user_settings.insert("crossSessionInbound".into(), policy.into());
+        }
         let ultrathink_disabled =
             crate::ultrathink_keyword::is_ultrathink_disabled_for(&query_env, &layers);
         let advisor_off_at = crate::advisor::off_at(&query_env, &layers);
@@ -7574,6 +7604,24 @@ impl OnElicitation for SessionPermissions {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_can_only_be_stricter_with_messages_from_other_sessions() {
+        let policy = |user: Value, project: Value, local: Value| {
+            inbound_policy(Some(&user), Some(&project), Some(&local)).map(str::to_owned)
+        };
+        let none = Value::Null;
+        for (user, project, local, want) in [
+            (json!("accept"), json!("refuse"), none.clone(), "refuse"),
+            (json!("accept"), json!("refuse"), json!("hold"), "hold"),
+            (json!("accept"), json!("refuse"), json!("accept"), "accept"),
+            (json!("refuse"), json!("accept"), none.clone(), "refuse"),
+            (json!("hold"), json!(1), json!("no"), "hold"),
+        ] {
+            assert_eq!(policy(user, project, local).as_deref(), Some(want));
+        }
+        assert_eq!(policy(none.clone(), json!("refuse"), none), None);
+    }
 
     /// S28: the broadcast / capture golden (`session/tests/stream_golden.rs`).
     mod stream_golden;

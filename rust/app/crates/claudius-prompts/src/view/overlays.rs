@@ -767,6 +767,16 @@ impl PromptOverlays {
         handled
     }
 
+    /// The line over the card that is up, when its last answer failed.
+    fn answer_failed(&self, c: &Colors) -> Option<gpui_kit::Div> {
+        let s = &self.state;
+        let up = match (&s.permission, &s.elicitation) {
+            (Some(p), _) | (None, Some(p)) => p,
+            _ => &s.plan,
+        };
+        super::style::answer_failed(up, c)
+    }
+
     /// `isTypingInField(document.activeElement)`: the mid-draft guard
     /// (CC 2.1.299) on a card's own focus.
     fn typing(&self, window: &Window, cx: &App) -> bool {
@@ -836,6 +846,16 @@ impl Render for PromptOverlays {
             .children(self.plan.clone())
             .children(self.permission.clone())
             .children(self.elicitation.clone())
+            .children(self.answer_failed(&c).map(|line| {
+                div()
+                    .absolute()
+                    .top(px(16.))
+                    .left_0()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(line.w_auto().max_w(px(640.)).mx(px(16.)).shadow_2xl())
+            }))
             .children(
                 (!self.split_ask)
                     .then(|| self.resurrected_view.clone())
@@ -927,6 +947,8 @@ pub struct InlineAsk {
     colors: Colors,
     chat_size: ChatSize,
     view: Option<Entity<AskView>>,
+    /// The ask shown, once an answer to it failed.
+    failed: Option<Value>,
     _sub: Option<Subscription>,
     _listen: Task<()>,
 }
@@ -939,6 +961,7 @@ impl InlineAsk {
             colors: Colors::of(theme),
             chat_size: ChatSize::default(),
             view: None,
+            failed: None,
             _sub: None,
             _listen: listen,
         };
@@ -992,6 +1015,9 @@ impl InlineAsk {
             cx.notify();
             return;
         };
+        let failed = ask.get(claudius_client::prompts::ANSWER_FAILED).is_some();
+        self.failed = failed.then(|| ask.clone());
+        cx.notify();
         let id = ask
             .get("requestId")
             .and_then(Value::as_str)
@@ -1045,7 +1071,15 @@ impl Render for InlineAsk {
         let Some(view) = self.view.clone() else {
             return div().w_full();
         };
-        div().w_full().pt(px(8.)).pb(px(4.)).child(view)
+        div()
+            .w_full()
+            .pt(px(8.))
+            .pb(px(4.))
+            .children(self.failed.clone().and_then(|ask| {
+                let line = super::style::answer_failed(&ask, &self.colors)?;
+                Some(line.mb(px(8.)))
+            }))
+            .child(view)
     }
 }
 
@@ -1057,6 +1091,8 @@ pub struct DockedPermission {
     colors: Colors,
     chat_size: ChatSize,
     view: Option<Entity<PermissionView>>,
+    /// The request shown.
+    request: Value,
     /// Until when it takes no press ([`CLICK_GRACE_MS`]): it came up in
     /// another's place.
     quiet_until: Option<Instant>,
@@ -1072,6 +1108,7 @@ impl DockedPermission {
             colors: Colors::of(theme),
             chat_size: ChatSize::default(),
             view: None,
+            request: Value::Null,
             quiet_until: None,
             _sub: None,
             _listen: listen,
@@ -1108,6 +1145,7 @@ impl DockedPermission {
             cx.notify();
             return;
         };
+        self.request = req.clone();
         let card = PermissionCard::new(
             req,
             None,
@@ -1161,6 +1199,16 @@ impl Render for DockedPermission {
             .w_full()
             .px(px(16.))
             .mb(px(8.))
-            .child(div().mx_auto().w_full().max_w(col).child(view))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .children(
+                        super::style::answer_failed(&self.request, &self.colors)
+                            .map(|line| line.mb(px(8.))),
+                    )
+                    .child(view),
+            )
     }
 }

@@ -47,7 +47,7 @@ use serde_json::{Map, Value, json};
 use crate::claude_global_config;
 use crate::node_fs::{self, NodeError};
 use crate::settings::{self, Scope};
-use crate::settings_load_error::sanitize_json_parse_reason_utf16;
+use crate::settings_load_error::{file_parse_reason, file_parse_reason_utf16};
 use crate::{atomic_write, js_string, node_path, paths, real_place, safe_path};
 
 /// `Object.getOwnPropertyNames(Object.prototype)` (node 22): what
@@ -119,7 +119,8 @@ pub enum McpConfigError {
     /// directory, read`; a save's `mkdir`, temp `open`, `chmod`, `rename`).
     #[error(transparent)]
     Fs(#[from] NodeError),
-    /// `readJson`'s `JSON.parse` threw (V8's message).
+    /// `readJson`'s `JSON.parse` threw (V8's message, without its echo of the
+    /// file).
     #[error("SyntaxError: {0}")]
     Parse(String),
     /// `readSettings`' `SettingsParseError`.
@@ -471,7 +472,7 @@ fn read_json_path(path: &Path) -> Result<Option<Value>> {
     }
     js_string::parse(text)
         .map(Some)
-        .map_err(McpConfigError::Parse)
+        .map_err(|e| McpConfigError::Parse(file_parse_reason(&e)))
 }
 
 /// `readJson(assertWithin(base, rel))`: `None` for a missing file or one
@@ -511,14 +512,14 @@ fn read_settings_value_in(claude_home: &str, scope: Scope, cwd: &str) -> Result<
     }
     let units: Vec<u16> = text.encode_utf16().collect();
     if let Some(message) = js::json_parse_error_utf16(&units) {
-        let reason: String = char::decode_utf16(sanitize_json_parse_reason_utf16(&message))
+        let reason: String = char::decode_utf16(file_parse_reason_utf16(&message))
             .filter_map(std::result::Result::ok)
             .collect();
         return Err(McpConfigError::SettingsParse { path, reason });
     }
     js_string::parse(text).map_err(|msg| {
         let units: Vec<u16> = msg.encode_utf16().collect();
-        let reason: String = char::decode_utf16(sanitize_json_parse_reason_utf16(&units))
+        let reason: String = char::decode_utf16(file_parse_reason_utf16(&units))
             .filter_map(std::result::Result::ok)
             .collect();
         McpConfigError::SettingsParse { path, reason }

@@ -552,7 +552,7 @@ pub(crate) async fn spawn_run_with(
         message,
         code: Some("ERR_INVALID_ARG_VALUE".into()),
     })?;
-    let mut cmd = tokio::process::Command::new(program);
+    let mut cmd = tokio::process::Command::new(crate::host_env::from_absolute_path(program));
     cmd.args(args).envs(env.iter().copied());
     for name in removed {
         cmd.env_remove(name);
@@ -836,7 +836,8 @@ mod detached {
             tempfile::tempfile().map_err(thrown)?,
             tempfile::tempfile().map_err(thrown)?,
         );
-        let mut cmd = tokio::process::Command::new("git");
+        let git = crate::host_env::from_absolute_path("git");
+        let mut cmd = tokio::process::Command::new(git);
         cmd.args(args).envs(GIT_ENV.iter().copied());
         for name in GIT_ENV_REMOVED {
             cmd.env_remove(name);

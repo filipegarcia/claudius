@@ -83,7 +83,7 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let session_id = search_param(q, "sessionId");
-    let scopes = match plugins::list_all(&cwd) {
+    let mut scopes = match plugins::list_all(&cwd) {
         Ok(s) => s,
         Err(e) => return failed("plugins", &e),
     };
@@ -115,6 +115,7 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
             Err(e) => installed_error = Value::String(e),
         }
     }
+    plugins::hide_option_values(&mut scopes, &installed);
     let mut answer = json!({
         "cwd": cwd,
         "scopes": scopes,

@@ -379,7 +379,27 @@ fn an_old_copy_loses_its_hold_on_the_real_checkout() {
         "its own daemon's"
     );
     write(&w.mirror(".claudius/claudiusd.state"), "pid 1");
+    let own = [
+        ".claudius/access-token",
+        ".claudius/sdk-updater/env",
+        ".env",
+        ".env.local",
+    ];
+    for rel in own {
+        write(&w.live(rel), "marker");
+        write(&w.mirror(rel), "marker");
+    }
+    for rel in [".env.test", ".env.example"] {
+        write(&w.live(rel), "the checkout's");
+    }
+    write(&w.mirror(".env.test"), "the copy's");
+    write(&w.mirror(".env.example"), "the checkout's");
     drop_live_handles(&w.dir(), &src);
+    for rel in own {
+        assert!(!w.mirror(rel).exists(), "{rel}");
+        assert!(w.live(rel).exists(), "{rel}");
+    }
+    assert!(w.mirror(".env.test").exists() && w.mirror(".env.example").exists());
     assert!(!w.mirror(".claudius/claudiusd.state").exists());
     assert!(w.live(".claudius/claudiusd.state").exists());
 }

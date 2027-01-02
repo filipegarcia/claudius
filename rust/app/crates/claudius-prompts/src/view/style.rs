@@ -44,6 +44,28 @@ impl Colors {
     }
 }
 
+/// Over a card that came back: why ([`claudius_client::prompts::ANSWER_FAILED`]
+/// of the prompt it shows).
+pub fn answer_failed(prompt: &serde_json::Value, c: &Colors) -> Option<Div> {
+    let why = prompt
+        .get(claudius_client::prompts::ANSWER_FAILED)?
+        .as_str()?;
+    Some(
+        div()
+            .debug_selector(|| "prompt-answer-failed".into())
+            .w_full()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(a(step("amber-500"), 50.))
+            .bg(h(c.panel))
+            .px(px(12.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .text_color(tint(c, "amber-300", "amber-700"))
+            .child(why.to_owned()),
+    )
+}
+
 /// A palette color.
 pub fn h(c: Rgba) -> Hsla {
     hsla(c)

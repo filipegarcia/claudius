@@ -432,7 +432,7 @@ impl SettingsScreen {
                     .bg(tint("amber-500", 0.05))
                     .text_size(px(11.))
                     .text_color(Hsla { a: 0.9, ..Colors::step("amber-200") })
-                    .child("settings.local.json often contains machine-specific absolute paths. Review per-workspace after import."),
+                    .child("settings.local.json often contains machine-specific absolute paths. Review per-workspace after import. The file also holds every key and token in those settings: keep it private."),
             );
         let half = |c: &Colors| {
             div()

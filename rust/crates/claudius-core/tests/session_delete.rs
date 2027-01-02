@@ -291,6 +291,31 @@ fn deleted_sessions_stay_deleted() {
     assert_eq!(sessions_store::delete_session(id, None), Ok(()));
     assert!(ids(&a).is_empty());
     assert!(!other.join(format!("{id}.jsonl")).exists());
+    // Its marks are the owner's alone, and a second deletion renews them.
+    let marks = || {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = paths::sdk_projects_dir().with_file_name("state/deleted-transcripts");
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        let files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert!(files.iter().all(|f| mode(f) == 0o600));
+        files
+    };
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+    assert_eq!(marks().len(), 2);
+    for mark in marks() {
+        let file = std::fs::File::options().append(true).open(mark).unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+    let line = json!({"type": "user", "uuid": "u1", "parentUuid": null, "sessionId": id, "message": {"role": "user", "content": "hi"}});
+    std::fs::write(other.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    assert_eq!(sessions_store::delete_session(id, None), Ok(()));
+    for mark in marks() {
+        assert!(std::fs::metadata(mark).unwrap().modified().unwrap() > long_ago);
+    }
     // Any other failure is the error, nothing dropped.
     assert_eq!(
         sessions_store::delete_session("nope", None),

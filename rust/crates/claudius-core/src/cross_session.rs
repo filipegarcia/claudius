@@ -7,6 +7,7 @@ use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
 use crate::log;
+use crate::session::inbound_policy;
 use crate::session_manager::SessionManager;
 use crate::settings::{self, Scope};
 
@@ -36,8 +37,16 @@ pub fn tell_chats(mgr: &SessionManager, before: Option<Option<Value>>) {
         return;
     }
     for chat in mgr.list_with_starting() {
-        // `null` takes the key out, and the settings files decide.
-        let value = json!({ KEY: now });
+        // The folder's own, when it is stricter (GF241). `null` takes the key
+        // out, and the settings files decide.
+        let folder = |scope| {
+            let used = chat.options().restricted_mode != Some(true);
+            let read = used.then(|| settings::read_settings_value(scope, &chat.cwd).ok())??;
+            of(read.as_object()?).cloned()
+        };
+        let (project, local) = (folder(Scope::Project), folder(Scope::Local));
+        let policy = inbound_policy(now.as_ref(), project.as_ref(), local.as_ref());
+        let value = json!({ KEY: policy.map(Value::from).or_else(|| now.clone()) });
         tokio::spawn(async move {
             let Some(h) = chat.handle() else {
                 return;

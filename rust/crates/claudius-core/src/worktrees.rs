@@ -73,7 +73,17 @@ pub async fn list_worktrees(cwd: &str) -> Vec<Map<String, Value>> {
         timeout_ms: 0,
         max_buffer: MAX_BUFFER,
     };
-    match exec_file("git", &["worktree", "list", "--porcelain"], opts).await {
+    // As the SDK asks: nothing that the repository set up runs for it.
+    let args = [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=",
+        "worktree",
+        "list",
+        "--porcelain",
+    ];
+    match exec_file("git", &args, opts).await {
         Ok(out) => parse_porcelain(&out.stdout),
         Err(_) => Vec::new(),
     }
