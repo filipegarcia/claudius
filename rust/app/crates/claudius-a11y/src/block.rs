@@ -449,14 +449,15 @@ impl Plan {
         }
         let scale = layout.scale_factor();
         let mut runs = Vec::new();
+        // Each node's runs' bounds, from the text nodes up. One list for
+        // every block: no node is in two of them (GF930).
+        let mut own: Vec<Option<Rect>> = vec![None; self.nodes.len()];
         for (slot, block) in self.top.iter().zip(blocks) {
             let Child::Node(top) = *slot else { continue };
             let block_bounds = block.bounds().map(|b| rect(b, scale)).or(bounds);
             let subtree = self.subtree(top);
             let text = block.text();
             let mut cursor = 0;
-            // Each node's runs' bounds, from the text nodes up.
-            let mut own: Vec<Option<Rect>> = vec![None; self.nodes.len()];
             for &i in &subtree {
                 let Some(node_text) = self.drawn_text(i) else {
                     continue;
