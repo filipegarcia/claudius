@@ -153,7 +153,7 @@ impl OutputStyleOverlayView {
             // panel's own color (the TS's tint doesn't show either).
             .when(row.current, |d| d.bg(h(c.panel)))
             .when(busy, |d| d.opacity(0.5))
-            .when(!busy, |d| d.cursor_pointer().hover(|d| d.bg(h(c.panel))))
+            .when(!busy, |d| d.hover(|d| d.bg(h(c.panel))))
             .children(check)
             .child(
                 div()

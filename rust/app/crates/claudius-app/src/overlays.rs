@@ -256,6 +256,21 @@ fn mac() -> bool {
     cfg!(target_os = "macos")
 }
 
+/// Whether the native app has the page a palette row opens or whose shortcut
+/// it names: the web's list also has Customize, Docker, Tracker, Database and
+/// Notebooks, which only ever drew the placeholder here (GF09).
+fn leads_somewhere(item: &claudius_overlays::palette::Item) -> bool {
+    if let Some(href) = &item.href {
+        return Route::parse(href).is_none_or(|r| r.in_native_app());
+    }
+    let Some(action) = item.id.strip_prefix("shortcut:") else {
+        return true;
+    };
+    !crate::nav::items()
+        .iter()
+        .any(|it| it.action_id == action && !it.page.in_native_app())
+}
+
 impl Shell {
     /// The open overlay, the newest of several.
     pub fn overlay_kind(&self) -> Option<OverlayKind> {
@@ -1606,11 +1621,12 @@ impl Shell {
             .filter(|c| advisor || c.name != "advisor")
             .cloned()
             .collect();
-        let items = build_items(
+        let mut items = build_items(
             workspace_id_from_pathname(&pathname),
             &commands,
             &crate::shortcuts::palette_rows(mac(), crate::shortcuts::active(cx)),
         );
+        items.retain(leads_somewhere);
         self.remember_focus(PaneId::Main, window, cx);
         let theme = self.theme;
         let view = cx.new(|cx| CommandPaletteView::new(items, theme, window, cx));

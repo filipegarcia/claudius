@@ -67,8 +67,11 @@ pub fn route_child(url: &str, cx: &mut App) {
     }
 }
 
-/// The viewer's root closes on Close Window (⌘W), as the app's windows do.
-fn chrome() -> Chrome {
+/// The viewer's root closes on Close Window (⌘W), as the app's windows do. On
+/// macOS the menu bar has the chord, also while the page has the keyboard: a
+/// child web view leaves ⌘ chords to the menu (wry's `performKeyEquivalent`).
+#[doc(hidden)]
+pub fn chrome() -> Chrome {
     Rc::new(|root| {
         root.key_context(crate::shortcuts::WINDOW_CONTEXT)
             .on_action(|_: &crate::menu_bar::CloseWindow, window, _| window.remove_window())

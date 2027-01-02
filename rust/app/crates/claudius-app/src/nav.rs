@@ -126,10 +126,13 @@ pub fn items() -> Vec<NavItem> {
 
 /// The tiles the rail shows: the customization gate (`enabled` holds the
 /// published customizations' names; a gated tile hides while it's unknown,
-/// as before `/api/customizations` answers), then the saved order.
+/// as before `/api/customizations` answers), then the saved order. Unlike the
+/// web's, a tile whose page the native app doesn't have stays away too: it
+/// would open the placeholder (GF09).
 pub fn visible_items(enabled: Option<&[String]>, order: Option<&[String]>) -> Vec<NavItem> {
     let gated: Vec<NavItem> = items()
         .into_iter()
+        .filter(|it| it.page.in_native_app())
         .filter(|it| match it.customization {
             None => true,
             Some(name) => enabled.is_some_and(|names| {

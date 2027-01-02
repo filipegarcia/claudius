@@ -499,6 +499,8 @@ fn checkbox(id: String, state: Option<bool>, enabled: bool, c: &Colors) -> State
     let on = state != Some(false);
     hit(id)
         .key_context(CHECKBOX_CONTEXT)
+        // ChangesList.tsx:463, :760, :860: `cursor-pointer`.
+        .cursor_pointer()
         .flex()
         .flex_none()
         .items_center()

@@ -433,7 +433,6 @@ impl CommunityScreen {
         let close = hit("community-admin-close")
             .rounded(px(4.))
             .p(px(4.))
-            .cursor_pointer()
             .hover(move |s| s.bg(panel_2).text_color(fg))
             .child(icon("X", 16., muted))
             .tooltip(tip("Close admin panel"))
@@ -806,11 +805,11 @@ impl CommunityScreen {
             // AdminPanel.tsx:571-584: named by its `title`.
             .pressable(Role::Button, "Refresh", c.accent)
             .when(!busy, |d| {
-                d.cursor_pointer()
-                    .hover(move |s| s.bg(panel_2).text_color(fg))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                d.hover(move |s| s.bg(panel_2).text_color(fg)).on_click(
+                    cx.listener(|this, _, _, cx| {
                         this.act(CommunityPage::panel_refresh_members, cx)
-                    }))
+                    }),
+                )
             })
             .control(busy);
         let name = room_name(&chat.rooms, &panel.announce_room);
@@ -864,7 +863,6 @@ impl CommunityScreen {
                 .ml_auto()
                 .rounded(px(4.))
                 .p(px(2.))
-                .cursor_pointer()
                 .hover(move |s| s.bg(panel_bg).text_color(accent))
                 .child(icon("MessageSquare", 12., muted))
                 .tooltip(tip(dm_title.clone()))
@@ -1089,7 +1087,7 @@ impl CommunityScreen {
             // AdminPanel.tsx:766-776: named by its `title`.
             .pressable(Role::Button, "Add", c.accent)
             .when(!off, |d| {
-                d.cursor_pointer().on_click(
+                d.on_click(
                     cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_add_word, cx)),
                 )
             })
@@ -1252,7 +1250,6 @@ fn button(
         .line_height(px(compact::LINE))
         .font_weight(FontWeight::MEDIUM)
         .when(off, |d| d.opacity(0.4))
-        .when(!off, |d| d.cursor_pointer())
         .children(icon_of.map(|(n, color)| icon(n, 14., color)))
         .child(label.to_owned())
 }
@@ -1288,7 +1285,7 @@ fn outline(id: &str, icon_name: Option<&str>, label: &str, off: bool, c: &Colors
     if off {
         b.opacity(0.4)
     } else {
-        b.cursor_pointer().hover(move |s| s.bg(hover))
+        b.hover(move |s| s.bg(hover))
     }
 }
 
@@ -1317,7 +1314,6 @@ fn trash(id: String, title: &'static str, c: &Colors) -> Stateful<Div> {
         .ml_auto()
         .rounded(px(4.))
         .p(px(2.))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover).text_color(accent))
         .child(icon("Trash2", 12., h(c.muted)))
         .tooltip(tip(title))

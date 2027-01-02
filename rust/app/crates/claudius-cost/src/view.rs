@@ -463,7 +463,6 @@ fn outline_button(id: &str, c: &Colors) -> Stateful<Div> {
         .bg(h(c.panel_2))
         .px(px(8.))
         .py(px(2.))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
 }
 
@@ -475,7 +474,6 @@ fn segment(id: &str, label: &str, active: bool, c: &Colors) -> Stateful<Div> {
         .px(px(8.))
         .py(px(2.))
         .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
         .child(label.to_owned())
         .when(active, |d| d.bg(h(c.panel)).text_color(fg).shadow_xs())
         .when(!active, |d| {
@@ -1183,7 +1181,7 @@ impl CostScreen {
                         .map(text_px(12., 16.))
                         .text_color(h(step("white")))
                         .when(blocked, |d| d.opacity(0.4))
-                        .when(!blocked, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)))
+                        .when(!blocked, |d| d.hover(|s| s.opacity(0.9)))
                         .child(icon("Save", 12., h(step("white"))))
                         .child(if l.saving { "Saving\u{2026}" } else { "Save" })
                         // LimitsPanel.tsx:157-163: named by its text;

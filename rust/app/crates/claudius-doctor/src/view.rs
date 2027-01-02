@@ -304,7 +304,7 @@ fn row_button(id: String, label: &str, enabled: bool, c: &Colors) -> Stateful<Di
         .py(px(2.))
         .map(text_px(11., 15.))
         .child(label.to_owned())
-        .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+        .when(enabled, |d| d.hover(move |s| s.bg(hover)))
         .when(!enabled, |d| d.opacity(0.5))
 }
 
@@ -433,7 +433,6 @@ impl DoctorScreen {
                     .bg(h(c.panel_2))
                     .px(px(8.))
                     .py(px(2.))
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .child(icon("RefreshCw", 12., fg))
                     .child("Re-run")

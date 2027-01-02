@@ -186,7 +186,6 @@ impl Overlay {
                 .flex_none()
                 .rounded(px(4.))
                 .p(px(4.))
-                .cursor_pointer()
                 .hover(|d| d.bg(h(c.panel_2)))
                 .children(icon(name, 16., h(c.muted)))
                 .when_some(drag.clone(), |d, state| {

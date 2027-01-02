@@ -64,9 +64,9 @@ fn the_rail_lists_sidenav_s_tiles_in_order() {
         .iter()
         .map(|i| i.label)
         .collect();
-    assert_eq!(shown.len(), 16);
-    assert!(shown.contains(&"Tracker") && shown.contains(&"Database"));
-    assert!(!shown.contains(&"Notebooks"));
+    // Published, their pages still are the web's alone (GF09).
+    assert_eq!(shown.len(), 14);
+    assert!(!shown.contains(&"Tracker") && !shown.contains(&"Database"));
 }
 
 #[test]

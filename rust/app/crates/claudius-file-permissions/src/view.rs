@@ -238,7 +238,7 @@ impl FilePermissionsModal {
                 if not_now_disabled {
                     d.opacity(0.5)
                 } else {
-                    d.cursor_pointer().hover(|s| s.bg(h(c.panel_2)))
+                    d.hover(|s| s.bg(h(c.panel_2)))
                 }
             })
             .clickable_or_disabled(
@@ -312,7 +312,7 @@ fn accent_button(id: String, c: &Colors, disabled: bool) -> gpui_kit::Stateful<D
         .line_height(px(LINE_13))
         .font_weight(FontWeight::MEDIUM)
         .when(disabled, |d| d.opacity(0.5))
-        .when(!disabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)))
+        .when(!disabled, |d| d.hover(|s| s.opacity(0.9)))
 }
 
 /// `<Loader2 className="h-3.5 w-3.5 animate-spin" />`.

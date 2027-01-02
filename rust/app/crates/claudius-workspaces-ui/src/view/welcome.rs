@@ -250,7 +250,6 @@ impl WelcomeScreen {
                     hit("account-on-hold-appeal")
                         .max_w_full()
                         .underline()
-                        .cursor_pointer()
                         .child(link_label.clone())
                         // SignInErrorText.tsx:21-29: `<a href={appealUrl} target="_blank">`.
                         .pressable(Role::Link, link_label, c.accent)
@@ -293,7 +292,6 @@ impl WelcomeScreen {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(bg_fg)
                         .when(busy, |d| d.opacity(0.5))
-                        .when(!busy, |d| d.cursor_pointer())
                         .child(if busy {
                             spinner(16., bg_fg, "welcome-login-spinner")
                         } else {
@@ -379,7 +377,6 @@ impl WelcomeScreen {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(bg_fg)
                         .when(!can_confirm, |d| d.opacity(0.5))
-                        .when(can_confirm, |d| d.cursor_pointer())
                         .child(if busy {
                             spinner(16., bg_fg, "welcome-oauth-spinner")
                         } else {
@@ -409,7 +406,6 @@ impl WelcomeScreen {
                         hit("welcome-oauth-reopen")
                             .text_color(accent)
                             .underline()
-                            .cursor_pointer()
                             .child(REOPEN)
                             // WelcomeSplash.tsx:193-200: an `<a>`.
                             .pressable(Role::Link, REOPEN, c.accent)
@@ -419,7 +415,6 @@ impl WelcomeScreen {
                     .child(
                         hit("welcome-oauth-cancel")
                             .text_color(muted)
-                            .cursor_pointer()
                             .hover(move |d| d.text_color(fg))
                             .child(CANCEL)
                             // WelcomeSplash.tsx:201-211.
@@ -535,7 +530,6 @@ impl Render for WelcomeScreen {
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(bg_fg)
-                    .cursor_pointer()
                     .child(icon("FolderPlus", 16., bg_fg))
                     .child(CREATE)
                     // WelcomeSplash.tsx:218-226. The foreground's ring: the
@@ -558,7 +552,6 @@ impl Render for WelcomeScreen {
                     .py(px(8.))
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
                     .hover(move |d| d.bg(panel_2))
                     .child(icon("Radio", 16., fg))
                     .child(COMMUNITY)

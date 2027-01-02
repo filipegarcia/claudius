@@ -365,6 +365,7 @@ fn main() -> anyhow::Result<()> {
             // Not in `init`: no test asks macOS for anything.
             claudius_app::app_nap::hold(cx);
             claudius_app::secure_entry::install();
+            claudius_app::end_composition::install();
             #[cfg(target_os = "macos")]
             claudius_app::native_undo::install();
             claudius_app::traffic_lights::install_move(cx);

@@ -145,7 +145,6 @@ impl Render for RenameOverlayView {
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .pressable(Role::Button, CANCEL, c.accent)
-                .cursor_pointer()
                 .hover(|d| d.bg(h(c.panel)))
                 .child(SharedString::from(CANCEL))
                 .on_click(move |_, _, cx| {
@@ -164,7 +163,7 @@ impl Render for RenameOverlayView {
                 .text_color(gpui_kit::white())
                 // `disabled:opacity-40`, `hover:opacity-90`.
                 .when(!can_save, |d| d.opacity(0.4))
-                .when(can_save, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+                .when(can_save, |d| d.hover(|d| d.opacity(0.9)))
                 .child(SharedString::from(SAVE))
                 // `disabled={!title.trim()}` (RenameOverlay.tsx:40): no Tab
                 // stop while blank.

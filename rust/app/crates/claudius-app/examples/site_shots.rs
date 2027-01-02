@@ -8,8 +8,8 @@
 //! `goal-showcase.spec.ts` snap, here from the real chat surface over
 //! replayed event logs (no CLI, no API key), and the Customize shots
 //! (T07b3: site-screenshots.spec.ts's customize block and the
-//! customizations gallery, of which the native app draws the closed
-//! drawer's tile; the Customize UI stays web-only, U17). All from the
+//! customizations gallery, of which the native app draws the chat
+//! of the closed drawer's; the Customize UI stays web-only, U17). All from the
 //! native shell over the bundled fixtures, in the default (dark) theme,
 //! drawn offscreen by gpui's headless Metal renderer (no window on screen,
 //! no Screen Recording grant). The scenes are

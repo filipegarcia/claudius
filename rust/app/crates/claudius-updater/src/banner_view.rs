@@ -345,7 +345,7 @@ fn button(
         .when_some(btn.icon, |d, name| d.child(inherit_icon(name, 12.)))
         .child(btn.label)
         .when(!off, |d| {
-            d.hover(move |s| s.bg(hover)).cursor_pointer().on_click(
+            d.hover(move |s| s.bg(hover)).on_click(
                 cx.listener(move |this, _, window, cx| this.press(btn.action, window, cx)),
             )
         })
@@ -374,7 +374,6 @@ fn dismiss_button(
         .p(px(2.))
         .text_color(h(c.muted))
         .hover(move |s| s.bg(hover).text_color(fg))
-        .cursor_pointer()
         .child(inherit_icon("X", 14.))
         .tooltip(tooltip(title))
         .on_click(cx.listener(move |this, _, _, cx| this.dismiss(dismissal.clone(), cx)))

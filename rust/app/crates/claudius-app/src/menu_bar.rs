@@ -779,13 +779,22 @@ pub fn bindings_in(context: &str, mac: bool, cx: &App) -> Vec<KeyBinding> {
         .collect()
 }
 
-/// Closes the window in front if it is a Git file window. Deferred: it is
-/// being updated.
+/// Closes the window in front if it is a Git file window or the in-app
+/// browser's (GF350): with the keyboard in its page, nothing in that window has
+/// GPUI's focus, and its own handlers hear nothing. Deferred: it is being
+/// updated.
 fn close_front(cx: &mut App) {
     if let Some(window) = cx.active_window() {
+        let browser = window
+            .downcast::<claudius_webview::browser::BrowserView>()
+            .is_some();
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, window, cx| {
-                claudius_git::view::GitScreen::close_file_window(window, cx)
+                if browser {
+                    window.remove_window();
+                } else {
+                    claudius_git::view::GitScreen::close_file_window(window, cx)
+                }
             });
         });
     }
@@ -801,7 +810,8 @@ pub fn bind(cx: &mut App) {
         // No menu bar serves the other windows there (GF348).
         cx.bind_keys(bindings_in(shortcuts::WINDOW_CONTEXT, mac, cx));
     }
-    // A Git file window in front (the others close themselves).
+    // A Git file window or a browser window in front (the others close
+    // themselves).
     cx.on_action(|_: &shortcuts::CloseTab, cx| close_front(cx));
     cx.on_action(|_: &CloseWindow, cx| close_front(cx));
     cx.on_action(|_: &Quit, cx| quit_pressed(cx));

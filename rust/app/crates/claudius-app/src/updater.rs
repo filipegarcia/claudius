@@ -30,6 +30,7 @@ use std::sync::Arc;
 use claudius_updater::{BannerEvent, ChangelogData, UPDATE_DISMISS_KEY, Updater, UpdaterBanner};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement as _, Subscription};
 
+use crate::chat_window::DetachedChatWindow;
 use crate::shell::Shell;
 
 /// The shell's updater, once main.rs gave it one, and its banner.
@@ -58,6 +59,10 @@ impl Shell {
         if !same {
             self.updater.banner = Some(make_banner(self, updater.clone(), cx));
             self.updater.updater = Some(updater);
+            let windows: Vec<_> = self.detached_windows().values().cloned().collect();
+            for w in windows {
+                give_banner(self, &w.view, cx);
+            }
         }
         sync(self, cx);
         cx.notify();
@@ -77,8 +82,26 @@ impl Shell {
     pub fn set_updater_changelog(&mut self, data: Arc<dyn ChangelogData>, cx: &mut Context<Self>) {
         self.updater.changelog = Some(data.clone());
         if let Some((banner, _)) = &self.updater.banner {
-            banner.update(cx, |b, cx| b.set_changelog_data(data, cx));
+            banner.update(cx, |b, cx| b.set_changelog_data(data.clone(), cx));
         }
+        for w in self.detached_windows().values() {
+            if let Some(banner) = w.view.read(cx).updater_banner().cloned() {
+                banner.update(cx, |b, cx| b.set_changelog_data(data.clone(), cx));
+            }
+        }
+    }
+}
+
+/// A pop-out's own banner over the app's updater (GF572): every window of the
+/// web has one. No second mount check.
+pub(crate) fn give_banner(
+    shell: &Shell,
+    window: &Entity<DetachedChatWindow>,
+    cx: &mut Context<Shell>,
+) {
+    if let Some(updater) = shell.updater().cloned() {
+        let banner = make_banner(shell, updater, cx);
+        window.update(cx, |w, cx| w.set_updater_banner(banner, cx));
     }
 }
 

@@ -36,10 +36,12 @@ use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Div, DragMoveEvent, Entity, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div, point, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div,
+    point, px,
 };
 use serde_json::Value;
 
@@ -2476,6 +2478,20 @@ fn flag_row(
     flag_row_with_note(scope, key, label, description, on, None, c, cx)
 }
 
+/// One of a row of choices (page.tsx:460-462, :485-487, :563-565;
+/// ContextWarningSection.tsx:57-60): `border-[var(--accent)]
+/// bg-[var(--panel-2)]` chosen, else `bg-[var(--panel)]
+/// hover:bg-[var(--panel-2)]`.
+fn choice(d: Stateful<Div>, selected: bool, c: &Colors) -> Stateful<Div> {
+    if selected {
+        d.border_color(c.accent).bg(c.panel_2)
+    } else {
+        d.border_color(c.border)
+            .bg(c.panel)
+            .hover(|d| d.bg(c.panel_2))
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn flag_row_with_note(
     scope: Scope,
@@ -2691,9 +2707,10 @@ impl SettingsScreen {
                     .pressable(Role::Button, "Remove", c.accent)
                     .flex_none()
                     .px(px(4.))
+                    .rounded(px(4.))
                     .text_size(px(12.))
                     .text_color(c.muted)
-                    .cursor_pointer()
+                    .hover(|d| d.bg(c.panel).text_color(Colors::step("red-400")))
                     .child("×")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.commit_env_remove(scope, &remove_name, cx);
@@ -2744,7 +2761,7 @@ impl SettingsScreen {
         let add = if disabled {
             add.opacity(0.4)
         } else {
-            add.cursor_pointer().hover(|s| s.opacity(0.9))
+            add.hover(|s| s.opacity(0.9))
         };
         add_row = add_row.child(add.clickable_or_disabled(
             disabled,
@@ -2797,7 +2814,6 @@ impl SettingsScreen {
                             .border_color(c.border)
                             .bg(c.alpha(c.panel_2, 40.))
                             .hover(|s| s.bg(c.panel_2))
-                            .cursor_pointer()
                             .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .child("Open permissions setup")
@@ -2835,10 +2851,8 @@ impl SettingsScreen {
                     .py(px(6.))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .map(|d| choice(d, selected, c))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .child(
                         div().flex().items_center().gap(px(6.)).child(*label).child(
                             div()
@@ -2933,10 +2947,8 @@ impl SettingsScreen {
                     .py(px(6.))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .map(|d| choice(d, selected, c))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .child(
                         div().flex().items_center().gap(px(6.)).child(*label).child(
                             div()
@@ -3165,9 +3177,14 @@ impl SettingsScreen {
                     .p(px(8.))
                     .rounded(px(6.))
                     .border_1()
+                    // LayoutSection.tsx:78-81.
                     .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel_2 } else { c.panel })
-                    .cursor_pointer()
+                    .bg(if selected {
+                        c.alpha(c.accent, 10.)
+                    } else {
+                        c.alpha(c.panel_2, 40.)
+                    })
+                    .when(!selected, |d| d.hover(|d| d.bg(c.panel_2)))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -3302,9 +3319,7 @@ impl SettingsScreen {
                     .py(px(8.))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel_2 } else { c.panel })
-                    .cursor_pointer()
+                    .map(|d| choice(d, selected, c))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -3350,10 +3365,8 @@ impl SettingsScreen {
                     .py(px(6.))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .map(|d| choice(d, selected, c))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .child(*label)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::Editor(id));
@@ -3489,7 +3502,7 @@ impl SettingsScreen {
             .bg(c.panel_2)
             .text_size(px(11.))
             .text_color(c.muted)
-            .cursor_pointer()
+            .hover(|d| d.text_color(c.foreground))
             .child("Fit")
             .debug_selector(|| "chat-size-fit".into())
             .on_click(cx.listener(|this, _, _, cx| {
@@ -3518,11 +3531,19 @@ impl SettingsScreen {
             .py(px(3.))
             .rounded(px(5.))
             .border_1()
-            .border_color(if col_full { c.accent } else { c.border })
-            .bg(c.panel_2)
+            .map(|d| {
+                if col_full {
+                    d.border_color(c.alpha(c.accent, 50.))
+                        .bg(c.alpha(c.accent, 15.))
+                        .text_color(c.accent)
+                } else {
+                    d.border_color(c.border)
+                        .bg(c.panel_2)
+                        .text_color(c.muted)
+                        .hover(|d| d.text_color(c.foreground))
+                }
+            })
             .text_size(px(11.))
-            .text_color(if col_full { c.accent } else { c.muted })
-            .cursor_pointer()
             .child("Full")
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(SettingsEvent::ChatColFull(!col_full));
@@ -3539,8 +3560,14 @@ impl SettingsScreen {
             .border_color(c.border)
             .bg(c.panel_2)
             .text_size(px(11.))
-            .text_color(if both_auto { c.border } else { c.muted })
-            .cursor_pointer()
+            .text_color(c.muted)
+            .map(|d| {
+                if both_auto {
+                    d.opacity(0.4)
+                } else {
+                    d.hover(|d| d.text_color(c.foreground))
+                }
+            })
             .child("Auto")
             // ChatSizeSection.tsx:123-132: `disabled` while both are
             // automatic: no Tab stop and no press, a focus it held kept in
@@ -4128,7 +4155,6 @@ impl SettingsScreen {
                     .text_color(if selected { c.foreground } else { c.muted })
                     .hover(move |s| s.text_color(foreground))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .child(scope_label(scope))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.show_scope(scope, cx);
@@ -4170,10 +4196,8 @@ impl SettingsScreen {
                     .py(px(6.))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .map(|d| choice(d, selected, c))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .child(
                         div()
                             .flex()

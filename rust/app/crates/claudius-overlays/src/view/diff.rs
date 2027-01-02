@@ -311,7 +311,6 @@ impl DiffOverlayView {
                 .py(px(6.))
                 .text_size(px(12.))
                 .line_height(px(16.))
-                .cursor_pointer()
                 .when(r.selected, |d| {
                     d.bg(a(c.accent, 10.)).text_color(h(c.foreground))
                 })
@@ -391,7 +390,6 @@ impl DiffOverlayView {
                 .py(px(2.))
                 .text_size(px(10.))
                 .line_height(px(14.))
-                .cursor_pointer()
                 .when(i > 0, |d| d.border_l_1().border_color(h(c.border)))
                 .when(active, |d| {
                     d.bg(a(c.accent, 20.)).text_color(h(c.foreground))

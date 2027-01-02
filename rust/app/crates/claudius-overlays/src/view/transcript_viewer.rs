@@ -214,7 +214,6 @@ impl TranscriptViewerOverlayView {
                                         .border_color(h(c.border))
                                         .text_size(px(10.))
                                         .text_color(h(c.muted))
-                                        .cursor_pointer()
                                         .hover(|s| s.text_color(h(c.foreground)))
                                         .child(btn_label)
                                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -304,7 +303,6 @@ impl TranscriptViewerOverlayView {
                                             .gap(px(6.))
                                             .px(px(10.))
                                             .py(px(5.))
-                                            .cursor_pointer()
                                             .text_size(px(11.))
                                             .text_color(h(c.muted))
                                             .hover(|s| s.text_color(h(c.foreground)))
@@ -365,7 +363,6 @@ impl TranscriptViewerOverlayView {
                                             .gap(px(6.))
                                             .px(px(10.))
                                             .py(px(5.))
-                                            .cursor_pointer()
                                             .text_size(px(11.))
                                             .text_color(h(c.foreground))
                                             .children(icon("Wrench", 12., h(c.accent)))
@@ -438,7 +435,6 @@ impl Render for TranscriptViewerOverlayView {
                 .py(px(3.))
                 .rounded(px(4.))
                 .border_1()
-                .cursor_pointer()
                 .text_size(px(11.))
                 .when(selected, |d| {
                     d.border_color(a(c.accent, 50.))
@@ -470,7 +466,6 @@ impl Render for TranscriptViewerOverlayView {
             .bg(if show_raw { h(c.panel) } else { h(c.panel_2) })
             .text_size(px(11.))
             .text_color(h(c.foreground))
-            .cursor_pointer()
             .child(raw_label)
             .on_click(cx.listener(|this, _, _, cx| this.toggle_raw(cx)))
             .a11y();
@@ -488,7 +483,6 @@ impl Render for TranscriptViewerOverlayView {
             .bg(h(c.panel_2))
             .text_size(px(11.))
             .text_color(if copied { h(c.accent) } else { h(c.foreground) })
-            .cursor_pointer()
             .child(copy_label)
             .on_click(cx.listener(|this, _, _, cx| this.copy(cx)))
             .a11y();
@@ -505,7 +499,6 @@ impl Render for TranscriptViewerOverlayView {
             .bg(h(c.panel_2))
             .text_size(px(11.))
             .text_color(h(c.foreground))
-            .cursor_pointer()
             .child("Export")
             .on_click(cx.listener(|this, _, _, cx| this.export(cx)))
             .a11y();

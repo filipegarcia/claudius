@@ -930,7 +930,6 @@ impl PluginsScreen {
                         .toggle(*checked)
                         .flex_none()
                         .rounded(px(3.))
-                        .cursor_pointer()
                         .child(mark)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.act(|p| p.toggle_option(&key.0, &key.1), cx)
@@ -1222,7 +1221,6 @@ fn outline_button(id: &str, label: &str, c: &Colors, size: f32) -> Stateful<Div>
         .px(px(8.))
         .py(px(2.))
         .text_size(px(size))
-        .cursor_pointer()
         .hover(move |d| d.bg(panel))
         .child(icon("RefreshCw", 12., h(c.foreground)))
         .child(label.to_owned())
@@ -1238,7 +1236,7 @@ fn accent_button(id: &str, enabled: bool, c: &Colors) -> Stateful<Div> {
         .rounded(px(6.))
         .bg(h(c.accent))
         .text_color(h(step("white")))
-        .when(enabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+        .when(enabled, |d| d.hover(|d| d.opacity(0.9)))
         .when(!enabled, |d| d.opacity(0.4))
 }
 
@@ -1697,7 +1695,6 @@ impl PluginsScreen {
                     .px(px(12.))
                     .py(px(4.))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .when(!p.scope_available(s), |d| d.opacity(0.5))
                     .when(on, |d| d.bg(h(c.panel_2)))
                     .when(!on, |d| {
@@ -1990,7 +1987,6 @@ impl PluginsScreen {
                 .px(px(8.))
                 .py(px(2.))
                 .text_size(px(11.))
-                .cursor_pointer()
                 .when(on, |d| d.bg(panel_2))
                 .when(!on, |d| {
                     d.bg(panel)
@@ -2423,7 +2419,6 @@ impl PluginsScreen {
             .min_w_0()
             .items_center()
             .gap(px(8.))
-            .cursor_pointer()
             .child(icon(
                 if open { "ChevronDown" } else { "ChevronRight" },
                 14.,
@@ -2537,7 +2532,7 @@ impl PluginsScreen {
             .gap(px(6.))
             .text_size(px(11.))
             .when(!rs.toggle_disabled, |d| d.cursor_pointer())
-            .when(rs.toggle_disabled, |d| d.opacity(0.6))
+            .when(rs.toggle_disabled, |d| d.opacity(0.6).cursor_not_allowed())
             .when_some(rs.org_badge.as_ref(), |d, badge| {
                 d.tooltip(tooltip(badge.title))
                     .aria_description(badge.label)
@@ -2773,10 +2768,7 @@ fn remove_button(selector: String, enabled: bool, c: &Colors) -> Stateful<Div> {
         .rounded(px(4.))
         .p(px(2.))
         .text_color(h(c.muted))
-        .when(enabled, |d| {
-            d.cursor_pointer()
-                .hover(move |d| d.bg(panel).text_color(red))
-        })
+        .when(enabled, |d| d.hover(move |d| d.bg(panel).text_color(red)))
         .when(!enabled, |d| d.opacity(0.4))
         .tooltip(tooltip(marketplaces::REMOVE_TITLE))
         .child(mark)

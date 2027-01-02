@@ -1445,6 +1445,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx: &mut Context<Self>,
     ) {
         let content = value.into();
+        // Claudius GF754: the system's half of a composition ends too.
+        if self.ime_marked_range.is_some() {
+            super::end_composition::end_composition(cx);
+        }
         self.inline_tokens = None;
         self.undo_manager.set_ignoring(true);
         self.emit_events = false;

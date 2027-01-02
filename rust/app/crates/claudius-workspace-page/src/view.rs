@@ -875,7 +875,6 @@ fn radio(
         .border_1()
         .px(px(12.))
         .py(px(8.))
-        .cursor_pointer()
         .when(active, |d| d.border_color(h(c.accent)).bg(a(c.accent, 5.)))
         .when(!active, |d| {
             d.border_color(h(c.border))
@@ -1016,7 +1015,6 @@ impl WorkspaceScreen {
                     .justify_center()
                     .size(px(20.))
                     .rounded(px(4.))
-                    .cursor_pointer()
                     .text_color(muted)
                     .hover(move |d| d.text_color(fg))
                     .child(icon("X", 12., muted))
@@ -1113,7 +1111,6 @@ impl WorkspaceScreen {
             .px(px(8.))
             .py(px(6.))
             .text_size(px(12.))
-            .cursor_pointer()
             .hover(move |d| d.bg(panel_2))
             .child(icon("FolderOpen", 12., h(c.foreground)))
             .child("Browse\u{2026}")
@@ -1159,7 +1156,6 @@ impl WorkspaceScreen {
             .py(px(6.))
             .text_size(px(12.))
             .text_color(h(step("red-300")))
-            .cursor_pointer()
             .hover(move |d| d.bg(a(red, 20.)))
             .child(icon("Trash2", 12., h(step("red-300"))))
             .child("Delete workspace")
@@ -1317,7 +1313,6 @@ impl WorkspaceScreen {
             .flex()
             .items_start()
             .gap(px(8.))
-            .cursor_pointer()
             .child(checkbox(self.page.prefix_enabled, c))
             .child(
                 div()
@@ -1434,7 +1429,6 @@ impl WorkspaceScreen {
             .border_1()
             .px(px(12.))
             .py(px(8.))
-            .cursor_pointer()
             .when(checked, |d| d.border_color(h(c.accent)).bg(a(c.accent, 5.)))
             .when(!checked, |d| {
                 d.border_color(h(c.border))
@@ -1462,7 +1456,6 @@ impl WorkspaceScreen {
             .flex()
             .items_start()
             .gap(px(8.))
-            .cursor_pointer()
             .child(checkbox(self.page.notify_enabled, c))
             .child(
                 div()
@@ -1496,7 +1489,6 @@ impl WorkspaceScreen {
             .flex()
             .items_start()
             .gap(px(8.))
-            .cursor_pointer()
             .child(checkbox(self.page.notify_show_previews, c))
             .child(
                 div()
@@ -1619,7 +1611,7 @@ impl WorkspaceScreen {
             .text_size(px(12.))
             .text_color(h(step("white")))
             .when(disabled, |d| d.opacity(0.4))
-            .when(!disabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+            .when(!disabled, |d| d.hover(|d| d.opacity(0.9)))
             .child(icon("Save", 12., h(step("white"))))
             .child(self.page.save_label())
             // page.tsx:905-912: `disabled={!dirty || saving}` (no tab stop).

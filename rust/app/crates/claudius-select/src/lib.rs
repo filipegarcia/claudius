@@ -614,7 +614,6 @@ impl PageSelect {
             // the trigger's, so its options keep theirs.
             .when_some(line, |d, l| d.line_height(px(l)))
             .when(look.mono, |d| d.font_family(fonts::MONO))
-            .cursor_pointer()
             .child(text)
             .child(chevron)
             .on_a11y_action(gpui_kit::accesskit::Action::Click, {
@@ -789,7 +788,6 @@ impl PageSelect {
                                 .relative()
                                 .px(px(look.pad_x))
                                 .py(px(4.))
-                                .cursor_pointer()
                                 .when(i == active, |d| {
                                     d.child(clipped_fill(panel_2, inner_radius(px(6.), px(1.))))
                                 })

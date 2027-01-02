@@ -238,12 +238,13 @@ fn nav_back_and_forward() {
     assert!(h.act(|s| s.forward()).is_empty());
     h.act(|s| s.back());
     assert_eq!(h.state.route(), &Route::page(W1, WorkspacePage::Git));
-    // A gated tile isn't on the rail until its customization is published.
+    // A page only the web has isn't opened, its customization published or
+    // not (GF09).
     assert!(h.act(|s| s.nav("nav.docker")).is_empty());
     h.state
         .set_enabled_customizations(vec!["DOCKER MONITORING".into()]);
-    h.act(|s| s.nav("nav.docker"));
-    assert_eq!(h.state.route(), &Route::page(W1, WorkspacePage::Docker));
+    assert!(h.act(|s| s.nav("nav.docker")).is_empty());
+    assert_eq!(h.state.route(), &Route::page(W1, WorkspacePage::Git));
     assert!(h.act(|s| s.nav("nav.nope")).is_empty());
     // Back to the chat resumes the same tab.
     h.act(|s| s.nav("nav.chat"));

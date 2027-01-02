@@ -240,11 +240,7 @@ fn button(
         .text_color(text)
         .child(icon(b.icon, 12., text))
         .child(b.label)
-        .when(!off, |d| {
-            d.hover(move |s| s.bg(hover))
-                .cursor_pointer()
-                .on_click(on_click)
-        })
+        .when(!off, |d| d.hover(move |s| s.bg(hover)).on_click(on_click))
 }
 
 impl Render for UpdaterCard {

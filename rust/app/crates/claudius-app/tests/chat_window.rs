@@ -964,3 +964,34 @@ fn an_icon_that_failed_is_read_again() {
     cx.settle();
     assert!(drawn(&cx));
 }
+
+/// GF572: `app/layout.tsx` mounts `UpdaterBanner` in every window, so a
+/// pop-out has its own, with its modal, over the app's one updater.
+#[test]
+fn a_pop_out_shows_the_update_banner_and_its_modal() {
+    use claudius_updater::Updater;
+    use claudius_updater::fixture::{Call, DEMO_LABEL, FixtureOps, available};
+    let mut app = app();
+    let mut k = kept(&mut app);
+    let ops = FixtureOps::armed();
+    ops.push_check(available(DEMO_LABEL));
+    let updater = app.new(|_| Updater::new(ops.clone()));
+    let shell = k.shell.clone();
+    app.update(|cx| shell.update(cx, |s, cx| s.set_updater(updater, cx)));
+    k.main_cx.settle();
+    k.popped.settle();
+    for cx in [&mut k.main_cx, &mut k.popped] {
+        assert!(cx.debug_bounds("updater-banner-electron").is_some());
+    }
+    // One updater: one check.
+    assert_eq!(ops.calls(), [Call::LaunchCheck, Call::Check]);
+    k.popped.click("updater-open-modal");
+    k.popped.settle();
+    k.main_cx.settle();
+    assert!(k.popped.debug_bounds("updater-update-modal").is_some());
+    assert!(k.main_cx.debug_bounds("updater-update-modal").is_none());
+    k.popped.click("updater-start-download");
+    k.popped.settle();
+    assert_eq!(ops.calls().last(), Some(&Call::Stage(DEMO_LABEL.into())));
+    assert!(k.popped.debug_bounds("updater-update-modal").is_none());
+}

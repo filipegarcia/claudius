@@ -22,8 +22,8 @@ use claudius_settings::Scope;
 use claudius_settings::catalog::{self, update_key};
 use claudius_settings::other::{self, NewKey, NewKeyType, RowKind};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AppContext as _, Context, Div, Entity, InteractiveElement as _, MouseButton, MouseDownEvent,
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
@@ -36,7 +36,7 @@ use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll, tab_leaves};
 use super::{
     EditKind, SettingsScreen, TextBox, TextEditor, card_plain, catalog_view, field, section_title,
 };
-use crate::ui::{Colors, icon, tooltip};
+use crate::ui::{Colors, tooltip};
 
 /// The section's subtitle (page.tsx:841).
 const SUBTITLE: &str = "Every other key in this file, editable. Booleans become toggles, scalars become inputs, and objects/arrays get a JSON editor.";
@@ -595,7 +595,7 @@ impl SettingsScreen {
         let add = if disabled {
             add.opacity(0.4)
         } else {
-            add.cursor_pointer()
+            add.hover(|d| d.opacity(0.9))
         };
         let add = add.clickable_or_disabled(
             disabled,
@@ -646,10 +646,11 @@ fn remove_button(
         .flex_none()
         .p(px(4.))
         .rounded(px(4.))
-        .cursor_pointer()
         .tooltip(tooltip("Remove key".to_owned()))
-        .hover(|s| s.bg(gpui_kit::hsla(0., 0., 0.5, 0.12)))
-        .child(icon(IconName::X, 12., c.muted))
+        // page.tsx:1694; the X takes the button's colour.
+        .text_color(c.muted)
+        .hover(|s| s.bg(c.panel).text_color(Colors::step("red-400")))
+        .child(Icon::new(IconName::X).size(px(12.)))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.remove_other_key(scope, &owned, cx);
         }))

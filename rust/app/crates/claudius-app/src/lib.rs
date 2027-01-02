@@ -28,6 +28,7 @@ pub mod data;
 pub mod deep_links;
 mod doctor;
 pub mod download;
+pub mod end_composition;
 pub mod engine;
 mod file_permissions;
 mod files;

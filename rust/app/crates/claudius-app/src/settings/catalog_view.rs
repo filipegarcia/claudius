@@ -18,6 +18,7 @@ use claudius_settings::model_picker::normalize_model_picker;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
@@ -238,7 +239,6 @@ fn small_button(id: String, label: &str, c: &Colors) -> Stateful<Div> {
         .border_color(c.border)
         .bg(c.panel_2)
         .text_size(px(11.))
-        .cursor_pointer()
         .child(SharedString::from(label.to_owned()))
 }
 
@@ -789,7 +789,6 @@ impl SettingsScreen {
                         .debug_selector(move || format!("acw-remove-{i}"))
                         .text_color(c.muted)
                         .hover(move |d| d.text_color(red_400))
-                        .cursor_pointer()
                         .pressable(Role::Button, AUTO_COMPACT_REMOVE_TITLE, c.accent)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.commit_model_window(scope, &remove_model, None, cx);
@@ -829,7 +828,7 @@ impl SettingsScreen {
         let add = if add_disabled {
             add.opacity(0.4)
         } else {
-            add.cursor_pointer().hover(move |d| d.bg(panel))
+            add.hover(move |d| d.bg(panel))
         };
         field = field.child(
             div()
@@ -938,6 +937,8 @@ impl SettingsScreen {
                     )))
                     .child(
                         small_button(format!("model-picker-entry-remove-{i}"), "Remove", c)
+                            .text_color(c.muted)
+                            .hover(move |d| d.text_color(Colors::step("red-400")))
                             .pressable(Role::Button, "Remove", c.accent)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.apply_boxes(scope, "mp:", cx);
@@ -968,6 +969,7 @@ impl SettingsScreen {
         }
         box_el.child(list).child(
             small_button("model-picker-add-entry".into(), "+ Add model", c)
+                .hover(|d| d.bg(c.panel))
                 .self_start()
                 .pressable(Role::Button, "+ Add model", c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1077,6 +1079,7 @@ impl SettingsScreen {
                             )))
                             .child(
                                 small_button(format!("model-pricing-rate-remove-{i}"), "Remove", c)
+.text_color(c.muted).hover(move |d| d.text_color(Colors::step("red-400")))
                                     .pressable(Role::Button, "Remove", c.accent)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         // The other rows' text first; the
@@ -1107,6 +1110,7 @@ impl SettingsScreen {
         }
         field.child(list).child(
             small_button("model-pricing-add-rate".into(), "+ Add model rate", c)
+                .hover(|d| d.bg(c.panel))
                 .self_start()
                 .pressable(Role::Button, "+ Add model rate", c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1470,7 +1474,7 @@ fn advisor_row(
         } else {
             c.panel_2
         })
-        .cursor_pointer()
+        .when(!current, |d| d.hover(|d| d.bg(c.panel)))
         .child(
             div()
                 .size(px(12.))

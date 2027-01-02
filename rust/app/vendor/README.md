@@ -802,6 +802,11 @@ masked input of the active window, and let go with the focus, the mask, the
 window's activation or the input. Tested in
 `claudius-composer/tests/masked_fields.rs`.
 
+GF754: when the app sets a field's text in the middle of an input method's
+composition, `set_value` tells the app (`set_end_composition`, the new
+`src/input/base/end_composition.rs`, all of it Claudius GF754), which has macOS
+drop its marked text. Tested in `claudius-composer/tests/ime_view.rs`.
+
 GF616: a code block's long lines scroll sideways, as the web's `<pre>` does.
 `CodeBlock::render` (`src/text/node.rs`) lays its text out unwrapped in the
 tables' `horizontal_scroll_area` when its style's `overflow.x` is `Scroll`;

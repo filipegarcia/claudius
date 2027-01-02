@@ -233,6 +233,19 @@ pub fn is_workspace_id(s: &str) -> bool {
 }
 
 impl WorkspacePage {
+    /// Whether the native app has this page. The pages customizations
+    /// publish stay web-only with the Customize UI (U14g, U17): nothing
+    /// leads to them (GF09).
+    pub fn in_native_app(&self) -> bool {
+        !matches!(
+            self,
+            WorkspacePage::Docker
+                | WorkspacePage::Tracker
+                | WorkspacePage::Database
+                | WorkspacePage::Notebooks
+        )
+    }
+
     /// The Schedule page with no run asked for (`/schedule`).
     pub const SCHEDULE: WorkspacePage = WorkspacePage::Schedule {
         job: None,
@@ -445,6 +458,19 @@ const GLOBAL: [(&str, Route); 9] = [
 ];
 
 impl Route {
+    /// Whether the native app has this page ([`WorkspacePage::in_native_app`]):
+    /// the Customize UI stays web-only (U17).
+    pub fn in_native_app(&self) -> bool {
+        match self {
+            Route::Workspace { page, .. } => page.in_native_app(),
+            Route::Customize
+            | Route::CustomizeSettings
+            | Route::CustomizeDetail { .. }
+            | Route::CustomizeChat { .. } => false,
+            _ => true,
+        }
+    }
+
     /// The chat of a workspace.
     pub fn chat(workspace: &str) -> Route {
         Route::Workspace {

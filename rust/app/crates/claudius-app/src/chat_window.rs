@@ -35,6 +35,7 @@ use claudius_overlays::TranscriptSearchView;
 use claudius_prompts::{ChatPrompts, PromptSource};
 use claudius_theme::chat::ChatSize;
 use claudius_transport::Lanes;
+use claudius_updater::UpdaterBanner;
 use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::{
@@ -256,6 +257,9 @@ pub struct DetachedChatWindow {
     /// The window's own dictation, and the app's microphone (GF49).
     voice: PaneVoice,
     mic: Microphone,
+    /// The update banner over the app's one updater (GF572), with the
+    /// shell's subscription to it.
+    updater_banner: Option<(Entity<UpdaterBanner>, Subscription)>,
     /// Its own Activity rail (GF44).
     pub(crate) rail: WindowRail,
     prompt_source: Option<Arc<dyn PromptSource>>,
@@ -337,6 +341,7 @@ impl DetachedChatWindow {
             _composer_sub: None,
             voice: PaneVoice::default(),
             mic: init.mic,
+            updater_banner: None,
             rail: WindowRail::default(),
             prompt_source: live_prompts.or(init.prompt_source),
             prompts: None,
@@ -607,8 +612,28 @@ impl DetachedChatWindow {
             if let Some(p) = &self.prompts {
                 p.set_theme(theme, cx);
             }
+            if let Some((banner, _)) = &self.updater_banner {
+                banner.update(cx, |b, cx| b.set_theme(theme, cx));
+            }
             cx.notify();
         }
+    }
+
+    /// `UpdaterBanner` of this window (`app/layout.tsx` mounts one in every
+    /// window).
+    pub(crate) fn set_updater_banner(
+        &mut self,
+        banner: (Entity<UpdaterBanner>, Subscription),
+        cx: &mut Context<Self>,
+    ) {
+        // Its modal is drawn here, over the window.
+        cx.observe(&banner.0, |_, _, cx| cx.notify()).detach();
+        self.updater_banner = Some(banner);
+        cx.notify();
+    }
+
+    pub(crate) fn updater_banner(&self) -> Option<&Entity<UpdaterBanner>> {
+        self.updater_banner.as_ref().map(|(b, _)| b)
     }
 
     /// Settings → Chat size (GF45).
@@ -1091,7 +1116,6 @@ impl Render for DetachedChatWindow {
             .rounded(px(4.))
             .text_color(c.muted)
             .hover(|d| d.bg(c.panel_2).text_color(c.foreground))
-            .cursor_pointer()
             .child(icon(IconName::PanelLeftClose, 13., c.muted))
             .child("Move to main window")
             .pressable(Role::Button, "Move to main window", c.accent)
@@ -1286,8 +1310,10 @@ impl Render for DetachedChatWindow {
                 true => gpui_kit::deferred(titlebar).into_any_element(),
                 false => titlebar.into_any_element(),
             })
+            .children(self.updater_banner().cloned())
             .child(pane_header)
             .child(self.rail.beside(body, cx))
+            .children(self.updater_banner().and_then(|b| b.read(cx).modal(cx)))
             .children(self.rail.bash())
             .children(crate::menu_bar::quit_hud(self.theme, cx))
     }
@@ -1524,6 +1550,7 @@ impl Shell {
                 let _ = handle.update(cx, |_, w, _| w.activate_window());
                 self.hand_out(&ws, id, cx);
                 view.update(cx, |v, cx| v.claim_again(cx));
+                crate::updater::give_banner(self, &view, cx);
                 self.detached_chats.insert(DetachedChatEntry {
                     workspace_id: ws,
                     session_id: id.to_owned(),

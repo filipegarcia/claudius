@@ -234,7 +234,6 @@ pub(crate) fn dismiss(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<g
             let bg = amber.hover;
             move |d| d.bg(bg)
         })
-        .cursor_pointer()
         .child(icon(IconName::X, 14., amber.x))
         .tooltip(tooltip("Dismiss".into()))
 }
@@ -259,7 +258,6 @@ pub(crate) fn button(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<gp
         .px(px(8.))
         .py(px(2.))
         .text_size(px(10.))
-        .cursor_pointer()
 }
 
 /// The bound session's state, through the transcripts' source.
@@ -1087,7 +1085,6 @@ fn panel_el(p: &NoticePanel, wide: bool, h: &NoticeHost, c: &Colors) -> AnyEleme
             .py(px(2.))
             .text_color(Colors::step("amber-200"))
             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
-            .cursor_pointer()
             .child("Re-enable")
             .on_click(h.on(move |this, at, _, cx| {
                 this.notice_act_in(at, NoticeAct::ReEnableAdvisor(model.clone()), cx)
@@ -1108,7 +1105,6 @@ fn panel_el(p: &NoticePanel, wide: bool, h: &NoticeHost, c: &Colors) -> AnyEleme
             let bg = c.panel;
             move |d| d.bg(bg)
         })
-        .cursor_pointer()
         .child(icon(IconName::X, 14., c.muted))
         .on_click(h.on(move |this, at, _, cx| this.notice_act_in(at, NoticeAct::Dismiss(kind), cx)))
         .a11y();
@@ -1652,7 +1648,7 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
                 d.opacity(0.5)
             } else {
                 let hover = current(0.2);
-                d.cursor_pointer().hover(move |d| d.bg(hover))
+                d.hover(move |d| d.bg(hover))
             }
         })
         // `disabled={compacting || blocked}` (ContextWarningBanner.tsx:156):
@@ -1983,7 +1979,6 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
             .px(px(8.))
             .py(px(2.))
             .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
             .hover(move |d| d.bg(hover))
             .child(icon(IconName::Shrink, 12., text))
             .child(RESUME_SUMMARIZE_LABEL)
@@ -2013,7 +2008,6 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
             .border_color(current(0.25))
             .px(px(8.))
             .py(px(2.))
-            .cursor_pointer()
             .hover(move |d| d.bg(hover))
             .child(RESUME_CONTINUE_LABEL)
             .tooltip(tooltip(RESUME_CONTINUE_TITLE.into()))
@@ -2032,7 +2026,6 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
         .px(px(4.))
         .py(px(2.))
         .opacity(0.7)
-        .cursor_pointer()
         .hover(|d| d.opacity(1.).underline())
         .child(RESUME_NEVER_LABEL)
         .tooltip(tooltip(RESUME_NEVER_TITLE.into()))

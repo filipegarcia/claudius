@@ -1083,7 +1083,6 @@ impl HooksScreen {
                 .px(px(8.))
                 .py(px(2.))
                 .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
                 .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
                 .when(!on, |d| {
                     d.text_color(muted).hover(move |d| d.text_color(fg))
@@ -1178,7 +1177,6 @@ impl HooksScreen {
                             .justify_center()
                             .size(px(20.))
                             .rounded(px(4.))
-                            .cursor_pointer()
                             .tooltip(tooltip("Clear search".into()))
                             .child(icon("X", 12., muted))
                             .on_click(
@@ -1269,7 +1267,6 @@ impl HooksScreen {
                     .bg(panel_2)
                     .px(px(8.))
                     .py(px(2.))
-                    .cursor_pointer()
                     .hover(move |d| d.bg(panel))
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
@@ -1291,7 +1288,6 @@ impl HooksScreen {
                     .px(px(8.))
                     .py(px(2.))
                     .text_color(white)
-                    .cursor_pointer()
                     .hover(|d| d.opacity(0.9))
                     .child(icon("Plus", 12., white))
                     .child("Add")
@@ -1339,7 +1335,6 @@ impl HooksScreen {
                     .px(px(12.))
                     .py(px(4.))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .when(on, |d| d.bg(h(c.panel_2)))
                     .when(!on, |d| {
                         d.bg(h(c.panel))
@@ -1410,7 +1405,6 @@ impl HooksScreen {
                 .gap(px(6.))
                 .text_size(px(11.))
                 .text_color(muted)
-                .cursor_pointer()
                 .child(checkbox(checked, c))
                 .child(icon("PowerOff", 12., muted))
                 .child("disableAllHooks")
@@ -1444,7 +1438,6 @@ impl HooksScreen {
             .px(px(12.))
             .py(px(6.))
             .text_size(px(12.))
-            .cursor_pointer()
             .child(icon(
                 if open { "ChevronDown" } else { "ChevronRight" },
                 14.,
@@ -1670,7 +1663,6 @@ impl HooksScreen {
                             .flex_none()
                             .rounded(px(4.))
                             .p(px(2.))
-                            .cursor_pointer()
                             .hover(move |d| d.bg(panel_2).text_color(red))
                             .tooltip(tooltip("Remove".into()))
                             .child(icon("Trash2", 12., muted))
@@ -1720,7 +1712,6 @@ impl HooksScreen {
             .px(px(8.))
             .py(px(6.))
             .text_size(px(12.))
-            .cursor_pointer()
             .child(checkbox(on, c))
             .child(div().min_w_0().truncate().child(t.label()))
             .when(t == Toggle::BlockOnFailure, |d| {
@@ -2155,7 +2146,6 @@ impl HooksScreen {
                             .px(px(12.))
                             .py(px(6.))
                             .text_size(px(12.))
-                            .cursor_pointer()
                             .hover(move |d| d.bg(panel))
                             .child("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -2181,7 +2171,7 @@ impl HooksScreen {
                                 if f.submitting {
                                     d.opacity(0.4)
                                 } else {
-                                    d.cursor_pointer().hover(|d| d.opacity(0.9))
+                                    d.hover(|d| d.opacity(0.9))
                                 }
                             })
                             .child(save_label)
