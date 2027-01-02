@@ -762,7 +762,7 @@ mod tests {
         d.read(&ok(
             r#"{"examples":["a","\ud83d b",3],"displayName":{"override":null,"fallback":"Ada"}}"#,
         ));
-        assert_eq!(d.examples, ["a", "\u{FFFD} b", "3"]);
+        assert_eq!(d.examples, ["a", "\u{10F83D} b", "3"]);
         assert_eq!(d.display_name(), Some("Ada"));
         // Rejections keep it.
         for o in [

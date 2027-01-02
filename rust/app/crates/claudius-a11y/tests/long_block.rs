@@ -12,10 +12,11 @@ use std::sync::Arc;
 use claudius_a11y::block::{A11yNode, Kind, encode};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    AppContext as _, Context, Element as _, IntoElement, ParentElement as _, Render, Styled as _,
+    AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
     TestAppContext, TestDispatcher, VisualTestContext, Window, canvas, div, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
+use gpui_kit::accesskit;
 use gpui_kit::base::text::{TextView, collect_text_geometry};
 use gpui_kit::component::Root;
 
@@ -74,8 +75,8 @@ fn a_long_reply_allocates_one_list_for_its_bounds() {
         Arc::new(AppleTextSystem::new()),
     );
     app.update(|cx| {
-        gpui_kit::component::init(cx);
-        claudius_gpui_theme::install(ThemeName::Dark, cx);
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
     });
     let seen = Rc::new(Cell::default());
     let s = seen.clone();
@@ -83,6 +84,8 @@ fn a_long_reply_allocates_one_list_for_its_bounds() {
         let long = cx.new(|_| Long { seen: s });
         Root::new(long, window, cx)
     });
+    // Without a reader connected the view keeps no layout.
+    cx.simulate_a11y_activation();
     for _ in 0..3 {
         cx.run_until_parked();
         cx.update(|window, cx| {

@@ -617,17 +617,14 @@ fn a_pill_from_a_hidden_page_does_not_move_the_reader() {
             "content": [{ "type": "thinking", "thinking": "Hm." }],
         },
     });
-    let compacted = json!({
-        "type": "system",
-        "subtype": "compact_boundary",
-        "uuid": "compacted",
-        "timestamp": "2025-01-02T10:00:01.000Z",
-        "compactMetadata": { "trigger": "auto", "preTokens": 155_000 },
-    });
-    pages.serve(vec![thinking, compacted], true);
+    // The page that reaches the top, where the divider shows.
+    let mut summary = record("summary", 1);
+    summary["isCompactSummary"] = json!(true);
+    pages.serve(vec![summary, thinking], false);
     settle(cx);
+    assert!(matches!(first_row(&view, cx), Row::System(_)));
     let now = read(&view, cx, |v| v.transcript().rows.len());
-    assert_eq!(now, rows + 1, "the page adds the divider alone");
+    assert_eq!(now, rows, "the divider for the top row, no message");
     same_place(cx, "m:live-0", was, "after the divider landed");
 }
 
