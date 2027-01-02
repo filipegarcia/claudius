@@ -32,6 +32,7 @@ use std::time::Duration;
 
 use claudius_a11y::{
     A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _, Role, area_handle, held_row,
+    scroll,
 };
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
@@ -103,6 +104,8 @@ struct AddTodos {
     inputs: Vec<Entity<InputState>>,
     subs: Vec<Subscription>,
     task: Option<Task<()>>,
+    /// The row that just got the focus: the next draw shows it.
+    show: std::cell::Cell<Option<usize>>,
 }
 
 /// The rail of one chat.
@@ -473,6 +476,7 @@ impl RailPanel {
                 inputs: Vec::new(),
                 subs: Vec::new(),
                 task: None,
+                show: Default::default(),
             });
             self.sync_inputs(window, cx);
             self.focus_row(0, window, cx);
@@ -706,7 +710,10 @@ impl RailPanel {
     }
 
     fn focus_row(&self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(input) = self.add.as_ref().and_then(|a| a.inputs.get(i)) {
+        if let Some(add) = &self.add
+            && let Some(input) = add.inputs.get(i)
+        {
+            add.show.set(Some(i));
             input.update(cx, |s, cx| s.focus(window, cx));
         }
     }
@@ -2248,6 +2255,7 @@ fn add_form(
     let f = &a.form;
     let many = f.rows.len() > 1;
     let submitting = f.submitting;
+    let show = a.show.take();
     let rows: Vec<AnyElement> = a
         .inputs
         .iter()
@@ -2264,38 +2272,41 @@ fn add_form(
                         .child(format!("{}.", i + 1)),
                 )
                 .child(
-                    div()
-                        .debug_selector(sel(format!("add-todo-input-{i}")))
-                        .min_w_0()
-                        .flex_1()
-                        .capture_key_down(cx.listener(
-                            move |this, ev: &gpui_kit::KeyDownEvent, window, cx| {
-                                let key = ev.keystroke.key.as_str();
-                                let empty = this
-                                    .add
-                                    .as_ref()
-                                    .and_then(|a| a.form.rows.get(i))
-                                    .is_some_and(String::is_empty);
-                                if key == "escape" {
-                                    cx.stop_propagation();
-                                    this.row_key(i, FormKey::Escape, window, cx);
-                                } else if key == "backspace" && empty {
-                                    cx.stop_propagation();
-                                    this.row_key(i, FormKey::Backspace, window, cx);
-                                }
-                            },
-                        ))
-                        // `disabled={submitting}` (AddTodosForm.tsx:115): the
-                        // Input sets its state's flag on every draw, so the
-                        // `set_disabled` in `submit_add` alone didn't hold.
-                        // `rounded border border-transparent bg-[var(--panel)]
-                        // px-2 py-1 text-[11px]` on the page's 1.5
-                        // (AddTodosForm.tsx:117-121): 26.5 px (U21p13n).
-                        .child(TextBox::PX11.pad(8., 4.).radius(4.).framed(
-                            Input::new(input).disabled(submitting),
-                            gpui_kit::transparent_black(),
-                            c.panel(),
-                        )),
+                    scroll::field(
+                        div()
+                            .debug_selector(sel(format!("add-todo-input-{i}")))
+                            .min_w_0()
+                            .flex_1()
+                            .capture_key_down(cx.listener(
+                                move |this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                                    let key = ev.keystroke.key.as_str();
+                                    let empty = this
+                                        .add
+                                        .as_ref()
+                                        .and_then(|a| a.form.rows.get(i))
+                                        .is_some_and(String::is_empty);
+                                    if key == "escape" {
+                                        cx.stop_propagation();
+                                        this.row_key(i, FormKey::Escape, window, cx);
+                                    } else if key == "backspace" && empty {
+                                        cx.stop_propagation();
+                                        this.row_key(i, FormKey::Backspace, window, cx);
+                                    }
+                                },
+                            ))
+                            // `disabled={submitting}` (AddTodosForm.tsx:115): the
+                            // Input sets its state's flag on every draw, so the
+                            // `set_disabled` in `submit_add` alone didn't hold.
+                            // `rounded border border-transparent bg-[var(--panel)]
+                            // px-2 py-1 text-[11px]` on the page's 1.5
+                            // (AddTodosForm.tsx:117-121): 26.5 px (U21p13n).
+                            .child(TextBox::PX11.pad(8., 4.).radius(4.).framed(
+                                Input::new(input).disabled(submitting),
+                                gpui_kit::transparent_black(),
+                                c.panel(),
+                            )),
+                    )
+                    .shown(show == Some(i)),
                 )
                 .when(many, |d| {
                     d.child(

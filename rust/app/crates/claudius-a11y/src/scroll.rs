@@ -473,6 +473,7 @@ impl<E: StatefulInteractiveElement + Element> FocusScroll for E {}
 /// does nothing.
 pub struct FocusField {
     child: AnyElement,
+    shown: bool,
 }
 
 /// Wraps a gpui-component `Input` / `Textarea`, or the frame a page draws
@@ -488,6 +489,16 @@ pub struct FocusField {
 pub fn field(child: impl IntoElement) -> FocusField {
     FocusField {
         child: child.into_any_element(),
+        shown: false,
+    }
+}
+
+impl FocusField {
+    /// Scrolls it into view once it is drawn: for the one draw after the page
+    /// itself moved the focus here, as a browser's `focus()` does (GF629).
+    pub fn shown(mut self, shown: bool) -> Self {
+        self.shown = shown;
+        self
     }
 }
 
@@ -547,6 +558,11 @@ impl Element for FocusField {
         // the active one: the node is on the focus path of whatever takes
         // the focus inside it.
         if let Some(area) = current() {
+            if self.shown {
+                // After the draw: a redraw asked for in it is lost.
+                let area = area.clone();
+                window.defer(cx, move |window, cx| reveal(bounds, &area, window, cx));
+            }
             let who = Armed::Field(NEXT_FIELD.with(|n| n.replace(n.get().wrapping_add(1))));
             window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
                 if phase.capture() {

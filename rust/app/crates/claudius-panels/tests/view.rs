@@ -2528,3 +2528,29 @@ fn the_add_form_closes_with_its_chat() {
     click(o.cx, "add-todos-submit");
     assert_eq!(chat.held().len(), 1);
 }
+
+/// GF629: a row Enter adds is scrolled into view, as `focus()` does in a
+/// browser.
+#[gpui::test]
+fn a_row_added_by_enter_is_scrolled_into_view() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    click(o.cx, "todos-add-button");
+    let top = o.cx.debug_bounds("add-todo-input-0").unwrap().bottom();
+    o.cx.simulate_resize(size(px(1280.), top + px(12.)));
+    settle(o.cx);
+    click(o.cx, "add-todo-input-0");
+    let rail = o.rail.clone();
+    for i in 1..=4 {
+        o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(i - 1, "Ship", w, cx)));
+        press(o.cx, "enter");
+        let sel = leak(format!("add-todo-input-{i}"));
+        let row = o.cx.debug_bounds(sel).unwrap_or_else(|| panic!("row {i}"));
+        let rail = o.cx.debug_bounds("rail-scroll").unwrap();
+        assert!(
+            row.top() >= rail.top() && row.bottom() <= rail.bottom(),
+            "{i}: {row:?} in {rail:?}"
+        );
+    }
+}
