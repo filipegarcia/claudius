@@ -771,6 +771,7 @@ impl Render for MoveHost {
             &self.preview,
             &c,
             std::rc::Rc::new(move |a, _, _| answers.lock().unwrap().push(a)),
+            None,
             window,
             cx,
         )
