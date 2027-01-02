@@ -119,6 +119,7 @@ pub struct NotificationCenter {
     focus: FocusHandle,
     _stream: Option<Task<()>>,
     tasks: Vec<Task<()>>,
+    counts_task: Option<Task<()>>,
 }
 
 fn epoch_ms() -> f64 {
@@ -151,6 +152,7 @@ impl NotificationCenter {
             focus: cx.focus_handle(),
             _stream: None,
             tasks: Vec::new(),
+            counts_task: None,
         };
         c.refresh_counts(cx);
         c.fetch_list(cx);
@@ -239,7 +241,8 @@ impl NotificationCenter {
     /// `refreshCounts()`: the counts fetch, its states version-gated.
     pub fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let fut = self.data.counts();
-        self.tasks.push(cx.spawn(async move |this, cx| {
+        // One at a time: the answer of the last one asked for counts.
+        self.counts_task = Some(cx.spawn(async move |this, cx| {
             let Some(body) = fut.await else { return };
             let _ = this.update(cx, |t, cx| {
                 if t.unread.apply_counts(&body) {
