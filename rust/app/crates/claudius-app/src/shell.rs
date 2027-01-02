@@ -189,8 +189,8 @@ pub enum OnYes {
     CloseAll(String, Vec<String>),
     /// Leaves the unsaved text (`unsaved.rs`).
     Leave(crate::unsaved::Leaving),
-    /// The header's Clear of this session (`chat_banners.rs`).
-    Clear(String),
+    /// The header's Clear of this session, in its pane (`chat_banners.rs`).
+    Clear(PaneId, String),
     /// "Move to main window" of the chat in this window goes on
     /// (`chat_window.rs`).
     Dock(gpui_kit::AnyWindowHandle),
@@ -757,6 +757,7 @@ impl Shell {
         if let Some(c) = &shell.split.live_composer {
             c.report_to(notice(PaneId::Split));
         }
+        shell.split.status.report_to(notice(PaneId::Split));
         shell._tasks.push(cx.spawn(async move |this, cx| {
             while let Some(pane) = unsent.next().await {
                 if this.update(cx, |s, cx| s.pick_unsent(pane, cx)).is_err() {
@@ -1022,6 +1023,45 @@ impl Shell {
         self.status_view.clone()
     }
 
+    /// The status line of `at`, while it shows a session.
+    pub(crate) fn pane_status(
+        &self,
+        at: PaneId,
+        cx: &App,
+    ) -> Option<Entity<claudius_status::StatusLineView>> {
+        match at {
+            PaneId::Main => self.status_view().filter(|_| self.chat_tab().is_some()),
+            PaneId::Split => (self.split.status_view.clone())
+                .filter(|_| self.split_open() && self.split_chat_tab().is_some()),
+            PaneId::Window(id) => self.detached_view(id)?.read(cx).status_view(),
+        }
+    }
+
+    /// Runs `f` with `at`'s window: `window`, or the pop-out's, which comes
+    /// to the front.
+    fn in_window_of(
+        &mut self,
+        at: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let PaneId::Window(id) = at else {
+            return f(self, window, cx);
+        };
+        let mut open = self.detached_chats.values().map(|e| e.window);
+        let Some(own) = open.find(|w| w.window_id() == id) else {
+            return;
+        };
+        let this = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = own.update(cx, |_, window, cx| {
+                window.activate_window();
+                let _ = this.update(cx, |s, cx| f(s, window, cx));
+            });
+        });
+    }
+
     /// The status line's target without a live chat (U09e: the
     /// fixture's); a live chat's is its own.
     pub fn set_status_target(
@@ -1059,29 +1099,8 @@ impl Shell {
                     return;
                 };
                 let host = crate::status::host(self);
-                // The header's Clear (U07j), live and over the fixture.
                 let shell = cx.entity().downgrade();
-                let view = cx.new(|cx| {
-                    let mut v = claudius_status::StatusLineView::new(target, theme, cx);
-                    let compact = shell.clone();
-                    v.set_on_clear(
-                        move |window, cx| {
-                            shell.update(cx, |s, cx| s.clear_session(window, cx)).ok();
-                        },
-                        cx,
-                    );
-                    // The header's Compact (U09h).
-                    v.set_on_compact(
-                        move |window, cx| {
-                            compact
-                                .update(cx, |s, cx| s.compact_session(window, cx))
-                                .ok();
-                        },
-                        cx,
-                    );
-                    v.set_host(host, cx);
-                    v
-                });
+                let view = crate::status::view(shell, PaneId::Main, target, theme, host, cx);
                 self._subscriptions.push(cx.subscribe_in(
                     &view,
                     window,
@@ -2925,9 +2944,12 @@ impl Shell {
                     self.run(effects, cx);
                 }
                 // Another chat may be shown by now.
-                OnYes::Clear(tab) => {
-                    if self.chat_tab().as_ref() == Some(&tab) {
-                        self.clear_confirmed(window, cx);
+                OnYes::Clear(at, tab) => {
+                    let shown = self.pane(at, cx).and_then(|p| p.tab);
+                    if shown.as_ref() == Some(&tab) {
+                        self.in_window_of(at, window, cx, move |s, window, cx| {
+                            s.clear_confirmed_in(at, window, cx);
+                        });
                     }
                 }
                 OnYes::Dock(from) => self.dock_confirmed(from, cx),

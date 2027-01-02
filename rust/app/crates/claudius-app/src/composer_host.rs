@@ -772,7 +772,7 @@ impl Shell {
             Host::ModelPicker { .. } => {
                 let status = match pane {
                     PaneId::Main => self.status_view(),
-                    _ => self.card_status(pane, cx),
+                    _ => self.pane_status(pane, cx),
                 };
                 if let Some(v) = status
                     && v.read(cx).open() != Some(Popup::Model)

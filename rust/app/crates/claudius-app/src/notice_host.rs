@@ -27,15 +27,21 @@ pub(crate) struct NoticeFacts {
     pub(crate) memory: Option<(String, String)>,
     /// `FeedbackBanner`.
     pub(crate) feedback: Option<chat_surface_banners::FeedbackFacts>,
+    /// `ContextWarningBanner`.
+    pub(crate) context: Option<chat_banners::ContextBanner>,
+    /// `ResumeFromSummaryPanel`, and the offer's key.
+    pub(crate) resume: Option<(chat_banners::ResumeSummaryOffer, String)>,
 }
 
 impl NoticeFacts {
-    pub(crate) fn of(shell: &Shell, pane: &Pane) -> NoticeFacts {
+    pub(crate) fn of(shell: &Shell, pane: &Pane, cx: &App) -> NoticeFacts {
         NoticeFacts {
             todos_expanded: chat_surface_banners::todos_expanded(shell),
             token_expiring_at: shell.surface_banners.token_expiring_at(pane.id),
             memory: chat_notices::memory_reason(shell, pane),
             feedback: chat_surface_banners::feedback_facts(shell, pane.id),
+            context: chat_banners::context_facts(shell, pane.id, cx),
+            resume: chat_banners::resume_facts(shell, pane.id, cx),
         }
     }
 }
@@ -60,7 +66,7 @@ impl NoticeHost {
             theme: shell.theme(),
             chat_size: shell.chat_size(),
             width: shell.notices_width(),
-            facts: NoticeFacts::of(shell, pane),
+            facts: NoticeFacts::of(shell, pane, cx),
         }
     }
 

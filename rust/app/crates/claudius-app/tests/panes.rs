@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use claudius_a11y::probe;
+use claudius_app::chat_banners;
 use claudius_app::data::TabStatus;
 use claudius_app::nav::FocusLevel;
 use claudius_app::pane::PaneId;
@@ -1352,6 +1353,66 @@ fn a_pop_out_shows_its_own_notices() {
     let (own, mut own_cx) = pop_out(&shell, cx, B);
     wake(&shell, &mut own_cx, own, B);
     shows_its_own_notices(&server, &shell, &mut own_cx, own);
+}
+
+/// B is nearly full and A isn't.
+fn nearly_full(server: &Gated) {
+    server.answer(|r| {
+        let b = r.url.starts_with(&format!("/api/sessions/{B}/context"));
+        let full = json!({"percentage": 95.0, "totalTokens": 190_000.0, "maxTokens": 200_000});
+        b.then_some((200, full))
+    });
+}
+
+/// GF1125: the status line and the context warning of `at`'s own session,
+/// whose Compact is sent there. `cx` is its window's.
+fn warns_of_its_own_context(
+    server: &Gated,
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    at: PaneId,
+) {
+    let host = match at {
+        PaneId::Split => "split-composer-host",
+        _ => "chat-window-composer",
+    };
+    wait(cx, "the warning", |cx| {
+        cx.debug_bounds("context-warning-banner").is_some()
+    });
+    let left = cx.debug_bounds(host).unwrap().left();
+    for name in ["context-warning-banner", "status-line"] {
+        assert!(cx.debug_bounds(name).unwrap().left() >= left, "{name}");
+    }
+    let sent = |id: &str| server.inputs(id).iter().any(|t| t == "/compact");
+    click(cx, "context-warning-compact");
+    wait(cx, "the compaction", |_| sent(B));
+    assert!(!sent(A));
+    wait(cx, "the clock", |cx| {
+        cx.debug_bounds("context-warning-banner-compacting")
+            .is_some()
+    });
+    let main = cx.read(|cx| chat_banners::banner_inputs(shell.read(cx), cx));
+    assert!(!main.expect("the main pane's status line").compacting);
+}
+
+#[test]
+fn the_split_pane_warns_of_its_own_context() {
+    let server = Gated::new();
+    nearly_full(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    warns_of_its_own_context(&server, &shell, cx, PaneId::Split);
+}
+
+#[test]
+fn a_pop_out_warns_of_its_own_context() {
+    let server = Gated::new();
+    nearly_full(&server);
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    warns_of_its_own_context(&server, &shell, &mut own_cx, own);
 }
 
 /// Files dropped on `at`'s transcript, and its dictation, land in its own

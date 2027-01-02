@@ -536,8 +536,8 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             // ResumeFromSummaryPanel, ContextWarningBanner (U09n), and
             // SessionRecapBanner (ChatSurface.tsx:2903).
             .children(crate::limits::cap_banner_el(this, PaneId::Main, cx))
-            .children(crate::chat_banners::resume_offer_el(this, cx))
-            .children(crate::chat_banners::context_banner_el(this, cx))
+            .children(crate::chat_banners::resume_offer_el(&host))
+            .children(crate::chat_banners::context_banner_el(&host))
             .children(
                 crate::chat_surface_banners::session_recap_el(&pane, &host)
                     .map(|e| e.pane("session-recap")),
@@ -897,6 +897,8 @@ fn split_chat(
                 cx,
             ))
             .children(crate::limits::cap_banner_el(this, PaneId::Split, cx))
+            .children(crate::chat_banners::resume_offer_el(&host))
+            .children(crate::chat_banners::context_banner_el(&host))
             .children(crate::notice_host::recap(&pane, &host))
             .children(prompts.as_ref().map(|p| p.docked_permission.clone()))
             .children(composer)
@@ -987,6 +989,11 @@ fn split_view(
             c,
             cx,
         ))
+        .children(
+            (this.pane_status(PaneId::Split, cx))
+                .filter(|_| !this.status_line_hidden)
+                .map(|s| s.pane("chat-header")),
+        )
         .child(split_chat(this, c, window, cx))
         .children(split_prompts.as_ref().map(|p| p.ask_overlay.clone()))
         .children(crate::overlays::chat_element(this, PaneId::Split, cx))

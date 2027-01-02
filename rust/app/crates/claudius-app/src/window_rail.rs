@@ -73,6 +73,11 @@ impl WindowRail {
         self.view(cx).and(self.status.clone())
     }
 
+    /// The chat's status line.
+    pub(crate) fn status(&self) -> Option<Entity<StatusLineView>> {
+        self.status.clone()
+    }
+
     pub(crate) fn bash(&self) -> Option<Entity<BashViewerView>> {
         self.bash.as_ref().map(|(v, _)| v.clone())
     }
@@ -192,16 +197,20 @@ impl DetachedChatWindow {
                 let live = self.rail.live.clone();
                 live.set_chat(self.live_chat().cloned());
                 let target: Arc<dyn StatusTarget> = Arc::new(live.clone());
-                let status = cx.new(|cx| StatusLineView::new(target, theme, cx));
+                let at = PaneId::Window(window.window_handle().window_id());
+                let (shell, facts) = (self.main_shell(), host.status.clone());
+                let status = crate::status::view(shell, at, target, theme, facts, cx);
                 self.rail._subs.push(cx.subscribe_in(
                     &status,
                     window,
                     |this: &mut Self, _, ev: &StatusEvent, _, cx| this.on_status_event(ev, cx),
                 ));
                 // The picker's search field is made with the window's frame.
-                self.rail
-                    ._subs
-                    .push(cx.observe(&status, |_, _, cx| cx.notify()));
+                self.rail._subs.push(cx.observe(&status, |this, _, cx| {
+                    // The context warning follows it.
+                    this.tell_shell(cx);
+                    cx.notify();
+                }));
                 self.rail.status = Some(status);
                 Arc::new(LiveRail::new(live, Some(composer)))
             }
@@ -229,20 +238,12 @@ impl DetachedChatWindow {
         self.rail.set_chat(self.live_chat().cloned());
     }
 
-    /// The picker's links open in the main window, its sessions here.
     fn on_status_event(&mut self, ev: &StatusEvent, cx: &mut Context<Self>) {
         let ev = ev.clone();
         self.ask_shell(
-            move |s, at, window, cx| match ev {
-                StatusEvent::Navigate(url) => s.open_page(at, &url, cx),
-                StatusEvent::SwitchSession(id) => s.open_session_in(at, &id, cx),
-                StatusEvent::OpenContext => {
-                    s.open_overlay_in(at, "context", window, cx);
-                }
-                StatusEvent::OpenCost => {
-                    s.open_overlay_in(at, "cost", window, cx);
-                }
-                ev => s.on_status_event(&ev, window, cx),
+            move |s, at, window, cx| {
+                s.on_status_event_in(at, &ev, window, cx);
+                s.sync_detached(window, cx);
             },
             cx,
         );

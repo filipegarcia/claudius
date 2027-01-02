@@ -23,17 +23,20 @@ use claudius_chat::TranscriptSource;
 use claudius_chat::verbose::Verbose;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
+use claudius_gpui_theme::ThemeName;
 use claudius_status::modes;
 use claudius_status::notify::Permission;
 use claudius_status::seams::{Focus, Mark, WorkspaceEntry};
 use claudius_status::target::closed;
 use claudius_status::verbose;
-use claudius_status::{Act, FixtureStatus, StatusEvent, StatusHost, StatusTarget};
+use claudius_status::{Act, FixtureStatus, StatusEvent, StatusHost, StatusLineView, StatusTarget};
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
-use gpui_kit::{AnyWindowHandle, App, Context, Focusable as _, Window};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, WeakEntity, Window,
+};
 use serde_json::{Value, json};
 
 use crate::chat::{LiveChat, PickNotice};
@@ -407,11 +410,11 @@ pub fn page_clock_options(shell: &Shell, cx: &App) -> claudius_chat::ClockOption
 }
 
 impl Shell {
-    /// The status line's Compact (U09h): `startCompaction`'s
+    /// The Compact of `at`'s status line (U09h): `startCompaction`'s
     /// `handleSend("/compact")` (ChatSurface.tsx:2158), the composer's own
     /// send path, as a typed `/compact` takes it (the box untouched).
-    pub fn compact_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(composer) = self.composer() {
+    fn compact_session_in(&mut self, at: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(composer) = self.pane(at, cx).and_then(|p| p.composer) {
             composer.update(cx, |c, cx| {
                 c.send_from_page(claudius_status::compact::COMPACT_TEXT, window, cx)
             });
@@ -490,6 +493,33 @@ impl Shell {
         match (rule, status) {
             (crate::shortcuts::ShiftTab::Cycle, Some(v)) => v.update(cx, |v, cx| v.cycle_mode(cx)),
             _ => false,
+        }
+    }
+
+    /// What the status line in `at` asked: its links open in the main window,
+    /// its sessions and its overlays in `at`.
+    pub(crate) fn on_status_event_in(
+        &mut self,
+        at: PaneId,
+        ev: &StatusEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev {
+            _ if at == PaneId::Main => self.on_status_event(ev, window, cx),
+            StatusEvent::Navigate(url) => self.open_page(at, url, cx),
+            StatusEvent::SwitchSession(id) => self.open_session_in(at, id, cx),
+            StatusEvent::NewSession => {
+                let act = crate::chat_surface_banners::SurfaceBannerAct::CreateNewSession;
+                self.surface_banner_act_in(at, act, cx);
+            }
+            StatusEvent::OpenContext => {
+                self.open_overlay_in(at, "context", window, cx);
+            }
+            StatusEvent::OpenCost => {
+                self.open_overlay_in(at, "cost", window, cx);
+            }
+            _ => self.on_status_event(ev, window, cx),
         }
     }
 
@@ -665,6 +695,36 @@ fn turn(s: &mut ChatState, replayed: &ChatState) {
     s.observed_prompt_cache_ttl = replayed.observed_prompt_cache_ttl;
     s.system_entries = replayed.system_entries.clone();
     s.agent_cwd = replayed.agent_cwd.clone();
+}
+
+/// The status line of the chat in `at`: its Clear (U07j) and Compact (U09h)
+/// go through the shell.
+pub(crate) fn view(
+    shell: WeakEntity<Shell>,
+    at: PaneId,
+    target: Arc<dyn StatusTarget>,
+    theme: ThemeName,
+    host: StatusHost,
+    cx: &mut App,
+) -> Entity<StatusLineView> {
+    cx.new(|cx| {
+        let mut v = StatusLineView::new(target, theme, cx);
+        let compact = shell.clone();
+        v.set_on_clear(
+            move |window, cx| {
+                let _ = shell.update(cx, |s, cx| s.clear_session_in(at, window, cx));
+            },
+            cx,
+        );
+        v.set_on_compact(
+            move |window, cx| {
+                let _ = compact.update(cx, |s, cx| s.compact_session_in(at, window, cx));
+            },
+            cx,
+        );
+        v.set_host(host, cx);
+        v
+    })
 }
 
 /// The `<id>` of `/api/workspaces/<id>` (not a sub-route like `/icon`).
