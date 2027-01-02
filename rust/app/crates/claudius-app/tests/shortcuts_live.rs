@@ -16,7 +16,10 @@ use claudius_app::shortcuts::{self, Binding, Overrides, STORAGE_KEY};
 use claudius_app::store::LocalStore;
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::fixture::FixtureSettingsData;
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, KeyContext, Keystroke, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    px, size,
+};
 use gpui_apple::AppleTextSystem;
 
 const W1: &str = "wks_3f2a9c81d0e4";
@@ -426,6 +429,13 @@ fn ctrl_fires_window_listener_mod_shortcuts_on_macos() {
     keys(cx, "ctrl-alt-c");
     assert_eq!(route(&shell, cx), Route::chat(W1));
 
+    // ChatSurface's: Ctrl+\ toggles the split view (GF335).
+    let split = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).split_open());
+    keys(cx, "ctrl-\\");
+    assert!(split(cx));
+    keys(cx, "ctrl-\\");
+    assert!(!split(cx));
+
     // WorkspaceSwitcher window-listener shortcuts: Ctrl+Shift+] / [ and Ctrl+Alt+1..9.
     let w2 = cx.read(|cx| shell.read(cx).state().workspaces()[1].id.clone());
     keys(cx, "ctrl-shift-]");
@@ -472,4 +482,66 @@ fn ctrl_fires_window_listener_mod_shortcuts_on_macos() {
     settle(cx);
     keys(cx, "ctrl-.");
     assert_eq!(focus(cx), FocusLevel::Off);
+}
+
+/// The action `keys` runs with the focus in `contexts` (outermost first).
+fn first_action(
+    cx: &mut TestAppContext,
+    keys: &'static str,
+    contexts: &[&str],
+) -> Option<&'static str> {
+    let stack: Vec<KeyContext> = contexts
+        .iter()
+        .map(|c| KeyContext::parse(c).unwrap())
+        .collect();
+    let keys = [Keystroke::parse(keys).unwrap()];
+    cx.update(|cx| {
+        let keymap = cx.key_bindings();
+        let (found, _) = keymap.borrow().bindings_for_input(&keys, &stack);
+        found.first().map(|b| b.action().name())
+    })
+}
+
+/// GF334, GF336: which of a field's own keys the app's shortcuts take.
+#[test]
+fn a_text_field_and_the_shortcuts_share_the_keys() {
+    let mut app = app();
+    let name = |id: &str| {
+        let s = shortcuts::shortcuts().into_iter().find(|s| s.id == id);
+        (s.unwrap().action)().name()
+    };
+    let page = ["Root", "ClaudiusShell"];
+    let field = ["Root", "ClaudiusShell", "Input"];
+    let code = ["Root", "ClaudiusShell", "Input mode=editor"];
+
+    // Back and Forward, but in a code editor.
+    for (keys, id) in [("cmd-[", "history.back"), ("cmd-]", "history.forward")] {
+        assert_eq!(first_action(&mut app, keys, &page), Some(name(id)));
+        assert_eq!(first_action(&mut app, keys, &field), Some(name(id)));
+        let indents = first_action(&mut app, keys, &code);
+        assert!(indents.is_some() && indents != Some(name(id)), "{keys}");
+    }
+
+    let mut o = Overrides::default();
+    o.set("workspace.next", Some(chord(false, false, false, "KeyJ")));
+    o.set("workspace.prev", Some(chord(false, true, false, "KeyJ")));
+    o.set("tab.next", Some(chord(true, false, true, "ArrowRight")));
+    o.set("tab.prev", Some(chord(true, false, true, "ArrowLeft")));
+    app.update(|cx| shortcuts::apply(o, cx));
+    // A plain key types in a field; a chord goes before the field.
+    let next = Some(name("workspace.next"));
+    assert_eq!(first_action(&mut app, "j", &page), next);
+    assert_eq!(first_action(&mut app, "j", &field), None);
+    assert_eq!(first_action(&mut app, "j", &code), None);
+    let prev = Some(name("workspace.prev"));
+    assert_eq!(first_action(&mut app, "alt-j", &field), prev);
+    // The tab shortcuts are the menu's, which goes before the field.
+    for (keys, id) in [
+        ("cmd-shift-right", "tab.next"),
+        ("cmd-shift-left", "tab.prev"),
+    ] {
+        for at in [&page[..], &field, &code] {
+            assert_eq!(first_action(&mut app, keys, at), Some(name(id)));
+        }
+    }
 }
