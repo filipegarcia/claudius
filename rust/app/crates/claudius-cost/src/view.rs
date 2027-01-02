@@ -118,6 +118,8 @@ pub struct CostScreen {
     poll: Option<Task<()>>,
     clock: fn() -> f64,
     scroll: ScrollHandle,
+    /// The sessions table's and the loops table's sideways scroll.
+    tables: [ScrollHandle; 2],
     _subscriptions: Vec<Subscription>,
 }
 
@@ -192,6 +194,7 @@ impl CostScreen {
             poll: None,
             clock: now_ms,
             scroll: ScrollHandle::new(),
+            tables: Default::default(),
             _subscriptions: Vec::new(),
         }
     }
@@ -909,7 +912,15 @@ impl CostScreen {
                 .child(
                     div()
                         .child(heading("cost-heading-sessions", "Per session", c))
-                        .child(session_table(sessions, accounts, &table, now, c, cx)),
+                        .child(session_table(
+                            sessions,
+                            accounts,
+                            &table,
+                            now,
+                            &self.tables[0],
+                            c,
+                            cx,
+                        )),
                 )
                 .child(
                     div()
@@ -922,7 +933,14 @@ impl CostScreen {
                 .child(
                     div()
                         .child(heading("cost-heading-loops", "Loops", c))
-                        .child(loops_table(&loops.rows, loops.error.as_deref(), now, c, cx)),
+                        .child(loops_table(
+                            &loops.rows,
+                            loops.error.as_deref(),
+                            now,
+                            &self.tables[1],
+                            c,
+                            cx,
+                        )),
                 )
                 .child(self.footer(p, c, cx)),
         )
@@ -1451,6 +1469,18 @@ const W_ACCOUNT: f32 = 130.;
 const W_DATE: f32 = 110.;
 const W_TURNS: f32 = 70.;
 const W_COST: f32 = 90.;
+/// The least a Session column takes: under it the table scrolls sideways.
+const W_SESSION_MIN: f32 = 160.;
+
+/// The tables' `overflow-x-auto` box.
+fn sideways(id: &'static str, handle: &ScrollHandle, table: impl IntoElement) -> impl IntoElement {
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .overflow_x_scroll()
+        .child(table)
+        .scroll_focus_into_view(handle)
+}
 
 /// SessionCostTable (components/cost/SessionCostTable.tsx).
 fn session_table(
@@ -1458,6 +1488,7 @@ fn session_table(
     accounts: f64,
     table: &SessionTable,
     now: f64,
+    scroll: &ScrollHandle,
     c: &Colors,
     cx: &mut Context<CostScreen>,
 ) -> Div {
@@ -1660,16 +1691,24 @@ fn session_table(
     table_frame(c)
         // The `<table>` (it has no caption or name in the TS); the pager
         // under it is outside it, as in the DOM.
-        .child(
+        .child(sideways(
+            "cost-sessions-scroll",
+            scroll,
             div()
                 .id("cost-sessions-table")
+                .min_w(px(W_SESSION_MIN
+                    + W_MODEL
+                    + if show_accounts { W_ACCOUNT } else { 0. }
+                    + 2. * W_DATE
+                    + W_TURNS
+                    + W_COST))
                 .role(Role::Table)
                 .aria_row_count(row_count)
                 .aria_column_count(columns)
                 .child(part(head, Role::Row, "cost-sessions-head".into(), None).aria_row_index(0))
                 .child(body)
                 .a11y(),
-        )
+        ))
         .when(total_pages > 1, |d| {
             let first = page == 0;
             let last = page >= total_pages - 1;
@@ -1809,6 +1848,7 @@ fn loops_table(
     rows: &Option<Vec<LoopRow>>,
     error: Option<&str>,
     now: f64,
+    scroll: &ScrollHandle,
     c: &Colors,
     cx: &mut Context<CostScreen>,
 ) -> Div {
@@ -1822,6 +1862,7 @@ fn loops_table(
     }
     let muted = h(c.muted);
     const W_NUM: f32 = 120.;
+    const W_RUNS: f32 = 80.;
     // LoopsBreakdown.tsx:89-93: five columns, none sortable.
     const COLUMNS: usize = 5;
     let th = |d: Div, key: &str, label: &str, col: usize| {
@@ -1835,7 +1876,7 @@ fn loops_table(
     };
     let head = head_row(c)
         .child(th(cell(None, false), "session", "Session", 0))
-        .child(th(cell(Some(80.), true), "runs", "Runs", 1))
+        .child(th(cell(Some(W_RUNS), true), "runs", "Runs", 1))
         .child(th(cell(Some(W_NUM), true), "total", "Total tokens", 2))
         .child(th(cell(Some(W_NUM), true), "per-run", "Tokens / run", 3))
         .child(th(cell(Some(W_DATE), false), "last", "Last run", 4));
@@ -1877,7 +1918,7 @@ fn loops_table(
                     0,
                 ))
                 .child(td(
-                    cell(Some(80.), true)
+                    cell(Some(W_RUNS), true)
                         .font_family(fonts::MONO)
                         .child(runs.clone()),
                     "runs",
@@ -1947,16 +1988,19 @@ fn loops_table(
     table_frame(c)
         .debug_selector(|| "loops-breakdown-table".into())
         // The `<table>` (no caption or name in the TS).
-        .child(
+        .child(sideways(
+            "loops-scroll",
+            scroll,
             div()
                 .id("loops-table")
+                .min_w(px(W_SESSION_MIN + W_RUNS + 2. * W_NUM + W_DATE))
                 .role(Role::Table)
                 .aria_row_count(row_count)
                 .aria_column_count(COLUMNS)
                 .child(part(head, Role::Row, "loops-head".into(), None).aria_row_index(0))
                 .child(body)
                 .a11y(),
-        )
+        ))
 }
 
 impl Render for CostScreen {

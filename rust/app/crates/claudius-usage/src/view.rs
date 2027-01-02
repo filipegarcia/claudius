@@ -271,6 +271,8 @@ pub struct UsageScreen {
     dialog: Option<PageDialog>,
     clock: fn() -> f64,
     scroll: ScrollHandle,
+    /// The window is below Tailwind's `lg`.
+    narrow: bool,
     /// The URL's `#fragment` the shown page last had ([`Self::sync_hash`]).
     hash: Option<String>,
     /// The hash scroll to the Accounts section is due.
@@ -383,6 +385,7 @@ impl UsageScreen {
             shown: None,
             clock: now_ms,
             scroll: ScrollHandle::new(),
+            narrow: false,
             hash: None,
             hash_scroll: false,
             arriving: false,
@@ -2632,7 +2635,8 @@ impl UsageScreen {
             chart.into_any_element(),
             div()
                 .grid()
-                .grid_cols(2)
+                // `grid-cols-1 lg:grid-cols-2` (SpendOverview.tsx:220).
+                .grid_cols(if self.narrow { 1 } else { 2 })
                 .gap(px(16.))
                 .child(projects)
                 .child(accounts)
@@ -3267,6 +3271,7 @@ fn tile(label_text: &str, value: String, accent: bool, c: &Colors) -> Div {
 
 impl Render for UsageScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.narrow = window.viewport_size().width < px(1024.);
         self.ensure_inputs(window, cx);
         self.sync_confirm(window, cx);
         self.sync_selects(cx);
