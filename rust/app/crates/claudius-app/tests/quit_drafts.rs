@@ -19,15 +19,29 @@ use resting_shell::gate::{Gated, until};
 use resting_shell::*;
 use serde_json::json;
 
-/// The app's quit handler, and how often it stopped the engine.
+/// The app's quit handler, and how often it stopped the engine: each time
+/// after the windows went and before the guard was dropped.
 fn quits(app: &mut TestAppContext) -> Arc<AtomicUsize> {
+    struct Held(Arc<AtomicUsize>, Arc<AtomicUsize>);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            assert_eq!(self.0.load(Ordering::SeqCst), 1, "before the stop");
+            self.1.fetch_add(10, Ordering::SeqCst);
+        }
+    }
     let stops = Arc::new(AtomicUsize::new(0));
-    let n = stops.clone();
+    let hidden = Arc::new(AtomicUsize::new(0));
+    let (n, seen, h) = (stops.clone(), hidden.clone(), hidden.clone());
+    let held = Held(stops.clone(), hidden);
     app.update(|cx| {
+        let hide = move || {
+            h.fetch_add(1, Ordering::SeqCst);
+        };
         let stop = move || {
+            assert_eq!(seen.load(Ordering::SeqCst), 1, "the windows first");
             n.fetch_add(1, Ordering::SeqCst);
         };
-        claudius_app::quit::on_quit(stop, cx);
+        claudius_app::quit::on_quit(hide, stop, held, cx);
     });
     stops
 }

@@ -8,6 +8,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-app/tests/support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1437,4 +1440,14 @@ fn a_caret_blink_builds_no_row() {
     assert!(open > closed + px(20.));
     ui.click("mcp-row-s000");
     assert_eq!(top(&mut ui), closed);
+}
+
+/// GF602: a long load error gives way to the header's buttons.
+#[test]
+fn a_long_error_leaves_the_header_s_buttons_alone() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_status_error(Some(&fits::long_text()));
+    let mut ui = open(&mut app, data);
+    fits::check(&mut ui.cx, "mcp-status-error", &["mcp-refresh", "mcp-add"]);
 }

@@ -751,7 +751,15 @@ impl CostScreen {
                 )
             })
             .when_some(p.error.clone().filter(|e| !e.is_empty()), |d, e| {
-                d.child(tagged("cost-error").text_color(h(step("red-400"))).child(e))
+                d.child(
+                    hit("cost-error")
+                        // In the smallest window the link gives way first.
+                        .min_w(px(48.))
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
+                        .text_color(h(step("red-400")))
+                        .child(e),
+                )
             })
             .child(
                 outline_button("cost-account-usage", c)
@@ -760,8 +768,9 @@ impl CostScreen {
                     .pressable(Role::Link, "View account usage", c.accent)
                     .aria_description("Open Anthropic account usage in a new tab")
                     .ml_auto()
+                    .min_w_0()
                     .tooltip(tooltip("Open Anthropic account usage in a new tab".into()))
-                    .child("View account usage")
+                    .child(div().min_w_0().truncate().child("View account usage"))
                     .child(icon("ExternalLink", 12., fg))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.emit(CostEvent::External(ACCOUNT_USAGE_URL.into()), cx);

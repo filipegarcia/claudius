@@ -836,9 +836,10 @@ impl SkillsScreen {
             })
             .when_some(p.error.clone(), |d, e| {
                 d.child(
-                    div()
-                        .debug_selector(|| "skills-error".into())
-                        .flex_none()
+                    hit("skills-error")
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
                         .child(e),
                 )

@@ -108,6 +108,15 @@ pub(crate) fn icon(name: IconName, size: f32, color: Hsla) -> Icon {
     Icon::new(name).size(px(size)).text_color(color)
 }
 
+/// Redraws once the frame being drawn is done: a redraw asked for while
+/// drawing is lost (GF657).
+pub(crate) fn redraw_after(cx: &mut Context<Shell>) {
+    let this = cx.entity().downgrade();
+    cx.defer(move |cx| {
+        this.update(cx, |_, cx| cx.notify()).ok();
+    });
+}
+
 fn text_px<E: Styled>(size: f32) -> impl Fn(E) -> E {
     move |d: E| d.text_size(px(size)).line_height(px(size))
 }

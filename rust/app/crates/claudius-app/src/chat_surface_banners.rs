@@ -2723,13 +2723,14 @@ pub(crate) fn long_context_credits_el(p: &Pane, h: &NoticeHost) -> Option<AnyEle
                     ))
                     .child(
                         div()
+                            .debug_selector(|| "long-context-text".into())
                             .min_w_0()
                             .flex_1()
                             .flex()
                             .flex_wrap()
                             .items_center()
                             .gap(px(4.))
-                            .child("Extra usage is required for long context. Turn on")
+                            .child(div().min_w_0().child("Extra usage is required for long context. Turn on"))
                             .child(
                                 div()
                                     .id("long-context-usage-credits-link")
@@ -2743,7 +2744,7 @@ pub(crate) fn long_context_credits_el(p: &Pane, h: &NoticeHost) -> Option<AnyEle
                                     }))
                                     .a11y(),
                             )
-                            .child("to keep the 1M window, or switch to a standard-context model. Credits enabled now take effect after restarting the session."),
+                            .child(div().min_w_0().child("to keep the 1M window, or switch to a standard-context model. Credits enabled now take effect after restarting the session.")),
                     )
                     .child(
                         div()

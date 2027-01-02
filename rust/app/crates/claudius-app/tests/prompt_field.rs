@@ -852,3 +852,22 @@ fn a_reopened_question_leaves_the_keys_to_the_dialog_over_it() {
         assert!(p.resurrected().is_some(), "{card}");
     }
 }
+
+/// GF221: a reopened question goes with the page, and reopens empty.
+#[test]
+fn a_reopened_question_ends_when_the_chat_page_is_left() {
+    let mut app = app();
+    let mut p = open(&mut app, "");
+    let v = p.reopen();
+    p.click("ask-option-1");
+    assert!(!p.picked(&v).is_empty());
+    let shell = p.shell.clone();
+    let chat = p.cx.read(|cx| shell.read(cx).state().route().clone());
+    for to in [claudius_app::route::Route::Usage, chat] {
+        shell.update(p.cx, |s, cx| s.navigate(to, cx));
+        settle(p.cx);
+        assert!(p.resurrected().is_none());
+    }
+    let v = p.reopen();
+    assert!(p.picked(&v).is_empty());
+}

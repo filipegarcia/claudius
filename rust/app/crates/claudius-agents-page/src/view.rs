@@ -833,9 +833,10 @@ impl AgentsScreen {
             })
             .when_some(p.error.clone(), |d, e| {
                 d.child(
-                    div()
-                        .debug_selector(|| "agent-editor-error".into())
-                        .flex_none()
+                    hit("agent-editor-error")
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
                         .child(e),
                 )

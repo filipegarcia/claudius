@@ -670,6 +670,15 @@ impl PromptOverlays {
         cx.notify();
     }
 
+    /// The chat page unmounted: a reopened ask goes with it, and what was
+    /// picked and typed in it (GF221). A live one stays.
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        if self.resurrected.take().is_some() {
+            self.sync_resurrected(cx);
+            cx.notify();
+        }
+    }
+
     /// A transcript ask row's "Reopen" (`onReopenAsk`); `true` when the live
     /// ask is the one asked for (the caller scrolls it into view).
     pub fn reopen_ask(&mut self, tool_use_id: &str, input: &Value, cx: &mut Context<Self>) -> bool {

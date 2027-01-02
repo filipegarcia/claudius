@@ -33,7 +33,10 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
-use crate::{CookieJar, Origin, Request, StreamResponse, Target, Transport, TransportError, build};
+use crate::{
+    CookieJar, Origin, Request, StreamResponse, Target, Transport, TransportError, Writes, Writing,
+    build,
+};
 
 /// The server's streams each send `: ping` every 15 s: three missed.
 const STREAM_IDLE: Duration = Duration::from_secs(45);
@@ -46,6 +49,7 @@ pub struct RemoteTransport {
     client: Client<HttpConnector, Full<Bytes>>,
     origin: Arc<Origin>,
     jar: Arc<CookieJar>,
+    writes: Writes,
     /// `Authorization: Bearer` value for a server in token mode.
     bearer: Option<http::HeaderValue>,
 }
@@ -74,6 +78,7 @@ impl RemoteTransport {
             client,
             origin: Arc::new(origin),
             jar: Arc::new(CookieJar::new()),
+            writes: Writes::default(),
             bearer: None,
         })
     }
@@ -99,6 +104,12 @@ impl RemoteTransport {
         self
     }
 
+    /// Count its writes in `writes` (its clones do already).
+    pub fn with_writes(mut self, writes: Writes) -> Self {
+        self.writes = writes;
+        self
+    }
+
     pub fn cookie_jar(&self) -> &Arc<CookieJar> {
         &self.jar
     }
@@ -112,6 +123,7 @@ impl RemoteTransport {
 #[async_trait]
 impl Transport for RemoteTransport {
     async fn send(&self, req: Request) -> Result<StreamResponse, TransportError> {
+        let _writing = self.writes.begin(&req.method, &req.url);
         let mut req = build(&self.origin, &self.jar, req, Target::Absolute)?.map(Full::new);
         if let Some(bearer) = &self.bearer {
             req.headers_mut()
@@ -130,6 +142,10 @@ impl Transport for RemoteTransport {
             headers: parts.headers,
             body: Box::pin(body_stream(body)),
         })
+    }
+
+    fn writing(&self, method: &str, url: &str) -> Option<Writing> {
+        self.writes.begin(method, url)
     }
 
     fn shared(&self) -> Arc<dyn Transport> {

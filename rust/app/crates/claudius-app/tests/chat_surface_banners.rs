@@ -10,6 +10,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -2118,4 +2121,20 @@ fn a_title_being_edited_never_names_the_chat_switched_to() {
         assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
         assert_eq!(tr.acts(), vec![], "drawn: {drawn}");
     }
+}
+
+/// GF602: the long context banner's text wraps beside its buttons.
+#[test]
+fn the_long_context_text_wraps_beside_its_buttons() {
+    let mut app = app();
+    let (_shell, cx, tr) = open(&mut app);
+    tr.edit(|s| {
+        s.long_context_credits_nudge = Some(obj(json!({"reason": "billing"})));
+    });
+    settle(cx);
+    fits::check(
+        cx,
+        "long-context-text",
+        &["long-context-restart", "long-context-switch-model"],
+    );
 }

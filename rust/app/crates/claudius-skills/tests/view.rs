@@ -8,6 +8,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-app/tests/support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
@@ -1090,4 +1093,14 @@ fn a_caret_blink_builds_no_row() {
     ui.cx.run_until_parked();
     assert!(ui.drawn("skill-row-project-s299"));
     assert!(!ui.drawn("skill-row-project-s000"));
+}
+
+/// GF602: a long load error gives way to the header's buttons.
+#[test]
+fn a_long_error_leaves_the_header_s_buttons_alone() {
+    let mut app = app();
+    let data = FixtureSkillsData::demo();
+    data.fail_list(Some(&fits::long_text()));
+    let mut ui = open(&mut app, data);
+    fits::check(&mut ui.cx, "skills-error", &["skills-refresh"]);
 }

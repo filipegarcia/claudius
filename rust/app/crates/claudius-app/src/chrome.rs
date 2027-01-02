@@ -542,7 +542,7 @@ impl Shell {
             s.view_left = left;
             s.view_width = width;
             if self.refit() {
-                cx.notify();
+                crate::ui::redraw_after(cx);
             }
         }
     }

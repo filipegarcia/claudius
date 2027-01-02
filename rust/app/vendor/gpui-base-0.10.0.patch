@@ -620,6 +620,15 @@
  use std::{
      borrow::Cow,
      collections::HashMap,
+@@ -11,7 +12,7 @@
+     InteractiveElement as _, IntoElement, IsZero as _, LayoutId, ObjectFit, Overflow,
+     ParentElement, Pixels, Point, Refineable as _, Rems, ScrollHandle, SharedString, SharedUri,
+     StatefulInteractiveElement, StyleRefinement, Styled, StyledImage as _, TextStyleRefinement,
+-    WhiteSpace, Window, div, img, prelude::FluentBuilder as _, px, relative, rems,
++    WhiteSpace, Window, div, img, point, prelude::FluentBuilder as _, px, relative, rems,
+ };
+ use markdown::mdast;
+ 
 @@ -509,6 +510,13 @@
      /// [`SelectionFormat::Source`] reconstructs the Markdown source of the
      /// selection instead of the rendered text.
@@ -643,10 +652,12 @@
      /// The text styles, each tuple contains the range of the text and the style.
      pub(crate) marks: Vec<(Range<usize>, TextMark)>,
      /// Rendered UTF-8 byte spans paired with their exact Markdown source spans.
-@@ -1787,6 +1795,28 @@
+@@ -1785,6 +1793,28 @@
+         let highlights =
+             foreground_highlights(highlights, &text, 0, node_cx.foregrounds(self.leaf_key()));
          (text, highlights, links)
-     }
- 
++    }
++
 +    fn selected_object_fragment(&self) -> Option<String> {
 +        if self.state.lock().ok()?.selection.is_some() {
 +            return None;
@@ -667,11 +678,9 @@
 +            }
 +        }
 +        fragment
-+    }
-+
-     pub(super) fn selected_text(&self) -> String {
-         let mut text = String::new();
+     }
  
+     pub(super) fn selected_text(&self) -> String {
 @@ -1798,9 +1828,13 @@
                  text.push_str(&state.text[selection.start..selection.end]);
              }
@@ -753,7 +762,41 @@
              }
              if let Ok(mut state) = c.state.lock() {
                  state.selection = None;
-@@ -2661,7 +2707,11 @@
+@@ -2481,6 +2527,33 @@
+     }
+ }
+ 
++/// Claudius GF616: for the content of a [`horizontal_scroll_area`]: scrolls
++/// `handle` so that what a reveal asks for inside it is in view, and passes
++/// the request on from where it stands then.
++fn reveal_sideways(
++    handle: &ScrollHandle,
++) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
++    let handle = handle.clone();
++    move |_, window, cx| {
++        let Some(mut hit) = window.take_autoscroll() else {
++            return;
++        };
++        let (view, old) = (handle.bounds(), handle.offset());
++        let inside = hit.top() < view.bottom() && hit.bottom() > view.top();
++        if inside && (hit.left() < view.left() || hit.right() > view.right()) {
++            let to = view.left() + (view.size.width - hit.size.width) / 2.;
++            let x = (old.x + to - hit.left()).clamp(-handle.max_offset().x, px(0.));
++            if x != old.x {
++                handle.set_offset(point(x, old.y));
++                hit.origin.x += x - old.x;
++                // Drawn there in the next frame.
++                window.defer(cx, |window, _| window.refresh());
++            }
++        }
++        window.request_autoscroll(hit);
++    }
++}
++
+ impl CodeBlock {
+     /// Get the language of the code block.
+     pub fn lang(&self) -> Option<SharedString> {
+@@ -2661,7 +2734,11 @@
          // the scrolled content so it holds its corner.
          let lang_label = self
              .lang()
@@ -766,18 +809,95 @@
              .map(|lang| {
                  div()
                      .absolute()
-@@ -2692,6 +2742,10 @@
+@@ -2673,6 +2750,54 @@
+                     .text_color(style.muted_foreground())
+                     .child(lang)
+             });
++
++        let code = Inline::new(
++            self.state.clone(),
++            vec![],
++            fade_highlights(
++                node_cx
++                    .code_block_highlighter
++                    .as_ref()
++                    .map(|highlighter| self.highlighted_styles(highlighter))
++                    .unwrap_or_default()
++                    .into_iter()
++                    .map(|(range, style)| (range, InlineHighlight::from(style)))
++                    .collect(),
++                node_cx.stream_fades(leaf_key),
++            ),
++            node_cx.link_click_handler.clone(),
++        )
++        .range_backgrounds(node_cx.range_backgrounds(leaf_key).to_vec())
++        .reveal(node_cx.reveal_at(leaf_key, 0, self.code().len()));
++        // Claudius GF616: `style.code_block`'s `overflow.x` set to
++        // `Overflow::Scroll` keeps each line on one row and scrolls the code
++        // sideways inside the block's padding, as a table does.
++        let scroll_x = matches!(style.code_block().overflow.x, Some(Overflow::Scroll));
++        let code = if scroll_x {
++            let scroll_handle = window
++                .use_keyed_state(
++                    block_element_id("codeblock-scroll-x", self.span, options.ix),
++                    cx,
++                    |_, _| ScrollHandle::default(),
++                )
++                .read(cx)
++                .clone();
++            horizontal_scroll_area(
++                block_element_id("codeblock-x", self.span, options.ix),
++                &scroll_handle,
++                &StyleRefinement::default().flex(),
++                div()
++                    .on_children_prepainted(reveal_sideways(&scroll_handle))
++                    .debug_selector(|| "codeblock-track".into())
++                    .flex_none()
++                    .min_w_full()
++                    .whitespace_nowrap()
++                    .child(code),
++            )
++            .into_any_element()
++        } else {
++            code.into_any_element()
++        };
+ 
+         let block = div()
+             .w_full()
+@@ -2692,26 +2817,12 @@
              .line_height(relative(1.6))
              .relative()
              .refine_style(&style.code_block())
+-            .child(
+-                Inline::new(
+-                    self.state.clone(),
+-                    vec![],
+-                    fade_highlights(
+-                        node_cx
+-                            .code_block_highlighter
+-                            .as_ref()
+-                            .map(|highlighter| self.highlighted_styles(highlighter))
+-                            .unwrap_or_default()
+-                            .into_iter()
+-                            .map(|(range, style)| (range, InlineHighlight::from(style)))
+-                            .collect(),
+-                        node_cx.stream_fades(leaf_key),
+-                    ),
+-                    node_cx.link_click_handler.clone(),
+-                )
+-                .range_backgrounds(node_cx.range_backgrounds(leaf_key).to_vec())
+-                .reveal(node_cx.reveal_at(leaf_key, 0, self.code().len())),
+-            );
++            .when(scroll_x, |this| this.overflow_x_hidden())
 +            // The frame draws them.
 +            .when(node_cx.code_block_frame.is_some(), |this| {
 +                this.border_0().rounded_none()
 +            })
-             .child(
-                 Inline::new(
-                     self.state.clone(),
-@@ -2762,6 +2816,19 @@
++            .child(code);
+         let actions = node_cx.code_block_actions.clone().map(|actions| {
+             div()
+                 .id("actions")
+@@ -2762,6 +2873,19 @@
                  Some(actions) => block.id(id).child(actions).into_any_element(),
                  None => block.children(lang_label).into_any_element(),
              }
@@ -797,7 +917,7 @@
          };
  
          gapped(
-@@ -2784,6 +2851,7 @@
+@@ -2784,6 +2908,7 @@
      pub(crate) link_refs: HashMap<SharedString, LinkMark>,
      pub(crate) style: Arc<TextViewStyle>,
      pub(crate) code_block_actions: Option<Arc<CodeBlockActionsFn>>,
@@ -805,7 +925,7 @@
      pub(crate) code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
      pub(crate) table_actions: Option<Arc<TableActionsFn>>,
      pub(crate) image_source: Option<Arc<super::text_view::ImageSourceFn>>,
-@@ -3291,7 +3359,9 @@
+@@ -3291,7 +3416,9 @@
                          object_style.underline = Some(link_underline(&node_cx.style));
                      }
                  }
@@ -816,7 +936,7 @@
                  let extensions = node_cx.markdown_extensions.clone();
                  items.push(InlineFlowItem::Object {
                      text: node.shared_text(),
-@@ -3480,6 +3550,26 @@
+@@ -3480,6 +3607,26 @@
          || body_font_size(node_cx, window) * heading_metrics(level).0,
          |size| size.to_pixels(window.rem_size()),
      )
@@ -843,7 +963,21 @@
  }
  
  /// The room above and below a horizontal rule.
-@@ -4532,15 +4622,25 @@
+@@ -4297,7 +4444,12 @@
+                 // shrink-to-fit (their text wrapping), the definite
+                 // `w(min_total_w)` keeps the floors once they are reached,
+                 // letting the track exceed the viewport and scroll.
+-                div().min_w_full().w(px(min_total_w)).children(rows),
++                div()
++                    .on_children_prepainted(reveal_sideways(&scroll_handle))
++                    .debug_selector(|| "table-track".into())
++                    .min_w_full()
++                    .w(px(min_total_w))
++                    .children(rows),
+             )
+             .into_any_element()
+         } else {
+@@ -4532,15 +4684,25 @@
                      )
                  }))
                  .into_any_element(),
@@ -874,7 +1008,7 @@
              BlockNode::Heading {
                  level,
                  children,
-@@ -4573,7 +4673,13 @@
+@@ -4573,7 +4735,13 @@
                      text_size * HEADING_BOTTOM_GAP
                  };
  
@@ -888,7 +1022,7 @@
                      .pt(top)
                      .pb(bottom)
                      .whitespace_normal()
-@@ -4595,6 +4701,10 @@
+@@ -4595,6 +4763,10 @@
              BlockNode::Blockquote { children, .. } => gapped(
                  div()
                      .w_full()
@@ -899,7 +1033,7 @@
                      .text_color(node_cx.style.muted_foreground())
                      .border_l_2()
                      .border_color(node_cx.style.border())
-@@ -4678,6 +4788,10 @@
+@@ -4678,6 +4850,10 @@
              } => div()
                  .w_full()
                  .min_w_0()
@@ -910,7 +1044,7 @@
                  .pb(mb)
                  .children({
                      let mut items = Vec::with_capacity(children.len());
-@@ -5182,7 +5296,7 @@
+@@ -5182,7 +5358,7 @@
                  state.text = "before ".into();
                  state.selection = Some((2..7).into());
              }
@@ -919,7 +1053,7 @@
              let paragraph = Paragraph {
                  children: vec![before, formula, after],
                  ..Default::default()
-@@ -5201,8 +5315,8 @@
+@@ -5201,8 +5377,8 @@
          let first =
              InlineNode::custom(MarkdownNode::new("math", ()).text("甲²").markdown("$甲^2$"));
          let second = InlineNode::custom(MarkdownNode::new("math", ()).text("b").markdown("$b$"));
@@ -930,7 +1064,7 @@
          let paragraph = Paragraph {
              children: vec![first, second],
              ..Default::default()
-@@ -5228,7 +5342,7 @@
+@@ -5228,7 +5404,7 @@
              preceding.text = "中文 ".into();
              preceding.selection = Some((3..7).into());
          }
@@ -939,7 +1073,7 @@
          let paragraph = Paragraph {
              children: vec![before, formula, after],
              ..Default::default()
-@@ -6230,7 +6344,7 @@
+@@ -6230,7 +6406,7 @@
      #[test]
      fn source_across_styles_keeps_the_source_of_an_inline_object() {
          let formula = InlineNode::custom(MarkdownNode::new("math", ()).text("x").markdown("$x$"));

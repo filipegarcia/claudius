@@ -1,9 +1,12 @@
-//! The app's quit (GF724): the boxes' last saves first, the engine after.
+//! The app's quit (GF724, GF725, GF185): the windows go at once, then the
+//! boxes' last saves, the running writes, and the engine last.
 //!
-//! GPUI calls every quit handler, then polls their futures for 200 ms. The
-//! boxes start their saves in their handlers, so what waits for those saves
-//! has to be in a future, and it blocks there: the tokio runtime does the
-//! work meanwhile.
+//! GPUI calls every quit handler, closes the windows, then polls the
+//! handlers' futures for 200 ms. The boxes start their saves in their
+//! handlers, so what waits for those saves has to be in a future, and it
+//! blocks there: the tokio runtime does the work meanwhile. AppKit ends the
+//! process after that, so nothing may wait for a task of the window's
+//! thread.
 
 use std::time::Duration;
 
@@ -24,36 +27,65 @@ pub(crate) fn watch(lanes: Lanes, cx: &mut App) {
     cx.default_global::<Windows>().0.push(lanes);
 }
 
-/// What the windows keep (`localStorage`) is on disk before the app is gone.
-pub fn save_store(cx: &mut App) {
-    cx.on_app_quit(|_| async {
-        // In the future, not the handler: closing the windows changes it too.
-        if !crate::store::flush(DRAFTS) {
-            eprintln!("claudius-app: the window's settings weren't saved in time");
-        }
-    })
-    .detach();
-}
-
-/// Runs `stop` (the engine's end) when the app quits, once the drafts are
-/// saved. No message leaves its box after that.
-pub fn on_quit(stop: impl Fn() + Clone + 'static, cx: &mut App) {
+/// When the app quits: `hide` (the windows, [`hide_windows`]), the drafts
+/// and what the windows keep, `stop` (the running writes and the engine's
+/// end), the drafts of the messages the engine gave back. `held` is dropped
+/// last: another start finds the app there until then. No message leaves its
+/// box once the quit has begun.
+pub fn on_quit(
+    hide: impl FnOnce() + 'static,
+    stop: impl FnOnce() + 'static,
+    held: impl Sized + 'static,
+    cx: &mut App,
+) {
+    let mut once = Some((hide, stop, held));
     cx.on_app_quit(move |cx| {
         let lanes: Vec<Lanes> = cx.default_global::<Windows>().0.clone();
         for l in &lanes {
             l.begin_quit();
         }
-        let stop = stop.clone();
+        let once = once.take();
         async move {
+            let Some((hide, stop, held)) = once else {
+                return;
+            };
+            // Not in the handler: a window that goes while the app is still
+            // borrowed calls back into it.
+            hide();
             let saved = |l: &Lanes| {
                 if !l.wait_saved(DRAFTS) {
                     eprintln!("claudius-app: a draft wasn't saved in time");
                 }
             };
             lanes.iter().for_each(saved);
+            // `localStorage`. Closing the windows changes it too.
+            if !crate::store::flush(DRAFTS) {
+                eprintln!("claudius-app: the window's settings weren't saved in time");
+            }
             stop();
             lanes.iter().for_each(saved);
+            drop(held);
         }
     })
     .detach();
+}
+
+/// Takes every window off the screen now. GPUI only asks for it, on the
+/// thread the quit then blocks.
+pub fn hide_windows() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::runtime::AnyClass;
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            return;
+        };
+        for w in &objc2_app_kit::NSApplication::sharedApplication(mtm).windows() {
+            w.orderOut(None);
+        }
+        // What is drawn through layers waits for the run loop otherwise.
+        if let Some(class) = AnyClass::get(c"CATransaction") {
+            // SAFETY: `+[CATransaction flush]` takes and returns nothing.
+            let () = unsafe { objc2::msg_send![class, flush] };
+        }
+    }
 }

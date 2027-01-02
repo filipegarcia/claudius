@@ -136,12 +136,14 @@ impl Lanes {
         let route = req.url.rsplit('/').next().unwrap_or_default();
         let message = req.method == "POST" && matches!(route, "input" | "bash");
         let saving = (req.method != "GET" && route == "prompt-draft").then(|| self.saving());
+        // Here, as it may still wait its turn.
+        let writing = transport.writing(req.method, &req.url);
         let quitting = self.quitting();
         let draft = draft_of(&req.url)
             .is_some()
             .then(|| self.fetch_draft(transport.clone(), req.clone()));
         async move {
-            let _saving = saving;
+            let _counted = (saving, writing);
             if let Some(draft) = draft {
                 return match turn {
                     Some((turn, hold)) => turn.run(hold, draft).await,

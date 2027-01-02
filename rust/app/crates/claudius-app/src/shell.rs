@@ -1847,7 +1847,8 @@ impl Shell {
     }
 
     /// `ChatSurface` unmounted (another page or workspace, a page load):
-    /// its overlay and the goal being typed go with it (GF193, GF194).
+    /// its overlay, the goal being typed, the rail's form and a reopened
+    /// question go with it (GF193, GF194, GF196, GF221).
     fn chat_left(&mut self, cx: &mut Context<Self>) {
         self.drop_chat_overlay(cx);
         // The split pane goes too: back on the page the main pane is the
@@ -1856,6 +1857,12 @@ impl Shell {
         self.split.page_left();
         if let Some(goal) = self.goal_view.clone() {
             goal.update(cx, |g, cx| g.leave(cx));
+        }
+        if let Some(rail) = self.rail_view.clone() {
+            rail.update(cx, |r, cx| r.leave(cx));
+        }
+        for (_, prompts) in &self.prompts {
+            prompts.overlays.update(cx, |o, cx| o.leave(cx));
         }
     }
 
@@ -2843,7 +2850,7 @@ impl Shell {
             }
         }
         if changed && self.refit() {
-            cx.notify();
+            crate::ui::redraw_after(cx);
         }
     }
 

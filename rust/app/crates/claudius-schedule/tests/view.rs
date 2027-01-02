@@ -9,6 +9,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-app/tests/support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1585,4 +1588,18 @@ fn the_form_s_fields_are_the_ts_s_boxes() {
     ui.assert_text_box("schedule-form-cron", 34., 9., 7., 20.);
     ui.assert_text_box("schedule-form-cwd", 30., 9., 7., 16.);
     ui.assert_text_box("schedule-form-model", 30., 9., 7., 16.);
+}
+
+/// GF602: a long load error gives way to the header's buttons.
+#[test]
+fn a_long_error_leaves_the_header_s_buttons_alone() {
+    let mut app = app();
+    let data = FixtureScheduleData::demo();
+    data.fail_jobs(Some(&fits::long_text()));
+    let mut ui = open(&mut app, data);
+    fits::check(
+        &mut ui.cx,
+        "schedule-error",
+        &["schedule-refresh", "schedule-new"],
+    );
 }
