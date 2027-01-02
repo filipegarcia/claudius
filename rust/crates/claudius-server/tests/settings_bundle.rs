@@ -453,6 +453,9 @@ impl Drop for Replay {
     }
 }
 
+/// What the TS doesn't say: it has written something by then (GF698).
+const NOTHING_WRITTEN: &str = r#","nothingWritten":true"#;
+
 /// The recording with the files of waiting imports readable by their owner
 /// only (GF1114).
 fn private_imports(v: &Value) -> Value {
@@ -590,6 +593,10 @@ fn replay(name: &str) {
     let steps = group["steps"].as_array().unwrap();
     let mut label = String::new();
     let mut held = false;
+    // The TS imports up to a question and then asks; ours asks first and does
+    // the same with the last answer (GF698). Such a step is compared with the
+    // next one: the files before it, and what the TS changed in it.
+    let mut asked_first: Option<(_, Value)> = None;
     for (i, step) in steps.iter().enumerate() {
         if let Some(ops) = step.get("setup") {
             if let Some(l) = step["label"].as_str() {
@@ -619,7 +626,7 @@ fn replay(name: &str) {
                 let _ = std::fs::set_permissions(f.path(), private);
             }
         }
-        let before = r.snapshot();
+        let mut before = r.snapshot();
         let t0 = now_ms();
         let got = request(port, method, &url, req["type"].as_str(), &body);
         let t1 = now_ms();
@@ -628,7 +635,28 @@ fn replay(name: &str) {
         while now_ms() <= t1 {
             std::thread::sleep(Duration::from_millis(1));
         }
-        let text = String::from_utf8_lossy(&got.body).into_owned();
+        // Ours says so when a question comes before anything was written.
+        let text = String::from_utf8_lossy(&got.body).replace(NOTHING_WRITTEN, "");
+        let recorded = step["got"]["body"].as_str().unwrap_or_default();
+        let paused = recorded.starts_with(r#"{"state":"paused""#);
+        if paused && !recorded.contains(r#""processed":0,"#) {
+            assert!(text.contains(r#""processed":0,"#), "{text}");
+            r.learn(&text, (t0, t1), clock);
+            // Its import gets its name.
+            r.normalize(&text);
+            asked_first = Some((before, step["changes"].clone()));
+            continue;
+        }
+        let mut want_changes = private_imports(&step["changes"]);
+        let mut clock = clock;
+        if let Some((was, earlier)) = asked_first.take() {
+            before = was;
+            clock -= 1000;
+            let import = |c: &&Value| !is_import(c[0].as_str().unwrap_or_default());
+            let all = earlier.as_array().into_iter().flatten();
+            let all = all.chain(step["changes"].as_array().into_iter().flatten());
+            want_changes = all.filter(import).cloned().collect();
+        }
         r.learn(&text, (t0, t1), clock);
         for e in after.values() {
             r.learn(&js::stringify(e), (t0, t1), clock);
@@ -688,7 +716,7 @@ fn replay(name: &str) {
             }
         }
         let changes = r.changes(&before, &after);
-        let want = private_imports(&step["changes"]);
+        let want = want_changes;
         if changes != want {
             failures.push(format!(
                 "{what}: changes\n      want {want}\n      got  {changes}"

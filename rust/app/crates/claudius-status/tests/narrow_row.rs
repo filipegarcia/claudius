@@ -59,7 +59,7 @@ fn host(name: &str) -> StatusHost {
     let w = workspace(name);
     StatusHost {
         workspace: Some(w.clone()),
-        workspaces: vec![w],
+        workspaces: vec![w].into(),
         active_id: Some("wks_demo".into()),
         cycle_focus: true,
         notifications: Some(Permission::Granted),

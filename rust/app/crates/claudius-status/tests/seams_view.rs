@@ -115,7 +115,7 @@ fn host() -> StatusHost {
     let b = ws("wks_b", "Beta", "/beta");
     StatusHost {
         workspace: Some(a.clone()),
-        workspaces: vec![a, b],
+        workspaces: vec![a, b].into(),
         active_id: Some("wks_a".into()),
         cycle_focus: true,
         notifications: Some(Permission::Granted),

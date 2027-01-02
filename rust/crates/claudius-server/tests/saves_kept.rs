@@ -11,6 +11,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -576,8 +577,13 @@ fn an_import_overwrites_the_workspace_it_asked_about() {
         let (_, next) = call(port, "POST", &url, &answer);
         assert_eq!(next["state"], "paused", "{next}");
         assert_eq!(next["pause"]["existing"]["id"], *first, "{next}");
-        assert_eq!(next["log"].as_array().unwrap().len(), 1, "{next}");
+        // Every question comes before the first write (GF698).
+        assert_eq!(next["log"], json!([]), "{next}");
     }
+    let skip = json!({ "wsIndex": 1, "decision": { "kind": "skip" } });
+    let (_, done) = call(port, "POST", &url, &skip);
+    assert_eq!(done["log"][0]["action"], "updated", "{done}");
+    assert_eq!(done["log"][1]["action"], "skipped", "{done}");
     let stored: Value = serde_json::from_str(&read(&file)).unwrap();
     let row = |id: &str| {
         let all = stored["workspaces"].as_array().unwrap();
@@ -616,6 +622,140 @@ fn an_import_overwrites_the_workspace_it_asked_about() {
         changed["defaults"],
         json!({ "maxTurns": 7, "model": "sonnet" })
     );
+}
+
+/// Cancel at any question leaves every file as it was, and what was asked is
+/// done in one go once all of it is answered (GF698).
+#[test]
+fn a_cancelled_import_changes_no_file() {
+    let world = World::new();
+    let root = world.root.path().canonicalize().unwrap();
+    let folder = |name: &str| {
+        let dir = root.join(name);
+        fs::create_dir(&dir).unwrap();
+        dir
+    };
+    let (mine, free, other) = (folder("mine"), folder("free"), folder("other"));
+    put(
+        &mine.join(".claude/settings.json"),
+        "{ \"model\": \"mine\" }",
+    );
+    let config = world.home.join(".claude");
+    put(&config.join("settings.json"), "{\"verbose\": true}");
+    put(&config.join("keybindings.json"), "{\"bindings\": []}");
+    let server = Server::spawn(&world, &[]);
+    let port = server.port;
+    let body = json!({ "name": "Mine", "rootPath": mine });
+    assert_eq!(call(port, "POST", "/api/workspaces", &body).0, 201);
+
+    let ws = |id: &str, path: &Path| {
+        json!({ "meta": { "id": id, "name": id, "rootPath": path },
+            "projectSettings": { "model": "backup" }, "localSettings": { "b": 2 } })
+    };
+    let bundle = json!({
+        "version": 1,
+        "system": {
+            "userSettings": { "verbose": false },
+            "customizeSettings": { "autoFixPrompt": "backup" },
+            "updaterSettings": { "intervalMinutes": 77 },
+            "keybindings": { "bindings": [{ "context": "Chat" }] },
+        },
+        "customizations": [{
+            "meta": { "id": "cust_0123456789ab", "name": "C" },
+            "publishedFiles": [{ "path": "a.txt", "content": "x" }],
+        }],
+        "workspaces": [
+            ws("w0", &free),
+            ws("w1", &root.join("gone")),
+            ws("w2", &mine),
+            // The folder "w1" gets: that makes it a question.
+            ws("w3", &other),
+        ],
+    });
+    // Every file, but the import's own and the server's logs.
+    fn files(dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for e in fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.to_string_lossy().into_owned();
+            if name.contains("/imports") || name.contains("/logs") {
+                continue;
+            }
+            if path.is_dir() {
+                out.insert(format!("{name}/"), Vec::new());
+                files(&path, out);
+            } else {
+                out.insert(name, fs::read(&path).unwrap_or_default());
+            }
+        }
+    }
+    let snapshot = || {
+        let mut all = BTreeMap::new();
+        for dir in [&config, &mine, &free, &other] {
+            files(dir, &mut all);
+        }
+        all
+    };
+    let start = || call(port, "POST", "/api/settings/import", &bundle).1;
+    let answers = [
+        json!({ "kind": "heal", "newRootPath": other }),
+        json!({ "kind": "overwrite" }),
+        json!({ "kind": "rename", "newName": "Again" }),
+    ];
+    let asks = ["missing_root", "path_collision", "path_collision"];
+    let was = snapshot();
+    for cancel_at in 0..answers.len() {
+        let mut next = start();
+        let id = next["importId"].as_str().unwrap().to_owned();
+        for (i, answer) in answers[..cancel_at].iter().enumerate() {
+            let body = json!({ "wsIndex": i + 1, "decision": answer });
+            let url = format!("/api/settings/import/{id}/resolve");
+            next = call(port, "POST", &url, &body).1;
+        }
+        assert_eq!(next["pause"]["kind"], asks[cancel_at], "{next}");
+        assert_eq!(next["pause"]["wsIndex"], cancel_at + 1, "{next}");
+        assert_eq!(next["nothingWritten"], true, "{next}");
+        assert_eq!((&next["processed"], &next["total"]), (&json!(0), &json!(4)));
+        let url = format!("/api/settings/import/{id}");
+        assert_eq!(call(port, "GET", &url, &Value::Null).1, next);
+        assert_eq!(call(port, "DELETE", &url, &Value::Null).0, 200);
+        assert_eq!(call(port, "GET", &url, &Value::Null).0, 404);
+        let now = snapshot();
+        let names = |all: &BTreeMap<String, Vec<u8>>| all.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(names(&now), names(&was), "cancelled at {cancel_at}");
+        assert!(now == was, "cancelled at {cancel_at}");
+    }
+
+    let mut next = start();
+    let id = next["importId"].as_str().unwrap().to_owned();
+    for (i, answer) in answers.iter().enumerate() {
+        assert_eq!(next["state"], "paused", "{next}");
+        let body = json!({ "wsIndex": i + 1, "decision": answer });
+        let url = format!("/api/settings/import/{id}/resolve");
+        next = call(port, "POST", &url, &body).1;
+    }
+    let did: Vec<&str> = (next["log"].as_array().unwrap().iter())
+        .filter(|e| e["action"] != "settings")
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(did, ["created", "healed", "updated", "renamed"], "{next}");
+    let now = snapshot();
+    for path in [
+        config.join("settings.json"),
+        config.join("keybindings.json"),
+        mine.join(".claude/settings.json"),
+    ] {
+        let path = path.to_str().unwrap();
+        assert!(now[path] != was[path], "{path}");
+    }
+    assert!(now.keys().any(|k| k.ends_with("/src/a.txt")));
+    assert!(other.join(".claude/settings.json").exists());
+
+    // What can't be merged is said before anybody is asked anything.
+    put(&config.join("keybindings.json"), "{ not json");
+    let was = snapshot();
+    let refused = start();
+    assert_eq!(refused["state"], "error", "{refused}");
+    assert!(snapshot() == was);
 }
 
 /// GF512, and GF1015's refusal.

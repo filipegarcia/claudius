@@ -41,8 +41,12 @@ pub(super) const BACKUP_HAS: &str = "In the backup: your user settings.json and 
 /// What it doesn't.
 pub(super) const BACKUP_LACKS: &str = "Not in the backup: accounts and sign-ins, chats, drafts, memories and CLAUDE.md files, rules, skills, agents, MCP servers and plugins kept outside settings.json, scheduled jobs, and customizations never published. Settings may hold secrets, such as tokens in env: keep the file private.";
 
-/// Next to "Cancel import": what a cancel doesn't undo. The first step merges
-/// the install-wide parts before any question.
+/// Next to "Cancel import", over a server that asks before it writes.
+const CANCEL_UNDOES: &str =
+    "Nothing has been changed yet: Cancel leaves everything on this machine as it is.";
+
+/// The same over one that writes up to each question, as the TS does: the
+/// first step merges the install-wide parts.
 pub(super) const CANCEL_KEEPS: &str = "Cancel stops here and undoes nothing: the backup’s user settings, keybindings, Customize prompt, update preferences and customizations are already merged in, and so are the workspaces listed above.";
 
 /// The Backup section's import state (BackupSection.tsx's `useState`s).
@@ -174,7 +178,10 @@ fn red_box(id: &'static str, text: String) -> Div {
 }
 
 /// The section's line after a cancelled import.
-fn cancelled_notice(workspaces: usize) -> String {
+fn cancelled_notice(nothing_written: bool, workspaces: usize) -> String {
+    if nothing_written {
+        return "Import cancelled. Nothing was changed.".to_owned();
+    }
     let left = match workspaces {
         0 => "No workspace was changed".to_owned(),
         1 => "1 workspace was already done".to_owned(),
@@ -398,18 +405,23 @@ impl SettingsScreen {
         self.import.picker.as_ref().map(|p| p.view.clone())
     }
 
-    /// "Cancel import": `DELETE`, then the dialog closes. The steps taken
-    /// stay, which the section says from then on.
+    /// "Cancel import": `DELETE`, then the dialog closes. The section says
+    /// from then on whether any step taken stays.
     pub(crate) fn cancel_import(&mut self, cx: &mut Context<Self>) {
         let Some(progress) = self.import.progress.take() else {
             return;
         };
         self.import.rename = None;
-        if let ImportProgress::Paused { log, .. } = &progress {
+        if let ImportProgress::Paused {
+            log,
+            nothing_written,
+            ..
+        } = &progress
+        {
             let done = (log.iter())
                 .filter(|e| !matches!(e.action.as_str(), "settings" | "skipped"))
                 .count();
-            self.backup_notice = Some(cancelled_notice(done));
+            self.backup_notice = Some(cancelled_notice(*nothing_written, done));
         }
         let fut = self.data.cancel_import(progress.import_id());
         cx.spawn(async move |_, _| {
@@ -740,6 +752,13 @@ impl SettingsScreen {
             } => self.collision_panel(false, incoming, existing, c, window, cx),
         };
         let mut body = div().flex().flex_col().gap(px(16.)).child(panel);
+        let cancel_says = match &self.import.progress {
+            Some(ImportProgress::Paused {
+                nothing_written: true,
+                ..
+            }) => CANCEL_UNDOES,
+            _ => CANCEL_KEEPS,
+        };
         if let Some(ImportProgress::Paused { log, .. }) = &self.import.progress
             && !log.is_empty()
         {
@@ -763,7 +782,7 @@ impl SettingsScreen {
                         .min_w_0()
                         .text_size(px(11.))
                         .text_color(c.muted)
-                        .child(CANCEL_KEEPS),
+                        .child(cancel_says),
                 )
                 .child({
                     let b = div()
@@ -781,8 +800,8 @@ impl SettingsScreen {
                     // ImportHealDialog.tsx:129-137: `disabled` while a step runs;
                     // the `title` describes it.
                     let b = b
-                        .aria_description(CANCEL_KEEPS)
-                        .tooltip(tooltip(CANCEL_KEEPS.into()));
+                        .aria_description(cancel_says)
+                        .tooltip(tooltip(cancel_says.into()));
                     let b = if busy {
                         b.opacity(0.4)
                     } else {

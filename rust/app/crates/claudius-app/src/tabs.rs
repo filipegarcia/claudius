@@ -8,6 +8,8 @@
 //! React app. Binding a new id adds it to the strip (the render-time
 //! auto-add); every change after hydration is persisted ([`TabStrip::persist`]).
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use crate::data::{
@@ -435,27 +437,79 @@ impl TabStrip {
         live_title: Option<(&str, &str)>,
         now_year: i32,
     ) -> TabView {
+        SESSION_PASSES.with(|n| n.set(n.get() + 1));
+        let known = sessions.iter().find(|s| s.id == id);
+        self.view_of(id, known, bound_state, live_title, now_year)
+    }
+
+    /// [`Self::view_titled`] of every tab, which goes through `sessions` once
+    /// (GP05: at every draw).
+    pub fn views_titled(
+        &self,
+        sessions: &[SessionSummary],
+        bound_state: Option<ActiveSessionState>,
+        live_title: Option<(&str, &str)>,
+        now_year: i32,
+    ) -> Vec<TabView> {
+        SESSION_PASSES.with(|n| n.set(n.get() + 1));
+        let mut known: HashMap<&str, Option<&SessionSummary>> =
+            self.tabs().iter().map(|id| (id.as_str(), None)).collect();
+        let mut left = known.len();
+        for s in sessions {
+            if left == 0 {
+                break;
+            }
+            if let Some(row) = known.get_mut(s.id.as_str())
+                && row.is_none()
+            {
+                *row = Some(s);
+                left -= 1;
+            }
+        }
+        let view = |id: &String| {
+            let known = known.get(id.as_str()).copied().flatten();
+            self.view_of(id, known, bound_state, live_title, now_year)
+        };
+        self.tabs().iter().map(view).collect()
+    }
+
+    fn view_of(
+        &self,
+        id: &str,
+        known: Option<&SessionSummary>,
+        bound_state: Option<ActiveSessionState>,
+        live_title: Option<(&str, &str)>,
+        now_year: i32,
+    ) -> TabView {
         let title_override = live_title.filter(|(sid, _)| *sid == id).map(|(_, t)| t);
         let status = if self.bound.as_deref() == Some(id)
             && let Some(state) = bound_state
         {
             active_tab_status(state)
         } else {
-            sessions
-                .iter()
-                .find(|s| s.id == id)
+            known
                 .and_then(|s| s.status)
                 .map_or(TabStatus::Background, Into::into)
         };
         TabView {
             id: id.to_owned(),
-            label: tab_label(id, sessions, self.saved_title(id), title_override, now_year),
+            label: label_of(id, known, self.saved_title(id), title_override, now_year),
             status,
             pinned: self.is_pinned(id),
             active: self.active() == Some(id),
             split: false,
         }
     }
+}
+
+thread_local! {
+    static SESSION_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread went through the sessions for tabs' views (tests).
+#[doc(hidden)]
+pub fn session_passes() -> u64 {
+    SESSION_PASSES.with(std::cell::Cell::get)
 }
 
 /// A tab's drawing state.
@@ -616,10 +670,22 @@ pub fn tab_label(
     title_override: Option<&str>,
     now_year: i32,
 ) -> String {
+    let known = sessions.iter().find(|s| s.id == id);
+    label_of(id, known, saved_title, title_override, now_year)
+}
+
+/// [`tab_label`] of a session whose row is `known`.
+fn label_of(
+    id: &str,
+    known: Option<&SessionSummary>,
+    saved_title: Option<&str>,
+    title_override: Option<&str>,
+    now_year: i32,
+) -> String {
     if let Some(t) = title_override.map(str::trim).filter(|t| !t.is_empty()) {
         return t.to_owned();
     }
-    match sessions.iter().find(|s| s.id == id) {
+    match known {
         Some(known) => {
             if let Some(t) = known
                 .title

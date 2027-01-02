@@ -538,6 +538,10 @@ wrong order, and the caret in right-to-left text is where GPUI puts it.
 `claudius-chat/tests/rtl_text.rs` and `claudius-composer/tests/rtl_field.rs`
 check it.
 
+GF272 makes `TextSelectionHandle::set_hit_test_runs` public, for a text that
+works out what is selected of it by itself (`claudius_gpui_theme::pre_lines`).
+`crates/claudius-gpui-theme/tests/pre_lines.rs` checks it.
+
 ### Why
 
 U36c2y1: in the Git console's output (GitConsole.tsx:378, `whitespace-pre-wrap

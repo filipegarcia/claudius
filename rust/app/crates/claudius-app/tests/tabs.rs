@@ -720,3 +720,25 @@ fn a_worktree_chat_stays_in_the_saved_strip() {
     let put = s.persist("/r", &sessions).unwrap();
     assert_eq!(put.tabs, Some(ids(&["own", "tree"])));
 }
+
+/// GP05: all the tabs' views in one pass over the list are each tab's own, with
+/// the first of two rows of one id, and tabs without a row.
+#[test]
+fn the_views_of_all_tabs_are_each_tabs_own() {
+    let strip = hydrated(&["a", "b", "c"], &["b"], "a");
+    let rows = [
+        session("z", "/r", Some("Z"), LiveStatus::Idle),
+        session("b", "/r", Some("B"), LiveStatus::Running),
+        session("b", "/r", Some("B again"), LiveStatus::Idle),
+        session("a", "/r", Some("A"), LiveStatus::Idle),
+    ];
+    let live = Some(("a", "Renamed"));
+    let before = claudius_app::tabs::session_passes();
+    let views = strip.views_titled(&rows, None, live, 2026);
+    assert_eq!(claudius_app::tabs::session_passes() - before, 1);
+    let each: Vec<_> = (strip.tabs().iter())
+        .map(|id| strip.view_titled(id, &rows, None, live, 2026))
+        .collect();
+    assert_eq!(views, each);
+    assert_eq!(views.len(), 3);
+}

@@ -1103,8 +1103,9 @@ impl TextSelectionHandle {
             .map(|item| item.fallback)
     }
 
-    // Rich text renders its own selection; retain geometry only for word hit testing.
-    pub(crate) fn set_hit_test_runs(&self, runs: &[TextSelectionRun], cx: &mut App) {
+    /// The participant's laid-out text for word hit testing only: it works out
+    /// what is selected of it, and draws that, itself (Claudius GF272: public).
+    pub fn set_hit_test_runs(&self, runs: &[TextSelectionRun], cx: &mut App) {
         *self.0.read(cx).runs.borrow_mut() = runs.to_vec();
     }
 

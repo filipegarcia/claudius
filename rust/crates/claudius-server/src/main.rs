@@ -238,6 +238,8 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
     if let Some(path) = claudius_core::login_path::outcome() {
         tracing::info!("{path}");
     }
+    #[cfg(unix)]
+    tokio::task::spawn_blocking(claudius_core::login_path::refresh);
     let args = parse_args()?;
     if let Some((before, after)) = open_files.filter(|(before, after)| before != after) {
         tracing::info!("open files: {before} -> {after}");

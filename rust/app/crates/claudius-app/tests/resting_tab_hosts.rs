@@ -729,3 +729,49 @@ fn closing_the_last_tab_resets_the_box() {
     assert!(!running(cx));
     assert_eq!(cx.read(|cx| box_of(shell.read(cx), cx).1), "");
 }
+
+/// GP05: each draw and each key reads a resting tab's state several times; it
+/// is copied once, not at each read. Nor does a draw copy every workspace.
+#[test]
+fn keys_and_draws_dont_copy_a_resting_tabs_state_again() {
+    use claudius_app::status::{resting_merges, workspace_entries_made};
+    let server = server(None);
+    // The page lists a session, which the tab's picture hasn't.
+    server.answer(|r| {
+        let list = r.method == "GET" && r.url == "/api/sessions";
+        list.then(|| {
+            (
+                200,
+                json!([{ "id": "other", "status": "idle", "cwd": "/r" }]),
+            )
+        })
+    });
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    assert!(is_resting(&shell, cx));
+    wait(cx, "the page's list in the tab's state", |_| {
+        resting_merges() > 0
+    });
+    a_moment(cx);
+    let draw = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    };
+    let before = resting_merges();
+    for _ in 0..10 {
+        cx.simulate_keystrokes("x");
+        draw(cx);
+    }
+    assert!(is_resting(&shell, cx));
+    let copies = resting_merges() - before;
+    assert!(copies <= 1, "{copies} copies");
+
+    assert!(cx.read(|cx| shell.read(cx).state().workspaces().len()) > 1);
+    let before = workspace_entries_made();
+    (0..10).for_each(|_| draw(cx));
+    // The chat's own, each time.
+    let copies = workspace_entries_made() - before;
+    assert!((1..=10).contains(&copies), "{copies} copies");
+}

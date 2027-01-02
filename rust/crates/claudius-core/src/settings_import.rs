@@ -6,9 +6,11 @@
 //! `~/.claude/.claudius/imports/<importId>.json`
 //! (`JSON.stringify(session, null, 2)` + a newline, written tmp + rename):
 //! step 0 merges the four system files (and restores bundled
-//! customizations), then each workspace is committed in turn, pausing on a
-//! hazard (`missing_root`, `not_a_directory`, `id_collision`,
-//! `path_collision`) until the caller's decision arrives. The file is
+//! customizations), then each workspace is committed in turn. A hazard
+//! (`missing_root`, `not_a_directory`, `id_collision`, `path_collision`)
+//! pauses until the caller's decision arrives. Every question is asked
+//! before the first write ([`open_question`]; the TS writes up to each one),
+//! so a cancelled import leaves every file as it was (GF698). The file is
 //! removed on `done`, and on `cancelImport`; one left unfinished for a day
 //! goes at the next start or import ([`drop_left_imports`]).
 //!
@@ -562,9 +564,52 @@ fn merge_system(bundle: Option<&Value>) -> Result<Vec<(&'static str, String)>, T
 
     let list = member(bundle, "customizations")?.cloned();
     if list.as_ref().is_some_and(js::truthy) && js_length(list.as_ref()).is_some_and(|n| n > 0.0) {
-        restore_customizations(list.as_ref())?;
+        restore_customizations(list.as_ref(), true)?;
     }
     Ok(notes)
+}
+
+/// The backup's install-wide parts that [`merge_system`] writes, as JS's
+/// `if (sys.…)` reads them.
+fn system_part<'a>(bundle: Option<&'a Value>, key: &str) -> Option<&'a Value> {
+    opt(opt(bundle, "system"), key).filter(|v| js::truthy(v))
+}
+
+/// [`merge_system`] would write nothing (and not throw).
+fn nothing_to_merge(bundle: Option<&Value>) -> bool {
+    let keys = [
+        "userSettings",
+        "customizeSettings",
+        "updaterSettings",
+        "keybindings",
+    ];
+    opt(bundle, "system").is_some_and(Value::is_object)
+        && keys.iter().all(|k| system_part(bundle, k).is_none())
+        && match opt(bundle, "customizations") {
+            None => true,
+            Some(Value::Array(list)) => list.is_empty(),
+            Some(_) => false,
+        }
+}
+
+/// What [`merge_system`] throws for the files here and the backup as they
+/// are, before anybody is asked anything.
+fn check_system(bundle: Option<&Value>) -> Result<(), Thrown> {
+    member(member(bundle, "system")?, "userSettings")?;
+    if system_part(bundle, "userSettings").is_some() {
+        settings::read_for_save(Scope::User, "").map_err(thrown)?;
+    }
+    if system_part(bundle, "customizeSettings").is_some() {
+        customize_settings::get_settings().map_err(anyhow_thrown)?;
+    }
+    if system_part(bundle, "keybindings").is_some() {
+        keybindings::read_keybindings(&paths::home_dir().to_string_lossy())?;
+    }
+    let list = opt(bundle, "customizations");
+    if list.is_some_and(js::truthy) && js_length(list).is_some_and(|n| n > 0.0) {
+        restore_customizations(list, false)?;
+    }
+    Ok(())
 }
 
 /// "left out: verbose must be true or false".
@@ -626,7 +671,9 @@ fn valid_cust_id(id: &str) -> bool {
 /// `restoreCustomizations(customizations)`. The TS runs these through
 /// `Promise.all`, whose interleaved `index.json` read-modify-writes lose
 /// all but one record; here they run in order, so each lands.
-fn restore_customizations(list: Option<&Value>) -> Result<(), Thrown> {
+///
+/// Without `write`, only what would throw before anything is written.
+fn restore_customizations(list: Option<&Value>, write: bool) -> Result<(), Thrown> {
     let Some(Value::Array(items)) = list else {
         return Err(Thrown::type_error("customizations.map is not a function"));
     };
@@ -653,9 +700,11 @@ fn restore_customizations(list: Option<&Value>) -> Result<(), Thrown> {
         }
         let id = id.as_ref().and_then(Value::as_str).unwrap_or_default();
 
-        store
-            .upsert_customization_record(meta.as_ref().unwrap_or(&Value::Null))
-            .map_err(|e| Thrown::error(e.to_string()))?;
+        if write {
+            store
+                .upsert_customization_record(meta.as_ref().unwrap_or(&Value::Null))
+                .map_err(|e| Thrown::error(e.to_string()))?;
+        }
 
         let src_dir = store.customization_src_dir(id);
         let Some(Value::Array(files)) = published.as_ref() else {
@@ -684,7 +733,9 @@ fn restore_customizations(list: Option<&Value>) -> Result<(), Thrown> {
             let joined = node_path::join(&[&src_dir, rel]);
             let target =
                 safe_path::assert_within(&src_dir, &joined).map_err(Thrown::path_injection)?;
-            node_fs::sys::mkdir_recursive(Path::new(&node_path::dirname(&target)))?;
+            if write {
+                node_fs::sys::mkdir_recursive(Path::new(&node_path::dirname(&target)))?;
+            }
             // `writeFile(target, content, "utf-8")` takes a string or any
             // iterable (an array: each chunk through `Buffer.from`); the
             // rest is refused before the file is opened.
@@ -725,6 +776,12 @@ fn restore_customizations(list: Option<&Value>) -> Result<(), Thrown> {
                     return Err(err.into());
                 }
                 return Err(Thrown::path_injection("path escapes base directory"));
+            }
+            if !write {
+                for chunk in &chunks {
+                    buffer_from(chunk)?;
+                }
+                continue;
             }
             // Resolved against `src_dir` and checked right above the write.
             if !sink.starts_with(&format!("{src_dir}/")) {
@@ -1172,8 +1229,10 @@ pub fn get_import_progress(import_id: &str) -> Result<Option<Value>, Thrown> {
     advance(import_id).map(Some)
 }
 
-/// `cancelImport(importId)`.
+/// `cancelImport(importId)`. Not while a step runs, which would write the
+/// file again.
 pub fn cancel_import(import_id: &str) {
+    let _step = STEP.lock().unwrap_or_else(PoisonError::into_inner);
     delete_session(import_id);
 }
 
@@ -1203,10 +1262,11 @@ pub fn resolve(import_id: &str, ws_index: f64, decision: &Value) -> Result<Value
     };
     // A repeated answer to a question that is done: the one that is open now
     // comes back, and its own answer isn't touched (GF791).
-    if opt(Some(&session), "cursor")
-        .and_then(Value::as_f64)
-        .is_some_and(|cursor| ws_index < cursor)
-    {
+    let open = match open_question(&session) {
+        Ok(Some(open)) => Some(open.ws_index),
+        _ => opt(Some(&session), "cursor").and_then(Value::as_f64),
+    };
+    if open.is_some_and(|open| ws_index < open) {
         return advance(import_id);
     }
     if kind_is(Some(decision), "heal")
@@ -1336,9 +1396,191 @@ fn advance(import_id: &str) -> Result<Value, Thrown> {
     }
 }
 
+/// What the import does with one workspace of the backup.
+enum Step {
+    Skip,
+    Ask(Hazard),
+    Write {
+        root_path: String,
+        collision: Collision,
+        /// The workspace the question named.
+        shown: Option<Value>,
+        new_name: Option<Value>,
+    },
+}
+
+/// The next step for `ws`, answered with `decision`, where the workspaces
+/// here are `existing`.
+fn next_step(
+    ws: Option<&Value>,
+    decision: Option<&Value>,
+    existing: &[Value],
+) -> Result<Step, Thrown> {
+    if kind_is(decision, "skip") {
+        return Ok(Step::Skip);
+    }
+    let meta = member(ws, "meta")?;
+    // The folder picked before a question about the same id still counts.
+    let requested = match opt(decision, "newRootPath") {
+        Some(p) => Some(p.clone()),
+        None => member(meta, "rootPath")?.cloned(),
+    };
+    let (root_path, hazard) = match assert_absolute_user_path(requested.as_ref()) {
+        Ok(p) => {
+            let hazard = detect_hazard(meta, &p, existing)?;
+            (p, hazard)
+        }
+        Err(why) => (String::new(), Some(Hazard::BadRoot(why.to_owned()))),
+    };
+    let overwrite = kind_is(decision, "overwrite");
+    let rename = kind_is(decision, "rename");
+    let shown = match &hazard {
+        Some(Hazard::IdCollision(w) | Hazard::PathCollision(w)) => Some(w.clone()),
+        _ => None,
+    };
+    let collides = shown.is_some();
+    // "Overwrite local" updates the workspace here where it is: the
+    // backup's settings go into its own folder, unless another one was
+    // picked (GF698; the TS moves it to the backup's).
+    let own = (shown.as_ref())
+        .filter(|_| overwrite && opt(decision, "newRootPath").is_none())
+        .and_then(|w| w.get("rootPath")?.as_str().map(str::to_owned));
+    let gone = own.as_ref().is_some_and(|p| !Path::new(p).is_dir());
+    let root_path = own.unwrap_or(root_path);
+    // Before anything of this workspace is written (GF1040).
+    let hazard = match hazard {
+        None => bad_settings(ws, &root_path)?,
+        Some(_) if gone => Some(Hazard::BadRoot(format!("its folder {root_path} is gone"))),
+        Some(_) if collides && (overwrite || rename) => bad_settings(ws, &root_path)?.or(hazard),
+        hazard => hazard,
+    };
+    let (collision, shown, new_name) = match hazard {
+        None => (Collision::Create, None, None),
+        // Its earlier answer doesn't fit this question: ask.
+        Some(h @ (Hazard::BadRoot(_) | Hazard::BadSettings(_))) => return Ok(Step::Ask(h)),
+        Some(_) if overwrite => (Collision::Update, shown, None),
+        Some(_) if rename => (Collision::Rename, None, opt(decision, "newName").cloned()),
+        Some(h) => return Ok(Step::Ask(h)),
+    };
+    Ok(Step::Write {
+        root_path,
+        collision,
+        shown,
+        new_name,
+    })
+}
+
+/// The backup's workspace at `i`, and the answer given for it.
+fn entry_at(session: &Value, i: f64) -> Result<(Option<&Value>, Option<&Value>), Thrown> {
+    let list = member(opt(Some(session), "bundle"), "workspaces")?;
+    let ws = index_of(list, i);
+    let meta_id = member(member(ws, "meta")?, "id")?;
+    let decision = member(opt(Some(session), "decisions"), &text(meta_id))?;
+    Ok((ws, decision))
+}
+
+/// A question nobody answered yet.
+struct Question {
+    hazard: Hazard,
+    ws_index: f64,
+}
+
+/// The first open question of all that is left to import, as if what comes
+/// before it were done. Writes nothing.
+fn open_question(session: &Value) -> Result<Option<Question>, Thrown> {
+    let list = member(opt(Some(session), "bundle"), "workspaces")?;
+    let total = length_of(list)?.unwrap_or(0.0);
+    let cursor = opt(Some(session), "cursor").and_then(Value::as_f64);
+    let mut ws_index = cursor.unwrap_or(f64::NAN);
+    let mut existing = workspaces::list_raw().map_err(|e| Thrown::error(e.to_string()))?;
+    while ws_index < total {
+        let (ws, decision) = entry_at(session, ws_index)?;
+        match next_step(ws, decision, &existing)? {
+            Step::Skip => {}
+            Step::Ask(hazard) => return Ok(Some(Question { hazard, ws_index })),
+            Step::Write {
+                root_path,
+                collision,
+                shown,
+                new_name,
+            } => {
+                let name = match new_name.filter(|v| !v.is_null()) {
+                    Some(name) => name,
+                    None => json!(text(member(member(ws, "meta")?, "name")?)),
+                };
+                let id = shown.as_ref().and_then(|w| w.get("id"));
+                let here = (existing.iter_mut())
+                    .find(|w| collision == Collision::Update && id.is_some() && w.get("id") == id);
+                match here {
+                    Some(here) => {
+                        here["name"] = name;
+                        here["rootPath"] = json!(root_path);
+                    }
+                    // It gets its id once it is made.
+                    None => existing.push(json!({
+                        "id": format!("new-{}", js::number_to_string(ws_index)),
+                        "icon": workspaces::default_letter_icon(name.as_str().unwrap_or(""), ""),
+                        "name": name,
+                        "rootPath": root_path,
+                    })),
+                }
+            }
+        }
+        ws_index += 1.0;
+    }
+    Ok(None)
+}
+
+/// `{state: "paused", …}` for `open`. `nothingWritten` isn't the TS's: a
+/// cancel leaves everything as it was.
+fn paused(session: &Value, import_id: &str, open: &Question) -> Result<Value, Thrown> {
+    let bundle = opt(Some(session), "bundle");
+    let log = opt(Some(session), "log");
+    let cursor = opt(Some(session), "cursor").and_then(Value::as_f64);
+    let cursor = cursor.unwrap_or(f64::NAN);
+    let total = length_of(member(bundle, "workspaces")?)?.unwrap_or(0.0);
+    let (ws, _) = entry_at(session, open.ws_index)?;
+    let meta = member(ws, "meta")?.unwrap_or(&Value::Null);
+    let mut paused = Map::new();
+    paused.insert("state".into(), json!("paused"));
+    paused.insert("importId".into(), json!(import_id));
+    paused.insert("processed".into(), crate::js_num(cursor));
+    paused.insert("total".into(), crate::js_num(total));
+    paused.insert(
+        "pause".into(),
+        shape_pause(&open.hazard, open.ws_index, meta),
+    );
+    if let Some(log) = log {
+        paused.insert("log".into(), log.clone());
+    }
+    let merged = opt(Some(session), "systemDone").is_some_and(js::truthy);
+    if cursor == 0.0
+        && log
+            .and_then(Value::as_array)
+            .is_none_or(|log| log.is_empty())
+        && (!merged || nothing_to_merge(bundle))
+    {
+        paused.insert("nothingWritten".into(), json!(true));
+    }
+    Ok(Value::Object(paused))
+}
+
 /// The body of `advance`'s `try`.
 fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
-    if !opt(Some(session), "systemDone").is_some_and(js::truthy) {
+    let merged = |session: &Value| opt(Some(session), "systemDone").is_some_and(js::truthy);
+    if !merged(session) && nothing_to_merge(opt(Some(session), "bundle")) {
+        set(session, "systemDone", json!(true));
+        write_session(session)?;
+    }
+    // Every question first (GF698). A backup that can't be read to its end
+    // fails below, where the TS does.
+    if let Ok(Some(open)) = open_question(session) {
+        if !merged(session) {
+            check_system(opt(Some(session), "bundle"))?;
+        }
+        return paused(session, import_id, &open);
+    }
+    if !merged(session) {
         for (what, note) in merge_system(opt(Some(session), "bundle"))? {
             push_log(
                 session,
@@ -1350,9 +1592,7 @@ fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
     }
 
     loop {
-        let bundle = member(Some(session), "bundle")?.cloned();
-        let list = member(bundle.as_ref(), "workspaces")?.cloned();
-        let total = length_of(list.as_ref())?;
+        let total = length_of(member(opt(Some(session), "bundle"), "workspaces")?)?;
         let cursor = opt(Some(session), "cursor")
             .and_then(Value::as_f64)
             .unwrap_or(f64::NAN);
@@ -1361,118 +1601,38 @@ fn run(session: &mut Value, import_id: &str) -> Result<Value, Thrown> {
         if !matches!(cursor.partial_cmp(&total), Some(std::cmp::Ordering::Less)) {
             break;
         }
-        let ws_index = cursor;
-        let ws = index_of(list.as_ref(), ws_index).cloned();
-        let meta_id = member(member(ws.as_ref(), "meta")?, "id")?.cloned();
-        let decision = member(opt(Some(session), "decisions"), &text(meta_id.as_ref()))?.cloned();
-        let decision = decision.as_ref();
-
-        if kind_is(decision, "skip") {
-            push_log(
-                session,
-                json!({
-                    "wsIndex": crate::js_num(ws_index),
-                    "workspaceId": meta_id.clone().unwrap_or(Value::Null),
-                    "action": "skipped",
-                }),
-            )?;
-            bump(session, cursor);
-            write_session(session)?;
-            continue;
-        }
-
-        // The folder picked before a question about the same id still counts.
-        let requested = match opt(decision, "newRootPath") {
-            Some(p) => Some(p.clone()),
-            None => member(member(ws.as_ref(), "meta")?, "rootPath")?.cloned(),
-        };
         let existing = workspaces::list_raw().map_err(|e| Thrown::error(e.to_string()))?;
-        let meta = member(ws.as_ref(), "meta")?.cloned();
-        let (root_path, hazard) = match assert_absolute_user_path(requested.as_ref()) {
-            Ok(p) => {
-                let hazard = detect_hazard(meta.as_ref(), &p, &existing)?;
-                (p, hazard)
+        let (ws, decision) = entry_at(session, cursor)?;
+        let entry = match next_step(ws, decision, &existing)? {
+            // Something changed here since the questions were asked.
+            Step::Ask(hazard) => {
+                let ws_index = cursor;
+                return paused(session, import_id, &Question { hazard, ws_index });
             }
-            Err(why) => (String::new(), Some(Hazard::BadRoot(why.to_owned()))),
-        };
-        let answered = kind_is(decision, "overwrite") || kind_is(decision, "rename");
-        let collides = matches!(
-            hazard,
-            Some(Hazard::IdCollision(_) | Hazard::PathCollision(_))
-        );
-        let shown = match &hazard {
-            Some(Hazard::IdCollision(w) | Hazard::PathCollision(w)) => Some(w.clone()),
-            _ => None,
-        };
-        // "Overwrite local" updates the workspace here where it is: the
-        // backup's settings go into its own folder, unless another one was
-        // picked (GF698; the TS moves it to the backup's).
-        let own = (shown.as_ref())
-            .filter(|_| kind_is(decision, "overwrite") && opt(decision, "newRootPath").is_none())
-            .and_then(|w| w.get("rootPath")?.as_str().map(str::to_owned));
-        let gone = own.as_ref().is_some_and(|p| !Path::new(p).is_dir());
-        let root_path = own.unwrap_or(root_path);
-        // Before anything of this workspace is written (GF1040).
-        let hazard = match hazard {
-            None => bad_settings(ws.as_ref(), &root_path)?,
-            Some(_) if gone => Some(Hazard::BadRoot(format!("its folder {root_path} is gone"))),
-            Some(_) if collides && answered => bad_settings(ws.as_ref(), &root_path)?.or(hazard),
-            hazard => hazard,
-        };
-        let blocked = matches!(hazard, Some(Hazard::BadRoot(_) | Hazard::BadSettings(_)));
-
-        if let Some(hazard) = hazard {
-            if blocked {
-                // Its earlier answer doesn't fit this question: ask.
-            } else if kind_is(decision, "overwrite") {
-                let mut entry = commit_workspace(
-                    ws.as_ref(),
-                    &root_path,
-                    Collision::Update,
-                    shown.as_ref(),
-                    None,
-                )?;
-                entry.insert("wsIndex".into(), crate::js_num(ws_index));
-                push_log(session, Value::Object(entry))?;
-                bump(session, cursor);
-                write_session(session)?;
-                continue;
-            } else if kind_is(decision, "rename") {
-                let new_name = opt(decision, "newName").cloned();
-                let mut entry = commit_workspace(
-                    ws.as_ref(),
-                    &root_path,
-                    Collision::Rename,
-                    None,
-                    new_name.as_ref(),
-                )?;
-                entry.insert("wsIndex".into(), crate::js_num(ws_index));
-                push_log(session, Value::Object(entry))?;
-                bump(session, cursor);
-                write_session(session)?;
-                continue;
+            Step::Skip => {
+                let meta_id = member(member(ws, "meta")?, "id")?;
+                json!({
+                    "wsIndex": crate::js_num(cursor),
+                    "workspaceId": meta_id.cloned().unwrap_or(Value::Null),
+                    "action": "skipped",
+                })
             }
-            let mut paused = Map::new();
-            paused.insert("state".into(), json!("paused"));
-            paused.insert("importId".into(), json!(import_id));
-            paused.insert("processed".into(), crate::js_num(cursor));
-            paused.insert("total".into(), crate::js_num(total));
-            paused.insert(
-                "pause".into(),
-                shape_pause(&hazard, ws_index, meta.as_ref().unwrap_or(&Value::Null)),
-            );
-            if let Some(log) = opt(Some(session), "log").cloned() {
-                paused.insert("log".into(), log);
+            Step::Write {
+                root_path,
+                collision,
+                shown,
+                new_name,
+            } => {
+                let mut entry =
+                    commit_workspace(ws, &root_path, collision, shown.as_ref(), new_name.as_ref())?;
+                entry.insert("wsIndex".into(), crate::js_num(cursor));
+                if collision == Collision::Create && kind_is(decision, "heal") {
+                    entry.insert("action".into(), json!("healed"));
+                }
+                Value::Object(entry)
             }
-            return Ok(Value::Object(paused));
-        }
-
-        let mut entry = commit_workspace(ws.as_ref(), &root_path, Collision::Create, None, None)?;
-        entry.insert("wsIndex".into(), crate::js_num(ws_index));
-        if kind_is(decision, "heal") {
-            entry.insert("action".into(), json!("healed"));
-        }
-        push_log(session, Value::Object(entry))?;
+        };
+        push_log(session, entry)?;
         bump(session, cursor);
         write_session(session)?;
     }

@@ -822,6 +822,24 @@ fn sync_motion_setting(shell: &mut Shell, cx: &mut Context<Shell>) {
     }));
 }
 
+/// A focus handle per tab, made and dropped only when the tabs change.
+fn sync_tab_focus(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let state = &shell.state;
+    let strip = state.chat_workspace().and_then(|ws| state.strip(&ws.id));
+    let tabs = strip.map(|s| s.tabs()).unwrap_or_default();
+    let focus = &mut shell.chrome.tab_focus;
+    if focus.len() == tabs.len() && tabs.iter().all(|id| focus.contains_key(id)) {
+        return;
+    }
+    let ids: std::collections::HashSet<&String> = tabs.iter().collect();
+    focus.retain(|id, _| ids.contains(id));
+    for id in tabs {
+        if !focus.contains_key(id) {
+            focus.insert(id.clone(), cx.focus_handle().tab_stop(true));
+        }
+    }
+}
+
 /// On each render (React's render-time "previous value" checks): a moved
 /// pathname closes the drawer, the glyph's ticker follows `running`, and
 /// a new chat cwd reads the reduced-motion setting again.
@@ -841,15 +859,7 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
             first: cx.focus_handle().tab_stop(true),
         });
     }
-    let ids = shell.strip_ids();
-    shell.chrome.tab_focus.retain(|id, _| ids.contains(id));
-    for id in ids {
-        shell
-            .chrome
-            .tab_focus
-            .entry(id)
-            .or_insert_with(|| cx.focus_handle().tab_stop(true));
-    }
+    sync_tab_focus(shell, cx);
     sync_motion_setting(shell, cx);
     let running = shell.chat_pending();
     let glyph = &mut shell.chrome.glyph;
