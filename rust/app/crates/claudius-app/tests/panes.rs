@@ -1230,6 +1230,36 @@ fn shows_its_own_notices(
     };
     wait(cx, "the to-dos cleared", |_| cleared(B));
     assert!(!cleared(A));
+    // The survey (GF1125): answered from here, for this session.
+    chat.act(|s, _| {
+        s.feedback_survey = obj(json!({"id": "f1"}));
+        Vec::new()
+    });
+    wait(cx, "the survey", |cx| {
+        cx.debug_bounds("feedback-banner").is_some()
+    });
+    click(cx, "feedback-comment-input");
+    cx.simulate_input("good");
+    click(cx, "feedback-thumbs-up");
+    click(cx, "feedback-send");
+    wait(cx, "the survey's answer", |cx| {
+        cx.debug_bounds("feedback-open-issue").is_some()
+    });
+    let sent = server.seen("POST", "/api/feedback");
+    assert_eq!(sent.len(), 1);
+    let body = &sent[0].body;
+    assert_eq!(
+        (&body["sessionId"], &body["rating"]),
+        (&json!(B), &json!("up"))
+    );
+    assert_eq!(body["comment"], "good");
+    let x = cx.debug_bounds("feedback-dismiss").unwrap();
+    let row = cx.debug_bounds("feedback-banner-fail").unwrap();
+    assert!(x.right() <= row.right(), "{x:?} is in {row:?}");
+    click(cx, "feedback-dismiss");
+    wait(cx, "the survey gone", |cx| {
+        cx.debug_bounds("feedback-banner-fail").is_none()
+    });
     // Asked for the pane's own session, too.
     wait(cx, "the memory notice", |cx| {
         cx.debug_bounds("memory-index-limit-notice").is_some()

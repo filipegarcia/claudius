@@ -728,6 +728,10 @@ impl Shell {
             Some(ChatEffect::UnhandledRejection { error }) => {
                 eprintln!("[split-chat] unhandled rejection: {error}")
             }
+            // The banners' (the survey's reply).
+            Some(e @ ChatEffect::ActionResolved { .. }) => {
+                crate::chat_surface_banners::on_action_resolved(self, PaneId::Split, &e, cx);
+            }
             Some(_) => {}
         }
     }

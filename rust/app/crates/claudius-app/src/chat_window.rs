@@ -847,6 +847,11 @@ impl DetachedChatWindow {
             Some(ChatEffect::UnhandledRejection { error }) => {
                 eprintln!("[chat-window] unhandled rejection: {error}")
             }
+            // The banners' (the survey's reply).
+            Some(e @ ChatEffect::ActionResolved { .. }) => self.ask_shell(
+                move |s, at, _, cx| crate::chat_surface_banners::on_action_resolved(s, at, &e, cx),
+                cx,
+            ),
             Some(_) => {}
         }
     }
@@ -1191,7 +1196,7 @@ impl Render for DetachedChatWindow {
                 .size_full()
                 .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
                 .children(prompts.map(|p| p.banner.clone()))
-                .children(crate::notice_host::above(&pane, &host, cx))
+                .children(crate::notice_host::above(&pane, &host, window, cx))
                 .child(
                     div()
                         .flex()
@@ -1625,6 +1630,7 @@ impl Shell {
         }
         crate::notifications::sync(self, cx);
         crate::chat_banners::sync_pane_notices(self, at, cx);
+        crate::chat_surface_banners::sync_feedback(self, at, window, cx);
         let facts = NoticeFacts::of(self, &pane);
         let zen = self.state.focus() == crate::nav::FocusLevel::Zen;
         let size = self.chat_size();

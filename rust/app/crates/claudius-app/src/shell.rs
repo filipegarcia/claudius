@@ -2841,7 +2841,7 @@ impl Shell {
             }
             // Only of a call nobody waits on (GF178): the banners'.
             Some(e @ ChatEffect::ActionResolved { .. }) => {
-                crate::chat_surface_banners::on_action_resolved(self, &e, cx);
+                crate::chat_surface_banners::on_action_resolved(self, PaneId::Main, &e, cx);
             }
             Some(ChatEffect::SeedElsewhere { session }) => {
                 let effects = self.state.add_tab_in(ws, &session);

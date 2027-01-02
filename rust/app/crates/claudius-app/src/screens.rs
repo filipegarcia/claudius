@@ -497,10 +497,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 cx,
             ))
             .children(crate::notice_host::todos(&pane, &host))
-            .children(
-                crate::chat_surface_banners::feedback_banner_el(this, window, cx)
-                    .map(|e| e.pane("feedback-banner")),
-            )
+            .children(crate::notice_host::feedback(&host, window, cx))
             .children(crate::notice_host::nudges(&pane, &host))
             // The notice panels (U04m).
             .children(crate::chat_banners::notice_panels_el(&pane, &host))
@@ -835,7 +832,7 @@ pub(crate) fn pane_title(this: &Shell, session_id: Option<&str>) -> String {
 fn split_chat(
     this: &Shell,
     c: &Colors,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     // A session that can't start says why.
@@ -879,7 +876,7 @@ fn split_chat(
             .size_full()
             .child(crate::chat_surface_banners::loading_bar_el(&pane, &host))
             .children(prompts.as_ref().map(|p| p.banner.clone()))
-            .children(crate::notice_host::above(&pane, &host, cx))
+            .children(crate::notice_host::above(&pane, &host, window, cx))
             .child(
                 div()
                     .flex()
