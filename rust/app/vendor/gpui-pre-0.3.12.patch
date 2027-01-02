@@ -1097,12 +1097,10 @@
  
  use self::a11y::A11y;
  #[cfg(not(target_family = "wasm"))]
-@@ -1071,6 +1074,36 @@
-     dispatch_tree_index: usize,
-     accessed_element_states_index: usize,
+@@ -1073,6 +1076,36 @@
      line_layout_index: LineLayoutIndex,
-+}
-+
+ }
+ 
 +/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct TabStopAnchor(usize);
@@ -1131,9 +1129,11 @@
 +    /// from the innermost one still drawn, so the window's bindings (gpui-kit
 +    /// `Root`'s Tab) still match.
 +    ancestors: SmallVec<[crate::DispatchMark; 8]>,
- }
- 
++}
++
  #[derive(Clone, Default)]
+ pub(crate) struct PaintIndex {
+     scene_index: usize,
 @@ -1267,6 +1300,8 @@
      modifiers: Modifiers,
      capslock: Capslock,
@@ -1345,10 +1345,12 @@
              pending_input: None,
              pending_modifier: ModifierState::default(),
              pending_input_observers: SingleSubscriberSet::new(),
-@@ -2490,6 +2653,16 @@
+@@ -2488,6 +2651,16 @@
+                 break;
+             }
          }
-     }
- 
++    }
++
 +    /// Claudius GP33: whether the view, or one drawn inside it last, was
 +    /// notified since this draw began.
 +    pub(crate) fn changed_in_draw(&self, view: EntityId) -> bool {
@@ -1357,11 +1359,9 @@
 +        changed
 +            .iter()
 +            .any(|&id| tree.view_path_reversed(id).any(|v| v == view))
-+    }
-+
+     }
+ 
      pub(crate) fn refresh_visibility(&mut self, cx: &mut App) {
-         let visibility = self.platform_window.visibility();
-         if self.visibility != visibility {
 @@ -2499,6 +2672,7 @@
              self.visibility_observers
                  .clone()
@@ -1736,7 +1736,7 @@
      }
  
      /// Returns the client_inset value by [`Self::set_client_inset`].
-@@ -3331,10 +3725,51 @@
+@@ -3331,8 +3725,49 @@
      /// Overrides the display scale factor for tests.
      #[cfg(any(test, feature = "test-support"))]
      pub fn set_scale_factor(&mut self, scale_factor: f32) {
@@ -1744,8 +1744,8 @@
 +        // Claudius U18a1: the display's, under the window's zoom.
 +        self.scale_factor = scale_factor * self.zoom_factor;
          self.refresh();
-     }
- 
++    }
++
 +    /// Claudius U18a1: the window's zoom (Chromium's page zoom, Electron's
 +    /// `webContents.zoomFactor`); 1.0 unless [`Self::set_zoom_factor`]
 +    /// changed it.
@@ -1784,11 +1784,9 @@
 +        }
 +        self.bounds_changed(cx);
 +        self.invalidate_character_coordinates();
-+    }
-+
+     }
+ 
      /// The size of an em for the base font of the application. Adjusting this value allows the
-     /// UI to scale, just like zooming a web page.
-     pub fn rem_size(&self) -> Pixels {
 @@ -3748,10 +4183,23 @@
          let previous_focus_path = self.rendered_frame.focus_path();
          let previous_window_active = self.rendered_frame.window_active;
@@ -1943,14 +1941,14 @@
 +    /// document's order. Valid for the frame it was taken in.
 +    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
 +        TabStopAnchor(self.next_frame.tab_stops.anchor())
-     }
- 
++    }
++
 +    /// Whether a Tab stop other than `except` was painted since this frame's
 +    /// anchor. Includes reused paint and uses paint order even for anchored stops.
 +    pub fn has_tab_stop_since(&self, anchor: TabStopAnchor, except: Option<&FocusHandle>) -> bool {
 +        self.next_frame.tab_stops.has_stop_since(anchor.0, except)
-+    }
-+
+     }
+ 
 +    /// Executes the given closure with its tab stops ordered at `anchor`
 +    /// (see [`Self::tab_stop_anchor`]); with `None`, where they're painted.
 +    pub fn with_tab_stop_anchor<R>(
@@ -1970,23 +1968,21 @@
      /// Executes the given closure within the context of a tab group.
      #[inline]
      pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
-@@ -5316,68 +5880,18 @@
-             return Ok(());
-         }
+@@ -5318,66 +5882,16 @@
          if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
-+            return Ok(());
-+        }
-+        // Claudius GF911: one that fits no texture isn't drawn.
-+        let full = data.size(frame_index);
-+        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
              return Ok(());
          }
- 
+-
 -        let params = RenderImageParams {
 -            image_id: data.id,
 -            frame_index,
 -        };
--
++        // Claudius GF911: one that fits no texture isn't drawn.
++        let full = data.size(frame_index);
++        if full.width.0 > crate::MAX_TILE_SIDE || full.height.0 > crate::MAX_TILE_SIDE {
++            return Ok(());
++        }
+ 
 -        let tile = self
 -            .sprite_atlas
 -            .get_or_insert_with(params.into(), &mut || {
@@ -2140,7 +2136,17 @@
      }
  
      /// Sets the key context for the current element. This context will be used to translate
-@@ -6358,8 +6930,12 @@
+@@ -5874,6 +6446,9 @@
+         self.last_input_modality = match &event {
+             PlatformInput::KeyDown(_) => InputModality::Keyboard,
+             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
++            // Claudius GF75: a file dragged in from another app is the pointer's
++            // too. After a key, it was over nothing, and a drop did nothing.
++            PlatformInput::FileDrop(_) => InputModality::Mouse,
+             PlatformInput::Touch(_) => InputModality::Touch,
+             _ => self.last_input_modality,
+         };
+@@ -6358,8 +6933,12 @@
          let input_preference = self.input_preference(event, cx);
  
          cx.propagate_event = true;
@@ -2153,7 +2159,7 @@
              input_preference,
              self.context_stack(),
              cx,
-@@ -6759,9 +7335,30 @@
+@@ -6759,9 +7338,30 @@
                      .dispatch_tree
                      .focusable_node_id(focus_id)
              })
@@ -2184,12 +2190,10 @@
      fn dispatch_action_on_node(
          &mut self,
          node_id: DispatchNodeId,
-@@ -7320,6 +7917,43 @@
-             .entry(node_id)
-             .or_default()
+@@ -7322,7 +7922,44 @@
              .push((action, Box::new(listener)));
-+    }
-+
+     }
+ 
 +    /// Claudius GF925: the accessibility nodes made in `f` can be scrolled
 +    /// into view by `reveal`. It is given a target in the window (what the
 +    /// area inside this one shows of it), scrolls the least it can, and
@@ -2212,7 +2216,7 @@
 +        result
 +    }
 +
-+    #[cfg(not(target_family = "wasm"))]
+     #[cfg(not(target_family = "wasm"))]
 +    fn reveal_a11y_node(&mut self, node_id: accesskit::NodeId, cx: &mut App) {
 +        let Some((rect, scroller)) = self.a11y.nodes.scrolled.get(&node_id).cloned() else {
 +            return;
@@ -2225,10 +2229,13 @@
 +            target = (scroller.reveal)(target, self, cx);
 +            next = scroller.parent.clone();
 +        }
-     }
- 
-     #[cfg(not(target_family = "wasm"))]
-@@ -7339,38 +7973,26 @@
++    }
++
++    #[cfg(not(target_family = "wasm"))]
+     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
+         // Take listeners out temporarily so the closures can borrow Window
+         // mutably, then restore them afterward.
+@@ -7339,38 +7976,26 @@
                  .action_listeners
                  .insert(request.target_node, listeners);
              if matched {
@@ -2275,10 +2282,13 @@
              }
              accesskit::Action::Blur => {
                  self.blur(cx);
-@@ -7655,6 +8277,77 @@
-     }
- }
- 
+@@ -7652,6 +8277,77 @@
+ impl From<u64> for WindowId {
+     fn from(value: u64) -> Self {
+         WindowId(slotmap::KeyData::from_ffi(value))
++    }
++}
++
 +/// The texture of a picture's frame.
 +fn image_tile(
 +    atlas: &dyn PlatformAtlas,
@@ -2347,12 +2357,9 @@
 +            },
 +            ..tile
 +        }
-+    }
-+}
-+
- /// A handle to a window with a specific root view type.
- /// Note that this does not keep the window alive on its own.
- #[derive(Deref, DerefMut)]
+     }
+ }
+ 
 --- a/src/text_system/line_wrapper.rs
 +++ b/src/text_system/line_wrapper.rs
 @@ -542,11 +542,107 @@

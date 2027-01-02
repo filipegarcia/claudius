@@ -464,6 +464,10 @@ no platform does, so a fault that shows only while the window is hidden went
 unseen. GF670 adds `Window::painted_scene`, in tests, which
 `claudius_a11y::redraw` compares before and after a forced draw.
 
+GF75 counts a file dragged in from another app as the pointer's input
+(`Window::dispatch_event`): after a key it was over no element, and the drop
+was lost. `crates/claudius-composer/tests/attach_view.rs` checks it.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

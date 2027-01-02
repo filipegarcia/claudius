@@ -852,9 +852,7 @@ fn a_file_dropped_into_a_bash_command_focuses_the_box() {
     cx.simulate_keystrokes("! c a t");
     settle(cx);
     cx.update(|window, cx| window.blur(cx));
-    // The pointer comes back from the Finder: after a key, GPUI takes a drop
-    // only once the pointer has moved.
-    cx.simulate_mouse_move(gpui::point(px(1.), px(1.)), None, Modifiers::default());
+    // Straight from the Finder: no move of the pointer after the last key.
     drop_files(cx, vec![notes]);
     assert_eq!(box_text(&view, cx), "!cat notes.txt ");
     cx.simulate_keystrokes("x");
