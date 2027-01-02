@@ -33,8 +33,8 @@ use claudius_client::sdk_filters::is_real_user_display_message;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::TaskInfo;
 use claudius_client::{
-    DisplayBlock, DisplayMessage, RateLimitHit, RateLimitInfo, Role, SubagentRetry, SystemEntry,
-    SystemEntryKind,
+    AttachedImage, DisplayBlock, DisplayMessage, RateLimitHit, RateLimitInfo, Role, SubagentRetry,
+    SystemEntry, SystemEntryKind,
 };
 use serde_json::Value;
 
@@ -361,7 +361,7 @@ pub enum Pill {
         detail: Option<String>,
         /// `entry.refusedUserMessageUuid`: the refused turn was the user's,
         /// so "Edit & retry" shows (U21p1); it loads that prompt into the
-        /// composer ([`refused_prompt_text`]).
+        /// composer ([`refused_prompt`]).
         retry: Option<String>,
     },
 }
@@ -2341,18 +2341,23 @@ fn kind_meta(kind: SystemEntryKind) -> (IconRef, Tone) {
     }
 }
 
-/// What "Edit & retry" loads into the composer: `onEditAndRetry(uuid)`
-/// (ChatSurface.tsx:2798-2807) finds the user message `uuid` in the
-/// session's messages and joins its text blocks, trimmed. `None` when
-/// there is no such message or it has no text: the lever does nothing.
-pub fn refused_prompt_text(state: &ChatState, uuid: &str) -> Option<String> {
-    let m = state
-        .messages
-        .iter()
-        .find(|m| m.uuid == uuid && m.role == Role::User)?;
-    let text: String = m.blocks.iter().filter_map(DisplayBlock::as_text).collect();
-    let text = claudius_agent::js::trim(&text);
-    (!text.is_empty()).then(|| text.to_owned())
+/// What "Edit & retry" loads into the composer: the user message `uuid`, its
+/// text blocks joined and trimmed, with its pictures, or the slash command
+/// whose line it is (GF720; the TS takes the text only, and no command).
+/// `None` when there is no such prompt, or it is empty.
+pub fn refused_prompt(state: &ChatState, uuid: &str) -> Option<(String, Vec<AttachedImage>)> {
+    let sent = (state.messages.iter()).find(|m| m.uuid == uuid && m.role == Role::User);
+    if let Some(m) = sent {
+        let text: String = m.blocks.iter().filter_map(DisplayBlock::as_text).collect();
+        let text = claudius_agent::js::trim(&text).to_owned();
+        let images = m.images.clone().unwrap_or_default();
+        return (!text.is_empty() || !images.is_empty()).then_some((text, images));
+    }
+    let ran = state.system_entries.iter().find(|e| e.uuid == uuid)?;
+    let command = ran.label.strip_prefix("Ran ")?;
+    command
+        .starts_with('/')
+        .then(|| (command.to_owned(), Vec::new()))
 }
 
 /// `SystemPill`'s branches, in its order.

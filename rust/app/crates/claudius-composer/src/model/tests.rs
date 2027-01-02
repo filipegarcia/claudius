@@ -626,6 +626,67 @@ fn a_switch_drops_the_cleared_draft_stash() {
     assert!(!press(&mut c, Key::named("ArrowUp"), &view(false)).handled);
 }
 
+/// GF756: the draft under a recalled prompt, or under a lifted message, is
+/// kept whatever happens to what took its place.
+#[test]
+fn a_draft_another_text_took_the_place_of_comes_back() {
+    let v = history_view(&["a", "b"]);
+    let cmd_up = || with("ArrowUp", |k| k.meta = true);
+    let up = |c: &mut Composer| press(c, Key::named("ArrowUp"), &v).handled;
+    let browsed = || {
+        let mut c = seeded();
+        typed(&mut c, "mine");
+        press(&mut c, cmd_up(), &v);
+        assert_eq!(c.value(), "b");
+        c
+    };
+    // Sent as it was, or edited first.
+    for edit in [None, Some("b!")] {
+        let mut c = browsed();
+        if let Some(t) = edit {
+            typed(&mut c, t);
+        }
+        c.submit(&v);
+        assert!(up(&mut c));
+        assert_eq!(c.value(), "mine");
+    }
+    // Cleared, and deleted by hand.
+    let mut c = browsed();
+    press(&mut c, with("c", |k| k.ctrl = true), &v);
+    assert!(up(&mut c));
+    assert_eq!(c.value(), "mine");
+    let mut c = browsed();
+    typed(&mut c, "");
+    assert!(up(&mut c));
+    assert_eq!(c.value(), "mine");
+    // Two messages lifted one after the other.
+    let mut c = seeded();
+    typed(&mut c, "mine");
+    c.inject("one", Vec::new(), true);
+    c.inject("two", Vec::new(), true);
+    c.submit(&v);
+    assert!(up(&mut c));
+    assert_eq!(c.value(), "one");
+    c.submit(&v);
+    assert!(up(&mut c));
+    assert_eq!(c.value(), "mine");
+    // Leaving the session puts it in the saved draft, sent or cleared.
+    for clear in [false, true] {
+        let mut c = browsed();
+        if clear {
+            press(&mut c, with("c", |k| k.ctrl = true), &v);
+        } else {
+            c.submit(&v);
+        }
+        let outs = c.bind(Some("other"));
+        assert!(
+            outs.iter()
+                .any(|o| matches!(o, Out::SaveToDraft { text, .. } if text == "mine")),
+            "cleared: {clear}"
+        );
+    }
+}
+
 // ------------------------------------------------------------- send
 
 #[test]
@@ -914,6 +975,63 @@ fn bash_submit_posts_the_command_and_disables_the_box() {
     let id = post.id;
     c.fetch_settled(id, &ok(r#"{"exitCode":0}"#));
     assert!(!c.bash_running());
+}
+
+/// GF757: a command that got no answer is back in the box with its pictures,
+/// and isn't run again by itself.
+#[test]
+fn a_bash_command_that_is_lost_comes_back() {
+    let mut c = seeded();
+    typed(&mut c, "!sudo ls [Image #1]");
+    let shot = claudius_client::AttachedImage {
+        id: "i".into(),
+        ordinal: 1.,
+        data: "AA==".into(),
+        media_type: "image/png".into(),
+    };
+    c.images = vec![shot.clone()];
+    c.submit(&view(false));
+    let outs = c.sudo_submit("hunter2");
+    let post = (reqs(&outs).into_iter().find(|r| r.method == "POST")).unwrap();
+    let outs = c.fetch_settled(post.id, &FetchOutcome::Failed("gone".into()));
+    assert!(reqs(&outs).iter().all(|r| r.method != "POST"));
+    assert_eq!(c.value(), "!sudo ls [Image #1]");
+    assert_eq!(c.images, [shot]);
+    assert!(!c.bash_running());
+    assert_eq!(c.send_failed_notice(), Some(rules::BASH_LOST));
+    // One the session refuses too, without the warning.
+    let mut c = seeded();
+    typed(&mut c, "!ls");
+    let outs = c.submit(&view(false));
+    let post = (reqs(&outs).into_iter().find(|r| r.method == "POST")).unwrap();
+    let refused = FetchOutcome::Response {
+        status: 404,
+        body: "{}".into(),
+    };
+    c.fetch_settled(post.id, &refused);
+    assert_eq!(c.value(), "!ls");
+    assert_eq!(c.send_failed_notice(), Some(rules::BASH_REFUSED));
+}
+
+/// GF720: a refused prompt's pictures come with it, numbered on from the
+/// draft's.
+#[test]
+fn a_retried_prompt_brings_its_pictures() {
+    let shot = |data: &str| claudius_client::AttachedImage {
+        id: data.into(),
+        ordinal: 1.,
+        data: data.into(),
+        media_type: "image/png".into(),
+    };
+    let mut c = seeded();
+    c.inject_keep_draft("see [Image #1]", vec![shot("a")], true);
+    assert_eq!(c.value(), "see [Image #1]");
+    assert_eq!(c.images, [shot("a")]);
+    c.inject_keep_draft("and [Image #1]", vec![shot("b")], true);
+    assert!(c.value().contains("see [Image #1]"), "{}", c.value());
+    assert!(c.value().ends_with("and [Image #2]"), "{}", c.value());
+    assert_eq!(c.images[1].ordinal, 2.);
+    assert_eq!(&*c.images[1].data, "b");
 }
 
 #[test]

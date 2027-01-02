@@ -105,6 +105,8 @@ pub struct AgentsScreen {
     data: Arc<dyn AgentsData>,
     theme: ThemeName,
     mounted: Option<Mounted>,
+    /// The pages left with unsaved text, by workspace (GF375).
+    kept: HashMap<String, AgentsPage>,
     generation: u64,
     /// The list at the left.
     aside: Part<AgentsScreen>,
@@ -122,6 +124,7 @@ impl AgentsScreen {
             data,
             theme: ThemeName::DEFAULT,
             mounted: None,
+            kept: HashMap::new(),
             generation: 0,
             aside: Part::new(Self::draw_aside, cx),
             inputs: None,
@@ -153,7 +156,7 @@ impl AgentsScreen {
         }
         match route {
             None => {
-                if self.mounted.take().is_some() {
+                if self.unmount() {
                     self.inputs = None;
                     self.changed(cx);
                 }
@@ -171,8 +174,15 @@ impl AgentsScreen {
                     }
                     return;
                 }
+                self.unmount();
                 self.generation += 1;
-                let (page, outs) = AgentsPage::mount(&route.cwd);
+                let (page, outs) = match self.kept.remove(&route.workspace) {
+                    Some(mut page) => {
+                        let outs = page.resume(&route.cwd);
+                        (page, outs)
+                    }
+                    None => AgentsPage::mount(&route.cwd),
+                };
                 self.mounted = Some(Mounted {
                     workspace: route.workspace,
                     page,
@@ -183,6 +193,24 @@ impl AgentsScreen {
                 self.changed(cx);
             }
         }
+    }
+
+    /// The page goes; one with unsaved text is kept. Whether there was one.
+    fn unmount(&mut self) -> bool {
+        let Some(m) = self.mounted.take() else {
+            return false;
+        };
+        if m.page.unsaved().is_some() {
+            self.kept.insert(m.workspace, m.page);
+        }
+        true
+    }
+
+    /// What has unsaved text, on the page shown and on those left.
+    pub fn unsaved(&self) -> Vec<String> {
+        let pages = self.page().into_iter().chain(self.kept.values());
+        let names = pages.filter_map(AgentsPage::unsaved);
+        names.map(str::to_owned).collect()
     }
 
     /// The mounted page.
@@ -431,7 +459,7 @@ fn dialog_spec(d: &Dialog) -> Option<Spec> {
             Ids::page("agents", "prompt"),
         ),
         Dialog::Alert { message } => Spec::alert(message.clone(), Ids::page("agents", "alert")),
-        Dialog::Delete { message, .. } => {
+        Dialog::Delete { message, .. } | Dialog::Discard { message, .. } => {
             Spec::confirm(message.clone(), Ids::page("agents", "confirm"))
         }
     })
@@ -1314,7 +1342,7 @@ impl AgentsScreen {
             |this: &mut Self, answer, _, cx| match answer {
                 Answer::Prompt(text) => this.act(|p| p.answer_create(text.as_deref()), cx),
                 Answer::Alert => this.change(|p| p.dismiss_alert(), cx),
-                Answer::Confirm(ok) => this.act(|p| p.answer_delete(ok), cx),
+                Answer::Confirm(ok) => this.act(|p| p.answer_confirm(ok), cx),
             },
         ))
     }

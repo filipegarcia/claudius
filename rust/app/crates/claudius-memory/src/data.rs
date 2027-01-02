@@ -45,7 +45,7 @@ pub enum Reply<T = ()> {
     /// `{ ok: false, status, error }`: `err.error ?? "HTTP <status>"`.
     Failed { status: u16, error: String },
     /// The call threw (an uncaught fetch rejection, `null.error`, a bad
-    /// success body): the page's handler stops, nothing is shown.
+    /// success body): a save shows it, a delete doesn't.
     Rejected(String),
 }
 

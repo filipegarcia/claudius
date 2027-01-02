@@ -937,9 +937,8 @@ fn a_refused_toggle_shows_its_error_until_a_toggle_succeeds() {
     );
     assert!(p.toggle_settled(Reply::Failed("refused".into())).is_empty());
     assert_eq!(p.toggle_error.as_deref(), Some("refused"));
-    // A rejection changes nothing.
-    assert!(p.toggle_settled(Reply::Rejected("x".into())).is_empty());
-    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    assert!(p.toggle_settled(Reply::Rejected("lost".into())).is_empty());
+    assert_eq!(p.toggle_error.as_deref(), Some("lost"));
     // Ok: re-read first, then clear.
     let outs = p.toggle_settled(Reply::Ok);
     assert_eq!(
@@ -1177,7 +1176,7 @@ fn a_refused_install_shows_its_error_and_keeps_the_fields() {
     // A new submit clears the status first.
     p.submit_install();
     assert_eq!(p.status, None);
-    // A rejection leaves it sending.
+    // A lost connection too: its error, the fields, the button back.
     assert!(
         p.install_settled(
             Origin::Form {
@@ -1187,7 +1186,21 @@ fn a_refused_install_shows_its_error_and_keeps_the_fields() {
         )
         .is_empty()
     );
-    assert!(p.submitting);
+    assert!(!p.submitting && p.can_install());
+    assert_eq!(p.status.as_ref().unwrap().msg, "x");
+    assert_eq!(p.draft, "x@y");
+}
+
+/// GF764: a catalog row whose install was lost says so and can be clicked
+/// again.
+#[test]
+fn a_catalog_install_that_is_lost_frees_its_row() {
+    let mut p = loaded(Listing::default(), vec![]);
+    p.install_from_catalog("x@y");
+    assert_eq!(p.installing.as_deref(), Some("x@y"));
+    p.install_settled(Origin::Catalog, Reply::Rejected("connection lost".into()));
+    assert_eq!(p.installing, None);
+    assert_eq!(p.status.as_ref().unwrap().msg, "x@y: connection lost");
 }
 
 #[test]
@@ -1906,12 +1919,14 @@ fn a_refused_option_edit_shows_in_its_form_until_an_edit_succeeds() {
         p.options_form(OPTBOT).unwrap().rows[0].control,
         Control::Checkbox { checked: true }
     );
-    // A rejected fetch changes nothing.
+    // A lost connection shows its message.
     assert!(
         p.option_settled(OPTBOT, form, Reply::Rejected("Failed to fetch".into()))
             .is_empty()
     );
-    assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some(blocked));
+    let lost = Some("Failed to fetch");
+    assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), lost);
+    p.option_settled(OPTBOT, form, Reply::Failed(blocked.into()));
     // A plain re-read keeps it.
     let l = p_listing(&p);
     p.list_settled(CWD, Ok(l), After::Nothing);

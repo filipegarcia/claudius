@@ -671,7 +671,7 @@ fn without_a_workspace_nothing_is_read_and_a_save_answers_no_cwd() {
 }
 
 #[test]
-fn the_draft_is_seeded_from_the_tab_and_switching_tabs_drops_an_edit() {
+fn the_draft_is_seeded_from_the_tab_and_switching_tabs_asks_over_an_edit() {
     let mut p = loaded();
     let cm = &p.claude_md;
     assert!(!cm.loading);
@@ -681,6 +681,12 @@ fn the_draft_is_seeded_from_the_tab_and_switching_tabs_drops_an_edit() {
     p.edit_draft("changed");
     assert!(p.claude_md.dirty && p.claude_md.can_save());
     p.select_scope(Scope::Local);
+    let asked = p.confirm.clone().unwrap().message;
+    assert!(asked.starts_with("Discard unsaved changes to "), "{asked}");
+    p.answer_confirm(false);
+    assert_eq!(p.claude_md.draft, "changed");
+    p.select_scope(Scope::Local);
+    p.answer_confirm(true);
     assert_eq!(p.claude_md.draft, "local text");
     assert!(!p.claude_md.dirty);
     // A missing file's tab: an empty draft.
@@ -760,14 +766,15 @@ fn a_refused_save_keeps_the_draft_and_says_why() {
     // The next save clears it first.
     p.save_claude_md();
     assert_eq!(p.claude_md.save_error, None);
-    // A thrown save: nothing shown, saving ends.
+    // A thrown save: its error, and Save is on again (GF764).
     let outs = p.claude_md_saved(mount, Reply::Rejected("x".into()));
     assert!(outs.is_empty());
     assert!(!p.claude_md.saving && p.claude_md.dirty);
-    assert_eq!(p.claude_md.save_error, None);
+    assert_eq!(p.claude_md.save_error.as_deref(), Some("x"));
     // Switching tabs clears the save error.
     p.claude_md.save_error = Some("e".into());
     p.select_scope(Scope::Local);
+    p.answer_confirm(true);
     assert_eq!(p.claude_md.save_error, None);
 }
 
@@ -1101,7 +1108,7 @@ fn the_memory_edit_form_sends_only_the_changed_fields() {
         ("new desc", "new body")
     );
     assert_eq!(e.type_, MemoryType::User);
-    // A thrown update: nothing shown.
+    // A thrown update: its error, and the text stays (GF764).
     p.set_edit_field(Section::Auto, Field::Body, "x");
     let Out::Update { form, .. } = p.submit_edit(Section::Auto)[0].clone() else {
         panic!()
@@ -1111,7 +1118,8 @@ fn the_memory_edit_form_sends_only_the_changed_fields() {
             .is_empty()
     );
     let e = p.auto.edit.clone().unwrap();
-    assert!(!e.submitting && e.error.is_none());
+    assert!(!e.submitting && e.body == "x");
+    assert_eq!(e.error.as_deref(), Some("x"));
 }
 
 #[test]
@@ -1338,7 +1346,7 @@ fn a_created_rule_opens_and_the_list_rereads() {
     ));
     answer_read(&mut p, outs, Some("text"));
     assert_eq!(p.rules.edit.as_ref().unwrap().body, "text");
-    // A thrown create: the form stays, nothing shown.
+    // A thrown create: the form stays, with its error (GF764).
     p.toggle_create(Section::Rules);
     p.set_create_field(Section::Rules, Field::Filename, "b.md");
     let Out::Create { form, .. } = p.submit_create(Section::Rules)[0].clone() else {
@@ -1349,7 +1357,8 @@ fn a_created_rule_opens_and_the_list_rereads() {
             .is_empty()
     );
     let c = p.rules.create.clone().unwrap();
-    assert!(!c.submitting && c.error.is_none());
+    assert!(!c.submitting);
+    assert_eq!(c.error.as_deref(), Some("x"));
 }
 
 #[test]
@@ -1495,6 +1504,7 @@ fn replies_of_a_remounted_rules_section_are_dropped() {
     p.ask_delete(Section::Rules);
     p.answer_delete(false);
     p.set_ia_scope(IaScope::Account);
+    p.answer_confirm(true);
     assert!(
         p.update_settled(section, mount, form, Reply::Ok(()))
             .is_empty()
@@ -2067,4 +2077,86 @@ fn a_linked_rule_that_is_not_loaded_says_so() {
     assert!(!plain.contains("not loaded"));
     let marked = row(json!({"name": "a.md", "size": 1200, "notLoaded": true}));
     assert!(marked.starts_with(&plain) && marked.contains("not loaded"));
+}
+
+/// GF373: what is typed while CLAUDE.md is saved stays, unsaved, through the
+/// read that follows.
+#[test]
+fn text_typed_while_claude_md_is_saved_stays_unsaved() {
+    let mut p = loaded();
+    p.edit_draft("sent");
+    let Out::SaveClaudeMd { mount, .. } = p.save_claude_md()[0].clone() else {
+        panic!()
+    };
+    p.edit_draft("sent, and more");
+    let outs = p.claude_md_saved(mount, Reply::Ok(()));
+    let Out::ReadClaudeMd { read, .. } = outs[0] else {
+        panic!("{outs:?}")
+    };
+    assert!(!p.claude_md.loading, "the editor stays on screen");
+    let mut s = scopes();
+    s[1].content = "sent".into();
+    let d = ClaudeMdRead {
+        scopes: s,
+        resolved: None,
+    };
+    p.claude_md_settled(mount, read, Ok(d));
+    assert_eq!(p.claude_md.draft, "sent, and more");
+    assert!(p.claude_md.dirty && p.claude_md.can_save());
+}
+
+fn update_out(outs: &[Out]) -> (u64, u64) {
+    let Out::Update { mount, form, .. } = &outs[0] else {
+        panic!("{outs:?}")
+    };
+    (*mount, *form)
+}
+
+/// GF187, GF373: a memory edited while it is saved keeps the text over the
+/// file just written, and Save waits for that file's new time; the save of
+/// one file leaves the next one alone.
+#[test]
+fn a_late_memory_save_keeps_the_text_typed_since() {
+    let mut p = loaded();
+    let outs = p.select_file(Section::Auto, "user_role.md");
+    answer_read(&mut p, outs, Some(MEMORY));
+    p.set_edit_field(Section::Auto, Field::Body, "one");
+    let (mount, form) = update_out(&p.submit_edit(Section::Auto));
+    p.set_edit_field(Section::Auto, Field::Body, "one, and more");
+    let outs = p.update_settled(Section::Auto, mount, form, Reply::Ok(()));
+    assert!(p.submit_edit(Section::Auto).is_empty(), "the old time");
+    answer_read(&mut p, outs, Some("---\nname: role\n---\n\none"));
+    assert_eq!(p.auto.edit.as_ref().unwrap().body, "one, and more");
+    let (mount, form) = update_out(&p.submit_edit(Section::Auto));
+
+    let outs = p.select_file(Section::Auto, "feedback_x.md");
+    assert!(outs.is_empty(), "it asks first (GF375)");
+    let outs = p.answer_confirm(true);
+    answer_read(&mut p, outs, Some(MEMORY));
+    p.set_edit_field(Section::Auto, Field::Body, "two");
+    p.update_settled(Section::Auto, mount, form, Reply::Ok(()));
+    assert_eq!(p.auto.active.as_deref(), Some("feedback_x.md"));
+    assert_eq!(p.auto.edit.as_ref().unwrap().body, "two");
+    assert_eq!(p.unsaved(), ["feedback_x.md"]);
+}
+
+/// GF375: CLAUDE.md changed under unsaved text, which stays: the page says so.
+#[test]
+fn claude_md_changed_under_unsaved_text_is_told() {
+    let mut p = loaded();
+    p.edit_draft("mine");
+    let outs = p.resume(CWD);
+    let Out::ReadClaudeMd { mount, read, .. } = outs[0] else {
+        panic!("{outs:?}")
+    };
+    let mut s = scopes();
+    s[1].content = "theirs".into();
+    let d = ClaudeMdRead {
+        scopes: s,
+        resolved: None,
+    };
+    p.claude_md_settled(mount, read, Ok(d));
+    assert_eq!(p.claude_md.draft, "mine");
+    let said = p.claude_md.save_error.clone().unwrap();
+    assert!(said.contains("has changed since"), "{said}");
 }

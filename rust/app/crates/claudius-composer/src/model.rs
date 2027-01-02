@@ -363,8 +363,9 @@ enum Req {
     Seed(String),
     /// A fire-and-forget PUT / DELETE.
     Ignore,
-    /// `sendBash`'s POST.
-    Bash,
+    /// `sendBash`'s POST: the session and the box it was sent from (never
+    /// the password).
+    Bash(Option<String>, Stash),
     /// The bind's `GET /prompt-color`.
     Color(String),
     /// `useSdkCommands`' list, for this session.
@@ -433,6 +434,11 @@ pub struct Composer {
     /// or `None` once edited or on the live draft (CC 2.1.348).
     hist_shown: Option<String>,
     cleared_draft: Option<Stash>,
+    /// Drafts another text took the place of: one under a recalled prompt
+    /// that was edited or sent, one under a lifted message (GF756). Plain ↑ in
+    /// an empty box brings them back, the last first; leaving the session
+    /// puts them in its saved draft. The TS keeps one, and drops it.
+    kept_drafts: Vec<Stash>,
     failed_send: Option<FailedSend>,
     /// Undelivered messages of the bound session that came back before its
     /// draft did, with their errors: they join it when it lands.
@@ -666,6 +672,7 @@ impl Composer {
             hist_images_stash: Vec::new(),
             hist_shown: None,
             cleared_draft: None,
+            kept_drafts: Vec::new(),
             failed_send: None,
             unseeded: Vec::new(),
             send_failed: None,
@@ -887,6 +894,26 @@ impl Composer {
             .and_then(|id| self.lifted.get(id))
             .map_or(&[][..], Vec::as_slice);
         rules::build_prompt_history_entries(&view.sent, lifted)
+    }
+
+    /// The draft under the recalled prompt the box shows, edited or not, is
+    /// kept: the browsing ends.
+    fn keep_browsed_draft(&mut self) {
+        if self.hist.idx.is_none() {
+            return;
+        }
+        let draft = Stash {
+            text: std::mem::take(&mut self.hist.stash),
+            images: std::mem::take(&mut self.hist_images_stash),
+            paste_ranges: Vec::new(),
+        };
+        self.keep_draft(draft);
+    }
+
+    fn keep_draft(&mut self, draft: Stash) {
+        if rules::should_stash_cleared_draft(&draft.text, draft.images.len()) {
+            self.kept_drafts.push(draft);
+        }
     }
 
     fn reset_history(&mut self) {
@@ -1170,6 +1197,7 @@ impl Composer {
         let old = self.save_timer.take();
         self.clear_timer(&mut out, old);
         self.flush_pending(&mut out, false);
+        self.save_kept_drafts(&mut out, left.clone());
         self.save_unseeded(&mut out, left);
         // Cancelled by the move itself (GF176): the TS, whose session is
         // unbound while a tab wakes, puts it in the draft at once.
@@ -1205,6 +1233,7 @@ impl Composer {
         // What wasn't delivered would go with the box: into its session's
         // draft, after what the flush saved.
         let bound = self.session_id.clone();
+        self.save_kept_drafts(&mut out, bound.clone());
         self.save_unseeded(&mut out, bound);
         if let Some(f) = self.failed_send.take() {
             save_to_draft(&mut out, f.session_id, f.stash);
@@ -1370,7 +1399,16 @@ impl Composer {
         // CC 2.1.335: no held Send and no late transcript refills the box.
         self.drop_dictation(out);
         self.sync_paste_ranges();
-        if rules::should_stash_cleared_draft(&self.value, self.images.len()) {
+        // A recalled prompt is in the history: the draft under it is what ↑
+        // brings back.
+        let recalled = self.hist.idx.is_some() && self.hist_shown.as_deref() == Some(&self.value);
+        let kept = self.kept_drafts.len();
+        self.keep_browsed_draft();
+        if recalled && self.kept_drafts.len() > kept {
+            self.pending_draft = None;
+            self.delete_draft(out);
+            self.user_typed = true;
+        } else if rules::should_stash_cleared_draft(&self.value, self.images.len()) {
             self.cleared_draft = Some(Stash {
                 text: self.value.clone(),
                 images: self.images.clone(),
@@ -1557,6 +1595,17 @@ impl Composer {
             self.commit_into(&mut o.out);
             return o;
         }
+        // A recalled prompt deleted by hand: what was under it (GF756).
+        if k.key == "ArrowUp"
+            && !(k.meta || k.ctrl || k.alt || k.shift)
+            && self.value.is_empty()
+            && self.images.is_empty()
+            && self.hist.idx.is_some()
+            && rules::should_stash_cleared_draft(&self.hist.stash, self.hist_images_stash.len())
+        {
+            self.keep_browsed_draft();
+            self.reset_history();
+        }
         // Plain ↑ on an empty box restores a cleared draft (:1474).
         if k.key == "ArrowUp"
             && !k.meta
@@ -1570,7 +1619,9 @@ impl Composer {
                 at_active: self.picker.at_query.is_some(),
                 emoji_active: self.picker.emoji_query.is_some(),
                 browsing_history: self.hist.idx.is_some(),
-                has_stash: self.failed_send_here().is_some() || self.cleared_draft.is_some(),
+                has_stash: self.failed_send_here().is_some()
+                    || self.cleared_draft.is_some()
+                    || !self.kept_drafts.is_empty(),
             })
         {
             o.handled = true;
@@ -1580,7 +1631,10 @@ impl Composer {
                 self.send_failed = None;
                 f.stash
             } else {
-                self.cleared_draft.take().expect("has_stash")
+                let cleared = self.cleared_draft.take();
+                cleared
+                    .or_else(|| self.kept_drafts.pop())
+                    .expect("has_stash")
             };
             // The paste ranges come back too; syncing the effect's previous
             // value makes it see no edit and keep them.
@@ -1848,6 +1902,7 @@ impl Composer {
         self.set_images(Vec::new());
         self.close_pickers();
         self.ordinal_counter = 0.0;
+        self.keep_browsed_draft();
         self.reset_history();
         self.user_typed = false;
         self.pending_draft = None;
@@ -1899,6 +1954,13 @@ impl Composer {
             return;
         };
         self.bash_running = true;
+        self.sync_paste_ranges();
+        let sent = Stash {
+            text: self.value.clone(),
+            images: self.images.clone(),
+            paste_ranges: std::mem::take(&mut self.paste_ranges),
+        };
+        self.send_failed = None;
         // :946.
         self.stop_dictation_for_send(out);
         self.set_value(String::new(), 0);
@@ -1906,6 +1968,7 @@ impl Composer {
         self.set_images(Vec::new());
         self.close_pickers();
         self.ordinal_counter = 0.0;
+        self.keep_browsed_draft();
         self.reset_history();
         self.user_typed = false;
         self.pending_draft = None;
@@ -1921,7 +1984,7 @@ impl Composer {
             "POST",
             url,
             Some(Value::Object(body).to_string()),
-            Req::Bash,
+            Req::Bash(Some(id), sent),
         );
     }
 
@@ -2026,6 +2089,37 @@ impl Composer {
                 // :1242 (the caret is already at the end).
                 self.focus_request = true;
             }
+        }
+    }
+
+    /// A `!` command that didn't reach its session, or that it refused, goes
+    /// back to the box with its pictures (GF757; the TS drops it). It isn't
+    /// run again by itself: one whose answer was lost may have run.
+    fn bash_undelivered(
+        &mut self,
+        out: &mut Vec<Out>,
+        origin: Option<String>,
+        sent: Stash,
+        outcome: &FetchOutcome,
+    ) {
+        let (error, notice) = match outcome {
+            FetchOutcome::Response { status, .. } if (200..300).contains(status) => return,
+            FetchOutcome::Response { status, .. } if (400..500).contains(status) => {
+                ("refused", rules::BASH_REFUSED)
+            }
+            // A server error may come after it started.
+            _ => ("network", rules::BASH_LOST),
+        };
+        self.restore_undelivered(out, origin, sent, error);
+        if let Some((_, said)) = &mut self.send_failed {
+            *said = notice.to_owned();
+        }
+        self.commit_into(out);
+    }
+
+    fn save_kept_drafts(&mut self, out: &mut Vec<Out>, session: Option<String>) {
+        for kept in std::mem::take(&mut self.kept_drafts) {
+            save_to_draft(out, session.clone(), kept);
         }
     }
 
@@ -2415,6 +2509,9 @@ impl Composer {
         } else {
             self.images.clone()
         };
+        if !browsing {
+            self.keep_browsed_draft();
+        }
         match rules::resolve_injection_merge(
             text,
             mode_append,
@@ -2429,7 +2526,12 @@ impl Composer {
                 return out;
             }
             rules::InjectionMerge::Append => {
-                let next = rules::append_to_draft(&own_text, text);
+                // The pictures' numbers go on from the draft's (GF720).
+                let (next, merged) = if images.is_empty() {
+                    (rules::append_to_draft(&own_text, text), own_images)
+                } else {
+                    rules::merge_into_draft(&own_text, &own_images, text, &images)
+                };
                 self.reset_history();
                 let caret = next.len();
                 self.set_value(next.clone(), caret);
@@ -2439,12 +2541,10 @@ impl Composer {
                     self.refresh_picker_state(&next, caret);
                 }
                 if !images.is_empty() {
-                    let mut merged = own_images;
-                    merged.extend(images);
                     self.ordinal_counter = js_max(self.ordinal_counter, max_ordinal(&merged));
                     self.set_images(merged);
                 } else if browsing {
-                    self.set_images(own_images);
+                    self.set_images(merged);
                 }
                 self.focus_request = true;
                 self.commit_into(&mut out);
@@ -2453,7 +2553,7 @@ impl Composer {
             rules::InjectionMerge::Replace => {}
         }
         if rules::should_stash_cleared_draft(&own_text, own_images.len()) && own_text != text {
-            self.cleared_draft = Some(Stash {
+            self.keep_draft(Stash {
                 text: own_text,
                 images: own_images,
                 paste_ranges: if browsing {
@@ -2874,9 +2974,10 @@ impl Composer {
         };
         match then {
             Req::Ignore => {}
-            Req::Bash => {
+            Req::Bash(origin, sent) => {
                 self.bash_running = false;
                 self.sudo_prompt = None;
+                self.bash_undelivered(&mut out, origin, sent, outcome);
             }
             Req::Seed(for_id) => {
                 if self.session_id.as_deref() != Some(for_id.as_str()) {

@@ -39,6 +39,8 @@ pub struct CommitBox {
     pub cancelling: bool,
     last_reset: (String, String),
     last_prefix: Option<String>,
+    /// The text is the user's: typed since the box was last filled.
+    typed: bool,
 }
 
 fn initial(initial_message: &str, prefix: Option<&str>) -> String {
@@ -63,6 +65,7 @@ impl CommitBox {
             cancelling: false,
             last_reset: (draft_key.to_owned(), initial_message.to_owned()),
             last_prefix: prefix.map(str::to_owned),
+            typed: false,
         }
     }
 
@@ -80,10 +83,25 @@ impl CommitBox {
 
     /// The user typed.
     pub fn set_message(&mut self, text: &str) {
+        self.typed |= self.message != text;
         self.message = text.to_owned();
     }
 
+    /// The message typed and not committed, to keep while the page isn't
+    /// shown.
+    pub fn typed_message(&self) -> Option<&str> {
+        let typed = self.typed && !js_trim(&self.message).is_empty();
+        typed.then_some(self.message.as_str())
+    }
+
+    /// [`Self::typed_message`] back in the box of a page just made.
+    pub fn restore(&mut self, message: &str) {
+        self.put(message.to_owned());
+        self.typed = true;
+    }
+
     fn put(&mut self, text: String) {
+        self.typed = false;
         self.message = text;
         self.revision += 1;
     }
@@ -91,16 +109,20 @@ impl CommitBox {
     /// The props changed (CommitBox.tsx:89): a new draft key or draft
     /// replaces the text (draft, else prefix); a new prefix fills an empty
     /// box. Both read the message as it was before this render, as the
-    /// render-phase updates do.
+    /// render-phase updates do. A draft of the same key doesn't replace what
+    /// the user typed (GF373); the TS's does.
     pub fn sync(&mut self, draft_key: &str, initial_message: &str, prefix: Option<&str>) {
         let before = self.message.clone();
         if self.last_reset.0 != draft_key || self.last_reset.1 != initial_message {
+            let mine = self.last_reset.0 == draft_key && self.typed && !before.is_empty();
             self.last_reset = (draft_key.to_owned(), initial_message.to_owned());
-            let next = initial(initial_message, prefix);
-            let reset = !next.is_empty();
-            self.put(next);
-            if reset {
-                self.reset_tick += 1;
+            if !mine {
+                let next = initial(initial_message, prefix);
+                let reset = !next.is_empty();
+                self.put(next);
+                if reset {
+                    self.reset_tick += 1;
+                }
             }
         }
         if self.last_prefix.as_deref() != prefix {
@@ -160,12 +182,21 @@ impl CommitBox {
         Some(self.message.clone())
     }
 
-    /// The commit answered: cleared on success (the caller then clears the
-    /// draft), the error shown otherwise.
-    pub fn submitted(&mut self, result: Result<(), String>) {
+    /// The commit of `sent` answered: cleared on success (the caller then
+    /// clears the draft), unless another message was typed since; the error
+    /// shown otherwise.
+    pub fn submitted(&mut self, sent: &str, result: Result<(), String>) {
         match result {
-            Ok(()) => self.put(String::new()),
+            Ok(()) => self.committed(sent),
             Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// The commit of `sent` landed: the box empties, but for what was typed
+    /// since.
+    pub fn committed(&mut self, sent: &str) {
+        if self.message == sent {
+            self.put(String::new());
         }
     }
 
@@ -244,11 +275,6 @@ impl CommitBox {
     /// The combo's generated message went in (step 1's tail).
     pub fn combo_generated(&mut self, message: String) {
         self.put(message);
-    }
-
-    /// The commit landed (step 2's tail): the box empties.
-    pub fn combo_committed(&mut self) {
-        self.put(String::new());
     }
 
     // ---- labels -----------------------------------------------------------

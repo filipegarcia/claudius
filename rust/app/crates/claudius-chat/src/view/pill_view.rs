@@ -4,7 +4,7 @@
 //! the compaction summary's tools line (`SystemPill.tsx:433-450`).
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
-use claudius_client::RateLimitInfo;
+use claudius_client::{AttachedImage, RateLimitInfo};
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -38,7 +38,7 @@ pub const EDIT_AND_RETRY: &str = "Edit & retry";
 
 /// What a pill's link or chip asks the host to do
 /// ([`TranscriptView::set_on_pill_action`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PillAction {
     /// An external link (upgrade, credits): the browser.
     OpenUrl(String),
@@ -58,12 +58,12 @@ pub enum PillAction {
     /// `PUT /api/settings/full` patch for the workspace's cwd).
     CancelAutoContinue,
     /// A refusal's "Edit & retry" (`levers.onEditAndRetry`, U21p1): the
-    /// refused prompt's text ([`crate::rows::refused_prompt_text`]), for
+    /// refused prompt's text ([`crate::rows::refused_prompt`]), for
     /// the composer as a recalled prompt (`setDraftInjection({text, mode:
     /// "replace", recalled: true})`, ChatSurface.tsx:2796-2818). The view
     /// reads the text from the state it draws, which is ChatSurface's
     /// `session.messages`.
-    EditAndRetry(String),
+    EditAndRetry(String, Vec<AttachedImage>),
 }
 
 /// `text` at `pct`% of its alpha (`border-current/10`).
@@ -157,16 +157,15 @@ impl TranscriptView {
     }
 
     /// "Edit & retry"'s click, `onEditAndRetry(uuid)` (ChatSurface.tsx:
-    /// 2798-2807): the refused prompt's text from the state the view
-    /// draws, for the host; one with no text asks nothing (`if (!text)
-    /// return`).
+    /// 2798-2807): the refused prompt from the state the view
+    /// draws, for the host; one that is empty asks nothing.
     fn edit_and_retry(&mut self, refused: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let mut text = None;
+        let mut prompt = None;
         self.source.read(&self.session_id, &mut |s| {
-            text = rows::refused_prompt_text(s, refused);
+            prompt = rows::refused_prompt(s, refused);
         });
-        if let Some(text) = text {
-            self.pill_act(PillAction::EditAndRetry(text), window, cx);
+        if let Some((text, images)) = prompt {
+            self.pill_act(PillAction::EditAndRetry(text, images), window, cx);
         }
     }
 

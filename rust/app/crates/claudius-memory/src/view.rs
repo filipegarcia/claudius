@@ -75,6 +75,7 @@
 
 mod compact;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use claudius_gpui_theme::tab_text::tab_text;
@@ -323,6 +324,8 @@ pub struct MemoryScreen {
     data: Arc<dyn MemoryData>,
     theme: ThemeName,
     mounted: Option<Mounted>,
+    /// The pages left with unsaved text, by workspace (GF375).
+    kept: HashMap<String, Arc<MemoryPage>>,
     generation: u64,
     inputs: Option<Inputs>,
     /// The type select whose list is open (the browser's state, not the
@@ -340,6 +343,7 @@ impl MemoryScreen {
             data,
             theme: ThemeName::DEFAULT,
             mounted: None,
+            kept: HashMap::new(),
             generation: 0,
             inputs: None,
             type_open: None,
@@ -384,7 +388,7 @@ impl MemoryScreen {
         }
         match route {
             None => {
-                if self.mounted.take().is_some() {
+                if self.unmount() {
                     self.inputs = None;
                     cx.notify();
                 }
@@ -402,8 +406,16 @@ impl MemoryScreen {
                     }
                     return;
                 }
+                self.unmount();
                 self.generation += 1;
-                let (mut page, outs) = MemoryPage::mount(&route.cwd);
+                let (mut page, outs) = match self.kept.remove(&route.workspace) {
+                    Some(page) => {
+                        let mut page = Arc::unwrap_or_clone(page);
+                        let outs = page.resume(&route.cwd);
+                        (page, outs)
+                    }
+                    None => MemoryPage::mount(&route.cwd),
+                };
                 page.set_dismissed_config_dir(self.dismissed_config_dir.clone());
                 self.mounted = Some(Mounted {
                     workspace: route.workspace,
@@ -415,6 +427,24 @@ impl MemoryScreen {
                 cx.notify();
             }
         }
+    }
+
+    /// The page goes; one with unsaved text is kept. Whether there was one.
+    fn unmount(&mut self) -> bool {
+        let Some(m) = self.mounted.take() else {
+            return false;
+        };
+        if !m.page.unsaved().is_empty() {
+            self.kept.insert(m.workspace, m.page);
+        }
+        true
+    }
+
+    /// The files with unsaved text, on the page shown and on those left.
+    pub fn unsaved(&self) -> Vec<String> {
+        let pages = self.page().into_iter();
+        let pages = pages.chain(self.kept.values().map(|p| &**p));
+        pages.flat_map(MemoryPage::unsaved).collect()
     }
 
     /// The mounted page.

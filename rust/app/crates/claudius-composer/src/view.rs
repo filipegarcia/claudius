@@ -1024,9 +1024,15 @@ impl ComposerView {
     /// [`Self::inject`] as a recalled prompt (`draftInjection`'s
     /// `recalled: true, keepDraft: true`, PromptInput.tsx:597, CC 2.1.334):
     /// a refusal's "Edit & retry" keeps any existing non-empty draft and
-    /// appends the recalled prompt below it.
-    pub fn inject_recalled(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let outs = self.model.inject_keep_draft(text, Vec::new(), true);
+    /// appends the recalled prompt below it, with its pictures.
+    pub fn inject_recalled(
+        &mut self,
+        text: &str,
+        images: Vec<AttachedImage>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let outs = self.model.inject_keep_draft(text, images, true);
         self.run(outs, window, cx);
     }
 

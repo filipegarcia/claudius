@@ -102,7 +102,7 @@ mod shots {
                 name: "save-failed",
                 data: || {
                     let f = FixtureKeybindingsData::demo();
-                    f.set_write_reply(Some(Reply::Failed(500)));
+                    f.set_write_reply(Some(Reply::Failed("500".into())));
                     f
                 },
                 steps: vec![page(|p| p.remove(1)), page(|p| p.save())],

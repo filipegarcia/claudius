@@ -1,16 +1,14 @@
 //! The Keybindings page's rules without GPUI: `keybindingKeyWarning` (the TS
-//! unit test, plus cases checked against the TS under node 22), a binding
-//! as the form reads and patches it (JS's spread, `undefined`, `String(v)`),
-//! the `GET` answer as the page reads it, the page model's states and
-//! flows, and the requests it sends.
+//! unit test, plus cases checked against the TS under node 22), the file as
+//! the form reads and writes it, the `GET` answer as the page reads it, the
+//! page model's states and flows, and the requests it sends.
 
 use bytes::Bytes;
 use claudius_core::js_string;
 use claudius_keybindings::data::{self, Reply, request};
+use claudius_keybindings::fixture::{demo_file, flat_file};
 use claudius_keybindings::page::{KeybindingsPage, Out};
-use claudius_keybindings::types::{
-    self, Binding, Field, Loaded, form_data, keybinding_key_warning,
-};
+use claudius_keybindings::types::{self, Field, Form, Loaded, keybinding_key_warning};
 use claudius_transport::Response;
 use http::HeaderMap;
 use serde_json::{Value, json};
@@ -86,120 +84,143 @@ fn the_warning_matches_the_ts_on_its_edges() {
     }
 }
 
-// ---- a binding ------------------------------------------------------------------
+// ---- the file as the form edits it ------------------------------------------------
 
-#[test]
-fn a_binding_shows_its_fields_as_the_inputs_do() {
-    let b = Binding::from_value(&json!({
-        "chord": "ctrl+k", "key": "ctrl+c", "command": "/clear",
-        "when": "input.focused", "args": {"model": "opus", "n": 1.5}
-    }));
-    assert_eq!(b.text(Field::Chord), "ctrl+k");
-    assert_eq!(b.text(Field::Key), "ctrl+c");
-    assert_eq!(b.text(Field::Command), "/clear");
-    assert_eq!(b.text(Field::When), "input.focused");
-    // `JSON.stringify(b.args)`.
-    assert_eq!(b.text(Field::Args), "{\"model\":\"opus\",\"n\":1.5}");
-
-    // Missing and null show nothing; a string args shows quoted; other
-    // values as `String(v)`.
-    let b = Binding::from_value(&json!({
-        "key": 5, "command": null, "when": true, "args": "x", "chord": ["a", null, "b"]
-    }));
-    assert_eq!(b.text(Field::Key), "5");
-    assert_eq!(b.text(Field::Command), "");
-    assert_eq!(b.text(Field::When), "true");
-    assert_eq!(b.text(Field::Args), "\"x\"");
-    assert_eq!(b.text(Field::Chord), "a,,b");
-    let b = Binding::from_value(&json!({"key": {"a": 1}, "args": null}));
-    assert_eq!(b.text(Field::Key), "[object Object]");
-    assert_eq!(b.text(Field::Args), "");
-    assert_eq!(b.text(Field::Chord), "");
-    // `args: false` / `0` aren't `== null`.
-    let b = Binding::from_value(&json!({"args": false}));
-    assert_eq!(b.text(Field::Args), "false");
-    // A non-object entry has no properties.
-    for v in [json!("ctrl+k"), json!(3), json!(null), json!(["a"])] {
-        let b = Binding::from_value(&v);
-        for f in Field::ALL {
-            assert_eq!(b.text(f), "", "{v} {f:?}");
-        }
-        assert_eq!(b.to_value(), v);
-    }
+fn rows(f: &Form) -> Vec<[String; 3]> {
+    (f.rows.iter())
+        .map(|r| Field::ALL.map(|field| r.text(field)))
+        .collect()
 }
 
+/// What the form doesn't show goes back as it was, in its place.
 #[test]
-fn a_patch_keeps_known_keys_in_place_and_adds_new_ones_last() {
-    let mut b = Binding::from_value(&json!({"chord": "x", "key": "a", "1": "one"}));
-    // Array-index keys first, as JS enumerates them.
+fn a_file_is_written_back_as_it_was() {
+    let file = json!({
+        "$schema": "mine", "version": 1,
+        "bindings": [
+            {"note": "x", "context": "Chat", "bindings": {"ctrl+s": null, "ctrl+e": "chat:externalEditor"}},
+            "stray",
+            {"context": "Global", "bindings": {}},
+            {"context": "Chat", "bindings": {"ctrl+e": 7}}
+        ],
+        "after": true
+    });
+    let mut f = Form::read(&file).unwrap();
+    assert_eq!(f.others, 1);
+    assert_eq!(f.data().unwrap(), file);
     assert_eq!(
-        js_string::stringify(&b.to_value()),
-        "{\"1\":\"one\",\"chord\":\"x\",\"key\":\"a\"}"
-    );
-    b.patch("chord", None);
-    assert_eq!(b.get("chord"), None);
-    assert_eq!(b.text(Field::Chord), "");
-    assert_eq!(
-        js_string::stringify(&b.to_value()),
-        "{\"1\":\"one\",\"key\":\"a\"}"
-    );
-    // An `undefined` property keeps its place.
-    b.patch("chord", Some(json!("y")));
-    assert_eq!(
-        js_string::stringify(&b.to_value()),
-        "{\"1\":\"one\",\"chord\":\"y\",\"key\":\"a\"}"
-    );
-    b.patch("when", Some(json!("w")));
-    b.patch("key", Some(json!("b")));
-    assert_eq!(
-        js_string::stringify(&b.to_value()),
-        "{\"1\":\"one\",\"chord\":\"y\",\"key\":\"b\",\"when\":\"w\"}"
-    );
-}
-
-#[test]
-fn a_non_object_entry_spreads_when_the_form_edits_it() {
-    // `{ ..."ab", key: "k" }` (node: `{"0":"a","1":"b","key":"k"}`).
-    let mut b = Binding::from_value(&json!("ab"));
-    b.patch("key", Some(json!("k")));
-    assert_eq!(
-        js_string::stringify(&b.to_value()),
-        "{\"0\":\"a\",\"1\":\"b\",\"key\":\"k\"}"
-    );
-    let mut b = Binding::from_value(&json!(["p"]));
-    b.patch("command", Some(json!("c")));
-    assert_eq!(b.to_value(), json!({"0": "p", "command": "c"}));
-    let mut b = Binding::from_value(&json!(7));
-    b.patch("key", Some(json!("k")));
-    assert_eq!(b.to_value(), json!({"key": "k"}));
-}
-
-#[test]
-fn the_new_row_is_ctrl_shift_p_with_no_command() {
-    let b = Binding::new_row();
-    assert_eq!(
-        js_string::stringify(&b.to_value()),
-        "{\"key\":\"ctrl+shift+p\",\"command\":\"\"}"
-    );
-    assert!(b.warnings().is_empty());
-}
-
-#[test]
-fn the_warnings_are_the_chords_then_the_keys_for_strings_only() {
-    let b = Binding::from_value(&json!({"chord": "ctrl + x", "key": "ctrl+ e"}));
-    assert_eq!(
-        b.warnings(),
+        rows(&f),
         [
-            "\"ctrl + x\" has a space next to \"+\" \u{2014} write it as \"ctrl+x\".",
-            "\"ctrl+ e\" has a space next to \"+\" \u{2014} write it as \"ctrl+e\".",
+            ["Chat", "ctrl+s", "null"],
+            ["Chat", "ctrl+e", "chat:externalEditor"],
+            ["Chat", "ctrl+e", "7"]
         ]
     );
-    let b = Binding::from_value(&json!({"key": "ctrl+ e"}));
-    assert_eq!(b.warnings().len(), 1);
-    let b = Binding::from_value(&json!({"chord": "ctrl + x", "key": "ctrl+e"}));
-    assert_eq!(b.warnings().len(), 1);
-    let b = Binding::from_value(&json!({"chord": ["ctrl + x"], "key": 5, "when": "a + b"}));
-    assert!(b.warnings().is_empty());
+    // A new row joins its context's block; another context moves it.
+    f.add();
+    f.rows[3].set(Field::Key, "ctrl+k ctrl+t");
+    f.rows[3].set(Field::Command, "app:toggleTodos");
+    let data = f.data().unwrap();
+    assert_eq!(
+        data["bindings"][0]["bindings"]["ctrl+k ctrl+t"],
+        "app:toggleTodos"
+    );
+    f.rows[3].set(Field::Context, "Tabs");
+    f.rows.remove(2);
+    let data = f.data().unwrap();
+    assert_eq!(
+        js_string::stringify(&data["bindings"]),
+        js_string::stringify(&json!([
+            file["bindings"][0],
+            "stray",
+            file["bindings"][2],
+            {"context": "Tabs", "bindings": {"ctrl+k ctrl+t": "app:toggleTodos"}}
+        ]))
+    );
+}
+
+#[test]
+fn a_new_file_names_its_schema() {
+    let mut f = Form::read(&json!({})).unwrap();
+    f.add();
+    assert_eq!(f.data(), Err("Row 1 has no action.".into()));
+    f.rows[0].set(Field::Command, "null");
+    assert_eq!(
+        js_string::stringify(&f.data().unwrap()),
+        "{\"$schema\":\"https://www.schemastore.org/claude-code-keybindings.json\",\"$docs\":\"https://code.claude.com/docs/en/keybindings\",\"bindings\":[{\"context\":\"Chat\",\"bindings\":{\"ctrl+shift+p\":null}}]}"
+    );
+    f.add();
+    f.rows[1].set(Field::Command, "chat:submit");
+    assert_eq!(
+        f.data(),
+        Err("\"ctrl+shift+p\" is bound twice in Chat.".into())
+    );
+}
+
+/// GF266: the web page's list reads as rows, and is written as Claude Code
+/// reads it.
+#[test]
+fn a_flat_list_is_converted() {
+    let f = Form::read(&flat_file()).unwrap();
+    assert_eq!((f.flat, f.dropped, f.others), (5, 2, 0));
+    assert_eq!(
+        f.data().unwrap(),
+        json!({
+            "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+            "$docs": "https://code.claude.com/docs/en/keybindings",
+            "version": 1,
+            "bindings": [{"context": "Chat", "bindings": {
+                "ctrl+s": "submit",
+                "ctrl+k ctrl+c": "command:clear",
+                "escape": "interrupt",
+                "ctrl+ m": "command:model",
+                "ctrl + x ctrl+e": "command:export"
+            }}]
+        })
+    );
+    let f = Form::read(&json!({"bindings": [
+        {"key": "ctrl+t", "command": "app:toggleTodos"},
+        {"context": "Tabs", "bindings": {"x": "tabs:next"}},
+        {"key": " ", "command": "tabs:previous"}
+    ]}));
+    assert_eq!(
+        f.unwrap().data().unwrap()["bindings"],
+        json!([
+            {"context": "Tabs", "bindings": {"x": "tabs:next", "space": "tabs:previous"}},
+            {"context": "Global", "bindings": {"ctrl+t": "app:toggleTodos"}}
+        ])
+    );
+}
+
+#[test]
+fn a_row_warns_about_what_claude_code_would_not_read() {
+    let f = Form::read(&json!({"bindings": [
+        {"context": "chat", "bindings": {"ctrl + x": "submit"}},
+        {"context": "Chat", "bindings": {"ctrl+k ctrl+s": "chat:submit", "a": null}}
+    ]}))
+    .unwrap();
+    assert_eq!(
+        f.rows[0].warnings(),
+        [
+            "\"ctrl + x\" has a space next to \"+\" \u{2014} write it as \"ctrl+x\".",
+            "Claude Code has no context \"chat\", such as Chat or Global.",
+            "\"submit\" isn't an action, such as chat:submit or command:clear.",
+        ]
+    );
+    assert!(f.rows[1].warnings().is_empty() && f.rows[2].warnings().is_empty());
+}
+
+#[test]
+fn a_file_the_form_cant_hold_has_none() {
+    for (data, why) in [
+        (json!(["p"]), "The file isn't a JSON object."),
+        (
+            json!({"bindings": {"a": "b"}}),
+            "The file's \"bindings\" isn't a list.",
+        ),
+    ] {
+        assert_eq!(Form::read(&data), Err(why.to_owned()));
+    }
 }
 
 // ---- the GET answer ---------------------------------------------------------------
@@ -213,61 +234,27 @@ fn the_answer_reads_as_the_page_reads_it() {
     .unwrap();
     assert_eq!(d.path, "/h/.claude/keybindings.json");
     assert!(d.exists);
-    assert_eq!(d.bindings().len(), 1);
-    let extras = d.extras();
-    assert_eq!(
-        extras.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["2", "z", "a"]
-    );
     assert_eq!(
         d.raw(),
         "{\n  \"2\": \"two\",\n  \"z\": 1,\n  \"bindings\": [\n    {\n      \"key\": \"a\",\n      \"command\": \"b\"\n    }\n  ],\n  \"a\": 2\n}"
-    );
-    // `{ ...rest, bindings }`: node writes
-    // `{"2":"two","z":1,"a":2,"bindings":[...]}`.
-    assert_eq!(
-        js_string::stringify(&form_data(&extras, &d.bindings())),
-        "{\"2\":\"two\",\"z\":1,\"a\":2,\"bindings\":[{\"key\":\"a\",\"command\":\"b\"}]}"
     );
 }
 
 #[test]
 fn a_missing_file_or_odd_data_reads_as_nothing() {
-    let d = Loaded::from_json(&json!({"path": "/p", "exists": false, "data": {}})).unwrap();
-    assert!(!d.exists);
-    assert!(d.bindings().is_empty());
-    assert!(d.extras().is_empty());
-    assert_eq!(d.raw(), "{}");
     // `data` missing or null: `{}`.
-    for v in [json!({"path": "/p"}), json!({"path": "/p", "data": null})] {
+    for v in [
+        json!({"path": "/p", "exists": false, "data": {}}),
+        json!({"path": "/p"}),
+        json!({"path": "/p", "data": null}),
+    ] {
         let d = Loaded::from_json(&v).unwrap();
-        assert_eq!(d.raw(), "{}");
-        assert!(d.extras().is_empty() && d.bindings().is_empty());
         assert!(!d.exists);
+        assert_eq!(d.raw(), "{}");
+        assert!(Form::read(&d.data).unwrap().rows.is_empty());
     }
-    // `bindings` that isn't an array: none, and it isn't an extra.
-    let d = Loaded::from_json(&json!({"data": {"bindings": {"key": "a"}, "x": 1}})).unwrap();
-    assert!(d.bindings().is_empty());
-    assert_eq!(d.extras(), *json!({"x": 1}).as_object().unwrap());
-    // An array file: its indices are the extras (node: `{"0":"p","1":"q",
-    // "bindings":[]}`).
     let d = Loaded::from_json(&json!({"data": ["p", "q"]})).unwrap();
-    assert!(d.bindings().is_empty());
-    assert_eq!(
-        js_string::stringify(&form_data(&d.extras(), &d.bindings())),
-        "{\"0\":\"p\",\"1\":\"q\",\"bindings\":[]}"
-    );
     assert_eq!(d.raw(), "[\n  \"p\",\n  \"q\"\n]");
-    // A string file: its code units; a number: nothing.
-    let d = Loaded::from_json(&json!({"data": "ab"})).unwrap();
-    assert_eq!(
-        d.extras(),
-        *json!({"0": "a", "1": "b"}).as_object().unwrap()
-    );
-    assert_eq!(d.raw(), "\"ab\"");
-    let d = Loaded::from_json(&json!({"data": 3})).unwrap();
-    assert!(d.extras().is_empty());
-    assert_eq!(d.raw(), "3");
 }
 
 #[test]
@@ -307,17 +294,6 @@ fn loaded(data: Value) -> Loaded {
     }
 }
 
-fn demo() -> Value {
-    json!({
-        "version": 1,
-        "bindings": [
-            {"key": "ctrl+s", "command": "submit"},
-            {"chord": "ctrl+k", "key": "ctrl+c", "command": "/clear"},
-            {"key": "ctrl+ m", "command": "/model", "args": {"model": "opus"}}
-        ]
-    })
-}
-
 /// A page whose first read answered `data`.
 fn page_with(data: Value) -> KeybindingsPage {
     let (mut p, _) = KeybindingsPage::mount();
@@ -350,50 +326,60 @@ fn mounting_reads_the_file_and_shows_loading_and_no_file() {
 
 #[test]
 fn a_read_that_lands_fills_the_page() {
-    let p = page_with(demo());
-    assert!(!p.loading && p.exists);
+    let p = page_with(demo_file());
+    assert!(!p.loading && p.exists && !p.dirty);
     assert_eq!(p.path, "/h/.claude/keybindings.json");
-    assert_eq!(p.total(), 3);
-    assert_eq!(p.text(1, Field::Chord), "ctrl+k");
-    assert_eq!(p.text(2, Field::Args), "{\"model\":\"opus\"}");
+    assert_eq!(p.total(), 5);
+    assert_eq!(p.text(1, Field::Key), "ctrl+k ctrl+c");
+    assert_eq!(p.text(3, Field::Context), "Global");
+    assert_eq!(p.text(3, Field::Command), "null");
     assert_eq!(p.text(9, Field::Key), "");
     assert_eq!(p.warnings(2).len(), 1);
     assert!(p.warnings(0).is_empty() && p.warnings(9).is_empty());
-    assert_eq!(p.extras, *json!({"version": 1}).as_object().unwrap());
-    assert_eq!(p.raw_draft, js_string::stringify_pretty(&demo()));
-    assert!(!p.dirty);
+    assert_eq!(p.raw_draft, js_string::stringify_pretty(&demo_file()));
     assert_eq!(p.error, None);
+    assert!(p.notices().is_empty());
 }
 
+/// GF295: a file that can't be read is never replaced.
 #[test]
-fn a_failed_read_shows_its_message_and_keeps_the_rest() {
-    let mut p = page_with(demo());
-    p.type_text(0, Field::Key, "ctrl+t");
-    let outs = p.refresh();
-    assert_eq!(outs, [Out::Read { seq: 2 }]);
-    assert!(p.loading);
-    p.read_settled(2, Err("HTTP 500".into()));
-    assert_eq!(p.error.as_deref(), Some("HTTP 500"));
-    assert!(!p.loading);
-    assert_eq!(p.total(), 3);
-    assert_eq!(p.text(0, Field::Key), "ctrl+t");
-    assert!(p.dirty);
-    assert!(p.exists);
-
-    // The first read failing: nothing loaded, the empty strip.
+fn nothing_is_saved_over_a_file_that_cant_be_read() {
     let (mut p, _) = KeybindingsPage::mount();
-    p.read_settled(1, Err("Failed to fetch".into()));
-    assert_eq!(p.error.as_deref(), Some("Failed to fetch"));
-    assert!(!p.loading && !p.exists);
-    assert_eq!(p.path, "");
+    assert!(!p.can_add(), "not before the first read");
+    p.read_settled(1, Err("keybindings.json can't be read: bad".into()));
+    assert_eq!(
+        p.error.as_deref(),
+        Some("keybindings.json can't be read: bad")
+    );
+    p.add();
+    p.toggle_raw();
+    p.edit_raw("{}");
+    assert!(!p.can_save());
+    assert_eq!(p.save(), []);
+    // Nor over one that stopped being readable: the text waits.
+    let mut p = page_with(demo_file());
+    p.type_text(0, Field::Key, "ctrl+t");
+    p.refresh();
+    p.read_settled(2, Err("gone".into()));
+    assert_eq!(p.text(0, Field::Key), "ctrl+t");
+    assert!(p.dirty && !p.can_save());
+    // One the form can't hold opens as raw JSON only.
+    let mut p = page_with(json!({"bindings": "x"}));
+    assert!(!p.can_add());
+    assert_eq!(
+        p.notices(),
+        ["The file's \"bindings\" isn't a list. Edit it as raw JSON."]
+    );
+    p.toggle_raw();
+    p.edit_raw("{\"bindings\": []}");
+    assert_eq!(write_data(&p.save()), json!({"bindings": []}));
 }
 
 #[test]
 fn a_newer_read_aborts_the_older_one() {
     let (mut p, _) = KeybindingsPage::mount();
     assert_eq!(p.refresh(), [Out::Read { seq: 2 }]);
-    // The aborted read's answer is dropped, loading and all.
-    p.read_settled(1, Ok(loaded(demo())));
+    p.read_settled(1, Ok(loaded(demo_file())));
     assert!(p.loading);
     assert_eq!(p.total(), 0);
     p.read_settled(1, Err("boom".into()));
@@ -402,194 +388,141 @@ fn a_newer_read_aborts_the_older_one() {
     assert!(!p.loading);
 }
 
+/// Unsaved text stays over a later read, which says so when the file isn't
+/// the one it was typed over.
 #[test]
-fn a_read_that_lands_clears_the_error_and_dirty_and_resets_the_drafts() {
-    let mut p = page_with(demo());
-    p.type_text(0, Field::Key, "x");
-    p.edit_raw("{");
-    p.error = Some("save failed: 400".into());
-    p.refresh();
-    // A refresh alone keeps the error (only a landed read clears it).
-    assert_eq!(p.error.as_deref(), Some("save failed: 400"));
-    p.read_settled(2, Ok(loaded(json!({"bindings": []}))));
-    assert_eq!(p.error, None);
-    assert!(!p.dirty);
+fn a_file_changed_under_unsaved_text_is_told() {
+    let mut p = page_with(demo_file());
+    p.type_text(0, Field::Key, "ctrl+t");
+    p.resume();
+    p.read_settled(2, Ok(loaded(demo_file())));
+    assert!(p.dirty && !p.changed);
+    p.resume();
+    p.read_settled(3, Ok(loaded(json!({"bindings": []}))));
+    assert_eq!(p.text(0, Field::Key), "ctrl+t");
+    assert_eq!(p.notices(), [types::CHANGED]);
+    assert_eq!(p.discard(), [Out::Read { seq: 4 }]);
+    p.read_settled(4, Ok(loaded(json!({"bindings": []}))));
+    assert!(!p.dirty && !p.changed);
     assert_eq!(p.total(), 0);
-    assert_eq!(p.raw_draft, "{\n  \"bindings\": []\n}");
 }
 
 #[test]
-fn the_toggle_flips_without_syncing_the_form_and_the_raw_draft() {
-    let mut p = page_with(demo());
-    let raw = p.raw_draft.clone();
-    p.type_text(0, Field::Command, "send");
+fn the_toggle_carries_what_was_typed() {
+    let mut p = page_with(flat_file());
+    // Untouched, the raw JSON is the file's.
+    p.toggle_raw();
+    assert_eq!(p.raw_draft, js_string::stringify_pretty(&flat_file()));
+    let mut p = page_with(demo_file());
+    p.type_text(0, Field::Command, "chat:newline");
     assert_eq!(p.toggle_raw(), []);
-    assert!(p.show_raw);
     assert_eq!(p.toggle_label(), "Form");
-    assert_eq!(p.raw_draft, raw);
-    p.edit_raw("{\"bindings\": []}");
+    assert!(p.raw_draft.contains("\"ctrl+s\": \"chat:newline\""));
+    p.edit_raw("{");
+    p.toggle_raw();
+    assert!(p.show_raw && p.error.as_ref().unwrap().starts_with("raw JSON: "));
+    p.edit_raw("{\"bindings\": [{\"context\": \"Chat\", \"bindings\": {\"a\": null}}]}");
+    p.toggle_raw();
+    assert!(!p.show_raw && p.dirty && p.error.is_none());
+    assert_eq!((p.total(), p.text(0, Field::Key)), (1, "a".into()));
+    // A row that can't be written yet keeps the form.
+    p.add();
     p.toggle_raw();
     assert!(!p.show_raw);
-    assert_eq!(p.text(0, Field::Command), "send");
-    assert_eq!(p.total(), 3);
+    assert_eq!(p.error.as_deref(), Some("Row 2 has no action."));
 }
 
 #[test]
-fn add_appends_the_new_row_and_is_off_in_the_raw_json() {
-    let mut p = page_with(json!({}));
-    assert!(p.can_add());
+fn add_and_remove_change_the_rows() {
+    let mut p = page_with(demo_file());
     p.add();
     assert!(p.dirty);
-    assert_eq!(p.total(), 1);
-    assert_eq!(p.text(0, Field::Key), "ctrl+shift+p");
-    assert_eq!(p.text(0, Field::Command), "");
+    assert_eq!(p.text(5, Field::Context), "Chat");
+    assert_eq!(p.text(5, Field::Key), "ctrl+shift+p");
+    p.remove(0);
+    assert_eq!(p.total(), 5);
+    assert_eq!(p.text(0, Field::Key), "ctrl+k ctrl+c");
+    p.remove(4);
     p.toggle_raw();
     assert!(!p.can_add());
     p.add();
-    assert_eq!(p.total(), 1);
+    assert_eq!(p.total(), 4);
 }
 
 #[test]
-fn remove_drops_the_row_and_the_rows_below_move_up() {
-    let mut p = page_with(demo());
-    p.remove(0);
-    assert!(p.dirty);
-    assert_eq!(p.total(), 2);
-    assert_eq!(p.text(0, Field::Chord), "ctrl+k");
-    assert_eq!(p.text(1, Field::Command), "/model");
-}
-
-#[test]
-fn typing_patches_the_binding_as_the_inputs_do() {
-    let mut p = page_with(demo());
-    // chord / when: an empty one is `undefined`.
-    p.type_text(1, Field::Chord, "");
-    assert_eq!(p.bindings[1].get("chord"), None);
-    p.type_text(1, Field::Chord, "ctrl+j");
-    assert_eq!(
-        p.bindings[1].to_value(),
-        json!({"chord": "ctrl+j", "key": "ctrl+c", "command": "/clear"})
-    );
-    p.type_text(0, Field::When, "input.focused");
-    p.type_text(0, Field::When, "");
-    assert_eq!(
-        p.bindings[0].to_value(),
-        json!({"key": "ctrl+s", "command": "submit"})
-    );
-    // key / command: an empty one stays `""`.
-    p.type_text(0, Field::Key, "");
-    p.type_text(0, Field::Command, "");
-    assert_eq!(p.bindings[0].to_value(), json!({"key": "", "command": ""}));
-    // A space is a value (the space key).
-    p.type_text(0, Field::Chord, " ");
-    assert_eq!(p.text(0, Field::Chord), " ");
-    assert!(p.dirty);
-}
-
-#[test]
-fn args_parse_as_json_blank_is_undefined_and_a_bad_one_changes_nothing() {
-    let mut p = page_with(demo());
-    p.type_text(2, Field::Args, "{\"model\":\"sonnet\"}");
-    assert_eq!(p.bindings[2].get("args"), Some(&json!({"model": "sonnet"})));
-    assert!(p.dirty);
-    // Mid-typing: not JSON, nothing changes (not even dirty).
-    let mut q = page_with(demo());
-    let before = q.clone();
-    q.type_text(2, Field::Args, "{\"model\":");
-    assert_eq!(q, before);
-    // A trailing space parses: the input shows `JSON.stringify` of it.
-    q.type_text(0, Field::Args, "12 ");
-    assert_eq!(q.text(0, Field::Args), "12");
-    // `null` is kept (and shows nothing).
-    q.type_text(0, Field::Args, "null");
-    assert_eq!(q.bindings[0].get("args"), Some(&Value::Null));
-    assert_eq!(q.text(0, Field::Args), "");
-    // Blank (JS whitespace) clears it.
-    q.type_text(2, Field::Args, " \u{a0}\t");
-    assert_eq!(q.bindings[2].get("args"), None);
-    assert_eq!(
-        q.bindings[2].to_value(),
-        json!({"key": "ctrl+ m", "command": "/model"})
-    );
-    assert!(q.dirty);
-}
-
-#[test]
-fn save_is_on_when_dirty_and_not_saving() {
-    let mut p = page_with(demo());
+fn save_sends_the_form_s_file_once() {
+    let mut p = page_with(demo_file());
     assert!(!p.can_save());
     assert_eq!(p.save(), []);
     p.type_text(0, Field::Key, "ctrl+t");
-    assert!(p.can_save());
     let outs = p.save();
-    assert!(p.saving);
+    assert!(p.saving && !p.can_save());
     assert_eq!(p.save_label(), "Saving\u{2026}");
-    assert!(!p.can_save());
-    // The form's file: the other keys, then the bindings.
+    let mut want = demo_file();
+    want["bindings"][0]["bindings"] = json!({
+        "ctrl+t": "chat:submit", "ctrl+k ctrl+c": "command:clear", "ctrl+ m": "chat:modelPicker"
+    });
     assert_eq!(
         js_string::stringify(&write_data(&outs)),
-        "{\"version\":1,\"bindings\":[{\"key\":\"ctrl+t\",\"command\":\"submit\"},{\"chord\":\"ctrl+k\",\"key\":\"ctrl+c\",\"command\":\"/clear\"},{\"key\":\"ctrl+ m\",\"command\":\"/model\",\"args\":{\"model\":\"opus\"}}]}"
+        js_string::stringify(&want)
     );
     assert_eq!(p.save(), []);
+    assert_eq!(p.write_settled(Reply::Ok), [Out::Read { seq: 2 }]);
+    p.read_settled(2, Ok(loaded(want)));
+    assert!(!p.dirty && !p.loading && !p.saving);
+}
+
+/// GF266: a flat list can be converted as it stands.
+#[test]
+fn a_flat_list_can_be_saved_untouched() {
+    let mut p = page_with(flat_file());
+    assert_eq!(p.notices(), [types::FLAT, types::DROPPED]);
+    assert!(!p.dirty && p.can_save());
+    let data = write_data(&p.save());
+    p.write_settled(Reply::Ok);
+    p.read_settled(2, Ok(loaded(data)));
+    assert!(p.notices().is_empty() && !p.can_save());
+}
+
+/// GF373: what is typed while the file is saved stays, unsaved.
+#[test]
+fn text_typed_while_a_save_runs_stays_unsaved() {
+    let mut p = page_with(demo_file());
+    p.type_text(0, Field::Key, "ctrl+t");
+    let sent = write_data(&p.save());
+    p.type_text(0, Field::Key, "ctrl+y");
+    p.write_settled(Reply::Ok);
+    p.read_settled(2, Ok(loaded(sent)));
+    assert!(p.dirty && !p.changed);
+    assert_eq!(p.text(0, Field::Key), "ctrl+y");
+    let next = write_data(&p.save());
+    let keys = next["bindings"][0]["bindings"].as_object().unwrap();
+    assert!(keys.contains_key("ctrl+y") && !keys.contains_key("ctrl+t"));
 }
 
 #[test]
-fn an_ok_save_rereads_and_ends_saving_while_dirty_waits_for_the_read() {
-    let mut p = page_with(demo());
-    p.add();
-    p.save();
-    let outs = p.write_settled(Reply::Ok);
-    assert_eq!(outs, [Out::Read { seq: 2 }]);
-    assert!(!p.saving && p.loading);
-    // `setDirty(false)` comes with the read, so Save is on meanwhile.
-    assert!(p.dirty && p.can_save());
-    p.read_settled(
-        2,
-        Ok(loaded(json!({"bindings": [{"key": "a", "command": "b"}]}))),
-    );
-    assert!(!p.dirty && !p.loading);
-    assert_eq!(p.total(), 1);
-}
-
-#[test]
-fn a_refused_save_shows_its_status_and_a_rejected_one_only_ends_saving() {
-    let mut p = page_with(demo());
-    p.add();
-    p.save();
-    assert_eq!(p.write_settled(Reply::Failed(400)), []);
-    assert_eq!(p.error.as_deref(), Some("save failed: 400"));
-    assert!(!p.saving && p.dirty && !p.loading);
-    // The next save doesn't clear the error.
-    p.save();
-    assert_eq!(p.error.as_deref(), Some("save failed: 400"));
-    assert_eq!(
-        p.write_settled(Reply::Rejected("Failed to fetch".into())),
-        []
-    );
-    assert!(!p.saving && p.dirty);
-    assert_eq!(p.error.as_deref(), Some("save failed: 400"));
+fn a_save_that_fails_says_why_and_keeps_the_text() {
+    for reply in [
+        Reply::Failed("no room".into()),
+        Reply::Rejected("no room".into()),
+    ] {
+        let mut p = page_with(demo_file());
+        p.type_text(0, Field::Key, "ctrl+t");
+        p.save();
+        assert_eq!(p.write_settled(reply), []);
+        assert_eq!(p.error.as_deref(), Some("save failed: no room"));
+        assert!(p.dirty && p.can_save());
+    }
 }
 
 #[test]
 fn the_raw_json_saves_what_it_parses_to() {
-    let mut p = page_with(demo());
-    p.toggle_raw();
-    p.edit_raw("{\"bindings\":[{\"key\":\"ctrl+q\",\"command\":\"quit\"}],\"x\":true}");
-    assert!(p.dirty);
-    let outs = p.save();
-    assert_eq!(
-        js_string::stringify(&write_data(&outs)),
-        "{\"bindings\":[{\"key\":\"ctrl+q\",\"command\":\"quit\"}],\"x\":true}"
-    );
-    // Any JSON goes out; the route refuses what isn't an object.
-    let mut p = page_with(demo());
-    p.toggle_raw();
-    p.edit_raw("[1]");
-    assert_eq!(write_data(&p.save()), json!([1]));
-    let mut p = page_with(demo());
-    p.toggle_raw();
-    p.edit_raw("\"x\"");
-    assert_eq!(write_data(&p.save()), json!("x"));
+    for raw in ["{\"x\":true,\"bindings\":[1]}", "[1]", "\"x\""] {
+        let mut p = page_with(demo_file());
+        p.toggle_raw();
+        p.edit_raw(raw);
+        assert_eq!(js_string::stringify(&write_data(&p.save())), raw);
+    }
 }
 
 #[test]
@@ -606,7 +539,7 @@ fn raw_json_that_doesnt_parse_shows_v8s_message() {
         ),
         ("x", "Unexpected token 'x', \"x\" is not valid JSON"),
     ] {
-        let mut p = page_with(demo());
+        let mut p = page_with(demo_file());
         p.toggle_raw();
         p.edit_raw(draft);
         assert_eq!(p.save(), [], "{draft:?}");
@@ -628,16 +561,6 @@ fn the_labels_are_the_tss() {
     assert_eq!(
         types::EMPTY.concat(),
         "No bindings yet. Click Add to create one."
-    );
-    assert_eq!(
-        Field::ALL.map(Field::placeholder),
-        [
-            "chord (optional)",
-            "key (e.g. ctrl+s)",
-            "command (e.g. submit, interrupt, /clear)",
-            "when (optional, e.g. \"input.focused\")",
-            "args JSON (optional)",
-        ]
     );
 }
 
@@ -683,7 +606,14 @@ fn the_requests_are_the_tss() {
 
 #[test]
 fn the_answers_read_as_the_page_reads_them() {
-    assert_eq!(data::read_loaded(&res(500, "")), Err("HTTP 500".into()));
+    assert_eq!(
+        data::read_loaded(&res(500, "")),
+        Err("keybindings.json can't be read: HTTP 500".into())
+    );
+    assert_eq!(
+        data::read_loaded(&res(500, "{\"error\":\"EACCES\"}")),
+        Err("keybindings.json can't be read: EACCES".into())
+    );
     assert_eq!(
         data::read_loaded(&res(200, "<html>")),
         Err("Unexpected token '<', \"<html>\" is not valid JSON".into())
@@ -702,9 +632,9 @@ fn the_answers_read_as_the_page_reads_them() {
     assert_eq!(data::read_reply(&res(200, "{\"ok\":true}")), Reply::Ok);
     assert_eq!(
         data::read_reply(&res(400, "{\"error\":\"data required\"}")),
-        Reply::Failed(400)
+        Reply::Failed("data required".into())
     );
-    assert_eq!(data::read_reply(&res(500, "")), Reply::Failed(500));
+    assert_eq!(data::read_reply(&res(500, "")), Reply::Failed("500".into()));
     assert_eq!(
         data::rejection_message("TypeError: Failed to fetch"),
         "Failed to fetch"

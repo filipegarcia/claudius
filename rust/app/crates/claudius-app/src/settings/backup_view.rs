@@ -35,6 +35,15 @@ use crate::ui::Colors;
 pub(super) const PASTE_HINT: &str =
     "Paste the contents of a previously-exported claudius-backup-*.json here.";
 
+/// What `settings_export` puts in the file (GF698).
+pub(super) const BACKUP_HAS: &str = "In the backup: your user settings.json and keybindings.json, the Customize prompt if you changed it, the update preferences, each workspace (name, folder, icon, defaults and its settings.json and settings.local.json), and the last published files of each customization.";
+/// What it doesn't.
+pub(super) const BACKUP_LACKS: &str = "Not in the backup: accounts and sign-ins, chats, drafts, memories and CLAUDE.md files, rules, skills, agents, MCP servers and plugins kept outside settings.json, scheduled jobs, and customizations never published. Settings may hold secrets, such as tokens in env: keep the file private.";
+
+/// Next to "Cancel import": what a cancel doesn't undo. The first step merges
+/// the install-wide parts before any question.
+pub(super) const CANCEL_KEEPS: &str = "Cancel stops here and undoes nothing: the backup’s user settings, keybindings, Customize prompt, update preferences and customizations are already merged in, and so are the workspaces listed above.";
+
 /// The Backup section's import state (BackupSection.tsx's `useState`s).
 #[derive(Default)]
 pub(crate) struct ImportState {
@@ -152,6 +161,18 @@ fn red_box(id: &'static str, text: String) -> Div {
         .text_size(px(11.))
         .text_color(Colors::step("red-300"))
         .child(SharedString::from(text))
+}
+
+/// The section's line after a cancelled import.
+fn cancelled_notice(workspaces: usize) -> String {
+    let left = match workspaces {
+        0 => "No workspace was changed".to_owned(),
+        1 => "1 workspace was already done".to_owned(),
+        n => format!("{n} workspaces were already done"),
+    };
+    format!(
+        "Import cancelled. {left}; the backup’s user settings, keybindings, Customize prompt, update preferences and customizations stay merged in."
+    )
 }
 
 impl SettingsScreen {
@@ -352,13 +373,19 @@ impl SettingsScreen {
         .detach();
     }
 
-    /// "Cancel import": `DELETE`, then the dialog closes (the steps taken
-    /// stay).
+    /// "Cancel import": `DELETE`, then the dialog closes. The steps taken
+    /// stay, which the section says from then on.
     pub(crate) fn cancel_import(&mut self, cx: &mut Context<Self>) {
         let Some(progress) = self.import.progress.take() else {
             return;
         };
         self.import.rename = None;
+        if let ImportProgress::Paused { log, .. } = &progress {
+            let done = (log.iter())
+                .filter(|e| !matches!(e.action.as_str(), "settings" | "skipped"))
+                .count();
+            self.backup_notice = Some(cancelled_notice(done));
+        }
         let fut = self.data.cancel_import(progress.import_id());
         cx.spawn(async move |_, _| {
             let _ = fut.await;
@@ -381,9 +408,20 @@ impl SettingsScreen {
             .debug_selector(|| "backup-section".into())
             .child(section_title(
                 "Backup & restore",
-                Some("Export every Claudius setting — install-wide stores under ~/.claude plus each workspace’s .claude/ dir — as a single JSON file. Import on another machine to restore."),
+                Some("One JSON file with your settings, to restore here or on another machine."),
                 c,
             ))
+            .child(
+                div()
+                    .debug_selector(|| "backup-contents".into())
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child(BACKUP_HAS)
+                    .child(BACKUP_LACKS),
+            )
             .child(
                 div()
                     .px(px(12.))
@@ -675,10 +713,20 @@ impl SettingsScreen {
         body.child(
             div()
                 .flex()
-                .justify_end()
+                .items_center()
+                .gap(px(12.))
                 .pt(px(16.))
                 .border_t_1()
                 .border_color(c.border)
+                .child(
+                    div()
+                        .debug_selector(|| "import-cancel-keeps".into())
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.))
+                        .text_color(c.muted)
+                        .child(CANCEL_KEEPS),
+                )
                 .child({
                     let b = div()
                         .id("import-cancel")
@@ -694,9 +742,7 @@ impl SettingsScreen {
                         .child("Cancel import");
                     // ImportHealDialog.tsx:129-137: `disabled` while a step runs;
                     // the `title` describes it.
-                    let b = b.aria_description(
-                        "Cancels the remaining steps. Workspaces already imported stay.",
-                    );
+                    let b = b.aria_description(CANCEL_KEEPS);
                     let b = if busy {
                         b.opacity(0.4)
                     } else {
@@ -735,7 +781,7 @@ impl SettingsScreen {
         let (title, text) = if by_id {
             (
                 "A workspace with the same id already exists",
-                "Pick how to merge the incoming row with the local one.",
+                "Overwrite local puts the backup’s settings into the workspace here, which keeps its folder.",
             )
         } else {
             (

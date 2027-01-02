@@ -488,7 +488,7 @@ fn edit_and_retry_on_a_refused_prompt_restores_it_with_no_menu_open() {
     cx.update(|window, cx| window.blur(cx));
     // :208-209: the refused prompt in the box, which takes the focus.
     view.update_in(cx, |v, window, cx| {
-        v.inject_recalled(MENTION_PROMPT, window, cx)
+        v.inject_recalled(MENTION_PROMPT, Vec::new(), window, cx)
     });
     settle(cx);
     // CC 2.1.334: Edit & retry keeps a non-empty draft and appends the recalled

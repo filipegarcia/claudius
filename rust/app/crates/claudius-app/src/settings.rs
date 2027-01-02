@@ -991,6 +991,15 @@ impl SettingsScreen {
                 .any(|((s, _), editor)| *s == scope && editor.pending)
     }
 
+    /// The settings files with an unsaved edit, by path.
+    pub fn unsaved(&self) -> Vec<String> {
+        let dirty = Scope::ALL.into_iter().filter(|s| self.is_dirty(*s));
+        let name = |s| self.paths.get(&s).cloned();
+        dirty
+            .map(|s| name(s).unwrap_or_else(|| "Settings".to_owned()))
+            .collect()
+    }
+
     /// Drops `scope`'s Raw JSON box (made again, from the file, on the next
     /// frame) and its refusal.
     fn drop_raw(&mut self, scope: Scope) {
@@ -2347,6 +2356,9 @@ fn flag_row_with_note(
     c: &Colors,
     cx: &mut Context<SettingsScreen>,
 ) -> impl IntoElement + use<> {
+    // The note is read with the switch.
+    let name = [label, description, note.as_deref().unwrap_or_default()];
+    let name = name.join(" ").trim_end().to_owned();
     div()
         .id(SharedString::from(format!("flag-{key}")))
         .debug_selector(move || format!("flag-{key}"))
@@ -2390,7 +2402,7 @@ fn flag_row_with_note(
         )
         // page.tsx:888-911 `ToggleRow`: a checkbox in a `<label>`, named by the
         // label's whole text. Drawn as On / Off here, hence the switch (U21k1).
-        .pressable(Role::Switch, format!("{label} {description}"), c.accent)
+        .pressable(Role::Switch, name, c.accent)
         .toggle(on)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.commit_flag(scope, key, !on, cx);

@@ -338,7 +338,7 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
         (w.control_log().matches("reload_plugins").count() > before).then_some(())
     });
 
-    // ── Install: `/plugin install` into the session
+    // ── Install
     let screen = cx.read(|cx| shell.read(cx).plugins_screen()).unwrap();
     cx.update(|window, cx| screen.update(cx, |s, cx| s.fill(Field::Ref, "fmt@acme", window, cx)));
     settle(cx);
@@ -346,11 +346,8 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
     wait(cx, &shell, "the sent line", |_, p| {
         p?.status.as_ref().filter(|s| s.ok).map(|_| ())
     });
-    wait_for("the command on the CLI's stdin", LIMIT, || {
-        w.stdin_log()
-            .contains("/plugin install fmt@acme")
-            .then_some(())
-    });
+    // The server runs the install: it isn't a message to the model (GF1061).
+    assert!(!w.stdin_log().contains("/plugin install"));
     assert!(cx.debug_bounds("plugin-install-status-ok").is_some());
 
     // ── the routes' answers as the page reads them

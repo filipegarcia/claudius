@@ -1288,8 +1288,8 @@ fn a_model_refusal_is_a_box_with_its_reason() {
 }
 
 /// `onEditAndRetry`'s text (ChatSurface.tsx:2798-2807): the user message
-/// with that uuid, its text blocks joined and trimmed; nothing when
-/// there is no text.
+/// with that uuid, its text blocks joined and trimmed, with its pictures;
+/// a slash command's line (GF720); nothing when there is neither.
 #[test]
 fn edit_and_retry_reads_the_refused_prompts_text() {
     let thinking = || B::Thinking {
@@ -1297,11 +1297,17 @@ fn edit_and_retry_reads_the_refused_prompts_text() {
         redacted: None,
     };
     let mut s = state();
-    let prompt = DisplayMessage::new(
+    let shot: claudius_client::AttachedImage = serde_json::from_value(serde_json::json!(
+        {"id": "i", "ordinal": 1, "mediaType": "image/png", "data": "AA=="}
+    ))
+    .unwrap();
+    let mut prompt = DisplayMessage::new(
         "u-1",
         Role::User,
         vec![B::text("  explain "), thinking(), B::text("@lib/foo.ts\n")],
     );
+    prompt.images = Some(vec![shot.clone()]);
+    s.system_entries = vec![entry("u-4", "m", K::Info, "Ran /review now")];
     let reply = assistant("a-1", vec![B::text("same id")], 2.);
     let twin = assistant("u-2", vec![B::text("a reply")], 3.);
     let no_text = DisplayMessage::new("u-3", Role::User, vec![thinking(), B::text(" \n ")]);
@@ -1310,15 +1316,19 @@ fn edit_and_retry_reads_the_refused_prompts_text() {
         .map(Arc::new)
         .collect();
     assert_eq!(
-        refused_prompt_text(&s, "u-1").as_deref(),
-        Some("explain @lib/foo.ts")
+        refused_prompt(&s, "u-1"),
+        Some(("explain @lib/foo.ts".into(), vec![shot.clone()]))
     );
     // Only a user message: a reply with the uuid is not one.
-    assert_eq!(refused_prompt_text(&s, "a-1"), None);
-    assert_eq!(refused_prompt_text(&s, "u-2"), None);
+    assert_eq!(refused_prompt(&s, "a-1"), None);
+    assert_eq!(refused_prompt(&s, "u-2"), None);
     // No text, or no such message: nothing.
-    assert_eq!(refused_prompt_text(&s, "u-3"), None);
-    assert_eq!(refused_prompt_text(&s, "u-9"), None);
+    assert_eq!(refused_prompt(&s, "u-3"), None);
+    assert_eq!(refused_prompt(&s, "u-9"), None);
+    assert_eq!(
+        refused_prompt(&s, "u-4"),
+        Some(("/review now".into(), Vec::new()))
+    );
 }
 
 #[test]

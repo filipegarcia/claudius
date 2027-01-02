@@ -706,6 +706,11 @@ pub fn send_failed_notice(error: &str, placement: NoticePlacement) -> &'static s
     }
 }
 
+/// A `!` command whose answer was lost (GF757).
+pub const BASH_LOST: &str = "Couldn't reach Claudius \u{2014} your command is back in the box. It may have run: check before you send it again.";
+/// One the session refused.
+pub const BASH_REFUSED: &str = "Command not run \u{2014} it's back in the box.";
+
 /// `FailedSendPlacement`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailedSendPlacement {

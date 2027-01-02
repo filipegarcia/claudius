@@ -1124,6 +1124,51 @@ fn second() -> Scope {
     next
 }
 
+/// A message whose commit is still running when the page is left: gone once
+/// it lands, whether the page is back by then or not, and kept when it fails
+/// (GF375).
+#[test]
+fn a_message_committed_after_the_page_was_left_does_not_come_back() {
+    for (fails, back_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut app = app();
+        let mut ui = open(&mut app);
+        ui.check("worktree", LIST);
+        if fails {
+            ui.data.fail("commit", "hook failed");
+        }
+        let screen = ui.screen.clone();
+        ui.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.act(
+                    |p| {
+                        p.commit_box.set_message("mine");
+                        p.submit()
+                    },
+                    cx,
+                );
+                // The answer comes after this update.
+                s.sync(Some(second()), ThemeName::Dark, cx);
+                if back_first {
+                    s.sync(Some(scope(None)), ThemeName::Dark, cx);
+                }
+            })
+        });
+        ui.settle();
+        ui.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| s.sync(Some(scope(None)), ThemeName::Dark, cx))
+        });
+        ui.settle();
+        let sent = |c: &Call| matches!(c, Call::Commit { message, .. } if message == "mine");
+        assert!(ui.data.calls().iter().any(sent));
+        let want = if fails { "mine" } else { "" };
+        assert_eq!(
+            ui.page(|p| p.commit_box.message().to_owned()),
+            want,
+            "fails: {fails}, back first: {back_first}"
+        );
+    }
+}
+
 /// The user's switch loads a new page in the TS, so nothing picked or shown
 /// for the first repository is on the second's (GF192): not even a file both
 /// have changed.

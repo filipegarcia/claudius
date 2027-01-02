@@ -40,6 +40,9 @@
 //!   follows; a file the new root lacks reads `null`, "Loading…". Replies
 //!   for a root the page left are dropped (the reads' abort; `readFile`
 //!   has none, so its late reply would show the old root's file).
+//! - what is typed while a save runs stays, unsaved, and an answer about one
+//!   file leaves another one alone (GF187, GF373); another tab, scope or file
+//!   asks before it replaces unsaved text (GF375). The TS drops the text.
 //!
 //! With no workspace (`cwd` empty) the CLAUDE.md and auto-memory hooks
 //! never read (`if (!cwd) return`: loading forever), the project rules
@@ -79,6 +82,10 @@ pub struct ClaudeMd {
     pub show_resolved: bool,
     seed_key: (Scope, String),
     read: u64,
+    /// The tab and the text of the save under way.
+    sent: Option<(Scope, String)>,
+    /// A read landed: the draft is over its file's text.
+    seeded: bool,
 }
 
 impl ClaudeMd {
@@ -98,6 +105,8 @@ impl ClaudeMd {
             show_resolved: false,
             seed_key: (active, String::new()),
             read: 0,
+            sent: None,
+            seeded: false,
         }
     }
 
@@ -123,6 +132,24 @@ impl ClaudeMd {
             self.dirty = false;
             self.save_error = None;
         }
+    }
+
+    /// [`Self::reseed`] after a read: unsaved text of this tab stays, over
+    /// the file's new text.
+    fn rebase(&mut self) {
+        if !self.dirty || !self.seeded || self.seed_key.0 != self.active {
+            return self.reseed();
+        }
+        let Some(file) = self.active_file() else {
+            return;
+        };
+        let (content, path) = (file.content.clone(), file.shown_path().map(str::to_owned));
+        self.dirty = self.draft != content;
+        if self.dirty && self.seed_key.1 != content {
+            let name = path.as_deref().unwrap_or("CLAUDE.md");
+            self.save_error = Some(claudius_dialog::changed_notice(name));
+        }
+        self.seed_key.1 = content;
     }
 
     /// The tab's tooltip / description (CC 2.1.334): names the resolved user
@@ -308,6 +335,10 @@ pub struct EditForm {
     /// CC 2.1.347 — save refused because the file changed on disk since it was
     /// opened. Shown with a Reload action instead of `error`.
     pub conflict: Option<String>,
+    /// What the save under way sent.
+    sent: Option<(MemoryType, String, String)>,
+    /// Typed on while it was saved: Save waits for the file's new text.
+    rebasing: bool,
 }
 
 impl EditForm {
@@ -334,7 +365,13 @@ impl EditForm {
             deleting: false,
             error: None,
             conflict: None,
+            sent: None,
+            rebasing: false,
         }
+    }
+
+    fn fields(&self) -> (MemoryType, String, String) {
+        (self.type_, self.description.clone(), self.body.clone())
     }
 
     /// `dirty` (page.tsx:628, :981).
@@ -350,7 +387,7 @@ impl EditForm {
 
     /// Save's `disabled={!dirty || submitting}`.
     pub fn can_save(&self, section: Section) -> bool {
-        self.dirty(section) && !self.submitting
+        self.dirty(section) && !self.submitting && !self.rebasing
     }
 
     /// Delete's `disabled={deleting || submitting}`.
@@ -405,6 +442,8 @@ pub struct Files {
     pub create: Option<CreateForm>,
     pub edit: Option<EditForm>,
     list_read: u64,
+    /// The deletes under way: the form that asked, and its file.
+    deletes: Vec<(u64, String)>,
 }
 
 impl Files {
@@ -423,7 +462,48 @@ impl Files {
             create: None,
             edit: None,
             list_read: 0,
+            deletes: Vec::new(),
         }
+    }
+
+    fn section(&self) -> Section {
+        match self.kind {
+            Kind::Auto => Section::Auto,
+            Kind::Rules(_) => Section::Rules,
+        }
+    }
+
+    /// The open file, when its form has unsaved text.
+    pub fn unsaved(&self) -> Option<&str> {
+        let e = (self.edit.as_ref()).filter(|e| e.dirty(self.section()))?;
+        Some(&e.filename)
+    }
+
+    /// The create form's file, when something is typed in it.
+    fn unsaved_new(&self) -> Option<String> {
+        let c = self.create.as_ref()?;
+        let typed = [&c.name, &c.description, &c.filename, &c.body];
+        let some = typed.iter().any(|t| !js::trim(t).is_empty());
+        some.then(|| match c.filename.as_str() {
+            "" => "the new file".to_owned(),
+            name => name.to_owned(),
+        })
+    }
+
+    /// Nothing waits for an answer any more. Whether the open file is read
+    /// again: unsaved text stays over the file it was typed over, so that a
+    /// change made meanwhile still shows as a conflict.
+    fn resume(&mut self) -> bool {
+        let saving = self.edit.as_ref().is_some_and(|e| e.submitting);
+        let read = saving || self.unsaved().is_none();
+        self.deletes.clear();
+        if let Some(c) = self.create.as_mut() {
+            c.submitting = false;
+        }
+        if let Some(e) = self.edit.as_mut() {
+            (e.submitting, e.deleting, e.rebasing) = (false, false, false);
+        }
+        read
     }
 
     /// The hook reads (`ready`, useRules.ts:27; `if (!cwd)`,
@@ -436,11 +516,26 @@ impl Files {
     }
 }
 
+/// Whether `form` is the one shown.
+fn is_form(f: &Files, form: u64) -> bool {
+    f.edit.as_ref().is_some_and(|e| e.id == form)
+}
+
 /// What action a `confirm()` dialog guards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmKind {
     Delete,
     Reload,
+    /// Unsaved text is about to be replaced.
+    Discard,
+}
+
+/// What an answered [`ConfirmKind::Discard`] goes on to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    Tab(Scope),
+    Side(IaScope),
+    File(Section, String),
 }
 
 /// The `confirm()` over the page.
@@ -456,6 +551,7 @@ pub struct Confirm {
     /// page, so the delete goes there even when the root moves under the
     /// dialog (U21p6i4).
     pub cwd: String,
+    pub next: Option<Next>,
 }
 
 /// What the page asks its host to do.
@@ -579,12 +675,65 @@ impl MemoryPage {
             return Vec::new();
         }
         self.cwd = cwd.to_owned();
+        // The new root's file: what was typed was for the old one's.
+        self.claude_md.seeded = false;
         let mut outs = self.read_claude_md();
         for section in [Section::Auto, Section::Rules] {
             outs.extend(self.read_list(section));
             outs.extend(self.read_active(section));
         }
         outs
+    }
+
+    /// The files with unsaved text.
+    pub fn unsaved(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.claude_md.dirty {
+            let file = self.claude_md.active_file();
+            let path = file.and_then(ScopeFile::shown_path).unwrap_or("CLAUDE.md");
+            out.push(path.to_owned());
+        }
+        for f in [&self.auto, &self.rules] {
+            out.extend(f.unsaved().map(str::to_owned));
+            out.extend(f.unsaved_new());
+        }
+        out
+    }
+
+    /// The page again, as it was left with unsaved text: what it waited for
+    /// is gone, and everything is read again under the text.
+    pub fn resume(&mut self, cwd: &str) -> Vec<Out> {
+        self.cwd = cwd.to_owned();
+        self.confirm = None;
+        self.claude_md.saving = false;
+        let mut outs = self.read_claude_md();
+        for section in [Section::Auto, Section::Rules] {
+            let read = self.files_mut(section).resume();
+            outs.extend(self.read_list(section));
+            if read {
+                outs.extend(self.read_active(section));
+            }
+        }
+        outs
+    }
+
+    /// Whether `next` has to wait for an answer: it would replace the unsaved
+    /// text of `files`.
+    fn ask_discard(&mut self, files: Vec<String>, section: Section, next: Next) -> bool {
+        if files.is_empty() {
+            return false;
+        }
+        self.confirm = Some(Confirm {
+            kind: ConfirmKind::Discard,
+            section,
+            mount: self.files(section).mount,
+            form: 0,
+            filename: String::new(),
+            message: claudius_dialog::discard_question(&files),
+            cwd: self.cwd.clone(),
+            next: Some(next),
+        });
+        true
     }
 
     fn next_id(&mut self) -> u64 {
@@ -614,6 +763,18 @@ impl MemoryPage {
         if self.ia_scope == side {
             return Vec::new();
         }
+        let mut lost = self.unsaved();
+        let auto = (self.auto.unsaved().map(str::to_owned).into_iter())
+            .chain(self.auto.unsaved_new())
+            .collect::<Vec<_>>();
+        lost.retain(|f| !auto.contains(f));
+        if self.ask_discard(lost, Section::Rules, Next::Side(side)) {
+            return Vec::new();
+        }
+        self.go_to_side(side)
+    }
+
+    fn go_to_side(&mut self, side: IaScope) -> Vec<Out> {
         self.ia_scope = side;
         let cm = self.next_id();
         self.claude_md = ClaudeMd::new(cm, side);
@@ -681,12 +842,22 @@ impl MemoryPage {
             Err(e) => cm.error = Some(e),
         }
         cm.loading = false;
-        cm.reseed();
+        cm.rebase();
+        cm.seeded |= !cm.scopes.is_empty();
         Vec::new()
     }
 
-    /// A tab (page.tsx:128).
+    /// A tab (page.tsx:128). Over another tab's unsaved text it asks first.
     pub fn select_scope(&mut self, scope: Scope) {
+        if self.claude_md.active != scope && self.claude_md.dirty {
+            let file = self.claude_md.active_path_display();
+            self.ask_discard(vec![file], Section::Rules, Next::Tab(scope));
+            return;
+        }
+        self.go_to_tab(scope);
+    }
+
+    fn go_to_tab(&mut self, scope: Scope) {
         self.claude_md.active = scope;
         self.claude_md.reseed();
     }
@@ -752,6 +923,7 @@ impl MemoryPage {
         }
         let cm = &mut self.claude_md;
         cm.saving = true;
+        cm.sent = Some((cm.active, cm.draft.clone()));
         cm.save_error = None;
         if self.cwd.is_empty() {
             let mount = cm.mount;
@@ -780,14 +952,26 @@ impl MemoryPage {
         self.claude_md.saving = false;
         match reply {
             Reply::Ok(()) => {
-                self.claude_md.dirty = false;
+                let cm = &mut self.claude_md;
+                let sent = cm.sent.take();
+                // Typed on, or another tab by now: the text isn't saved, and
+                // it stays on screen while the files are read again.
+                if let Some((tab, text)) = sent
+                    && cm.dirty
+                    && (tab != cm.active || text != cm.draft)
+                {
+                    if tab == cm.active {
+                        cm.seed_key.1 = text;
+                    }
+                    return self.read_claude_md();
+                }
+                cm.dirty = false;
                 self.refresh_claude_md()
             }
-            Reply::Stale(error) | Reply::Failed { error, .. } => {
+            Reply::Stale(error) | Reply::Failed { error, .. } | Reply::Rejected(error) => {
                 self.claude_md.save_error = Some(error);
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
         }
     }
 
@@ -886,12 +1070,22 @@ impl MemoryPage {
     }
 
     /// Opens `name`, a row's click (page.tsx:338): another file clears the
-    /// shown one first, the same one changes nothing.
+    /// shown one first, the same one changes nothing. Over another file's
+    /// unsaved text it asks first.
     pub fn select_file(&mut self, section: Section, name: &str) -> Vec<Out> {
-        let f = self.files_mut(section);
+        let f = self.files(section);
         if f.active.as_deref() == Some(name) {
             return Vec::new();
         }
+        let lost = f.unsaved().map(str::to_owned).into_iter().collect();
+        if self.ask_discard(lost, section, Next::File(section, name.to_owned())) {
+            return Vec::new();
+        }
+        self.open_file(section, name)
+    }
+
+    fn open_file(&mut self, section: Section, name: &str) -> Vec<Out> {
+        let f = self.files_mut(section);
         f.content = None;
         f.modified_ms = None;
         f.edit = None;
@@ -930,6 +1124,13 @@ impl MemoryPage {
             modified_ms,
         }) = read
         else {
+            // Unsaved text stays, though its file can't be read now.
+            if f.unsaved().is_some() {
+                if let Some(e) = f.edit.as_mut() {
+                    e.rebasing = false;
+                }
+                return Vec::new();
+            }
             f.content = None;
             f.modified_ms = None;
             f.edit = None;
@@ -944,6 +1145,7 @@ impl MemoryPage {
                     Section::Rules => None,
                 };
                 e.raw = raw.clone();
+                e.rebasing = false;
             }
             None => {
                 f.edit = (section == Section::Rules || name != MEMORY_INDEX)
@@ -1077,7 +1279,14 @@ impl MemoryPage {
         }
         match reply {
             Reply::Ok(name) => {
-                f.create = None;
+                // A form opened again since isn't this one.
+                if f.create.as_ref().is_some_and(|c| c.id == form) {
+                    f.create = None;
+                }
+                // Unsaved text stays open; the new file is in the list.
+                if f.unsaved().is_some() {
+                    return self.refresh_list(section);
+                }
                 let changed = name != f.active;
                 if changed {
                     f.content = None;
@@ -1103,7 +1312,13 @@ impl MemoryPage {
                 }
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
+            // A lost connection too: the TS shows nothing (GF764).
+            Reply::Rejected(error) => {
+                if let Some(c) = f.create.as_mut().filter(|c| c.id == form) {
+                    c.error = Some(error);
+                }
+                Vec::new()
+            }
         }
     }
 
@@ -1154,6 +1369,7 @@ impl MemoryPage {
             return Vec::new();
         }
         e.submitting = true;
+        e.sent = Some(e.fields());
         vec![Out::Update {
             section,
             mount,
@@ -1184,10 +1400,23 @@ impl MemoryPage {
         }
         match reply {
             Reply::Ok(()) => {
-                f.content = None;
-                f.modified_ms = None;
-                f.edit = None;
+                // The open file, with unsaved text, is another one.
+                if f.unsaved().is_some() && !is_form(f, form) {
+                    return self.refresh_list(section);
+                }
                 f.reload_key += 1;
+                let typed = (f.edit.as_mut()).is_some_and(|e| {
+                    e.id == form && e.sent.take().is_some_and(|sent| sent != e.fields())
+                });
+                match f.edit.as_mut().filter(|_| typed) {
+                    // Typed on: the text stays over the file's new one.
+                    Some(e) => e.rebasing = true,
+                    None => {
+                        f.content = None;
+                        f.modified_ms = None;
+                        f.edit = None;
+                    }
+                }
                 let mut outs = self.refresh_list(section);
                 outs.extend(self.read_active(section));
                 outs
@@ -1204,7 +1433,13 @@ impl MemoryPage {
                 }
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
+            // A lost connection too: the TS shows nothing (GF764).
+            Reply::Rejected(error) => {
+                if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
+                    e.error = Some(error);
+                }
+                Vec::new()
+            }
         }
     }
 
@@ -1237,6 +1472,7 @@ impl MemoryPage {
                 filename: e.filename.clone(),
                 message: types::RELOAD_CONFIRM_MESSAGE.into(),
                 cwd: self.cwd.clone(),
+                next: None,
             });
             Vec::new()
         } else {
@@ -1266,6 +1502,7 @@ impl MemoryPage {
             message: types::delete_message(&active),
             filename: active,
             cwd,
+            next: None,
         });
     }
 
@@ -1278,6 +1515,16 @@ impl MemoryPage {
             return Vec::new();
         }
         match c.kind {
+            ConfirmKind::Discard => match c.next {
+                Some(Next::Tab(scope)) => {
+                    self.claude_md.dirty = false;
+                    self.go_to_tab(scope);
+                    Vec::new()
+                }
+                Some(Next::Side(side)) => self.go_to_side(side),
+                Some(Next::File(section, name)) => self.open_file(section, &name),
+                None => Vec::new(),
+            },
             ConfirmKind::Reload => {
                 if self.auto.mount != c.mount {
                     return Vec::new();
@@ -1296,6 +1543,7 @@ impl MemoryPage {
                 if let Some(e) = f.edit.as_mut().filter(|e| e.id == c.form) {
                     e.deleting = true;
                 }
+                f.deletes.push((c.form, c.filename.clone()));
                 vec![Out::Delete {
                     section: c.section,
                     mount: c.mount,
@@ -1330,7 +1578,11 @@ impl MemoryPage {
         if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
             e.deleting = false;
         }
+        let asked = f.deletes.iter().position(|(id, _)| *id == form);
+        let asked = asked.map(|i| f.deletes.remove(i).1);
         match reply {
+            // Another file is open by now.
+            Reply::Ok(()) if asked.is_some() && asked != f.active => self.refresh_list(section),
             Reply::Ok(()) => {
                 f.active = None;
                 f.content = None;

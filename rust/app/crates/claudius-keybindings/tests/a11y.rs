@@ -158,6 +158,26 @@ impl Ui {
             .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
     }
 
+    /// An edit Save takes.
+    fn edit(&mut self) {
+        let screen = self.screen.clone();
+        self.cx.update(|window, cx| {
+            screen.update(cx, |s, cx| s.type_into(0, Field::Key, "ctrl+y", window, cx))
+        });
+        self.settle();
+    }
+
+    /// The action of the row Add made, without which Save refuses.
+    fn fill_added(&mut self) {
+        let screen = self.screen.clone();
+        self.cx.update(|window, cx| {
+            screen.update(cx, |s, cx| {
+                s.type_into(5, Field::Command, "chat:newline", window, cx)
+            })
+        });
+        self.settle();
+    }
+
     fn writes(&self) -> usize {
         self.data
             .calls()
@@ -209,6 +229,7 @@ fn the_header_s_controls_have_the_ts_s_roles_and_names() {
     assert!(!save.disabled());
     assert!(save.focusable() && save.clickable());
     // The raw view: the toggle reads "Form", and Add is `disabled`.
+    ui.click("keybinding-remove-5");
     ui.click("keybindings-toggle-raw");
     let raw = ui.find("keybindings-toggle-raw");
     assert_eq!((raw.role(), raw.name()), (Some(Role::Button), Some("Form")));
@@ -224,7 +245,7 @@ fn save_is_disabled_and_renamed_while_it_saves() {
     let data = FixtureKeybindingsData::demo();
     data.hold(Gate::Write);
     let mut ui = open(&mut app, data);
-    ui.click("keybindings-add");
+    ui.edit();
     ui.click("keybindings-save");
     assert_eq!(ui.writes(), 1);
     let save = ui.find("keybindings-save");
@@ -271,6 +292,7 @@ fn tab_walks_the_header_in_the_dom_s_order_and_enter_presses() {
     ui.tab(2);
     ui.press("space");
     assert_eq!(ui.page(|p| p.total()), 6);
+    ui.fill_added();
     assert!(!ui.page(|p| p.show_raw));
     // 4: Save (page.tsx:134), enabled now that the form is dirty.
     ui.tab(1);
@@ -284,7 +306,7 @@ fn tab_reaches_the_raw_toggle_and_skips_a_disabled_save() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureKeybindingsData::demo());
     // Chat, Raw JSON, Add; Save is `disabled` (not dirty), so the fourth
-    // to seventh stops are the first row's chord, key, command and Remove
+    // to seventh stops are the first row's context, key, command and Remove
     // (page.tsx:169-193).
     ui.tab(7);
     ui.press("enter");
@@ -447,21 +469,22 @@ fn named(fields: &[(Role, &str)]) -> Vec<(Role, String)> {
     fields.iter().map(|(r, n)| (*r, (*n).to_owned())).collect()
 }
 
-/// A binding row's five fields have no label: their placeholders name
+/// A binding row's three fields have no label: their placeholders name
 /// them (page.tsx:172-226). The raw JSON textarea has neither a label nor
 /// a placeholder (page.tsx:149-158): no name, as in the TS.
 #[test]
 fn a_row_s_fields_are_named_by_their_placeholders_and_the_raw_json_has_no_name() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureKeybindingsData::demo());
-    let rows = ui.page(|p| p.bindings.len());
+    let rows = ui.page(|p| p.total());
     assert!(rows > 0);
     let row = [
-        (LINE, "chord (optional)"),
-        (LINE, "key (e.g. ctrl+s)"),
-        (LINE, "command (e.g. submit, interrupt, /clear)"),
-        (LINE, "when (optional, e.g. \"input.focused\")"),
-        (LINE, "args JSON (optional)"),
+        (LINE, "context (e.g. Chat)"),
+        (LINE, "key (e.g. ctrl+s, ctrl+k ctrl+s)"),
+        (
+            LINE,
+            "action (e.g. chat:submit, command:clear), null to unbind",
+        ),
     ];
     assert_eq!(ui.fields(), named(&row.repeat(rows)));
     ui.click("keybindings-toggle-raw");
@@ -513,9 +536,8 @@ impl Ui {
 
 /// page.tsx:146's `overflow-y-auto` body: the last binding's Remove,
 /// below the fold, is in view by its end when Tab reaches it, and is the
-/// control Enter then presses. Chat, Raw JSON and Add, then six stops a
-/// row (chord, key, command, Remove, when, args; page.tsx:169-215): row
-/// `r`'s Remove is the `7 + 6r`th. (The row's fields before it, on its
+/// control Enter then presses. Chat, Raw JSON and Add, then four stops a
+/// row (context, key, command, Remove): row `r`'s Remove is the `7 + 4r`th. (The row's fields before it, on its
 /// line, are shown with it: without them it is shown by itself.)
 #[test]
 fn tab_scrolls_the_focused_remove_into_the_body() {
@@ -524,7 +546,7 @@ fn tab_scrolls_the_focused_remove_into_the_body() {
     let last = ui.page(|p| p.total()) - 1;
     let id = format!("keybinding-remove-{last}");
     ui.cut_above(&id);
-    let stop = 7 + 6 * last;
+    let stop = 7 + 4 * last;
     for _ in 1..stop {
         ui.press("tab");
     }
@@ -535,8 +557,7 @@ fn tab_scrolls_the_focused_remove_into_the_body() {
     assert_eq!(ui.page(|p| p.total()), last, "the Remove Tab focused");
 }
 
-/// The last binding's "when" field (page.tsx:209, in its frame, the
-/// first on the row's second line: the `8 + 6r`th stop), below the fold
+/// The last binding's context field (the `4 + 4r`th stop), below the fold
 /// until Tab reaches it: then in view by its end, and it takes what is
 /// typed.
 #[test]
@@ -544,30 +565,24 @@ fn tab_scrolls_the_focused_field_into_the_body() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureKeybindingsData::demo());
     let last = ui.page(|p| p.total()) - 1;
-    let id = format!("keybinding-when-{last}");
+    let id = format!("keybinding-context-{last}");
     ui.cut_above(&id);
-    for _ in 1..8 + 6 * last {
+    for _ in 1..4 + 4 * last {
         ui.press("tab");
     }
     let area = ui.bounds("keybindings-body");
     assert!(ui.bounds(&id).top() > area.bottom(), "still below");
     ui.press("tab");
     assert_eq!(ui.bounds(&id).bottom(), area.bottom());
-    let text = |ui: &mut Ui, field: Field| {
-        let screen = ui.screen.clone();
-        ui.cx
-            .read(|cx| screen.read(cx).input_text(last, field, cx))
-            .expect("the row's field")
-    };
-    let (when, args) = (text(&mut ui, Field::When), text(&mut ui, Field::Args));
     ui.cx.simulate_input("x");
     ui.settle();
+    let screen = ui.screen.clone();
+    let text = |f| ui.cx.read(|cx| screen.read(cx).input_text(last, f, cx));
+    assert_eq!(text(Field::Context).unwrap().len(), "Global".len() + 1);
     assert_eq!(
-        text(&mut ui, Field::When).len(),
-        when.len() + 1,
-        "the field Tab focused"
+        text(Field::Command).as_deref(),
+        Some("app:toggleTranscript")
     );
-    assert_eq!(text(&mut ui, Field::Args), args);
 }
 
 /// The raw JSON's textarea (page.tsx:149, `rows={28}`), taller than the
@@ -643,7 +658,7 @@ impl Ui {
 /// Save is `<button disabled={!dirty || saving}>` (page.tsx:134-140): no
 /// Tab stop while it saves, a stop again once the form is dirty (T07b2d6a).
 /// A keyboard Enter that starts the save leaves the focus on it, in its
-/// place: the Tab key goes on to the first row's chord, as from Chromium's
+/// place: the Tab key goes on to the first row's context, as from Chromium's
 /// starting point, where a focus with no place left the key stranded.
 #[test]
 fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
@@ -652,6 +667,7 @@ fn a_disabled_save_leaves_the_tab_order_and_keeps_its_place() {
     data.hold(Gate::Write);
     let mut ui = open(&mut app, data);
     ui.click("keybindings-add");
+    ui.fill_added();
     // Add holds the focus: Tab goes on to Save, then to the first row.
     ui.press("tab");
     let save = ui.focused().expect("Save is a stop once dirty");

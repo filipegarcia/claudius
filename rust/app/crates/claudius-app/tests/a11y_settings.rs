@@ -1196,7 +1196,9 @@ fn a_paused_import_is_a_modal_dialog_with_named_buttons() {
     button(&cancel, "Cancel import");
     assert_eq!(
         cancel.description(),
-        Some("Cancels the remaining steps. Workspaces already imported stay.")
+        Some(
+            "Cancel stops here and undoes nothing: the backup’s user settings, keybindings, Customize prompt, update preferences and customizations are already merged in, and so are the workspaces listed above."
+        )
     );
     assert_eq!(ui.fields(), [SEARCH].map(|(r, n)| (r, n.to_owned())));
 }

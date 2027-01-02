@@ -735,7 +735,11 @@ fn save_puts_the_draft_and_refreshes_the_tree_page_tsx_201() {
     assert_eq!(
         fx,
         vec![Effect::Send(
-            Call::Save { mount: 1 },
+            Call::Save {
+                mount: 1,
+                target: target("primary", "notes.txt"),
+                text: "new text\n".into(),
+            },
             Request::Save {
                 root: "primary".into(),
                 rel: "notes.txt".into(),
@@ -753,7 +757,7 @@ fn save_puts_the_draft_and_refreshes_the_tree_page_tsx_201() {
     assert!(!r.page.dirty);
     assert_eq!(r.page.busy, None);
     assert_eq!(r.page.refresh_key, key + 1);
-    assert_ne!(r.tree(), tree, "the tree remounted");
+    assert_eq!(r.tree(), tree, "the tree stays");
 }
 
 #[test]
@@ -800,6 +804,7 @@ fn cmd_s_saves_even_a_clean_file_page_tsx_572() {
         fx.as_deref(),
         Some([Effect::Send(Call::Save { .. }, _)])
     ));
+    r.go(fx.unwrap());
     // Ctrl too; not with Shift or Alt, nor another letter.
     assert!(
         r.page
@@ -1783,7 +1788,7 @@ fn the_menu_goes_with_its_tree() {
     r.click("notes.txt");
     r.page.edit("x");
     r.act(|p| p.save());
-    assert_eq!(r.page.menu, None, "a refresh remounts the tree");
+    assert_eq!(r.page.menu, None, "a refresh closes the menu");
     r.page.open_menu(999, "README.md", false, 0., 0.);
     assert_eq!(r.page.menu, None, "no such tree");
 }
@@ -1883,4 +1888,116 @@ fn text_typed_while_the_next_file_is_read_asks_too() {
     }
     assert!(matches!(r.page.dialog, Some(Dialog::Discard { .. })));
     assert_eq!(open_text(&r), ("README.md", "mine"));
+}
+
+// ---- answers about another file (GF187, GF207, GF373) ------------------------
+
+impl Run {
+    /// Runs `f` with its requests held, and hands them out.
+    fn held(&mut self, f: impl FnOnce(&mut FilesPage) -> Vec<Effect>) -> Vec<(Call, Request)> {
+        self.hold = true;
+        self.act(f);
+        self.hold = false;
+        std::mem::take(&mut self.held)
+    }
+
+    fn release(&mut self, held: Vec<(Call, Request)>) {
+        for (call, req) in held {
+            let a = answer(&self.data, req);
+            self.act(|p| p.answered(call, a));
+        }
+    }
+}
+
+#[test]
+fn a_late_rename_or_delete_leaves_the_file_opened_since() {
+    type Ask = fn(&mut FilesPage);
+    let asks: [(Ask, &str); 2] = [
+        (FilesPage::ask_rename, "moved.txt"),
+        (FilesPage::ask_delete, ""),
+    ];
+    for (ask, value) in asks {
+        let mut r = Run::mounted(demo());
+        r.click("notes.txt");
+        ask(&mut r.page);
+        let late = r.held(|p| p.confirm_dialog(value));
+        r.click("README.md");
+        r.act(|p| p.edit("mine"));
+        // Nothing is written while the rename runs.
+        assert!(r.page.save().is_empty());
+        r.release(late);
+        assert_eq!(open_text(&r), ("README.md", "mine"));
+        assert!(r.page.dirty);
+        r.act(FilesPage::save);
+        assert_eq!(r.data.text("primary", "README.md").as_deref(), Some("mine"));
+        let moved = r.data.text("primary", "moved.txt");
+        assert!(moved.is_none_or(|t| t == "Hello hello HELLO\n"));
+    }
+}
+
+#[test]
+fn text_typed_while_a_save_runs_is_not_saved() {
+    let mut r = unsaved();
+    let late = r.held(FilesPage::save);
+    r.act(|p| p.edit("mine and more"));
+    r.release(late);
+    assert_eq!(open_text(&r), ("README.md", "mine and more"));
+    assert!(r.page.dirty && r.page.can_save());
+    // The saved text is the clean one now, and the first isn't.
+    r.act(|p| p.edit("mine"));
+    assert!(!r.page.dirty);
+    r.act(|p| p.edit("# demo\nhello world\n"));
+    assert!(r.page.dirty);
+}
+
+#[test]
+fn a_late_save_leaves_the_file_opened_since() {
+    let mut r = unsaved();
+    let late = r.held(FilesPage::save);
+    r.click("notes.txt");
+    r.act(|p| p.confirm_dialog(""));
+    r.act(|p| p.edit("other"));
+    r.release(late);
+    assert_eq!(open_text(&r), ("notes.txt", "other"));
+    assert!(r.page.dirty);
+}
+
+#[test]
+fn only_the_last_file_picked_opens() {
+    let mut r = Run::mounted(demo());
+    let tree = r.tree();
+    let slow = r.held(|p| p.click_row(tree, "README.md"));
+    r.click("notes.txt");
+    r.act(|p| p.edit("mine"));
+    r.release(slow);
+    assert_eq!(open_text(&r), ("notes.txt", "mine"));
+    assert!(r.page.dirty && r.page.dialog.is_none());
+}
+
+#[test]
+fn a_write_keeps_the_open_folders_and_lists_them_again() {
+    let mut r = Run::mounted(demo());
+    r.click("src/");
+    r.click("src/deep/");
+    r.click("src/deep/inner.rs");
+    let tree = r.tree();
+    r.act(|p| p.edit("x"));
+    let late = r.held(FilesPage::save);
+    let [(save, _)] = &late[..] else {
+        panic!("the save")
+    };
+    let save = save.clone();
+    let lists = r.held(|p| p.answered(save, Answer::Done(Ok(()))));
+    assert_eq!(r.tree(), tree);
+    assert!(r.page.trees[0].is_open("src/deep/") && !r.page.trees[0].loading);
+    let listed = |path: &str| lists.iter().any(|(_, q)| *q == list(None, path));
+    assert!(listed("") && listed("src/") && listed("src/deep/"));
+    r.release(lists);
+    assert!(r.page.trees[0].is_open("src/deep/"));
+    // A new file shows in its open folder, and its closed one opens.
+    r.click("src/deep/");
+    r.page.ask_create(NewKind::File);
+    r.act(|p| p.confirm_dialog("src/deep/new.rs"));
+    let rows = r.row_paths();
+    assert!(rows.iter().any(|(_, p)| p == "src/deep/new.rs"), "{rows:?}");
 }

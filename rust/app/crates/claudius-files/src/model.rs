@@ -7,11 +7,16 @@
 //! replace, a `localStorage` write), and the answers come back through
 //! [`FilesPage::answered`] and [`FilesPage::timer_fired`].
 //!
-//! React's remounts are mirrored: a tree is dropped when its group closes
-//! or the page's `refreshKey` moves (after a save, delete, rename or
-//! create), and a new one loads its root again; an answer for a dropped
-//! tree (or a superseded search) is ignored, as the effects' `cancelled`
-//! flags ignore it.
+//! React's remounts are mirrored: a tree is dropped when its group closes,
+//! and a new one loads its root again; an answer for a dropped tree (or a
+//! superseded search) is ignored, as the effects' `cancelled` flags ignore
+//! it. A save, delete, rename or create (`refreshKey`) doesn't remount the
+//! trees, as the TS's does: their open folders are listed again in place
+//! (GF644).
+//!
+//! The answer to a write is about the file it was sent for, and changes the
+//! open one only while that is the same file (GF187); of the files picked one
+//! after the other only the last opens (GF207).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -99,6 +104,13 @@ pub enum Call {
         tree: u64,
         key: String,
     },
+    /// An open folder (`""`: the root) listed again in place, by the
+    /// `refresh_key` it was asked under.
+    Reload {
+        tree: u64,
+        key: String,
+        refresh: u64,
+    },
     /// The deep link's walk, at step `step` of the selected path's folders.
     Walk {
         tree: u64,
@@ -111,26 +123,29 @@ pub enum Call {
     },
     /// `onPick`, then (find in folder) the line to put the caret on;
     /// `highlight`: the deep-link `?line=` to highlight (CC 2.1.335);
-    /// `created`: the create's own pick, which `busy` waits on.
+    /// `created`: the create's own pick, which `busy` waits on. `seq`: only
+    /// the latest pick lands.
     Pick {
         mount: u64,
+        seq: u64,
         line: Option<u32>,
         highlight: Option<u32>,
         created: bool,
     },
+    /// `text`: what was sent, which what is typed meanwhile isn't.
     Save {
         mount: u64,
+        target: Target,
+        text: String,
     },
-    /// `behind`: the file asked about, when another one was open at the
-    /// dialog's OK ([`FilesPage::confirm_dialog`]).
     Delete {
         mount: u64,
-        behind: Option<Target>,
+        target: Target,
     },
     Rename {
         mount: u64,
+        target: Target,
         next: String,
-        behind: Option<Target>,
     },
     /// The create, then (a file) the pick in `root`.
     Create {
@@ -601,6 +616,10 @@ pub struct FilesPage {
     next_tree: u64,
     /// The latest roots read's number ([`Call::Roots`], U21p6b13).
     roots_ticket: u64,
+    /// The latest pick's number ([`Call::Pick`]).
+    pick_seq: u64,
+    /// The number of the last created file's pick.
+    created_pick: u64,
 }
 
 impl Default for FilesPage {
@@ -643,6 +662,8 @@ impl FilesPage {
             mount: 0,
             next_tree: 0,
             roots_ticket: 0,
+            pick_seq: 0,
+            created_pick: u64::MAX,
         }
     }
 
@@ -657,10 +678,13 @@ impl FilesPage {
     /// (files/page.tsx:128-130, U21p6b13).
     pub fn unmount(&mut self) {
         let (mount, next_tree, roots_ticket) = (self.mount, self.next_tree, self.roots_ticket);
+        let (pick_seq, refresh_key) = (self.pick_seq, self.refresh_key);
         *self = FilesPage::new();
         self.mount = mount;
         self.next_tree = next_tree;
         self.roots_ticket = roots_ticket;
+        self.pick_seq = pick_seq;
+        self.refresh_key = refresh_key;
     }
 
     /// The open file's unsaved text, to keep while the page isn't shown.
@@ -789,7 +813,7 @@ impl FilesPage {
     /// workspace's `rootPath`) changes only `active`: the roots stay shown
     /// until the new read lands, and the trees, whose keys and props don't
     /// change, keep the old root's rows, open folders and search results
-    /// until a `refreshKey` bump or a new set of roots remounts them. The
+    /// until a write reads them again or a new set of roots remounts them. The
     /// open file isn't read again: its draft stays, and Save writes it to
     /// the same relative path under the new root.
     pub fn set_workspace(&mut self, workspace: Option<(String, String)>) -> Vec<Effect> {
@@ -1162,6 +1186,11 @@ impl FilesPage {
             return Vec::new();
         }
         self.error = None;
+        if self.busy == Some(Busy::Create) && self.pick_seq == self.created_pick {
+            // The new file won't open: this one does.
+            self.busy = None;
+        }
+        self.pick_seq += 1;
         if let Some(open) = self.open.as_ref().filter(|o| {
             // Read again, it would lose the text.
             self.dirty && o.root == root && o.rel_path == rel
@@ -1175,6 +1204,7 @@ impl FilesPage {
         vec![Effect::Send(
             Call::Pick {
                 mount: self.mount,
+                seq: self.pick_seq,
                 line,
                 highlight,
                 created: false,
@@ -1365,9 +1395,15 @@ impl FilesPage {
         let Some(open) = &self.open else {
             return Vec::new();
         };
-        if self.workspace.is_none() || open.read_only() {
+        // One write at a time: under a rename it would write the old path back.
+        if self.workspace.is_none() || open.read_only() || self.busy.is_some() {
             return Vec::new();
         }
+        let call = Call::Save {
+            mount: self.mount,
+            target: Target::of(open),
+            text: self.draft.clone(),
+        };
         let req = Request::Save {
             root: open.root.clone(),
             rel: open.rel_path.clone(),
@@ -1375,7 +1411,7 @@ impl FilesPage {
         };
         self.busy = Some(Busy::Save);
         self.error = None;
-        vec![Effect::Send(Call::Save { mount: self.mount }, req)]
+        vec![Effect::Send(call, req)]
     }
 
     /// page.tsx:572-581 a key in the editor: ⌘S / Ctrl+S saves.
@@ -1384,14 +1420,58 @@ impl FilesPage {
     }
 
     /// page.tsx:216 / :241 / :269 / :302 `setRefreshKey(k => k + 1)`: the
-    /// trees remount and the roots are read again.
+    /// roots are read again, and so is every open folder, in its place.
     fn refresh(&mut self) -> Vec<Effect> {
         self.refresh_key += 1;
-        self.trees.clear();
         self.menu = None;
         let mut fx = vec![self.read_roots()];
+        let searching = !js::trim(&self.query).is_empty();
+        for t in &mut self.trees {
+            let mut keys: Vec<String> = t.expanded.keys().cloned().collect();
+            keys.sort();
+            keys.insert(0, String::new());
+            fx.extend(keys.into_iter().map(|key| {
+                let request = Request::List {
+                    root: t.root.clone(),
+                    path: key.clone(),
+                };
+                let (tree, refresh) = (t.id, self.refresh_key);
+                Effect::Send(Call::Reload { tree, key, refresh }, request)
+            }));
+            if searching {
+                t.search_seq += 1;
+                let (tree, seq) = (t.id, t.search_seq);
+                fx.push(Effect::Timer(
+                    Timer::TreeSearch { tree, seq },
+                    TREE_SEARCH_DEBOUNCE_MS,
+                ));
+            }
+        }
         fx.extend(self.sync_trees());
         fx
+    }
+
+    /// The tree of `root` walks to its next selection: a renamed or a new
+    /// file's folder may be closed.
+    fn walk_again(&mut self, root: &str) {
+        if let Some(t) = self.trees.iter_mut().find(|t| t.root_id() == root) {
+            t.did_expand = false;
+        }
+    }
+
+    /// Whether `target` is the open file.
+    fn is_open(&self, target: &Target) -> bool {
+        self.open.as_ref().is_some_and(|o| target.is(o))
+    }
+
+    /// A refused write's error, by its file's name when another is open.
+    fn refused(&mut self, target: &Target, e: String) -> Vec<Effect> {
+        self.error = Some(if self.is_open(target) {
+            e
+        } else {
+            format!("{}: {e}", target.rel)
+        });
+        Vec::new()
     }
 
     // ---- delete, rename, create ------------------------------------------
@@ -1452,24 +1532,12 @@ impl FilesPage {
         }
     }
 
-    /// The target, when it isn't the open file.
-    fn behind(&self, target: &Target) -> Option<Target> {
-        let open = self.open.as_ref().is_some_and(|o| target.is(o));
-        (!open).then(|| target.clone())
-    }
-
-    /// Whether a delete's or rename's reply is about a file that isn't
-    /// open: another one was at the OK, and it hasn't been opened again.
-    fn still_behind(&self, behind: Option<&Target>) -> bool {
-        behind.is_some_and(|t| self.behind(t).is_some())
-    }
-
     /// The dialog's OK, with the prompt's text (ignored by the confirm).
     /// The request is about the dialog's target, never the file open by now.
     ///
-    /// When those differ, the call says so (`behind`), and its reply leaves
-    /// the open file alone: page.tsx's would close it, or show it under the
-    /// renamed file's path, where a save writes over that file.
+    /// The reply changes the open file only while that is the target:
+    /// page.tsx's would close another one, or show it under the renamed
+    /// file's path, where a save writes over that file.
     pub fn confirm_dialog(&mut self, value: &str) -> Vec<Effect> {
         let Some(dialog) = self.dialog.take() else {
             return Vec::new();
@@ -1490,11 +1558,13 @@ impl FilesPage {
                 self.pick_path_with_highlight(&target.root, &target.rel, line, highlight)
             }
             Dialog::Delete { target, .. } => {
-                let behind = self.behind(&target);
                 self.busy = Some(Busy::Delete);
                 self.error = None;
                 vec![Effect::Send(
-                    Call::Delete { mount, behind },
+                    Call::Delete {
+                        mount,
+                        target: target.clone(),
+                    },
                     Request::Delete {
                         root: target.root,
                         rel: target.rel,
@@ -1506,14 +1576,13 @@ impl FilesPage {
                 if value.is_empty() || value == target.rel {
                     return Vec::new();
                 }
-                let behind = self.behind(&target);
                 self.busy = Some(Busy::Rename);
                 self.error = None;
                 vec![Effect::Send(
                     Call::Rename {
                         mount,
+                        target: target.clone(),
                         next: value.to_owned(),
-                        behind,
                     },
                     Request::Rename {
                         root: target.root,
@@ -1899,6 +1968,32 @@ impl FilesPage {
                 }
                 Vec::new()
             }
+            (Call::Reload { tree, key, refresh }, Answer::Listing(r)) => {
+                let Some(i) = self.tree_index(tree) else {
+                    return Vec::new();
+                };
+                let t = &mut self.trees[i];
+                if refresh != self.refresh_key || !(key.is_empty() || t.is_open(&key)) {
+                    return Vec::new();
+                }
+                match r {
+                    Ok(l) if key.is_empty() => {
+                        t.loaded("", l.hidden);
+                        t.root_entries = l.entries;
+                        t.error = None;
+                    }
+                    Ok(l) => {
+                        t.loaded(&key, l.hidden);
+                        t.dir_errors.remove(&key);
+                        t.expanded.insert(key, l.entries);
+                    }
+                    // What it showed stays; a folder that is gone goes with
+                    // its row.
+                    Err(e) if key.is_empty() && t.root_entries.is_empty() => t.error = Some(e),
+                    Err(_) => {}
+                }
+                Vec::new()
+            }
             (Call::Walk { tree, step }, Answer::Listing(r)) => {
                 let Some(i) = self.tree_index(tree) else {
                     return Vec::new();
@@ -1939,44 +2034,57 @@ impl FilesPage {
             (
                 Call::Pick {
                     mount,
+                    seq,
                     line,
                     highlight,
                     created,
                 },
                 Answer::File(r),
             ) => {
-                if mount != self.mount {
+                if mount != self.mount || seq != self.pick_seq {
                     return Vec::new();
                 }
                 if created {
                     // page.tsx:305-313 `await onPick(...)` then `finally`.
                     self.busy = None;
+                    if let Ok(f) = &r {
+                        let root = f.root.clone();
+                        self.walk_again(&root);
+                    }
                 }
                 self.picked(r, line, highlight)
             }
-            (Call::Save { mount }, Answer::Done(r)) => {
+            (
+                Call::Save {
+                    mount,
+                    target,
+                    text,
+                },
+                Answer::Done(r),
+            ) => {
                 if mount != self.mount {
                     return Vec::new();
                 }
                 self.busy = None;
                 match r {
                     Ok(()) => {
-                        self.dirty = false;
+                        if let Some(open) = self.open.as_mut().filter(|o| target.is(o)) {
+                            // What was typed meanwhile isn't saved.
+                            self.dirty = self.draft != text;
+                            open.content = text;
+                        }
                         self.refresh()
                     }
-                    Err(e) => {
-                        self.error = Some(e);
-                        Vec::new()
-                    }
+                    Err(e) => self.refused(&target, e),
                 }
             }
-            (Call::Delete { mount, behind }, Answer::Done(r)) => {
+            (Call::Delete { mount, target }, Answer::Done(r)) => {
                 if mount != self.mount {
                     return Vec::new();
                 }
                 self.busy = None;
                 match r {
-                    Ok(()) if self.still_behind(behind.as_ref()) => self.refresh(),
+                    Ok(()) if !self.is_open(&target) => self.refresh(),
                     Ok(()) => {
                         self.open = None;
                         self.draft.clear();
@@ -1994,17 +2102,14 @@ impl FilesPage {
                         fx.extend(self.refresh());
                         fx
                     }
-                    Err(e) => {
-                        self.error = Some(e);
-                        Vec::new()
-                    }
+                    Err(e) => self.refused(&target, e),
                 }
             }
             (
                 Call::Rename {
                     mount,
+                    target,
                     next,
-                    behind,
                 },
                 Answer::Done(r),
             ) => {
@@ -2013,7 +2118,7 @@ impl FilesPage {
                 }
                 self.busy = None;
                 match r {
-                    Ok(()) if self.still_behind(behind.as_ref()) => self.refresh(),
+                    Ok(()) if !self.is_open(&target) => self.refresh(),
                     Ok(()) => {
                         let Some(open) = &mut self.open else {
                             return Vec::new();
@@ -2035,13 +2140,11 @@ impl FilesPage {
                                 })),
                             });
                         }
+                        self.walk_again(&target.root);
                         fx.extend(self.refresh());
                         fx
                     }
-                    Err(e) => {
-                        self.error = Some(e);
-                        Vec::new()
-                    }
+                    Err(e) => self.refused(&target, e),
                 }
             }
             (
@@ -2063,9 +2166,12 @@ impl FilesPage {
                             // page.tsx:305 the new file opens; `busy` stays
                             // until it has.
                             self.error = None;
+                            self.pick_seq += 1;
+                            self.created_pick = self.pick_seq;
                             fx.push(Effect::Send(
                                 Call::Pick {
                                     mount,
+                                    seq: self.pick_seq,
                                     line: None,
                                     highlight: None,
                                     created: true,
