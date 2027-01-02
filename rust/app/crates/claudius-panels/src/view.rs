@@ -120,7 +120,8 @@ pub struct RailPanel {
     context: Option<ContextSummary>,
     add: Option<AddTodos>,
     cancelling: HashSet<String>,
-    confirm_stop_all: bool,
+    /// The open question's session and the tasks it counted.
+    confirm_stop_all: Option<(Option<String>, Vec<String>)>,
     /// Stop all's `confirm()` on screen (U35b).
     dialog: Option<PageDialog>,
     message_wired: bool,
@@ -181,7 +182,7 @@ impl RailPanel {
             context: None,
             add: None,
             cancelling: HashSet::new(),
-            confirm_stop_all: false,
+            confirm_stop_all: None,
             dialog: None,
             message_wired: false,
             ticker: None,
@@ -267,7 +268,7 @@ impl RailPanel {
     }
 
     pub fn confirming_stop_all(&self) -> bool {
-        self.confirm_stop_all
+        self.confirm_stop_all.is_some()
     }
 
     /// Stop all's dialog, while it's on screen.
@@ -710,35 +711,32 @@ impl RailPanel {
 
     /// Stop-all's button: asks first (`confirm(...)`, the dialog).
     pub fn ask_stop_all(&mut self, cx: &mut Context<Self>) {
-        let can = self
-            .model
-            .as_ref()
-            .is_some_and(|m| m.header.stop_all.is_some());
-        if can && !self.confirm_stop_all {
-            self.confirm_stop_all = true;
+        if self.confirm_stop_all.is_some() {
+            return;
+        }
+        let model = self.model.as_ref();
+        if let Some(m) = model.filter(|m| m.header.stop_all.is_some()) {
+            self.confirm_stop_all = Some((m.session_id.clone(), m.stoppable.clone()));
             cx.notify();
         }
     }
 
-    /// The confirm's "Stop all": every stoppable task.
+    /// The confirm's "Stop all": every task it counted that still runs.
     pub fn confirm_stop_all(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.confirm_stop_all) {
+        let Some((_, counted)) = self.confirm_stop_all.take() else {
             return;
-        }
-        let ids = self
-            .model
-            .as_ref()
-            .filter(|m| m.header.stop_all.is_some())
-            .map(|m| m.stoppable.clone())
-            .unwrap_or_default();
-        for id in ids {
-            self.stop_task(&id);
+        };
+        let running = self.model.as_ref().map(|m| m.stoppable.clone());
+        for id in running.unwrap_or_default() {
+            if counted.contains(&id) {
+                self.stop_task(&id);
+            }
         }
         cx.notify();
     }
 
     pub fn cancel_stop_all(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.confirm_stop_all) {
+        if self.confirm_stop_all.take().is_some() {
             cx.notify();
         }
     }
@@ -812,9 +810,13 @@ impl RailPanel {
             });
         });
         self.bound_at = bound;
-        // Nothing left to stop: the ask goes with the button.
-        if next.as_ref().is_none_or(|m| m.header.stop_all.is_none()) {
-            self.confirm_stop_all = false;
+        // Nothing left to stop, or another session's rail: the ask goes with
+        // the button.
+        let asked = self.confirm_stop_all.as_ref();
+        if !next.as_ref().is_some_and(|m| {
+            m.header.stop_all.is_some() && asked.is_some_and(|(sid, _)| *sid == m.session_id)
+        }) {
+            self.confirm_stop_all = None;
         }
         // The picker under the header draws the status line's state: any
         // change of it redraws the (cached) rail.
@@ -1264,8 +1266,8 @@ const STOP_ALL_PRIORITY: usize = 2;
 impl RailPanel {
     /// The open ask as a dialog (`confirm(...)`, BackgroundTasksPanel.tsx:445).
     fn stop_all_spec(&self) -> Option<Spec> {
-        let n = self.model.as_ref()?.header.stop_all?;
-        self.confirm_stop_all.then(|| {
+        self.confirm_stop_all.as_ref().map(|(_, counted)| {
+            let n = counted.len();
             Spec::confirm(rail::stop_all_question(n), stop_all_ids()).look(claudius_dialog::Look {
                 priority: None,
                 ..claudius_dialog::Look::default()
