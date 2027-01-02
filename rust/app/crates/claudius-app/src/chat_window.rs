@@ -1095,6 +1095,9 @@ impl Render for DetachedChatWindow {
             .child("Move to main window")
             .pressable(Role::Button, "Move to main window", c.accent)
             .on_click(cx.listener(|this, _, window, cx| this.dock_back(window, cx)))
+            .tooltip(crate::chat_surface_banners::tip(
+                "Move this chat back into the main window".into(),
+            ))
             .a11y();
 
         let pane_header = div()

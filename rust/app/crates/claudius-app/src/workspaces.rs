@@ -216,6 +216,14 @@ impl Shell {
         cx.notify();
     }
 
+    /// Takes the workspace menu off the screen; a request it sent goes on.
+    pub(crate) fn close_workspace_menu(&mut self, cx: &mut Context<Self>) {
+        if self.workspaces_ui.menu.is_some() {
+            self.workspaces_ui.close_menu(cx);
+            cx.notify();
+        }
+    }
+
     /// A tile dropped on `target`'s: `source` moves to its place.
     pub(crate) fn drop_workspace(&mut self, source: &str, target: &str, cx: &mut Context<Self>) {
         let Some(data) = self.workspaces_ui.data.clone() else {
@@ -331,7 +339,10 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             shell.workspaces_ui.welcome = Some((w, sub));
         }
     } else {
-        shell.workspaces_ui.welcome = None;
+        if let Some((_, sub)) = shell.workspaces_ui.welcome.take() {
+            // A sign-in that began still opens its page (GF181).
+            sub.detach();
+        }
     }
     if let Some((w, _)) = &shell.workspaces_ui.welcome {
         w.update(cx, |w, cx| w.set_theme(theme, cx));
@@ -339,8 +350,12 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     if let Some((f, _)) = &shell.workspaces_ui.form {
         f.update(cx, |f, cx| f.set_theme(theme, cx));
     }
+    let active = shell.state.active_workspace().map(|w| w.id.clone());
     if let Some((m, _)) = &shell.workspaces_ui.menu {
-        m.update(cx, |m, cx| m.set_theme(theme, cx));
+        m.update(cx, |m, cx| {
+            m.set_theme(theme, cx);
+            m.set_active(active.as_deref(), cx);
+        });
     }
 }
 

@@ -612,6 +612,8 @@ pub struct GitPage {
     /// TS's `confirm()` blocks, so each is asked after the one before it is
     /// answered. They go with the page.
     waiting: VecDeque<Question>,
+    /// The questions answered Yes while something ran (GF247).
+    held: VecDeque<Question>,
     question_seq: u64,
     /// `rowMenu`: the change's context menu.
     pub menu: Option<MenuState>,
@@ -856,6 +858,7 @@ impl GitPage {
             branches: BranchSwitcher::default(),
             question: None,
             waiting: VecDeque::new(),
+            held: VecDeque::new(),
             question_seq: 0,
             menu: None,
             editor: None,
@@ -985,6 +988,7 @@ impl GitPage {
     /// Unmount: nothing in flight counts any more.
     pub fn dispose(&mut self) {
         self.poll.dispose();
+        self.held.clear();
         self.pending.retain(|_, p| p.goes_on());
     }
 
@@ -1574,6 +1578,10 @@ impl GitPage {
         outs
     }
 
+    fn at_work(&self) -> bool {
+        self.busy.is_some() || self.deleting_path.is_some()
+    }
+
     fn answered(&mut self, q: Question, yes: bool) -> Vec<Out> {
         if !yes {
             if let Then::ForceDelete { error, .. } = &q.then {
@@ -1582,6 +1590,23 @@ impl GitPage {
             if let Then::ShowPath(path) = q.then {
                 self.declined_path = Some(path);
             }
+            return Vec::new();
+        }
+        // `confirm()` blocks the page, so nothing starts behind the TS's. Here
+        // a commit's next step may have: what would change files or the
+        // branch under it goes after it (GF247).
+        if self.at_work()
+            && matches!(
+                q.then,
+                Then::Discard(_)
+                    | Then::Rollback(_)
+                    | Then::Remove { .. }
+                    | Then::Remote(_)
+                    | Then::Push(_)
+                    | Then::PullWithClaude
+            )
+        {
+            self.held.push_back(q);
             return Vec::new();
         }
         match q.then {
@@ -2712,6 +2737,16 @@ impl GitPage {
 
     /// Request `ticket` answered.
     pub fn reply(&mut self, ticket: u64, reply: Reply) -> Vec<Out> {
+        let mut outs = self.read_reply(ticket, reply);
+        if !self.at_work()
+            && let Some(q) = self.held.pop_front()
+        {
+            outs.extend(self.answered(q, true));
+        }
+        outs
+    }
+
+    fn read_reply(&mut self, ticket: u64, reply: Reply) -> Vec<Out> {
         let Some(purpose) = self.pending.remove(&ticket) else {
             return Vec::new();
         };

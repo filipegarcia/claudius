@@ -877,7 +877,35 @@ pub fn binds_ctrl_on_mac(id: &str) -> bool {
             | "nav.database"
             | "nav.notebooks"
             | "nav.workspace"
+            | "view.splitChat"
     )
+}
+
+/// Where a shortcut of the shell is bound too, for a chord a text field has
+/// its own binding of: the field's is deeper, so it would win.
+///
+/// - `tab.*` are the Electron menu's, whose accelerators go before the page
+///   (GF334);
+/// - Back and Forward win over a plain field's indenting, as in a browser; a
+///   code editor keeps it (GF336).
+fn field_context(id: &str) -> Option<&'static str> {
+    match id {
+        "history.back" | "history.forward" => Some("ClaudiusShell > (Input && mode != editor)"),
+        _ if id.starts_with("tab.") => Some("ClaudiusShell > Input"),
+        _ => None,
+    }
+}
+
+/// The context `s` is bound in. A workspace shortcut that could be typing
+/// (`isPlainKey`, WorkspaceSwitcher.tsx:46) leaves the text fields alone
+/// (GF334).
+fn context_of(s: &Shortcut) -> &'static str {
+    let plain = !(s.binding.cmd || s.binding.ctrl || s.binding.alt);
+    if plain && s.id.starts_with("workspace.") && s.context == CONTEXT {
+        "ClaudiusShell && !Input"
+    } else {
+        s.context
+    }
 }
 
 /// The GPUI keystrokes bound for a shortcut action: [`keystrokes`] for the
@@ -932,22 +960,27 @@ fn key_bindings(overrides: &Overrides, layout: &Layout, cx: &App) -> Vec<KeyBind
     let mut contexts: Vec<(&str, Rc<KeyBindingContextPredicate>)> = Vec::new();
     let mut bindings = Vec::new();
     for s in effective(overrides) {
-        let context = match contexts.iter().find(|(c, _)| *c == s.context) {
-            Some((_, p)) => p.clone(),
-            None => {
-                let p = Rc::new(
-                    KeyBindingContextPredicate::parse(s.context).expect("a context is a predicate"),
-                );
-                contexts.push((s.context, p.clone()));
-                p
-            }
-        };
-        for keys in shortcut_keystrokes_on(s.id, s.binding, mac, layout) {
-            // Every key in `KEYS` parses (a test checks), so this keeps all.
-            if let Ok(binding) =
-                KeyBinding::load(&keys, (s.action)(), Some(context.clone()), false, None, cx)
-            {
-                bindings.push(binding);
+        for name in [Some(context_of(&s)), field_context(s.id)]
+            .into_iter()
+            .flatten()
+        {
+            let context = match contexts.iter().find(|(c, _)| *c == name) {
+                Some((_, p)) => p.clone(),
+                None => {
+                    let p = Rc::new(
+                        KeyBindingContextPredicate::parse(name).expect("a context is a predicate"),
+                    );
+                    contexts.push((name, p.clone()));
+                    p
+                }
+            };
+            for keys in shortcut_keystrokes_on(s.id, s.binding, mac, layout) {
+                // Every key in `KEYS` parses (a test checks), so this keeps all.
+                if let Ok(binding) =
+                    KeyBinding::load(&keys, (s.action)(), Some(context.clone()), false, None, cx)
+                {
+                    bindings.push(binding);
+                }
             }
         }
     }

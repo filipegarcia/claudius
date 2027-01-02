@@ -529,6 +529,33 @@ fn the_admin_view() {
     assert!(!ui.drawn("community-dialog"));
 }
 
+/// GF181: a moderation call that fails once the page was left still says so.
+#[test]
+fn a_failed_pin_is_told_after_the_page_was_left() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_admin(true);
+    data.admin_db(|db| {
+        db.errors
+            .push(("POST /messages/m1/pin".into(), "no".into()));
+    });
+    let mut ui = open(app, data, opted_in(Some("linus")));
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(|p| p.pin_message("m1"), cx);
+            s.sync(false, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.logged("admin").len(), 1, "{:?}", ui.logged("admin"));
+    let events = ui.events.lock().unwrap();
+    assert!(
+        events.contains(&CommunityEvent::Alert("Pin failed: no".into())),
+        "{events:?}"
+    );
+}
+
 #[test]
 fn the_cache_is_written_and_unmount_closes() {
     let app = &mut app();

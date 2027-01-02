@@ -66,6 +66,9 @@
 //!   failure, timeout included, is still ignored.
 //! - The download's transport errors are named as the check's
 //!   ([`crate::feed::transport_message`]); they only reach the reason.
+//! - New (GF259): the staging directory is held until the app exits, so
+//!   another app's launch doesn't clear what this one staged
+//!   ([`crate::staging_lock`]).
 //! - New (U19g): with an update key compiled in
 //!   ([`StageOptions::update_key`]), a zip whose `signature` is missing or
 //!   doesn't verify fails here, after its sha512 and before `ditto`. The
@@ -414,6 +417,8 @@ impl<'a> Stager<'a> {
         tokio::fs::create_dir_all(&root)
             .await
             .map_err(|e| format!("staging directory {root}: {e}"))?;
+        let held = root.clone();
+        let _ = tokio::task::spawn_blocking(move || crate::staging_lock::hold(&held)).await;
         let http = self
             .feed
             .http()

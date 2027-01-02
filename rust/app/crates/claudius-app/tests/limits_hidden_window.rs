@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_app::data::ShellData;
+use claudius_app::route::Route;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_client::state::ChatState;
@@ -60,7 +61,7 @@ fn chat(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Arc<ChatSta
 
 #[test]
 fn a_covered_window_records_the_breach() {
-    let w = world(test_bins::fake_claude(), &["Alpha"]);
+    let w = world(test_bins::fake_claude(), &["Alpha", "Beta"]);
     let ws = w.workspaces[0].id.clone();
     let cwd = w.workspaces[0].root_path.clone();
     let page = w.data.page(&ws);
@@ -101,6 +102,24 @@ fn a_covered_window_records_the_breach() {
         (s["limits"]["sessionUsd"] == json!(0.5)).then_some(())
     });
     assert!(cx.debug_bounds("cap-breach-banner").is_none());
+
+    // Another workspace's chat starts without them (GF397), and they are
+    // read again on the way back.
+    let other = Route::chat(&w.workspaces[1].id);
+    shell.update(cx, |s, cx| s.navigate(other, cx));
+    let kept = cx.read(|cx| shell.read(cx).limits_state().0.clone());
+    assert_eq!(kept, Value::Null);
+    wait(cx, "the other chat", |cx| {
+        let st = chat(&shell, cx)?;
+        (st.ready && st.session_id.as_deref() != Some(sid.as_str())).then_some(())
+    });
+    shell.update(cx, |s, cx| s.navigate(Route::chat(&ws), cx));
+    wait(cx, "the first chat and its limits again", |cx| {
+        let st = chat(&shell, cx)?;
+        let s = cx.read(|cx| shell.read(cx).limits_state().0.clone());
+        let here = st.ready && st.session_id.as_deref() == Some(sid.as_str());
+        (here && s["limits"]["sessionUsd"] == json!(0.5)).then_some(())
+    });
 
     // Covered from here on: no frame. `skip_drawing` leaves an empty one
     // where a real window keeps its last, so once the shell has taken the

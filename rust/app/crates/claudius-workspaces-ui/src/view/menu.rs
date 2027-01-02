@@ -104,6 +104,16 @@ impl WorkspaceMenu {
         }
     }
 
+    /// The app's active workspace (`isActive`), which can change while the
+    /// menu is open.
+    pub fn set_active(&mut self, active: Option<&str>, cx: &mut Context<Self>) {
+        let is_active = active == Some(self.model.workspace.id.as_str());
+        if self.model.is_active != is_active {
+            self.model.is_active = is_active;
+            cx.notify();
+        }
+    }
+
     /// Runs `f` on the model and carries out what it asks for.
     pub fn act(&mut self, f: impl FnOnce(&mut MenuModel) -> Vec<Out>, cx: &mut Context<Self>) {
         let outs = f(&mut self.model);

@@ -247,15 +247,11 @@ fn rail_mounted(this: &Shell) -> bool {
 
 /// `BackgroundTasksPanel` beside the chat column (ChatSurface.tsx:2941):
 /// over a live chat (or the fixture's, [`rail_mounted`]) once a tab is
-/// open, and only with focus off (`!isFocus`). Cached: a frame the rail
-/// didn't change (each chunk the transcript streams) reuses its last
-/// layout and paint.
+/// open, and only with focus off (`!isFocus`). With the tabs docked right,
+/// it is behind their column ([`crate::ui`]; GF100).
 fn with_rail(this: &Shell, chat: AnyElement, cx: &App) -> AnyElement {
-    let shown = rail_mounted(this) && this.state.effective_focus() == FocusLevel::Off;
-    match this
-        .rail_view()
-        .filter(|r| shown && r.read(cx).model().is_some())
-    {
+    let beside = this.tab_placement() != crate::tabs::TabPlacement::Right;
+    match beside.then(|| rail(this, cx)).flatten() {
         Some(rail) => div()
             .flex()
             .flex_1()
@@ -270,26 +266,32 @@ fn with_rail(this: &Shell, chat: AnyElement, cx: &App) -> AnyElement {
                     .min_h_0()
                     .child(chat),
             )
-            .child(
-                // Uncached while the pane-name overlay is open (U32): a
-                // reused prepaint doesn't report the cards' bounds.
-                if this.pane_labels_open() {
-                    rail.clone().into_any_element()
-                } else {
-                    rail.clone()
-                        .cached(
-                            StyleRefinement::default()
-                                .w(px(rail.read(cx).width()))
-                                .h_full()
-                                .flex_none(),
-                        )
-                        .into_any_element()
-                }
-                .pane("right-rail"),
-            )
+            .child(rail)
             .into_any_element(),
         None => chat,
     }
+}
+
+/// The Activity panel while it shows. Cached: a frame the rail didn't
+/// change (each chunk the transcript streams) reuses its last layout and
+/// paint.
+pub(crate) fn rail(this: &Shell, cx: &App) -> Option<AnyElement> {
+    let shown = rail_mounted(this) && this.state.effective_focus() == FocusLevel::Off;
+    let rail = this
+        .rail_view()
+        .filter(|r| shown && r.read(cx).model().is_some())?;
+    // Uncached while the pane-name overlay is open (U32): a reused prepaint
+    // doesn't report the cards' bounds.
+    let rail = if this.pane_labels_open() {
+        rail.into_any_element()
+    } else {
+        let style = StyleRefinement::default()
+            .w(px(rail.read(cx).width()))
+            .h_full()
+            .flex_none();
+        rail.cached(style).into_any_element()
+    };
+    Some(rail.pane("right-rail").into_any_element())
 }
 
 /// The session header's goal row (ChatSurface.tsx:2527): over a live chat

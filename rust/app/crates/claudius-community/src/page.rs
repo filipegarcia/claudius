@@ -166,6 +166,14 @@ impl AdminAction {
             AdminAction::Ban => "Ban",
         }
     }
+
+    /// The alert's text, when `reply` is a failure.
+    pub(crate) fn failed(&self, reply: &AdminReply) -> Option<String> {
+        match reply {
+            AdminReply::Failed(e) => Some(format!("{} failed: {e}", self.word())),
+            _ => None,
+        }
+    }
 }
 
 /// What the page asks its host for.
@@ -384,6 +392,15 @@ pub struct Chat {
     presence: Option<(u64, String)>,
     /// The admin calls in flight.
     admin_calls: Vec<(u64, AdminAction)>,
+}
+
+impl CommunityPage {
+    /// The admin calls still in flight, when the page is left.
+    pub(crate) fn take_admin_calls(&mut self) -> Vec<(u64, AdminAction)> {
+        let c = self.chat.as_mut();
+        c.map(|c| std::mem::take(&mut c.admin_calls))
+            .unwrap_or_default()
+    }
 }
 
 impl Chat {
@@ -1217,9 +1234,7 @@ impl CommunityPage {
                     return Vec::new();
                 };
                 let (_, action) = c.admin_calls.remove(i);
-                if let AdminReply::Failed(e) = r {
-                    c.dialog = Some(Dialog::Alert(format!("{} failed: {e}", action.word())));
-                }
+                c.dialog = action.failed(&r).map(Dialog::Alert).or(c.dialog.take());
                 Vec::new()
             }
         }

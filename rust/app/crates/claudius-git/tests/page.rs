@@ -933,6 +933,33 @@ fn commit_of(paths: &[&str]) -> Req {
     }
 }
 
+/// GF247: a question answered Yes while Commit & Push runs: it goes after.
+#[test]
+fn a_rollback_confirmed_behind_a_commit_runs_after_it() {
+    let (mut p, t) = combo_of_two();
+    p.rollback_with_confirm("b.ts");
+    let (commit, _) = combo_commit(&mut p, t, Ok(()));
+    assert!(p.answer(true).is_empty());
+    let rollback = |outs: &[Out]| {
+        reqs(outs).contains(&Req::Stage {
+            paths: vec!["b.ts".into()],
+            op: StageOp::Discard,
+        })
+    };
+    let outs = p.reply(commit, Reply::Commit(Ok(CommitOk::default())));
+    assert!(rollback(&outs), "{outs:?}");
+    assert_eq!(p.deleting_path.as_deref(), Some("b.ts"));
+
+    // A page that was left doesn't run it.
+    let (mut p, t) = combo_of_two();
+    p.rollback_with_confirm("b.ts");
+    let (commit, _) = combo_commit(&mut p, t, Ok(()));
+    p.answer(true);
+    p.dispose();
+    let outs = p.reply_left(commit, Reply::Commit(Err("no".into())));
+    assert!(!rollback(&outs));
+}
+
 /// `generateCommitAndPush` runs in the click's render, so its `onCommit`
 /// has that render's `checked` (GF200): ticks, unticks and a status without
 /// the file change nothing in the commit under way.

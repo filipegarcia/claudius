@@ -950,6 +950,17 @@ impl ShellState {
         out
     }
 
+    /// A tab for a session the chat isn't on, at the strip's end.
+    pub fn add_tab_in(&mut self, workspace: &str, id: &str) -> Vec<Effect> {
+        let Some(d) = self.data.get_mut(workspace) else {
+            return Vec::new();
+        };
+        d.strip.add_tab(id);
+        let mut out = vec![Effect::LoadSessions(workspace.to_owned())];
+        out.extend(self.persist(workspace));
+        out
+    }
+
     /// A live chat mounts on `workspace`'s strip ([`TabStrip::mounted`]).
     pub fn chat_mounted(&mut self, workspace: &str) {
         if let Some(d) = self.data.get_mut(workspace) {

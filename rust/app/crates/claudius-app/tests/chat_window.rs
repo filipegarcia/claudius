@@ -193,6 +193,10 @@ fn double_click_tab_detaches_into_standalone_frameless_window_and_docks_back() {
         .expect("main composer mounted");
     assert_ne!(child_composer.entity_id(), main_composer.entity_id());
 
+    child_cx.hover("chat-window-dock");
+    child_cx.advance(std::time::Duration::from_millis(600));
+    assert!(child_cx.drawn("tooltip: Move this chat back into the main window"));
+
     // Click "Move to main window" to dock back (the click closes the child
     // window, so dispatch mouse down/up directly and settle the main window).
     dock(&mut child_cx);

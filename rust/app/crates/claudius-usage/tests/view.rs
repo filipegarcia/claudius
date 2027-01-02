@@ -352,6 +352,24 @@ fn switch_delete_and_auto_rotate() {
     assert_eq!(ui.count(|c| matches!(c, Call::AutoRotate(_))), 2);
 }
 
+/// GF181: the sign-in page opens, also when this one was left meanwhile.
+#[test]
+fn the_sign_in_page_opens_after_the_page_was_left() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureUsageData::demo_at(NOW));
+    ui.click("accounts-add-btn");
+    ui.type_into("account-add-label", "Second Max");
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(|p| p.start_browser_login(), cx);
+            s.sync(false, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.events(), [UsageEvent::External(DEMO_AUTH_URL.into())]);
+}
+
 #[test]
 fn the_browser_sign_in() {
     let app = &mut app();

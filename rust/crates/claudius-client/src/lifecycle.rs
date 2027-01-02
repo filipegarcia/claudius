@@ -1114,6 +1114,9 @@ impl ChatState {
                 && !id.is_empty()
             {
                 self.send_seed(id.clone(), seed.clone(), &mut cx.out);
+                cx.out.push(Effect::SeedElsewhere {
+                    session: id.clone(),
+                });
             }
             self.resolve_create(by, None, cx);
             return;
@@ -1188,6 +1191,9 @@ impl ChatState {
         }
         if let (Some(session), Some(text)) = (created, seed) {
             if self.unmounted {
+                cx.out.push(Effect::SeedElsewhere {
+                    session: session.clone(),
+                });
                 self.send_seed(session, text, &mut cx.out);
                 return;
             }

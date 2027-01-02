@@ -272,6 +272,8 @@ pub struct Shell {
     /// The chat's session header left out ([`Shell::set_chat_chrome_hidden`]).
     pub(crate) session_header_hidden: bool,
     pub(crate) confirm: Option<Confirm>,
+    /// The alerts that wait for the open question ([`Self::alert`]).
+    alerts: std::collections::VecDeque<String>,
     /// `confirm` on screen: `claudius-dialog`'s confirm (U35a).
     pub(crate) confirm_dialog: Option<claudius_dialog::PageDialog>,
     /// The Git page's new chat until it mounts ([`Shell::open_git_url`]):
@@ -378,6 +380,8 @@ pub struct Shell {
     pub(crate) chat: Option<ChatSlot>,
     /// The workspace whose chat page is on screen, as `run` last saw it.
     chat_shown: Option<String>,
+    /// The last workspace the route was in, as `run` last saw it.
+    workspace_shown: Option<String>,
     /// Split-view secondary pane state (U40).
     pub(crate) split: crate::split_view::SplitPaneState,
     /// Handle to the main window (for focusing on dock-back, U41).
@@ -524,6 +528,9 @@ impl Shell {
         });
         let activation = cx.observe_window_activation(window, |this: &mut Shell, window, cx| {
             this.window_active = window.is_window_active();
+            if !this.window_active {
+                this.close_tab_menu(cx);
+            }
             // Now, not on the next frame: a covered window gets none.
             crate::notifications::sync(this, cx);
             // The start's own reads are still out: these are the same.
@@ -646,6 +653,7 @@ impl Shell {
             status_line_hidden: false,
             session_header_hidden: false,
             confirm: None,
+            alerts: Default::default(),
             confirm_dialog: None,
             tab_retries: HashMap::new(),
             new_chat: None,
@@ -697,6 +705,7 @@ impl Shell {
             a11y_dump: crate::a11y_dump::A11yDumpSlot::from_env(),
             chat: None,
             chat_shown: None,
+            workspace_shown: None,
             split,
             main_window: window.window_handle(),
             detached_chats: Default::default(),
@@ -1631,6 +1640,7 @@ impl Shell {
     /// Back/Forward traverses across documents, U21p6i7).
     fn apply_document_load(&mut self, cx: &mut Context<Self>) {
         self.chat_left(cx);
+        self.workspace_left(cx);
         self.chat = None;
         self.split.teardown_chat();
         self.page_gone();
@@ -1885,9 +1895,22 @@ impl Shell {
 
     /// `ChatSurface` unmounted (another page or workspace, a page load):
     /// its overlay, the goal being typed, the rail's form and a reopened
-    /// question go with it (GF193, GF194, GF196, GF221).
+    /// question go with it (GF193, GF194, GF196, GF221), and so do the tab
+    /// menu, the notifications drawer, a command's output viewer, the
+    /// feedback strip and the limits read for it (GF197, GF397).
     fn chat_left(&mut self, cx: &mut Context<Self>) {
         self.drop_chat_overlay(cx);
+        self.chrome.tab_menu = None;
+        // The strip mounts anew, and shows its active tab (GF478).
+        self.chrome.tab_scroll.manual_scroll = false;
+        if let Some(center) = self.notification_center() {
+            center.update(cx, |c, cx| c.close(cx));
+        }
+        self.bash_viewer = Default::default();
+        self.surface_banners.drop_feedback();
+        for at in [PaneId::Main, PaneId::Split] {
+            self.limits.drop_pane(at);
+        }
         // The split pane goes too: back on the page the main pane is the
         // active one, and a chat that never started isn't asked for again
         // (GF395, GF525).
@@ -1900,6 +1923,18 @@ impl Shell {
         }
         for (_, prompts) in &self.prompts {
             prompts.overlays.update(cx, |o, cx| o.leave(cx));
+        }
+    }
+
+    /// The window went to another workspace, or loads a new document: the
+    /// TS's `select` loads one (useWorkspaces.ts). What its modules and the
+    /// layout hold goes: the dismissed "Auto memory" warnings (GF222) and
+    /// the workspace menu (GF417).
+    fn workspace_left(&mut self, cx: &mut Context<Self>) {
+        self.notices.memory.loaded();
+        self.close_workspace_menu(cx);
+        if let Some(screen) = self.sessions_screen() {
+            screen.clone().update(cx, |s, _| s.document_loaded());
         }
     }
 
@@ -2085,6 +2120,12 @@ impl Shell {
         if chat != self.chat_shown {
             self.chat_shown = chat;
             self.chat_left(cx);
+        }
+        // A page outside any keeps the last one's document.
+        let workspace = self.state.route().workspace();
+        if workspace.is_some() && workspace != self.workspace_shown.as_deref() {
+            self.workspace_shown = workspace.map(str::to_owned);
+            self.workspace_left(cx);
         }
         crate::sessions::view::sync(self, cx);
         self.sync_git(cx);
@@ -2771,6 +2812,10 @@ impl Shell {
             Some(e @ ChatEffect::ActionResolved { .. }) => {
                 crate::chat_surface_banners::on_action_resolved(self, &e, cx);
             }
+            Some(ChatEffect::SeedElsewhere { session }) => {
+                let effects = self.state.add_tab_in(ws, &session);
+                self.run(effects, cx);
+            }
             Some(ChatEffect::SeedLost { session, text }) => {
                 self.lost_seeds.push((session, text));
                 cx.notify();
@@ -2824,6 +2869,19 @@ impl Shell {
         cx.notify();
     }
 
+    /// An `alert()` of a page that was left: after the question that is open.
+    pub(crate) fn alert(&mut self, message: String, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            self.alerts.push_back(message);
+        } else {
+            self.confirm = Some(Confirm {
+                message,
+                yes: OnYes::About,
+            });
+        }
+        cx.notify();
+    }
+
     /// The confirm's answer.
     pub fn answer_confirm(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.confirm.take()
@@ -2847,6 +2905,11 @@ impl Shell {
                 }
                 OnYes::About => {}
             }
+        }
+        if self.confirm.is_none()
+            && let Some(message) = self.alerts.pop_front()
+        {
+            self.alert(message, cx);
         }
         cx.notify();
     }

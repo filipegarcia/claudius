@@ -173,7 +173,7 @@ const CONTEXT_PRESETS: [(u8, &str, &str); 5] = [
 ];
 
 /// ContextWarningSection.tsx's paragraph.
-const CONTEXT_WARNING_BLURB: &str = "Controls when the context banner appears in chat, with a one-click Compact button. The percentage counts toward the point where auto-compact runs (on 1M models that can be near 400K), or toward the full window when auto-compact is off. Stored per browser.";
+const CONTEXT_WARNING_BLURB: &str = "Controls when the context banner appears in chat, with a one-click Compact button. The percentage counts toward the point where auto-compact runs (on 1M models that can be near 400K), or toward the full window when auto-compact is off. Stored in this app.";
 
 /// The React default threshold (`DEFAULT_PCT`).
 const CONTEXT_DEFAULT_PCT: u8 = 90;
@@ -2810,7 +2810,7 @@ impl SettingsScreen {
         card_plain(c)
             .child(section_title(
                 "Rate-limit warnings",
-                Some("Controls when the “Approaching” pill appears in chat. Rejection events (you’ve actually hit the wall) always show regardless. Stored per browser."),
+                Some("Controls when the “Approaching” pill appears in chat. Rejection events (you’ve actually hit the wall) always show regardless. Stored in this app."),
                 c,
             ))
             .child(presets)
@@ -2954,7 +2954,7 @@ impl SettingsScreen {
         card_plain(c)
             .child(section_title(
                 "Resume from summary",
-                Some(&format!("When a conversation has been idle for {idle} or more and holds at least {tokens} tokens, the prompt cache has expired and the next message re-sends all of it. The chat offers to compact it into a summary first, the way Claude Code does. Stored per browser.")),
+                Some(&format!("When a conversation has been idle for {idle} or more and holds at least {tokens} tokens, the prompt cache has expired and the next message re-sends all of it. The chat offers to compact it into a summary first, the way Claude Code does. Stored in this app.")),
                 c,
             ))
             .child(
@@ -3013,7 +3013,7 @@ impl SettingsScreen {
         card_plain(c)
             .child(section_title(
                 "Session goal prompt",
-                Some("The “Set a session goal” row in the chat header. Hiding it only suppresses the empty prompt — an active goal still shows, and the /goal command always works. Stored per browser."),
+                Some("The “Set a session goal” row in the chat header. Hiding it only suppresses the empty prompt — an active goal still shows, and the /goal command always works. Stored in this app."),
                 c,
             ))
             .child(
@@ -3188,7 +3188,7 @@ impl SettingsScreen {
         card_plain(c)
             .child(section_title(
                 "Layout",
-                Some("How the chat screen is arranged. Stored per browser."),
+                Some("How the chat screen is arranged. Stored in this app."),
                 c,
             ))
             .child(
@@ -3613,7 +3613,7 @@ impl SettingsScreen {
                 div()
                     .text_size(px(11.))
                     .text_color(c.muted)
-                    .child("Stored locally in the browser. Images render expanded by default; HTML renders collapsed. All HTML runs inside a fully sandboxed iframe (no scripts)."),
+                    .child("Stored in this app. Images render expanded by default; HTML renders collapsed. All HTML runs inside a fully sandboxed iframe (no scripts)."),
             )
     }
 
@@ -3645,7 +3645,7 @@ impl SettingsScreen {
                 scope,
                 "spellcheckEnabled",
                 "spellcheckEnabled",
-                "Underline misspelled words as you type in the message composer, using the browser's native spellcheck. On by default.",
+                "Underline misspelled words as you type in the message composer, using the system's spellcheck. On by default.",
                 default_on("spellcheckEnabled"),
                 c,
                 cx,
@@ -4101,7 +4101,7 @@ impl SettingsScreen {
                         div()
                             .text_size(px(11.))
                             .text_color(c.muted)
-                            .child("Applies to the Claudius browser UI only."),
+                            .child("Applies to this app only."),
                     ),
             )
             .child(buttons)

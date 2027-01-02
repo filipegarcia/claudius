@@ -202,6 +202,8 @@ impl<'f> Harness<'f> {
                 }
                 // Rust's own (GF518): the TS loses the prompt.
                 Effect::SeedLost { .. } => {}
+                // And GF481: the TS gives the session no tab.
+                Effect::SeedElsewhere { .. } => {}
                 Effect::UnhandledRejection { error } => {
                     self.log
                         .logs

@@ -287,6 +287,17 @@ fn enter_on_other_keeps_the_typed_answer() {
     assert!(sent.contains("mine") && !sent.contains("Alpha"), "{sent}");
 }
 
+/// Shift+Tab until the control named `name` has the focus.
+fn back_to_name(ui: &mut Ui, name: &str) {
+    for _ in 0..40 {
+        ui.press("shift-tab");
+        if ui.focus_name() == name {
+            return;
+        }
+    }
+    panic!("Shift+Tab never reached {name}");
+}
+
 #[test]
 fn enter_on_the_other_controls_is_theirs() {
     let qs = json!([
@@ -304,7 +315,12 @@ fn enter_on_the_other_controls_is_theirs() {
                 ui.press("2");
                 assert!(ui.cx.read(|cx| v.read(cx).form().all_ready()));
             }
-            ui.tab_to_name(control);
+            // Tab goes round the answered questions (GF333).
+            if picked {
+                back_to_name(&mut ui, control);
+            } else {
+                ui.tab_to_name(control);
+            }
             ui.press("enter");
             assert!(ui.find("ask-backdrop").is_none(), "{control} closes it");
             assert!(ui.sent.effects().is_empty(), "{control} sends nothing");
@@ -321,7 +337,7 @@ fn enter_on_the_other_controls_is_theirs() {
     one_state(&mut ui, &v, (0, 0));
     assert_eq!(working(&mut ui, &v), Working::default());
     ui.press("2");
-    ui.tab_to_name("Next");
+    back_to_name(&mut ui, "Next");
     ui.press("enter");
     one_state(&mut ui, &v, (1, 0));
     let w = ui.cx.read(|cx| v.read(cx).form().working.clone());
@@ -356,4 +372,26 @@ fn going_back_to_a_typed_answer_keeps_it() {
     let sent = sent_text(&ui);
     assert!(sent.contains("typed") && sent.contains("Red"), "{sent}");
     assert!(!sent.contains("Alpha"), "{sent}");
+}
+
+/// GF333: Tab walks the controls until the question has its answer, then
+/// goes to the next question, and from the last to the first.
+#[test]
+fn tab_goes_to_the_next_question_once_this_one_is_answered() {
+    let mut a = app();
+    let qs = json!([
+        q("One", &["Alpha", "Beta"], false),
+        q("Two", &["Red", "Green"], false)
+    ]);
+    let (mut ui, v) = open_ask(&mut a, Ask::Reopened, &qs, 1280., 820.);
+    ui.press("tab");
+    one_state(&mut ui, &v, (0, 1));
+    ui.press("space");
+    ui.press("tab");
+    assert_eq!(at(&mut ui, &v).0, 1);
+    one_state(&mut ui, &v, (1, 0));
+    ui.press("space");
+    ui.press("tab");
+    assert_eq!(at(&mut ui, &v).0, 0);
+    assert!(ui.posts().is_empty());
 }
