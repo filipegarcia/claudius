@@ -523,3 +523,32 @@ fn waiting_prompt_announces_on_arrival_and_on_return() {
         "Claude is waiting for your permission to use Bash."
     );
 }
+
+/// GF87: a long description on the docked card scrolls to its end.
+#[test]
+fn a_long_docked_description_scrolls_to_its_end() {
+    let t = FixturePrompts::new("s1");
+    let mut nb = samples::permission_bash("nb1");
+    nb["nonBlocking"] = json!(true);
+    let lines: Vec<String> = (1..=20).map(|i| format!("line {i}")).collect();
+    nb["description"] = json!(lines.join("\n"));
+    t.event(nb);
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+    let frame = cx
+        .debug_bounds("permission-nonblocking-description")
+        .expect("the description");
+    assert_eq!(frame.size.height, px(64.));
+    let text = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("permission-nonblocking-description-text")
+            .expect("its text")
+    };
+    assert!(text(cx).bottom() > frame.bottom());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: frame.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    settle(cx);
+    assert_eq!(text(cx).bottom(), frame.bottom());
+}
