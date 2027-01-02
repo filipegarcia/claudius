@@ -1541,10 +1541,17 @@ impl ShellState {
 
     /// The confirm said yes.
     pub fn close_all_confirmed(&mut self, workspace: &str) -> Vec<Effect> {
+        let tabs = self.strip(workspace).map(|s| s.closable());
+        self.close_counted(workspace, &tabs.unwrap_or_default())
+    }
+
+    /// The confirm said yes to closing `tabs`: not one opened or pinned
+    /// since (GF201).
+    pub fn close_counted(&mut self, workspace: &str, tabs: &[String]) -> Vec<Effect> {
         let Some(d) = self.data.get_mut(workspace) else {
             return Vec::new();
         };
-        d.strip.close_all();
+        d.strip.close_these(tabs);
         self.persist(workspace)
     }
 

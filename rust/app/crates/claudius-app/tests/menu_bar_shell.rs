@@ -15,9 +15,9 @@ use std::time::Duration;
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::menu_bar::{
-    self, AboutApp, AboutClaudius, Command, GITHUB_URL, ISSUES_URL, Minimize, OpenGitHub,
-    QUIT_WARNING_MS, Quit, ReportIssue, ResetZoom, ToggleFullscreen, WhatsNew, ZoomIn, ZoomOut,
-    ZoomWindow, model,
+    self, AboutApp, AboutClaudius, Command, DeleteSelection, GITHUB_URL, ISSUES_URL, Minimize,
+    OpenGitHub, PasteAndMatchStyle, QUIT_WARNING_MS, Quit, ReportIssue, ResetZoom,
+    ToggleFullscreen, WhatsNew, ZoomIn, ZoomOut, ZoomWindow, model,
 };
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
@@ -564,4 +564,52 @@ fn the_edit_items_reach_the_focused_field() {
     click(cx, item(Command::SelectAll).as_ref());
     click(cx, item(Command::Delete).as_ref());
     assert_eq!(text(cx), "");
+}
+
+/// A window without any of the shell's handlers, as a Git file window and the
+/// in-app browser are.
+struct Plain(Entity<gpui_kit::component::input::InputState>);
+
+impl gpui::Render for Plain {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui_kit::component::input::Input::new(&self.0)
+    }
+}
+
+/// GF571: the window items act on the window in front. (The test platform
+/// has no Minimize and no Zoom.)
+#[test]
+fn the_window_items_act_on_a_window_of_any_kind() {
+    use gpui::AppContext as _;
+    let mut app = app();
+    let (_shell, main) = open(&mut app);
+    let (front, view) = main
+        .update(|_, cx| {
+            gpui_kit::open_window(gpui::WindowOptions::default(), cx, |window, cx| {
+                let input = cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx));
+                cx.new(|_| Plain(input))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(front, main);
+    let input = cx.read(|cx| view.read(cx).0.clone());
+    cx.update(|window, cx| {
+        let focus = input.focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted".into()));
+    });
+    settle(&mut cx);
+    click(&mut cx, &ToggleFullscreen);
+    assert!(cx.update(|window, _| window.is_fullscreen()));
+    assert!(!main.update(|window, _| window.is_fullscreen()));
+    click(&mut cx, &PasteAndMatchStyle);
+    let text = |cx: &mut VisualTestContext| cx.read(|cx| input.read(cx).value().to_string());
+    assert_eq!(text(&mut cx), "pasted");
+    cx.simulate_keystrokes("home");
+    click(&mut cx, &DeleteSelection);
+    assert_eq!(text(&mut cx), "asted");
 }

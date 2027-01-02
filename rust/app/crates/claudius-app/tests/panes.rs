@@ -1569,3 +1569,109 @@ fn popping_out_a_chat_that_has_a_window_leaves_the_main_one() {
     assert_eq!(tabs, [A]);
     wait(&mut own, "the lock back", |_| claims(&server, B) == 2);
 }
+
+/// GF106: a pop-out the system doesn't open leaves the tab, the split pane
+/// and the text where they are, and says so.
+#[test]
+fn a_pop_out_that_cannot_open_keeps_its_tab() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    write(&shell, cx, PaneId::Split, "half a thought");
+    let open = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let ws = s.state().chat_workspace().unwrap().id.clone();
+            let tabs = s.state().strip(&ws).unwrap().tabs().to_vec();
+            (tabs, s.split_session_id())
+        })
+    };
+    let before = open(cx);
+    cx.update(|_, cx| cx.set_global(claudius_app::chat_window::NoWindows));
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| assert!(!s.pop_out_session(B, window, cx)));
+    });
+    settle(cx);
+    assert_eq!(open(cx), before);
+    assert_eq!(
+        toast(&shell, cx, PaneId::Main).as_deref(),
+        Some(claudius_app::chat_window::NO_WINDOW)
+    );
+    wait(cx, "the text", |cx| {
+        text(&shell, cx, PaneId::Split) == "half a thought"
+    });
+
+    cx.update(|_, cx| cx.remove_global::<claudius_app::chat_window::NoWindows>());
+    let (at, mut own) = pop_out(&shell, cx, B);
+    assert!(!open(cx).0.contains(&B.to_owned()));
+    wait(&mut own, "its text", |cx| {
+        text(&shell, cx, at) == "half a thought"
+    });
+}
+
+/// GF569, GF570: an overlay is its pane's: as wide as fits there, in it
+/// whatever pane is clicked, beside the other's.
+#[test]
+fn each_pane_has_its_own_overlay() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    say(&shell, cx, PaneId::Main, "/context");
+    wait(cx, "the overlay", |cx| {
+        cx.debug_bounds("context-overlay").is_some()
+    });
+    let inside = |cx: &mut VisualTestContext, pane: &'static str, overlay: [&'static str; 2]| {
+        let p = cx.debug_bounds(pane).unwrap();
+        for id in overlay {
+            let b = cx.debug_bounds(id).unwrap();
+            assert!(p.left() <= b.left() && b.right() <= p.right(), "{id}");
+        }
+    };
+    let context = ["context-overlay", "context-overlay-close"];
+    inside(cx, "chat-pane-primary", context);
+
+    // A click in the other pane.
+    let box_at = cx.debug_bounds("split-composer-host").unwrap().center();
+    cx.simulate_click(box_at, Default::default());
+    settle(cx);
+    let split_at = PaneId::from(SplitPaneId::Split);
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).focused_pane()),
+        SplitPaneId::Split
+    );
+    inside(cx, "chat-pane-primary", context);
+    assert!(focused(&shell, cx, split_at));
+
+    say(&shell, cx, split_at, "/status");
+    wait(cx, "the second overlay", |cx| {
+        cx.debug_bounds("status-overlay").is_some()
+    });
+    let status = ["status-overlay", "status-overlay-close"];
+    inside(cx, "split-pane", status);
+    inside(cx, "chat-pane-primary", context);
+
+    // At the narrowest.
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("status-overlay").is_none());
+    assert!(cx.debug_bounds("context-overlay").is_some());
+    let divider = cx.debug_bounds("split-divider").unwrap().center();
+    cx.simulate_mouse_down(divider, gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(
+        gpui::point(gpui::px(0.), divider.y),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    cx.simulate_mouse_up(
+        gpui::point(gpui::px(0.), divider.y),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    settle(cx);
+    inside(cx, "chat-pane-primary", context);
+
+    let close = cx.debug_bounds("context-overlay-close").unwrap().center();
+    cx.simulate_click(close, Default::default());
+    settle(cx);
+    assert!(cx.read(|cx| shell.read(cx).overlay_kind()).is_none());
+}

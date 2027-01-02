@@ -48,10 +48,10 @@ use gpui_kit::component::input;
 use gpui_kit::{
     Action, AnyElement, App, Context, Div, FontWeight, Global, InteractiveElement as _,
     IntoElement as _, KeyBinding, KeyBindingContextPredicate, Menu as GpuiMenu, MenuItem, OsAction,
-    ParentElement as _, Styled as _, SystemMenuType, deferred, div, px,
+    ParentElement as _, Styled as _, SystemMenuType, Window, deferred, div, px,
 };
 
-use crate::shell::{Confirm, OnYes, Shell};
+use crate::shell::{Confirm, OnYes, Shell, unasked};
 use crate::shortcuts::{self, Binding, Overrides};
 
 gpui_kit::actions!(
@@ -791,6 +791,11 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &ZoomOut, cx| crate::zoom::step(crate::zoom::Step::Out, cx));
     // The main window's own handlers come first; these are for a pop-out, a
     // Git file window or the in-app browser in front.
+    cx.on_action(|_: &Minimize, cx| in_front(|w, _| w.minimize_window(), cx));
+    cx.on_action(|_: &ZoomWindow, cx| in_front(|w, _| w.zoom_window(), cx));
+    cx.on_action(|_: &ToggleFullscreen, cx| in_front(|w, _| w.toggle_fullscreen(), cx));
+    cx.on_action(|_: &PasteAndMatchStyle, cx| in_front(paste_plain, cx));
+    cx.on_action(|_: &DeleteSelection, cx| in_front(delete, cx));
     use crate::main_window::run;
     cx.on_action(|_: &shortcuts::OpenSettings, cx| {
         run(|s, _, cx| s.navigate(crate::route::Route::Settings, cx), cx)
@@ -823,23 +828,75 @@ pub fn bind(cx: &mut App) {
     });
 }
 
+/// Runs `f` on the window in front. Deferred: it is being updated.
+fn in_front(f: impl FnOnce(&mut Window, &mut App) + 'static, cx: &mut App) {
+    if let Some(window) = cx.active_window() {
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| f(window, cx));
+        });
+    }
+}
+
+/// Paste and Match Style: a web page that has the keyboard pastes as plain
+/// text, else the focused field pastes (plain text has no style to match).
+pub(crate) fn paste_plain(window: &mut Window, cx: &mut App) {
+    if !to_page(PageEdit::PastePlain) {
+        window.dispatch_action(Box::new(input::Paste), cx);
+    }
+}
+
+/// The role's Delete: a web page's own, else the focused field deletes
+/// forward (its own `input::Delete` is bound to the Delete key, which the menu
+/// would show; Electron's role shows none).
+pub(crate) fn delete(window: &mut Window, cx: &mut App) {
+    if !to_page(PageEdit::Delete) {
+        window.dispatch_action(Box::new(input::Delete), cx);
+    }
+}
+
+enum PageEdit {
+    PastePlain,
+    Delete,
+}
+
+/// Sends `edit` to what AppKit says has the keyboard: a web page answers
+/// these, GPUI's own view doesn't.
+#[cfg(target_os = "macos")]
+fn to_page(edit: PageEdit) -> bool {
+    use objc2::sel;
+    let Some(main) = objc2::MainThreadMarker::new() else {
+        return false;
+    };
+    let action = match edit {
+        PageEdit::PastePlain => sel!(pasteAsPlainText:),
+        PageEdit::Delete => sel!(delete:),
+    };
+    let app = objc2_app_kit::NSApplication::sharedApplication(main);
+    let Some(first) = app.keyWindow().and_then(|w| w.firstResponder()) else {
+        return false;
+    };
+    // SAFETY: both actions take one sender, which may be nil.
+    unsafe { first.tryToPerform_with(action, None) }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn to_page(_: PageEdit) -> bool {
+    false
+}
+
 /// The shell's handlers for the items that act on it or on its window.
 pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
-    el.on_action(
-        cx.listener(|this: &mut Shell, _: &shortcuts::OpenWorkspace, _, cx| {
-            this.open_new_workspace(cx)
-        }),
-    )
+    el.on_action(unasked(cx, |this, _: &shortcuts::OpenWorkspace, _, cx| {
+        this.open_new_workspace(cx)
+    }))
     // View → Toggle Sidebar and its chord (`nav.toggleSidebar`, U18a2):
     // the left navigation rail hides or shows, remembered in the store.
-    .on_action(
-        cx.listener(|this: &mut Shell, _: &shortcuts::ToggleSidebar, _, cx| {
-            this.toggle_sidebar(cx)
-        }),
-    )
-    .on_action(
-        cx.listener(|this: &mut Shell, _: &WhatsNew, window, cx| this.open_whats_new(window, cx)),
-    )
+    .on_action(unasked(cx, |this, _: &shortcuts::ToggleSidebar, _, cx| {
+        this.toggle_sidebar(cx)
+    }))
+    .on_action(unasked(cx, |this, _: &WhatsNew, window, cx| {
+        this.open_whats_new(window, cx)
+    }))
     .on_action(cx.listener(|this: &mut Shell, _: &AboutApp, _, cx| about_app(this, cx)))
     .on_action(cx.listener(|this: &mut Shell, _: &AboutClaudius, _, cx| about(this, cx)))
     .on_action(cx.listener(|_: &mut Shell, _: &Minimize, window, _| window.minimize_window()))
@@ -849,20 +906,10 @@ pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
     )
     // Not the shell's own listener: the close reads the shell.
     .on_action(|_: &CloseWindow, window, cx| crate::main_window::close(window, cx))
-    // Plain text has no style to match: the focused field pastes.
     .on_action(
-        cx.listener(|_: &mut Shell, _: &PasteAndMatchStyle, window, cx| {
-            window.dispatch_action(Box::new(input::Paste), cx)
-        }),
+        cx.listener(|_: &mut Shell, _: &PasteAndMatchStyle, window, cx| paste_plain(window, cx)),
     )
-    // The role's Delete: the focused field deletes forward (its own
-    // `input::Delete` is bound to the Delete key, which the menu would
-    // show; Electron's role shows none).
-    .on_action(
-        cx.listener(|_: &mut Shell, _: &DeleteSelection, window, cx| {
-            window.dispatch_action(Box::new(input::Delete), cx)
-        }),
-    )
+    .on_action(cx.listener(|_: &mut Shell, _: &DeleteSelection, window, cx| delete(window, cx)))
 }
 
 /// The About dialog's text (menu.ts's `detail`): the version, without

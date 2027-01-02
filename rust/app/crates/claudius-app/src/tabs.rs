@@ -276,9 +276,14 @@ impl TabStrip {
     /// session doesn't change.
     pub fn close_all(&mut self) -> Vec<String> {
         let closed = self.closable();
-        let pinned = self.pinned.clone();
-        self.tabs.retain(|t| pinned.contains(t));
+        self.close_these(&closed);
         closed
+    }
+
+    /// [`Self::close_all`] of `ids`, but for the pinned ones.
+    pub fn close_these(&mut self, ids: &[String]) {
+        let pinned = &self.pinned;
+        self.tabs.retain(|t| pinned.contains(t) || !ids.contains(t));
     }
 
     /// `togglePin`: the strip re-sorts pinned-first.

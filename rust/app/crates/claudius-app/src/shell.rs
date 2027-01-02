@@ -184,8 +184,8 @@ pub struct Confirm {
 /// What a yes to a [`Confirm`] does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OnYes {
-    /// "Close all tabs" of this workspace.
-    CloseAll(String),
+    /// "Close all tabs" of this workspace: these, which the question counted.
+    CloseAll(String, Vec<String>),
     /// Leaves the unsaved text (`unsaved.rs`).
     Leave(crate::unsaved::Leaving),
     /// The header's Clear of this session (`chat_banners.rs`).
@@ -193,6 +193,8 @@ pub enum OnYes {
     /// "Move to main window" of the chat in this window goes on
     /// (`chat_window.rs`).
     Dock(gpui_kit::AnyWindowHandle),
+    /// A new chat in this workspace, asked for in a pop-out.
+    NewChat { workspace: String, text: String },
     /// Nothing: About only tells (`menu_bar.rs`).
     About,
 }
@@ -1226,9 +1228,6 @@ impl Shell {
     /// opens a fresh session seeded with `text` via `initialDraftText`
     /// (`createNewSessionWithDraft`).
     pub fn start_new_chat_with_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if text.is_empty() {
-            return;
-        }
         let Some(ws) = self
             .state
             .route()
@@ -1238,7 +1237,16 @@ impl Shell {
         else {
             return;
         };
-        if !self.state.on_chat() {
+        self.start_new_chat_in(&ws, text, cx);
+    }
+
+    /// [`Self::start_new_chat_with_text`] in `ws`, the main window on its chat.
+    pub(crate) fn start_new_chat_in(&mut self, ws: &str, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let ws = ws.to_owned();
+        if self.chat_page().as_deref() != Some(ws.as_str()) {
             let ws_nav = ws.clone();
             self.act(cx, move |s| {
                 s.navigate(Route::page(&ws_nav, WorkspacePage::Chat { session: None }))
@@ -2002,9 +2010,11 @@ impl Shell {
                     .detach();
                 }
                 Effect::ConfirmCloseAll { workspace, message } => {
+                    let strip = self.state.strip(&workspace);
+                    let tabs = strip.map(|s| s.closable()).unwrap_or_default();
                     self.confirm = Some(Confirm {
                         message,
-                        yes: OnYes::CloseAll(workspace),
+                        yes: OnYes::CloseAll(workspace, tabs),
                     });
                 }
                 Effect::CheckWorkspace { id, ask } => {
@@ -2754,8 +2764,8 @@ impl Shell {
         {
             match c.yes {
                 OnYes::Leave(leaving) => crate::unsaved::leave(leaving, self.main_window, cx),
-                OnYes::CloseAll(workspace) => {
-                    let effects = self.state.close_all_confirmed(&workspace);
+                OnYes::CloseAll(workspace, tabs) => {
+                    let effects = self.state.close_counted(&workspace, &tabs);
                     self.run(effects, cx);
                 }
                 // Another chat may be shown by now.
@@ -2765,6 +2775,9 @@ impl Shell {
                     }
                 }
                 OnYes::Dock(from) => self.dock_confirmed(from, cx),
+                OnYes::NewChat { workspace, text } => {
+                    self.start_new_chat_in(&workspace, &text, cx);
+                }
                 OnYes::About => {}
             }
         }
@@ -2960,6 +2973,21 @@ impl Shell {
     }
 }
 
+/// A listener that does nothing while a question is up that stands in for a
+/// blocking `confirm()`: the page behind it took no key or menu item either
+/// (GF201). It still takes the action, which would go on to the app-wide
+/// handlers.
+pub(crate) fn unasked<A>(
+    cx: &mut Context<Shell>,
+    f: impl Fn(&mut Shell, &A, &mut Window, &mut Context<Shell>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+    cx.listener(move |this: &mut Shell, a: &A, window, cx| {
+        if !this.confirm_open(cx) {
+            f(this, a, window, cx);
+        }
+    })
+}
+
 /// Every shortcut's action handler on the shell's root element.
 pub(crate) fn on_actions(
     el: gpui_kit::Div,
@@ -2967,7 +2995,7 @@ pub(crate) fn on_actions(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     macro_rules! on {
         ($el:expr, $action:ty, |$this:ident, $cx:ident| $body:expr) => {
-            $el.on_action(cx.listener(|$this: &mut Shell, _: &$action, _, $cx| $body))
+            $el.on_action(unasked(cx, |$this: &mut Shell, _: &$action, _, $cx| $body))
         };
     }
     let el = el.key_context(shortcuts::CONTEXT);
@@ -3067,33 +3095,31 @@ pub(crate) fn on_actions(
         this.cycle_focus(cx);
     });
     // The overlays (U10a).
-    let el = el.on_action(
-        cx.listener(|this: &mut Shell, _: &ToggleCommandPalette, w, cx| {
-            this.toggle_command_palette(w, cx)
-        }),
-    );
-    let el = el.on_action(
-        cx.listener(|this: &mut Shell, _: &ToggleCheatsheet, w, cx| this.toggle_cheatsheet(w, cx)),
-    );
+    let el = el.on_action(unasked(cx, |this, _: &ToggleCommandPalette, w, cx| {
+        this.toggle_command_palette(w, cx)
+    }));
+    let el = el.on_action(unasked(cx, |this, _: &ToggleCheatsheet, w, cx| {
+        this.toggle_cheatsheet(w, cx)
+    }));
     // `claudius:open-pane-labels` (U32).
-    let el = el.on_action(cx.listener(crate::pane_labels::on_open));
+    let el = el.on_action(unasked(cx, crate::pane_labels::on_open));
     // The right-click menu's chat moves (U18c2).
-    let el = el.on_action(cx.listener(
+    let el = el.on_action(unasked(
+        cx,
         |this: &mut Shell, a: &claudius_context_menu::native::StartNewChatWithText, _, cx| {
             this.start_new_chat_with_text(&a.text, cx);
         },
     ));
-    let el = el.on_action(cx.listener(
+    let el = el.on_action(unasked(
+        cx,
         |this: &mut Shell, a: &claudius_context_menu::native::AppendToComposer, window, cx| {
             this.append_to_composer(&a.text, window, cx);
         },
     ));
-    el.on_action(
-        cx.listener(|this: &mut Shell, _: &CycleAppearance, window, cx| {
-            let next = this.appearance.next();
-            this.set_appearance(next, window, cx);
-        }),
-    )
+    el.on_action(unasked(cx, |this, _: &CycleAppearance, window, cx| {
+        let next = this.appearance.next();
+        this.set_appearance(next, window, cx);
+    }))
     .id("claudius-shell")
 }
 
