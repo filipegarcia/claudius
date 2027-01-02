@@ -16,10 +16,9 @@
 //! The content type comes from the request path's last `.`-piece, lowercased
 //! as JS does, looked up in the route's `MIME` object: `constructor` and
 //! `__proto__` find `Object.prototype`'s, which the header prints as
-//! `String()` does. Deliberate difference: an empty file is served empty.
-//! TS hands `Blob` the 64 KiB scratch `ArrayBuffer` Node's `readFile` read
-//! it into (uninitialized memory) and serves that. Replayed against the TS
-//! in `claudius-server/tests/files_preview.rs`
+//! `String()` does. An empty file is served empty, as the TS does since
+//! T08b. Replayed against the TS in
+//! `claudius-server/tests/files_preview.rs`
 //! (`rust/scripts/files-preview-golden.mjs`).
 
 use std::io::Read;
