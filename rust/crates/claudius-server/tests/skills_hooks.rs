@@ -485,13 +485,17 @@ fn replay_group(fx: &Value, group: &Value, tally: &mut Tally) {
             assert!(url.starts_with("/api/claudemd"), "{what}");
             continue;
         }
-        // A Keybindings failure says why (GF295); Next's 500 is empty.
-        if url.starts_with("/api/keybindings") && step["got"]["threw"].is_string() {
+        // A Keybindings failure says why (GF295); Next's 500 is empty, as is
+        // the one for a request that isn't JSON.
+        let threw = step["got"]["threw"].as_str();
+        let of_file = threw.is_some_and(|t| !(method == "PUT" && t.starts_with("SyntaxError: ")));
+        if url.starts_with("/api/keybindings") && of_file {
             assert_eq!(got.0, 500, "{what}");
             let body: Value = serde_json::from_str(&got.2).unwrap();
-            let threw = world.rel(step["got"]["threw"].as_str().unwrap());
+            let threw = world.rel(threw.unwrap());
             let error = world.rel(body["error"].as_str().unwrap());
-            assert_eq!(format!("Error: {error}"), threw, "{what}");
+            // The reason comes without the error's name.
+            assert_eq!(threw.split_once(": ").unwrap().1, error, "{what}");
         } else {
             assert_eq!(got, want, "{what}");
         }
