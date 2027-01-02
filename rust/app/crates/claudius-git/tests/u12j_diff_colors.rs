@@ -253,6 +253,9 @@ fn the_drawn_rows_have_the_chosen_colors() {
     }
 
     if let Err(e) = MetalHeadlessRenderer::new() {
+        // GF817: CI can ask for the pixels.
+        let required = std::env::var_os("CLAUDIUS_REQUIRE_METAL").is_some();
+        assert!(!required, "no Metal renderer: {e}");
         eprintln!("no Metal renderer ({e}): skipped");
         return;
     }
