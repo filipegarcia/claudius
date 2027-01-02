@@ -46,7 +46,8 @@
 //! * a restart SIGKILLs a preview that ignored its SIGTERM;
 //! * starts and restarts run one at a time. TS can interleave two at their
 //!   `await`s and spawn twice for one customization (or on one port);
-//! * the port this server listens on ([`reserve_port`]) is never offered.
+//! * the port this server listens on ([`reserve_port`]), and that of the Next
+//!   it sends pages to ([`reserve_ui_port`]), are never offered.
 //!   The front door's default (3100) is inside the preview range, and the
 //!   TS probe (a dual-stack bind on `::`) can't see a listener on
 //!   `127.0.0.1`, so a preview would take the UI's own port and answer
@@ -247,6 +248,8 @@ static REFUSED: AtomicBool = AtomicBool::new(false);
 static OPS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The port this server listens on; 0 for none.
 static RESERVED: AtomicU16 = AtomicU16::new(0);
+/// The port of the Next it sends pages to; 0 for none.
+static RESERVED_UI: AtomicU16 = AtomicU16::new(0);
 
 fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -255,6 +258,12 @@ fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Never offer `port` to a preview: the server's own (see the module doc).
 pub fn reserve_port(port: u16) {
     RESERVED.store(port, Ordering::SeqCst);
+}
+
+/// Never offer `port` to a preview: the Next this server sends pages to
+/// listens there, or will.
+pub fn reserve_ui_port(port: u16) {
+    RESERVED_UI.store(port, Ordering::SeqCst);
 }
 
 /// The preview port range: [`PORTS_ENV`] when it is a valid `S-E`, else
@@ -314,9 +323,13 @@ async fn is_port_free(port: u16) -> bool {
 /// `pickFreePort()`: the first free port of the range.
 async fn pick_free_port() -> anyhow::Result<u16> {
     let (start, end) = port_range();
-    let reserved = RESERVED.load(Ordering::SeqCst);
+    pick_free_port_of(start, end).await
+}
+
+async fn pick_free_port_of(start: u16, end: u16) -> anyhow::Result<u16> {
+    let reserved = [&RESERVED, &RESERVED_UI].map(|p| p.load(Ordering::SeqCst));
     for p in start..=end {
-        if p != reserved && is_port_free(p).await {
+        if !reserved.contains(&p) && is_port_free(p).await {
             return Ok(p);
         }
     }
@@ -1087,6 +1100,21 @@ pub async fn shutdown() {
 mod tests {
     use super::*;
     use claudius_agent::js;
+
+    /// GF425: this server's own port and its Next's are never offered, free
+    /// or not.
+    #[tokio::test]
+    async fn the_two_reserved_ports_are_never_offered() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        drop(held);
+        assert_eq!(pick_free_port_of(port, port).await.unwrap(), port);
+        for reserve in [reserve_port, reserve_ui_port] {
+            reserve(port);
+            assert!(pick_free_port_of(port, port).await.is_err());
+            reserve(0);
+        }
+    }
 
     /// `bun install`'s run: a script without a shebang runs through
     /// `/bin/sh`, as Node's `spawnSync` runs it off Apple

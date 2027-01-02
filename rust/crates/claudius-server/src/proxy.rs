@@ -38,6 +38,12 @@ impl Proxy {
         &self.base
     }
 
+    /// The port Next listens on.
+    pub fn port(&self) -> u16 {
+        let uri = self.base.parse::<Uri>().ok();
+        uri.and_then(|u| u.port_u16()).unwrap_or(80)
+    }
+
     /// The body of a `GET` this server makes for itself; `None` when Next
     /// doesn't answer it.
     pub async fn open_stream(
@@ -161,4 +167,20 @@ pub async fn forward(p: &Proxy, mut req: Request) -> Response {
     let (mut parts, body) = resp.into_parts();
     strip_hop_by_hop(&mut parts.headers);
     Response::from_parts(parts, Body::new(body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_port_next_listens_on() {
+        for (base, port) in [
+            ("http://127.0.0.1:3100", 3100),
+            ("http://localhost:3150/x", 3150),
+            ("http://next", 80),
+        ] {
+            assert_eq!(Proxy::new(base).unwrap().port(), port);
+        }
+    }
 }
