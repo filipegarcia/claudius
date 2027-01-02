@@ -1124,6 +1124,109 @@ fn second() -> Scope {
     next
 }
 
+/// Starts `f` on the page with one file ticked and `typed` in the box, and
+/// leaves for a page without Git before any answer.
+fn start_and_leave(
+    ui: &mut Ui,
+    typed: &'static str,
+    f: impl FnOnce(&mut GitPage) -> Vec<claudius_git::page::Out> + 'static,
+) {
+    ui.data.set_draft(None);
+    ui.check("worktree", LIST);
+    ui.data.clear_calls();
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    p.commit_box.set_message(typed);
+                    f(p)
+                },
+                cx,
+            );
+            s.sync(None, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+}
+
+/// The steps that reached git, in order, by name.
+fn steps(ui: &Ui) -> Vec<&'static str> {
+    let calls = ui.data.calls();
+    let step = |c: &Call| match c {
+        Call::CommitMessage { .. } => Some("generate"),
+        Call::SaveDraft { .. } => Some("save"),
+        Call::Commit { .. } => Some("commit"),
+        Call::ClearDraft => Some("clear"),
+        Call::Remote { op: RemoteOp::Push } => Some("push"),
+        Call::Status | Call::PrStatus => Some("poll"),
+        _ => None,
+    };
+    calls.iter().filter_map(step).collect()
+}
+
+/// Generate, Commit and Commit & Push end as they would have, and a page that
+/// is gone asks for nothing else (GF169).
+#[test]
+fn what_was_started_ends_after_the_page_was_left() {
+    let all = ["generate", "save", "commit", "clear", "push"];
+    let mut app = app();
+    let mut ui = open(&mut app);
+    start_and_leave(&mut ui, "", |p| p.combo());
+    assert_eq!(steps(&ui), all);
+
+    let mut ui = open(&mut app);
+    start_and_leave(&mut ui, "mine", |p| p.combo());
+    assert_eq!(steps(&ui), all[2..]);
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(scope(None)), ThemeName::Dark, cx)));
+    ui.settle();
+    assert_eq!(ui.page(|p| p.commit_box.message().to_owned()), "");
+
+    let mut ui = open(&mut app);
+    start_and_leave(&mut ui, "mine", |p| p.submit());
+    assert_eq!(steps(&ui), all[2..4]);
+
+    // Claude's message is there on the way back, over what was typed.
+    let mut ui = open(&mut app);
+    start_and_leave(&mut ui, "typed before", |p| p.generate());
+    assert_eq!(steps(&ui), all[..2]);
+    let saved = ui.data.calls().into_iter().find_map(|c| match c {
+        Call::SaveDraft { message } => Some(message),
+        _ => None,
+    });
+    ui.data.set_draft(saved.as_deref());
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(scope(None)), ThemeName::Dark, cx)));
+    ui.settle();
+    assert_eq!(Some(ui.page(|p| p.commit_box.message().to_owned())), saved);
+}
+
+/// Stop ends it at the next step, and a failed push is said on the way back.
+#[test]
+fn a_left_commit_and_push_stops_and_fails_as_on_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    start_and_leave(&mut ui, "", |p| {
+        let mut outs = p.combo();
+        outs.extend(p.combo());
+        outs
+    });
+    assert_eq!(steps(&ui), ["generate"]);
+
+    let mut ui = open(&mut app);
+    ui.data.fail("remote", "no upstream");
+    start_and_leave(&mut ui, "mine", |p| p.combo());
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(scope(None)), ThemeName::Dark, cx)));
+    ui.settle();
+    let error = ui.page(|p| p.commit_box.error.clone()).unwrap_or_default();
+    assert!(error.contains("push failed: no upstream"), "{error}");
+}
+
 /// A message whose commit is still running when the page is left: gone once
 /// it lands, whether the page is back by then or not, and kept when it fails
 /// (GF375).

@@ -626,11 +626,17 @@ struct FileWindow {
 pub struct GitScreen {
     data: Arc<dyn GitData>,
     mounted: Option<Mounted>,
+    /// The pages left with a commit, a message or a patch on its way
+    /// ([`GitPage::goes_on`]).
+    left: Vec<Mounted>,
     /// The editors with unsaved text of the workspaces whose page isn't
     /// shown (GF369).
     kept: HashMap<String, Unsaved>,
     /// Their commit messages that were typed and not committed (GF375).
     kept_messages: HashMap<String, String>,
+    /// Why the commit or the push of a page that was left failed, for the
+    /// next one of the workspace.
+    kept_errors: HashMap<String, String>,
     /// The toggles as last read or written (U12f).
     prefs: Prefs,
     /// One file's page: a file window, or the `/git/file` route (U31).
@@ -832,6 +838,8 @@ impl GitScreen {
         GitScreen {
             data,
             mounted: None,
+            left: Vec::new(),
+            kept_errors: HashMap::new(),
             kept: HashMap::new(),
             kept_messages: HashMap::new(),
             prefs: Prefs::default(),
@@ -919,7 +927,7 @@ impl GitScreen {
         match (scope, self.mounted.as_mut()) {
             (None, None) => {}
             (None, Some(_)) => {
-                self.unmount();
+                self.unmount(true);
             }
             (Some(s), Some(m)) if m.page.scope().id == s.id => {
                 if m.page.scope() != &s {
@@ -928,7 +936,8 @@ impl GitScreen {
                 }
             }
             (Some(s), _) => {
-                self.unmount();
+                // A switch loads a new document in the TS: nothing goes on.
+                self.unmount(false);
                 self.start_over();
                 self.generation += 1;
                 let (mut page, mut outs) = GitPage::new(s);
@@ -939,6 +948,7 @@ impl GitScreen {
                 if let Some(message) = self.kept_messages.remove(&page.scope().id) {
                     page.commit_box.restore(&message);
                 }
+                page.commit_box.error = self.kept_errors.remove(&page.scope().id);
                 self.focus_arrival = true;
                 // The new page's changes list and console start at the top
                 // (U21p6f).
@@ -974,7 +984,9 @@ impl GitScreen {
         self.sub_inside = false;
     }
 
-    fn unmount(&mut self) {
+    /// Lets the page go. With `go_on`, what it started ends all the same
+    /// ([`GitPage::goes_on`]).
+    fn unmount(&mut self, go_on: bool) {
         let Some(mut m) = self.mounted.take() else {
             return;
         };
@@ -986,6 +998,9 @@ impl GitScreen {
             self.kept_messages.insert(id, message.to_owned());
         }
         m.page.dispose();
+        if go_on && m.page.goes_on() {
+            self.left.push(m);
+        }
         self.poll_timer = None;
         self.pr_poll_timer = None;
         self.view_options_open = false;
@@ -1685,13 +1700,57 @@ impl GitScreen {
         let Some(m) = self.mounted.as_ref() else {
             return;
         };
-        let generation = m.generation;
-        let ws = m.page.scope().id.clone();
+        let of = (m.generation, m.page.scope().id.clone());
+        self.carry_out(of, outs, cx);
+        self.persist(cx);
+        cx.notify();
+    }
+
+    /// The answer to a request of the page of `generation`, shown or left.
+    fn answered(&mut self, generation: u64, ticket: u64, reply: Reply, cx: &mut Context<Self>) {
+        if self.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+            return self.act(|p| p.reply(ticket, reply), cx);
+        }
+        let Some(at) = self.left.iter().position(|m| m.generation == generation) else {
+            return;
+        };
+        let page = &mut self.left[at].page;
+        let ws = page.scope().id.clone();
+        let before = page.commit_box.message().to_owned();
+        let outs = page.reply_left(ticket, reply);
+        // Claude's message takes the place of what was typed.
+        if page.commit_box.message() != before && self.kept_messages.get(&ws) == Some(&before) {
+            self.kept_messages.remove(&ws);
+        }
+        if !page.goes_on()
+            && let Some(error) = self.left.remove(at).page.commit_box.error
+        {
+            match self.mounted.as_mut().filter(|m| m.page.scope().id == ws) {
+                Some(m) => {
+                    m.page.commit_box.error = Some(error);
+                    cx.notify();
+                }
+                None => {
+                    self.kept_errors.insert(ws.clone(), error);
+                }
+            }
+        }
+        self.carry_out((generation, ws), outs, cx);
+    }
+
+    fn carry_out(
+        &mut self,
+        (generation, ws): (u64, String),
+        outs: Vec<Out>,
+        cx: &mut Context<Self>,
+    ) {
         for out in outs {
             match out {
                 Out::Send(ticket, req) => {
                     let message = match &req {
-                        Req::Commit { message, .. } => Some(message.clone()),
+                        Req::Commit { message, .. } | Req::SaveDraft { message } => {
+                            Some(message.clone())
+                        }
                         _ => None,
                     };
                     let ws = ws.clone();
@@ -1699,11 +1758,18 @@ impl GitScreen {
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await;
                         this.update(cx, |this, cx| {
-                            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
-                                this.act(|p| p.reply(ticket, reply), cx);
-                            } else if let (Some(sent), Reply::Commit(Ok(_))) = (message, reply) {
-                                this.committed_after_leaving(&ws, &sent, cx);
+                            if this.mounted.as_ref().map(|m| m.generation) != Some(generation) {
+                                match (message, &reply) {
+                                    (Some(sent), Reply::Commit(Ok(_))) => {
+                                        this.committed_after_leaving(&ws, &sent, cx);
+                                    }
+                                    (Some(draft), Reply::Done(Ok(()))) => {
+                                        this.drafted_after_leaving(&ws, &draft, cx);
+                                    }
+                                    _ => {}
+                                }
                             }
+                            this.answered(generation, ticket, reply, cx);
                         })
                         .ok();
                     })
@@ -1781,8 +1847,16 @@ impl GitScreen {
                 Out::CloseWindow => cx.emit(GitEvent::CloseWindow),
             }
         }
-        self.persist(cx);
-        cx.notify();
+    }
+
+    /// The message Claude wrote after its page was left is the workspace's
+    /// draft now. A page already back shows it, unless something is typed
+    /// there.
+    fn drafted_after_leaving(&mut self, ws: &str, draft: &str, cx: &mut Context<Self>) {
+        if let Some(m) = self.mounted.as_mut().filter(|m| m.page.scope().id == ws) {
+            m.page.drafted(draft);
+            cx.notify();
+        }
     }
 
     /// The commit of `sent` landed after its page was left: the message isn't
@@ -1794,6 +1868,7 @@ impl GitScreen {
         }
         if let Some(m) = self.mounted.as_mut().filter(|m| m.page.scope().id == ws) {
             m.page.commit_box.committed(sent);
+            m.page.drafted("");
             cx.notify();
         }
     }
