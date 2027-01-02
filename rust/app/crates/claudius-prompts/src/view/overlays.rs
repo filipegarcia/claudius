@@ -714,17 +714,19 @@ impl PromptOverlays {
         // Escape while a prompt is open) so only a post-typing Esc is held back.
         self.note_field_key(&ks.key, window, cx);
         let mut handled = false;
+        // A held Escape answers the cards that were up when it went down,
+        // and nothing that came since (GF347).
         if ks.key == "escape" {
+            if claudius_dialog::is_repeat(event, window, cx) {
+                return false;
+            }
             if let Some(v) = self.plan.clone() {
                 handled |= v.update(cx, |v, cx| v.escape(window, cx));
             }
             if let Some(v) = self.permission.clone() {
                 let id = v.read(cx).card.request_id.clone();
-                if !event.is_held
-                    && !self
-                        .arm_tracker
-                        .should_ignore_escape(now, self.armed_at(&id))
-                {
+                let armed_at = self.armed_at(&id);
+                if !self.arm_tracker.should_ignore_escape(now, armed_at) {
                     v.update(cx, |v, cx| v.resolve(Decision::Deny(None), cx));
                     handled = true;
                 }
@@ -732,7 +734,7 @@ impl PromptOverlays {
             if let Some(v) = self.elicitation.clone() {
                 let id = v.read(cx).card.request_id.clone();
                 let armed_at = self.armed_at(&format!("elicitation:{id}"));
-                if !event.is_held && !self.arm_tracker.should_ignore_escape(now, armed_at) {
+                if !self.arm_tracker.should_ignore_escape(now, armed_at) {
                     v.update(cx, |v, cx| v.resolve(ElicitationDecision::Cancel, cx));
                     handled = true;
                 }

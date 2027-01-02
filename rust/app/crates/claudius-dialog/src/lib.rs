@@ -50,11 +50,11 @@ use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, App, AppContext as _, Context, Div, ElementId, Entity,
-    FocusHandle, Focusable as _, Global, Hsla, InteractiveElement, IntoElement, KeyBinding,
-    KeyDownEvent, KeyUpEvent, KeystrokeEvent, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowId, anchored, deferred,
-    div, point, px,
+    AnchoredPositionMode, AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div,
+    ElementId, Entity, FocusHandle, Focusable as _, Global, Hsla, InteractiveElement, IntoElement,
+    KeyBinding, KeyDownEvent, KeyUpEvent, KeystrokeEvent, ParentElement as _, SharedString,
+    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowId, anchored,
+    deferred, div, point, px,
 };
 
 gpui_kit::actions!(page_dialog, [Cancel, Confirm, FocusNext, FocusPrev]);
@@ -78,6 +78,8 @@ struct Down {
     at: Instant,
     /// It was down when a dialog opened or was answered.
     spent: bool,
+    /// The latest of these was a repeat, not the press.
+    repeat: bool,
 }
 
 /// The keys held, per window. Set once [`bind`] ran in this app.
@@ -104,12 +106,26 @@ pub fn follow_keys<E: InteractiveElement>(root: E, window: &Window, cx: &mut App
 }
 
 /// A key came up: its next press is a new one.
-fn key_up(e: &KeyUpEvent, window: &mut Window, cx: &mut App) {
-    let id = window.window_handle().window_id();
+fn key_up(e: &KeyUpEvent, _: &mut Window, cx: &mut App) {
+    // One keyboard: it isn't held in another window either.
     let down = &mut cx.global_mut::<Keys>().down;
-    if down.get(&id).is_some_and(|d| d.key == e.keystroke.key) {
-        down.remove(&id);
-    }
+    down.retain(|_, d| d.key != e.keystroke.key);
+}
+
+/// Whether the key press being handled is a repeat of a key that is still
+/// down, in a window whose keys are followed ([`follow_keys`]). On macOS
+/// `KeyDownEvent::is_held` is always false for Escape, the arrows and the
+/// other keys the input method sees first (GF347). A press that did
+/// something else (closed a dialog, or a window) counts: what follows it is
+/// its repeat.
+pub fn is_repeat(event: &KeyDownEvent, window: &Window, cx: &App) -> bool {
+    let id = window.window_handle().window_id();
+    event.is_held
+        || cx.try_global::<Keys>().is_some_and(|k| {
+            k.down
+                .get(&id)
+                .is_some_and(|d| d.repeat && d.key == event.keystroke.key)
+        })
 }
 
 /// A key went down or repeated, before anything else sees it: a spent one
@@ -128,11 +144,16 @@ fn key_down(e: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     let spent = keys.down.get(&id).is_some_and(|d| {
         d.spent && d.key == e.keystroke.key && now.duration_since(d.at) < HELD_FOR
     });
+    let repeat = keys
+        .down
+        .values()
+        .any(|d| d.key == e.keystroke.key && now.duration_since(d.at) < HELD_FOR);
     if in_dialog || keys.followed.contains(&id) {
         let down = Down {
             key: e.keystroke.key.clone(),
             at: now,
             spent,
+            repeat,
         };
         keys.down.insert(id, down);
     }
@@ -178,6 +199,62 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("tab", FocusNext, Some(MODAL_CONTEXT)),
         KeyBinding::new("shift-tab", FocusPrev, Some(MODAL_CONTEXT)),
     ]);
+}
+
+/// The focus a layer (a form, a picker, a find bar) took when it opened, to
+/// give back when it closes. A click elsewhere meanwhile ends the loan: the
+/// caret stays where the user put it (GF638).
+pub struct FocusLoan {
+    window: AnyWindowHandle,
+    /// The layer's own focus; the controls in it count as the layer.
+    layer: FocusHandle,
+    before: Option<FocusHandle>,
+}
+
+impl FocusLoan {
+    /// Moves the focus to `layer`.
+    pub fn take(layer: &FocusHandle, window: &mut Window, cx: &mut App) -> Self {
+        let loan = Self::note(layer, window, cx);
+        window.focus(layer, cx);
+        loan
+    }
+
+    /// [`Self::take`] for a layer that focuses a control of its own.
+    pub fn note(layer: &FocusHandle, window: &Window, cx: &App) -> Self {
+        Self::of(layer, window.focused(cx), window)
+    }
+
+    /// The focus `layer` has already taken from `before`.
+    pub fn of(layer: &FocusHandle, before: Option<FocusHandle>, window: &Window) -> Self {
+        FocusLoan {
+            window: window.window_handle(),
+            layer: layer.clone(),
+            before,
+        }
+    }
+
+    /// What gets the focus if nothing had it.
+    pub fn or(mut self, fallback: FocusHandle) -> Self {
+        self.before.get_or_insert(fallback);
+        self
+    }
+
+    /// The layer closed, while its last frame is still the drawn one.
+    pub fn give_back(self, window: &mut Window, cx: &mut App) {
+        let free = window.focused(cx).is_none() || self.layer.contains_focused(window, cx);
+        if free && let Some(before) = self.before {
+            window.focus(&before, cx);
+        }
+    }
+
+    /// [`Self::give_back`] where the window isn't at hand.
+    pub fn give_back_later(self, cx: &mut App) {
+        cx.defer(move |cx| {
+            let _ = self
+                .window
+                .update(cx, move |_, window, cx| self.give_back(window, cx));
+        });
+    }
 }
 
 /// Which of the browser's dialogs.

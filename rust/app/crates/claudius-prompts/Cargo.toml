@@ -24,6 +24,8 @@ claudius-composer.workspace = true
 claudius-chat.workspace = true
 # The plan preview's right-click link menu (U18c).
 claudius-context-menu.workspace = true
+# Which key is held (`is_repeat`): a held Escape denies one request (GF347).
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-select.workspace = true
 claudius-theme.workspace = true

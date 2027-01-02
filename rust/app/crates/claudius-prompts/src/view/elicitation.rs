@@ -1,7 +1,7 @@
 //! The MCP elicitation card on screen (`McpElicitationPrompt.tsx`): the
 //! schema-driven form, or the sign-in link. One view per request.
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -383,7 +383,8 @@ impl ElicitationView {
                 let k = key.clone();
                 div()
                     .child(self.label(f))
-                    .child(
+                    // Tab scrolls it into the card (GF613).
+                    .child(scroll::field(
                         div()
                             .debug_selector(move || format!("mcp-elicitation-field-{k}"))
                             .rounded(px(6.))
@@ -397,7 +398,7 @@ impl ElicitationView {
                                     .px(px(8.))
                                     .py(px(4.))
                             })),
-                    )
+                    ))
                     .into_any_element()
             }
         };
@@ -497,6 +498,7 @@ impl Render for ElicitationView {
 
         let mut body = div()
             .id("mcp-elicitation-body")
+            .debug_selector(|| "mcp-elicitation-body".into())
             .max_h(window.viewport_size().height * 0.6)
             .overflow_y_scroll()
             .px(px(16.))
