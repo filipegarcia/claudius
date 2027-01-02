@@ -498,6 +498,7 @@ fn a_subagents_plan_says_whose_it_is() {
     settle(cx);
     assert!(drawn(cx, "plan-overlay-agent-badge"));
     assert!(!drawn(cx, "plan-overlay-accept-auto"));
+    arm(cx);
     click(cx, "plan-overlay-accept");
     let said = toast(&host, cx).unwrap_or_default();
     assert!(said.contains("mode stays as it is"), "{said}");
