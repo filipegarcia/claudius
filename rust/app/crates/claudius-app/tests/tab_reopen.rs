@@ -296,3 +296,47 @@ fn a_tab_another_process_owns_is_not_polled() {
     });
     wait(cx, "the polls again", |_| polls(&server) > 0);
 }
+
+/// GF329: the only tab, popped out, is its window's alone: the main one
+/// neither mounts it again nor starts a chat by itself. Coming back to the
+/// chat later starts a new one.
+#[test]
+fn popping_out_the_only_tab_leaves_it_to_its_window() {
+    let server = Gated::new();
+    holds_a(&server);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    awake_on_a(&shell, cx);
+    shell.update(cx, |s, cx| s.close_tab_routed(B, cx));
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| assert!(s.pop_out_session(A, window, cx)));
+    });
+    let own = cx.read(|cx| shell.read(cx).detached_window(A).unwrap().clone());
+    a_moment(cx);
+    let fresh = || {
+        let starts = server.seen("POST", "/api/sessions");
+        starts.iter().filter(|r| r.body["resume"].is_null()).count()
+    };
+    let nothing = |cx: &mut VisualTestContext, when: &str| {
+        a_moment(cx);
+        assert!(cx.read(|cx| shell.read(cx).live_chat().is_none()), "{when}");
+        assert!(cx.debug_bounds("chat-new-session").is_some(), "{when}");
+        assert_eq!((strip(&shell, cx), fresh()), ((vec![], None), 0), "{when}");
+        assert!(cx.read(|cx| own.view.read(cx).holds_write_lock()), "{when}");
+    };
+    nothing(cx, "popped out");
+    cx.update(|window, _| window.activate_window());
+    shell.update(cx, |s, cx| s.update_state(cx, |_| Vec::new()));
+    nothing(cx, "back in the main window");
+
+    go(&shell, cx, Route::page(HERE, WorkspacePage::Sessions));
+    go(
+        &shell,
+        cx,
+        Route::page(HERE, WorkspacePage::Chat { session: None }),
+    );
+    wait(cx, "a new chat", |_| fresh() == 1);
+    a_moment(cx);
+    assert!(!live_on(&shell, cx, A));
+    assert!(cx.read(|cx| own.view.read(cx).holds_write_lock()));
+}

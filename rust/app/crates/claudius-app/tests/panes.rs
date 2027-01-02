@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use claudius_a11y::probe;
 use claudius_app::data::TabStatus;
 use claudius_app::nav::FocusLevel;
 use claudius_app::pane::PaneId;
@@ -1569,4 +1570,55 @@ fn popping_out_a_chat_that_has_a_window_leaves_the_main_one() {
     });
     assert_eq!(tabs, [A]);
     wait(&mut own, "the lock back", |_| claims(&server, B) == 2);
+}
+
+/// GF135: a reopened question answered while a turn runs says so, in every
+/// pane, once.
+#[test]
+fn an_answer_queued_from_any_pane_is_announced() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    let ask = json!({ "questions": [{
+        "question": "Which?", "header": "Pick", "multiSelect": false,
+        "options": [{ "label": "One", "description": "" }, { "label": "Two", "description": "" }],
+    }] });
+    let heard = |cx: &mut VisualTestContext, at: PaneId| {
+        let pane = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap());
+        // A turn runs.
+        pane.chat.unwrap().act(|s, _| {
+            s.pending = true;
+            Vec::new()
+        });
+        settle(cx);
+        let prompts = pane.prompts.unwrap();
+        cx.update(|_, cx| prompts.reopen_ask("toolu_old", &ask, cx));
+        settle(cx);
+        cx.executor().advance_clock(Duration::from_millis(600));
+        for button in ["ask-option-0", "ask-submit"] {
+            click(cx, button);
+        }
+        let mut times = 0;
+        let mut last = false;
+        for _ in 0..20 {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            settle(cx);
+            let now = cx.update(|window, _| {
+                probe::all(window)
+                    .into_iter()
+                    .any(|n| n.value() == Some("Message queued."))
+            });
+            times += usize::from(now && !last);
+            last = now;
+        }
+        times
+    };
+    probe::enable();
+    assert_eq!(heard(cx, PaneId::Main), 1);
+    cx.executor().advance_clock(Duration::from_secs(6));
+    settle(cx);
+    assert_eq!(heard(cx, PaneId::Split), 1);
+    let (own, mut own_cx) = pop_out(&shell, cx, B);
+    wake(&shell, &mut own_cx, own, B);
+    assert_eq!(heard(&mut own_cx, own), 1);
 }

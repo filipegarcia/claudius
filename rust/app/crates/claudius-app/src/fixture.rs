@@ -174,6 +174,15 @@ impl FixtureShellData {
         future::ready(out).boxed()
     }
 
+    /// Sets or takes away the icon file of `id`, its workspace unchanged.
+    pub fn set_icon_file(&self, id: &str, bytes: Option<Vec<u8>>) {
+        let icons = &mut self.state.lock().expect("fixture lock").icons;
+        match bytes {
+            Some(bytes) => icons.insert(id.to_owned(), bytes),
+            None => icons.remove(id),
+        };
+    }
+
     /// U24's dialogs' and U25's page's data over these workspaces (U25b):
     /// the demo folders, each workspace's root among them, and this fixture
     /// as the store (one list: see the module docs).

@@ -111,6 +111,8 @@ pub(crate) fn on_inject_draft(shell: WeakEntity<Shell>, pane: PaneId) -> DraftHa
 pub(crate) struct CardHost {
     /// The cwd the user settings were asked for (the hook's `[cwd]`).
     asked: Option<String>,
+    /// Counts the page's visits: an earlier one's answer is dropped.
+    visit: u64,
     /// The last answer; `medium` (`DEFAULT_WORKFLOW_SIZE`) until one lands.
     workflow_size: Option<&'static str>,
     /// The same answer's `maxProseWidth`, in `ch`.
@@ -314,7 +316,9 @@ pub(crate) fn sync_window(shell: &Shell, pane: &Pane, cx: &mut Context<Shell>) {
 /// The chat went off screen (the page unmounted): the next one reads the
 /// user settings again, a change made on the Settings page included.
 pub(crate) fn left_chat(shell: &mut Shell) {
-    shell.cards.asked = None;
+    if shell.cards.asked.take().is_some() {
+        shell.cards.visit += 1;
+    }
 }
 
 /// `useWorkflowSizeGuideline(cwd)`'s effect and `useProseMaxWidth`'s (both
@@ -333,7 +337,7 @@ fn ask_workflow_size(shell: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
     };
     let rx = chat.fetch(claudius_status::target::get(url));
     shell.cards.asked = Some(cwd.to_owned());
-    let cwd = cwd.to_owned();
+    let (cwd, visit) = (cwd.to_owned(), shell.cards.visit);
     cx.spawn(async move |this, cx| {
         let Ok(outcome) = rx.await else { return };
         let (Some(size), Some(cols)) =
@@ -343,7 +347,10 @@ fn ask_workflow_size(shell: &mut Shell, cwd: &str, cx: &mut Context<Shell>) {
         };
         let _ = this.update(cx, |s, cx| {
             let last = (s.cards.workflow_size, s.cards.prose_cols);
-            if s.cards.asked.as_deref() == Some(cwd.as_str()) && last != (Some(size), cols) {
+            if s.cards.visit == visit
+                && s.cards.asked.as_deref() == Some(cwd.as_str())
+                && last != (Some(size), cols)
+            {
                 s.cards.workflow_size = Some(size);
                 s.cards.prose_cols = cols;
                 cx.notify();

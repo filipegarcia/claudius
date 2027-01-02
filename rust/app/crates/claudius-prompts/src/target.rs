@@ -294,6 +294,10 @@ impl PromptTarget for FixturePrompts {
 /// chats implement [`PromptTarget`] themselves).
 pub trait PromptSource: Send + Sync + 'static {
     fn target(&self, session_id: &str) -> Option<Arc<dyn PromptTarget>>;
+
+    /// Whether the chat page is on screen (each frame). Its next mount reads
+    /// the settings the cards follow again.
+    fn set_shown(&self, _shown: bool) {}
 }
 
 /// A [`PromptSource`] over fixtures.

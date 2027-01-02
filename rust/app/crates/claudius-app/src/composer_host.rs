@@ -70,6 +70,7 @@ use claudius_prompts::view::{FieldProbe, PromptOverlays};
 use claudius_status::view::Popup;
 use claudius_transport::Request;
 use claudius_transport::event_source::{EventSource, EventSourceEvent, EventSourceOptions};
+use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use gpui_kit::{
     App, ClipboardItem, Context, Div, Entity, ExternalPaths, FileDropEvent, Focusable as _,
@@ -82,6 +83,7 @@ use crate::pane::{PaneId, session_of};
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Appearance, Shell};
 use crate::split_view::SplitPaneId;
+use crate::targets::LiveComposer;
 
 /// A bare `/advisor` where the rail's picker isn't this chat's
 /// (ChatSurface.tsx:1913).
@@ -98,6 +100,33 @@ pub enum Seam {
     /// `window.open(url)` on a page that isn't a download, or with no
     /// live chat or page fetch to download it over.
     Page(String),
+}
+
+/// A pane's reopened questions are answered from its own box, as the main
+/// pane's are ([`Shell::send_prompts_from_the_box`]): sent mid-turn they say
+/// "Message queued." (GF135).
+pub(crate) fn answers_from_the_box(
+    live: &Arc<LiveComposer>,
+    view: &Entity<ComposerView>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mut sends = live.page_sends();
+    let (live, view) = (Arc::downgrade(live), view.downgrade());
+    window
+        .spawn(cx, async move |cx| {
+            while let Some((session, text)) = sends.next().await {
+                let taken = view
+                    .update_in(cx, |v, window, cx| {
+                        v.send_prompt(&session, &text, window, cx)
+                    })
+                    .unwrap_or(false);
+                if !taken && let Some(live) = live.upgrade() {
+                    live.send_without_box(&session, text);
+                }
+            }
+        })
+        .detach();
 }
 
 /// The shell's half of the composer's slash commands.

@@ -327,17 +327,37 @@ impl PromptSource for LivePromptSource {
             auto_mode: self.auto_mode.clone(),
         }))
     }
+
+    fn set_shown(&self, shown: bool) {
+        let mut am = self.auto_mode.lock().unwrap();
+        if am.away != shown {
+            return;
+        }
+        am.away = !shown;
+        if shown {
+            // The cards read again, and ask.
+            am.subscribers.retain(|tx| tx.unbounded_send(()).is_ok());
+        } else {
+            am.cwd = None;
+            am.visit += 1;
+        }
+    }
 }
 
 /// `useDisableAutoMode(session.cwd)` for the cards (U08f;
 /// useDisableAutoMode.ts:23, ChatSurface.tsx:442): the user settings'
-/// `disableAutoMode`, asked for when the chat's cwd changes. As the
+/// `disableAutoMode`, asked for when the chat's cwd changes and when the
+/// page comes back (GF111). As the
 /// hook's state, an answer stands until the next one: no cwd, a failed
 /// request, a non-2xx or a body that doesn't parse keep it.
 #[derive(Default)]
 struct AutoMode {
     /// The cwd last asked about.
     cwd: Option<String>,
+    /// The page is off screen: its hook isn't mounted.
+    away: bool,
+    /// Counts the page's mounts: an earlier one's answer is dropped.
+    visit: u64,
     disabled: bool,
     /// Woken when an answer lands.
     subscribers: Vec<UnboundedSender<()>>,
@@ -393,13 +413,14 @@ impl LivePrompts {
         let Some(cwd) = state.cwd.as_str() else {
             return;
         };
-        {
+        let visit = {
             let mut am = self.auto_mode.lock().unwrap();
-            if am.cwd.as_deref() == Some(cwd) {
+            if am.away || am.cwd.as_deref() == Some(cwd) {
                 return;
             }
             am.cwd = Some(cwd.to_owned());
-        }
+            am.visit
+        };
         let Some(url) = claudius_status::picker::settings_url(Some(cwd)) else {
             return;
         };
@@ -410,7 +431,7 @@ impl LivePrompts {
                 return;
             };
             let mut am = auto_mode.lock().unwrap();
-            if am.cwd.as_deref() != Some(cwd.as_str()) {
+            if am.visit != visit || am.cwd.as_deref() != Some(cwd.as_str()) {
                 return;
             }
             am.disabled = disabled;
