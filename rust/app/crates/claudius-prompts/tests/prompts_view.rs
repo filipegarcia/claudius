@@ -1164,3 +1164,33 @@ fn the_preview_pane_follows_the_picked_option() {
         )]
     );
 }
+
+/// GF144: "Open link" goes through the app's routing for link clicks
+/// (Settings > Link target), once, and the prompt still answers or waits.
+#[test]
+fn open_link_goes_through_the_apps_link_routing() {
+    for (id, posted) in [(Some("el-1"), 1), (None, 0)] {
+        let t = FixturePrompts::new("s1");
+        t.event(samples::elicitation_url("e1", id));
+        let mut app = app();
+        let (_, cx) = open(&mut app, t.clone());
+        let routed: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let log = routed.clone();
+        cx.update(|_, cx| {
+            claudius_context_menu::set_click_opener(
+                Some(std::rc::Rc::new(move |url: &str, _: &mut gpui::App| {
+                    log.borrow_mut().push(url.to_owned())
+                })),
+                cx,
+            )
+        });
+        click(cx, "mcp-elicitation-open");
+        assert_eq!(
+            *routed.borrow(),
+            ["https://github.com/login/oauth/authorize?client_id=abc"]
+        );
+        assert_eq!(cx.opened_url(), None);
+        assert_eq!(posts(&t).len(), posted);
+        assert_eq!(drawn(cx, "mcp-elicitation-done"), id.is_none());
+    }
+}

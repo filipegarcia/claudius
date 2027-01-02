@@ -9,8 +9,8 @@
 //!   deleted workspace's pages then go to `/`, as the TS reloads `/`).
 //! - `/welcome` (no workspace yet) shows the [`WelcomeScreen`]; its "Open a
 //!   workspace" opens the same form, and its sign-in's authorize page opens
-//!   in the system browser (`claudius_context_menu::open_external`, http,
-//!   https and mailto only: GPUI's test platform records it).
+//!   where Settings > Link target says (`claudius_context_menu::click_link`:
+//!   http, https and mailto only; GPUI's test platform records it).
 //! - A tile dragged onto another moves there (`WorkspaceSwitcher`'s
 //!   `onDrop`, then `useWorkspaces.reorder`: the rail takes the order at
 //!   once, `POST /api/workspaces/reorder`, then the list is re-read).
@@ -323,9 +323,10 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
                 WelcomeEvent::CreateWorkspace => this.open_new_workspace(cx),
                 WelcomeEvent::Navigate(url) => this.open_url(url, cx),
                 // The authorize page, the appeal link: content, so only an
-                // http(s) / mailto URL opens (U18c4).
+                // http(s) / mailto URL opens (U18c4), where Settings > Link
+                // target says.
                 WelcomeEvent::External(url) => {
-                    claudius_context_menu::open_external(url, cx);
+                    claudius_context_menu::click_link(url, cx);
                 }
             });
             shell.workspaces_ui.welcome = Some((w, sub));

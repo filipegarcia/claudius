@@ -4465,8 +4465,9 @@ fn pr_badge_element(
             d.pressable(Role::Link, name, c.accent)
                 .aria_description(title)
                 .on_click(cx.listener(move |_, _, _, cx| {
-                    // The forge's PR URL: only an http(s) one opens (U18c4).
-                    claudius_context_menu::open_external(&url, cx);
+                    // The forge's PR URL: where Settings > Link target says,
+                    // and only an http(s) one (U18c4).
+                    claudius_context_menu::click_link(&url, cx);
                 }))
         })
         .flex()
