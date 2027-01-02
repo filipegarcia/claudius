@@ -759,7 +759,7 @@ impl PromptOverlays {
                 "down" if plain || in_field => Some(AskKey::Down),
                 "up" if plain || in_field => Some(AskKey::Up),
                 "enter" if plain && !m.shift => Some(AskKey::Enter),
-                "tab" if plain && !m.shift => Some(AskKey::Tab),
+                // Tab is the card's own (`AskView::tab_to_next_question`).
                 _ => answer_digit_index(digit_key, digit_modified, opt_count)
                     .map(|idx| AskKey::Digit((idx + 1) as u8)),
             };

@@ -140,6 +140,7 @@ pub struct AskView {
     /// card or any non-field control inside it, a paste goes into "Other"
     /// (`onPaste`).
     focus: FocusHandle,
+    _tab: Option<Subscription>,
     _subs: Vec<Subscription>,
 }
 
@@ -161,6 +162,22 @@ impl AskView {
         cx: &mut Context<Self>,
     ) -> Self {
         let opt_count = questions.first().map_or(0, |q| q.options.len());
+        // The window's root takes Tab as an action, before any key listener
+        // of the card's (GF333).
+        let tab = (mode == AskMode::Modal).then(|| {
+            let card = cx.weak_entity();
+            cx.intercept_keystrokes(move |ev, window, cx| {
+                let k = &ev.keystroke;
+                if k.key == "tab"
+                    && !k.modifiers.modified()
+                    && card
+                        .update(cx, |v, cx| v.tab_to_next_question(window, cx))
+                        .unwrap_or(false)
+                {
+                    cx.stop_propagation();
+                }
+            })
+        });
         let option_handles = (0..opt_count)
             .map(|_| cx.focus_handle().tab_stop(true))
             .collect();
@@ -190,6 +207,7 @@ impl AskView {
             preview_text_scroll: ScrollHandle::new(),
             preview_for: None,
             focus: cx.focus_handle(),
+            _tab: tab,
             _subs: Vec::new(),
         }
     }
@@ -526,6 +544,20 @@ impl AskView {
                 true
             }
         }
+    }
+
+    /// Tab in the modal goes to the next question once this one has its
+    /// answer, and through the controls before that; in a field it leaves
+    /// the field.
+    ///
+    /// Not TS: with one question it goes on through the controls, where the
+    /// TS's Tab does nothing.
+    fn tab_to_next_question(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.form.working.len() > 1
+            && self.form.is_ready(self.form.active)
+            && self.focus.contains_focused(window, cx)
+            && !self.other_focused(window, cx)
+            && self.key_in_window(AskKey::Tab, false, false, window, cx)
     }
 
     pub fn pick(&mut self, i: usize, cx: &mut Context<Self>) {
