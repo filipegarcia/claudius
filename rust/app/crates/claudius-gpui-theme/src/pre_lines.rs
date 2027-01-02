@@ -11,7 +11,6 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui_kit::base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 use gpui_kit::{
@@ -126,7 +125,7 @@ impl Lines {
 /// What the element keeps between frames.
 struct Retained {
     handle: TextSelectionHandle,
-    lines: Rc<RefCell<Arc<Lines>>>,
+    lines: Rc<RefCell<Rc<Lines>>>,
     /// The selected bytes as last painted; `None`: no part in the selection.
     copied: Rc<RefCell<Option<Range<usize>>>>,
     // A drag changes the selection without a frame of its own.
@@ -144,7 +143,7 @@ struct Row {
 #[doc(hidden)]
 pub struct Laid {
     handle: TextSelectionHandle,
-    lines: Arc<Lines>,
+    lines: Rc<Lines>,
     copied: Rc<RefCell<Option<Range<usize>>>>,
     line_height: Pixels,
 }
@@ -242,7 +241,7 @@ impl Element for PreLines {
             |retained: Option<Retained>, window| {
                 let retained = retained.unwrap_or_else(|| {
                     let lines = Lines::new(text.clone(), font.clone(), window);
-                    let lines = Rc::new(RefCell::new(Arc::new(lines)));
+                    let lines = Rc::new(RefCell::new(Rc::new(lines)));
                     let copied: Rc<RefCell<Option<Range<usize>>>> = Rc::default();
                     // No text of its own to copy: it would hold a second one.
                     let handle = TextSelectionHandle::new("", cx);
@@ -270,7 +269,7 @@ impl Element for PreLines {
                 let same = held.text.as_ptr() == text.as_ptr() && held.text.len() == text.len();
                 if !same || held.font != font {
                     let lines = Lines::new(text.clone(), font, window);
-                    *retained.lines.borrow_mut() = Arc::new(lines);
+                    *retained.lines.borrow_mut() = Rc::new(lines);
                 }
                 let laid = Laid {
                     handle: retained.handle.clone(),

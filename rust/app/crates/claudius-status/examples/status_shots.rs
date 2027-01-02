@@ -296,7 +296,7 @@ mod shots {
         };
         StatusHost {
             workspace: Some(project.clone()),
-            workspaces: vec![project, site, notes],
+            workspaces: vec![project, site, notes].into(),
             active_id: Some("wks_demo".into()),
             cycle_focus: true,
             notifications: Some(Permission::Granted),
