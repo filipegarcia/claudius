@@ -1435,7 +1435,7 @@ fn stop_all_stops_what_it_asked_about() {
     let rail = o.rail.clone();
     update(&chat, |s| {
         running_work(s);
-        s.tasks.remove("b1");
+        s.tasks.shift_remove("b1");
         s.background_bashes.clear();
     });
     settle(o.cx);

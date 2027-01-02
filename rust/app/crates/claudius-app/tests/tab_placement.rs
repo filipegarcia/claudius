@@ -495,7 +495,13 @@ fn a_column_of_40_tabs_follows_lists_and_scrolls() {
     let tab = cx.bounds(&format!("tab-{end}"));
     assert!(column.top() <= tab.top() && tab.bottom() <= cx.bounds("tabs-new").top());
 
-    // The wheel.
+    // The wheel: once per turn, and back to the start.
+    let at = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).tab_strip_scroll_x());
+    let from = at(cx);
+    wheel(cx, tab.center(), 64.);
+    assert_eq!(at(cx), from - 64.);
+    let moved = cx.bounds(&format!("tab-{end}")).top() - tab.top();
+    assert_eq!(moved, px(64.));
     wheel(cx, tab.center(), 5000.);
     assert!(!hidden(cx).contains(&all[0]));
     assert!(hidden(cx).contains(&all[end]));

@@ -1634,9 +1634,7 @@ fn tab_strip(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<She
                 d.child(overflow_menu(
                     &views,
                     &hidden,
-                    len,
-                    placement,
-                    &menu_scroll,
+                    (placement, &menu_scroll),
                     first,
                     &unread,
                     c,
@@ -2384,14 +2382,13 @@ const SHIFT_SPRING: SpringConfig = SpringConfig::new(1130., 67.2, 1.);
 fn overflow_menu(
     views: &[TabView],
     hidden: &[String],
-    len: usize,
-    placement: TabPlacement,
-    scroller: &gpui_kit::ScrollHandle,
+    (placement, scroller): (TabPlacement, &gpui_kit::ScrollHandle),
     first: Option<gpui_kit::FocusHandle>,
     unread: &std::collections::BTreeMap<String, u32>,
     c: &Colors,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    let len = views.len();
     let by_number = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx));
     let hidden_rows: Vec<_> = views
         .iter()

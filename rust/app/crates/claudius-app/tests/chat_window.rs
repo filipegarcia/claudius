@@ -784,8 +784,7 @@ fn a_pop_outs_menu_items_work_in_the_main_window() {
 }
 
 /// GF524: a chat started from a pop-out's menu is in its own workspace,
-/// whatever the main window shows, and waits for an answer about text that
-/// would go.
+/// whatever the main window shows.
 #[test]
 fn a_chat_started_from_a_pop_out_is_in_its_workspace() {
     const W1: &str = "wks_3f2a9c81d0e4";

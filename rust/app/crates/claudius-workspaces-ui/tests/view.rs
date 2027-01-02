@@ -1988,6 +1988,9 @@ fn the_model_picker_s_end_is_reached_in_a_short_window() {
     for (w, h) in [(800., 600.), (617., 395.)] {
         let mut app = app();
         let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+        // `Math.max(rect.width, 280)` is 280, in a wide window too.
+        let field = ui.cx.debug_bounds("ws-form-model").unwrap();
+        assert!(field.size.width <= px(280.), "{field:?}");
         ui.cx.simulate_resize(size(px(w), px(h)));
         ui.settle();
         let wheel = |ui: &mut FormUi, at: gpui::Point<gpui::Pixels>| {
