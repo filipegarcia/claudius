@@ -2705,7 +2705,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF55 to GF114; Rust only, tests that fail without the fix.
   - Session history fixed in 9c7f965e3. Left: the live `/transcript` overlay shows no tool input at all (GF1120).
   - Done 2026-12-31 in 9c7f965e3. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF99** Tabs placed on the left or right don't handle overflow: the active tab isn't scrolled into view, hidden tabs aren't listed, and dragging to the edge doesn't scroll. Found by GA02.
+- [~] **GF99** Tabs placed on the left or right don't handle overflow: the active tab isn't scrolled into view, hidden tabs aren't listed, and dragging to the edge doesn't scroll. Found by GA02.
   - TS: `measureOverflow`, `scrollTabIntoView`, `edgeAutoScrollStep` and `overflowControl` in `SessionTabs.tsx`. Rust: `refit` in `claudius-app/src/shell.rs` returns early, and `chrome.rs` skips vertical strips.
   - Accept: left placement with 40 tabs: selecting the last scrolls to it, the chevron lists hidden tabs, and dragging to the edge scrolls.
   - GA100: with tabs on the left or right, the arrows, Home and End can focus a tab outside the visible strip.
@@ -2950,7 +2950,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF150** An asset thumbnail or workspace icon that failed to load once stays broken until restart. Low priority. Found by GA29.
   - Rust: `ensure_thumbs` in `claudius-assets/src/view.rs`, `load_icons` in `claudius-app/src/shell.rs`.
   - Accept: fail the first read, leave and return: the image is asked for again and shows.
-- [ ] **GF169** Leaving the Git page or switching workspace drops the rest of Generate or Commit & Push: the message is lost, nothing is committed, or the commit is made but never pushed, with no notice. Found by GA28.
+- [~] **GF169** Leaving the Git page or switching workspace drops the rest of Generate or Commit & Push: the message is lost, nothing is committed, or the commit is made but never pushed, with no notice. Found by GA28.
   - TS: `generate` and `generateCommitAndPush` in `components/git/CommitBox.tsx` finish after navigation, for the original workspace. Rust: `sync` and `run` in `claudius-git/src/view.rs` ignore replies once the page changed.
   - Confirmed: by reading.
   - Accept, with slow replies: Generate, then leave: the draft is saved for the original workspace. Commit & Push, then leave during the generate and during the commit: commit, draft clear and push all go to the original workspace. The same with a workspace switch. Stop pressed before leaving still ends the chain at the next step.
@@ -2982,7 +2982,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Accept: hold the goal request, open Git, release: one message goes to the original session; nothing is sent after a switch to another session.
   - Plan (claimed 2026-12-31): with GF176.
   - Closed 2026-12-31: fixed in c0c57b4a3 with GF176 (tests `held_calls.rs`, `leave_waking_tab.rs`); same combined check.
-- [ ] **GF180** Closing "New workspace" or a workspace's menu during a request drops the rest: the icon isn't uploaded, the new workspace doesn't open, or the app stays on a deleted workspace. A failure is silent. Found by GA35.
+- [~] **GF180** Closing "New workspace" or a workspace's menu during a request drops the rest: the icon isn't uploaded, the new workspace doesn't open, or the app stays on a deleted workspace. A failure is silent. Found by GA35.
   - TS: `WorkspaceForm.tsx` and the `WorkspaceSwitcher.tsx` callbacks finish. Rust: `close` in `claudius-workspaces-ui/src/form.rs`, `claudius-app/src/workspaces.rs`, and Escape in `view/menu.rs`. Suggested: let the Shell own the request.
   - Accept: a slow create with an icon, then Escape: it appears with its icon and opens. A slow delete of the active workspace, then Escape: the app goes to `/`.
 - [ ] **GF181** On the session pages, leaving before the reply drops Export, Copy, Fork and Rewind. Low priority. Do it with GF169. Found by GA35.
@@ -3067,7 +3067,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): with GF192.
   - Fixed in `4d81be72c`.
   - Closed 2026-12-31: 350e8db80. Combined check of both workspaces: 2,141 and 7,088 tests passed, none failed.
-- [ ] **GF201** App shortcuts and notification clicks still work under a dialog that stands in for a blocking `confirm()`. "Close all tabs" can close a tab opened behind it, and Clear can clear another session than the one shown when it was asked. Medium to low priority. Found by GA38.
+- [~] **GF201** App shortcuts and notification clicks still work under a dialog that stands in for a blocking `confirm()`. "Close all tabs" can close a tab opened behind it, and Clear can clear another session than the one shown when it was asked. Medium to low priority. Found by GA38.
   - Rust: `close_all_confirmed` in `claudius-app/src/state.rs`, `clear_confirmed` in `chat_banners.rs`; `on_actions` in `shell.rs` and `os_notification_clicked` don't check for a dialog.
   - Unconfirmed: whether macOS delivers a notification click while the Clear sheet is up.
   - Accept: with "Close all" open, the shortcuts do nothing, or OK closes only the tabs counted. With Clear open on A, a jump to B and then OK clears A or nothing.
@@ -3133,7 +3133,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF269** Text can't be selected or copied on most native pages: a session's Raw view, thinking and tool input, Memory's read-only views, MCP config and errors, Hooks commands, permission rules and file paths. Medium to low priority. Found by GA14.
   - Selectable text exists only in `claudius-git`, chat markdown and the plan overlay. Accept: on each, a drag then Cmd+C copies the exact text. Start with Raw view, MCP and Memory.
   - GA14 and GA50: also Usage (its environment snippets and logout commands are meant to be copied, so do these first), Cost, Schedule, Doctor, Assets, Plugins, Release notes, Workspace, Files, the notifications drawer, `/status`, `/worktrees` and `/context`.
-- [ ] **GF270** Some Settings boxes keep an old value after it changes elsewhere, so the box shows one value and Save writes another: custom rate limit after a preset, an environment variable removed and added again, a model's auto-compact window, and the status line's refresh interval. Low to medium priority. Do it with GF146. Found by GA14.
+- [~] **GF270** Some Settings boxes keep an old value after it changes elsewhere, so the box shows one value and Save writes another: custom rate limit after a preset, an environment variable removed and added again, a model's auto-compact window, and the status line's refresh interval. Low to medium priority. Do it with GF146. Found by GA14.
   - Rust: `set_rate_limit_pct`, `commit_env_remove` in `settings.rs`; `add_model_window` in `settings/catalog_view.rs`. Accept: one test per case: the drawn text equals the draft before saving.
   - GA49: `context_text_stale` in `claudius-app/src/settings.rs` already solves this for the context box: copy it.
   - GA77: a custom key under "Other" that is removed and added again keeps its old box text.
@@ -3523,12 +3523,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane; the freeze and the redraw cost first, then VoiceOver, then zoomed web pages.
   - Done 2027-01-01 in 786411905 and d85f5b908 and af1a1eb67. Full check: fmt and clippy clean in both workspaces, 2,441 backend and 7,382 native tests passed.
 - [~] **GF582** Security hardening, native only, low to medium priority; do it with GF581. Details are held locally until it is fixed. Found by GA91.
-- [ ] **GF583** Model picker: in a short window the last rows, with the advisor block, can't be reached. Medium priority. Found by GA91.
+- [~] **GF583** Model picker: in a short window the last rows, with the advisor block, can't be reached. Medium priority. Found by GA91.
   - TS: `max-h-[70vh]`; Rust: a fixed 560 px in `claudius-status/src/view.rs` and `claudius-workspaces-ui/src/view/form.rs`. Accept: at 800x600 and 617x395 the last row scrolls fully into view in both.
   - GA97: the status line's picker also doesn't follow the focus (GF613): fix both together.
-- [ ] **GF584** The nav rail and the workspace rail lose their last tiles in a short window (Permissions and Workspace at 800x600; Account with many workspaces) and can't scroll. Medium priority. Found by GA91.
+- [~] **GF584** The nav rail and the workspace rail lose their last tiles in a short window (Permissions and Workspace at 800x600; Account with many workspaces) and can't scroll. Medium priority. Found by GA91.
   - Settle first: in Electron at 800x600, does the page itself scroll? If not, it is in both versions and the user decides. It corrects PORT_PLAN.md's "the nav rail clips at 600 px high" note.
-- [ ] **GF585** The hidden-tabs menu can't be scrolled: with 30 hidden tabs the last ones are off screen. Low to medium priority; do it with GF284. Found by GA91.
+- [~] **GF585** The hidden-tabs menu can't be scrolled: with 30 hidden tabs the last ones are off screen. Low to medium priority; do it with GF284. Found by GA91.
 - [ ] **GF586** Keybindings, Hooks, Schedule, Workspace and the update strip assume a window of at least 640 px, which zoom now breaks (12 px left for Keybindings' Command field at 556 px). Low priority, one task. Found by GA91.
   - GA92: Cost's and Usage's summary tiles always use four columns too, where the TS uses two below 640 px.
   - GA97: also the MCP, Memory and Workspace forms, Cost's model breakdown, the Task and Workflow counts, and the transcript's side padding.
@@ -3537,7 +3537,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Accept: with three per-model rows, Enter twice on the first Remove deletes one.
 - [~] **GF599** Security and privacy fix for voice input, native only, medium priority. Details are held locally until it is fixed. Found by GA11.
 - [ ] **GF600** Unconfirmed: connecting headphones while dictating may end dictation and lose the last words. Low priority. Settle on a real Mac, in Electron and native. Found by GA11.
-- [ ] **GF601** Cost and Usage tables lose columns in a narrow window: at 800x600 with more than one account the Cost sessions table has no room for the session's name and link, and nothing scrolls sideways; at 617 px Usage shows no project names. Medium priority. Found by GA92, by arithmetic.
+- [~] **GF601** Cost and Usage tables lose columns in a narrow window: at 800x600 with more than one account the Cost sessions table has no room for the session's name and link, and nothing scrolls sideways; at 617 px Usage shows no project names. Medium priority. Found by GA92, by arithmetic.
   - TS: `SessionCostTable.tsx` and `LoopsBreakdown.tsx` scroll sideways, `SpendOverview.tsx` has one column below 1024 px. Rust: `claudius-cost/src/view.rs`, `claudius-usage/src/view.rs` (always `grid_cols(2)`).
   - Accept: at 800x600 with two accounts and at 617x395 the link and the Cost cell can be scrolled fully into view; below 1024 px the two Usage tables stack.
 - [~] **GF602** Long text beside buttons runs under them or pushes them off the page, as it never wraps. Medium priority, one fix pattern and one shared test. Found by GA92, by arithmetic.
@@ -4009,7 +4009,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - Plan (claimed 2026-12-31): Native 2 lane, one batch on the split pane and pop-outs; GF35 first, the others build on it.
   - Fixed in 2a5f55f35 (tests in `panes.rs`).
   - Done 2026-12-31 in 2a5f55f35. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF106** If a pop-out window can't be opened, its tab is lost: `pop_out_session` (`app/chat_window.rs`) closes the tab first, and only stderr says so. The TS keeps it and shows a toast. Found by GA02.
+- [~] **GF106** If a pop-out window can't be opened, its tab is lost: `pop_out_session` (`app/chat_window.rs`) closes the tab first, and only stderr says so. The TS keeps it and shows a toast. Found by GA02.
   - Accept: a failed open keeps the tab and shows the toast.
 - [x] **GF519** "Move to main window" quits the app if the main window was closed: every running session stops, even mid-turn. High priority. Found by GA61.
   - TS: `dockChatWindow` in `chat-window.ts`: without a main window the pop-out becomes the main chat. Rust: `dock_back` in `claudius-app/src/chat_window.rs`, and the quit on the last window in `main.rs`.
@@ -4037,7 +4037,7 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
 - [~] **GF523** "Move to main window" pulls the main window off another page or workspace, and unsaved text there can go with it. Medium priority; decide with GF519. Found by GA61.
   - TS: only a main chat of the same workspace takes the session (`useDockTarget`). Accept: docking never drops unsaved text in the main window.
   - GA82: see the design in GF536.
-- [ ] **GF524** "Start New Chat With...", "Explain This" and "Summarize This" in a pop-out can start the chat in another workspace; the web does nothing there. Medium to low priority. Found by GA61.
+- [~] **GF524** "Start New Chat With...", "Explain This" and "Summarize This" in a pop-out can start the chat in another workspace; the web does nothing there. Medium to low priority. Found by GA61.
   - Accept: the new chat is in the pop-out's workspace, or the items are absent there.
 - [~] **GF525** The split keeps the active-pane mark after you leave the chat or switch workspace, so a tab click or Cmd+W acts on the right pane. Low to medium priority; do it with GF105 and GF395. Found by GA61.
 - [~] **GF526** Popping out a chat that already has a window leaves its tab in the main window. Low to medium priority. Found by GA61.
@@ -4058,12 +4058,12 @@ In the TS every pane is a full `ChatSurface` (`CS` below). In the native app mos
   - Accept: from a pop-out each works in the main window, which opens if needed.
 - [~] **GF538** Cmd+Q in a pop-out shows no "Press again to quit". Low to medium priority. Found by GA82.
   - GA85: the notice is missing in Git file and browser windows too.
-- [ ] **GF569** With the split open, wide overlays (`/context`, `/help`, `/diff`) are cut off at both sides and lose their Close button. Medium priority. Found by GA23, by reading and arithmetic.
+- [~] **GF569** With the split open, wide overlays (`/context`, `/help`, `/diff`) are cut off at both sides and lose their Close button. Medium priority. Found by GA23, by reading and arithmetic.
   - Rust: `claudius-overlays/src/view/frame.rs` sizes the panel from the window, not the pane. Accept: at 1440 px with the split open, the overlay and its Close lie inside the pane, also at the smallest ratio; without a split the width is still `min(760, 92%)`.
   - GA91: with the activity rail open, half of a 1440 px window is about 517 px, so more is cut than first reported.
-- [ ] **GF570** With the split open, an overlay jumps to the other pane when you click there, still showing the first chat's data, and only one can be open. Medium priority; do it with GF35 and GF36. Found by GA23.
+- [~] **GF570** With the split open, an overlay jumps to the other pane when you click there, still showing the first chat's data, and only one can be open. Medium priority; do it with GF35 and GF36. Found by GA23.
   - Accept: `/context` opened on the left stays there after a click on the right; `/status` can then open on the right.
-- [ ] **GF571** Minimize, Zoom, Full Screen, Paste and Match Style and Delete do nothing in a Git file window or the in-app browser on macOS. Low to medium priority; do it with GF350 and GF537. Found by GA23.
+- [~] **GF571** Minimize, Zoom, Full Screen, Paste and Match Style and Delete do nothing in a Git file window or the in-app browser on macOS. Low to medium priority; do it with GF350 and GF537. Found by GA23.
   - Fix: app-wide handlers acting on the active window, as Quit and zoom have. Accept: each works on the Git file window, not on the main one.
 - [ ] **GF572** No update banner in a pop-out. Low priority; do it with GF536. Pane labels there can be recorded as deliberately left out. Found by GA23.
 - [~] **GF671** Split pane: HTML previews in its chat have no server, so they stay empty: only the main chat calls `webview_host::sync`. Medium priority; with GF301. Found while fixing GF459, confirmed in code.
