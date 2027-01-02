@@ -2080,7 +2080,8 @@ impl Composer {
         let mut out = Vec::new();
         let facts = self.send_facts(None);
         let actions = dispatch::handle_send(s, false, true, &facts);
-        self.run_actions(&mut out, actions, Some(CallThen::Pick));
+        // The box's images stay in the box (GF342).
+        self.run_actions_with(&mut out, actions, Some(CallThen::Pick), Some(Vec::new()));
         self.commit_into(&mut out);
         out
     }
@@ -2093,7 +2094,7 @@ impl Composer {
         let mut out = Vec::new();
         let facts = self.send_facts(None);
         let actions = dispatch::handle_send(text, false, false, &facts);
-        self.run_actions(&mut out, actions, None);
+        self.run_actions_with(&mut out, actions, None, Some(Vec::new()));
         self.commit_into(&mut out);
         out
     }

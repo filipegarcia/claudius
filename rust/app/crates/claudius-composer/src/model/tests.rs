@@ -1035,6 +1035,31 @@ fn suggestion_pick_sends_from_suggestion_and_leaves_the_box() {
     assert_eq!(c.value(), "mine");
 }
 
+/// GF342.
+#[test]
+fn a_send_from_the_page_leaves_the_boxs_images_there() {
+    for compact in [false, true] {
+        let mut c = seeded();
+        let img = AttachedImage {
+            id: "i".into(),
+            ordinal: 1.0,
+            data: "AAAA".into(),
+            media_type: "image/png".into(),
+        };
+        c.inject("see [Image #1] ", vec![img], false);
+        let outs = match compact {
+            true => c.send_from_page("/compact"),
+            false => c.pick_suggestion("Run the tests"),
+        };
+        let Some(SessionCall::Send { images, .. }) = calls(&outs).first().copied() else {
+            panic!("a send")
+        };
+        assert!(images.is_empty(), "compact: {compact}");
+        assert_eq!(c.images().len(), 1);
+        assert_eq!(c.value(), "see [Image #1] ");
+    }
+}
+
 // -------------------------------------------------------- the rest
 
 #[test]
