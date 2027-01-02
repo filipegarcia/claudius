@@ -378,6 +378,14 @@ fn skills_list_three_columns_and_toggle() {
         ("/repo".into(), "lint".into(), "off".into())
     );
     assert!(cx.read(|cx| view.read(cx).model().rows()[2].off));
+    // One that isn't saved stays put and says why, until the next one is.
+    data.refuse_toggle("Not saved: no");
+    click(cx, "skills-overlay-toggle-lint");
+    assert!(cx.read(|cx| view.read(cx).model().rows()[2].off));
+    assert!(shown(cx, "skills-overlay-toggle-error"));
+    click(cx, "skills-overlay-toggle-lint");
+    assert!(!cx.read(|cx| view.read(cx).model().rows()[2].off));
+    assert!(!shown(cx, "skills-overlay-toggle-error"));
     cx.simulate_keystrokes("escape");
     assert_eq!(closed.get(), 1);
 }
@@ -455,6 +463,35 @@ fn diff_lists_files_and_opens_the_first() {
     assert_eq!(sel.path, "lib/client/git-poll.ts");
     cx.simulate_keystrokes("escape");
     assert_eq!(closed.get(), 1);
+}
+
+/// GF116: a long diff draws 2,000 rows and the footer; another file
+/// starts over.
+#[test]
+fn a_long_diff_is_paged() {
+    let mut app = app();
+    let git = FixtureGitData::demo();
+    let (first, second) = ("lib/server/git.ts", "lib/client/git-poll.ts");
+    let long = format!("@@ -0,0 +1,4999 @@\n{}", "+x\n".repeat(4999));
+    git.put_diff(first, DiffMode::Staged, &long);
+    git.put_diff(second, DiffMode::Untracked, &long);
+    let (_view, _, cx) = diff(&mut app, git, Some("w"));
+    let footer = |cx: &mut VisualTestContext| {
+        settle(cx);
+        ["diff-show-more", "diff-show-all"].map(|b| shown(cx, b))
+    };
+    assert!(shown(cx, "diff-rows"));
+    assert_eq!(footer(cx), [true, true]);
+    // 4,000 rows: the last 1,000 need no "Show more".
+    click(cx, "diff-show-more");
+    assert_eq!(footer(cx), [false, true]);
+    click(cx, "diff-show-all");
+    assert_eq!(footer(cx), [false, false]);
+    for file in [second, first] {
+        let row: &'static str = Box::leak(format!("diff-overlay-file-{file}").into_boxed_str());
+        click(cx, row);
+        assert_eq!(footer(cx), [true, true]);
+    }
 }
 
 #[test]

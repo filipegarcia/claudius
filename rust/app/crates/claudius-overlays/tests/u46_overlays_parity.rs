@@ -724,6 +724,7 @@ mod views {
     use std::rc::Rc;
     use std::sync::Arc;
 
+    use claudius_a11y::{Role, probe};
     use claudius_gpui_theme::ThemeName;
     use claudius_overlays::cost::{CostFacts, PlanRateLimits, PlanUsageWindow};
     use claudius_overlays::data::Reply;
@@ -841,6 +842,71 @@ mod views {
             assert_eq!(m.active_repo_id(), Some("primary"));
             assert!(!m.show_repo_strip());
         });
+    }
+
+    /// GF126: many repos' tabs scroll sideways, by the wheel and by Tab.
+    #[test]
+    fn a_long_repo_strip_scrolls() {
+        let mut app = app();
+        probe::enable();
+        let fx = Arc::new(FixtureOverlayData::demo());
+        let repos: Vec<_> = (0..20)
+            .map(|i| json!({ "id": format!("r{i}"), "label": format!("a-long-repository-{i}"), "source": "nested" }))
+            .collect();
+        fx.set_git_repos(Ok(Reply::json_ok(&json!({ "repos": repos }))));
+        // A window as the app's, where Tab moves the focus.
+        let (window, view) = app
+            .update(|cx| {
+                gpui_kit::open_window(Default::default(), cx, |_, cx| {
+                    let data = Some(fx as Arc<dyn claudius_overlays::data::OverlayData>);
+                    let ws = Some("w1".into());
+                    gpui::AppContext::new(cx, |cx| {
+                        DiffOverlayView::with_data(ws, "0:0", None, data, ThemeName::Dark, cx)
+                    })
+                })
+            })
+            .unwrap();
+        let cx = &mut VisualTestContext::from_window(window, &app);
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        settle(cx);
+        let tabs = cx.update(|window, _| probe::find(window, "diff-repo-tabs"));
+        let tabs = tabs.unwrap();
+        assert_eq!(
+            (tabs.role(), tabs.name()),
+            (Some(Role::TabList), Some("Repositories"))
+        );
+        let strip = cx.debug_bounds("diff-repo-strip").unwrap();
+        let last = |cx: &mut VisualTestContext| cx.debug_bounds("diff-repo-tab-r19").unwrap();
+        assert!(last(cx).left() > strip.right());
+        let wheel = |cx: &mut VisualTestContext, x: f32| {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: strip.center(),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(x), px(0.))),
+                ..Default::default()
+            });
+            settle(cx);
+        };
+        wheel(cx, -9000.);
+        assert!(last(cx).right() <= strip.right());
+        let at = last(cx).center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        settle(cx);
+        let active = cx.read(|cx| view.read(cx).model().active_repo_id().map(str::to_owned));
+        assert_eq!(active.as_deref(), Some("r19"));
+
+        wheel(cx, 9000.);
+        assert!(last(cx).left() > strip.right());
+        for _ in 0..40 {
+            cx.simulate_keystrokes("tab");
+            // The strip follows on the key's release.
+            let keystroke = gpui::Keystroke::parse("tab").unwrap();
+            cx.simulate_event(gpui::KeyUpEvent { keystroke });
+            settle(cx);
+            if last(cx).right() <= strip.right() {
+                return;
+            }
+        }
+        panic!("Tab never showed the last repo");
     }
 
     #[test]
