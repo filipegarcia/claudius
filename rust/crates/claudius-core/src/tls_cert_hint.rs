@@ -19,7 +19,7 @@
 //!
 //! Each cause has its texts: [`tls_cert_failure_hint`] (the dictation
 //! composer's one-liner), [`tls_cert_failure_log_hint`] (its server-log
-//! form) and [`own_request_cert_failure_hint`] (sign-in and the profile
+//! form) and [`own_request_hint_for`] (sign-in and the profile
 //! lookup). An incomplete chain to Anthropic's hosts is the proxy /
 //! private-CA case for the user, so the one-liner is the untrusted-CA one
 //! word for word; only the log and own-request forms add the
@@ -254,14 +254,10 @@ pub fn tls_cert_failure_log_hint(err: &Value, extra_ca_configured: bool) -> Opti
     Some(parts.join(" "))
 }
 
-/// `ownRequestCertFailureHint(err)`: for Claudius's own HTTPS requests to
+/// `ownRequestCertFailureHint`, for Claudius's own HTTPS requests to
 /// Anthropic, which only see a `NODE_EXTRA_CA_CERTS` set in the environment.
-pub fn own_request_cert_failure_hint(err: &Value) -> Option<&'static str> {
-    own_request_hint_for(cert_failure_cause(err))
-}
-
-/// `ownRequestCertFailureHint` once the failure is classified, e.g. by
-/// [`cert_failure_cause_native`] ([`crate::fetch::FetchError::ca_trust`]).
+/// The failure is classified first, by [`cert_failure_cause_native`]
+/// ([`crate::fetch::FetchError::ca_trust`]) or [`cert_failure_cause`].
 pub fn own_request_hint_for(cause: Option<CertFailureCause>) -> Option<&'static str> {
     Some(match cause? {
         CertFailureCause::IncompleteChain => OWN_REQUEST_HINT_INCOMPLETE_CHAIN,
@@ -538,28 +534,17 @@ mod tests {
         );
         assert_eq!(log(&json!({"message": "socket hang up"}), false), None);
         // The own-request form.
-        assert_eq!(
-            own_request_cert_failure_hint(&incomplete),
-            Some(OWN_REQUEST_HINT_INCOMPLETE_CHAIN)
-        );
+        let own = |err: &Value| own_request_hint_for(cert_failure_cause(err));
+        assert_eq!(own(&incomplete), Some(OWN_REQUEST_HINT_INCOMPLETE_CHAIN));
         assert_eq!(
             OWN_REQUEST_HINT_INCOMPLETE_CHAIN,
             format!(
                 "{OWN_REQUEST_HINT} Behind a gateway, it must send its full chain, intermediate certificate included."
             )
         );
-        assert_eq!(
-            own_request_cert_failure_hint(&untrusted),
-            Some(OWN_REQUEST_HINT)
-        );
-        assert_eq!(
-            own_request_cert_failure_hint(&broken),
-            Some(OWN_REQUEST_HINT_BROKEN_LOCAL_CA)
-        );
-        assert_eq!(
-            own_request_cert_failure_hint(&json!({"code": "ECONNRESET"})),
-            None
-        );
+        assert_eq!(own(&untrusted), Some(OWN_REQUEST_HINT));
+        assert_eq!(own(&broken), Some(OWN_REQUEST_HINT_BROKEN_LOCAL_CA));
+        assert_eq!(own(&json!({"code": "ECONNRESET"})), None);
         // The texts themselves, as the TS writes them.
         assert_eq!(
             HINT_BROKEN_LOCAL_CA,

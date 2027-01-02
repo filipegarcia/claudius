@@ -210,24 +210,6 @@ fn draft_typed_before_seed_is_saved_once_seed_lands() {
 }
 
 #[test]
-fn outgoing_prompt_text_keeps_first_line_indent_and_drops_stray_image_space() {
-    assert_eq!(
-        rules::outgoing_prompt_text("    const x = 1;\n    y()  "),
-        "    const x = 1;\n    y()"
-    );
-    assert_eq!(
-        rules::outgoing_prompt_text("  // comment\n  code()"),
-        "  // comment\n  code()"
-    );
-    assert_eq!(rules::outgoing_prompt_text("  /compact  "), "/compact");
-    assert_eq!(rules::outgoing_prompt_text("  !ls  "), "!ls");
-    assert_eq!(
-        rules::outgoing_prompt_text("[Image #1] \nnext line"),
-        "[Image #1]\nnext line"
-    );
-}
-
-#[test]
 fn edit_and_retry_keeps_existing_draft_and_avoids_duplicate() {
     assert_eq!(
         rules::resolve_injection_merge("recalled", false, true, "my draft", 0),

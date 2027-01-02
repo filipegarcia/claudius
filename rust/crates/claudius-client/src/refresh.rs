@@ -28,8 +28,7 @@ use crate::{ClientEnv, JsThrow};
 const TOP: usize = 20;
 
 impl ChatState {
-    /// The mount effect that arms the 30 s poll (`setInterval(..., 30_000)`);
-    /// U01k's mount calls it.
+    /// The mount effect that arms the 30 s poll (`setInterval(..., 30_000)`).
     pub fn start_sessions_poll(&mut self) -> Vec<Effect> {
         let mut out = Vec::new();
         self.set_timer(&mut out, TimerFn::SessionsPoll, 30_000.0, true);

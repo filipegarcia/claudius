@@ -200,16 +200,6 @@ pub fn describe_api_retry_at(retry: &ApiRetryState, now_ms: f64) -> ApiRetryDesc
     }
 }
 
-/// `describeApiRetry`: the usage-limit wait (SDK 0.3.348), the overload (any
-/// attempt, with the status link), then a retry for no response headers, then
-/// the reason from the second attempt, else a plain "Retrying the request…".
-pub fn describe_api_retry(retry: &ApiRetryState) -> ApiRetryDescription {
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
-    describe_api_retry_at(retry, now_ms)
-}
-
 /// `SpinnerTip`'s `index` state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpinnerTip {
@@ -321,6 +311,10 @@ mod tests {
     use claudius_client::api_retry::ApiRetryNoResponse;
     use serde_json::json;
 
+    fn describe(r: &ApiRetryState) -> ApiRetryDescription {
+        describe_api_retry_at(r, 0.0)
+    }
+
     /// GF86: the verbs as the `tips` event has them.
     #[test]
     fn the_sent_verbs_are_read_as_sent() {
@@ -395,22 +389,22 @@ mod tests {
 
     #[test]
     fn the_first_attempt_is_a_generic_line() {
-        let d = describe_api_retry(&retry(1.0, 5.0, "server_error"));
+        let d = describe(&retry(1.0, 5.0, "server_error"));
         assert_eq!(d.message, "Retrying the request…");
         assert!(!d.show_status_link);
     }
 
     #[test]
     fn from_the_second_attempt_it_names_the_reason_and_the_count() {
-        let d = describe_api_retry(&retry(2.0, 5.0, "rate_limit"));
+        let d = describe(&retry(2.0, 5.0, "rate_limit"));
         assert_eq!(d.message, "Retrying after a rate limit (attempt 2/5)…");
         assert!(!d.show_status_link);
         assert_eq!(
-            describe_api_retry(&retry(4.0, 8.0, "server_error")).message,
+            describe(&retry(4.0, 8.0, "server_error")).message,
             "Retrying after a server error (attempt 4/8)…"
         );
         assert_eq!(
-            describe_api_retry(&retry(1.5, 10.0, "x")).message,
+            describe(&retry(1.5, 10.0, "x")).message,
             "Retrying the request…",
             "attempt < 2"
         );
@@ -419,7 +413,7 @@ mod tests {
     #[test]
     fn an_overload_links_the_status_page_at_any_attempt() {
         for attempt in [1.0, 3.0] {
-            let d = describe_api_retry(&retry(attempt, 5.0, "overloaded"));
+            let d = describe(&retry(attempt, 5.0, "overloaded"));
             assert_eq!(
                 d.message,
                 "Anthropic's API is overloaded right now — Claude will keep retrying."
@@ -430,18 +424,18 @@ mod tests {
 
     #[test]
     fn no_response_has_its_own_copy_and_the_overload_still_wins() {
-        let d = describe_api_retry(&no_response(retry(1.0, 5.0, "unknown")));
+        let d = describe(&no_response(retry(1.0, 5.0, "unknown")));
         assert_eq!(
             d.message,
             "Anthropic's API didn't respond in time — retrying…"
         );
         assert!(!d.show_status_link);
-        let d = describe_api_retry(&no_response(retry(3.0, 1.0, "server_error")));
+        let d = describe(&no_response(retry(3.0, 1.0, "server_error")));
         assert_eq!(
             d.message,
             "Anthropic's API didn't respond in time — retrying…"
         );
-        let d = describe_api_retry(&no_response(retry(1.0, 5.0, "overloaded")));
+        let d = describe(&no_response(retry(1.0, 5.0, "overloaded")));
         assert!(d.message.contains("overloaded") && d.show_status_link);
     }
 
@@ -530,10 +524,7 @@ mod tests {
             })
         );
         let r = retry(2.0, 5.0, "rate_limit");
-        assert_eq!(
-            line(Some(&r), &list, &s),
-            Some(Line::Retry(describe_api_retry(&r)))
-        );
+        assert_eq!(line(Some(&r), &list, &s), Some(Line::Retry(describe(&r))));
         assert_eq!(line(None, &[], &s), None);
         assert!(matches!(line(Some(&r), &[], &s), Some(Line::Retry(_))));
     }

@@ -54,6 +54,12 @@ Window
     Button "Untitled session"
     Button "Name this session"
     Region "Transcript"
+      Article "You" description="Sent <date>, <time>"
+        GenericContainer
+          Paragraph value="Port the tool call cards to the native transcript, and show me each kind."
+            Label value="Port the tool call cards to the native transcript, and show me each kind."
+        Button "Copy" description="Copy message"
+        Button "Rewind here" description="Fork session at this message"
       Article "Claude" description="Sent <date>, <time>"
         GenericContainer
           Paragraph value="I'll read the React cards first."
@@ -113,12 +119,6 @@ Window
         GenericContainer
           Paragraph value="Every card kind is in the transcript above."
             Label value="Every card kind is in the transcript above."
-      Article "You" description="Sent <date>, <time>"
-        GenericContainer
-          Paragraph value="Port the tool call cards to the native transcript, and show me each kind."
-            Label value="Port the tool call cards to the native transcript, and show me each kind."
-        Button "Copy" description="Copy message"
-        Button "Rewind here" description="Fork session at this message"
     Status live=Polite
     Splitter "Resize composer"
     Button "Attach file — images embed inline, other files are inserted as @path mentions"

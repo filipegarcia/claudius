@@ -572,19 +572,6 @@ pub fn org_decision_tooltip(decision: bool) -> &'static str {
     }
 }
 
-/// The 409 message for an org-decided plugin toggle (managed-plugins.ts:61).
-pub fn org_decision_toggle_error(plugin_id: &str, decision: bool) -> String {
-    if decision {
-        format!(
-            "{plugin_id} is required by your organization's managed settings, so it can't be turned off here. The settings file was not changed."
-        )
-    } else {
-        format!(
-            "{plugin_id} is disabled by your organization's managed settings, so it can't be turned on here. The settings file was not changed."
-        )
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrgBadge {
     pub decision: bool,

@@ -8,8 +8,8 @@
 
 use claudius_git::changes::{DiffMode, DiffSelection};
 use claudius_git::diff::{
-    DIFF_ROW_PAGE, DIFF_SHOW_ALL_WARN_THRESHOLD, Line, combined_hunk_header, count_diff_lines,
-    format_row_count, hunk_header, page_diff_rows, parse_unified_diff,
+    DIFF_ROW_PAGE, DIFF_SHOW_ALL_WARN_THRESHOLD, Line, combined_hunk_header, format_row_count,
+    hunk_header, page_diff_rows, parse_unified_diff,
 };
 use claudius_git::editor::{
     LineMap, added_line_numbers, removed_by_new_line, removed_line_numbers,
@@ -69,6 +69,17 @@ fn pr_timer(outs: &[Out]) -> Option<(u64, f64)> {
 }
 
 // ---- 1. Hunk-aware unified-diff parsing (27a832bd) -------------------------
+
+/// The added and removed lines the viewer draws: `git diff --numstat`'s
+/// counts for a text diff (`countDiffLines`).
+fn count_diff_lines(diff: &str) -> (usize, usize) {
+    let rows = parse_unified_diff(diff);
+    let count = |is: fn(&Line) -> bool| rows.iter().filter(|r| is(r)).count();
+    (
+        count(|r| matches!(r, Line::Add { .. })),
+        count(|r| matches!(r, Line::Del { .. })),
+    )
+}
 
 #[test]
 fn hunk_aware_parser_keeps_blank_context_lines_and_line_numbers() {
@@ -721,6 +732,21 @@ fn base_divergence_label_and_serde_degrade_cleanly() {
     assert_eq!(
         chip.title,
         "This branch is 4 commits behind origin/develop, as of the last fetch. It has 2 commits the base doesn't. Merge or rebase onto develop to catch up."
+    );
+
+    // No remote ref was found, and a single commit of its own.
+    let local = BaseDivergence {
+        base: "dev".into(),
+        base_ref: "dev".into(),
+        behind: 3.,
+        ahead: 1.,
+        pr_has_new_commits: false,
+    };
+    let chip = base_divergence_label(&local);
+    assert_eq!(chip.text, "↓3 behind dev");
+    assert_eq!(
+        chip.title,
+        "This branch is 3 commits behind dev, as of the last fetch. It has 1 commit the base doesn't. Merge or rebase onto dev to catch up."
     );
 
     let zero = BaseDivergence { behind: 0., ..one };

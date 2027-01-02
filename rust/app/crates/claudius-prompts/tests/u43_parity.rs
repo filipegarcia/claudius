@@ -283,6 +283,72 @@ fn escape_after_recent_field_typing_is_held_back_within_grace_window() {
     assert_eq!(posts(&t).len(), 1);
 }
 
+/// GF400: a card comes up when its session does, and the typing just before
+/// counts whichever tab it was in.
+#[test]
+fn a_session_shown_again_holds_back_escape_like_a_new_card() {
+    let t = FixturePrompts::new("s1");
+    let mut app = app();
+    let (host, cx) = open(&mut app, t.clone());
+    let probe: claudius_prompts::view::FieldProbe = Rc::new(|_, _| Some("draft".to_owned()));
+    let b = FixturePrompts::new("s2");
+    b.event(samples::permission_bash("p2"));
+    let a = cx.update(|_, cx| {
+        let a = host.read(cx).prompts.clone();
+        a.overlays
+            .update(cx, |o, _| o.set_field_probe(probe.clone()));
+        a
+    });
+    let shown = |prompts: &ChatPrompts, cx: &mut VisualTestContext| {
+        let prompts = prompts.clone();
+        cx.update(|_, cx| {
+            let old = host.read(cx).prompts.clone();
+            old.set_visible(false, cx);
+            prompts.set_visible(true, cx);
+            host.update(cx, |h, cx| {
+                h.prompts = prompts;
+                cx.notify();
+            });
+        });
+        settle(cx);
+    };
+    let escape_waits = |t: &FixturePrompts, cx: &mut VisualTestContext| {
+        assert!(drawn(cx, "permission-modal"));
+        keys(cx, "escape");
+        assert!(posts(t).is_empty());
+        cx.executor().advance_clock(Duration::from_millis(450));
+        keys(cx, "escape");
+        assert_eq!(posts(t).len(), 1);
+        t.clear_effects();
+    };
+
+    // A session shown for the first time.
+    keys(cx, "a");
+    let second = cx.update(|_, cx| {
+        let p = ChatPrompts::new(b.clone(), ThemeName::Dark, cx);
+        p.overlays.update(cx, |o, _| o.set_field_probe(probe));
+        p
+    });
+    shown(&second, cx);
+    escape_waits(&b, cx);
+
+    // One whose card came while the other was shown.
+    t.event(samples::permission_bash("p1"));
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_secs(5));
+    keys(cx, "b");
+    shown(&a, cx);
+    escape_waits(&t, cx);
+
+    // Without typing, a quick Escape answers.
+    b.event(samples::permission_bash("p3"));
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_secs(5));
+    shown(&second, cx);
+    keys(cx, "escape");
+    assert_eq!(posts(&b).len(), 1);
+}
+
 #[test]
 fn plan_overlay_auto_mode_and_inline_feedback_behaviors() {
     let t = FixturePrompts::new("s1");

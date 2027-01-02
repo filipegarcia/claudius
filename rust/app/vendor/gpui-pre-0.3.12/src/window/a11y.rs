@@ -311,6 +311,7 @@ impl A11y {
     pub(crate) fn roll_back(&mut self, checkpoint: A11yCheckpoint) {
         debug_assert_eq!(self.nodes.nodes_stack.len(), checkpoint.depth);
         let nodes = &mut self.nodes;
+        nodes.attempt += 1;
         for (id, _) in nodes.all_nodes.drain(checkpoint.nodes..) {
             nodes.seen_ids.remove(&id);
             nodes.scrolled.remove(&id);
@@ -489,6 +490,10 @@ pub(crate) struct A11yNodeBuilder {
     pub(crate) texts: TextNodes,
     #[cfg(any(test, feature = "test-support"))]
     unread: Vec<UnreadText>,
+    /// Claudius GF935: whether what is prepainted now is invisible.
+    pub(crate) hidden: bool,
+    /// Claudius GF935: how often nodes were forgotten ([`A11y::roll_back`]).
+    attempt: usize,
     /// Claudius GF925: the innermost scroll area being prepainted, and this
     /// frame's nodes in one with their bounds (in device pixels).
     pub(crate) scroller: Option<Rc<A11yScroller>>,
@@ -513,6 +518,15 @@ pub(crate) struct A11yNodeBuilder {
     controls: Vec<(NodeId, Vec<SharedString>)>,
     #[cfg(debug_assertions)]
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
+}
+
+/// Claudius GF935: a place among the children of the node being drawn, as
+/// [`Window::a11y_place`] gives it.
+#[derive(Clone, Copy, Debug)]
+pub struct A11yPlace {
+    parent: NodeId,
+    pub(crate) index: usize,
+    attempt: usize,
 }
 
 /// Claudius GF924: whether plain texts have nodes where they are drawn.
@@ -644,6 +658,8 @@ impl A11yNodeBuilder {
             texts: TextNodes::Unset,
             #[cfg(any(test, feature = "test-support"))]
             unread: Vec::new(),
+            hidden: false,
+            attempt: 0,
             scroller: None,
             scrolled: FxHashMap::default(),
             ids_stack: SmallVec::new(),
@@ -690,6 +706,9 @@ impl A11yNodeBuilder {
         }
 
         self.note_scroller(id, &mut node);
+        if self.hidden {
+            node.set_hidden();
+        }
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
@@ -765,12 +784,45 @@ impl A11yNodeBuilder {
         }
 
         self.note_scroller(id, &mut node);
+        if self.hidden {
+            node.set_hidden();
+        }
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
         self.note_author_id(id, &node);
         self.all_nodes.push((id, node));
         true
+    }
+
+    /// Claudius GF935: after the current node's children so far.
+    pub(crate) fn place(&self) -> Option<A11yPlace> {
+        Some(A11yPlace {
+            parent: *self.ids_stack.last()?,
+            index: self.nodes_stack.last()?.children().len(),
+            attempt: self.attempt,
+        })
+    }
+
+    /// Claudius GF935: whether `place` is among the nodes this frame keeps.
+    pub(crate) fn holds_place(&self, place: A11yPlace) -> bool {
+        place.attempt == self.attempt
+    }
+
+    /// Claudius GF935: the current node's children from the `from`th on move
+    /// to `place`, when it is among the same node's.
+    pub(crate) fn move_children(&mut self, from: usize, place: A11yPlace) {
+        if !self.holds_place(place) || self.ids_stack.last() != Some(&place.parent) {
+            return;
+        }
+        let Some(node) = self.nodes_stack.last_mut() else {
+            return;
+        };
+        let mut children = node.children().to_vec();
+        if place.index < from && from < children.len() {
+            children[place.index..].rotate_left(from - place.index);
+            node.set_children(children);
+        }
     }
 
     pub(crate) fn current_node_mut(&mut self) -> Option<&mut accesskit::Node> {

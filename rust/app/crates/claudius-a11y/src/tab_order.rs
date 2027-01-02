@@ -12,7 +12,9 @@
 //! `Window::with_tab_stop_anchor`): [`tab_anchor`] wraps the element where
 //! the stops belong and takes the anchor when it is painted, and
 //! [`at_tab_anchor`] wraps the element drawn on top and paints it at that
-//! anchor. Both lay their child out and paint it as is.
+//! anchor. Both lay their child out and paint it as is. A screen reader
+//! reads the overlay at that place too (GF935), where both are in the same
+//! node.
 //!
 //! ```ignore
 //! let slot = TabSlot::default(); // kept by the view, cleared each frame
@@ -24,25 +26,29 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Pixels, TabStopAnchor, Window,
+    A11yPlace, AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
+    IntoElement, LayoutId, Pixels, TabStopAnchor, Window,
 };
 
 /// Where an overlay's Tab stops go this frame: the place of the first
 /// [`tab_anchor`] painted since the last [`TabSlot::clear`].
 #[derive(Clone, Default)]
-pub struct TabSlot(Rc<Cell<Option<TabStopAnchor>>>);
+pub struct TabSlot {
+    stops: Rc<Cell<Option<TabStopAnchor>>>,
+    nodes: Rc<Cell<Option<A11yPlace>>>,
+}
 
 impl TabSlot {
     /// Forgets the last frame's place: call it before the frame's
     /// [`tab_anchor`]s paint (in `render`).
     pub fn clear(&self) {
-        self.0.set(None);
+        self.stops.set(None);
+        self.nodes.set(None);
     }
 
     /// Whether a [`tab_anchor`] has been painted since the last clear.
     pub fn is_set(&self) -> bool {
-        self.0.get().is_some()
+        self.stops.get().is_some()
     }
 }
 
@@ -113,7 +119,16 @@ impl Element for TabAnchor {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.prepaint(window, cx);
+        let nodes = &self.slot.nodes;
+        if self.at {
+            window.with_a11y_place(nodes.get(), |window| self.child.prepaint(window, cx));
+        } else {
+            // A list can lay its rows out again in the same draw.
+            if !nodes.get().is_some_and(|p| window.holds_a11y_place(p)) {
+                nodes.set(window.a11y_place());
+            }
+            self.child.prepaint(window, cx);
+        }
     }
 
     fn paint(
@@ -127,11 +142,11 @@ impl Element for TabAnchor {
         cx: &mut App,
     ) {
         if self.at {
-            let anchor = self.slot.0.get();
+            let anchor = self.slot.stops.get();
             window.with_tab_stop_anchor(anchor, |window| self.child.paint(window, cx));
         } else {
             if !self.slot.is_set() {
-                self.slot.0.set(Some(window.tab_stop_anchor()));
+                self.slot.stops.set(Some(window.tab_stop_anchor()));
             }
             self.child.paint(window, cx);
         }

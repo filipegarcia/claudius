@@ -6,7 +6,7 @@
 //!
 //! [`get_base_divergence`] against a local bare "origin", a clone standing in
 //! for "someone else" and the workspace's own clone; the PR normalizers
-//! carrying `baseRefName` / `headRefOid`; and the chip copy. The route's
+//! carrying `baseRefName` / `headRefOid`; without the chip's copy. The route's
 //! argv and answers are pinned against the TS by
 //! `claudius-server/tests/git_sync.rs`'s golden replay.
 #![cfg(unix)]
@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use claudius_core::base_divergence::{BaseDivergence, base_divergence_label};
+use claudius_core::base_divergence::BaseDivergence;
 use claudius_core::git::{BaseDivergenceOpts, get_base_divergence};
 use claudius_core::js_string;
 use claudius_core::pr_status::{normalize_github_pr, normalize_gitlab_mr};
@@ -351,32 +351,4 @@ fn gitlab_target_branch_and_sha() {
     let raw = json!({"iid": 3, "baseRefName": "main", "headRefOid": sha, "target_branch": ""});
     let b = normalize_gitlab_mr(&raw).unwrap();
     assert!(b.get("baseRefName").is_none() && b.get("headRefOid").is_none());
-}
-
-// ------------------------------ baseDivergenceLabel ------------------------------
-
-#[test]
-fn chip_text_and_tooltip() {
-    let (text, title) = base_divergence_label(&div("main", "origin/main", 3.0, 1.0, false));
-    assert_eq!(text, "\u{2193}3 behind main");
-    assert_eq!(
-        title,
-        "This branch is 3 commits behind origin/main, as of the last fetch. It has 1 commit the base doesn't. Merge or rebase onto main to catch up."
-    );
-    let (text, title) = base_divergence_label(&div("dev", "dev", 1.0, 0.0, true));
-    assert_eq!(text, "\u{2193}1 behind dev");
-    assert_eq!(
-        title,
-        "This branch is 1 commit behind dev, as of the last fetch. Merge or rebase onto dev to catch up."
-    );
-    let (text, title) = base_divergence_label(&div("main", "origin/main", 0.0, 2.0, false));
-    assert_eq!(text, "\u{2193}0 behind main");
-    assert!(
-        title.starts_with("This branch is 0 commits behind"),
-        "{title}"
-    );
-    assert!(
-        title.contains(" It has 2 commits the base doesn't."),
-        "{title}"
-    );
 }

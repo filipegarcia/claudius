@@ -794,12 +794,6 @@ impl ElicitationForm {
     }
 }
 
-/// The card's Escape (McpElicitationPrompt.tsx:64): cancels, unless an
-/// auto-repeat or within the arm window.
-pub fn escape_cancels(repeat: bool, event_ms: f64, armed_at: Option<f64>) -> bool {
-    !repeat && !crate::arm::is_before_prompt_armed(event_ms, armed_at)
-}
-
 /// The elicitation card shows only while no permission card is up, so two
 /// modals never stack (ChatSurface.tsx:3128).
 pub fn elicitation_shows(permission_pending: bool, elicitation_pending: bool) -> bool {
@@ -1175,9 +1169,6 @@ mod tests {
         assert!(elicitation_shows(false, true));
         assert!(!elicitation_shows(true, true));
         assert!(!elicitation_shows(false, false));
-        assert!(escape_cancels(false, 500.0, Some(0.0)));
-        assert!(!escape_cancels(true, 500.0, Some(0.0)));
-        assert!(!escape_cancels(false, 399.0, Some(0.0)));
     }
 
     #[test]

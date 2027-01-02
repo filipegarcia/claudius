@@ -14,6 +14,7 @@ pub mod preview_scroll;
 pub mod preview_select;
 pub mod preview_table;
 pub mod style;
+mod typing;
 
 use std::sync::Arc;
 

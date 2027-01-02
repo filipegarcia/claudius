@@ -2549,55 +2549,6 @@ fn extract_viewer_rows(
     (rows, raw_lines.join("\n"))
 }
 
-/// Converts `sessions::transcript::Row`s into overlay [`TranscriptRow`]s.
-pub fn viewer_rows_from_session_rows(
-    session_rows: &[crate::sessions::transcript::Row],
-) -> Vec<TranscriptRow> {
-    use crate::sessions::transcript::{Block as SBlock, Row as SRow};
-    session_rows
-        .iter()
-        .map(|r| match r {
-            SRow::Compaction {
-                uuid,
-                stats,
-                summary,
-            } => TranscriptRow::Compaction {
-                uuid: uuid.clone(),
-                stats: stats.clone(),
-                summary: summary.clone(),
-            },
-            SRow::System { uuid, text } => TranscriptRow::System {
-                uuid: uuid.clone(),
-                text: text.clone(),
-            },
-            SRow::User { uuid, text } => TranscriptRow::User {
-                uuid: uuid.clone(),
-                text: text.clone(),
-            },
-            SRow::Assistant { uuid, blocks } => TranscriptRow::Assistant {
-                uuid: uuid.clone(),
-                blocks: blocks
-                    .iter()
-                    .map(|b| match b {
-                        SBlock::Text(t) => TranscriptBlock::Text(t.clone()),
-                        SBlock::Thinking(t) => TranscriptBlock::Thinking(t.clone()),
-                        SBlock::ToolUse { id, name, input } => TranscriptBlock::ToolUse {
-                            id: id.clone(),
-                            name: name.clone(),
-                            input: input.clone(),
-                        },
-                        SBlock::ToolResult { id, text, is_error } => TranscriptBlock::ToolResult {
-                            id: id.clone(),
-                            text: text.clone(),
-                            is_error: *is_error,
-                        },
-                    })
-                    .collect(),
-            },
-        })
-        .collect()
-}
-
 fn user_row_text(u: &claudius_chat::rows::UserRow) -> String {
     if let Some(copy) = &u.copy {
         return copy.to_string();

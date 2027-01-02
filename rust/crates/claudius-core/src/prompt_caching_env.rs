@@ -33,13 +33,6 @@ fn truthy(v: Option<&str>) -> bool {
     ["1", "true", "yes", "on"].contains(&js::trim(&v))
 }
 
-/// `promptCachingOff(env)`: which kill switches `env` sets, or `None` when
-/// none are.
-pub fn prompt_caching_off(env: &HashMap<String, String>) -> Option<PromptCachingOff> {
-    off_by(|key| Ok(truthy(env.get(key).map(String::as_str))))
-        .unwrap_or_else(|never: std::convert::Infallible| match never {})
-}
-
 /// `promptCachingOff(await engineEnv())`: `engineEnv()` spreads the user
 /// settings' `env` object over `process.env` without checking its values,
 /// so a key `user_env` holds wins, `null` reads as unset, and any other
@@ -176,20 +169,22 @@ mod tests {
     /// tests/unit/cc-parity-2.1.354-prompt-caching-env.test.ts
     #[test]
     fn kill_switches_and_details() {
-        assert_eq!(prompt_caching_off(&env(&[])), None);
+        let off =
+            |env: &HashMap<String, String>| prompt_caching_off_engine(env, &Map::new()).unwrap();
+        assert_eq!(off(&env(&[])), None);
         assert_eq!(
-            prompt_caching_off(&env(&[
+            off(&env(&[
                 ("DISABLE_PROMPT_CACHING", "0"),
                 ("DISABLE_PROMPT_CACHING_OPUS", "false")
             ])),
             None
         );
-        let all = prompt_caching_off(&env(&[("DISABLE_PROMPT_CACHING", " TRUE ")])).unwrap();
+        let all = off(&env(&[("DISABLE_PROMPT_CACHING", " TRUE ")])).unwrap();
         assert_eq!(
             prompt_caching_off_detail(&all),
             "DISABLE_PROMPT_CACHING is set \u{2014} prompt caching is off for every model; caching off increases token cost and latency. Unset it to turn caching back on."
         );
-        let both = prompt_caching_off(&env(&[
+        let both = off(&env(&[
             ("DISABLE_PROMPT_CACHING", "1"),
             ("DISABLE_PROMPT_CACHING_HAIKU", "yes"),
             ("DISABLE_PROMPT_CACHING_OPUS", "on"),
@@ -199,12 +194,12 @@ mod tests {
             prompt_caching_off_detail(&both),
             "DISABLE_PROMPT_CACHING is set (DISABLE_PROMPT_CACHING_OPUS, DISABLE_PROMPT_CACHING_HAIKU also set) \u{2014} prompt caching is off for every model; caching off increases token cost and latency. Unset it to turn caching back on."
         );
-        let one = prompt_caching_off(&env(&[("DISABLE_PROMPT_CACHING_OPUS", "1")])).unwrap();
+        let one = off(&env(&[("DISABLE_PROMPT_CACHING_OPUS", "1")])).unwrap();
         assert_eq!(
             prompt_caching_off_detail(&one),
             "DISABLE_PROMPT_CACHING_OPUS is set \u{2014} prompt caching is off for Opus models; caching off increases token cost and latency. Unset it to turn caching back on."
         );
-        let three = prompt_caching_off(&env(&[
+        let three = off(&env(&[
             ("DISABLE_PROMPT_CACHING_MYTHOS", "1"),
             ("DISABLE_PROMPT_CACHING_SONNET", "1"),
             ("DISABLE_PROMPT_CACHING_FABLE", "1"),

@@ -890,7 +890,7 @@ fn small_predicates_match() {
         assert_eq!(got, c["out"].as_str().unwrap(), "{c}");
     }
     for c in pure("expiry") {
-        let got = accounts::should_warn_token_expiring(
+        let got = claudius_core::detectors::should_warn_token_expiring(
             js_number(Some(&c["expiresAt"])),
             js_number(Some(&c["now"])).unwrap(),
         );

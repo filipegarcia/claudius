@@ -27,7 +27,7 @@ use claudius_chat::tool_text::{
     link_href_workspace_target, parse_line_suffix, parse_workflow_launch, resume_workflow_draft,
     to_workspace_relative_in, tool_input_matches, tool_input_text_fields,
 };
-use claudius_chat::view::{TOO_COSTLY_NOTE, UNRENDERABLE_MESSAGE_NOTE};
+use claudius_chat::view::TOO_COSTLY_NOTE;
 use claudius_client::api_retry::{ApiRetryState, ApiRetryUsageLimit};
 use claudius_client::effect::FetchOutcome;
 use claudius_client::link_cwd::CwdMarker;
@@ -143,10 +143,6 @@ fn u44_area1_markdown_single_tilde_underscores_costly_and_bash_ansi() {
     assert_eq!(
         TOO_COSTLY_NOTE,
         "Shown as plain text: this message is too long and irregular to format quickly."
-    );
-    assert_eq!(
-        UNRENDERABLE_MESSAGE_NOTE,
-        "This message couldn't be displayed."
     );
 
     // 2589f33e: strip ANSI from ! bash output.
@@ -586,6 +582,13 @@ fn u44_area5_spinner_verbs_retry_usage_limit_and_credits_panels() {
     assert!(append.include_default);
     assert_eq!(pick_spinner_verb(Some(&append), 0.0), Some("Brewing"));
     assert_eq!(pick_spinner_verb(Some(&append), 0.9), None);
+    let two = normalize_spinner_verbs(
+        &json!({"mode": "append", "verbs": [" Pondering ", "", "Brewing"]}),
+    )
+    .unwrap();
+    assert_eq!(pick_spinner_verb(Some(&two), 0.0), Some("Pondering"));
+    assert_eq!(pick_spinner_verb(Some(&two), 0.5), Some("Brewing"));
+    assert_eq!(pick_spinner_verb(Some(&two), 0.9), None);
 
     // cbd2609c: api_retry usage_limit wait.
     let ul = ApiRetryUsageLimit {

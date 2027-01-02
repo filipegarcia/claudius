@@ -86,7 +86,8 @@ pub fn leave_filesystem_root() -> std::io::Result<()> {
 #[derive(Clone, Debug, Default)]
 pub struct EngineOptions {
     /// The `claude` to spawn (`CLAUDIUS_CLAUDE_BIN`, as the server reads
-    /// it); `None`: the SDK's lookup.
+    /// it); `None`: this app's own, or the SDK's lookup
+    /// ([`claudius_agent::binary::locate`]).
     pub claude_bin: Option<PathBuf>,
     /// The CLI's whole environment, in place of this process's (tests).
     pub env_override: Option<HashMap<String, String>>,
@@ -109,8 +110,13 @@ impl EngineOptions {
     pub fn from_env() -> Self {
         let env_bin = std::env::var_os(claudius_agent::binary::ENV_OVERRIDE);
         let exe = claudius_agent::binary::own_exe();
+        // Not as a path: a resumed session on the app's own copy launches as
+        // on the SDK's (`--await-initialize`).
+        if let Some(own) = exe.as_deref().and_then(bundled_claude_bin) {
+            claudius_agent::binary::set_own_cli(&own);
+        }
         EngineOptions {
-            claude_bin: resolve_claude_bin(env_bin.as_deref(), exe.as_deref()),
+            claude_bin: chosen_claude_bin(env_bin.as_deref()),
             env_override: None,
             scheduler: scheduler_mode(std::env::var("CLAUDIUS_APP_SCHEDULER").ok().as_deref()),
             scheduler_retry: None,
@@ -130,24 +136,20 @@ pub fn bundled_claude_bin(exec_path: &Path) -> Option<PathBuf> {
     helper.is_file().then_some(helper)
 }
 
-/// Resolves the `claude` binary path for `EngineOptions::from_env`: explicit
-/// `CLAUDIUS_CLAUDE_BIN` wins; otherwise a bundled `Contents/Helpers/claude`
-/// next to the running `.app` executable is used. The path is made absolute
-/// here, since the CLI is started in the session's folder; a bare name that
-/// isn't on `PATH` is reported and ignored.
-pub fn resolve_claude_bin(
-    env_override: Option<&OsStr>,
-    exec_path: Option<&Path>,
-) -> Option<PathBuf> {
-    match env_override.map(claudius_agent::binary::explicit) {
-        Some(Ok(Some(path))) => return Some(path),
-        Some(Err(e)) => eprintln!(
-            "claudius-app: {}: {e}",
-            claudius_agent::binary::ENV_OVERRIDE
-        ),
-        Some(Ok(None)) | None => {}
+/// The `claude` the user chose with `CLAUDIUS_CLAUDE_BIN`, `None` to run the
+/// app's own. The path is made absolute here, since the CLI is started in the
+/// session's folder; a bare name that isn't on `PATH` is reported and ignored.
+pub fn chosen_claude_bin(env_override: Option<&OsStr>) -> Option<PathBuf> {
+    match claudius_agent::binary::explicit(env_override?) {
+        Ok(path) => path,
+        Err(e) => {
+            eprintln!(
+                "claudius-app: {}: {e}",
+                claudius_agent::binary::ENV_OVERRIDE
+            );
+            None
+        }
     }
-    exec_path.and_then(bundled_claude_bin)
 }
 
 /// Formats the `--version` output line printed before GPUI starts (U20b).
@@ -461,7 +463,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{
-        SchedulerMode, bundled_claude_bin, resolve_claude_bin, scheduler_mode, version_line,
+        SchedulerMode, bundled_claude_bin, chosen_claude_bin, scheduler_mode, version_line,
     };
 
     #[test]
@@ -500,26 +502,20 @@ mod tests {
         fs::write(&plain, b"app").unwrap();
         assert_eq!(bundled_claude_bin(&plain), None);
 
-        // Env override takes precedence over bundled helper. An absolute path
-        // is kept; `/custom/claude` isn't one on Windows (it has no drive).
+        // The user's choice. An absolute path is kept; `/custom/claude` isn't
+        // one on Windows (it has no drive).
         let custom = tmp.path().join("custom").join("claude");
-        assert_eq!(
-            resolve_claude_bin(Some(custom.as_os_str()), Some(&exe)),
-            Some(custom)
-        );
+        assert_eq!(chosen_claude_bin(Some(custom.as_os_str())), Some(custom));
         // A relative one is taken from this process's cwd
         assert_eq!(
-            resolve_claude_bin(Some(OsStr::new("bin/claude")), Some(&exe)),
+            chosen_claude_bin(Some(OsStr::new("bin/claude"))),
             Some(std::env::current_dir().unwrap().join("bin/claude"))
         );
-        // An empty env override, or a name that isn't on PATH, falls back to
-        // the bundled helper
+        // None, an empty one, or a name that isn't on PATH: the app's own,
+        // for which no path is given (GF91).
+        assert_eq!(chosen_claude_bin(None), None);
         for v in ["", "claudius-no-such-program"] {
-            assert_eq!(
-                resolve_claude_bin(Some(OsStr::new(v)), Some(&exe)),
-                Some(helper.clone()),
-                "{v:?}"
-            );
+            assert_eq!(chosen_claude_bin(Some(OsStr::new(v))), None, "{v:?}");
         }
     }
 

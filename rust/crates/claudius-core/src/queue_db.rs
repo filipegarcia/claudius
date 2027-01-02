@@ -428,7 +428,8 @@ pub fn remove_by_uuid(cwd: &str, session_id: &str, uuid: &str) -> anyhow::Result
     })? > 0)
 }
 
-/// `updateByUuid`. `images`: `None` = leave, `Some(None)`/`Some(empty)` = clear.
+/// `updateByUuid`, which nothing calls: kept for the recorded run of this
+/// module (`tests/sqlite_text_golden.rs`). `images`: `None` = leave, `Some(None)`/`Some(empty)` = clear.
 pub fn update_by_uuid(
     cwd: &str,
     session_id: &str,
@@ -485,6 +486,7 @@ pub fn move_by_uuid(cwd: &str, session_id: &str, uuid: &str, up: bool) -> anyhow
     })?)
 }
 
+/// `clearAll`, which nothing calls: see [`update_by_uuid`].
 pub fn clear_all(cwd: &str, session_id: &str) -> anyhow::Result<()> {
     let db = open_db(cwd, Mode::ReadWrite)?;
     db.with(|c| {

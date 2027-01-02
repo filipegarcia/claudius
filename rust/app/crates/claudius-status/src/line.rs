@@ -127,7 +127,8 @@ pub const DEPRECATED_MODELS: [(&str, &str); 17] = [
 
 /// `modelDeprecationDate(model)` (model-deprecations.ts:43): the id
 /// verbatim, else a provider retirement's date (CC 2.1.353), `None` when
-/// it is neither.
+/// it is neither. The notices read the two lists themselves; this is the
+/// golden's (`tests/status_line_golden.rs`).
 pub fn model_deprecation_date(model: Option<&str>) -> Option<&'static str> {
     let model = model.filter(|m| !m.is_empty())?;
     listed_deprecation(model).or_else(|| retirement_for(model).map(|r| r.date))

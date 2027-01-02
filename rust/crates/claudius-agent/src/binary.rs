@@ -122,6 +122,16 @@ pub fn set_sdk_dir(dir: &Path) -> bool {
     SDK_DIR.set(absolute(dir)).is_ok()
 }
 
+static OWN_CLI: OnceLock<PathBuf> = OnceLock::new();
+
+/// Name the `claude` a launcher ships next to itself, outside any
+/// `node_modules` (the native app's bundle). [`locate`] takes it before the
+/// SDK's lookup, and as no path is given for it, it is launched as the SDK's
+/// own. Set once per process: `false` if it already was.
+pub fn set_own_cli(path: &Path) -> bool {
+    OWN_CLI.set(absolute(path)).is_ok()
+}
+
 /// This executable, through any symlink: its install is where the file is.
 pub fn own_exe() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -193,16 +203,19 @@ fn is_executable_file(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Resolve the binary: `$CLAUDIUS_CLAUDE_BIN` when it names a file, else the
-/// SDK's lookup over `node_modules` up from [`set_sdk_dir`]'s folder, or from
-/// this executable's when none was set. It takes no folder on purpose (see
-/// the module docs).
+/// Resolve the binary: `$CLAUDIUS_CLAUDE_BIN` when it names a file, else
+/// [`set_own_cli`]'s, else the SDK's lookup over `node_modules` up from
+/// [`set_sdk_dir`]'s folder, or from this executable's when none was set. It
+/// takes no folder on purpose (see the module docs).
 pub fn locate() -> Option<PathBuf> {
     if let Some(v) = std::env::var_os(ENV_OVERRIDE)
         && let Ok(Some(p)) = explicit(&v)
         && p.is_file()
     {
         return Some(p);
+    }
+    if let Some(p) = OWN_CLI.get().filter(|p| p.is_file()) {
+        return Some(p.clone());
     }
     let start = match SDK_DIR.get() {
         Some(dir) => dir.clone(),

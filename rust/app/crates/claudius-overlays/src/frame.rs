@@ -10,9 +10,6 @@ pub struct FrameProps {
     /// `dismissOnBackdrop = true`: when false only the X (or the consumer's
     /// own buttons) closes it (Overlay.tsx:12-18).
     pub dismiss_on_backdrop: bool,
-    /// `onMinimize` was given: the header shows a minimize button
-    /// (Overlay.tsx:170-179).
-    pub minimizable: bool,
     /// `maxHeightVh = 80`.
     pub max_height_vh: f32,
     /// `backdrop = true`: the dimmed layer; without it the overlay is
@@ -27,7 +24,6 @@ impl Default for FrameProps {
         FrameProps {
             width: 640.,
             dismiss_on_backdrop: true,
-            minimizable: false,
             max_height_vh: 80.,
             backdrop: true,
             draggable: false,
@@ -219,7 +215,7 @@ mod tests {
         let p = FrameProps::default();
         assert_eq!(p.width, 640.);
         assert!(p.dismiss_on_backdrop && p.backdrop);
-        assert!(!p.minimizable && !p.draggable);
+        assert!(!p.draggable);
         assert_eq!(p.max_height_vh, 80.);
         assert_eq!(FrameProps::with_width(680.).width, 680.);
         assert!(FrameProps::with_width(680.).dismiss_on_backdrop);

@@ -29,13 +29,6 @@ pub fn keep_server_env(cmd: &mut std::process::Command) {
     }
 }
 
-/// A copy of `env` without the host-only keys. Never mutates `env`.
-pub fn scrub_host_env(env: &HashMap<String, String>) -> HashMap<String, String> {
-    let mut out = env.clone();
-    scrub_host_env_in_place(&mut out);
-    out
-}
-
 /// Remove the host-only keys from `env` in place.
 pub fn scrub_host_env_in_place(env: &mut HashMap<String, String>) {
     for key in host_keys() {
@@ -112,7 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn scrub_host_env_drops_electron_keys_without_mutating_input() {
+    fn scrub_host_env_drops_the_host_only_keys() {
         let mut orig = HashMap::new();
         orig.insert("PATH".into(), "/usr/bin".into());
         orig.insert("ELECTRON_RUN_AS_NODE".into(), "1".into());
@@ -123,7 +116,8 @@ mod tests {
             orig.insert((*key).into(), "a-stand-in".into());
         }
 
-        let scrubbed = scrub_host_env(&orig);
+        let mut scrubbed = orig.clone();
+        scrub_host_env_in_place(&mut scrubbed);
         assert_eq!(scrubbed.get("PATH").map(String::as_str), Some("/usr/bin"));
         assert_eq!(
             scrubbed.get("CLAUDIUS_ELECTRON").map(String::as_str),
@@ -131,7 +125,7 @@ mod tests {
         );
         for key in host_keys() {
             assert!(!scrubbed.contains_key(key), "scrubbed still has {key}");
-            assert!(orig.contains_key(key), "orig was mutated for {key}");
+            assert!(orig.contains_key(key), "{key} isn't tested");
         }
     }
 }

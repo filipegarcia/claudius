@@ -534,24 +534,6 @@ pub enum PermissionAction {
     SwitchToAutoAndAllow,
 }
 
-/// The card's Escape (PermissionPrompt.tsx:165, CC 2.1.327): denies, unless
-/// it's an auto-repeat or came within the arm grace window after recent typing
-/// in a text field.
-pub fn escape_denies_with_typing(
-    repeat: bool,
-    event_ms: f64,
-    armed_at: Option<f64>,
-    last_field_key_at: Option<f64>,
-) -> bool {
-    !repeat && !crate::arm::is_escape_meant_for_field(event_ms, armed_at, last_field_key_at)
-}
-
-/// The card's Escape (CC 2.1.318 form): denies, unless it's an auto-repeat or
-/// came within the arm window.
-pub fn escape_denies(repeat: bool, event_ms: f64, armed_at: Option<f64>) -> bool {
-    !repeat && !crate::arm::is_before_prompt_armed(event_ms, armed_at)
-}
-
 /// `defaultToNo` puts focus on "Deny without feedback" when the prompt
 /// appears (PermissionPrompt.tsx:184), unless the card is docked
 /// (`nonBlocking`, CC 2.1.347) or the user is typing in a field (CC 2.1.299).
@@ -759,22 +741,6 @@ mod tests {
             s(Decision::deny_with(" no ")),
             r#"{"kind":"deny","message":" no "}"#
         );
-    }
-
-    #[test]
-    fn escape_denies_once_armed_and_not_on_repeat() {
-        assert!(escape_denies(false, 1_000.0, Some(0.0)));
-        assert!(!escape_denies(true, 1_000.0, Some(0.0)));
-        assert!(!escape_denies(false, 100.0, Some(0.0)));
-        assert!(!escape_denies(false, 100.0, None));
-        // CC 2.1.327: deliberate Esc on newly appeared prompt denies without recent typing.
-        assert!(escape_denies_with_typing(false, 100.0, Some(0.0), None));
-        assert!(!escape_denies_with_typing(
-            false,
-            100.0,
-            Some(1_000.0),
-            Some(900.0)
-        ));
     }
 
     #[test]
