@@ -111,7 +111,15 @@ pub fn pane_builder<'a>(
     builder
 }
 
+/// Previews need the guards of `crate::mac`.
+const MAC_ONLY: &str =
+    "HTML previews are shown on macOS only. Open the file in your browser to see it.";
+
 impl PaneFactory for WryPanes {
+    fn unavailable(&self) -> Option<&'static str> {
+        cfg!(not(target_os = "macos")).then_some(MAC_ONLY)
+    }
+
     fn create(
         &self,
         spec: &PaneSpec,

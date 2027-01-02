@@ -375,3 +375,35 @@ fn a_reply_pages_pane_is_its_workspace_file_while_open() {
     image.toggle();
     assert!(html_frame::reply_pane_spec(&image, Some(server)).is_none());
 }
+
+/// GF608: where no preview can show, its place says so.
+#[test]
+fn a_preview_that_cant_show_says_so() {
+    struct Nowhere;
+    impl PaneFactory for Nowhere {
+        fn unavailable(&self) -> Option<&'static str> {
+            Some("Previews are shown elsewhere.")
+        }
+        fn create(
+            &self,
+            _: &PaneSpec,
+            _: &mut Window,
+            _: &mut App,
+        ) -> anyhow::Result<Box<dyn NativePane>> {
+            anyhow::bail!("not here")
+        }
+    }
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click("file-preview-toggle");
+    assert!(
+        ui.cx.debug_bounds("html-preview-unavailable").is_none(),
+        "this one can"
+    );
+    let frame = ui.cx.debug_bounds("html-preview-frame").unwrap();
+    ui.cx
+        .update(|_, cx| set_factory(Some(Rc::new(Nowhere)), cx));
+    settle(ui.cx);
+    let notice = ui.cx.debug_bounds("html-preview-unavailable").unwrap();
+    assert!(notice.size.height > frame.size.height - px(4.));
+}
