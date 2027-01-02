@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # Accessibility (`Pressable`, `A11yExtra`, `Role`).
 claudius-a11y.workspace = true
 # `formatClockTime`'s local time ("done 2:15 PM").

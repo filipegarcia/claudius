@@ -19,6 +19,8 @@ name = "frames"
 required-features = ["bench"]
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # Only with `bench` (see above).
 gpui = { package = "gpui-pre", version = "=0.3.12", optional = true, features = ["bench-support"] }
 criterion = { version = "0.8.2", optional = true, default-features = false }

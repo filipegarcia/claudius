@@ -163,20 +163,9 @@ impl Patch {
     }
 }
 
-/// `Date.prototype.toLocaleTimeString()` in en-US: `9:05:07 PM`.
+/// `Date.prototype.toLocaleTimeString()` in the user's language, en-US: `9:05:07 PM`.
 pub fn locale_time<Tz: chrono::TimeZone>(at_ms: f64, tz: &Tz) -> String {
-    use chrono::Timelike as _;
-    match tz.timestamp_millis_opt(at_ms as i64).single() {
-        Some(t) => {
-            let h = match t.hour() % 12 {
-                0 => 12,
-                h => h,
-            };
-            let ap = if t.hour() < 12 { "AM" } else { "PM" };
-            format!("{h}:{:02}:{:02} {ap}", t.minute(), t.second())
-        }
-        None => "Invalid Date".into(),
-    }
+    claudius_locale::at(at_ms, tz, claudius_locale::Style::Time)
 }
 
 /// What the menu and its trigger show.

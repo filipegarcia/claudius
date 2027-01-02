@@ -6,9 +6,10 @@
 //! rows' size label (page.tsx:351) and the Resolved button's
 //! `toLocaleString()` (page.tsx:155).
 
-use chrono::{Datelike as _, TimeZone};
+use chrono::TimeZone;
 use claudius_agent::js;
 use claudius_core::{js_date, js_string};
+use claudius_locale::Style;
 use serde_json::Value;
 
 pub use claudius_core::claudemd::{
@@ -539,22 +540,10 @@ pub fn size_label(size: f64) -> String {
     format!("{}K", js::number_to_string(js_round(size / 100.0) / 10.0))
 }
 
-/// `n.toLocaleString()` in en-US for the Resolved button's count: groups
-/// of three with `,` (the count is a whole number; anything else is
-/// written as `String(n)`).
+/// `n.toLocaleString()` for the Resolved button's count, in the user's
+/// language.
 pub fn locale_int(n: f64) -> String {
-    if !n.is_finite() || n.fract() != 0.0 || n.abs() >= 1e21 {
-        return js::number_to_string(n);
-    }
-    let digits = format!("{}", n.abs() as u128);
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0.0 { format!("-{out}") } else { out }
+    claudius_locale::number(n)
 }
 
 /// The Resolved / Editor toggle's label (page.tsx:155).
@@ -576,7 +565,7 @@ pub enum Stamp<'a> {
 
 /// `fmtModified(input)` (page.tsx:581) at `now_ms`: `—` for none (`0`,
 /// NaN, `""`) or an unreadable date, `just now`, `5m ago`, `3h ago`,
-/// `2d ago`, then the en-US local date (`12/6/2026`).
+/// `2d ago`, then the local date (`12/6/2026`).
 pub fn fmt_modified<Tz: TimeZone>(tz: &Tz, input: Stamp<'_>, now_ms: f64) -> String {
     let ms = match input {
         Stamp::Ms(ms) if ms == 0.0 || ms.is_nan() => return DASH.into(),
@@ -604,15 +593,9 @@ pub fn fmt_modified<Tz: TimeZone>(tz: &Tz, input: Stamp<'_>, now_ms: f64) -> Str
     }
 }
 
-/// `new Date(ms).toLocaleDateString()` in en-US: `11/26/2026`.
+/// `new Date(ms).toLocaleDateString()` in the user's language, en-US: `11/26/2026`.
 pub fn locale_date<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    if !ms.is_finite() || ms.abs() > 8.64e15 {
-        return "Invalid Date".into();
-    }
-    match tz.timestamp_millis_opt(ms as i64).single() {
-        Some(d) => format!("{}/{}/{}", d.month(), d.day(), d.year()),
-        None => "Invalid Date".into(),
-    }
+    claudius_locale::at(ms, tz, Style::Date)
 }
 
 /// `Date.now()`.

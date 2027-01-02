@@ -807,37 +807,9 @@ pub fn format_installs(n: f64) -> String {
     }
 }
 
-/// `n.toLocaleString()` in en-US: the integer part grouped by threes, at
-/// most three decimals (rounded half away from zero), trailing zeros
-/// dropped.
+/// `n.toLocaleString()` in the user's language, en-US: `1,234.5`.
 pub fn to_locale_string(n: f64) -> String {
-    if n.is_nan() {
-        return "NaN".into();
-    }
-    if n.is_infinite() {
-        return if n < 0.0 { "-\u{221e}" } else { "\u{221e}" }.into();
-    }
-    let neg = n < 0.0;
-    let fixed = to_fixed(n.abs(), 3);
-    let (int, frac) = fixed.split_once('.').unwrap_or((&fixed, ""));
-    let frac = frac.trim_end_matches('0');
-    let mut grouped = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    let body = if frac.is_empty() {
-        grouped
-    } else {
-        format!("{grouped}.{frac}")
-    };
-    if neg && body != "0" {
-        format!("-{body}")
-    } else {
-        body
-    }
+    claudius_locale::number(n)
 }
 
 // ---- plugin-ref-lint.ts: lintPluginRef ---------------------------------------------

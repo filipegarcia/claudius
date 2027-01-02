@@ -173,6 +173,8 @@ fn main() -> anyhow::Result<()> {
     claudius_core::advisor::follow_clock();
     // Before any thread or child: the engine's chats run in this process.
     claudius_agent::fd_limit::raise();
+    // The language dates and numbers are written in (GF492).
+    claudius_locale::set(&claudius_locale::system());
     // `--smoke` (U21c2w2c): CI's launch check, over the fixture; never on
     // macOS, where its window would open on the user's screen.
     let smoke = match claudius_app::smoke::parse(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
@@ -421,8 +423,6 @@ fn main() -> anyhow::Result<()> {
                     Err(e) => eprintln!("claudius-app: no SIGINT / SIGTERM handler: {e:#}"),
                 }
             }
-            // Every session ends with the app, its CLI with it.
-            let engine = backend.clone();
             // What a quit cuts off (GF854).
             if let Some(mgr) = backend
                 .as_ref()
@@ -439,6 +439,8 @@ fn main() -> anyhow::Result<()> {
                 #[cfg(target_os = "macos")]
                 claudius_app::at_work::dock_quit::listen(cx);
             }
+            // Every session ends with the app, its CLI with it.
+            let engine = backend.clone();
             let stop = move || {
                 if let Some(b) = engine {
                     b.quit();
@@ -756,9 +758,9 @@ fn main() -> anyhow::Result<()> {
                     s.set_hooks_data(hooks, cx);
                     s.set_memory_data(memory, cx);
                     s.set_agents_data(agents, cx);
+                    s.tell_cut_off(cx);
                     s.set_pill_settings(settings.clone(), cx);
                     s.set_deep_links(deep_links_rx, cx);
-                    s.tell_cut_off(cx);
                     s.set_settings_data(settings.clone(), String::new(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.

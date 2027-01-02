@@ -159,15 +159,7 @@ pub fn set_model_window(
 
 /// `n.toLocaleString()` (en-US) for a whole number: `100,000`.
 pub fn locale_int(n: f64) -> String {
-    let s = claudius_agent::js::number_to_string(n.trunc().abs());
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    if n < 0.0 { format!("-{out}") } else { out }
+    claudius_locale::number(n.trunc())
 }
 
 /// The field's description (page.tsx:2265).
@@ -226,17 +218,5 @@ pub fn warning_text(kind: Warning, current: Option<&Value>, per_model: bool) -> 
 
 /// `n.toLocaleString()` (en-US): grouped, at most three decimals.
 fn locale_number(n: f64) -> String {
-    if n.fract() == 0.0 {
-        return locale_int(n);
-    }
-    let rounded = (n * 1000.0).round() / 1000.0;
-    let text = claudius_agent::js::number_to_string(rounded.abs());
-    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let grouped = locale_int(int.parse::<f64>().unwrap_or(0.0));
-    let sign = if n < 0.0 { "-" } else { "" };
-    if frac.is_empty() {
-        format!("{sign}{grouped}")
-    } else {
-        format!("{sign}{grouped}.{frac}")
-    }
+    claudius_locale::number(n)
 }

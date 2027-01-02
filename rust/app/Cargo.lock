@@ -1207,6 +1207,7 @@ dependencies = [
  "claudius-gpui-theme",
  "claudius-hooks",
  "claudius-keybindings",
+ "claudius-locale",
  "claudius-mcp",
  "claudius-memory",
  "claudius-notifications",
@@ -1262,6 +1263,7 @@ dependencies = [
  "claudius-agent",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-overlays",
  "claudius-theme",
  "claudius-transport",
@@ -1314,6 +1316,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-theme",
  "claudius-webview",
  "criterion",
@@ -1362,6 +1365,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-select",
  "claudius-theme",
  "claudius-transport",
@@ -1468,6 +1472,7 @@ dependencies = [
  "claudius-agent",
  "claudius-core",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-theme",
  "claudius-transport",
  "futures",
@@ -1570,6 +1575,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-theme",
  "claudius-transport",
  "futures",
@@ -1647,6 +1653,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudius-locale"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "serde_json",
+ "sys-locale",
+]
+
+[[package]]
 name = "claudius-mcp"
 version = "0.1.0"
 dependencies = [
@@ -1682,6 +1699,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-select",
  "claudius-theme",
  "claudius-transport",
@@ -1740,6 +1758,7 @@ dependencies = [
  "claudius-core",
  "claudius-git",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-theme",
  "claudius-transport",
  "futures",
@@ -1766,6 +1785,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-overlays",
  "claudius-status",
  "claudius-theme",
@@ -1790,6 +1810,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-theme",
  "claudius-transport",
  "futures",
@@ -1813,6 +1834,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-select",
  "claudius-theme",
  "claudius-transport",
@@ -1869,6 +1891,7 @@ dependencies = [
  "claudius-agent",
  "claudius-core",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-overlays",
  "claudius-theme",
  "claudius-transport",
@@ -1895,6 +1918,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-panels",
  "claudius-select",
  "claudius-status",
@@ -1982,6 +2006,7 @@ version = "0.1.0"
 dependencies = [
  "claudius-agent",
  "claudius-core",
+ "claudius-locale",
  "claudius-transport",
  "futures",
  "serde_json",
@@ -2025,6 +2050,7 @@ dependencies = [
  "claudius-context-menu",
  "claudius-core",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-theme",
  "futures",
  "gpui-kit",
@@ -2108,6 +2134,7 @@ dependencies = [
  "claudius-cost",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-locale",
  "claudius-select",
  "claudius-theme",
  "claudius-transport",

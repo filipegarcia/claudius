@@ -530,16 +530,13 @@ pub fn denials_from_json(body: &Value) -> Vec<RecentDenial> {
 }
 
 /// `new Date(at).toLocaleTimeString([], { hour: "2-digit", minute:
-/// "2-digit" })` in en-US (page.tsx:344): `02:05 PM`.
+/// "2-digit" })` in the user's language, en-US (page.tsx:344): `02:05 PM`.
 pub fn denial_time<Tz: chrono::TimeZone>(at: Option<f64>, tz: &Tz) -> String {
-    // `Date` holds ±8.64e15 ms.
-    let Some(ms) = at.filter(|ms| ms.is_finite() && ms.abs() <= 8.64e15) else {
-        return "Invalid Date".into();
-    };
-    match tz.timestamp_millis_opt(ms.trunc() as i64).single() {
-        Some(t) => t.naive_local().format("%I:%M %p").to_string(),
-        None => "Invalid Date".into(),
-    }
+    claudius_locale::at(
+        at.unwrap_or(f64::NAN),
+        tz,
+        claudius_locale::Style::HourMinute2,
+    )
 }
 
 /// The live session the page reads denials from (page.tsx:73-75): an

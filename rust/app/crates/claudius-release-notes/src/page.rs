@@ -3,7 +3,7 @@
 //! `ReleaseNoteSection` (components/updater/ReleaseNoteSection.tsx) prints
 //! for one release.
 
-use chrono::{Datelike as _, Local};
+use chrono::Local;
 
 use crate::notes::{ReleaseNote, compare_versions, filter_release_notes, is_new_since};
 
@@ -208,18 +208,8 @@ where
         return String::new();
     };
     match tz.timestamp_millis_opt(ms).single() {
-        Some(t) => format!("{} {}", t.format("%b %-d,"), era_year(t.year())),
+        Some(t) => claudius_locale::format(&t, claudius_locale::Style::DayYear),
         None => String::new(),
-    }
-}
-
-/// The year as en-US prints it: unpadded, and before year 1 the era's
-/// year with no era (proleptic year 0 prints `1`, -1 prints `2`).
-fn era_year(y: i32) -> i64 {
-    if y > 0 {
-        i64::from(y)
-    } else {
-        1 - i64::from(y)
     }
 }
 

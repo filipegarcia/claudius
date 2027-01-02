@@ -230,25 +230,9 @@ pub fn format_relative(now: f64, ts: f64) -> String {
     format!("{}d", js::number_to_string((delta / 86_400_000.).floor()))
 }
 
-/// `new Date(ms).toLocaleString()` in en-US (`12/6/2026, 11:10:36 PM`).
+/// `new Date(ms).toLocaleString()` in the user's language, en-US (`12/6/2026, 11:10:36 PM`).
 pub fn locale_string<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String {
-    use chrono::{Datelike as _, Timelike as _};
-    if !ms.is_finite() || ms.abs() > 8.64e15 {
-        return "Invalid Date".into();
-    }
-    let Some(d) = tz.timestamp_millis_opt(ms.floor() as i64).single() else {
-        return "Invalid Date".into();
-    };
-    let (pm, h) = d.hour12();
-    format!(
-        "{}/{}/{}, {h}:{:02}:{:02} {}",
-        d.month(),
-        d.day(),
-        d.year(),
-        d.minute(),
-        d.second(),
-        if pm { "PM" } else { "AM" }
-    )
+    claudius_locale::at(ms, tz, claudius_locale::Style::DateTime)
 }
 
 /// A member row's stats label (AdminPanel.tsx:620).

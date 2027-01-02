@@ -1,6 +1,6 @@
 //! SpendOverview's number and date formats, each as the TS writes it
 //! (`fmtUsd`, `fmtAxisUsd`, `trailingDays`, `fmtDay`), and the value axis'
-//! ticks as recharts picks them (`getNiceTickValues`). Dates are en-US in
+//! ticks as recharts picks them (`getNiceTickValues`). Dates are in
 //! the local zone (`toLocale…` with no locale, as the desktop app runs).
 
 use chrono::{Datelike as _, Days, NaiveDate, TimeZone};
@@ -145,16 +145,8 @@ pub fn fmt_day(date: &str) -> String {
     else {
         return "Invalid Date".into();
     };
-    const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    format!(
-        "{}, {} {}",
-        WEEKDAYS[day.weekday().num_days_from_monday() as usize],
-        MONTHS[day.month0() as usize],
-        day.day()
-    )
+    let noon = day.and_hms_opt(12, 0, 0).unwrap_or_default().and_utc();
+    claudius_locale::format(&noon, claudius_locale::Style::WeekdayDay)
 }
 
 // ---- recharts' nice ticks -------------------------------------------------------

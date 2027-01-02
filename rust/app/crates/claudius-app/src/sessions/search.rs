@@ -2,11 +2,12 @@
 //! `lib/shared/session-search.ts` (the ranked name search),
 //! `lib/shared/session-search-older.ts` (what a no-match search does next),
 //! `lib/shared/session-pagination.ts` (the page size), and the page's own
-//! `fmtRelative` / `fmtBytes`, with the en-US `toLocale*String` forms the
+//! `fmtRelative` / `fmtBytes`, with the `toLocale*String` forms the
 //! one-session page prints. `tests/sessions_golden.rs` replays the TS
 //! recording (`rust/scripts/sessions-page-golden.mjs`).
 
-use chrono::{DateTime, Datelike as _, TimeZone, Timelike as _};
+use chrono::TimeZone;
+use claudius_locale::Style;
 
 /// `SESSION_PAGE_SIZE`: the first page, and each "Load more".
 pub const SESSION_PAGE_SIZE: u32 = 200;
@@ -281,50 +282,17 @@ pub fn fmt_bytes(n: Option<f64>) -> String {
     }
 }
 
-fn at<Tz: TimeZone>(tz: &Tz, ms: f64) -> Option<DateTime<Tz>> {
-    if !ms.is_finite() {
-        return None;
-    }
-    tz.timestamp_millis_opt(ms as i64).single()
-}
-
-/// `new Date(ms).toLocaleDateString()` in en-US: `11/26/2026`.
+/// `new Date(ms).toLocaleDateString()` in the user's language, en-US: `11/26/2026`.
 pub fn locale_date<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    match at(tz, ms) {
-        Some(d) => format!("{}/{}/{}", d.month(), d.day(), d.year()),
-        None => "Invalid Date".into(),
-    }
+    claudius_locale::at(ms, tz, Style::Date)
 }
 
-/// `new Date(ms).toLocaleString()` in en-US: `11/26/2026, 8:00:00 PM`.
+/// `new Date(ms).toLocaleString()` in the user's language, en-US: `11/26/2026, 8:00:00 PM`.
 pub fn locale_string<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    let Some(d) = at(tz, ms) else {
-        return "Invalid Date".into();
-    };
-    let (pm, h) = d.hour12();
-    format!(
-        "{}/{}/{}, {h}:{:02}:{:02} {}",
-        d.month(),
-        d.day(),
-        d.year(),
-        d.minute(),
-        d.second(),
-        if pm { "PM" } else { "AM" }
-    )
+    claudius_locale::at(ms, tz, Style::DateTime)
 }
 
-/// A whole number's `toLocaleString()` in en-US: `12,345`.
+/// A whole number's `toLocaleString()` in the user's language, en-US: `12,345`.
 pub fn locale_number(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 {
-        out.insert(0, '-');
-    }
-    out
+    claudius_locale::number(n as f64)
 }

@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # `JSON.parse` (V8's SyntaxError text), `JSON.stringify`, `String(v)`,
 # `Number#toString` and JS `trim` / `\s`.
 claudius-agent.workspace = true

@@ -24,6 +24,7 @@ members = [
     "crates/claudius-gpui-theme",
     "crates/claudius-hooks",
     "crates/claudius-keybindings",
+    "crates/claudius-locale",
     "crates/claudius-mcp",
     "crates/claudius-memory",
     "crates/claudius-notifications",
@@ -146,6 +147,8 @@ claudius-server = { path = "../crates/claudius-server" }
 claudius-transport = { path = "../crates/claudius-transport" }
 tokio = { version = "1", features = ["full"] }
 claudius-gpui-theme = { path = "crates/claudius-gpui-theme" }
+# Dates, clock times and grouped numbers in the user's language (GF492).
+claudius-locale = { path = "crates/claudius-locale" }
 # The overlays (U10a): the Overlay frame, the command palette, the help and
 # keyboard cheatsheet overlays.
 claudius-overlays = { path = "crates/claudius-overlays" }

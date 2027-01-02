@@ -24,61 +24,9 @@ pub const MCP_INSTRUCTIONS_NOTE: &str =
 /// The "unused 7d" badge's `title` (ContextOverlay.tsx:370).
 pub const UNUSED_TITLE: &str = "Not invoked in the last 7 days \u{2014} a prune candidate";
 
-/// `Number.prototype.toLocaleString()` in en-US (`Intl.NumberFormat`'s
-/// defaults, as the bar's tooltips print the token counts): the shortest
-/// decimal that round-trips (what ICU starts from), rounded half away from
-/// zero to at most three fraction digits, trailing zeros dropped, the whole
-/// part in groups of three with `,`; `NaN`, `∞`, and a `-` on any negative
-/// (`-0` too).
+/// `n.toLocaleString()` in the user's language, en-US: `1,234.5`.
 pub fn locale_number(n: f64) -> String {
-    if n.is_nan() {
-        return "NaN".into();
-    }
-    let sign = if n.is_sign_negative() { "-" } else { "" };
-    let a = n.abs();
-    if a.is_infinite() {
-        return format!("{sign}\u{221e}");
-    }
-    // Rust's `Display` for `f64` is the shortest round-trip, never in
-    // exponent form.
-    let shortest = format!("{a}");
-    let (int, frac) = shortest.split_once('.').unwrap_or((&shortest, ""));
-    let mut digits: Vec<u8> = int.bytes().chain(frac.bytes().take(3)).collect();
-    let mut scale = frac.len().min(3);
-    if frac.len() > 3 && frac.as_bytes()[3] >= b'5' {
-        // Half away from zero: carry the one up.
-        let mut i = digits.len();
-        loop {
-            if i == 0 {
-                digits.insert(0, b'1');
-                break;
-            }
-            i -= 1;
-            if digits[i] == b'9' {
-                digits[i] = b'0';
-            } else {
-                digits[i] += 1;
-                break;
-            }
-        }
-    }
-    while scale > 0 && digits.last() == Some(&b'0') {
-        digits.pop();
-        scale -= 1;
-    }
-    let (int, frac) = digits.split_at(digits.len() - scale);
-    let mut out = String::from(sign);
-    for (i, d) in int.iter().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(char::from(*d));
-    }
-    if !frac.is_empty() {
-        out.push('.');
-        out.extend(frac.iter().map(|d| char::from(*d)));
-    }
-    out
+    claudius_locale::number(n)
 }
 
 /// `Number.prototype.toFixed(digits)`: the exact value rounded to `digits`

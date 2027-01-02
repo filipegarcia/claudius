@@ -12,6 +12,8 @@ name = "claudius-app"
 path = "src/main.rs"
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # VoiceOver and the keyboard (U22d): the shell's pressable controls,
 # landmarks and the probe.
 claudius-a11y.workspace = true

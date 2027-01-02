@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # `formatReset`'s / the stale card's local time ("Sun 3:00 AM").
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Accessibility (`Pressable`, `A11yExtra`, `Role`).

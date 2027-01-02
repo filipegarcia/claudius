@@ -13,7 +13,7 @@
 use std::cmp::Ordering;
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Datelike as _, TimeZone, Timelike as _};
+use chrono::TimeZone;
 use claudius_agent::js;
 use icu_collator::options::CollatorOptions;
 use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
@@ -457,7 +457,7 @@ pub fn linkify_urls(body: &str) -> Vec<Segment> {
 
 /// `formatTime(ts)` (Message.tsx:178) at `now`: `now` under a minute, `Nm`
 /// under an hour, `Nh` under a day, else `toLocaleString(undefined, {month:
-/// "short", day: "numeric", hour: "2-digit", minute: "2-digit"})` in en-US
+/// "short", day: "numeric", hour: "2-digit", minute: "2-digit"})` in the user's language, en-US
 /// (`Dec 6, 04:05 PM`).
 pub fn format_time<Tz: TimeZone>(now: f64, ts: f64, tz: &Tz) -> String {
     let delta = now - ts;
@@ -470,27 +470,7 @@ pub fn format_time<Tz: TimeZone>(now: f64, ts: f64, tz: &Tz) -> String {
     if delta < 86_400_000. {
         return format!("{}h", (delta / 3_600_000.).floor());
     }
-    let Some(d) = at(tz, ts) else {
-        return "Invalid Date".into();
-    };
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let (pm, h) = d.hour12();
-    format!(
-        "{} {}, {h:02}:{:02} {}",
-        MONTHS[d.month0() as usize],
-        d.day(),
-        d.minute(),
-        if pm { "PM" } else { "AM" }
-    )
-}
-
-fn at<Tz: TimeZone>(tz: &Tz, ms: f64) -> Option<DateTime<Tz>> {
-    if !ms.is_finite() || ms.abs() > 8.64e15 {
-        return None;
-    }
-    tz.timestamp_millis_opt(ms.floor() as i64).single()
+    claudius_locale::at(ts, tz, claudius_locale::Style::DayHourMinute)
 }
 
 static MEMBER_COLLATOR: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {

@@ -4,6 +4,7 @@
 //! "Earlier in this session" (:1019), Recent (:1078), the Tools section
 //! (:845), `RecentEdits.tsx` and `ScheduledLoops.tsx`.
 
+use claudius_locale::Style;
 use std::collections::HashSet;
 
 use claudius_agent::js;
@@ -488,33 +489,15 @@ pub struct LoopRow {
     pub title: String,
 }
 
-/// `new Date(ms).toLocaleString()` in en-US: `11/27/2026, 4:05:00 AM`.
-pub fn locale_date_time<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    if !ms.is_finite() {
-        return "Invalid Date".into();
-    }
-    match tz.timestamp_millis_opt(ms as i64).single() {
-        Some(at) => at.format("%-m/%-d/%Y, %-I:%M:%S %p").to_string(),
-        None => "Invalid Date".into(),
-    }
+/// `new Date(ms).toLocaleString()` in the user's language, en-US: `11/27/2026, 4:05:00 AM`.
+pub fn locale_date_time<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String {
+    claudius_locale::at(ms, tz, Style::DateTime)
 }
 
 /// `new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" })`
-/// in en-US: `Dec 27`.
-pub fn short_month_day<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    if !ms.is_finite() {
-        return "Invalid Date".into();
-    }
-    match tz.timestamp_millis_opt(ms as i64).single() {
-        Some(at) => at.format("%b %-d").to_string(),
-        None => "Invalid Date".into(),
-    }
+/// in the user's language, en-US: `Dec 27`.
+pub fn short_month_day<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String {
+    claudius_locale::at(ms, tz, Style::Day)
 }
 
 pub fn loop_row<Tz: chrono::TimeZone>(
