@@ -43,7 +43,7 @@ use gpui_kit::{
 use super::block_flow::{self, Flow};
 use super::html_frame;
 use super::pre_wrap::PreWrapText;
-use super::preview_view::{Loaded, picture_height, want};
+use super::preview_view::{Loaded, picture_height, place, want};
 use super::{
     Colors, TranscriptView, a, h, icon, kb, key_scroll, spinning_icon, step, text_px, tip,
 };
@@ -359,7 +359,8 @@ fn file_picture(loaded: Loaded, file_name: &str, c: &Colors) -> AnyElement {
                 .with_fallback(broken)
                 .into_any_element()
         }
-        Loaded::Loading | Loaded::Resting(..) => div().into_any_element(),
+        Loaded::Loading(size) => place(size, px(320.)),
+        Loaded::Resting(..) => div().into_any_element(),
         Loaded::Failed => broken(),
     }
 }

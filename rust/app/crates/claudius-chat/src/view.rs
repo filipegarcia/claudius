@@ -644,6 +644,8 @@ pub struct TranscriptView {
     shown: bool,
     /// [`preview_view::DECODED_BYTES`], but in the tests.
     picture_bytes: usize,
+    /// [`preview_view::FILE_BYTES`], but in the tests.
+    file_bytes: usize,
     ticks: usize,
     /// Whether the last draw had a row that the tick changes ([`ticks`]).
     tick_drawn: bool,
@@ -822,6 +824,7 @@ impl TranscriptView {
             ticker: None,
             shown: true,
             picture_bytes: preview_view::DECODED_BYTES,
+            file_bytes: preview_view::FILE_BYTES,
             ticks: 0,
             tick_drawn: false,
             rows_built: 0,
@@ -1258,6 +1261,26 @@ impl TranscriptView {
         self.picture_bytes = bytes;
     }
 
+    /// Other limits for the picture files and for the text of the parsed
+    /// blocks (for the tests).
+    pub fn set_kept_bytes(&mut self, files: usize, text: usize) {
+        self.file_bytes = files;
+        self.md.set_text_bytes(text);
+    }
+
+    /// The bytes of the picture files the view holds (for the tests).
+    pub fn picture_file_bytes(&self) -> usize {
+        preview_view::lock(&self.previews).file_bytes()
+    }
+
+    /// How many texts of the rows' last layouts are kept (for the tests).
+    pub fn laid_out_texts(&self) -> usize {
+        self.hook_reasons.len()
+            + self.pre_wraps.len()
+            + self.plain_fallbacks.len()
+            + self.pill_find_highlights.len()
+    }
+
     /// The decoded pictures the view holds (for the tests).
     pub fn decoded_pictures(&self) -> Vec<Arc<gpui_kit::RenderImage>> {
         let store = preview_view::lock(&self.previews);
@@ -1562,8 +1585,8 @@ impl TranscriptView {
 
     /// Whether the host shows the view (GF647). One kept for its tab's
     /// return has no timer, records no tip and lets go of its decoded
-    /// pictures; it still reads its session, so its first frame back is
-    /// current.
+    /// pictures and of the parsed texts that weren't on screen (GP08); it
+    /// still reads its session, so its first frame back is current.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown == shown {
             return;
@@ -1571,7 +1594,9 @@ impl TranscriptView {
         self.shown = shown;
         if !shown {
             preview_view::lock(&self.previews).rest();
-            self.md.free_pictures();
+            self.md.rest(cx);
+            self.a11y.clear();
+            self.forget_layouts();
             self.thumbs.clear();
             // Its page or tab unmounted: nothing is left for an Escape to
             // close (GF640).
@@ -1582,6 +1607,14 @@ impl TranscriptView {
         self.sync_ticker(cx);
         self.spinner_shown(shown, cx);
         cx.notify();
+    }
+
+    /// The rows drawn next put theirs back.
+    fn forget_layouts(&mut self) {
+        self.hook_reasons.clear();
+        self.pre_wraps.clear();
+        self.plain_fallbacks.clear();
+        self.pill_find_highlights.clear();
     }
 
     /// See [`Self::set_shown`].
@@ -4932,11 +4965,12 @@ impl Render for TranscriptView {
             .size_full()
             .bg(h(c.background))
             .text_color(h(c.foreground));
-        preview_view::lock(&self.previews).start_frame(self.picture_bytes);
+        preview_view::lock(&self.previews).start_frame(self.picture_bytes, self.file_bytes);
         if self.transcript.placeholder != Placeholder::List {
             self.md.evict(cx);
             return root.child(self.placeholder(&c, window, cx)).a11y();
         }
+        self.forget_layouts();
         self.splash_gone();
         self.keep_reading_place();
         self.unparsed.borrow_mut().clear();

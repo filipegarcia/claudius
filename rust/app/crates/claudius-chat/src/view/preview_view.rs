@@ -107,7 +107,8 @@ pub type ImageLoader = Arc<dyn Fn(&str) -> oneshot::Receiver<Option<Fetched>> + 
 /// A preview URL's image.
 #[derive(Clone)]
 pub(super) enum Loaded {
-    Loading,
+    /// With its size, when it was here before.
+    Loading(Option<(f32, f32)>),
     /// Decoded, with its intrinsic size.
     Ready(Picture, (f32, f32)),
     /// As fetched, while it isn't on screen.
@@ -122,6 +123,9 @@ pub(super) enum Loaded {
 pub(super) struct PreviewStore {
     toggled: HashSet<(String, usize)>,
     images: HashMap<String, Entry>,
+    /// The sizes of the files let go ([`FILE_BYTES`]), by URL: their places
+    /// don't move while they are fetched again.
+    sizes: HashMap<String, (f32, f32)>,
     /// The HTML previews' remote content, by frame key (GF459).
     pub(super) remote: HashMap<String, super::html_frame::Remote>,
     /// Whether the last draw had an HTML preview open.
@@ -158,6 +162,15 @@ impl Entry {
         })
     }
 
+    /// Its file's bytes, and its size.
+    fn file(&self) -> Option<(usize, (f32, f32))> {
+        match &self.loaded {
+            Loaded::Ready(picture, size) => Some((picture.image().bytes().len(), *size)),
+            Loaded::Resting(image, size) => Some((image.bytes().len(), *size)),
+            Loaded::Loading(_) | Loaded::Failed => None,
+        }
+    }
+
     fn rest(&mut self) {
         if let Loaded::Ready(picture, size) = &self.loaded {
             self.loaded = Loaded::Resting(picture.image().clone(), *size);
@@ -168,6 +181,10 @@ impl Entry {
 /// How much a chat's decoded pictures may take before those scrolled away
 /// rest (GF1122): about nine screens of a 5K display.
 pub(super) const DECODED_BYTES: usize = 512 << 20;
+
+/// How much a chat's picture files may take before those scrolled away are
+/// let go (GP08), to be fetched again.
+pub(super) const FILE_BYTES: usize = 128 << 20;
 
 pub(super) type Store = Arc<Mutex<PreviewStore>>;
 
@@ -187,7 +204,7 @@ impl PreviewStore {
     /// Whether `url` was fetched (ready or failed), for the tests.
     pub(super) fn settled(&self, url: &str) -> Option<bool> {
         match self.images.get(url)?.loaded {
-            Loaded::Loading => None,
+            Loaded::Loading(_) => None,
             Loaded::Ready(..) | Loaded::Resting(..) => Some(true),
             Loaded::Failed => Some(false),
         }
@@ -200,10 +217,44 @@ impl PreviewStore {
         })
     }
 
-    /// Keeps the files and lets go of the decoded pictures.
+    /// Lets go of the decoded pictures, and of the files that weren't on
+    /// screen.
     pub(super) fn rest(&mut self) {
         for entry in self.images.values_mut() {
             entry.rest();
+        }
+        self.drop_files(0, self.frame);
+    }
+
+    /// The bytes of the files it holds (for the tests).
+    pub(super) fn file_bytes(&self) -> usize {
+        let files = self.images.values().filter_map(Entry::file);
+        files.map(|(bytes, _)| bytes).sum()
+    }
+
+    /// Past `limit` bytes of files, those drawn longest ago go, but none of
+    /// the frame `last`'s. A `data:` URL has its file in the chat's text.
+    fn drop_files(&mut self, limit: usize, last: u64) {
+        let mut total = self.file_bytes();
+        if total <= limit {
+            return;
+        }
+        let mut held: Vec<_> = self
+            .images
+            .iter()
+            .filter(|(_, e)| e.used != last)
+            .filter_map(|(url, e)| Some((e.used, url.clone(), e.file()?)))
+            .collect();
+        held.sort_unstable_by_key(|(used, ..)| *used);
+        for (_, url, (bytes, size)) in held {
+            if total <= limit {
+                break;
+            }
+            total -= bytes;
+            self.images.remove(&url);
+            if !url.starts_with("data:") {
+                self.sizes.insert(url, size);
+            }
         }
     }
 
@@ -220,9 +271,10 @@ impl PreviewStore {
 
     /// Starts a frame: past `limit` bytes of decoded pictures, those drawn
     /// longest ago rest. The last frame's stay, whatever they take.
-    pub(super) fn start_frame(&mut self, limit: usize) {
+    pub(super) fn start_frame(&mut self, limit: usize, files: usize) {
         let last = self.frame;
         self.frame += 1;
+        self.drop_files(files, last);
         let mut total: usize = self.images.values().map(Entry::decoded_bytes).sum();
         if total <= limit {
             return;
@@ -440,8 +492,9 @@ pub(super) fn want(
     s.fetches += 1;
     let fetch = s.fetches;
     let used = s.frame;
+    let size = s.sizes.get(url).copied();
     let picture = s.images.entry(url.to_owned()).or_insert_with(|| Entry {
-        loaded: Loaded::Loading,
+        loaded: Loaded::Loading(size),
         cards: HashSet::new(),
         landed: 0,
         used,
@@ -752,7 +805,8 @@ fn body(
                         )
                         .into_any_element()
                 }
-                Loaded::Loading | Loaded::Resting(..) => div().into_any_element(),
+                Loaded::Loading(size) => place(size, max_h),
+                Loaded::Resting(..) => div().into_any_element(),
                 Loaded::Failed => broken(),
             };
             let selector = sel("zoom");
@@ -781,6 +835,15 @@ fn body(
             .child(inner)
             .into_any_element(),
     )
+}
+
+/// The place of a picture being fetched, as large as it was before.
+pub(super) fn place(size: Option<(f32, f32)>, max_h: Pixels) -> AnyElement {
+    let size = size.map(|s| picture_height(s, max_h));
+    div()
+        .max_w_full()
+        .when_some(size, |d, (w, hgt)| d.w(px(w)).h(px(hgt)))
+        .into_any_element()
 }
 
 /// The image's drawn size for its `intrinsic` one under `max_h`

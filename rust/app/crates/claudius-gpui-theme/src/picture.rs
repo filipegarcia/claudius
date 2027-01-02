@@ -91,6 +91,8 @@ pub struct Picture(Arc<Shown>);
 
 struct Shown {
     load: Load,
+    /// An SVG made for the size it is drawn at.
+    sized: bool,
     /// The largest scale it was asked for at ([`svg_scale`]); 0 before.
     scale: AtomicU32,
     /// What a window drew.
@@ -132,6 +134,16 @@ impl std::fmt::Debug for Picture {
 impl Picture {
     /// `image`, decoded for `fit` when first drawn.
     pub fn open(image: Arc<Image>, fit: PictureFit, cx: &mut App) -> Self {
+        Self::shown(image, fit, false, cx)
+    }
+
+    /// An SVG already made for the window it is drawn in: not drawn larger
+    /// for its scale.
+    pub fn open_sized(image: Arc<Image>, cx: &mut App) -> Self {
+        Self::shown(image, PictureFit::FULL, true, cx)
+    }
+
+    fn shown(image: Arc<Image>, fit: PictureFit, sized: bool, cx: &mut App) -> Self {
         if !cx.has_global::<Pictures>() {
             Pictures::start(cx);
         }
@@ -146,6 +158,7 @@ impl Picture {
                 image,
                 scale: 1,
             },
+            sized,
             scale: AtomicU32::new(0),
             drawn: Mutex::default(),
             turned: OnceLock::new(),
@@ -177,6 +190,12 @@ impl Picture {
             .get_or_init(|| picture_is_turned(self.0.load.image.bytes()))
     }
 
+    /// How many are held now (for the tests).
+    pub fn count(cx: &App) -> usize {
+        let held = |p: &Pictures| p.by_key.values().filter(|w| w.strong_count() > 0).count();
+        cx.try_global::<Pictures>().map_or(0, held)
+    }
+
     /// What was drawn of it, if anything.
     pub fn drawn(&self) -> Option<Arc<RenderImage>> {
         self.0.lock().clone()
@@ -197,7 +216,7 @@ impl Picture {
         cx: &mut App,
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         let want = match picture_format(self.0.load.image.bytes(), &[]) {
-            Some(ImageFormat::Svg) => svg_scale(window.scale_factor()),
+            Some(ImageFormat::Svg) if !self.0.sized => svg_scale(window.scale_factor()),
             _ => 1,
         };
         let scale = self.0.scale.fetch_max(want, Relaxed).max(want);

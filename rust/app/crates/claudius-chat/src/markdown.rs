@@ -56,6 +56,10 @@ pub const UNFORMATTABLE_NOTE: &str = "Shown as plain text: this message couldn't
 /// Parsed blocks kept (the U00a spike's rows-in-view at 4K, twice over).
 pub const CAPACITY: usize = 128;
 
+/// How much text the parsed blocks kept may have together: a parsed block
+/// takes many times its text (GP08).
+pub const TEXT_BYTES: usize = 1 << 20;
+
 #[derive(PartialEq, Eq)]
 struct AppliedHighlights {
     rendered: RenderedText,
@@ -149,6 +153,8 @@ fn embedded_image(url: &str) -> Option<Image> {
 pub struct MarkdownStats {
     /// States alive now.
     pub live: usize,
+    /// The bytes of their texts.
+    pub text: usize,
     /// States created (each a full parse).
     pub created: usize,
     /// `push_str` appends.
@@ -165,7 +171,12 @@ pub struct MarkdownCache {
     /// comes back waits for its parse.
     heights: HashMap<String, Pixels>,
     tick: u64,
+    /// The tick at the last [`Self::evict`], and the one before: the blocks
+    /// used since the latter are those on screen.
+    frame: u64,
+    drawn: u64,
     capacity: usize,
+    text_bytes: usize,
     stats: MarkdownStats,
 }
 
@@ -200,7 +211,10 @@ impl MarkdownCache {
             entries: HashMap::new(),
             heights: HashMap::new(),
             tick: 0,
+            frame: 0,
+            drawn: 0,
             capacity,
+            text_bytes: TEXT_BYTES,
             stats: MarkdownStats::default(),
         }
     }
@@ -208,8 +222,13 @@ impl MarkdownCache {
     pub fn stats(&self) -> MarkdownStats {
         MarkdownStats {
             live: self.entries.len(),
+            text: self.text(),
             ..self.stats
         }
+    }
+
+    fn text(&self) -> usize {
+        self.entries.values().map(|e| e.text.len()).sum()
     }
 
     pub fn contains(&self, key: &str) -> bool {
@@ -397,11 +416,28 @@ impl MarkdownCache {
         }
     }
 
-    /// Drops the least recently used states past capacity. Called once a
-    /// frame, after the rows rendered, so this frame's never go.
+    /// Drops the least recently used states past capacity, and those off
+    /// screen past [`TEXT_BYTES`]. Called once a frame, after the rows
+    /// rendered, so this frame's never go.
     pub fn evict(&mut self, cx: &App) {
+        // (A frame may draw no text, or from its last picture.)
+        if self.tick > self.frame {
+            self.drawn = std::mem::replace(&mut self.frame, self.tick);
+        }
         let over = self.entries.len().saturating_sub(self.capacity);
-        if over == 0 {
+        self.drop_oldest(over, self.text_bytes, cx);
+    }
+
+    /// Drops every state that isn't on screen.
+    fn rest(&mut self, cx: &App) {
+        self.drop_oldest(0, 0, cx);
+    }
+
+    /// Drops the `over` least recently used states, then those off screen
+    /// until the rest have at most `bytes` of text.
+    fn drop_oldest(&mut self, over: usize, bytes: usize, cx: &App) {
+        let mut text = self.text();
+        if over == 0 && text <= bytes {
             return;
         }
         let mut by_age: Vec<(u64, String)> = self
@@ -410,17 +446,22 @@ impl MarkdownCache {
             .map(|(k, e)| (e.used, k.clone()))
             .collect();
         by_age.sort_unstable();
-        for (_, key) in by_age.into_iter().take(over) {
-            if let Some(e) = self.entries.remove(&key)
-                && e.text.len() > SYNC_PARSE_BYTES
-            {
+        for (i, (used, key)) in by_age.into_iter().enumerate() {
+            if i >= over && (text <= bytes || used > self.drawn) {
+                break;
+            }
+            let Some(e) = self.entries.remove(&key) else {
+                continue;
+            };
+            self.stats.evicted += 1;
+            text -= e.text.len();
+            if e.text.len() > SYNC_PARSE_BYTES {
                 let h = e.state.read(cx).bounds().size.height;
                 if h > px(0.) {
                     self.heights.insert(key, h);
                 }
             }
         }
-        self.stats.evicted += over;
     }
 
     pub fn clear(&mut self) {
@@ -848,14 +889,23 @@ impl MarkdownBlocks {
         self.cache.pictures(key)
     }
 
-    /// The view isn't shown: lets go of the decoded pictures.
-    pub fn free_pictures(&mut self) {
+    /// The view isn't shown: lets go of the decoded pictures, and of all but
+    /// the last screen's blocks and formulas.
+    pub fn rest(&mut self, cx: &App) {
         self.cache.free_pictures();
+        self.cache.rest(cx);
+        self.math_images.rest();
     }
 
-    /// Clears all live parsed states.
+    /// Another limit for the kept blocks' text (the tests; [`TEXT_BYTES`]).
+    pub fn set_text_bytes(&mut self, bytes: usize) {
+        self.cache.text_bytes = bytes;
+    }
+
+    /// Clears all live parsed states, and the formulas drawn of them.
     pub fn clear(&mut self) {
         self.cache.clear();
+        self.math_images.clear();
     }
 
     /// What the cache did (for tests and benchmarks).

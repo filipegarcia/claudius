@@ -18,8 +18,9 @@ use claudius_chat::TranscriptView;
 use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts};
 use claudius_chat::script;
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::picture::Picture;
 use gpui::{
-    Bounds, Entity, Image, Modifiers, Pixels, RenderImage, ScrollDelta, ScrollEvent, ScrollSource,
+    Bounds, Entity, Modifiers, Pixels, RenderImage, ScrollDelta, ScrollEvent, ScrollSource,
     TestAppContext, TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
@@ -299,41 +300,52 @@ fn the_math_turn_typesets_every_formula() {
     assert_eq!(rendered(&view, cx) % 7, 0);
 }
 
-/// What GPUI holds for the formulas seen so far: (in the asset cache, with
-/// atlas tiles), counted over every image the view ever cached.
+/// How many formulas are held, and the drawn ones of `seen` with atlas tiles.
 fn held(
-    seen: &[Arc<Image>],
-    renders: &HashMap<u64, Arc<RenderImage>>,
+    seen: &HashMap<usize, Arc<RenderImage>>,
     cx: &mut VisualTestContext,
-) -> (Vec<u64>, Vec<u64>) {
+) -> (usize, HashSet<usize>) {
     cx.update(|window, cx| {
-        let cached = seen
-            .iter()
-            .filter(|i| i.is_asset_cached(cx))
-            .map(|i| i.id())
-            .collect();
-        let tiled = seen
-            .iter()
-            .filter(|i| {
-                renders
-                    .get(&i.id())
-                    .is_some_and(|r| window.has_image_atlas_entry(r))
-            })
-            .map(|i| i.id())
-            .collect();
-        (cached, tiled)
+        let tiled = seen.iter().filter(|(_, r)| window.has_image_atlas_entry(r));
+        (Picture::count(cx), tiled.map(|(id, _)| *id).collect())
     })
 }
 
-#[test]
-fn scrolling_past_the_cache_frees_the_formulas_it_drops() {
-    const KEPT: usize = 6;
-    let mut app = app();
-    // 24 turns, a display formula in each reply: about three to a screen.
+/// The formulas the view keeps that were drawn.
+fn kept(
+    view: &Entity<TranscriptView>,
+    cx: &mut VisualTestContext,
+) -> HashMap<usize, Arc<RenderImage>> {
+    let pictures = cx.update(|_, cx| view.read(cx).math_images().images());
+    pictures
+        .iter()
+        .filter_map(|p| p.drawn())
+        .map(|r| (r.id.0, r))
+        .collect()
+}
+
+fn wheel(cx: &mut VisualTestContext, by: f32) {
+    cx.simulate_event(ScrollEvent {
+        position: point(px(450.), px(250.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+}
+
+/// `n` turns, a display formula in each reply: about three to a screen of
+/// 500 px.
+fn formulas(
+    app: &mut TestAppContext,
+    n: usize,
+    capacity: usize,
+) -> (Entity<TranscriptView>, &mut VisualTestContext) {
     let src = FixtureTranscripts::new();
     let mut s = script::Script::new("s", DEMO_START_MS);
     s.ready().replay_done();
-    for i in 0..24 {
+    for i in 0..n {
         s.user(&format!("Formula {i}?")).running(true);
         s.text(
             &format!("msg_{i}"),
@@ -345,41 +357,51 @@ fn scrolling_past_the_cache_frees_the_formulas_it_drops() {
     let source: Arc<dyn claudius_chat::TranscriptSource> = Arc::new(src);
     let (view, cx) = app.add_window_view(|_, cx| {
         let v = TranscriptView::new(source, "s", ThemeName::Dark, cx);
-        v.math_images().set_capacity(KEPT);
+        v.math_images().set_capacity(capacity);
         v
     });
     cx.simulate_resize(size(px(900.), px(500.)));
     settle(cx);
-    let mut seen: Vec<Arc<Image>> = Vec::new();
-    let mut renders: HashMap<u64, Arc<RenderImage>> = HashMap::new();
+    (view, cx)
+}
+
+/// GP08: a chat that isn't shown keeps the formulas of its last screens, and
+/// a closed one none.
+#[test]
+fn a_hidden_chat_keeps_few_formulas_and_a_closed_one_none() {
+    let mut app = app();
+    let (view, cx) = formulas(&mut app, 90, 512);
+    for _ in 0..100 {
+        wheel(cx, 300.);
+    }
+    let before = cx.update(|_, cx| Picture::count(cx));
+    assert!(before >= 90, "{before} drawn");
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| v.set_shown(false, cx));
+        window.replace_root(cx, |_, _| gpui::Empty);
+    });
+    settle(cx);
+    assert_eq!(cx.update(|_, cx| Picture::count(cx)), 64, "of {before}");
+    drop(view);
+    settle(cx);
+    assert_eq!(cx.update(|_, cx| Picture::count(cx)), 0);
+}
+
+#[test]
+fn scrolling_past_the_cache_frees_the_formulas_it_drops() {
+    const KEPT: usize = 6;
+    let mut app = app();
+    let (view, cx) = formulas(&mut app, 24, KEPT);
+    let mut seen: HashMap<usize, Arc<RenderImage>> = HashMap::new();
     let mut tiled_ever = 0;
     // From the bottom (where the transcript opens) up to the first turn.
     for _ in 0..30 {
-        cx.update(|window, cx| {
-            for img in view.read(cx).math_images().images() {
-                // Only what GPUI already loaded: fetching would load it.
-                if img.is_asset_cached(cx)
-                    && let Some(r) = img.clone().get_render_image(window, cx)
-                {
-                    renders.entry(img.id()).or_insert(r);
-                }
-                if !seen.iter().any(|s| s.id() == img.id()) {
-                    seen.push(img);
-                }
-            }
-        });
-        let (cached, tiled) = held(&seen, &renders, cx);
-        assert!(cached.len() <= KEPT, "{} images cached", cached.len());
+        seen.extend(kept(&view, cx));
+        let (pictures, tiled) = held(&seen, cx);
+        assert!(pictures <= KEPT, "{pictures} images held");
         assert!(tiled.len() <= KEPT, "{} images in the atlas", tiled.len());
         tiled_ever = tiled_ever.max(tiled.len());
-        cx.simulate_event(ScrollEvent {
-            position: point(px(450.), px(250.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(200.))),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            source: ScrollSource::Pointer,
-        });
-        settle(cx);
+        wheel(cx, 200.);
     }
     assert!(
         at(cx, "math-image", "x_{0}^2 + y_{0}").is_some(),
@@ -392,35 +414,18 @@ fn scrolling_past_the_cache_frees_the_formulas_it_drops() {
     );
     // The check sees tiles: the formulas on screen have them.
     assert!(tiled_ever > 0, "no formula ever had an atlas tile");
-    let kept: HashSet<u64> = cx.update(|_, cx| {
-        let images = view.read(cx).math_images().images();
-        images.iter().map(|i| i.id()).collect()
-    });
-    assert_eq!(kept.len(), KEPT, "the cache is full, and no fuller");
-    let (cached, tiled) = held(&seen, &renders, cx);
-    let dropped: Vec<&Arc<Image>> = seen.iter().filter(|i| !kept.contains(&i.id())).collect();
+    let kept: HashSet<usize> = kept(&view, cx).into_keys().collect();
+    let (pictures, tiled) = held(&seen, cx);
+    assert_eq!(pictures, KEPT, "the cache is full, and no fuller");
+    let dropped: Vec<&usize> = seen.keys().filter(|id| !kept.contains(id)).collect();
     assert!(dropped.len() >= 2 * KEPT, "{} dropped", dropped.len());
-    for img in dropped {
-        assert!(
-            !cached.contains(&img.id()),
-            "a dropped formula is still decoded"
-        );
-        assert!(
-            !tiled.contains(&img.id()),
-            "a dropped formula still has tiles"
-        );
+    for id in dropped {
+        assert!(!tiled.contains(id), "a dropped formula still has tiles");
     }
     // A dropped formula scrolled back into view is drawn again.
     let before = rendered(&view, cx);
     for _ in 0..30 {
-        cx.simulate_event(ScrollEvent {
-            position: point(px(450.), px(250.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(-200.))),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            source: ScrollSource::Pointer,
-        });
-        settle(cx);
+        wheel(cx, -200.);
     }
     image(cx, "x_{23}^2 + y_{23}");
     assert!(rendered(&view, cx) > before);

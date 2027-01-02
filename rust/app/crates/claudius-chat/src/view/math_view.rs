@@ -33,12 +33,13 @@
 //!   global theme's `muted_foreground`), in the text's font, not the math
 //!   font; a display error is not centered.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use claudius_a11y::A11yExt as _;
+use claudius_gpui_theme::picture::Picture;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
@@ -47,7 +48,7 @@ use gpui_kit::component::text::{
 use gpui_kit::{
     AnyElement, App, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, img, px,
+    Window, div, px,
 };
 
 use crate::math::{self, Formula, KATEX_SCALE, Metrics};
@@ -58,6 +59,8 @@ pub(crate) const PARSER_REVISION: u64 = 0x05b1;
 
 /// Rasterized formulas kept (a few screens of math, at two scales).
 const IMAGES: usize = 512;
+/// How many a view that isn't shown keeps, for its first frame back (GP08).
+const RESTING: usize = 64;
 
 /// The plugins' names: the custom nodes', and the tests' selectors
 /// (`math-inline:<tex>`, `math-block:<tex>`, `math-image:<tex>`,
@@ -88,10 +91,11 @@ fn parse(node: &mdast::Node, cx: &MarkdownParseContext<'_>, display: bool) -> Op
 /// The cache key: TeX, display, device px per em, color.
 type Key = (String, bool, u32, [u32; 4]);
 
-/// The images by key, and the keys from least to most recently used.
-type Lru = (HashMap<Key, Arc<Image>>, VecDeque<Key>);
+/// The images by key, each with when it was last used, and the last use.
+type Lru = (HashMap<Key, (Picture, u64)>, u64);
 
-/// Rasterized formulas, least recently used dropped past [`IMAGES`].
+/// Rasterized formulas, least recently used dropped past [`IMAGES`]. What
+/// GPUI holds for one goes with it ([`Picture`]), also when the view goes.
 pub struct MathImages {
     inner: Mutex<Lru>,
     rendered: AtomicUsize,
@@ -116,14 +120,21 @@ impl MathImages {
         self.capacity.store(n.max(1), Ordering::Relaxed);
     }
 
-    /// The cached formulas, least recently used first (the tests).
-    pub fn images(&self) -> Vec<Arc<Image>> {
+    /// The cached formulas (the tests).
+    pub fn images(&self) -> Vec<Picture> {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .1
-            .iter()
-            .filter_map(|k| guard.0.get(k).cloned())
-            .collect()
+        guard.0.values().map(|(p, _)| p.clone()).collect()
+    }
+
+    pub(crate) fn clear(&self) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.0.clear();
+    }
+
+    /// Keeps the [`RESTING`] drawn last.
+    pub(crate) fn rest(&self) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        keep_latest(&mut guard.0, RESTING);
     }
 
     /// The device px per em `tex` is cached at (the tests).
@@ -142,15 +153,9 @@ impl MathImages {
         self.rendered.load(Ordering::Relaxed)
     }
 
-    /// `tex` at `font_px` device px per em in `color`, and the images it
-    /// pushed out of the cache (for [`release`]); an error (shown as the
+    /// `tex` at `font_px` device px per em in `color`; an error (shown as the
     /// source) when RaTeX can't draw it.
-    fn get(
-        &self,
-        f: &Formula,
-        font_px: f32,
-        color: Hsla,
-    ) -> Result<(Arc<Image>, Vec<Arc<Image>>), String> {
+    fn get(&self, f: &Formula, font_px: f32, color: Hsla, cx: &mut App) -> Result<Picture, String> {
         let rgb = color.to_rgb();
         let rgba = [rgb.r, rgb.g, rgb.b, rgb.a];
         let key: Key = (
@@ -160,41 +165,28 @@ impl MathImages {
             rgba.map(f32::to_bits),
         );
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let (map, order) = &mut *guard;
-        if let Some(img) = map.get(&key) {
-            let img = img.clone();
-            if let Some(p) = order.iter().position(|k| *k == key) {
-                let k = order.remove(p).expect("in range");
-                order.push_back(k);
-            }
-            return Ok((img, Vec::new()));
+        let (map, last) = &mut *guard;
+        *last += 1;
+        if let Some((picture, used)) = map.get_mut(&key) {
+            *used = *last;
+            return Ok(picture.clone());
         }
         let svg = math::svg(&f.tex, f.display, f64::from(font_px), rgba)?;
         let img = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        let picture = Picture::open_sized(img, cx);
         self.rendered.fetch_add(1, Ordering::Relaxed);
-        map.insert(key.clone(), img.clone());
-        order.push_back(key);
-        let mut evicted = Vec::new();
-        while order.len() > self.capacity.load(Ordering::Relaxed) {
-            if let Some(old) = order.pop_front().and_then(|k| map.remove(&k)) {
-                evicted.push(old);
-            }
-        }
-        Ok((img, evicted))
+        map.insert(key, (picture.clone(), *last));
+        keep_latest(map, self.capacity.load(Ordering::Relaxed));
+        Ok(picture)
     }
 }
 
-/// Frees what GPUI holds for formulas the cache dropped: the decoded image
-/// in the asset cache (`use_asset` keeps every image it loaded until
-/// `remove_asset`) and its tiles in every window's sprite atlas
-/// (`App::drop_image`). An image whose decode hasn't finished has no tiles;
-/// removing its asset drops the pending load.
-fn release(evicted: Vec<Arc<Image>>, window: &mut Window, cx: &mut App) {
-    for image in evicted {
-        if let Some(render) = image.clone().get_render_image(window, cx) {
-            cx.drop_image(render, Some(window));
-        }
-        image.remove_asset(cx);
+fn keep_latest(map: &mut HashMap<Key, (Picture, u64)>, n: usize) {
+    let over = map.len().saturating_sub(n);
+    if over > 0 {
+        let mut uses: Vec<u64> = map.values().map(|(_, used)| *used).collect();
+        uses.sort_unstable();
+        map.retain(|_, (_, used)| *used > uses[over - 1]);
     }
 }
 
@@ -227,8 +219,7 @@ fn image(
     cx: &mut App,
 ) -> Result<AnyElement, String> {
     let scale = window.scale_factor();
-    let (image, evicted) = images.get(&p.formula, em * scale, color)?;
-    release(evicted, window, cx);
+    let picture = images.get(&p.formula, em * scale, color, cx)?;
     // gpui-base's `InlineMetrics::is_valid` requires `width > 0` and
     // `height > 0` (otherwise it falls back to drawing the TeX as text),
     // so a 0-wide or 0-tall box floors at 1 logical px (U05z7, U05z7a).
@@ -244,7 +235,8 @@ fn image(
         .w(px(w))
         .h(px(h))
         .child(
-            img(image)
+            picture
+                .img()
                 .absolute()
                 .left(px(-left))
                 .top(px(-above))

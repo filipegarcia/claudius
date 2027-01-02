@@ -503,6 +503,208 @@ fn a_chat_s_pictures_keep_to_its_limit() {
     assert!((1..=10).contains(&most), "{most} held at once");
 }
 
+/// GP08: past a chat's limit the files scrolled away are let go too. Scrolled
+/// back to, one is fetched again and its row keeps its height meanwhile.
+#[test]
+fn a_chat_s_picture_files_keep_to_a_limit() {
+    let mut app = app();
+    let mut s = script::Script::new("one", DEMO_START_MS);
+    s.ready().replay_done();
+    for i in 0..40 {
+        s.user("Show me").running(true);
+        s.text(&format!("msg_{i}"), &format!("![p{i}](/tmp/p{i}.svg)"));
+        s.result().running(false);
+    }
+    let src = source(&s.lines());
+    let (view, cx) =
+        app.add_window_view(|_, cx| TranscriptView::new(src, "one", ThemeName::Light, cx));
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    settle(cx);
+    let (quick, fetches) = svg_loader();
+    // Answers once `hold` is off.
+    let hold = Arc::new(Mutex::new(false));
+    let waiting = Arc::new(Mutex::new(Vec::new()));
+    let loader: ImageLoader = {
+        let (hold, waiting) = (hold.clone(), waiting.clone());
+        Arc::new(move |url: &str| {
+            let answer = quick(url);
+            if !*hold.lock().unwrap() {
+                return answer;
+            }
+            let (tx, rx) = oneshot::channel();
+            waiting.lock().unwrap().push((tx, answer));
+            rx
+        })
+    };
+    update(&view, cx, |v, cx| v.set_image_loader(Some(loader), cx));
+    let file = read(&view, cx, |v| v.picture_file_bytes()) / *fetches.lock().unwrap();
+    let scroll = |cx: &mut VisualTestContext, by: f32| {
+        update(&view, cx, |v, cx| {
+            v.list_state().scroll_by(px(by));
+            cx.notify();
+        });
+        read(&view, cx, |v| v.picture_file_bytes()) / file
+    };
+    let all = (0..100).map(|_| scroll(cx, -500.)).max().unwrap();
+    assert!(all >= 38, "{all} files without the limit");
+    assert_eq!(*fetches.lock().unwrap(), 40);
+
+    update(&view, cx, |v, _| v.set_kept_bytes(6 * file, usize::MAX));
+    let most = (0..100).map(|_| scroll(cx, 500.)).max().unwrap();
+    eprintln!("{most} files of {all}");
+    assert!(most <= 10, "{most} files");
+    // Each scrolled back to was fetched once more, and none while on screen.
+    let again = *fetches.lock().unwrap();
+    assert!((60..=80).contains(&again), "{again} fetches");
+    for _ in 0..10 {
+        scroll(cx, 0.);
+    }
+    assert_eq!(*fetches.lock().unwrap(), again);
+
+    // Up to one that was let go, which takes its time.
+    *hold.lock().unwrap() = true;
+    for _ in 0..12 {
+        scroll(cx, -300.);
+    }
+    let heights = |cx: &mut VisualTestContext| {
+        read(&view, cx, |v| {
+            let rows = 0..v.list_state().item_count();
+            rows.filter_map(|i| v.list_state().bounds_for_item(i))
+                .map(|b| (b.origin.y, b.size.height))
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = heights(cx);
+    assert!(!waiting.lock().unwrap().is_empty());
+    for (tx, mut answer) in waiting.lock().unwrap().drain(..) {
+        let _ = tx.send(answer.try_recv().unwrap().flatten());
+    }
+    settle(cx);
+    assert!(!read(&view, cx, |v| v.decoded_pictures()).is_empty());
+    assert_eq!(heights(cx), before);
+}
+
+/// GP08: a text's layout is kept for the rows of the last draw only.
+#[test]
+fn a_chat_keeps_the_layouts_of_the_rows_it_drew() {
+    let mut app = app();
+    let mut s = script::Script::new("one", DEMO_START_MS);
+    s.ready().replay_done();
+    for i in 0..60 {
+        s.user("Quote it").running(true);
+        // Nested too deep to be formatted: shown as plain text.
+        s.text(&format!("msg_{i}"), &format!("{}x{i}", "> ".repeat(70)));
+        s.result().running(false);
+    }
+    let src = source(&s.lines());
+    let (view, cx) =
+        app.add_window_view(|_, cx| TranscriptView::new(src, "one", ThemeName::Light, cx));
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    settle(cx);
+    let mut most = 0;
+    for _ in 0..40 {
+        update(&view, cx, |v, cx| {
+            v.list_state().scroll_by(px(-500.));
+            cx.notify();
+        });
+        most = most.max(read(&view, cx, |v| v.laid_out_texts()));
+    }
+    eprintln!("{most} layouts of 60 texts");
+    assert!((1..=30).contains(&most), "{most} layouts");
+}
+
+/// Twenty turns with a reply of `bytes` each.
+fn long_replies(bytes: usize) -> Arc<FixtureTranscripts> {
+    let mut s = script::Script::new("one", DEMO_START_MS);
+    s.ready().replay_done();
+    for i in 0..20 {
+        s.user("Write").running(true);
+        let line = format!("Reply {i} says *this* again.\n\n");
+        s.text(&format!("msg_{i}"), &line.repeat(bytes / line.len()));
+        s.result().running(false);
+    }
+    source(&s.lines())
+}
+
+/// GP08: the parsed texts are bounded by their bytes, not by their number
+/// alone; those on screen stay, whatever they take.
+#[test]
+fn a_chat_s_parsed_texts_keep_to_a_limit() {
+    let mut app = app();
+    let src = long_replies(3000);
+    let (view, cx) =
+        app.add_window_view(|_, cx| TranscriptView::new(src, "one", ThemeName::Light, cx));
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    settle(cx);
+    let through = |cx: &mut VisualTestContext, by: f32| {
+        let mut most = 0;
+        for _ in 0..80 {
+            update(&view, cx, |v, cx| {
+                v.list_state().scroll_by(px(by));
+                cx.notify();
+            });
+            most = most.max(read(&view, cx, |v| v.markdown_stats().text));
+        }
+        most
+    };
+    let all = through(cx, -1000.);
+    assert!(all > 50_000, "{all} bytes without the limit");
+    update(&view, cx, |v, _| v.set_kept_bytes(usize::MAX, 12_000));
+    let most = through(cx, 1000.);
+    eprintln!("{most} bytes of {all}");
+    assert!(most <= 21_000, "{most} of {all} bytes");
+
+    // Under what the screen holds: redraws parse nothing again.
+    update(&view, cx, |v, _| v.set_kept_bytes(usize::MAX, 1));
+    settle(cx);
+    let created = read(&view, cx, |v| v.markdown_stats().created);
+    for _ in 0..10 {
+        update(&view, cx, |_, cx| cx.notify());
+    }
+    let after = read(&view, cx, |v| v.markdown_stats());
+    assert_eq!(after.created, created);
+    assert!(after.live > 0);
+}
+
+/// GP08: a chat that isn't shown keeps the texts of its last screen, and its
+/// first frame back parses none of them.
+#[test]
+fn a_hidden_chat_keeps_its_last_screen_s_texts() {
+    let mut app = app();
+    let src = long_replies(600);
+    let (view, cx) =
+        app.add_window_view(|_, cx| TranscriptView::new(src, "one", ThemeName::Light, cx));
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    settle(cx);
+    for _ in 0..30 {
+        update(&view, cx, |v, cx| {
+            v.list_state().scroll_by(px(-700.));
+            cx.notify();
+        });
+    }
+    let before = read(&view, cx, |v| v.markdown_stats());
+    assert!(before.live >= 30, "{before:?}");
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| v.set_shown(false, cx));
+        window.replace_root(cx, |_, _| gpui::Empty);
+    });
+    settle(cx);
+    let hidden = read(&view, cx, |v| v.markdown_stats());
+    assert!((1..=16).contains(&hidden.live), "{hidden:?}");
+    update(&view, cx, |v, cx| v.set_shown(true, cx));
+    let again = view.clone();
+    cx.update(|window, cx| {
+        window.replace_root(cx, |window, cx| {
+            gpui_kit::base::Root::new(again, window, cx)
+        });
+    });
+    settle(cx);
+    assert_eq!(
+        read(&view, cx, |v| v.markdown_stats().created),
+        hidden.created
+    );
+}
+
 struct Document(MarkdownBlocks, Arc<str>);
 
 impl gpui::Render for Document {
