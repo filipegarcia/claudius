@@ -10,12 +10,14 @@ use claudius_overlays::context::{
     ContextData, ContextModel, color_for_category, fmt_tokens, hash_index,
     is_context_window_exceeded, is_css_color, js_round, to_fixed,
 };
+use claudius_overlays::data::read_override_save;
 use claudius_overlays::diff::{
     Body, DiffModel, Fetch, Pane, Runner, diff_refresh_token, display_path, mode_for, status_char,
     status_label,
 };
 use claudius_overlays::fixture::demo_context;
 use claudius_overlays::skills::{self, SkillsModel};
+use claudius_transport::Response;
 use serde_json::json;
 
 // ---- context ---------------------------------------------------------------
@@ -379,24 +381,46 @@ fn a_toggle_flips_and_serializes() {
     assert!(m.rows().iter().all(|r| r.disabled));
     // A second click while one is in flight does nothing.
     assert_eq!(m.toggle("lint"), None);
-    m.toggle_settled(Some(
-        json!({ "ok": true, "skillOverrides": { "pdf": "on" } }),
-    ));
+    m.toggle_settled(Ok(json!({ "ok": true, "skillOverrides": { "pdf": "on" } })));
     assert!(!m.toggle_pending);
     assert!(!m.rows()[0].off);
     let t = m.toggle("lint").expect("a POST");
     assert_eq!(t.value, "off");
     // A failed POST leaves the overrides.
-    m.toggle_settled(None);
+    m.toggle_settled(Err("no".into()));
+    assert_eq!(m.toggle_error.as_deref(), Some("no"));
     assert!(!m.toggle_pending);
     assert_eq!(m.overrides.get("pdf").map(String::as_str), Some("on"));
+}
+
+/// GF69: why a toggle wasn't saved (SkillsOverlay.tsx:95-123).
+#[test]
+fn a_toggle_that_wasnt_saved_says_why() {
+    let reply = |status, body: &'static str| {
+        Ok(Response {
+            status,
+            headers: Default::default(),
+            body: body.as_bytes().to_vec().into(),
+        })
+    };
+    let err = |r| read_override_save(r).unwrap_err();
+    assert_eq!(err(reply(422, r#"{"error":"Not today"}"#)), "Not today");
+    let http = "Not saved: couldn't update .claude/settings.json (HTTP 500).";
+    for body in ["", "{}", r#"{"error":""}"#, r#"{"error":7}"#] {
+        assert_eq!(err(reply(500, body)), http, "{body}");
+    }
+    assert_eq!(
+        err(Err("Failed to fetch".into())),
+        "Not saved: couldn't reach Claudius to update .claude/settings.json (Failed to fetch)."
+    );
+    assert!(read_override_save(reply(200, "{}")).is_ok());
 }
 
 #[test]
 fn a_late_overrides_get_never_clobbers_a_toggle() {
     let mut m = model(Some("/repo"));
     m.toggle("pdf").expect("a POST");
-    m.toggle_settled(Some(json!({ "skillOverrides": { "pdf": "off" } })));
+    m.toggle_settled(Ok(json!({ "skillOverrides": { "pdf": "off" } })));
     m.overrides_loaded(Some(json!({ "skillOverrides": {} })));
     assert!(m.rows()[0].off);
     // Before any toggle, a non-ok GET reads as `{}`.

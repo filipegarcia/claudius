@@ -5,7 +5,7 @@
 //! |---|---|---|
 //! | [`OverlayData::context`] | `GET /api/sessions/<id>/context` (ContextOverlay.tsx:171, SkillsOverlay.tsx:59) | the JSON, or `HTTP <status>` / the fetch's or `res.json()`'s error message |
 //! | [`OverlayData::skill_overrides`] | `GET /api/settings/skill-overrides?cwd=` (SkillsOverlay.tsx:75) | `Ok(Some(json))`, `Ok(None)` when not ok, `Err` when the fetch rejected |
-//! | [`OverlayData::set_skill_override`] | `POST /api/settings/skill-overrides {cwd, name, value}` (SkillsOverlay.tsx:94) | the ok reply's JSON, else `None` |
+//! | [`OverlayData::set_skill_override`] | `POST /api/settings/skill-overrides {cwd, name, value}` (SkillsOverlay.tsx:94) | the ok reply's JSON, else why it wasn't saved |
 //! | [`OverlayData::output_styles`] | `GET /api/sessions/<id>/output-style` (OutputStyleOverlay.tsx:30) | [`Fetched`]: raw status + body text (no `r.ok` check) |
 //! | [`OverlayData::set_output_style`] | `PATCH /api/sessions/<id>/output-style {outputStyle}` (OutputStyleOverlay.tsx:51) | [`Fetched`]: raw status + body text |
 //! | [`OverlayData::worktrees`] | `GET /api/worktrees?cwd=` (WorktreesOverlay.tsx:36-37) | [`Fetched`]: raw status + body text |
@@ -185,7 +185,7 @@ pub trait OverlayData: Send + Sync + 'static {
         cwd: &str,
         name: &str,
         value: &str,
-    ) -> BoxFuture<'static, Option<Value>>;
+    ) -> BoxFuture<'static, Result<Value, String>>;
     /// `GET /api/sessions/<id>/output-style`.
     fn output_styles(&self, session_id: &str) -> BoxFuture<'static, Fetched>;
     /// `PATCH /api/sessions/<id>/output-style` with `{ outputStyle }`.
@@ -309,6 +309,31 @@ pub fn read_ok_json(res: &Response) -> Result<Option<Value>, String> {
     res_json(res).map(Some)
 }
 
+/// Skill overrides are written to the project settings file only.
+const SKILL_OVERRIDES_FILE: &str = ".claude/settings.json";
+
+/// `toggle`'s reply (SkillsOverlay.tsx:95-123): the saved JSON, or the
+/// server's `error`, or `settingsRequestFailedMessage`'s text.
+pub fn read_override_save(res: Result<Response, String>) -> Result<Value, String> {
+    let unreached = |detail: String| {
+        format!("Not saved: couldn't reach Claudius to update {SKILL_OVERRIDES_FILE} ({detail}).")
+    };
+    let res = res.map_err(unreached)?;
+    if res.ok() {
+        return res_json(&res).map_err(unreached);
+    }
+    let said = res_json(&res)
+        .ok()
+        .and_then(|d| d.get("error")?.as_str().map(str::to_owned))
+        .filter(|e| !e.is_empty());
+    Err(said.unwrap_or_else(|| {
+        format!(
+            "Not saved: couldn't update {SKILL_OVERRIDES_FILE} (HTTP {}).",
+            res.status
+        )
+    }))
+}
+
 /// A rejected fetch's `err.message` (the page text without `TypeError: `).
 pub fn rejection_message(page_text: &str) -> String {
     page_text
@@ -370,9 +395,9 @@ impl OverlayData for TransportOverlayData {
         cwd: &str,
         name: &str,
         value: &str,
-    ) -> BoxFuture<'static, Option<Value>> {
+    ) -> BoxFuture<'static, Result<Value, String>> {
         let res = self.send(request::set_skill_override(cwd, name, value));
-        async move { res.await.ok().and_then(|r| read_ok_json(&r).ok().flatten()) }.boxed()
+        async move { read_override_save(res.await) }.boxed()
     }
 
     fn output_styles(&self, session_id: &str) -> BoxFuture<'static, Fetched> {

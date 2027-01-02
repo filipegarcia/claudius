@@ -269,6 +269,24 @@ impl SkillsOverlayView {
                         .child(TOGGLE_NOTE),
                 )
             })
+            .when_some(m.toggle_error.clone(), |d, error| {
+                d.child(
+                    tagged("skills-overlay-toggle-error")
+                        .role(Role::Alert)
+                        .aria_label(error.clone())
+                        .mb(px(6.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(a(step("red-500"), 30.))
+                        .bg(a(step("red-500"), 10.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(10.))
+                        .line_height(px(14.))
+                        .text_color(h(step("red-300")))
+                        .child(error),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "skills-overlay-skill-list".into())

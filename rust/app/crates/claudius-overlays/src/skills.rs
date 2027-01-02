@@ -119,6 +119,8 @@ pub struct SkillsModel {
     /// Set by the first toggle: the mount-time overrides GET can no longer
     /// overwrite.
     pub has_toggled: bool,
+    /// Why the last toggle didn't save (CC 2.1.327), until one does.
+    pub toggle_error: Option<String>,
 }
 
 impl SkillsModel {
@@ -172,10 +174,14 @@ impl SkillsModel {
     }
 
     /// The toggle's POST settled: an ok reply's `skillOverrides ?? {}`
-    /// replaces the overrides (`None`: not ok, or rejected — unchanged).
-    pub fn toggle_settled(&mut self, reply: Option<Value>) {
-        if let Some(v) = reply {
-            self.overrides = overrides_of(&v);
+    /// replaces the overrides; a failure leaves them and says why.
+    pub fn toggle_settled(&mut self, reply: Result<Value, String>) {
+        match reply {
+            Ok(v) => {
+                self.overrides = overrides_of(&v);
+                self.toggle_error = None;
+            }
+            Err(why) => self.toggle_error = Some(why),
         }
         self.toggle_pending = false;
     }

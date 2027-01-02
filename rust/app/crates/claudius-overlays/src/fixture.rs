@@ -76,6 +76,8 @@ pub struct FixtureOverlayData {
     overrides: Mutex<Map<String, Value>>,
     /// The POSTs it took: `(cwd, name, value)`.
     posts: Mutex<Vec<(String, String, String)>>,
+    /// Why the next POST isn't saved.
+    refusal: Mutex<Option<String>>,
     slash: Mutex<SlashFx>,
 }
 
@@ -85,6 +87,7 @@ impl FixtureOverlayData {
             context: Mutex::new(context),
             overrides: Mutex::new(Map::new()),
             posts: Mutex::new(Vec::new()),
+            refusal: Mutex::new(None),
             slash: Mutex::new(SlashFx::demo()),
         }
     }
@@ -105,6 +108,11 @@ impl FixtureOverlayData {
             .lock()
             .unwrap()
             .insert(name.into(), value.into());
+    }
+
+    /// The next toggle fails, for `why`.
+    pub fn refuse_toggle(&self, why: &str) {
+        *self.refusal.lock().unwrap() = Some(why.into());
     }
 
     pub fn posts(&self) -> Vec<(String, String, String)> {
@@ -262,15 +270,18 @@ impl OverlayData for FixtureOverlayData {
         cwd: &str,
         name: &str,
         value: &str,
-    ) -> BoxFuture<'static, Option<Value>> {
+    ) -> BoxFuture<'static, Result<Value, String>> {
         self.posts
             .lock()
             .unwrap()
             .push((cwd.into(), name.into(), value.into()));
+        if let Some(why) = self.refusal.lock().unwrap().take() {
+            return futures::future::ready(Err(why)).boxed();
+        }
         let mut o = self.overrides.lock().unwrap();
         o.insert(name.into(), value.into());
         let reply = json!({ "ok": true, "skillOverrides": o.clone() });
-        futures::future::ready(Some(reply)).boxed()
+        futures::future::ready(Ok(reply)).boxed()
     }
 
     fn output_styles(&self, session_id: &str) -> BoxFuture<'static, Fetched> {
