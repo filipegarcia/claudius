@@ -327,7 +327,8 @@ struct Wake {
 
 #[derive(Default)]
 struct LiveRun {
-    events: Vec<Value>,
+    /// Shared with the run's [`Outcome::transcript`] (GP09).
+    events: Vec<Arc<Value>>,
     subscribers: Vec<(u64, RunSubscriber)>,
     done: bool,
     linger_until: Option<f64>,
@@ -391,6 +392,8 @@ pub struct DebugState {
 pub struct LiveSnapshot {
     pub run_id: String,
     pub events: usize,
+    /// Of these, the ones the run's transcript holds too, not a copy.
+    pub shared: usize,
     pub done: bool,
     pub subscribers: usize,
     pub linger_until: Option<f64>,
@@ -527,7 +530,7 @@ struct Progress {
     /// Its job is in `in_flight` on its account.
     holds: bool,
     /// Its record, once it's in the runs file.
-    record: Option<Map<String, Value>>,
+    record: Option<Arc<Value>>,
 }
 
 /// The note of a run that ended by an error of ours. Not in the TS.
@@ -535,7 +538,7 @@ const RUN_FAILED_INSIDE: &str = "Claudius hit an internal error during this run"
 
 /// What a run gathers from its query.
 struct Outcome {
-    transcript: Vec<Value>,
+    transcript: Vec<Arc<Value>>,
     cost_usd: f64,
     input_tokens: f64,
     output_tokens: f64,
@@ -1151,7 +1154,7 @@ impl Scheduler {
         }
         // Best effort from here on.
         let mut job = job;
-        if let Some(mut record) = record {
+        if let Some(Value::Object(mut record)) = record.map(Arc::unwrap_or_clone) {
             let note = match &res {
                 Err(e) => format!("Claudius couldn't save this run: {}", e.message()),
                 Ok(_) => RUN_FAILED_INSIDE.to_owned(),
@@ -1263,8 +1266,10 @@ impl Scheduler {
         // live Claudius owns.
         record.insert("pid".into(), js_num(f64::from(std::process::id())));
         record.insert("transcript".into(), json!([]));
-        lock(progress).record = Some(record.clone());
-        self.store.append_run(&Value::Object(record.clone()))?;
+        let started = Arc::new(Value::Object(record.clone()));
+        lock(progress).record = Some(started.clone());
+        self.store.append_run(&started)?;
+        drop(started);
         // A run started: any earlier "didn't start" reason no longer applies.
         let running: JobPatch = vec![
             ("lastRunAt".to_owned(), Some(js_num(started_at))),
@@ -1279,7 +1284,8 @@ impl Scheduler {
         self.state()
             .live_runs
             .insert(run_id.clone(), LiveRun::default());
-        self.broadcast_run(&run_id, json!({"type": "ready", "sessionId": run_id}));
+        let ready = json!({"type": "ready", "sessionId": run_id});
+        self.broadcast_run(&run_id, Arc::new(ready));
 
         let mut out = Outcome {
             transcript: Vec::new(),
@@ -1323,7 +1329,7 @@ impl Scheduler {
                     }
                     out.status = "error";
                 }
-                let ev = json!({"type": "error", "message": message});
+                let ev = Arc::new(json!({"type": "error", "message": message}));
                 out.transcript.push(ev.clone());
                 self.broadcast_run(&run_id, ev);
             }
@@ -1346,9 +1352,12 @@ impl Scheduler {
                 record.insert(k.into(), js_num(n));
             }
         }
-        record.insert("transcript".into(), Value::Array(out.transcript));
+        let transcript = out.transcript.iter().map(|ev| Value::clone(ev));
+        record.insert("transcript".into(), Value::Array(transcript.collect()));
+        drop(out.transcript);
+        let record = Arc::new(Value::Object(record));
         lock(progress).record = Some(record.clone());
-        self.store.update_run(&Value::Object(record))?;
+        self.store.update_run(&record)?;
         // A patch, not the job read at the start: an edit or a delete made
         // during the run sticks.
         let finished: JobPatch = vec![
@@ -1357,6 +1366,7 @@ impl Scheduler {
         ];
         self.store.patch_job(&id, &finished)?;
         lock(progress).record = None;
+        drop(record);
 
         let notify = lock(&self.on_run_finished).clone();
         if let Some(notify) = notify.filter(|_| !interrupted) {
@@ -1444,7 +1454,7 @@ impl Scheduler {
                     if !had_result && out.status == "error" && self.state().stopped {
                         out.saw_result = false;
                     }
-                    let ev = json!({"type": "sdk", "message": msg});
+                    let ev = Arc::new(json!({"type": "sdk", "message": msg}));
                     out.transcript.push(ev.clone());
                     self.broadcast_run(run_id, ev);
                 }
@@ -1478,7 +1488,7 @@ impl Scheduler {
         }
     }
 
-    fn broadcast_run(&self, run_id: &str, ev: Value) {
+    fn broadcast_run(&self, run_id: &str, ev: Arc<Value>) {
         let mut st = self.state();
         let Some(buf) = st.live_runs.get_mut(run_id) else {
             return;
@@ -1637,6 +1647,7 @@ impl Scheduler {
                 .map(|(id, b)| LiveSnapshot {
                     run_id: id.clone(),
                     events: b.events.len(),
+                    shared: b.events.iter().filter(|e| Arc::strong_count(e) > 1).count(),
                     done: b.done,
                     subscribers: b.subscribers.len(),
                     linger_until: b.linger_until,

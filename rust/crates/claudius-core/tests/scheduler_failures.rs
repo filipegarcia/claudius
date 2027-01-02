@@ -222,3 +222,35 @@ async fn the_runs_file_is_replaced_whole() {
     let tmp = names.filter(|e| e.path().extension().is_some_and(|x| x == "tmp"));
     assert_eq!(tmp.count(), 0);
 }
+
+/// GP09: while a run goes on, its live events and its transcript are the same
+/// messages, held once; the run is recorded with all of them.
+#[tokio::test(start_paused = true)]
+async fn a_run_in_progress_holds_each_message_once() {
+    let say = |n: usize| {
+        json!({"type": "assistant", "uuid": format!("a{n}"), "message":
+            {"id": format!("m{n}"), "role": "assistant", "content": [{"type": "text", "text": "x"}]}})
+    };
+    let mut steps: Vec<Value> = (0..20).map(say).collect();
+    steps.push(json!({"$delay_ms": 1500}));
+    let w = World::new(json!({"turns": [{"steps": steps}]}));
+    let sched = w.sched.clone();
+    let run = tokio::spawn(async move { sched.run_now(&Some(json!("j"))).await.is_ok() });
+    let mut most = (0, 0);
+    while !run.is_finished() {
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10)))
+            .await
+            .unwrap();
+        if let [live] = &w.sched.debug_state().live[..]
+            && !live.done
+        {
+            most = most.max((live.events, live.shared));
+        }
+    }
+    assert!(run.await.unwrap());
+    // The first event, `ready`, is not in the transcript.
+    assert!(most.0 > 20, "{most:?}");
+    assert_eq!(most.1, most.0 - 1);
+    let runs = w.sched.store().list_runs(&Some(json!("j")), 1.0).unwrap();
+    assert!(runs[0]["transcript"].as_array().unwrap().len() >= most.1);
+}

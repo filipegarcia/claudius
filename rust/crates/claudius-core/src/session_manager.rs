@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+use indexmap::{IndexMap, IndexSet};
 use serde_json::Value;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -231,12 +232,12 @@ struct Inner {
     watchers: HashMap<String, JoinHandle<()>>,
     /// `thinkingRecoveryAttempts`: consecutive thinking-replay rebuilds per
     /// id, kept across the rebuilds and cleared by a successful turn.
-    thinking_recovery_attempts: HashMap<String, u32>,
-    /// `thinkingRecoveryDropped` (CC 2.1.349): the tool calls dropped by
-    /// those rebuilds, without duplicates. Each rewind also cuts the previous
+    /// With it, `thinkingRecoveryDropped` (CC 2.1.349): the tool calls dropped
+    /// by those rebuilds, without duplicates. Each rewind also cuts the previous
     /// attempt and the reminder on its prompt, so attempt 3 would otherwise
-    /// not hear about attempt 1's edits. Cleared with the count.
-    thinking_recovery_dropped: HashMap<String, indexmap::IndexSet<String>>,
+    /// not hear about attempt 1's edits. The chat rebuilt last comes last; only
+    /// the last [`RECOVERIES_KEPT`] are kept (GP09).
+    thinking_recoveries: IndexMap<String, (u32, IndexSet<String>)>,
     /// `deadRestartAttempts`: consecutive dead-CLI restarts per id and when
     /// the last one was tried, cleared by a successful turn and refilled
     /// after [`DEAD_RESTART_COOLDOWN_MS`].
@@ -244,6 +245,30 @@ struct Inner {
     /// U23a: the every-5 s re-check of this manager's session locks, armed
     /// with the first registered session.
     claim_timer: Option<JoinHandle<()>>,
+}
+
+/// How many chats' rebuild counts are kept: a chat whose last turn failed and
+/// that is never opened again would keep its own (GP09).
+const RECOVERIES_KEPT: usize = 256;
+
+/// Counts a thinking-replay rebuild of `id`: every tool call dropped since its
+/// last good turn, or `None` at the cap.
+fn note_recovery(
+    kept: &mut IndexMap<String, (u32, IndexSet<String>)>,
+    id: &str,
+    dropped_now: &[String],
+) -> Option<Vec<String>> {
+    let (attempts, mut dropped) = kept.shift_remove(id).unwrap_or_default();
+    let refused = attempts >= MAX_THINKING_RECOVERY_ATTEMPTS;
+    if !refused {
+        dropped.extend(dropped_now.iter().cloned());
+    }
+    let all = (!refused).then(|| dropped.iter().cloned().collect());
+    while kept.len() >= RECOVERIES_KEPT {
+        kept.shift_remove_index(0);
+    }
+    kept.insert(id.to_owned(), (attempts + u32::from(!refused), dropped));
+    all
 }
 
 /// Counts a dead-CLI restart. An entry past the cooldown counts for nothing,
@@ -1069,20 +1094,8 @@ impl SessionManager {
         };
         let dropped: Vec<String> = {
             let mut inner = self.inner_unpoisoned();
-            let attempts = inner
-                .thinking_recovery_attempts
-                .entry(id.to_owned())
-                .or_default();
-            if *attempts >= MAX_THINKING_RECOVERY_ATTEMPTS {
-                return Err(RecoverError::MaxAttempts);
-            }
-            *attempts += 1;
-            let dropped = inner
-                .thinking_recovery_dropped
-                .entry(id.to_owned())
-                .or_default();
-            dropped.extend(dropped_tool_uses.iter().cloned());
-            dropped.iter().cloned().collect()
+            note_recovery(&mut inner.thinking_recoveries, id, dropped_tool_uses)
+                .ok_or(RecoverError::MaxAttempts)?
         };
         // CC 2.1.349: queue the "may have run already" note on the NEW instance
         // before re-sending the prompt so send_input drains it onto the queued
@@ -1136,8 +1149,7 @@ impl SessionManager {
     /// dropped.
     pub fn note_thinking_recovery_success(&self, id: &str) {
         let mut inner = self.inner_unpoisoned();
-        inner.thinking_recovery_attempts.remove(id);
-        inner.thinking_recovery_dropped.remove(id);
+        inner.thinking_recoveries.shift_remove(id);
         // A turn completed, so the CLI is healthy again: the dead-restart
         // budget goes too (CC 2.1.311).
         inner.dead_restart_attempts.remove(id);
@@ -2213,6 +2225,30 @@ mod busy_chat_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_last_chats_rebuilds_are_counted() {
+        let mut kept = IndexMap::new();
+        let tool = |n: u32| vec![format!("Edit {n}")];
+        for n in 0..1000 {
+            // One that goes on failing meanwhile keeps its count.
+            if n % 400 == 0 {
+                let dropped = note_recovery(&mut kept, "busy", &tool(n)).unwrap();
+                assert_eq!(dropped.len() as u32, n / 400 + 1);
+            } else if n % 100 == 0 {
+                let busy = kept.shift_remove("busy").unwrap();
+                kept.insert("busy".to_owned(), busy);
+            }
+            note_recovery(&mut kept, &format!("gone-{n}"), &tool(n));
+        }
+        assert_eq!(kept.len(), RECOVERIES_KEPT);
+        assert_eq!(
+            note_recovery(&mut kept, "busy", &tool(1)),
+            None,
+            "at the cap"
+        );
+        assert_eq!(kept["busy"].0, MAX_THINKING_RECOVERY_ATTEMPTS);
+    }
 
     #[test]
     fn old_dead_restarts_are_forgotten() {

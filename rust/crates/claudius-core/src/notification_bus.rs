@@ -616,17 +616,32 @@ struct Timer {
     cwd: String,
 }
 
+/// How many chats' last inputs are remembered (GP09).
+const INPUTS_KEPT: usize = 4096;
+
+/// Past [`INPUTS_KEPT`], the eighth whose input is the longest ago goes.
+fn note_input(inputs: &mut HashMap<String, f64>, session_id: &str, at: f64) {
+    if inputs.len() >= INPUTS_KEPT && !inputs.contains_key(session_id) {
+        let mut times: Vec<f64> = inputs.values().copied().collect();
+        times.sort_unstable_by(f64::total_cmp);
+        let oldest = times[INPUTS_KEPT / 8];
+        inputs.retain(|_, t| t.total_cmp(&oldest).is_gt());
+    }
+    inputs.insert(session_id.to_owned(), at);
+}
+
 #[derive(Default)]
 struct State {
     subs: Vec<(u64, mpsc::UnboundedSender<StreamEvent>)>,
     next_sub: u64,
-    /// sessionId → epoch ms of its last user input (the idle heuristic).
+    /// sessionId → epoch ms of its last user input (the idle heuristic), of
+    /// the last [`INPUTS_KEPT`] chats.
     last_user_input_at: HashMap<String, f64>,
     /// rootPath → workspace id (`None`: the entry's id isn't a string).
     cwd_map: Option<HashMap<String, Option<String>>>,
     cwd_map_mtime: f64,
-    /// The last state sent (or answered) per workspace.
-    per_workspace: HashMap<String, WorkspaceUnreadState>,
+    /// The version of the last state sent (or answered) per workspace.
+    versions: HashMap<String, u64>,
     /// workspace id → the timer that will flush it.
     pending_flush: HashMap<String, u64>,
     next_timer: u64,
@@ -639,10 +654,7 @@ impl State {
     }
 
     fn next_version(&self, workspace_id: &str) -> u64 {
-        self.per_workspace
-            .get(workspace_id)
-            .map_or(0, |s| s.version)
-            + 1
+        self.versions.get(workspace_id).copied().unwrap_or(0) + 1
     }
 }
 
@@ -685,8 +697,7 @@ impl Shared {
             total_unread,
             per_session,
         };
-        st.per_workspace
-            .insert(workspace_id.to_owned(), state.clone());
+        st.versions.insert(workspace_id.to_owned(), state.version);
         if send {
             st.fan_out(&StreamEvent::State(state.clone()));
         }
@@ -832,10 +843,8 @@ impl NotificationBus {
 
     /// `markUserInput(sessionId, at)`.
     pub fn mark_user_input_at(&self, session_id: &str, at: f64) {
-        self.shared
-            .lock()
-            .last_user_input_at
-            .insert(session_id.to_owned(), at);
+        let mut st = self.shared.lock();
+        note_input(&mut st.last_user_input_at, session_id, at);
     }
 
     /// `resetForTests`: drop subscribers, caches, versions and pending
@@ -1294,6 +1303,18 @@ mod tests {
             session_id: sid.map(str::to_owned),
             ..RecordContext::default()
         }
+    }
+
+    #[test]
+    fn the_last_inputs_of_the_latest_chats_are_kept() {
+        let mut inputs = HashMap::new();
+        for n in 0..3 * INPUTS_KEPT {
+            note_input(&mut inputs, &format!("s{n}"), n as f64);
+            assert!(inputs.len() <= INPUTS_KEPT);
+        }
+        let last = 3 * INPUTS_KEPT - INPUTS_KEPT / 2;
+        assert!((last..3 * INPUTS_KEPT).all(|n| inputs.contains_key(&format!("s{n}"))));
+        assert!(!inputs.contains_key("s0"));
     }
 
     #[test]

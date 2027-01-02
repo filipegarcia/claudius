@@ -16,6 +16,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use claudius_agent::js;
+use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
 use crate::fetch::{Fetch, Request};
@@ -413,6 +414,9 @@ fn compare_commits(body: &Value) -> Result<Vec<Commit>, String> {
         .collect())
 }
 
+/// How many pairs the cache keeps. The asker names them (GP09).
+const PAIRS_KEPT: usize = 16;
+
 enum CacheEntry {
     Ok(Value),
     Failed { at: f64, error: String },
@@ -421,12 +425,19 @@ enum CacheEntry {
 /// `getReleaseChangelog`'s module state: one entry per `from...to` pair.
 #[derive(Default)]
 pub struct ChangelogCache {
-    entries: Mutex<HashMap<String, CacheEntry>>,
+    /// The one answered longest ago first.
+    entries: Mutex<IndexMap<String, CacheEntry>>,
 }
 
 impl ChangelogCache {
     pub fn new() -> ChangelogCache {
         ChangelogCache::default()
+    }
+
+    /// How many pairs are kept.
+    pub fn pairs(&self) -> usize {
+        let entries = self.entries.lock();
+        entries.unwrap_or_else(PoisonError::into_inner).len()
     }
 
     /// `getReleaseChangelog(from, to)` over `fetch`, with `now` as
@@ -454,16 +465,18 @@ impl ChangelogCache {
         }
         let result = fetch_changelog(fetch, from, to, &key).await;
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        match &result {
-            Ok(v) => entries.insert(key, CacheEntry::Ok(v.clone())),
-            Err(error) => entries.insert(
-                key,
-                CacheEntry::Failed {
-                    at: now(),
-                    error: error.clone(),
-                },
-            ),
+        let entry = match &result {
+            Ok(v) => CacheEntry::Ok(v.clone()),
+            Err(error) => CacheEntry::Failed {
+                at: now(),
+                error: error.clone(),
+            },
         };
+        entries.shift_remove(&key);
+        while entries.len() >= PAIRS_KEPT {
+            entries.shift_remove_index(0);
+        }
+        entries.insert(key, entry);
         result
     }
 }

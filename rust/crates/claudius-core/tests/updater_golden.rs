@@ -289,3 +289,24 @@ async fn a_fetch_past_eight_seconds_fails_like_abort_signal_timeout() {
         Duration::from_millis(rc::FETCH_TIMEOUT_MS)
     );
 }
+
+/// GP09: the asker names the releases, so only the last pairs stay.
+#[tokio::test]
+async fn only_the_last_pairs_are_cached() {
+    let (base, up) = upstream();
+    let client = HttpsClient::new().with_base(base);
+    let cache = ChangelogCache::new();
+    let now = || 0.0;
+    let pair = |n: usize| (format!("v1.0.{n}"), format!("v1.0.{}", n + 1));
+    for n in 0..40 {
+        let (from, to) = pair(n);
+        let _ = cache.get(&client, &from, &to, &now).await;
+    }
+    assert_eq!(cache.pairs(), 16);
+    let served = up.lock().unwrap().served;
+    for n in (24..40).rev() {
+        let (from, to) = pair(n);
+        let _ = cache.get(&client, &from, &to, &now).await;
+    }
+    assert_eq!(up.lock().unwrap().served, served, "the last ones are kept");
+}
