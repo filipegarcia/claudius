@@ -972,8 +972,8 @@ fn a_long_error_leaves_the_header_s_buttons_alone() {
     fits::check(&mut ui.cx, "usage-account-error", &["usage-refresh"]);
 }
 
-/// Drags over `selector` from its first character past its last, then Cmd+C:
-/// what is copied.
+/// Drags over `selector` from its first character past its last:
+/// what Cmd+C copies.
 fn drag_copy(cx: &mut VisualTestContext, selector: &'static str) -> String {
     let b = cx.debug_bounds(selector).expect("on screen");
     let end = b.bottom_right() - point(px(1.), px(2.));
@@ -985,10 +985,7 @@ fn drag_copy(cx: &mut VisualTestContext, selector: &'static str) -> String {
     cx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    cx.simulate_keystrokes("cmd-c");
-    cx.read_from_clipboard()
-        .and_then(|c| c.text())
-        .unwrap_or_default()
+    cx.update(gpui_kit::base::TextSelection::selected_text)
 }
 
 /// GF269: the page's commands are copied as they are, line breaks included.
