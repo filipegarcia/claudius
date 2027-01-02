@@ -21,7 +21,7 @@ use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::part::Part;
-use claudius_gpui_theme::selectable::selectable;
+use claudius_gpui_theme::pre_lines::pre_lines;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_notifications::NotificationCenter;
@@ -2276,7 +2276,7 @@ impl SessionsScreen {
                 .font_family(fonts::MONO)
                 .map(text_px(10.5, 16.))
                 .text_color(c.muted)
-                .child(selectable("session-raw-copy", d.raw()))
+                .child(pre_lines("session-raw-copy", d.raw()))
                 .into_any_element()
         } else {
             // `TranscriptViewer`'s `space-y-6 px-4 py-6` column, one list

@@ -39,6 +39,7 @@ pub mod max_length;
 pub mod motion;
 pub mod part;
 pub mod picture;
+pub mod pre_lines;
 pub mod resize;
 pub mod reveal;
 pub mod rounded;

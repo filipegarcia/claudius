@@ -528,6 +528,10 @@ and one parse. GF929 keeps what a field tells a screen reader
 was built for every draw. `crates/claudius-files/tests/editor_colors.rs` checks
 both.
 
+GF272 makes `TextSelectionHandle::set_hit_test_runs` public, for a text that
+works out what is selected of it by itself (`claudius_gpui_theme::pre_lines`).
+`crates/claudius-gpui-theme/tests/pre_lines.rs` checks it.
+
 ### Why
 
 U36c2y1: in the Git console's output (GitConsole.tsx:378, `whitespace-pre-wrap

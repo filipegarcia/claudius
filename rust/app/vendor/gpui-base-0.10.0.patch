@@ -37,13 +37,10 @@
          }
      }
  
-@@ -411,9 +418,32 @@
-             Some(row) => TripleClickSelection::Row(row),
-             None => TripleClickSelection::Paragraph,
-         };
-+        self
-+    }
-+
+@@ -414,6 +421,29 @@
+         self
+     }
+ 
 +    /// Claudius U36c2y1: makes a triple click in this run select from the
 +    /// caret line box `start` to the caret line box `end`, both in window
 +    /// coordinates, instead of the run's own line. A line laid out as several
@@ -54,9 +51,9 @@
 +        end: Bounds<Pixels>,
 +    ) -> Self {
 +        self.triple_click = TripleClickSelection::Edges(start, end);
-         self
-     }
- 
++        self
++    }
++
 +    /// Claudius U36c2y3a: marks this run as going on from the run before it
 +    /// in the participant's runs, the same line broken across visual rows by
 +    /// a soft wrap, with no character between the two texts. A double click
@@ -81,14 +78,14 @@
      if run.text.len() != run.layout.len() {
          return None;
      }
-@@ -580,7 +612,60 @@
+@@ -580,9 +612,62 @@
          Err(nearest) if click_count >= 3 => nearest,
          Err(_) => return None,
      };
 -    unit_carets(run, offset, click_count)
 +    joined_unit_carets(runs, index, offset, click_count)
-+}
-+
+ }
+ 
 +/// Claudius U36c2y3a: [`unit_carets`], except that a word a soft wrap broke
 +/// across runs (`with_soft_wrap_before`) is taken in whole from either part:
 +/// the word is looked up in the joined text of the runs it can reach.
@@ -140,9 +137,11 @@
 +        Some(caret_line_box(position, r.layout.line_height()))
 +    };
 +    Some((caret(range.start, false)?, caret(range.end, true)?))
- }
- 
++}
++
  /// The carets at the two ends of the word (`click_count` 2) or the run's
+ /// triple-click boundary (3 or more) at the byte `offset` of `run`.
+ fn unit_carets(
 @@ -601,6 +686,7 @@
                      caret_line_box(row.top_right(), row.size.height),
                  ));
@@ -151,7 +150,19 @@
          },
          _ => return None,
      };
-@@ -2380,7 +2466,9 @@
+@@ -1017,8 +1103,9 @@
+             .map(|item| item.fallback)
+     }
+ 
+-    // Rich text renders its own selection; retain geometry only for word hit testing.
+-    pub(crate) fn set_hit_test_runs(&self, runs: &[TextSelectionRun], cx: &mut App) {
++    /// The participant's laid-out text for word hit testing only: it works out
++    /// what is selected of it, and draws that, itself (Claudius GF272: public).
++    pub fn set_hit_test_runs(&self, runs: &[TextSelectionRun], cx: &mut App) {
+         *self.0.read(cx).runs.borrow_mut() = runs.to_vec();
+     }
+ 
+@@ -2380,7 +2467,9 @@
          }
          let participant = endpoint.participant.as_ref()?.upgrade()?;
          let runs = participant.read(cx).runs.borrow();
@@ -162,7 +173,7 @@
          if run.text.len() != run.layout.len() {
              return None;
          }
-@@ -2389,7 +2477,7 @@
+@@ -2389,7 +2478,7 @@
              .layout
              .index_for_position(position)
              .unwrap_or_else(|closest| closest);
