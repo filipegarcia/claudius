@@ -49,8 +49,8 @@ use claudius_composer::dispatch::helpers::rename_toast_text;
 use claudius_gpui_theme::{ThemeName, density, fonts, max_length};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Easing, ReducedMotion, TestTextExt as _, Transition, TransitionState};
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Entity, EntityInputHandler,
@@ -1725,7 +1725,6 @@ pub(crate) fn session_header_el(
                             cx.notify();
                         }
                     }))
-                    .cursor_pointer()
                     .tooltip(tip(format!("{rename_label}{shortcut_suffix}")))
                     .child(icon(IconName::Pencil, 12., pencil_color))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -1777,7 +1776,6 @@ pub(crate) fn session_header_el(
                             cx.notify();
                         }
                     }))
-                    .cursor_pointer()
                     .tooltip(tip("Set a session goal".into()))
                     .child(icon(IconName::Target, 12., goal_color))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -1861,7 +1859,6 @@ pub(crate) fn todos_auto_cleared_el(p: &Pane, h: &NoticeHost) -> Option<AnyEleme
                                 let bg = c.panel;
                                 move |d| d.bg(bg)
                             })
-                            .cursor_pointer()
                             .child(icon(IconName::X, 12., c.muted))
                             .on_click(h.on(|this, at, _, cx| {
                                 this.surface_banner_act_in(
@@ -1903,7 +1900,6 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
         .min_w_0()
         .items_center()
         .gap(px(8.))
-        .cursor_pointer()
         .tooltip(tooltip(toggle_label.into()))
         .on_click(h.on(|this, at, _, cx| this.toggle_todos_in(at, cx)))
         .child(
@@ -1972,20 +1968,17 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                 .flex_none()
                 .rounded(px(4.))
                 .p(px(2.))
-                .hover({
-                    let bg = c.panel;
-                    move |d| d.bg(bg)
-                })
-                .cursor_pointer()
-                .child(icon(
-                    if expanded {
+                // TodosBanner.tsx:145; the glyph takes the button's colour.
+                .text_color(c.muted)
+                .hover(|d| d.bg(c.panel).text_color(c.foreground))
+                .child(
+                    Icon::new(if expanded {
                         IconName::ChevronUp
                     } else {
                         IconName::ChevronDown
-                    },
-                    12.,
-                    c.muted,
-                ))
+                    })
+                    .size(px(12.)),
+                )
                 .on_click(h.on(|this, at, _, cx| this.toggle_todos_in(at, cx)))
                 .a11y(),
         )
@@ -1999,11 +1992,7 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                 .px(px(4.))
                 .text_size(px(10.))
                 .text_color(c.muted)
-                .hover({
-                    let bg = c.panel;
-                    move |d| d.bg(bg)
-                })
-                .cursor_pointer()
+                .hover(|d| d.bg(c.panel).text_color(c.foreground))
                 .tooltip(tooltip(
                     "Clear this list \u{2014} the agent will start fresh next time it tracks todos"
                         .into(),
@@ -2084,9 +2073,13 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                             .debug_selector(move || toggle_id.clone())
                             .flex_none()
                             .rounded(px(2.))
-                            .cursor_pointer()
+                            .text_color(ic_color)
+                            .when(
+                                status_str != "completed" && status_str != "in_progress",
+                                |d| d.hover(|d| d.text_color(c.foreground)),
+                            )
                             .tooltip(tooltip(toggle_item_tip.into()))
-                            .child(icon(ic, 12., ic_color))
+                            .child(Icon::new(ic).size(px(12.)))
                             .on_click(h.on(move |this, at, _, cx| {
                                 this.surface_banner_act_in(
                                     at,
@@ -2115,13 +2108,10 @@ pub(crate) fn todos_banner_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                             .flex_none()
                             .rounded(px(2.))
                             .p(px(2.))
-                            .hover({
-                                let bg = c.panel;
-                                move |d| d.bg(bg)
-                            })
-                            .cursor_pointer()
+                            .text_color(c.muted)
+                            .hover(|d| d.bg(c.panel).text_color(c.foreground))
                             .tooltip(tooltip("Delete this item from the list".into()))
-                            .child(icon(IconName::X, 12., c.muted))
+                            .child(Icon::new(IconName::X).size(px(12.)))
                             .on_click(h.on(move |this, at, _, cx| {
                                 this.surface_banner_act_in(
                                     at,
@@ -2201,9 +2191,12 @@ pub(crate) fn feedback_banner_el(
                         .flex_none()
                         .rounded(px(4.))
                         .p(px(2.))
-                        .hover(|d| d.bg(step_alpha("emerald-500", 0.2)))
-                        .cursor_pointer()
-                        .child(icon(IconName::X, 14., c.muted))
+                        .text_color(c.muted)
+                        .hover(|d| {
+                            d.bg(step_alpha("emerald-500", 0.2))
+                                .text_color(c.foreground)
+                        })
+                        .child(Icon::new(IconName::X).size(px(14.)))
                         .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
                         .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
@@ -2327,9 +2320,9 @@ pub(crate) fn feedback_banner_el(
                         .flex_none()
                         .rounded(px(4.))
                         .p(px(2.))
-                        .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
-                        .cursor_pointer()
-                        .child(icon(IconName::X, 14., c.muted))
+                        .text_color(c.muted)
+                        .hover(|d| d.bg(step_alpha("amber-500", 0.2)).text_color(c.foreground))
+                        .child(Icon::new(IconName::X).size(px(14.)))
                         .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
                         .when_some(down(true), |d, h| d.track_focus(&h))
                         .a11y(),
@@ -2392,7 +2385,9 @@ pub(crate) fn feedback_banner_el(
                         })
                         .px(px(6.))
                         .py(px(2.))
-                        .cursor_pointer()
+                        .when(!submitting && rating != Some(FeedbackRating::Up), |d| {
+                            d.hover(|d| d.bg(c.alpha(c.accent, 25.)))
+                        })
                         .child(icon(
                             IconName::ThumbsUp,
                             12.,
@@ -2438,7 +2433,9 @@ pub(crate) fn feedback_banner_el(
                         })
                         .px(px(6.))
                         .py(px(2.))
-                        .cursor_pointer()
+                        .when(!submitting && rating != Some(FeedbackRating::Down), |d| {
+                            d.hover(|d| d.bg(c.alpha(c.accent, 25.)))
+                        })
                         .child(icon(
                             IconName::ThumbsDown,
                             12.,
@@ -2511,7 +2508,9 @@ pub(crate) fn feedback_banner_el(
                         .px(px(6.))
                         .py(px(2.))
                         .text_color(if attach { c.accent } else { c.muted })
-                        .cursor_pointer()
+                        .when(!submitting && !attach, |d| {
+                            d.hover(|d| d.bg(c.alpha(c.accent, 25.)))
+                        })
                         .tooltip(tooltip(
                             "Share this session's transcript (including model settings) with your feedback"
                                 .into(),
@@ -2548,8 +2547,13 @@ pub(crate) fn feedback_banner_el(
                         .bg(c.alpha(c.accent, 15.))
                         .px(px(8.))
                         .py(px(2.))
-                        .when(!can_send, |d| d.opacity(0.5))
-                        .cursor_pointer()
+                        .map(|d| {
+                            if can_send {
+                                d.hover(|d| d.bg(c.alpha(c.accent, 25.)))
+                            } else {
+                                d.opacity(0.5)
+                            }
+                        })
                         .child(icon(
                             if submitting {
                                 IconName::LoaderCircle
@@ -2577,13 +2581,15 @@ pub(crate) fn feedback_banner_el(
                         .flex_none()
                         .rounded(px(4.))
                         .p(px(2.))
-                        .hover({
-                            let bg = c.alpha(c.accent, 20.);
-                            move |d| d.bg(bg)
+                        .text_color(c.muted)
+                        .map(|d| {
+                            if submitting {
+                                d.opacity(0.5)
+                            } else {
+                                d.hover(|d| d.bg(c.alpha(c.accent, 20.)).text_color(c.foreground))
+                            }
                         })
-                        .cursor_pointer()
-                        .child(icon(IconName::X, 14., c.muted))
-                        .when(submitting, |d| d.opacity(0.5))
+                        .child(Icon::new(IconName::X).size(px(14.)))
                         // `disabled={phase === "submitting"}` (FeedbackBanner.tsx:301).
                         .clickable_or_disabled(
                             submitting,
@@ -2670,7 +2676,6 @@ pub(crate) fn opus_overload_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
-                            .cursor_pointer()
                             .tooltip(tooltip(format!(
                                 "Switch this session to {OPUS_OVERLOAD_NUDGE_SONNET_TARGET}"
                             )))
@@ -2693,7 +2698,6 @@ pub(crate) fn opus_overload_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                             .rounded(px(4.))
                             .p(px(2.))
                             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
-                            .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
                             .on_click(h.on(|this, at, _, cx| {
                                 this.surface_banner_act_in(
@@ -2785,7 +2789,6 @@ pub(crate) fn long_context_credits_el(p: &Pane, h: &NoticeHost) -> Option<AnyEle
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
-                            .cursor_pointer()
                             .tooltip(tooltip(
                                 "Restart the session to pick up newly-enabled usage credits"
                                     .into(),
@@ -2811,7 +2814,6 @@ pub(crate) fn long_context_credits_el(p: &Pane, h: &NoticeHost) -> Option<AnyEle
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
-                            .cursor_pointer()
                             .tooltip(tooltip(
                                 "Open the model picker to switch to standard context".into(),
                             ))
@@ -2830,7 +2832,6 @@ pub(crate) fn long_context_credits_el(p: &Pane, h: &NoticeHost) -> Option<AnyEle
                             .rounded(px(4.))
                             .p(px(2.))
                             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
-                            .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
                             .on_click(h.on(|this, at, _, cx| {
                                 this.surface_banner_act_in(at, SurfaceBannerAct::DismissLongContextCredits,
@@ -2933,7 +2934,6 @@ pub(crate) fn auth_failed_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                             .rounded(px(4.))
                             .p(px(2.))
                             .hover(|d| d.bg(step_alpha("red-500", 0.2)))
-                            .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
                             .on_click(h.on(|this, at, _, cx| {
                                 this.surface_banner_act_in(
@@ -3021,7 +3021,6 @@ pub(crate) fn token_expiring_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> 
                             .rounded(px(4.))
                             .p(px(2.))
                             .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
-                            .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
                             .on_click(h.on(|this, at, _, cx| {
                                 this.surface_banner_act_in(
@@ -3225,7 +3224,6 @@ pub(crate) fn tab_claim_banner(
                         .text_size(px(11.))
                         .font_weight(FontWeight::MEDIUM)
                         .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
-                        .cursor_pointer()
                         .tooltip(tooltip(copy.take_over_title.into()))
                         .child("Take over")
                         .on_click(on_take_over)
@@ -3250,7 +3248,6 @@ pub(crate) fn tab_claim_banner(
                             let bg = c.panel;
                             move |d| d.bg(bg)
                         })
-                        .cursor_pointer()
                         .tooltip(tooltip("Start a fresh session in this tab".into()))
                         .child("Open as new session")
                         .on_click(on_open_new)
@@ -3354,7 +3351,6 @@ pub(crate) fn session_recap_el(p: &Pane, h: &NoticeHost) -> Option<AnyElement> {
                                 let bg = c.panel;
                                 move |d| d.bg(bg)
                             })
-                            .cursor_pointer()
                             .child(icon(IconName::X, 14., c.muted))
                             .on_click(h.on(|this, at, _, cx| {
                                 this.surface_banner_act_in(at, SurfaceBannerAct::DismissRecap, cx);

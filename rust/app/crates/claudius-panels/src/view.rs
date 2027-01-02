@@ -38,10 +38,11 @@ use claudius_client::state::ChatState;
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::text_box::TextBox;
-use claudius_gpui_theme::{ThemeName, fonts, max_length};
+use claudius_gpui_theme::{ThemeName, fonts, icons, max_length};
 use claudius_status::StatusLineView;
 use claudius_status::view::{PickerAnchor, Popup};
 use futures::StreamExt as _;
+use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -990,13 +991,14 @@ fn divider(c: &Colors) -> Div {
         .border_color(c.at(Paint::Border, 40.))
 }
 
-/// A small icon button (`rounded p-0.5 text-[var(--muted)]`).
+/// A small icon button (`rounded p-0.5 text-[var(--muted)]`), with its fill
+/// and text colour under the pointer.
 fn icon_button(
     name: &str,
     sel_name: String,
     title: &'static str,
     c: &Colors,
-    hover: Hsla,
+    (hover_bg, hover): (Hsla, Hsla),
 ) -> gpui_kit::Stateful<Div> {
     div()
         .id(id(sel_name.clone()))
@@ -1007,10 +1009,10 @@ fn icon_button(
         .justify_center()
         .rounded(px(4.))
         .p(px(2.))
-        .cursor_pointer()
+        // The glyph takes the button's colour.
         .text_color(c.muted())
-        .hover(move |d| d.text_color(hover))
-        .children(icon(name, 12., c.muted()))
+        .hover(|d| d.bg(hover_bg).text_color(hover))
+        .children(icons::icon(name).map(|i| Icon::new(i).size(px(12.))))
         .tooltip(tip(title))
 }
 
@@ -1069,7 +1071,6 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
                 .text_size(px(10.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c.accent())
-                .cursor_pointer()
                 .hover(|d| d.bg(c.at(Paint::Panel2, 100.)))
                 .pressable(Role::Button, format!("{} running", r.count), c.accent)
                 .children(icon(
@@ -1090,7 +1091,7 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
                 "stop-all-tasks".into(),
                 "Stop all running tasks",
                 c,
-                step("red-400"),
+                (c.at(Paint::Panel2, 100.), step("red-400")),
             )
             .pressable(Role::Button, "Stop all running tasks", c.accent)
             .on_click(cx.listener(|this, _, _, cx| this.ask_stop_all(cx)))
@@ -1117,7 +1118,7 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
             "activity-panel-collapse".into(),
             "Hide Activity panel",
             c,
-            c.fg(),
+            (c.at(Paint::Panel2, 100.), c.fg()),
         )
         .pressable(Role::Button, "Hide Activity panel", c.accent)
         .on_click(cx.listener(|this, _, _, cx| this.set_collapsed(true, cx)))
@@ -1159,7 +1160,6 @@ fn collapsed_stripe(
         .justify_center()
         .border_b_1()
         .border_color(c.border())
-        .cursor_pointer()
         .text_color(c.muted())
         .hover(|d| d.bg(c.at(Paint::Panel2, 100.)).text_color(c.fg()))
         .children(icon("PanelRightOpen", 14., c.muted()))
@@ -1178,7 +1178,6 @@ fn collapsed_stripe(
         .items_center()
         .gap(px(8.))
         .pt(px(8.))
-        .cursor_pointer()
         .text_size(px(10.))
         .text_color(c.muted())
         .hover(|d| d.bg(c.at(Paint::Panel2, 60.)))
@@ -1377,7 +1376,6 @@ fn plan_card(p: &PlanCard, has_usage: bool, c: &Colors, cx: &mut Context<RailPan
                     .py(px(6.))
                     .text_size(px(11.))
                     .line_height(px(15.))
-                    .cursor_pointer()
                     .children(icon_el)
                     .child(div().font_weight(FontWeight::MEDIUM).child("Usage"))
                     .child(
@@ -1425,7 +1423,6 @@ fn plan_card(p: &PlanCard, has_usage: bool, c: &Colors, cx: &mut Context<RailPan
                     .bg(with_alpha(fg, 0.1))
                     .px(px(4.))
                     .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
                     .child(label)
             };
             let levers = (*sonnet || *effort || *threshold).then(|| {
@@ -1523,7 +1520,6 @@ fn plan_card(p: &PlanCard, has_usage: bool, c: &Colors, cx: &mut Context<RailPan
                                                 .rounded(px(4.))
                                                 .px(px(4.))
                                                 .opacity(0.7)
-                                                .cursor_pointer()
                                                 .hover(|d| d.bg(with_alpha(fg, 0.1)).opacity(1.0))
                                                 .child("Details")
                                                 .tooltip(tip("Open cost & usage details"))
@@ -1541,7 +1537,6 @@ fn plan_card(p: &PlanCard, has_usage: bool, c: &Colors, cx: &mut Context<RailPan
                                             .rounded(px(4.))
                                             .p(px(2.))
                                             .opacity(0.7)
-                                            .cursor_pointer()
                                             .pressable(
                                                 Role::Button,
                                                 "Minimize to one line",
@@ -1783,7 +1778,6 @@ fn session_card(this: &RailPanel, k: &Card, c: &Colors, cx: &mut Context<RailPan
             .pt(px(8.))
             .text_size(px(11.))
             .line_height(px(15.))
-            .cursor_pointer()
             .when(open, |d| d.bg(c.at(Paint::Panel2, 80.)))
             .hover(|d| d.bg(c.at(Paint::Panel2, 80.)))
             .pressable(Role::Button, format!("Model: {}", k.model), c.accent)
@@ -1830,7 +1824,6 @@ fn session_card(this: &RailPanel, k: &Card, c: &Colors, cx: &mut Context<RailPan
                 .rounded_b(px(6.))
                 .px(px(8.))
                 .pb(px(8.))
-                .cursor_pointer()
                 .hover(|d| d.bg(c.at(Paint::Panel2, 60.)))
                 .children(k.cwd.as_ref().map(|(short, full)| {
                     div()
@@ -2004,7 +1997,6 @@ fn permission_pending(
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .cursor_pointer()
                 .children(icon(icon_name, 12., step("amber-200")))
                 .child(div().min_w_0().truncate().child(p.label()))
                 .pressable(Role::Button, p.label(), c.accent)
@@ -2055,7 +2047,6 @@ fn section<T>(
                         .items_center()
                         .gap(px(4.))
                         .px(px(4.))
-                        .cursor_pointer()
                         .hover(|d| d.text_color(c.fg()))
                         .children(icon(
                             if s.collapsed {
@@ -2110,7 +2101,6 @@ fn todos_section(
             .justify_center()
             .size(px(16.))
             .rounded(px(4.))
-            .cursor_pointer()
             .when(on, |d| d.bg(c.at(Paint::Panel2, 100.)))
             .hover(|d| d.bg(c.at(Paint::Panel2, 100.)))
             .children(icon(name, 12., if on { c.fg() } else { c.muted() }))
@@ -2174,7 +2164,6 @@ fn todos_section(
                         .debug_selector(sel(format!("rail-todo-toggle-{}", r.id)))
                         .flex_none()
                         .mt(px(1.))
-                        .cursor_pointer()
                         .pressable(Role::CheckBox, r.toggle.1, c.accent)
                         .toggle(r.done)
                         .children(icon(r.icon, 12., c.ink(r.ink)))
@@ -2197,7 +2186,6 @@ fn todos_section(
                         .flex_none()
                         .rounded(px(2.))
                         .p(px(2.))
-                        .cursor_pointer()
                         .invisible()
                         .group_hover(group, |s| s.visible())
                         .pressable(Role::Button, "Delete this item from the list", c.accent)
@@ -2304,7 +2292,7 @@ fn add_form(
                             format!("add-todo-remove-{i}"),
                             "Remove task",
                             c,
-                            step("red-400"),
+                            (c.panel(), step("red-400")),
                         )
                         // `disabled={submitting}` (AddTodosForm.tsx:128).
                         .clickable_or_disabled(
@@ -2346,8 +2334,8 @@ fn add_form(
                 .text_size(px(10.))
                 .line_height(px(14.))
                 .text_color(c.muted())
-                .cursor_pointer()
-                .children(icon("Plus", 12., c.muted()))
+                .hover(|d| d.text_color(c.fg()))
+                .children(icons::icon("Plus").map(|i| Icon::new(i).size(px(12.))))
                 .child("Add another")
                 // `disabled={submitting}` (AddTodosForm.tsx:141).
                 .clickable_or_disabled(
@@ -2400,7 +2388,7 @@ fn add_form(
                                 .py(px(2.))
                                 .text_size(px(10.))
                                 .text_color(c.muted())
-                                .cursor_pointer()
+                                .hover(|d| d.bg(c.panel()).text_color(c.fg()))
                                 .child("Cancel")
                                 // `disabled={submitting}` (AddTodosForm.tsx:159).
                                 .clickable_or_disabled(
@@ -2426,8 +2414,13 @@ fn add_form(
                                 .text_size(px(10.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(gpui_kit::white())
-                                .when(!can, |d| d.opacity(0.4))
-                                .when(can, |d| d.cursor_pointer())
+                                .map(|d| {
+                                    if can {
+                                        d.hover(|d| d.opacity(0.9))
+                                    } else {
+                                        d.opacity(0.4).cursor_not_allowed()
+                                    }
+                                })
                                 .child(add_label)
                                 // `disabled={submitting || rows.every((r) =>
                                 // !r.trim())}` (AddTodosForm.tsx:168).
@@ -2451,11 +2444,17 @@ fn stop_button(
     c: &Colors,
     cx: &mut Context<RailPanel>,
 ) -> AnyElement {
-    icon_button("CircleStop", sel_name, title, c, step("red-400"))
-        .pressable(Role::Button, title, c.accent)
-        .on_click(cx.listener(move |this, _, _, _| this.stop_task(&task_id)))
-        .a11y()
-        .into_any_element()
+    icon_button(
+        "CircleStop",
+        sel_name,
+        title,
+        c,
+        (c.panel(), step("red-400")),
+    )
+    .pressable(Role::Button, title, c.accent)
+    .on_click(cx.listener(move |this, _, _, _| this.stop_task(&task_id)))
+    .a11y()
+    .into_any_element()
 }
 
 fn tasks_section(
@@ -2524,7 +2523,7 @@ fn task_row(t: &TaskRow, wired: bool, c: &Colors, cx: &mut Context<RailPanel>) -
                         format!("task-message-{}", t.task_id),
                         title,
                         c,
-                        c.fg(),
+                        (c.panel(), c.fg()),
                     )
                     .pressable(Role::Button, "Message this subagent", c.accent)
                     .on_click(cx.listener(move |_, _, _, cx| {
@@ -2811,7 +2810,6 @@ fn loop_row(l: &LoopRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                         .ml_auto()
                         .rounded(px(4.))
                         .p(px(2.))
-                        .cursor_pointer()
                         .pressable(Role::Button, label, c.accent)
                         .children(icon("X", 12., c.muted()))
                         .tooltip(tip(title))
@@ -3060,7 +3058,6 @@ fn small_button(
         .text_size(px(10.))
         .line_height(px(14.))
         .text_color(c.muted())
-        .cursor_pointer()
         .hover(|d| d.text_color(c.fg()))
         .child(label)
         .tooltip(tip(title))

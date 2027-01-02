@@ -104,8 +104,9 @@ use gpui_kit::{
     ExternalPaths, FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, Image,
     InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText,
-    Subscription, Task, Window, WindowVisibility, anchored, canvas, deferred, div, point, px,
+    ScrollHandle, StatefulInteractiveElement as _, StyleRefinement, Styled as _, StyledImage as _,
+    StyledText, Subscription, Task, Window, WindowVisibility, anchored, canvas, deferred, div,
+    point, px,
 };
 use serde_json::json;
 
@@ -295,6 +296,13 @@ fn step(name: &str) -> Rgba {
 
 fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
+}
+
+/// `active:scale-95` on a 32 px round button: GPUI has no transforms, so the
+/// disc gets smaller (30.4 px, 30 in whole pixels: it stays centred) and a
+/// margin holds its place.
+fn pressed(d: StyleRefinement) -> StyleRefinement {
+    d.size(px(30.)).m(px(1.))
 }
 
 /// A hover tooltip: the TS's `title=`. gpui-component's `Tooltip` with the
@@ -2191,7 +2199,6 @@ impl ComposerView {
                 .text_size(px(text * 0.86))
                 .text_color(h(c.foreground))
                 .hover(|d| d.border_color(a(c.accent, 60.)).bg(h(c.panel)))
-                .cursor_pointer()
                 .child(s.clone())
                 // PromptSuggestions.tsx:29: a `<button>` named by its text.
                 .pressable(Role::Button, s.clone(), c.accent)
@@ -2245,8 +2252,7 @@ impl ComposerView {
             .children(icon(icon_name, 12., h(c.muted)))
             .child(label.to_uppercase())
             .when(enabled, |d| {
-                d.cursor_pointer()
-                    .hover(|d| d.bg(h(c.panel_2)).text_color(h(c.foreground)))
+                d.hover(|d| d.bg(h(c.panel_2)).text_color(h(c.foreground)))
             })
             .when(!enabled, |d| d.opacity(0.3))
     }
@@ -2290,7 +2296,6 @@ impl ComposerView {
                             .py(px(2.))
                             .rounded(px(4.))
                             .underline()
-                            .cursor_pointer()
                             .hover(|d| d.text_color(h(c.foreground)))
                             .children(icon("Send", 12., h(c.muted)))
                             .child(rules::SEND_ALL_NOW)
@@ -2510,7 +2515,6 @@ impl ComposerView {
                     .flex()
                     .gap(px(4.))
                     .text_color(h(c.accent))
-                    .cursor_pointer()
                     .child(hint.label)
                     .child(div().text_color(muted70).child("\u{b7} ignore"))
                     // PromptInput.tsx:2413-2423.
@@ -2534,7 +2538,6 @@ impl ComposerView {
                     .flex()
                     .gap(px(4.))
                     .text_color(h(c.muted))
-                    .cursor_pointer()
                     .child(hint.ignored_label.unwrap_or_default())
                     .child(div().text_color(muted70).child("\u{b7} undo"))
                     // PromptInput.tsx:2424-2440.
@@ -2567,7 +2570,6 @@ impl ComposerView {
                             .debug_selector(|| "composer-queue-send-now-hint".into())
                             .text_color(h(c.muted))
                             .underline()
-                            .cursor_pointer()
                             .hover(|d| d.text_color(h(c.foreground)))
                             .child(rules::SEND_NOW_HINT)
                             // PromptInput.tsx:2453-2466. Its `title`
@@ -2700,7 +2702,7 @@ impl ComposerView {
                             .py(px(4.))
                             .text_size(px(14.))
                             .text_color(h(c.muted))
-                            .cursor_pointer()
+                            .hover(|d| d.text_color(h(c.foreground)))
                             .child("Cancel")
                             .pressable(Role::Button, "Cancel", c.accent)
                             .keeps_focus()
@@ -2721,6 +2723,7 @@ impl ComposerView {
                             .border_color(a(step("amber-500"), 40.))
                             .bg(a(step("amber-500"), 15.))
                             .text_size(px(14.))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(h(step("amber-300")))
                             .child(sudo_run_label(running))
                             // `disabled={running}` with
@@ -2731,7 +2734,7 @@ impl ComposerView {
                                 if running {
                                     d.opacity(0.5)
                                 } else {
-                                    d.cursor_pointer()
+                                    d.hover(|d| d.bg(a(step("amber-500"), 25.)))
                                 }
                             })
                             .keeps_focus()
@@ -2922,9 +2925,12 @@ impl ComposerView {
                 .aria_description(QUEUE_TITLE)
                 .map(|d| {
                     if send_disabled {
-                        d.opacity(0.4)
+                        d.opacity(0.4).cursor_not_allowed()
                     } else {
-                        d.cursor_pointer().hover(|d| d.bg(a(c.accent, 25.)))
+                        // `active:scale-95`: see `pressed`; the text and the
+                        // width are the padding's.
+                        d.hover(|d| d.bg(a(c.accent, 25.)))
+                            .active(|d| d.h(px(30.)).my(px(1.)).px(px(10.)).mx(px(2.)))
                     }
                 })
                 .keeps_focus()
@@ -2947,8 +2953,8 @@ impl ComposerView {
                 .justify_center()
                 .rounded_full()
                 .bg(a(step("red-500"), 90.))
-                .cursor_pointer()
                 .hover(|d| d.bg(h(step("red-500"))))
+                .active(pressed)
                 .children(icon("Square", 14., gpui_kit::white()))
                 // PromptInput.tsx:2300-2311. The ring is the foreground's:
                 // the accent's would not show on a filled button.
@@ -2978,9 +2984,9 @@ impl ComposerView {
                 .tooltip(tip(send_title.into()))
                 .map(|d| {
                     if send_disabled {
-                        d.opacity(0.4)
+                        d.opacity(0.4).cursor_not_allowed()
                     } else {
-                        d.cursor_pointer().hover(|d| d.opacity(0.9))
+                        d.hover(|d| d.opacity(0.9)).active(pressed)
                     }
                 })
                 .keeps_focus()
@@ -3023,7 +3029,6 @@ impl ComposerView {
                     .items_center()
                     .justify_center()
                     .rounded(px(6.))
-                    .cursor_pointer()
                     .hover(|d| d.bg(h(c.panel)))
                     .children(icon("Paperclip", 16., h(c.muted)))
                     // PromptInput.tsx:2097: an icon button, named by its
@@ -3758,7 +3763,6 @@ impl ComposerView {
                         .rounded(px(6.))
                         .border_1()
                         .border_color(h(c.border))
-                        .cursor_pointer()
                         .hover(|d| d.opacity(0.9))
                         // PromptInput.tsx:1979.
                         .tooltip(tip(format!("Click to zoom \u{b7} [Image #{ordinal}]")))
@@ -3798,7 +3802,6 @@ impl ComposerView {
                         .border_color(h(c.border))
                         .bg(h(c.panel))
                         .p(px(2.))
-                        .cursor_pointer()
                         .children(icon("X", 12., h(c.muted)))
                         .hover(move |d| d.text_color(red400))
                         // PromptInput.tsx:1992.
