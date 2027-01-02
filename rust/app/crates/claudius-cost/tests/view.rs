@@ -376,12 +376,18 @@ fn a_new_workspace_remounts_and_a_new_cwd_refetches() {
     let app = &mut app();
     let mut ui = open(app, FixtureCostData::demo_at(NOW));
     ui.click("cost-view-limits");
+    ui.type_into("limits-max-subagents", "77");
+    ui.data
+        .set_limits(Answer::Ready(Ok(Some(LimitsState::default()))));
     ui.cx.update(|_, cx| {
         ui.screen.update(cx, |s, cx| {
             s.sync(route(Some("/moved")), ThemeName::Dark, cx)
         })
     });
     ui.settle();
+    // The fields are the new folder's, without the old one's text (GF205).
+    let fields = ui.cx.update(|_, cx| ui.screen.read(cx).field_values(cx));
+    assert_eq!(fields, [""; 4]);
     // The same workspace: the hooks follow the cwd, the view stays.
     assert_eq!(ui.page(|p| p.view), View::Limits);
     assert!(ui.data.calls().contains(&Call::Cost("/moved".into())));

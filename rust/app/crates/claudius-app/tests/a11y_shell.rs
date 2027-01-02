@@ -872,7 +872,10 @@ fn escape_closes_the_hidden_tabs_menu() {
     assert_eq!(node(cx, "tabs-overflow").expanded(), Some(true));
     let menu = node(cx, "tabs-overflow-menu");
     assert_eq!(menu.role(), Some(Role::Group));
-    assert_eq!(menu.name(), Some(format!("Tabs out of view ({n})").as_str()));
+    assert_eq!(
+        menu.name(),
+        Some(format!("Tabs out of view ({n})").as_str())
+    );
     let first = hidden[0].clone();
     let row = node(cx, &format!("overflow-{first}"));
     assert_eq!(row.role(), Some(Role::Button));

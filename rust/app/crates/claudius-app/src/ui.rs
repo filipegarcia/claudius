@@ -4,6 +4,7 @@
 //! (`SessionTabs.tsx`) over the screen. Sizes and colors are the Tailwind
 //! classes' (`h-9`, `w-14`, `text-[11px]`, `bg-[var(--panel)]`, …).
 
+use claudius_a11y::scroll::{self, FocusScroll as _};
 use claudius_a11y::{A11yExt as _, PaneExt as _, Pressable as _, Ring, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, inner_radius};
@@ -1428,12 +1429,7 @@ fn status_dot(status: TabStatus, selector: String, c: &Colors) -> AnyElement {
 /// chevron the Button "<n> tabs out of view" with the menu's
 /// `expanded`; "Close all tabs" (:1027) a Button. The DOM has no tab roles:
 /// the tabs are `<button>`s.
-fn tab_strip(
-    this: &Shell,
-    c: &Colors,
-    _window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
+fn tab_strip(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let views = this.tab_views();
     let len = views.len();
     let placement = this.tab_placement();
@@ -1611,7 +1607,10 @@ fn tab_strip(
             )
             .when(open, |d| {
                 let first = this.chrome.overflow_focus.as_ref().map(|f| f.first.clone());
-                d.child(overflow_menu(&views, &hidden, len, first, &unread, c, cx))
+                let scroll = scroll::area_handle("tabs-overflow-list", window, cx);
+                d.child(overflow_menu(
+                    &views, &hidden, len, first, &scroll, &unread, c, cx,
+                ))
             })
     });
     let split_open = this.split_open();
@@ -2322,11 +2321,13 @@ const SHIFT_SPRING: SpringConfig = SpringConfig::new(1130., 67.2, 1.);
 /// A row whose tab has unread notifications draws the tab's badge between
 /// its label and its number (:967-974, U15a3), and says the badge's
 /// `aria-label` as its description (as a tab does, after its status).
+#[allow(clippy::too_many_arguments)]
 fn overflow_menu(
     views: &[TabView],
     hidden: &[String],
     len: usize,
     first: Option<gpui_kit::FocusHandle>,
+    scroll: &gpui_kit::ScrollHandle,
     unread: &std::collections::BTreeMap<String, u32>,
     c: &Colors,
     cx: &mut Context<Shell>,
@@ -2499,6 +2500,8 @@ fn overflow_menu(
                     .debug_selector(|| "tabs-overflow-list".into())
                     .max_h(px(288.))
                     .overflow_y_scroll()
+                    // The row Tab reaches is scrolled into view.
+                    .scroll_focus_into_view(scroll)
                     .children(rows),
             )
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {

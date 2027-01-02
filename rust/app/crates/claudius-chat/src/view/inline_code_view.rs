@@ -321,21 +321,6 @@ struct OutsideLink {
     code: bool,
 }
 
-/// The text a link shows, `None` with a picture in it (left to gpui-base).
-fn link_text(nodes: &[mdast::Node]) -> Option<String> {
-    nodes
-        .iter()
-        .map(|n| match n {
-            mdast::Node::Text(t) => Some(t.value.replace('\n', " ")),
-            mdast::Node::InlineCode(c) => Some(c.value.clone()),
-            mdast::Node::Emphasis(e) => link_text(&e.children),
-            mdast::Node::Strong(s) => link_text(&s.children),
-            mdast::Node::Delete(d) => link_text(&d.children),
-            _ => None,
-        })
-        .collect()
-}
-
 impl MarkdownPlugin for OutsideLinks {
     fn name(&self) -> &str {
         OUTSIDE
@@ -345,8 +330,7 @@ impl MarkdownPlugin for OutsideLinks {
         let mdast::Node::Link(link) = node else {
             return None;
         };
-        let title = self.base.outside(&link.url)?;
-        let text = link_text(&link.children).filter(|t| !t.is_empty())?;
+        let (title, text) = self.base.outside_link(link)?;
         let code = matches!(link.children.as_slice(), [mdast::Node::InlineCode(_)]);
         let source = cx
             .node_source(node)

@@ -427,6 +427,7 @@ fn a_second_click_stops_the_mic_and_waits_for_the_final_transcript() {
 fn enter_stops_dictation_before_the_text_leaves_and_drops_the_rest() {
     // CC 2.1.335: Send while dictating holds until dictation finishes, keeping
     // trailing words, then dispatches on close.
+    claudius_a11y::probe::enable();
     let mut app = app();
     let (view, cx, rig) = open(&mut app, FakeAudio::new(), true);
     dictating(cx, &rig);
@@ -436,6 +437,14 @@ fn enter_stops_dictation_before_the_text_leaves_and_drops_the_rest() {
     settle(cx);
     assert!(sends(&rig).is_empty(), "held while waiting for tail");
     assert!(drawn(cx, "composer-voice-send-held"));
+    // Send says so and can't be pressed again (GF104).
+    let send = |cx: &mut VisualTestContext| {
+        let n = cx.update(|window, _| claudius_a11y::probe::find(window, "composer-send"));
+        let n = n.expect("the Send button");
+        (n.name().map(str::to_owned), n.clickable())
+    };
+    let waiting = claudius_composer::view::SEND_HELD_TITLE.to_owned();
+    assert_eq!(send(cx), (Some(waiting), false));
     assert_eq!(rig.link.urls(), vec![format!("/api/voice/close?id={sid}")]);
     // Trailing word lands before close.
     emit(cx, &rig, said("TranscriptText", "now"));

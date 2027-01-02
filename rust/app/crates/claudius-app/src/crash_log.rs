@@ -66,30 +66,25 @@ fn source(file: &str, home: Option<&str>) -> String {
     }
 }
 
-/// `message`'s first line without the texts it quotes (a slice out of
-/// bounds quotes the whole string) and without paths.
+/// `message`'s first line without what it quotes (a slice out of bounds quotes
+/// the whole string) and without paths. The quoted text can hold quotes of its
+/// own, so all from the first one to the last goes.
 pub fn without_private(message: &str) -> String {
-    let mut kept = String::new();
-    let mut chars = message.chars();
     let mut last = ' ';
-    while let Some(c) = chars.next() {
+    let first = message.char_indices().find_map(|(i, c)| {
         // An apostrophe inside a word quotes nothing.
         let quote = matches!(c, '"' | '`') || (c == '\'' && !last.is_alphanumeric());
-        kept.push(c);
         last = c;
-        if !quote {
-            continue;
+        quote.then_some(i)
+    });
+    let kept = match first {
+        None => message.to_owned(),
+        Some(i) => {
+            let end = message.rfind(['"', '`', '\'']).filter(|e| *e > i);
+            let after = end.map_or("", |e| &message[e + 1..]);
+            format!("{}\u{2026}{after}", &message[..i])
         }
-        kept.push('\u{2026}');
-        let mut escaped = false;
-        for q in chars.by_ref() {
-            if q == c && !escaped {
-                kept.push(c);
-                break;
-            }
-            escaped = q == '\\' && !escaped;
-        }
-    }
+    };
     let line = kept.lines().next().unwrap_or_default();
     let words: Vec<&str> = line
         .split_whitespace()
@@ -123,22 +118,22 @@ mod tests {
     fn what_a_message_quotes_and_the_paths_it_names_stay_out() {
         for (message, want) in [
             (
-                "byte index 3 is not a char boundary; it is inside 'é' (bytes 2..4) of `my prompt`",
-                "byte index 3 is not a char boundary; it is inside '…' (bytes 2..4) of `…`",
+                "byte index 3 is not a char boundary; it is inside 'é' (bytes 2..4) of `run `ls` now`[...]",
+                "byte index 3 is not a char boundary; it is inside \u{2026}[...]",
             ),
             (
                 "called `Result::unwrap()` on an `Err` value: Error { m: \"a \\\"b\\\" c\", n: 2 }",
-                "called `…` on an `…` value: Error { m: \"…\", n: 2 }",
+                "called \u{2026}, n: 2 }",
             ),
             // One that never ends takes the rest with it.
-            ("bad \"my prompt\nwith lines", "bad \"…"),
+            ("bad \"my prompt\nwith lines", "bad \u{2026}"),
             (
                 "can't open /Users/someone/work/a.txt now",
                 "can't open <path> now",
             ),
             (
                 "assertion `left == right` failed\n  left: 1\n right: 2",
-                "assertion `…` failed",
+                "assertion \u{2026} failed",
             ),
         ] {
             assert_eq!(without_private(message), want);

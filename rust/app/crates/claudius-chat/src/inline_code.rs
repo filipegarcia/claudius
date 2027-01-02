@@ -10,6 +10,8 @@
 //! (`rust/scripts/inline-code-link-golden.mjs`: `Markdown` drawn by
 //! react-dom/server under `FileLinkProvider`).
 
+use markdown::mdast;
+
 use crate::text::js_trim;
 use crate::tool_text::{
     files_href_at, is_local_file_ref, link_href_workspace_target, looks_like_file_path,
@@ -40,6 +42,21 @@ pub struct InlineCodeLink {
     pub href: String,
     /// The `title`: "Open in Files at line N" / "Open in Files".
     pub title: String,
+}
+
+/// The text a link shows, `None` with a picture or a line break in it.
+fn link_text(nodes: &[mdast::Node]) -> Option<String> {
+    nodes
+        .iter()
+        .map(|n| match n {
+            mdast::Node::Text(t) => Some(t.value.replace('\n', " ")),
+            mdast::Node::InlineCode(c) => Some(c.value.clone()),
+            mdast::Node::Emphasis(e) => link_text(&e.children),
+            mdast::Node::Strong(s) => link_text(&s.children),
+            mdast::Node::Delete(d) => link_text(&d.children),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `InlineCode`'s `title`.
@@ -84,6 +101,15 @@ impl InlineLinkBase {
                 normalize_local_path(raw)
             )
         })
+    }
+
+    /// The `title` and the text of `link` when it is drawn as
+    /// [`Self::outside`]'s plain span; `None` for a link gpui-base draws,
+    /// one with no text or a picture in it among them.
+    pub(crate) fn outside_link(&self, link: &mdast::Link) -> Option<(String, String)> {
+        let title = self.outside(&link.url)?;
+        let text = link_text(&link.children).filter(|t| !t.is_empty())?;
+        Some((title, text))
     }
 
     /// Whether `href` is a link [`Self::link`] makes: the Files page of
