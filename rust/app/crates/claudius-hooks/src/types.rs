@@ -939,7 +939,10 @@ pub fn handler_pieces(event: &str, h: &Value) -> Vec<Piece> {
             };
             out.push(Piece::new(
                 PieceKind::Text,
-                format!("{method} {}", react_text(h.get("url"))),
+                format!(
+                    "{method} {}",
+                    claudius_core::plugins::url_without_credentials(&react_text(h.get("url")))
+                ),
             ));
         }
         "prompt" => out.push(Piece::new(PieceKind::Text, prompt())),

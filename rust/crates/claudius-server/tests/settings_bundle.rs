@@ -316,7 +316,12 @@ impl Replay {
                     Some(b) => b.iter().map(|x| x.as_u64().unwrap() as u8).collect(),
                     None => self.to_real(op["text"].as_str().unwrap()).into_bytes(),
                 };
-                std::fs::write(&p, data)
+                std::fs::write(&p, data).map(|()| {
+                    if is_import(&p) {
+                        let own = std::fs::Permissions::from_mode(0o600);
+                        std::fs::set_permissions(&p, own).unwrap();
+                    }
+                })
             }
             "mkdir" => std::fs::create_dir_all(&p),
             "rm" => {
@@ -524,6 +529,32 @@ fn route_of(url: &str) -> &'static str {
     }
 }
 
+fn is_import(path: &str) -> bool {
+    path.contains("/.claudius/imports/") && path.ends_with(".json")
+}
+
+/// The recording with a stored import as it is written here: it holds the
+/// bundle's settings, so only its owner reads it.
+fn private_imports(mut v: Value) -> Value {
+    fn walk(v: &mut Value, import: bool) {
+        match v {
+            Value::Array(a) => {
+                let named = a.first().and_then(Value::as_str).is_some_and(is_import);
+                a.iter_mut().for_each(|v| walk(v, import || named));
+            }
+            Value::Object(o) => {
+                if import && o.get("mode") == Some(&json!(0o644)) {
+                    o.insert("mode".into(), json!(0o600));
+                }
+                o.iter_mut().for_each(|(k, v)| walk(v, is_import(k)));
+            }
+            _ => {}
+        }
+    }
+    walk(&mut v, false);
+    v
+}
+
 fn replay(name: &str) {
     let groups = fixture()["groups"].as_array().unwrap();
     let gi = groups
@@ -648,19 +679,17 @@ fn replay(name: &str) {
             }
         }
         let changes = r.changes(&before, &after);
-        if changes != step["changes"] {
+        let want_changes = private_imports(step["changes"].clone());
+        if changes != want_changes {
             failures.push(format!(
-                "{what}: changes\n      want {}\n      got  {changes}",
-                step["changes"]
+                "{what}: changes\n      want {want_changes}\n      got  {changes}"
             ));
         }
     }
     let fin = r.final_tree();
-    if fin != group["final"] {
-        let (want, got) = (
-            group["final"].as_object().unwrap(),
-            fin.as_object().unwrap(),
-        );
+    let want_final = private_imports(group["final"].clone());
+    if fin != want_final {
+        let (want, got) = (want_final.as_object().unwrap(), fin.as_object().unwrap());
         for k in want.keys().chain(got.keys()) {
             if want.get(k) != got.get(k) {
                 failures.push(format!(

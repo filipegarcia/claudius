@@ -79,6 +79,36 @@ pub fn sanitize_json_parse_reason_utf16(message: &[u16]) -> Vec<u16> {
     out
 }
 
+/// What a file's parse error says of it: [`sanitize_json_parse_reason_utf16`]
+/// with every form of V8's echo cut (`"\u{2026}"`, `..."\u{2026}"...`, or the
+/// whole text), whatever quotes the echoed part holds.
+pub fn file_parse_reason_utf16(message: &[u16]) -> Vec<u16> {
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let Some(head) = message.strip_suffix(units(" is not valid JSON").as_slice()) else {
+        return sanitize_json_parse_reason_utf16(message);
+    };
+    if head.starts_with(&units("\"")) || head.starts_with(&units("...\"")) {
+        return units("\"\u{2026}\" is not valid JSON");
+    }
+    let find = |s: &str| {
+        let s = units(s);
+        head.windows(s.len()).position(|w| w == s.as_slice())
+    };
+    let echo = [find(", \""), find(", ...\"")].into_iter().flatten().min();
+    match echo {
+        Some(at) => sanitize_json_parse_reason_utf16(&head[..at]),
+        None => sanitize_json_parse_reason_utf16(message),
+    }
+}
+
+/// [`file_parse_reason_utf16`] on a `str`.
+pub fn file_parse_reason(message: &str) -> String {
+    let units: Vec<u16> = message.encode_utf16().collect();
+    char::decode_utf16(file_parse_reason_utf16(&units))
+        .filter_map(Result::ok)
+        .collect()
+}
+
 /// [`sanitize_json_parse_reason_utf16`] on a `str`. A lone surrogate left
 /// by the 160-unit cut is dropped, since a `String` can't hold it.
 pub fn sanitize_json_parse_reason(message: &str) -> String {
@@ -119,6 +149,34 @@ pub fn settings_save_failed_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parse_reason_never_quotes_the_file() {
+        for text in [
+            r#"{"env":{"KEY": marker-VALUE-1234567890}}"#,
+            r#"{"a":1,"KEY": marker}"#,
+            r#"{"KEY": "marker" "VALUE"}"#,
+            r#"{"KEY": "marker", 'VALUE': 2, "more": "and more of it"}"#,
+            "marker",
+            r#"{"some longer start": "of the file", "KEY" "marker": 1}"#,
+            "{\"KEY\": \"marker\nVALUE\"}",
+        ] {
+            let message = js::json_parse_error(text).expect("doesn't parse");
+            let shown = file_parse_reason(&message);
+            for part in ["mar", "VAL", "KEY", "env"] {
+                assert!(!shown.contains(part), "{text}: {shown}");
+            }
+            assert!(!shown.is_empty());
+        }
+        assert_eq!(
+            file_parse_reason("Unexpected end of JSON input"),
+            "Unexpected end of JSON input"
+        );
+        assert_eq!(
+            file_parse_reason(r#"Unexpected token ',', ..."a": , "b" }"... is not valid JSON"#),
+            "Unexpected token ','"
+        );
+    }
 
     /// `settingsSaveFailedMessage` (settings-load-error.ts:58) on each
     /// shape its detail can have.

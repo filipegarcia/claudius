@@ -30,7 +30,7 @@ use serde_json::{Map, Value, json};
 
 use crate::js_string;
 use crate::scheduler::Clock;
-use crate::settings_load_error::sanitize_json_parse_reason;
+use crate::settings_load_error::file_parse_reason;
 
 /// `MAX_RUNS_PER_JOB`.
 pub const MAX_RUNS_PER_JOB: usize = 200;
@@ -429,10 +429,7 @@ impl SchedulerStore {
             Err(e) => return Err(e),
         };
         let parsed = parse(&text).map_err(|message| {
-            let reason = format!(
-                "it isn't valid JSON ({})",
-                sanitize_json_parse_reason(&message)
-            );
+            let reason = format!("it isn't valid JSON ({})", file_parse_reason(&message));
             StoreError::jobs_file_shape(jobs_file.clone(), Some(&reason))
         })?;
         crate::store_lock::note_read(&jobs_file, &parsed);

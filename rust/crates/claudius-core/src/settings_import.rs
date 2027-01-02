@@ -96,9 +96,13 @@ fn write_session(session: &Value) -> Result<(), Thrown> {
     if !tmp.starts_with(&format!("{dir}/")) {
         return Err(Thrown::path_injection("path escapes base directory"));
     }
-    node_fs::sys::write_file(Path::new(&tmp), body.as_bytes())?;
-    node_fs::sys::rename(Path::new(&tmp), Path::new(&file))?;
-    Ok(())
+    // It holds the whole backup: the owner's alone.
+    let saved = node_fs::sys::write_file_mode(Path::new(&tmp), body.as_bytes(), 0o600)
+        .and_then(|()| node_fs::sys::rename(Path::new(&tmp), Path::new(&file)));
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(saved?)
 }
 
 /// `deleteSession` — best effort.

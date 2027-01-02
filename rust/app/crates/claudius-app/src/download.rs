@@ -154,7 +154,12 @@ pub(crate) fn write_new(
             n => format!("{stem} ({n}).{ext}"),
         };
         let path = dir.join(&name);
-        match std::fs::File::create_new(&path) {
+        let mut new = std::fs::OpenOptions::new();
+        new.write(true).create_new(true);
+        // A backup holds keys and tokens: the owner's alone.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        match new.open(&path) {
             Ok(mut file) => {
                 if let Err(e) = file.write_all(bytes) {
                     // Half a backup isn't one.
@@ -273,6 +278,16 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_written_file_is_its_owner_s_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let name = write_new(dir.path(), "backup", "json", b"{}").unwrap();
+        let meta = std::fs::metadata(dir.path().join(name)).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    }
 
     #[test]
     fn the_name_is_the_attachment_s_filename() {

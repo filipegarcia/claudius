@@ -220,6 +220,26 @@ fn groups(hooks: &Value, event: &str) -> Result<Result<Vec<Value>, Vec<u16>>, Th
     }
 }
 
+/// `hooks`, or a part of it, to show: an object's `headers` keeps its names,
+/// with `"[REDACTED]"` as each value.
+fn without_header_values(v: &Value) -> Value {
+    match v {
+        Value::Array(items) => items.iter().map(without_header_values).collect(),
+        Value::Object(m) => m
+            .iter()
+            .map(|(k, v)| match v {
+                Value::Object(headers) if k == "headers" => {
+                    let names = headers.keys();
+                    let hidden = names.map(|n| (n.clone(), crate::mcp_config::MCP_REDACTED.into()));
+                    (k.clone(), Value::Object(hidden.collect()))
+                }
+                v => (k.clone(), without_header_values(v)),
+            })
+            .collect(),
+        v => v.clone(),
+    }
+}
+
 /// A `ScopedHooks`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScopedHooks {
@@ -239,7 +259,7 @@ impl ScopedHooks {
             "disableAllHooks".into(),
             Value::Bool(self.disable_all_hooks),
         );
-        m.insert("hooks".into(), self.hooks.clone());
+        m.insert("hooks".into(), without_header_values(&self.hooks));
         Value::Object(m)
     }
 }
@@ -321,7 +341,9 @@ pub fn remove_group_if(
             return Err(Thrown::type_error("arr.splice is not a function"));
         };
         let at = index.trunc() as usize;
-        if expected.is_some_and(|e| stringify(e) != stringify(&arr[at])) {
+        // The client was given no header values, so neither side has any here.
+        let shown = |g: &Value| stringify(&without_header_values(g));
+        if expected.is_some_and(|e| shown(e) != shown(&arr[at])) {
             return Ok(Removal::Changed);
         }
         arr.remove(at);
@@ -355,6 +377,23 @@ pub fn set_disable_all_hooks(scope: Scope, cwd: &str, disabled: bool) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_hook_is_shown_without_its_header_values() {
+        let hook = |v: &str| {
+            json!({"Stop": [{"hooks": [
+                {"type": "http", "url": "https://h/x", "headers": {"Authorization": v}},
+            ]}]})
+        };
+        let scoped = ScopedHooks {
+            scope: Scope::User,
+            path: String::new(),
+            disable_all_hooks: false,
+            hooks: hook("marker"),
+        };
+        assert_eq!(scoped.to_json()["hooks"], hook("[REDACTED]"));
+    }
 
     #[test]
     fn pre_skill_shell_command_and_handler_type_allowed() {

@@ -198,6 +198,18 @@ fn a_removal_is_for_the_hook_it_names() {
     assert_eq!(f.file(), hooks);
     assert_eq!(remove(Some(&a)).0, 200);
     assert_eq!(f.file(), json!({"hooks": {"Stop": [b]}}));
+    // Header values aren't in the list, and the removal still finds its hook.
+    let web = |v: &str| json!({"hooks": [{"type": "http", "url": "https://h/x", "headers": {"Authorization": v}}]});
+    let stored = json!({"hooks": {"Stop": [b, web("marker")]}});
+    std::fs::write(&f.local, stored.to_string()).unwrap();
+    let (status, text) = f.send("GET", "/api/hooks", Value::Null);
+    assert!(status == 200 && !text.contains("marker"), "{text}");
+    let list: Value = serde_json::from_str(&text).unwrap();
+    let shown = &list["scopes"][2]["hooks"]["Stop"][1];
+    assert_eq!(*shown, web("[REDACTED]"));
+    let named = json!({"event": "Stop", "index": 1, "expect": shown});
+    assert_eq!(f.send("DELETE", "/api/hooks", named).0, 200);
+    assert_eq!(f.file(), json!({"hooks": {"Stop": [b]}}));
     // The page doesn't say which.
     assert_eq!(remove(None).0, 200);
     assert_eq!(f.file(), json!({"hooks": {}}));

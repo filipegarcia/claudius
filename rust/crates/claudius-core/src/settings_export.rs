@@ -246,6 +246,10 @@ pub fn build_export_bundle(now: i64) -> Result<Value, Thrown> {
             // `srcDir`), then resolved and checked right above the read, as
             // the Rust path rules require; the TS reads a `..` path outside
             // without a guard, here it is skipped.
+            // What isn't part of a customization isn't part of its backup.
+            if !crate::customization_files::belongs(rel) {
+                continue;
+            }
             let joined = node_path::join(&[&src_dir, rel]);
             let target = node_path::resolve(&[&joined]);
             if !target.starts_with(&format!("{src_dir}/")) {

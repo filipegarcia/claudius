@@ -770,8 +770,20 @@ pub mod sys {
     /// `fs.promises.writeFile(path, bytes)`: open with `w` (create,
     /// truncate, mode 0o666 before the umask), then write.
     pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), NodeError> {
-        let mut file =
-            std::fs::File::create(path).map_err(|e| uv_exception(&e, "open", Some(path), None))?;
+        write_file_mode(path, bytes, 0o666)
+    }
+
+    /// [`write_file`] with `{ mode }`, less the umask, for a file it creates.
+    pub fn write_file_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<(), NodeError> {
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, mode);
+        #[cfg(not(unix))]
+        let _ = mode;
+        let mut file = o
+            .open(path)
+            .map_err(|e| uv_exception(&e, "open", Some(path), None))?;
         file.write_all(bytes)
             .map_err(|e| uv_exception(&e, "write", None, None))
     }

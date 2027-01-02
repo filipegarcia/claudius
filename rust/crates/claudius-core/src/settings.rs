@@ -27,7 +27,7 @@ use serde_json::{Map, Value};
 
 use crate::db_agents;
 use crate::node_fs::{self, NodeError};
-use crate::settings_load_error::{sanitize_json_parse_reason_utf16, settings_save_failed_message};
+use crate::settings_load_error::{file_parse_reason_utf16, settings_save_failed_message};
 use crate::{js_string, paths, safe_path, settings_patch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,7 +152,7 @@ fn read_parsed_with(
         reason: char::decode_utf16(reason).filter_map(Result::ok).collect(),
     };
     if let Some(message) = js::json_parse_error_utf16(&units) {
-        return Err(parse_error(sanitize_json_parse_reason_utf16(&message)));
+        return Err(parse_error(file_parse_reason_utf16(&message)));
     }
     match parse(text) {
         Ok(v) => {
@@ -165,7 +165,7 @@ fn read_parsed_with(
         // Past serde_json's nesting limit (V8 has none).
         Err(message) => {
             let units: Vec<u16> = message.encode_utf16().collect();
-            Err(parse_error(sanitize_json_parse_reason_utf16(&units)))
+            Err(parse_error(file_parse_reason_utf16(&units)))
         }
     }
 }
@@ -397,7 +397,8 @@ pub fn write_settings_value(
         WRITE_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let res = (|| -> Result<(), NodeError> {
-        node_fs::sys::write_file(&tmp, body.as_bytes())?;
+        let mode = crate::atomic_write::temp_mode(meta.as_ref());
+        node_fs::sys::write_file_mode(&tmp, body.as_bytes(), mode)?;
         #[cfg(unix)]
         if let Some(m) = &meta {
             use std::os::unix::fs::PermissionsExt;
