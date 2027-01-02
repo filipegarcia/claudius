@@ -3875,6 +3875,9 @@ mod page_pixels {
         /// The page over `user` as the user file.
         fn open_with(user: Value) -> Option<Stage> {
             if let Err(e) = MetalHeadlessRenderer::new() {
+                // GF817: CI can ask for the pixels.
+                let required = std::env::var_os("CLAUDIUS_REQUIRE_METAL").is_some();
+                assert!(!required, "no Metal renderer: {e}");
                 eprintln!("no Metal renderer ({e}): skipped");
                 return None;
             }

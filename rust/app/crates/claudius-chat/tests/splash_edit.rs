@@ -1402,3 +1402,23 @@ fn a_field_that_goes_when_the_save_lands_leaves_the_focus_before_the_chips() {
         }
     }
 }
+
+/// GF772: half an emoji in one suggestion shows as U+FFFD and is saved as it
+/// was when another one is edited.
+#[test]
+fn saving_one_suggestion_keeps_half_an_emoji_in_another() {
+    let mut app = app();
+    let src = Source::with_get(
+        r#"{"examples":["cut \ud83d","two"],"customized":true,"displayName":{"override":"A\ud83d","fallback":null}}"#,
+    );
+    let (view, cx) = open(&mut app, src.clone(), 900., 700.);
+    assert_eq!(named(cx, Role::Button, "cut \u{fffd}").len(), 1);
+    click(cx, "splash-edit");
+    assert!(field_texts(cx).iter().any(|f| f.2 == "cut \u{fffd}"));
+    type_into(&view, cx, Some(1), "three");
+    click(cx, "splash-save");
+    assert_eq!(
+        src.sent()[0].body.as_deref(),
+        Some(r#"{"examples":["cut \ud83d","three"],"displayName":"A\ud83d"}"#)
+    );
+}

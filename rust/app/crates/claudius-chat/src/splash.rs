@@ -230,10 +230,11 @@ fn name_of(d: &Value, key: &str) -> Option<String> {
     d.get("displayName")
         .and_then(|n| n.get(key))
         .and_then(Value::as_str)
-        .map(|s| js_string::lossy(s).into_owned())
+        .map(str::to_owned)
 }
 
-/// `d[key]` when it is an array, each entry as `{s}` renders it.
+/// `d[key]` when it is an array, each entry as `{s}` renders it, but for
+/// half an emoji, which a save writes back (GF772).
 fn list_of(d: &Value, key: &str) -> Option<Vec<String>> {
     match d.get(key) {
         Some(Value::Array(items)) => Some(items.iter().map(chip_text).collect()),
@@ -255,8 +256,8 @@ impl SplashData {
     /// are `d.examples` when it is an array, else the built-in ones, and
     /// each name is its field or none.
     ///
-    /// Strings are shown as a browser shows them, a lone surrogate as
-    /// U+FFFD. A non-string chip (the route sends none) shows as React
+    /// Half an emoji stays as its [`js_string`] stand-in, for the writes;
+    /// the view shows U+FFFD, as a browser does. A non-string chip (the route sends none) shows as React
     /// renders it: a number as its JS text, anything else empty. A
     /// non-string name (the route sends none) reads as none.
     ///
@@ -406,7 +407,7 @@ pub struct SplashSave {
 impl SplashSave {
     /// `JSON.stringify(next)`, in the literal's key order.
     pub fn body(&self) -> String {
-        js::stringify(&json!({
+        js_string::stringify(&json!({
             "examples": self.examples,
             "displayName": self.display_name,
         }))
@@ -464,7 +465,7 @@ pub fn html_max_length(limit: f64) -> Option<usize> {
 /// What `{s}` renders for one entry of `d.examples`.
 fn chip_text(v: &Value) -> String {
     match v {
-        Value::String(s) => js_string::lossy(s).into_owned(),
+        Value::String(s) => s.clone(),
         Value::Number(n) => n
             .as_f64()
             .map(claudius_agent::js::number_to_string)
@@ -761,7 +762,7 @@ mod tests {
         d.read(&ok(
             r#"{"examples":["a","\ud83d b",3],"displayName":{"override":null,"fallback":"Ada"}}"#,
         ));
-        assert_eq!(d.examples, ["a", "\u{FFFD} b", "3"]);
+        assert_eq!(d.examples, ["a", "\u{10F83D} b", "3"]);
         assert_eq!(d.display_name(), Some("Ada"));
         // Rejections keep it.
         for o in [
@@ -835,7 +836,7 @@ mod tests {
         assert!(d.read_saved(&ok(
             r#"{"examples":["s1","\ud800"],"customized":true,"displayName":{"override":"Ada","fallback":"Bo"}}"#
         )));
-        assert_eq!(d.examples, ["s1", "\u{FFFD}"]);
+        assert_eq!(d.examples, ["s1", "\u{10F800}"]);
         assert!(d.customized);
         assert_eq!(
             (d.name_override.as_deref(), d.name_fallback.as_deref()),
@@ -843,7 +844,7 @@ mod tests {
         );
         // Not an array: the chips stay (save) or are the defaults (reset).
         assert!(d.read_saved(&ok(r#"{"examples":null}"#)));
-        assert_eq!(d.examples, ["s1", "\u{FFFD}"]);
+        assert_eq!(d.examples, ["s1", "\u{10F800}"]);
         assert!(!d.customized && d.name_override.is_none() && d.name_fallback.is_none());
         assert!(d.read_reset(&ok("5")));
         assert_eq!(d.examples, ["d1"]);

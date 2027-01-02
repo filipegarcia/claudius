@@ -400,6 +400,10 @@ pub struct Shell {
     pub(crate) window_hidden: bool,
     /// How and when the user last came back ([`Self::returned`]).
     last_return: Option<(Return, std::time::Instant)>,
+    /// The workspace list's read and the customizations': one of each at a
+    /// time, the last one asked for (GF648).
+    list_read: Option<Task<()>>,
+    customizations_read: Option<Task<()>>,
     /// Whether the window is the active one, as last told or drawn.
     pub(crate) window_active: bool,
     /// Per workspace, the last save of its strip sent: saves go out one
@@ -716,6 +720,8 @@ impl Shell {
             starting: true,
             window_hidden: false,
             last_return: None,
+            list_read: None,
+            customizations_read: None,
             window_active: window.is_window_active(),
             tab_saves: Default::default(),
             away_recap: Default::default(),
@@ -1754,21 +1760,21 @@ impl Shell {
     fn load_workspaces(&mut self, cx: &mut Context<Self>) {
         let sent = self.state.workspaces_read_sent();
         let fut = self.data.workspaces();
-        cx.spawn(async move |this, cx| {
+        // An earlier one still out ends here (`load(true)`'s `abort()`).
+        self.list_read = Some(cx.spawn(async move |this, cx| {
             let res = fut.await;
             this.update(cx, |this, cx| {
                 this.workspaces_answered(sent, res, cx);
                 crate::deep_links::flush(this, cx);
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     /// `SideNav`'s `/api/customizations` read: the gated tiles' names.
     fn load_customizations(&mut self, cx: &mut Context<Self>) {
         let fut = self.data.customizations();
-        cx.spawn(async move |this, cx| {
+        self.customizations_read = Some(cx.spawn(async move |this, cx| {
             let names = match fut.await {
                 Ok(Some(names)) => names,
                 Ok(None) => return,
@@ -1779,8 +1785,7 @@ impl Shell {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     /// Reads the uploaded icons not read yet (or re-uploaded: the

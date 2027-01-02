@@ -72,6 +72,8 @@ pub(super) struct Older {
     place: Option<Place>,
     /// This frame's row to put this far below the viewport's top.
     below: Option<(usize, Pixels)>,
+    /// The session's first message when the rows were last built.
+    head: Option<String>,
 }
 
 impl Older {
@@ -170,6 +172,11 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// The rows were built: what the next build's head is compared with.
+    pub(super) fn note_head(&mut self) {
+        self.older.head = self.head_uuid();
+    }
+
     /// The session's first message.
     fn head_uuid(&self) -> Option<String> {
         let mut head = None;
@@ -184,6 +191,7 @@ impl TranscriptView {
     /// it would leave the list at the range's start (GF621). A list that
     /// follows its tail stays there (`isNearBottomRef`).
     pub(super) fn hold_reading_place(&mut self, old: &[Row]) {
+        let head = self.head_uuid();
         if self.older.place.is_some()
             || self.list.is_following_tail()
             || self.list.item_count() != old.len() + self.tail_len()
@@ -195,10 +203,10 @@ impl TranscriptView {
             return;
         };
         let top = self.list.logical_scroll_top();
-        let landed_above = new
-            .iter()
-            .find(|r| is_message(r))
-            .is_some_and(|r| r.key() != old[first].key());
+        // By the messages, hidden ones too (`MessageList.tsx` compares
+        // `messages[0]`): the first visible row can stay the first while
+        // rows that aren't messages land above it (GF199).
+        let landed_above = self.older.head.is_some() && head.is_some() && self.older.head != head;
         if !landed_above && top.item_ix == 0 && top.offset_in_item <= px(0.) {
             // At the very top, as `scrollTop` 0 is.
             return;

@@ -1525,3 +1525,29 @@ fn the_chat_last_in_front_is_the_session() {
     claudius_core::last_chat::used("front");
     assert_eq!(pick().as_deref(), Some("front"));
 }
+
+/// GF774: half an emoji in a rule is saved and removed as it was read.
+#[test]
+fn half_an_emoji_in_a_rule_is_written_back_whole() {
+    let read = res(200, r#"{"user":{"allow":["Bash(echo \ud83d)"]}}"#);
+    let rule = read_rules(&read).unwrap().user.allow[0].clone();
+    let remove = Save::Rule {
+        scope: Scope::User,
+        cwd: String::new(),
+        kind: RuleKind::Allow,
+        delta: Delta::Remove(rule),
+    };
+    assert_eq!(
+        body_of(&request::save(&remove)),
+        r#"{"scope":"user","ruleDelta":{"kind":"allow","remove":["Bash(echo \ud83d)"]}}"#
+    );
+    // Auto mode: another line edited.
+    let auto = res(200, r#"{"autoMode":{"allow":["a \ud83d"]}}"#);
+    let auto = data::read_auto_mode(&auto).unwrap();
+    let text = format!("{}\nb", types::custom_text(auto.get("allow")));
+    let lines = types::commit_lines(&text);
+    assert_eq!(
+        body_of(&request::update_auto_mode("allow", &json!(lines), None)),
+        r#"{"patch":{"allow":["a \ud83d","b"]}}"#
+    );
+}

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use claudius_core::js_string;
 use claudius_core::settings_patch::SettingsPatch;
-use claudius_transport::{Request, Response, Transport};
+use claudius_transport::{Request, Response, Transport, spawn_read};
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
 
@@ -157,6 +157,15 @@ impl TransportSettingsData {
             .rt
             .spawn(async move { t.fetch(req).await.map_err(|e| e.page_text().to_owned()) });
         async move { task.await.map_err(|e| e.to_string())? }.boxed()
+    }
+
+    /// [`Self::send`] for a read: dropping it stops the request.
+    fn send_read(&self, req: Request) -> BoxFuture<'static, Result<Response, String>> {
+        let t = self.transport.clone();
+        let read = spawn_read(&self.rt, async move {
+            t.fetch(req).await.map_err(|e| e.page_text().to_owned())
+        });
+        async move { read.await.map_err(|e| e.to_string())? }.boxed()
     }
 
     /// Sends a save (useSettings.ts:69-88): a rejection is its `err.message`;
@@ -394,7 +403,7 @@ impl SettingsData for TransportSettingsData {
     }
 
     fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
-        let res = self.send(settings_request(scope, cwd));
+        let res = self.send_read(settings_request(scope, cwd));
         async move { read_settings(&res.await?) }.boxed()
     }
 

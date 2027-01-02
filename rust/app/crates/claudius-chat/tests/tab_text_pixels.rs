@@ -66,6 +66,9 @@ fn metal() -> bool {
     match MetalHeadlessRenderer::new() {
         Ok(_) => true,
         Err(e) => {
+            // GF817: CI can ask for the pixels.
+            let required = std::env::var_os("CLAUDIUS_REQUIRE_METAL").is_some();
+            assert!(!required, "no Metal renderer: {e}");
             eprintln!("no Metal renderer ({e}): skipped");
             false
         }

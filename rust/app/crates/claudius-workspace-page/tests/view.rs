@@ -1849,3 +1849,28 @@ fn a_file_that_is_no_icon_is_refused_and_the_old_one_stays() {
     ui.with(|v, _, cx| v.pick_image(png(), "b.png", cx));
     assert_eq!(ui.read(|v| v.page().error.clone()), None);
 }
+
+/// GF772: a name with a line break, which a one-line field can't hold, isn't
+/// set again at each draw: the selection stays. Unedited, it is saved whole.
+#[test]
+fn a_name_with_a_line_break_can_be_edited_and_is_kept() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    add_other(&mut ui);
+    let mut w = ui.data.workspace(OTHER_ID).unwrap();
+    w["name"] = json!("One\nTwo");
+    ui.sync(Some(RouteInfo {
+        workspace: Some(w),
+        ..Default::default()
+    }));
+    assert_eq!(ui.shown(Field::Name), "OneTwo");
+    assert!(!ui.read(|v| v.page().dirty()));
+    assert_eq!(ui.read(|v| v.page().name.clone()), "One\nTwo");
+    ui.click("ws-page-name");
+    ui.cx.simulate_keystrokes("cmd-a");
+    ui.settle();
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(ui.shown(Field::Name), "x");
+    assert_eq!(ui.read(|v| v.page().name.clone()), "x");
+}

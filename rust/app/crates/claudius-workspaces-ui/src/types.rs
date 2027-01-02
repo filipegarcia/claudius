@@ -38,8 +38,16 @@ impl WorkspaceInfo {
 /// `Icon`: `{kind: "letter", letter, color}` or `{kind: "image", ext}`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Icon {
-    Letter { letter: String, color: String },
-    Image { ext: String },
+    Letter {
+        letter: String,
+        color: String,
+    },
+    Image {
+        ext: String,
+    },
+    /// A kind this version doesn't know, as stored. A save leaves it out, as
+    /// the TS does, so the stored one stays.
+    Other(Value),
 }
 
 impl Icon {
@@ -52,10 +60,11 @@ impl Icon {
         };
         match v.get("kind").and_then(Value::as_str) {
             Some("image") => Icon::Image { ext: f("ext") },
-            _ => Icon::Letter {
+            Some("letter") => Icon::Letter {
                 letter: f("letter"),
                 color: f("color"),
             },
+            _ => Icon::Other(v.clone()),
         }
     }
 
@@ -65,6 +74,7 @@ impl Icon {
                 json!({"kind": "letter", "letter": letter, "color": color})
             }
             Icon::Image { ext } => json!({"kind": "image", "ext": ext}),
+            Icon::Other(v) => v.clone(),
         }
     }
 
@@ -72,13 +82,24 @@ impl Icon {
         matches!(self, Icon::Letter { .. })
     }
 
+    pub fn is_image(&self) -> bool {
+        matches!(self, Icon::Image { .. })
+    }
+
     /// The letter icon's color, `None` for an image.
     pub fn color(&self) -> Option<&str> {
         match self {
             Icon::Letter { color, .. } => Some(color),
-            Icon::Image { .. } => None,
+            Icon::Image { .. } | Icon::Other(_) => None,
         }
     }
+}
+
+/// `text` as a one-line field holds it: half an emoji shows as U+FFFD, and
+/// line breaks go. Compared with anything else, such a field would be set
+/// again at every draw, and each time ask for the next one.
+pub fn shown_in_field(text: &str) -> String {
+    claudius_core::js_string::lossy(text).replace(['\n', '\r'], "")
 }
 
 /// `name.match(/\S/)?.[0]`: the first character that isn't JS whitespace.
@@ -108,7 +129,7 @@ pub fn derived_letter(name: &str, fallback: &str) -> String {
 pub fn letter_fallback(ws: &WorkspaceInfo) -> String {
     match &ws.icon {
         Icon::Letter { letter, .. } => letter.clone(),
-        Icon::Image { .. } => derived_letter(&ws.name, "?"),
+        Icon::Image { .. } | Icon::Other(_) => derived_letter(&ws.name, "?"),
     }
 }
 

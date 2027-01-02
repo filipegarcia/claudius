@@ -34,6 +34,7 @@ mod files;
 pub mod fixture;
 mod git_file;
 mod hooks;
+pub mod internal_links;
 mod keybindings;
 pub mod limits;
 pub mod link_target;

@@ -44,7 +44,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use claudius_core::js_string;
-use claudius_transport::{CookieJar, Request, Response, Transport, TransportError};
+use claudius_transport::{CookieJar, Request, Response, Transport, TransportError, spawn_read};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::FutureExt as _;
 use serde_json::Value;
@@ -158,6 +158,15 @@ impl TransportShellData {
     ) -> DataFuture<T> {
         let task = self.backend.handle().spawn(fut);
         async move { task.await.map_err(|e| anyhow::anyhow!("{e}"))? }.boxed()
+    }
+
+    /// [`Self::on_rt`] for a read: dropping it stops the request.
+    fn read_on_rt<T: Send + 'static>(
+        &self,
+        fut: impl std::future::Future<Output = anyhow::Result<T>> + Send + 'static,
+    ) -> DataFuture<T> {
+        let read = spawn_read(&self.backend.handle(), fut);
+        async move { read.await.map_err(|e| anyhow::anyhow!("{e}"))? }.boxed()
     }
 }
 
@@ -313,7 +322,9 @@ impl ShellData for TransportShellData {
         }
         self.counts.add(&self.counts.workspaces);
         let t = self.front.clone();
-        self.on_rt(async move { read_workspaces(t.fetch(Request::get("/api/workspaces")).await) })
+        self.read_on_rt(
+            async move { read_workspaces(t.fetch(Request::get("/api/workspaces")).await) },
+        )
     }
 
     fn select_workspace(&self, id: &str) -> DataFuture<()> {
@@ -422,7 +433,7 @@ impl ShellData for TransportShellData {
 
     fn customizations(&self) -> DataFuture<Option<Vec<String>>> {
         let t = self.front.clone();
-        self.on_rt(async move {
+        self.read_on_rt(async move {
             let res = t.fetch(Request::get("/api/customizations")).await;
             Ok(enabled_customizations(res.as_ref().map_err(|_| ())))
         })

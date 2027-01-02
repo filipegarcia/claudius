@@ -43,6 +43,7 @@ pub mod driver;
 pub mod event_source;
 pub mod in_process;
 pub mod lanes;
+pub mod read;
 pub mod remote;
 pub mod sse;
 pub mod writes;
@@ -65,6 +66,7 @@ pub use cookies::CookieJar;
 pub use event_source::{EventSource, EventSourceEvent, EventSourceOptions, ReadyState};
 pub use in_process::InProcessTransport;
 pub use lanes::Lanes;
+pub use read::{Read, spawn_read};
 pub use remote::RemoteTransport;
 pub use writes::{Writes, Writing};
 

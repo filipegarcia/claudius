@@ -43,6 +43,8 @@ use crate::chat::LiveChat;
 #[derive(Default)]
 struct Inner {
     chat: Option<LiveChat>,
+    /// The session the readers were last told of.
+    told: Option<String>,
     subscribers: Vec<UnboundedSender<TranscriptChange>>,
     revisions: Revisions,
 }
@@ -155,25 +157,34 @@ impl LiveTranscripts {
             }
             std::mem::replace(&mut inner.chat, chat)
         };
-        if let Some(id) = old.as_ref().and_then(LiveChat::shown_session) {
+        let old = old.as_ref().and_then(LiveChat::shown_session);
+        let told = self.inner.lock().unwrap().told.take();
+        if let Some(id) = told.clone().filter(|id| old.as_ref() != Some(id)) {
+            self.send(id);
+        }
+        if let Some(id) = old {
             self.send(id);
         }
         self.changed();
     }
 
     /// The chat published a new snapshot: its bound session (or the one it
-    /// rests on) reads again.
+    /// rests on) reads again, and so does the one it left for it, which then
+    /// has nothing: its view starts over when the chat comes back, as the
+    /// page's does (GF398). Without that, a tab bound and replayed between
+    /// two reads kept its old place and its old "Restore files" dialog.
     pub fn changed(&self) {
-        let id = self
-            .inner
-            .lock()
-            .unwrap()
-            .chat
-            .as_ref()
-            .and_then(LiveChat::shown_session);
-        if let Some(id) = id {
-            self.send(id);
+        let (id, left) = {
+            let mut inner = self.inner.lock().unwrap();
+            let id = inner.chat.as_ref().and_then(LiveChat::shown_session);
+            let Some(id) = id else { return };
+            let left = inner.told.replace(id.clone()).filter(|t| *t != id);
+            (id, left)
+        };
+        if let Some(left) = left {
+            self.send(left);
         }
+        self.send(id);
     }
 
     fn send(&self, session_id: String) {

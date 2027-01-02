@@ -13,6 +13,7 @@
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -45,7 +46,13 @@ struct Stub {
     workspaces: Mutex<(u16, String)>,
     tabs: Mutex<(u16, String)>,
     seen: Mutex<Vec<(String, String, String)>>,
+    /// Reads of [`HELD`] wait while this is set; those waiting, by path.
+    hold: AtomicBool,
+    waiting: Mutex<Vec<String>>,
 }
+
+/// What every return to the window reads.
+const HELD: [&str; 3] = ["/api/workspaces", "/api/customizations", "/api/settings"];
 
 impl Stub {
     /// `method url body` of each request whose path starts with `path`.
@@ -84,6 +91,22 @@ impl Stub {
         origin
     }
 
+    /// Waits while the reads are held; `None` once the app hung up.
+    fn wait_held(&self, stream: &TcpStream, path: String) -> Option<()> {
+        self.waiting.lock().unwrap().push(path.clone());
+        stream
+            .set_read_timeout(Some(Duration::from_millis(10)))
+            .ok()?;
+        let mut gone = false;
+        while !gone && self.hold.load(Ordering::SeqCst) {
+            gone = matches!(stream.peek(&mut [0]), Ok(0));
+        }
+        let mut waiting = self.waiting.lock().unwrap();
+        let at = waiting.iter().position(|p| *p == path)?;
+        waiting.remove(at);
+        (!gone).then_some(())
+    }
+
     /// One request per connection.
     fn one(&self, stream: TcpStream) -> Option<()> {
         let mut input = BufReader::new(stream.try_clone().ok()?);
@@ -111,6 +134,10 @@ impl Stub {
             .unwrap()
             .push((method.clone(), url.clone(), body));
         let (status, body) = self.answer(&method, &url);
+        let path = url.split('?').next()?.to_owned();
+        if method == "GET" && HELD.contains(&path.as_str()) {
+            self.wait_held(&stream, path)?;
+        }
         let mut out = stream;
         write!(
             out,
@@ -296,6 +323,54 @@ fn an_unreadable_list_shows_the_error_until_a_read_lands() {
             assert_eq!(route, Route::Settings, "the user stays on their page");
         }
     }
+}
+
+/// GF648: a return to the window replaces the last one's reads.
+#[test]
+fn ten_returns_leave_one_read_of_each_and_the_last_list_counts() {
+    let stub = Arc::new(Stub::default());
+    *stub.workspaces.lock().unwrap() = good_list();
+    *stub.tabs.lock().unwrap() = (200, r#"{"tabs":[],"activeId":null}"#.into());
+    let mut app = app();
+    let (shell, mut cx) = shell(&mut app, &stub);
+    let cx = &mut cx;
+    wait(cx, "the workspaces", |cx| {
+        (listed(cx, &shell) == 1).then_some(())
+    });
+    let backend = Backend::remote(&stub.serve()).unwrap();
+    let settings = Arc::new(TransportSettingsData::new(
+        backend.transport(Arc::new(CookieJar::new())),
+        backend.handle(),
+    ));
+    shell.update(cx, |s, cx| {
+        s.set_reduced_motion_sources(None, Some(settings), String::new(), cx);
+    });
+    wait(cx, "the first reads", |_| {
+        stub.waiting.lock().unwrap().is_empty().then_some(())
+    });
+
+    stub.hold.store(true, Ordering::SeqCst);
+    let asked = stub.asked("GET", "/api/workspaces").len();
+    for i in 0..10 {
+        let (status, list) = good_list();
+        let list = list.replace("Alpha", &format!("Return {i}"));
+        *stub.workspaces.lock().unwrap() = (status, list);
+        refocus(cx);
+        wait(cx, "the return's list", |_| {
+            (stub.asked("GET", "/api/workspaces").len() > asked + i).then_some(())
+        });
+    }
+    wait(cx, "one read of each", |_| {
+        let waiting = stub.waiting.lock().unwrap();
+        HELD.iter()
+            .all(|p| waiting.iter().filter(|w| w == p).count() == 1)
+            .then_some(())
+    });
+    stub.hold.store(false, Ordering::SeqCst);
+    wait(cx, "the last list", |cx| {
+        let name = cx.read(|cx| shell.read(cx).state().workspaces()[0].name.clone());
+        (name == "Return 9").then_some(())
+    });
 }
 
 #[test]

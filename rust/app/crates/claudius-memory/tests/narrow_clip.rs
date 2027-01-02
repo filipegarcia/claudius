@@ -160,6 +160,9 @@ fn off(a: [u8; 3], b: [u8; 3]) -> u8 {
 #[test]
 fn nothing_of_the_tab_row_paints_over_auto_memory() {
     if let Err(e) = MetalHeadlessRenderer::new() {
+        // GF817: CI can ask for the pixels.
+        let required = std::env::var_os("CLAUDIUS_REQUIRE_METAL").is_some();
+        assert!(!required, "no Metal renderer: {e}");
         eprintln!("no Metal renderer ({e}): skipped");
         return;
     }

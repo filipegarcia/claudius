@@ -1980,3 +1980,18 @@ fn a_hook_url_is_shown_without_its_password() {
     let hook = json!({"type": "http", "url": "https://user:marker@h/x"});
     assert_eq!(handler_pieces("Stop", &hook)[1].text, "POST https://h/x");
 }
+
+/// GF774: the group a removal names is the stored one, half an emoji and all.
+#[test]
+fn half_an_emoji_in_a_hook_is_written_back_whole() {
+    let group = r#"{"matcher":"\ud83d","hooks":[]}"#;
+    let text = format!(r#"{{"group":{group}}}"#);
+    let read = data::res_json(&res(200, &text)).unwrap();
+    let r = request::remove(SettingsScope::User, "/w", "Stop", 0, Some(&read["group"]));
+    let body = String::from_utf8(r.body.unwrap().to_vec()).unwrap();
+    assert!(body.ends_with(&format!(r#""expect":{group}}}"#)), "{body}");
+    let typed = claudius_hooks::form::parse_record(r#"{"A":"\ud83d"}"#).unwrap();
+    let r = request::add(SettingsScope::User, "/w", "Stop", &Value::Object(typed));
+    let body = String::from_utf8(r.body.unwrap().to_vec()).unwrap();
+    assert!(body.ends_with(r#""group":{"A":"\ud83d"}}"#), "{body}");
+}

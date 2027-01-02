@@ -99,6 +99,9 @@ jobs:
       # outgrow the runner's disk. Two runs in a row lost their runner late in
       # `test`, which leaves no log.
       CARGO_PROFILE_DEV_DEBUG: "0"
+      # The pixel tests skip themselves without Metal. This runner has it (on
+      # 2027-01-02 they drew for seconds each), so a missing one is a failure.
+      CLAUDIUS_REQUIRE_METAL: "1"
     steps:
       # Whole-repo checkout: the crate reaches ../crates/claudius-theme by
       # path (which reads app/globals.css in its own tests, not here), and

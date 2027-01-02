@@ -16,7 +16,9 @@
 use std::sync::Arc;
 
 use claudius_agent::js;
-use claudius_transport::{EventSourceEvent, Request, Response, Transport, TransportError};
+use claudius_transport::{
+    EventSourceEvent, Request, Response, Transport, TransportError, spawn_read,
+};
 use futures::StreamExt as _;
 use futures::future::{BoxFuture, FutureExt as _};
 use futures::stream::BoxStream;
@@ -155,10 +157,13 @@ impl NotificationsData for TransportNotificationsData {
     }
 
     fn counts(&self) -> BoxFuture<'static, Option<Value>> {
-        let fut = self.send(request::counts(), |r| {
-            r.ok().and_then(|res| read_counts(&res))
+        // Dropped once a newer one is asked for, which ends the request.
+        let t = self.transport.clone();
+        let read = spawn_read(&self.rt, async move {
+            let res = t.fetch(request::counts()).await.ok()?;
+            read_counts(&res)
         });
-        async move { fut.await.flatten() }.boxed()
+        async move { read.await.ok().flatten() }.boxed()
     }
 
     fn mark_read(&self, id: &str, workspace_id: &str) -> BoxFuture<'static, ()> {

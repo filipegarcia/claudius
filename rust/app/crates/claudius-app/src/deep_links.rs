@@ -261,6 +261,18 @@ fn open(shell: &mut Shell, link: &DeepLink, cx: &mut Context<Shell>) {
     }
 }
 
+/// [`open`] for a link to one of the app's own pages (GF60).
+pub(crate) fn open_page(shell: &mut Shell, path: &str, cx: &mut Context<Shell>) {
+    if path.starts_with("/?session=") {
+        shell.chat = None;
+        shell.page_gone();
+    }
+    shell.open_url(path, cx);
+    if let Some((id, session)) = crate::internal_links::named_session(path) {
+        switch_mounted(shell, &id, &session, cx);
+    }
+}
+
 /// The same chat page with a new `?session=`: ChatSurface's URL watcher
 /// switches the mounted chat to it, unless it's still booting (its boot
 /// reads the URL) or already there. A new chat that hasn't started, or

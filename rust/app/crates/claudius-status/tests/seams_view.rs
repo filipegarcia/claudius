@@ -870,6 +870,8 @@ fn one_resize_gives_the_row_its_other_form() {
     for (width, wide) in [(900., false), (1400., true)] {
         cx.simulate_resize(size(px(width), px(720.)));
         cx.run_until_parked();
+        // Nothing of the window is old (GF670).
+        claudius_a11y::redraw::assert_shown(cx, "after the resize");
         assert_eq!(drawn(cx, "mode-selector-label"), wide, "{width}");
     }
 }

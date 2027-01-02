@@ -3,6 +3,7 @@
 //! TS's error texts.
 
 use claudius_agent::js;
+use claudius_core::js_string;
 use serde_json::{Map, Value};
 
 use crate::types::Scope;
@@ -136,7 +137,7 @@ pub fn parse_record(text: &str) -> Result<Map<String, Value>, String> {
     if js::trim(text).is_empty() {
         return Ok(Map::new());
     }
-    let obj = js::json_parse(text)?;
+    let obj = js_string::parse(text)?;
     let Value::Object(map) = obj else {
         return Err("must be a JSON object".into());
     };

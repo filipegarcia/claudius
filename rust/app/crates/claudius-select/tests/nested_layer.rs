@@ -245,6 +245,9 @@ fn off(a: [u8; 3], b: [u8; 3]) -> u8 {
 #[test]
 fn nested_select_paints_over_title_bar_where_it_takes_clicks() {
     if let Err(e) = MetalHeadlessRenderer::new() {
+        // GF817: CI can ask for the pixels.
+        let required = std::env::var_os("CLAUDIUS_REQUIRE_METAL").is_some();
+        assert!(!required, "no Metal renderer: {e}");
         eprintln!("no Metal renderer ({e}): skipped");
         return;
     }

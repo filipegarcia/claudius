@@ -418,12 +418,12 @@ impl WorkspacePage {
             },
             // Image workspaces keep a letter / color default so toggling
             // back to "letter" doesn't preview an empty swatch.
-            Icon::Image { .. } => IconPicker {
+            Icon::Image { .. } | Icon::Other(_) => IconPicker {
                 kind: IconKind::Image,
                 letter: derived_letter(&a.info.name, "C"),
                 color: PRESET_COLORS[0].into(),
                 pending: None,
-                has_current_image: true,
+                has_current_image: a.info.icon.is_image(),
             },
         };
         self.model = a.default_str("model").to_owned();
@@ -855,7 +855,11 @@ impl WorkspacePage {
                 color: self.icon.color.clone(),
             }),
             IconKind::Image if self.icon.pending.is_some() => None,
-            IconKind::Image => (!active.info.icon.is_letter()).then(|| active.info.icon.clone()),
+            IconKind::Image => active
+                .info
+                .icon
+                .is_image()
+                .then(|| active.info.icon.clone()),
         };
         let mut patch = Map::new();
         patch.insert("name".into(), js::trim(&self.name).into());

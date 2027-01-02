@@ -115,6 +115,8 @@ pub struct SessionDetail {
     error: Option<String>,
     renaming: bool,
     title_draft: String,
+    /// The open rename box holds what the user typed.
+    title_typed: bool,
     rewinding: Option<String>,
     show_raw: bool,
     confirm_delete: bool,
@@ -170,6 +172,7 @@ impl SessionDetail {
             error: None,
             renaming: false,
             title_draft: String::new(),
+            title_typed: false,
             rewinding: None,
             show_raw: false,
             confirm_delete: false,
@@ -358,7 +361,10 @@ impl SessionDetail {
         };
         match result {
             Ok((meta, (tx, rows))) => {
-                self.title_draft = meta.title_draft();
+                // Not over what is being typed; the TS replaces that (GF668).
+                if !(self.renaming && self.title_typed) {
+                    self.title_draft = meta.title_draft();
+                }
                 self.info = Some(meta);
                 self.messages = tx.messages;
                 self.rows = rows;
@@ -402,10 +408,14 @@ impl SessionDetail {
     /// The pencil: the rename box (its text as last drafted).
     pub fn start_rename(&mut self) {
         self.renaming = true;
+        self.title_typed = false;
     }
 
     pub fn set_draft(&mut self, text: &str) {
-        self.title_draft = text.to_owned();
+        if self.title_draft != text {
+            self.title_draft = text.to_owned();
+            self.title_typed = true;
+        }
     }
 
     /// "Cancel" / Escape.

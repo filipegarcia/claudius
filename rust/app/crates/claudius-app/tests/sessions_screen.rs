@@ -1858,3 +1858,37 @@ fn the_page_s_keys_work_after_its_button_disappears() {
     ui.type_text("fork");
     assert_eq!(ui.screen(|s| s.list().unwrap().filter().to_owned()), "fork");
 }
+
+/// GF668: the request carries the text in the box, whenever the load lands.
+#[test]
+fn a_rename_during_a_load_saves_what_the_box_shows() {
+    for typed in [true, false] {
+        let mut app = app();
+        let inner = Arc::new(FixtureSessionsData::builtin());
+        let held = Held::new(inner.clone(), |r| matches!(r, SessionsRequest::Info { .. }));
+        let sessions: Arc<dyn SessionsData> = held.clone();
+        let mut ui = open_with(&mut app, ThemeName::Dark, inner.clone(), sessions);
+        ui.open(&format!("/{W1}/sessions/{SHELL}?dir={ROOT_Q}"));
+        ui.click("session-rename");
+        if typed {
+            ui.type_text("Mine");
+        }
+        for gate in held.take() {
+            gate.send(()).unwrap();
+        }
+        ui.settle();
+        inner.clear_requests();
+        ui.type_text("!");
+        ui.keys("enter");
+        let want = if typed {
+            "Mine!"
+        } else {
+            "Port the app shell to GPUI!"
+        };
+        assert!(
+            matches!(&inner.requests()[0], SessionsRequest::Rename { title, .. } if title == want),
+            "{:?}",
+            inner.requests()
+        );
+    }
+}

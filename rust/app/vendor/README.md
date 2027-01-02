@@ -459,6 +459,11 @@ GF929 keeps the copy of the accessibility tree that only inspectors read
 (`window/a11y.rs`) out of the app: tests have it, and a window that asks
 (`Window::keep_debug_a11y_tree`).
 
+GF658 stops tests from drawing a hidden window by itself (`App::flush_effects`):
+no platform does, so a fault that shows only while the window is hidden went
+unseen. GF670 adds `Window::painted_scene`, in tests, which
+`claudius_a11y::redraw` compares before and after a forced draw.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.

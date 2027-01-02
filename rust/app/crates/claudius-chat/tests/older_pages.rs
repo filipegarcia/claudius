@@ -595,6 +595,39 @@ fn a_page_of_hidden_messages_is_followed_by_the_next() {
     same_place(cx, "m:live-0", was, "after a hidden page");
 }
 
+/// GF199: a page whose messages are all hidden can still add a pill at the
+/// top; a reader at the very top stays on their row.
+#[test]
+fn a_pill_from_a_hidden_page_does_not_move_the_reader() {
+    let mut app = app();
+    let pages = Pages::new(12, 8);
+    let (view, cx) = open(&mut app, &pages);
+    view.update(cx, |v, cx| v.set_verbose(Verbose::Compact, cx));
+    settle(cx);
+    scroll_to_above(&view, cx, 0.);
+    let was = painted(cx, "m:live-0").expect("live-0 is drawn");
+    let rows = read(&view, cx, |v| v.transcript().rows.len());
+    let thinking = json!({
+        "type": "assistant",
+        "uuid": "hidden-0",
+        "timestamp": "2025-01-02T10:00:00.000Z",
+        "message": {
+            "id": "msg_hidden",
+            "role": "assistant",
+            "content": [{ "type": "thinking", "thinking": "Hm." }],
+        },
+    });
+    // The page that reaches the top, where the divider shows.
+    let mut summary = record("summary", 1);
+    summary["isCompactSummary"] = json!(true);
+    pages.serve(vec![summary, thinking], false);
+    settle(cx);
+    assert!(matches!(first_row(&view, cx), Row::System(_)));
+    let now = read(&view, cx, |v| v.transcript().rows.len());
+    assert_eq!(now, rows, "the divider for the top row, no message");
+    same_place(cx, "m:live-0", was, "after the divider landed");
+}
+
 /// The tail growing as a page lands above isn't counted as the page's.
 #[test]
 fn a_reply_at_the_end_does_not_move_the_reader_when_a_page_lands() {

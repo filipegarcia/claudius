@@ -965,3 +965,33 @@ fn copy_conversation_failure_explains_and_resets() {
             .contains("clipboard unavailable")
     );
 }
+
+/// GF668: a load that lands while the user types keeps what is in the box;
+/// with nothing typed the box takes the title.
+#[test]
+fn a_load_keeps_the_title_being_typed() {
+    let data = FixtureSessionsData::builtin();
+    let land = |d: &mut SessionDetail, effects: Vec<DetailEffect>| {
+        for e in effects {
+            let DetailEffect::Send(call, req) = e else {
+                panic!("{e:?}")
+            };
+            let reply = block_on(data.send(req)).map_err(|e| e.to_string());
+            d.replied(call, reply);
+        }
+    };
+    let mut d = SessionDetail::new(SHELL, Some(ROOT));
+    let held = d.load();
+    d.start_rename();
+    d.set_draft("Mine");
+    land(&mut d, held);
+    assert_eq!(d.title_draft(), "Mine");
+    assert!(matches!(
+        &d.save_rename()[..],
+        [DetailEffect::Send(_, SessionsRequest::Rename { title, .. })] if title == "Mine"
+    ));
+    d.start_rename();
+    let held = d.load();
+    land(&mut d, held);
+    assert_eq!(d.title_draft(), "Port the app shell to GPUI");
+}

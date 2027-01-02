@@ -43,6 +43,7 @@ use crate::form::{
 };
 use crate::types::{
     ModelOption, ProbeOption, WorkspaceInfo, find_model_entry, model_matches, needs_model_search,
+    shown_in_field,
 };
 
 /// What the form asks its host for.
@@ -788,7 +789,7 @@ impl WorkspaceForm {
     fn sync_letter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.letter_stale = false;
         if let Some(Text::Line(i)) = self.inputs.get(&Field::Letter) {
-            let want = js_string::lossy(&self.model.icon.letter).into_owned();
+            let want = shown_in_field(&self.model.icon.letter);
             if i.read(cx).value().as_ref() != want {
                 i.update(cx, |s, cx| s.set_value(want, window, cx));
             }
@@ -796,7 +797,7 @@ impl WorkspaceForm {
         if self.root_follows {
             self.root_follows = false;
             if let Some(Text::Line(i)) = self.inputs.get(&Field::RootPath) {
-                let want = self.model.root_path.clone();
+                let want = shown_in_field(&self.model.root_path);
                 if i.read(cx).value().as_ref() != want {
                     i.update(cx, |s, cx| s.set_value(want, window, cx));
                 }

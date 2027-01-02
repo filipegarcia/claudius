@@ -804,3 +804,17 @@ fn a_stamped_auto_mode_hydrates_as_auto() {
     assert!(!p.dirty());
     assert_eq!(page(bare()).mode, "");
 }
+
+/// GF772: an icon of a kind this version doesn't know isn't sent back as a
+/// letter, so the stored one stays.
+#[test]
+fn a_save_leaves_an_unknown_icon_kind_alone() {
+    let mut ws = bare();
+    ws["icon"] = json!({"kind": "sparkle", "hue": 3});
+    let mut p = page(ws.clone());
+    assert!(!p.dirty());
+    p.set_field(Field::Name, "Proj 2");
+    let patch = p.patch(&active(ws));
+    assert_eq!(patch["name"], "Proj 2");
+    assert!(patch.get("icon").is_none(), "{patch}");
+}
