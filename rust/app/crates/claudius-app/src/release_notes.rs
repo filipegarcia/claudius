@@ -39,6 +39,13 @@ pub(crate) struct ReleaseNotesSlot {
     auto_checked: bool,
 }
 
+/// Whether the window may open by itself after an update: not in a
+/// development build, whose version moves with each fetched tag (the TS's
+/// `NODE_ENV !== "production"`).
+pub struct WhatsNewByItself(pub bool);
+
+impl gpui_kit::Global for WhatsNewByItself {}
+
 impl Shell {
     /// Puts the Release notes page on `/release-notes`, over `data` (the
     /// screen is made on the next render, and the post-update What's new check
@@ -111,13 +118,13 @@ impl Shell {
         }
     }
 
-    /// Dismisses the "What's new" window, recording the current version as
-    /// last-seen and giving back the focus if it has it.
+    /// Dismisses the "What's new" window, giving back the focus if it has
+    /// it. The version counts as seen from when the window opened by itself,
+    /// not from here: one opened by hand may have had no notes (GF24).
     pub fn close_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.release_notes.whats_new.take().is_none() {
             return;
         }
-        self.store.remember_whats_new_seen(current_version());
         if let Some(loan) = self.release_notes.whats_new_loan.take() {
             loan.or(self.focus.clone()).give_back(window, cx);
         }
@@ -162,9 +169,11 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     };
     if !shell.release_notes.auto_checked {
         shell.release_notes.auto_checked = true;
+        let by_itself = cx.try_global::<WhatsNewByItself>().is_none_or(|w| w.0);
         let current = current_version();
         let last_seen = shell.store.whats_new_last_seen();
         match decide_whats_new(last_seen.as_deref(), current) {
+            _ if !by_itself => {}
             WhatsNewDecision::FirstRun => {
                 shell.store.remember_whats_new_seen(current);
             }

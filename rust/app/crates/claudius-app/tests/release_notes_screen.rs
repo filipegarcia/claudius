@@ -448,3 +448,36 @@ fn whats_new_by_itself_does_not_take_the_focus() {
     ui.settle();
     assert!(ui.cx.read(|cx| ui.shell.read(cx).whats_new().is_none()));
 }
+
+fn last_seen(ui: &mut Ui) -> Option<String> {
+    ui.cx
+        .read(|cx| ui.shell.read(cx).store().whats_new_last_seen())
+}
+
+/// GF24: only the window that opens by itself marks the version as seen.
+#[test]
+fn closing_a_window_opened_by_hand_keeps_what_was_seen() {
+    let mut app = app();
+    app.update(|cx| cx.set_global(claudius_app::WhatsNewByItself(false)));
+    let mut store = LocalStore::in_memory();
+    store.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.324.0");
+    let mut ui = open_with(&mut app, store, FixtureReleaseNotesData::demo());
+    ui.click("claudius-version");
+    assert!(ui.drawn("whats-new-window"));
+    ui.click("whats-new-dismiss");
+    assert!(!ui.drawn("whats-new-window"));
+    assert_eq!(last_seen(&mut ui).as_deref(), Some("0.3.324.0"));
+}
+
+/// A development build's version moves with each fetched tag: it opens no
+/// window, and leaves what was seen as it is.
+#[test]
+fn a_development_build_opens_no_window_by_itself() {
+    let mut app = app();
+    app.update(|cx| cx.set_global(claudius_app::WhatsNewByItself(false)));
+    let mut store = LocalStore::in_memory();
+    store.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.324.0");
+    let mut ui = open_with(&mut app, store, FixtureReleaseNotesData::demo());
+    assert!(!ui.drawn("whats-new-window"));
+    assert_eq!(last_seen(&mut ui).as_deref(), Some("0.3.324.0"));
+}

@@ -23,6 +23,7 @@ mod community;
 mod community_notifications;
 pub mod composer_host;
 mod cost;
+pub mod crash_log;
 pub mod data;
 pub mod deep_links;
 mod doctor;
@@ -91,6 +92,7 @@ pub mod zoom;
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::App;
 
+pub use release_notes::WhatsNewByItself;
 pub use ui::VERSION_DISPLAY;
 
 /// Initializes gpui-component, the theme (`theme` until the window reads
