@@ -4924,7 +4924,7 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - GA153: the timeline from Enter to the first word is in GA153's report. Measure one wake at 2, 20 and 100 MB with a time per step. Starting `claude` before the replay is possible only with the file length fixed first; measure before trying.
   - Plan (claimed 2026-12-31), first step by reading: what one key press and one Enter do in the native app, in a long chat and with a long text in each field, what of it grows, and which filed items cover it. Then fix and measure with GP01's tools.
   - First step done 2026-12-31, by reading: a key press does not grow with the length of the chat, apart from GF646 and `resume_inputs` (GA107), but redoes everything visible. Filed GP33 to GP37. What GP01 must measure is in the report; it needs gpui's `profiler` feature.
-- [ ] **GP06** Rendering cost while streaming and scrolling: rows re-parsed or re-measured without changing, highlighting of blocks off screen, and markdown parsed twice when a row is created (PORT_PLAN.md notes it). deps: GP02.
+- [~] **GP06** Rendering cost while streaming and scrolling: rows re-parsed or re-measured without changing, highlighting of blocks off screen, and markdown parsed twice when a row is created (PORT_PLAN.md notes it). deps: GP02.
   - GA101, ideas with their measure in its report: a search text rebuilds every row where only tool cards need it; prepare a reply's text only when its row is about to be drawn; publish two states during a replay instead of one per 16 ms; redraw only the changed parts of the window.
   - GA107: the resume offer reads every message twice at each draw before its cheap checks (`resume_inputs` in `chat_banners.rs`); check the setting and the token limit first and share one result per frame. A ranked list of 10 per-frame costs, with how to skip each, is in its report. Measure before and after.
   - GA111: a ranked list of 7 cheap gains in the text caches, with how to measure each, is in its report; first GF726, then loading the syntax definitions in the background after the first window.
@@ -4938,14 +4938,14 @@ Goal: a faster, lighter and smaller app with **all functionality kept**. Rules f
   - GA140: a ranked table of 15 timers is in its report; first GF836, then GF839. Measure with App Nap turned off (GF835), or it hides part of the cost.
   - Cheap leads fixed in 073cd5183: a covered window's header glyph and compaction clock stop with the work. Left: caret blink, rail clock, find bar (GF646).
   - Done 2027-01-01 in 073cd5183. Full check: fmt and clippy clean in both workspaces, 2,564 backend and 7,444 native tests passed.
-- [ ] **GP08** Native memory: transcripts kept for tabs that aren't shown, decoded images, highlighter and font caches, and duplicate copies between client, store and view. Bound each cache. deps: GP01, GP02.
+- [~] **GP08** Native memory: transcripts kept for tabs that aren't shown, decoded images, highlighter and font caches, and duplicate copies between client, store and view. Bound each cache. deps: GP01, GP02.
   - GA57 (by reading): start with the chat views kept across workspaces, reply images without a size limit, and `Revisions.last`, which keeps a closed chat's state. Its report lists every unbounded map.
   - GA101: `PreviewStore.images` never drops a loaded image; the session page's parsed text and the list of opened blocks have no limit either.
   - GA105: closed tabs keep their views (GF647).
   - GA109: do GF669 first, as dropping views frees no decoded picture by itself. A ranked list of 8 memory holders, with how to measure and release each, is in its report.
   - GA111: no text cache is dangerously large; glyph pictures are never freed, about 4 to 8 MiB per window on a normal day by arithmetic. Measure before changing.
   - Cheap leads fixed in 073cd5183: a chat that goes and a left Sessions page keep no texts. Left: byte limits for previews and Markdown. That part is checked (2027-01-01).
-- [ ] **GP09** Backend memory: re-run the F07 budget on the current tip, then look at the largest holders at idle, held and peak. deps: GP03.
+- [~] **GP09** Backend memory: re-run the F07 budget on the current tip, then look at the largest holders at idle, held and peak. deps: GP03.
   - Leads from GA08: never pruned while the process runs: `thinking_recovery_attempts`, `dead_restart_attempts`, and the notification bus's `last_user_input_at`, `per_workspace` and changelog entries. Each scheduled run keeps all its events and transcript in memory.
   - GA148: a table of everything that grows is in its report; most of it has a limit.
   - Partly done in a42e029ef: dead restarts past their cooldown are forgotten. Left: the notification bus maps, what scheduled runs keep in memory, and the F07 budget.
