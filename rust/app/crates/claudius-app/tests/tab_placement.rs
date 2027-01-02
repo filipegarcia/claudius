@@ -447,5 +447,18 @@ fn scrollable_horizontal_strip_wheel_fades_chevron_and_auto_scroll() {
         after_edge > 0.,
         "dragging near right edge must auto-scroll right: {after_edge}"
     );
+    // Held there, it goes on without the pointer moving (GF104), up to the
+    // strip's end, and the tab let go stops it.
+    let scrolled = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).tab_strip_scroll_x());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(64));
+    cx.settle();
+    let held = scrolled(cx);
+    assert!(held > after_edge, "{held} after {after_edge}");
     cx.pointer_up(point(right_edge, strip.center().y));
+    let let_go = scrolled(cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(64));
+    cx.settle();
+    assert_eq!(scrolled(cx), let_go);
 }

@@ -1383,6 +1383,9 @@ fn main_column(
     }
 }
 
+/// The amber dot's `title` (SessionTabs.tsx's `StatusDot`).
+const NEEDS_INPUT_TITLE: &str = "Needs input";
+
 /// `StatusDot`: running pulses the accent, needs-input pulses amber
 /// (`animate-pulse`, U04c); the rest are still. `selector` names it for
 /// tests, `<selector>-pulse` while it pulses.
@@ -1402,8 +1405,18 @@ fn status_dot(status: TabStatus, selector: String, c: &Colors) -> AnyElement {
     }
     let selector = format!("{selector}-pulse");
     let id = ElementId::Name(selector.clone().into());
+    let title_id = ElementId::Name(format!("{selector}-title").into());
     let dot = dot.debug_selector(move || selector.clone());
-    claudius_gpui_theme::motion::pulse(dot, id).into_any_element()
+    let dot = claudius_gpui_theme::motion::pulse(dot, id);
+    if status != TabStatus::NeedsInput {
+        return dot.into_any_element();
+    }
+    div()
+        .id(title_id)
+        .flex_none()
+        .tooltip(tooltip(NEEDS_INPUT_TITLE.into()))
+        .child(dot)
+        .into_any_element()
 }
 
 /// `SessionTabs.tsx`: `h-9`, `bg-[var(--panel)]`, the tabs (the ones that
@@ -1412,7 +1425,7 @@ fn status_dot(status: TabStatus, selector: String, c: &Colors) -> AnyElement {
 /// For VoiceOver and the keyboard (U22d): the tabs and `+` are a TabList
 /// "Session tabs" (the strip's `data-pane-name`, SessionTabs.tsx:703); `+`
 /// is the Button "New session tab" (:918) with `tab.new`'s chord; the
-/// chevron the Button "<n> hidden tabs" (:929) with the menu's
+/// chevron the Button "<n> tabs out of view" with the menu's
 /// `expanded`; "Close all tabs" (:1027) a Button. The DOM has no tab roles:
 /// the tabs are `<button>`s.
 fn tab_strip(
@@ -1556,7 +1569,7 @@ fn tab_strip(
     let overflow = (!hidden.is_empty()).then(|| {
         let n = hidden.len();
         let open = this.overflow_open();
-        let hidden_label = format!("{n} hidden tab{}", if n == 1 { "" } else { "s" });
+        let hidden_label = format!("{n} tab{} out of view", if n == 1 { "" } else { "s" });
         div()
             .relative()
             .flex()
@@ -1605,7 +1618,7 @@ fn tab_strip(
     let split_label = if split_open {
         "Close split view"
     } else {
-        "Open split view"
+        "Split view \u{2014} two chats side by side"
     };
     let split_key = chord("view.splitChat", cx);
     let split_tip = match &split_key {
@@ -2224,7 +2237,7 @@ fn tab(
         .children(close)
         .children(handle)
         .tooltip(tooltip(format!(
-            "{name}\n{}{}{hint}",
+            "{name}\n{}{}{hint}\nDouble-click: open in new window",
             t.status.as_str(),
             if t.split {
                 format!("\n{}", crate::tabs::SPLIT_TAB_NOTE)
@@ -2301,7 +2314,7 @@ const SHIFT_SPRING: SpringConfig = SpringConfig::new(1130., 67.2, 1.);
 /// The hidden tabs' popover (`w-72`, under the chevron, right-aligned).
 ///
 /// For VoiceOver and the keyboard (U22d): a Group named by its header
-/// ("Hidden tabs (n)", SessionTabs.tsx:944-946); each row a Button named by
+/// ("Tabs out of view (n)"); each row a Button named by
 /// its tab's label with its number's chord (:953-981); its pin "Pin tab" /
 /// "Unpin tab" (:992-993) and its close "Close tab <label>" (:1010). The
 /// first row tracks `first`, which a keyboard open of the chevron focuses.
@@ -2425,6 +2438,7 @@ fn overflow_menu(
                     .rounded(px(4.))
                     .hover(|d| d.bg(c.panel))
                     .child(icon(IconName::X, 12., c.muted))
+                    .tooltip(tooltip("Close tab".into()))
                     .pressable(Role::Button, close_tab_label(&name), c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -2454,7 +2468,7 @@ fn overflow_menu(
             .id("tabs-overflow-menu")
             .debug_selector(|| "tabs-overflow-menu".into())
             .role(Role::Group)
-            .aria_label(format!("Hidden tabs ({})", hidden.len()))
+            .aria_label(format!("Tabs out of view ({})", hidden.len()))
             .key_context(HIDDEN_TABS_CONTEXT)
             .occlude()
             .absolute()
@@ -2476,9 +2490,17 @@ fn overflow_menu(
                     .border_color(c.border)
                     .map(text_px(10.))
                     .text_color(c.muted)
-                    .child(format!("Hidden tabs ({})", hidden.len()).to_uppercase()),
+                    .child(format!("Tabs out of view ({})", hidden.len()).to_uppercase()),
             )
-            .children(rows)
+            .child(
+                // `max-h-72 overflow-y-auto`.
+                div()
+                    .id("tabs-overflow-list")
+                    .debug_selector(|| "tabs-overflow-list".into())
+                    .max_h(px(288.))
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.overflow_open = false;
                 cx.notify();

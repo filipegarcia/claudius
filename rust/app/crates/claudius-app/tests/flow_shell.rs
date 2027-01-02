@@ -703,7 +703,7 @@ fn session_tabs_pin_flow() {
 // ---- session-tabs-overflow ----------------------------------------------------
 
 /// The chevron's count (`Number(overflowBtn.textContent)`), once it is drawn:
-/// the number its `title` names ("<n> hidden tab(s)", SessionTabs.tsx:929),
+/// the number its `title` names ("<n> tab(s) out of view"),
 /// which is the number it draws.
 fn chevron_count(cx: &mut VisualTestContext) -> Option<usize> {
     if !cx.drawn("session-tabs-overflow") {
@@ -711,7 +711,10 @@ fn chevron_count(cx: &mut VisualTestContext) -> Option<usize> {
     }
     let name = node_name(cx, "tabs-overflow")?;
     let (n, rest) = name.split_once(' ')?;
-    assert!(rest == "hidden tab" || rest == "hidden tabs", "{name}");
+    assert!(
+        rest == "tab out of view" || rest == "tabs out of view",
+        "{name}"
+    );
     n.parse().ok()
 }
 
@@ -787,7 +790,7 @@ fn session_tabs_overflow_flow() {
     let menu = node(cx, "tabs-overflow-menu").expect("session-tabs-overflow-menu");
     assert_eq!(
         menu.name(),
-        Some(format!("Hidden tabs ({})", hidden.len()).as_str())
+        Some(format!("Tabs out of view ({})", hidden.len()).as_str())
     );
     let items = cx.members("session-tabs-overflow-item");
     assert_eq!(items.len(), hidden.len());

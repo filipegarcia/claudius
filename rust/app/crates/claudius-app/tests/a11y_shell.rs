@@ -788,7 +788,7 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     control(
         &node(cx, "tabs-split-toggle"),
         Role::Button,
-        "Open split view",
+        "Split view \u{2014} two chats side by side",
     );
     assert_eq!(count("tabs"), 1 + 5 * 3 + 3);
     assert_eq!(count("tabs"), stops(cx, "session-tabs"));
@@ -862,7 +862,7 @@ fn escape_closes_the_hidden_tabs_menu() {
     assert!(!hidden.is_empty());
     let chevron = node(cx, "tabs-overflow");
     let n = hidden.len();
-    control(&chevron, Role::Button, &format!("{n} hidden tabs"));
+    control(&chevron, Role::Button, &format!("{n} tabs out of view"));
     assert_eq!(chevron.expanded(), Some(false));
 
     // A click opens it (the press leaves the focus to the shell); Escape
@@ -872,7 +872,7 @@ fn escape_closes_the_hidden_tabs_menu() {
     assert_eq!(node(cx, "tabs-overflow").expanded(), Some(true));
     let menu = node(cx, "tabs-overflow-menu");
     assert_eq!(menu.role(), Some(Role::Group));
-    assert_eq!(menu.name(), Some(format!("Hidden tabs ({n})").as_str()));
+    assert_eq!(menu.name(), Some(format!("Tabs out of view ({n})").as_str()));
     let first = hidden[0].clone();
     let row = node(cx, &format!("overflow-{first}"));
     assert_eq!(row.role(), Some(Role::Button));

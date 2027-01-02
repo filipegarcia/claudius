@@ -105,6 +105,9 @@ pub(crate) struct TabStripScroll {
     pub(crate) fade_right: bool,
 }
 
+/// A frame at 60 Hz (`requestAnimationFrame`).
+const FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+
 /// The chrome's state on the shell.
 #[derive(Default)]
 pub(crate) struct Chrome {
@@ -124,6 +127,8 @@ pub(crate) struct Chrome {
     pub(crate) tab_menu: Option<TabMenu>,
     /// Horizontal tab-strip scroll state (IntelliJ "scroll tabs" mode).
     pub(crate) tab_scroll: TabStripScroll,
+    /// Keeps the strip scrolling while a tab is held at its end.
+    edge_scroll: Option<gpui_kit::Task<()>>,
 }
 
 /// The session tabs' right-click menu (`ctxMenu`, SessionTabs.tsx): where
@@ -491,28 +496,56 @@ impl Shell {
         let mut changed = self.chrome.pointer.moved(pos, &tabs);
         // Drag-to-edge auto-scroll on the horizontal strip: when dragging a tab
         // near either end of the viewport, nudge scroll_x so off-screen slots
-        // become reachable.
-        if self.chrome.pointer.drag().is_some()
-            && !self.tab_placement().vertical()
-            && self.chrome.tab_scroll.view_width > 0.
-        {
-            let view_start = self.chrome.tab_scroll.view_left;
-            let view_end = view_start + self.chrome.tab_scroll.view_width;
-            let step = crate::tabs::edge_auto_scroll_step(
-                pos.0,
-                view_start,
-                view_end,
-                crate::tabs::EDGE_SCROLL_ZONE_PX,
-                crate::tabs::EDGE_SCROLL_MAX_PX,
-            );
-            if step != 0. {
-                self.scroll_tab_strip_by(step, cx);
-                changed = true;
-            }
+        // become reachable, and go on each frame while the pointer stays there
+        // (`tick`).
+        self.chrome.edge_scroll = None;
+        if self.scroll_at_edge(pos, cx) {
+            changed = true;
+            self.chrome.edge_scroll = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(FRAME).await;
+                    let more = this.update(cx, |this, cx| {
+                        let more = this.scroll_at_edge(pos, cx);
+                        if more {
+                            // The tabs moved under the pointer: the drop slot
+                            // is another one.
+                            let tabs = this.strip_ids();
+                            this.chrome.pointer.moved(pos, &tabs);
+                            cx.notify();
+                        }
+                        more
+                    });
+                    if !more.unwrap_or(false) {
+                        break;
+                    }
+                }
+            }));
         }
         if changed {
             cx.notify();
         }
+    }
+
+    /// One frame of it: whether a tab is held at `pos` near an end of the
+    /// strip and the strip could scroll that way.
+    fn scroll_at_edge(&mut self, pos: Pt, cx: &mut Context<Self>) -> bool {
+        let s = &self.chrome.tab_scroll;
+        if self.chrome.pointer.drag().is_none()
+            || self.tab_placement().vertical()
+            || s.view_width <= 0.
+        {
+            return false;
+        }
+        let step = crate::tabs::edge_auto_scroll_step(
+            pos.0,
+            s.view_left,
+            s.view_left + s.view_width,
+            crate::tabs::EDGE_SCROLL_ZONE_PX,
+            crate::tabs::EDGE_SCROLL_MAX_PX,
+        );
+        let before = s.scroll_x;
+        self.scroll_tab_strip_by(step, cx);
+        self.chrome.tab_scroll.scroll_x != before
     }
 
     // ---- horizontal tab-strip scroll ----------------------------------------

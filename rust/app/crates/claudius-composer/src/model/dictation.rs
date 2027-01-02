@@ -20,14 +20,12 @@ impl Composer {
     /// The mic button (`toggleVoice`, PromptInput.tsx:811, CC 2.1.347):
     /// - idle -> start dictation
     /// - starting (`listening && !recording`) -> cancel immediately (discard)
-    /// - recording -> stop keeping tail (and if a Send was held, cancel it)
+    /// - recording -> stop keeping the tail
+    ///
+    /// A held Send stays held; a click that ends the dictation at once lets it
+    /// go with what the box has.
     pub fn toggle_voice(&mut self, session_id: String, lang: &str) -> Vec<Out> {
         let mut out = Vec::new();
-        if self.pending_voice_send.is_some() {
-            let mut cancelled = self.cancel_held_voice_send();
-            out.append(&mut cancelled);
-            return out;
-        }
         let outs = match voice::mic_toggle_action(self.voice.listening(), self.voice.recording()) {
             MicToggleAction::Start => {
                 self.dictation.seed(&self.value);
@@ -42,6 +40,7 @@ impl Composer {
         let mut ran = self.run_voice(outs);
         out.append(&mut ran);
         self.time_hidden_dictation(&mut out);
+        self.check_held_voice_send(&mut out);
         out
     }
 
@@ -126,19 +125,6 @@ impl Composer {
         }
     }
 
-    /// CC 2.1.335: cancel a held Send (Escape, mic click, or editing).
-    pub fn cancel_held_voice_send(&mut self) -> Vec<Out> {
-        let mut out = Vec::new();
-        if self.pending_voice_send.take().is_none() {
-            return out;
-        }
-        self.held_voice_view = None;
-        let old = self.voice_send_timer.take();
-        self.clear_timer(&mut out, old);
-        self.stop_dictation_for_send(&mut out);
-        out
-    }
-
     /// `clearInput`'s first lines (PromptInput.tsx:1258): the held Send and
     /// the dictation go, and what still arrives is dropped.
     pub(super) fn drop_dictation(&mut self, out: &mut Vec<Out>) {
@@ -182,6 +168,13 @@ impl Composer {
         out.append(&mut ran);
     }
 
+    /// The session a held Send leaves to: as it is now, not as it was when
+    /// Send was pressed (this commit's `submit`).
+    fn send_view(&mut self) -> SessionView {
+        let held = self.held_voice_view.take();
+        self.last_view.clone().or(held).unwrap_or_default()
+    }
+
     /// Check whether a held voice Send should now dispatch or drop.
     pub(super) fn check_held_voice_send(&mut self, out: &mut Vec<Out>) {
         match voice::held_voice_send_step(
@@ -201,11 +194,7 @@ impl Composer {
                 self.pending_voice_send = None;
                 let old = self.voice_send_timer.take();
                 self.clear_timer(out, old);
-                let view = self
-                    .held_voice_view
-                    .take()
-                    .or_else(|| self.last_view.clone())
-                    .unwrap_or_default();
+                let view = self.send_view();
                 let mut sent = self.submit_now(&view);
                 out.append(&mut sent);
             }
@@ -217,11 +206,7 @@ impl Composer {
         if self.pending_voice_send.take().is_none() {
             return;
         }
-        let view = self
-            .held_voice_view
-            .take()
-            .or_else(|| self.last_view.clone())
-            .unwrap_or_default();
+        let view = self.send_view();
         self.stop_dictation_for_send(out);
         let mut sent = self.submit_now(&view);
         out.append(&mut sent);

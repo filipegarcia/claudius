@@ -1624,15 +1624,8 @@ impl Composer {
             }
             return o;
         }
-        // Escape: cancel a held voice Send first (CC 2.1.335), else double Escape (:1446).
+        // Double Escape (:1446); clearing the box drops a held Send too.
         if k.key == "Escape" {
-            if self.pending_voice_send.is_some() {
-                o.handled = true;
-                self.last_escape = now_ms;
-                o.out = self.cancel_held_voice_send();
-                self.commit_into(&mut o.out);
-                return o;
-            }
             let gap = now_ms - self.last_escape;
             self.last_escape = now_ms;
             if gap < DOUBLE_ESCAPE_MS {
