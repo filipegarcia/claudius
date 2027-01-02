@@ -2541,4 +2541,10 @@ fn a_link_outside_the_workspace_has_no_link_node() {
     for linked in ["file:///repo/a.md", "https://example.com", "a.md", "#x"] {
         assert_eq!(base.outside(linked), None, "{linked}");
     }
+    // A reference link, and a chat without a workspace.
+    let text = "[the log][l] or [a].\n\n[l]: file:///var/x.log\n[a]: file:///repo/a.md";
+    for (base, links) in [(base, 1), (InlineLinkBase::nowhere(), 0)] {
+        let plan = encode(&split_linked(text, false, Some(&base)).nodes);
+        assert_eq!(find(&plan, Role::Link).len(), links, "{base:?}");
+    }
 }

@@ -2743,9 +2743,12 @@ impl TranscriptView {
             cwd: fl.cwd.clone(),
             agent_cwd: agent_cwd.clone(),
         });
-        self.a11y.set_links(base.as_ref());
-        if self.md.inline_links() != base.as_ref() {
-            let links = base.clone().map(|base| {
+        // Without a workspace nothing links, and a link to a file is plain
+        // text (GF277).
+        let drawn = base.clone().unwrap_or_else(InlineLinkBase::nowhere);
+        self.a11y.set_links(Some(&drawn));
+        if self.md.inline_links() != Some(&drawn) {
+            let links = Some(drawn).map(|base| {
                 let (weak, workspace_id) = (cx.entity().downgrade(), base.workspace_id.clone());
                 let open: OpenLink = Arc::new(move |link: &InlineCodeLink, window, cx| {
                     let link = FilesLink {

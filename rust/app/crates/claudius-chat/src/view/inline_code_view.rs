@@ -30,8 +30,9 @@
 //!   plain text copy, never broken across lines (the TS link holds no
 //!   break opportunity either: no spaces).
 
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use claudius_a11y::A11yExt as _;
 use claudius_gpui_theme::fonts;
@@ -53,7 +54,7 @@ pub const LINK: &str = "inline-code-link";
 
 /// Bumped when what the plugin parses changes; mixed with the base's hash
 /// into the registration's parser revision.
-const PARSER_REVISION: u64 = 0x21b1_1001;
+const PARSER_REVISION: u64 = 0x21b1_1002;
 
 /// gpui-base's inline code size, relative to the text around it
 /// (`mark_highlight`'s `font_size_scale`).
@@ -314,6 +315,34 @@ pub(crate) struct OutsideLinks {
     pub base: Arc<InlineLinkBase>,
     /// `--panel-2`, behind a text that is inline code.
     pub code_bg: Hsla,
+    /// The definitions of the text parsed last.
+    pub defs: Mutex<Definitions>,
+}
+
+/// A text and where its link definitions point, by identifier. gpui-base
+/// parses a text with a definition whole, so the text has all of them.
+#[derive(Default)]
+pub(crate) struct Definitions {
+    source: String,
+    urls: HashMap<String, String>,
+}
+
+impl OutsideLinks {
+    /// Where the definition of `identifier` in `source` points.
+    fn defined(&self, source: &str, identifier: &str) -> Option<String> {
+        let mut defs = self.defs.lock().unwrap_or_else(PoisonError::into_inner);
+        if defs.source != source {
+            let mut urls = HashMap::new();
+            if let Some(root) = crate::markdown_a11y::parse(source) {
+                crate::markdown_a11y::definitions(&root, &mut urls);
+            }
+            *defs = Definitions {
+                source: source.to_owned(),
+                urls,
+            };
+        }
+        defs.urls.get(identifier).cloned()
+    }
 }
 
 struct OutsideLink {
@@ -327,15 +356,19 @@ impl MarkdownPlugin for OutsideLinks {
     }
 
     fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
-        let mdast::Node::Link(link) = node else {
-            return None;
+        let (url, children) = match node {
+            mdast::Node::Link(link) => (link.url.clone(), &link.children),
+            mdast::Node::LinkReference(link) => {
+                (self.defined(cx.source(), &link.identifier)?, &link.children)
+            }
+            _ => return None,
         };
-        let (title, text) = self.base.outside_link(link)?;
-        let code = matches!(link.children.as_slice(), [mdast::Node::InlineCode(_)]);
+        let (title, text) = self.base.outside_link(&url, children)?;
+        let code = matches!(children.as_slice(), [mdast::Node::InlineCode(_)]);
         let source = cx
             .node_source(node)
             .filter(|src| src.starts_with(['[', '<']) || *src == text)
-            .map_or_else(|| format!("[{text}]({})", link.url), str::to_owned);
+            .map_or_else(|| format!("[{text}]({url})"), str::to_owned);
         Some(
             MarkdownNode::new(OUTSIDE, OutsideLink { title, code })
                 .text(text)
