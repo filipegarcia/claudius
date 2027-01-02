@@ -1317,3 +1317,62 @@
      pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
          if self.items.is_empty() {
              return;
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -120,7 +120,9 @@
+ pub use time::{calendar, date_picker, time_field};
+ pub use title_bar::*;
+ pub use virtual_list::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
+-pub use window_border::{WindowBorder, window_border, window_corner_radii, window_paddings};
++pub use window_border::{
++    WindowBorder, window_border, window_corner_radii, window_paddings, window_resize_edge,
++};
+ pub use window_ext::WindowExt;
+ 
+ rust_i18n::i18n!("locales", fallback = "en");
+--- a/src/window_border.rs
++++ b/src/window_border.rs
+@@ -105,6 +105,25 @@
+     insets
+ }
+ 
++/// The size the frame is laid out in, and the pointer's place is told in.
++///
++/// Claudius GF609: the window's own bounds are in points, which a zoomed
++/// window's logical pixels are not.
++fn frame_size(window: &Window) -> Size<Pixels> {
++    window.viewport_size()
++}
++
++/// The edge of the client-drawn frame that a press at `pos` resizes.
++pub fn window_resize_edge(
++    pos: Point<Pixels>,
++    shadow_size: Pixels,
++    tiling: &Tiling,
++    window: &Window,
++) -> Option<ResizeEdge> {
++    let insets = client_frame_insets(shadow_size, tiling);
++    resize_edge(pos, frame_size(window), insets, tiling, RESIZE_HIT_SIZE)
++}
++
+ /// Get the window paddings.
+ pub fn window_paddings(window: &Window) -> Edges<Pixels> {
+     let shadow_size = window.client_inset().unwrap_or(SHADOW_SIZE);
+@@ -196,7 +215,7 @@
+         let radii = window_corner_radii(window, cx);
+         // Lets the compositor treat the rounded corners as transparent.
+         window.set_client_corner_radii(radii);
+-        let window_size = window.window_bounds().get_bounds().size;
++        let window_size = frame_size(window);
+         let is_window_active = window.is_window_active();
+         let border_color = cx.theme().window_border;
+ 
+@@ -224,7 +243,7 @@
+                 if tiling.top && tiling.bottom && tiling.left && tiling.right {
+                     return;
+                 }
+-                let size = window.window_bounds().get_bounds().size;
++                let size = frame_size(window);
+                 let pos = window.mouse_position();
+                 let insets = client_frame_insets(platform_inset, &tiling);
+ 

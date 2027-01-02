@@ -940,6 +940,12 @@ of the list a field drives to gpui-base's `InputAccessibility`, so the
 command palette's field can name its results (checked in
 `crates/claudius-app/tests/a11y_tree.rs`).
 
+GF609: the window frame it draws on Linux (`src/window_border.rs`) took the
+window's size from `window_bounds()`, which the window zoom doesn't change,
+so in a zoomed window the resize edges were away from the border. It asks
+`viewport_size()` now, as the pointer's position is measured;
+`window_resize_edge` is public for `crates/claudius-app/tests/zoom.rs`.
+
 ### Files
 
 - `gpui-component-0.10.0/`: the published crate's `src/`, `locales/` (read
