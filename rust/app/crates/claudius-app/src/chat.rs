@@ -351,6 +351,8 @@ struct SessionCall {
     opening: Option<Opening>,
     /// What the page shows of it while it waits for the wake.
     show: Option<ShowFn>,
+    /// Told when it isn't sent, for a call without an answer (GF386).
+    unsent: Option<UnboundedSender<()>>,
 }
 
 impl SessionCall {
@@ -361,6 +363,9 @@ impl SessionCall {
         }
         if let Some(o) = self.opening {
             o.answer.send(no_session());
+        }
+        if let Some(tx) = self.unsent {
+            let _ = tx.unbounded_send(());
         }
     }
 }
@@ -895,6 +900,7 @@ impl LiveChat {
             answer: Some((answer, unsent)),
             opening: None,
             show,
+            unsent: None,
         }));
         rx
     }
@@ -905,12 +911,24 @@ impl LiveChat {
         session: &str,
         f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
     ) -> u64 {
+        self.tell_or(session, f, None)
+    }
+
+    /// [`Self::tell`]; `unsent` hears of it when `f` isn't run: the user left
+    /// the tab before it woke, or it didn't.
+    pub(crate) fn tell_or(
+        &self,
+        session: &str,
+        f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+        unsent: Option<UnboundedSender<()>>,
+    ) -> u64 {
         self.call(Call::Session(SessionCall {
             session: session.to_owned(),
             act: Box::new(f),
             answer: None,
             opening: None,
             show: None,
+            unsent,
         }))
     }
 
@@ -970,6 +988,7 @@ impl LiveChat {
                 answer: sent,
             }),
             show: None,
+            unsent: None,
         }));
         (goal_rx, send_rx)
     }
@@ -1556,6 +1575,7 @@ async fn host(
                             answer: Some((answer, unsent.clone())),
                             opening: None,
                             show: None,
+                            unsent: None,
                         };
                         let asleep = resting.as_mut().filter(|r| r.session == call.session);
                         if let Some(r) = asleep {

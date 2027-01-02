@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, App, Entity, Global, Window};
+use gpui_kit::{AnyWindowHandle, App, Context, Entity, Global, WeakEntity, Window};
 
 use crate::shell::Shell;
 use crate::unsaved::{self, Leaving};
@@ -23,6 +23,7 @@ type Hide = Rc<dyn Fn(&mut Window, &mut App)>;
 
 struct MainWindow {
     window: AnyWindowHandle,
+    shell: WeakEntity<Shell>,
     hide: Hide,
     closed: bool,
 }
@@ -41,6 +42,7 @@ pub fn keep(
     let window = shell.read(cx).main_window;
     cx.set_global(MainWindow {
         window,
+        shell: shell.downgrade(),
         hide: Rc::new(hide),
         closed: false,
     });
@@ -97,6 +99,25 @@ pub fn show_main(cx: &mut App) {
         cx.activate(true);
         show(window, cx);
     }
+}
+
+/// A menu item or its keys with another window in front, which has no handler
+/// for it (GF537): `f` runs in the main window, brought to the front. Deferred:
+/// the window in front is being updated.
+pub(crate) fn run(
+    f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    cx: &mut App,
+) {
+    let Some(main) = cx.try_global::<MainWindow>() else {
+        return;
+    };
+    let (window, shell) = (main.window, main.shell.clone());
+    cx.defer(move |cx| {
+        show(window, cx);
+        let _ = window.update(cx, |_, window, cx| {
+            let _ = shell.update(cx, |s, cx| f(s, window, cx));
+        });
+    });
 }
 
 /// Hides the main window, if another one is open. Deferred: the window is

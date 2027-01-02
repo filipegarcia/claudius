@@ -32,9 +32,11 @@ use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::link_target::{self, LinkTarget};
 use claudius_app::main_window;
-use claudius_app::menu_bar::{CloseWindow, ShowMainWindow};
+use claudius_app::menu_bar::{AboutClaudius, CloseWindow, Quit, ShowMainWindow, WhatsNew};
+use claudius_app::overlays::OverlayKind;
+use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
-use claudius_app::shortcuts::CloseTab;
+use claudius_app::shortcuts::{CloseTab, OpenSettings, OpenWorkspace, ToggleCommandPalette};
 use claudius_app::store::LocalStore;
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::FixtureTranscripts;
@@ -43,6 +45,8 @@ use claudius_context_menu::native::AppendToComposer;
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
+use claudius_schedule::fixture::FixtureScheduleData;
+use claudius_schedule::view::Field;
 use claudius_ui_driver::Drive as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
@@ -728,4 +732,133 @@ fn a_replaced_workspace_icon_is_freed() {
     cx.settle();
     assert_ne!(drawn(&cx).expect("the new icon is drawn").id, first.id);
     assert!(!cx.update(|window, _| window.has_image_atlas_entry(&first)));
+}
+
+/// GF537: the app's pages and windows, asked for with a pop-out in front, come
+/// up in the main window, closed or not.
+#[test]
+fn a_pop_outs_menu_items_work_in_the_main_window() {
+    let mut app = app();
+    let mut k = kept(&mut app);
+    let data = claudius_workspaces_ui::fixture::FixtureWorkspacesData::demo();
+    k.main_cx.update(|_, cx| {
+        k.shell
+            .update(cx, |s, cx| s.set_workspaces_data(Arc::new(data), cx))
+    });
+    let overlay = |k: &mut Kept| k.main_cx.read(|cx| k.shell.read(cx).overlay_kind());
+    k.main_cx.dispatch_action(CloseWindow);
+    app.run_until_parked();
+    assert!(app.update(|cx| main_window::is_closed(cx)));
+
+    k.popped.dispatch_action(OpenSettings);
+    app.run_until_parked();
+    assert!(!app.update(|cx| main_window::is_closed(cx)));
+    let route = k
+        .main_cx
+        .read(|cx| k.shell.read(cx).state().route().clone());
+    assert_eq!(route, Route::Settings);
+
+    k.popped.dispatch_action(ToggleCommandPalette);
+    app.run_until_parked();
+    assert_eq!(overlay(&mut k), Some(OverlayKind::Palette));
+    // Once more shows it, as it may be behind the pop-out.
+    k.popped.dispatch_action(ToggleCommandPalette);
+    app.run_until_parked();
+    assert_eq!(overlay(&mut k), Some(OverlayKind::Palette));
+    // The main window's own still closes it, once.
+    k.main_cx.dispatch_action(ToggleCommandPalette);
+    app.run_until_parked();
+    assert_eq!(overlay(&mut k), None);
+
+    k.popped.dispatch_action(OpenWorkspace);
+    app.run_until_parked();
+    k.main_cx.settle();
+    let form = k.main_cx.read(|cx| k.shell.read(cx).workspace_form());
+    assert!(form.is_some());
+    k.popped.dispatch_action(WhatsNew);
+    app.run_until_parked();
+    assert!(k.main_cx.read(|cx| k.shell.read(cx).whats_new().is_some()));
+    k.popped.dispatch_action(AboutClaudius);
+    app.run_until_parked();
+    assert!(k.main_cx.read(|cx| k.shell.read(cx).confirm().is_some()));
+}
+
+/// GF538.
+#[test]
+fn a_pop_out_shows_the_quit_warning() {
+    let mut app = app();
+    let mut k = kept(&mut app);
+    k.popped.dispatch_action(Quit);
+    k.popped.settle();
+    assert!(k.popped.drawn("quit-warning-toast"));
+    k.popped
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    k.popped.settle();
+    assert!(!k.popped.drawn("quit-warning-toast"));
+}
+
+/// GF523.
+#[test]
+fn docking_asks_before_the_main_windows_text_goes() {
+    let mut app = app();
+    let mut k = kept(&mut app);
+    let shell = k.shell.clone();
+    k.main_cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_schedule_data(Arc::new(FixtureScheduleData::demo()), cx);
+            let ws = s.state().active_workspace().unwrap().id.clone();
+            s.open_url(&format!("/{ws}/schedule"), cx);
+        })
+    });
+    k.main_cx.settle();
+    let typed = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let on_page = matches!(
+                s.state().route(),
+                Route::Workspace {
+                    page: WorkspacePage::Schedule { .. },
+                    ..
+                }
+            );
+            let screen = s.schedule_screen().unwrap().read(cx);
+            let form = screen.page().and_then(|p| p.form.as_ref());
+            on_page && form.is_some_and(|f| f.dirty())
+        })
+    };
+    let screen = k
+        .main_cx
+        .read(|cx| shell.read(cx).schedule_screen().unwrap());
+    screen.update(&mut k.main_cx, |s, cx| {
+        s.act(
+            |p| {
+                p.open_form();
+                Vec::new()
+            },
+            cx,
+        )
+    });
+    k.main_cx.settle();
+    screen.update_in(&mut k.main_cx, |s, window, cx| {
+        s.fill(Field::Name, "nightly", window, cx)
+    });
+    k.main_cx.settle();
+    assert!(typed(&mut k.main_cx));
+    dock(&mut k.popped);
+    app.run_until_parked();
+    k.main_cx.settle();
+    assert!(typed(&mut k.main_cx), "it waits for the answer");
+    k.main_cx.click("confirm-no");
+    assert!(typed(&mut k.main_cx));
+    assert_eq!(app.update(|cx| cx.windows().len()), 2);
+
+    k.popped.settle();
+    dock(&mut k.popped);
+    app.run_until_parked();
+    k.main_cx.settle();
+    k.main_cx.click("confirm-yes");
+    app.run_until_parked();
+    assert_eq!(app.update(|cx| cx.windows()), [k.main]);
+    assert_eq!(primary_tab(&k.shell, &mut k.main_cx), Some(k.chat.clone()));
 }

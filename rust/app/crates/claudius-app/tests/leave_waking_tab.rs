@@ -15,8 +15,10 @@ use std::time::Instant;
 use claudius_app::chat::SLOW_OPEN;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
+use claudius_app::status::PICK_NOT_SENT;
 use claudius_composer::model::Incoming;
 use claudius_prompts::target::samples;
+use claudius_status::picker::Pick;
 use gpui::{Entity, VisualTestContext};
 use resting_shell::*;
 use serde_json::json;
@@ -380,5 +382,59 @@ fn a_message_sent_in_a_waking_tab_shows_at_once() {
             assert_eq!(shown(cx), []);
         }
         assert!(cx.debug_bounds("waking").is_none());
+    }
+}
+
+/// GF386: a model picked while the tab wakes, which then doesn't or is left,
+/// is said not to be set, also after another page.
+#[test]
+fn a_pick_in_a_waking_tab_is_made_or_reported() {
+    for way in ["made", "fails", "another tab", "another page"] {
+        let server = Gated::new();
+        let wake = server.hold_wake(A);
+        if way == "fails" {
+            server.answer(|r| {
+                let wake = r.url == "/api/sessions" && r.body["resume"] == A;
+                wake.then(|| (500, json!({"error": "no"})))
+            });
+        }
+        let mut app = app();
+        let (shell, cx) = open(&mut app, Data::new(&server));
+        let status = cx.read(|cx| shell.read(cx).status_view().unwrap());
+        status.update(cx, |v, cx| {
+            v.pick(Pick::Model("claude-sonnet-5-6".into()), cx)
+        });
+        wait(cx, "the wake", |_| {
+            !server.seen("POST", "/api/sessions").is_empty()
+        });
+        match way {
+            "another tab" => tab(&shell, cx, 2),
+            "another page" => go(&shell, cx, Route::page(HERE, WorkspacePage::Git)),
+            _ => {}
+        }
+        wake.open();
+        a_moment(cx);
+        go(&shell, cx, chat_page(HERE));
+        let toast = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                let c = shell.read(cx).composer().unwrap();
+                c.read(cx).toast().map(str::to_owned)
+            })
+        };
+        let picks = |server: &Gated| {
+            let log = server.log();
+            let of_a = log.iter().filter(|r| r.url.contains(A));
+            of_a.filter(|r| r.body["model"] == "claude-sonnet-5-6")
+                .count()
+        };
+        if way == "made" {
+            wait(cx, "the pick", |_| picks(&server) == 1);
+            assert_eq!(toast(cx), None);
+        } else {
+            wait(cx, "the notice", |cx| {
+                toast(cx).as_deref() == Some(PICK_NOT_SENT)
+            });
+            assert_eq!(picks(&server), 0, "{way}");
+        }
     }
 }

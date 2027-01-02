@@ -30,7 +30,7 @@ use claudius_status::target::closed;
 use claudius_status::verbose;
 use claudius_status::{Act, FixtureStatus, StatusEvent, StatusHost, StatusTarget};
 use futures::StreamExt as _;
-use futures::channel::mpsc::{UnboundedSender, unbounded};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
 use gpui_kit::{AnyWindowHandle, App, Context, Focusable as _, Window};
@@ -47,7 +47,14 @@ use crate::shell::Shell;
 struct Inner {
     chat: Option<LiveChat>,
     subscribers: Vec<UnboundedSender<()>>,
+    /// Who hears of a pick that wasn't made.
+    unsent: Option<UnboundedSender<()>>,
 }
+
+/// What the page says of a model, mode or other pick made in a tab that was
+/// left before it woke, or didn't (GF386).
+pub const PICK_NOT_SENT: &str =
+    "Your last change wasn't made: the session hadn't opened yet. Please try again.";
 
 /// The mounted live chat, for the status line.
 #[derive(Clone, Default)]
@@ -90,6 +97,13 @@ impl LiveStatus {
     fn chat(&self) -> Option<LiveChat> {
         self.inner.lock().unwrap().chat.clone()
     }
+
+    /// The picks that weren't made, as they fail.
+    pub(crate) fn unsent(&self) -> UnboundedReceiver<()> {
+        let (tx, rx) = unbounded();
+        self.inner.lock().unwrap().unsent = Some(tx);
+        rx
+    }
 }
 
 impl StatusTarget for LiveStatus {
@@ -122,7 +136,10 @@ impl StatusTarget for LiveStatus {
         let Some(chat) = self.chat() else { return };
         match chat.shown_session() {
             // The shown tab's: a restored one wakes for it, once.
-            Some(id) => chat.tell(&id, move |s, env| f(s, env)),
+            Some(id) => {
+                let unsent = self.inner.lock().unwrap().unsent.clone();
+                chat.tell_or(&id, move |s, env| f(s, env), unsent)
+            }
             None => chat.act(move |s, env| f(s, env)),
         };
     }

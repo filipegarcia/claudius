@@ -53,6 +53,9 @@ pub enum Effect {
     /// A history traversal crossed documents (U21p6i7: Back/Forward onto an
     /// entry recorded before a document load or workspace switch).
     DocumentLoad,
+    /// Back or Forward landed on another conversation of the chat on screen:
+    /// it goes there (GF327).
+    ShowSession(String),
 }
 
 /// The `[workspaceId]` layout's `WorkspaceIdGuard`
@@ -188,6 +191,9 @@ struct Entry {
     route: Route,
     hash: Option<String>,
     document: u64,
+    /// The tab the chat was on when this entry was left, for a URL that
+    /// names none (a restored tab's).
+    left_on: Option<String>,
 }
 
 #[derive(Debug)]
@@ -253,6 +259,7 @@ impl Default for ShellState {
                 route: Route::Welcome,
                 hash: None,
                 document: 0,
+                left_on: None,
             }],
             index: 0,
             next_document: 1,
@@ -547,7 +554,7 @@ impl ShellState {
     /// building a view of each tab (GF659).
     pub fn active_tab_id(&self) -> Option<&str> {
         let ws = self.chat_workspace()?;
-        self.data.get(&ws.id)?.strip.active()
+        self.data.get(&ws.id)?.strip.shown()
     }
 
     /// The same tab as drawn, by the session list alone.
@@ -557,7 +564,7 @@ impl ShellState {
         now_year: i32,
     ) -> Option<TabView> {
         let d = self.data.get(&self.chat_workspace()?.id)?;
-        let id = d.strip.active()?;
+        let id = d.strip.shown()?;
         Some(
             d.strip
                 .view_titled(id, &d.sessions, bound_state, None, now_year),
@@ -1084,6 +1091,7 @@ impl ShellState {
                 route,
                 hash: route::fragment(url),
                 document,
+                left_on: None,
             };
             // The chat's own URL: it stays mounted.
             self.chat_mounted = self.on_chat().then(|| self.guard_id()).flatten();
@@ -1103,6 +1111,7 @@ impl ShellState {
             route,
             hash,
             document,
+            left_on: None,
         };
         self.arrive(true)
     }
@@ -1130,11 +1139,13 @@ impl ShellState {
         }
         let same_page = current.route == route;
         let document = pending.unwrap_or(current.document);
+        self.leave_entry();
         self.history.truncate(self.index + 1);
         self.history.push(Entry {
             route,
             hash,
             document,
+            left_on: None,
         });
         self.index = self.history.len() - 1;
         if same_page {
@@ -1152,6 +1163,7 @@ impl ShellState {
         }
         self.pending_document = None;
         let prev_doc = self.history[self.index].document;
+        self.leave_entry();
         self.index -= 1;
         let crossed = self.history[self.index].document != prev_doc;
         self.traverse(crossed)
@@ -1165,18 +1177,40 @@ impl ShellState {
         }
         self.pending_document = None;
         let prev_doc = self.history[self.index].document;
+        self.leave_entry();
         self.index += 1;
         let crossed = self.history[self.index].document != prev_doc;
         self.traverse(crossed)
     }
 
+    /// The current entry keeps the tab its chat is on.
+    fn leave_entry(&mut self) {
+        let on = self.on_chat().then(|| self.active_tab_id()).flatten();
+        self.history[self.index].left_on = on.map(str::to_owned);
+    }
+
     fn traverse(&mut self, crossed_document: bool) -> Vec<Effect> {
         let mut out = Vec::new();
+        let before = self.chat_mounted.clone();
         if crossed_document {
             self.chat_mounted = None;
             out.push(Effect::DocumentLoad);
         }
         out.extend(self.arrive(false));
+        // The chat stayed mounted: nothing else reads the entry's session.
+        if !crossed_document && before.is_some() && before == self.chat_mounted {
+            let entry = &self.history[self.index];
+            let session = match &entry.route {
+                Route::Workspace {
+                    page: WorkspacePage::Chat { session: Some(s) },
+                    ..
+                } => Some(s),
+                _ => entry.left_on.as_ref(),
+            };
+            if let Some(id) = session.filter(|s| self.active_tab_id() != Some(s.as_str())) {
+                out.push(Effect::ShowSession(id.clone()));
+            }
+        }
         out
     }
 

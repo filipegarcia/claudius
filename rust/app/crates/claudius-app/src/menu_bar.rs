@@ -789,6 +789,32 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &ResetZoom, cx| crate::zoom::step(crate::zoom::Step::Reset, cx));
     cx.on_action(|_: &ZoomIn, cx| crate::zoom::step(crate::zoom::Step::In, cx));
     cx.on_action(|_: &ZoomOut, cx| crate::zoom::step(crate::zoom::Step::Out, cx));
+    // The main window's own handlers come first; these are for a pop-out, a
+    // Git file window or the in-app browser in front.
+    use crate::main_window::run;
+    cx.on_action(|_: &shortcuts::OpenSettings, cx| {
+        run(|s, _, cx| s.navigate(crate::route::Route::Settings, cx), cx)
+    });
+    cx.on_action(|_: &shortcuts::OpenWorkspace, cx| run(|s, _, cx| s.open_new_workspace(cx), cx));
+    cx.on_action(|_: &shortcuts::ToggleCommandPalette, cx| {
+        run(
+            |s, window, cx| {
+                // Left open behind the other window, it is just shown.
+                if s.overlay_kind() != Some(crate::overlays::OverlayKind::Palette) {
+                    s.toggle_command_palette(window, cx);
+                }
+            },
+            cx,
+        )
+    });
+    cx.on_action(|_: &WhatsNew, cx| run(|s, window, cx| s.open_whats_new(window, cx), cx));
+    cx.on_action(
+        |_: &AboutApp, cx| match cx.try_global::<AboutPanel>().copied() {
+            Some(AboutPanel(show)) => show(cx),
+            None => run(|s, _, cx| about(s, cx), cx),
+        },
+    );
+    cx.on_action(|_: &AboutClaudius, cx| run(|s, _, cx| about(s, cx), cx));
     cx.on_action(|_: &OpenGitHub, cx| {
         crate::link_target::open(GITHUB_URL, cx);
     });

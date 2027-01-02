@@ -151,6 +151,9 @@ pub(crate) struct SplitPaneState {
     /// True while a freshly opened split (with no second tab) is booting a new
     /// session on its own [`LiveChat`].
     pub(crate) new_pending: bool,
+    /// The main pane's only tab, on its way here: until the main pane has its
+    /// new session, both would show it (GF521).
+    pub(crate) moving: Option<String>,
     /// Last measured split-area geometry (window px) for divider drags.
     pub(crate) area_left: f32,
     pub(crate) area_width: f32,
@@ -198,7 +201,15 @@ impl SplitPaneState {
             l.set_chat(None);
         }
         self.new_pending = false;
+        self.moving = None;
         self.claim = None;
+    }
+
+    /// The chat page went, or another workspace's came.
+    pub(crate) fn page_left(&mut self) {
+        self.new_pending = false;
+        self.moving = None;
+        self.focused = SplitPaneId::Primary;
     }
 }
 
@@ -223,6 +234,16 @@ impl Shell {
             return None;
         }
         Some(stored)
+    }
+
+    /// Whether the main pane's tab still waits for its place in the split
+    /// pane: its new session is on its way, and hasn't failed.
+    fn split_is_moving(&self) -> bool {
+        self.split.moving.is_some()
+            && !self.live_chat().is_some_and(|c| {
+                let s = c.state();
+                s.create_error.is_some() && !s.catching_up
+            })
     }
 
     /// Whether the split view is currently open on the chat route.
@@ -355,12 +376,15 @@ impl Shell {
                 .map(|s| s.tabs().to_vec())
                 .unwrap_or_default();
             let next = current.or_else(|| pick_split_candidate(&tabs, Some(id)));
+            self.split.moving = next.is_none().then(|| id.to_owned());
             if let Some(next_id) = next {
                 self.claim = Some(Claim::new(&next_id, cx));
                 self.update_state(cx, |s| s.select_tab(&next_id));
             } else {
                 self.update_state(cx, |s| s.new_tab());
             }
+        } else {
+            self.split.moving = None;
         }
         self.store.set_split_session(&ws, Some(id));
         self.split.new_pending = false;
@@ -432,6 +456,8 @@ impl Shell {
     ///
     /// A click on a tab whose resume failed tries again (GF302).
     pub fn select_tab_routed(&mut self, id: &str, cx: &mut Context<Self>) {
+        // Back on the tab itself: it stays where it is.
+        self.split.moving = None;
         for slot in [&mut self.chat, &mut self.split.chat].into_iter().flatten() {
             let failed = slot
                 .chat
@@ -475,6 +501,7 @@ impl Shell {
     /// closes the split view; closing the primary pane's tab skips the split
     /// pane's session when picking a neighbor (unless it is the last tab).
     pub fn close_tab_routed(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.split.moving = None;
         if self.split_session_id().as_deref() == Some(id) {
             self.close_split(cx);
             self.update_state(cx, |s| s.close_tab(id));
@@ -572,6 +599,11 @@ impl Shell {
             _ => None,
         };
         let split_id = self.split_session_id();
+        if split_id.is_some()
+            && let Some(id) = self.split.moving.take()
+        {
+            self.split.claim = Some(Claim::new(&id, cx));
+        }
         let want = want_ws.filter(|_| split_id.is_some() || self.split.new_pending);
         if self.split.chat.as_ref().map(|c| &c.workspace) != want.as_ref() {
             self.split.chat = None;
@@ -705,6 +737,7 @@ impl Shell {
             && self.store.split_session(&ws).is_some()
             && self.split_session_id().is_none()
             && !self.split.new_pending
+            && !self.split_is_moving()
         {
             self.store.set_split_session(&ws, None);
             self.split.teardown_chat();

@@ -16,6 +16,7 @@ use std::time::Duration;
 use claudius_app::data::TabStatus;
 use claudius_app::nav::FocusLevel;
 use claudius_app::pane::PaneId;
+use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use claudius_app::split_view::{SplitPaneId, split_session_key};
 use claudius_app::store::LocalStore;
@@ -1425,4 +1426,146 @@ fn a_pop_out_has_its_sessions_rail() {
     wait(&mut own_cx, "no rail in focus mode", |cx| {
         cx.debug_bounds("right-rail").is_none()
     });
+}
+
+/// The main pane alone on A, its only tab.
+fn only_a(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.close_tab(B)));
+    settle(cx);
+    wake(shell, cx, PaneId::Main, A);
+}
+
+fn hold_new(server: &Gated) -> resting_shell::gate::Gate {
+    server.hold(|r| {
+        r.method == "POST" && r.url == "/api/sessions" && r.body["resume"].as_str().is_none()
+    })
+}
+
+fn made_new(server: &Gated) -> usize {
+    let starts = server.seen("POST", "/api/sessions");
+    let new = starts
+        .iter()
+        .filter(|r| r.body["resume"].as_str().is_none());
+    new.count()
+}
+
+/// GF395.
+#[test]
+fn a_split_chat_that_never_started_is_gone_on_return() {
+    for away in [Route::page(HERE, WorkspacePage::Git), chat_page(THERE)] {
+        let server = Gated::new();
+        let _held = hold_new(&server);
+        let mut app = app();
+        let (shell, cx) = open(&mut app, Data::new(&server));
+        only_a(&shell, cx);
+        shell.update(cx, |s, cx| s.toggle_split(cx));
+        wait(cx, "the split's create", |_| made_new(&server) == 1);
+        let open = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).split_open());
+        assert!(open(cx));
+        // The other workspace's chat is new too.
+        let other = usize::from(away == chat_page(THERE));
+        go(&shell, cx, away);
+        wait(cx, "the page", |_| made_new(&server) == 1 + other);
+        a_moment(cx);
+        assert!(!open(cx));
+        assert_eq!(made_new(&server), 1 + other);
+        go(&shell, cx, chat_page(HERE));
+        a_moment(cx);
+        assert!(!open(cx));
+        assert_eq!(made_new(&server), 1 + other);
+    }
+}
+
+/// GF525.
+#[test]
+fn back_on_the_chat_the_main_pane_is_the_active_one() {
+    let server = Gated::new();
+    let mut app = app();
+    let (_data, shell, cx) = split(&mut app, &server);
+    for away in [Route::page(HERE, WorkspacePage::Git), chat_page(THERE)] {
+        shell.update(cx, |s, cx| s.focus_pane(SplitPaneId::Split, cx));
+        settle(cx);
+        let active = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).focused_pane());
+        assert_eq!(active(cx), SplitPaneId::Split);
+        go(&shell, cx, away);
+        go(&shell, cx, chat_page(HERE));
+        wait(cx, "the split back", |cx| {
+            cx.read(|cx| shell.read(cx).split_open())
+        });
+        assert_eq!(active(cx), SplitPaneId::Primary);
+    }
+}
+
+/// GF521.
+#[test]
+fn the_only_tab_opens_in_the_split_pane() {
+    let server = Gated::new();
+    let held = hold_new(&server);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    only_a(&shell, cx);
+    shell.update(cx, |s, cx| s.open_in_split(A, cx));
+    wait(cx, "the new chat's create", |_| made_new(&server) == 1);
+    a_moment(cx);
+    held.open();
+    wait(cx, "A on the right", |cx| {
+        session(&shell, cx, PaneId::Split).as_deref() == Some(A)
+    });
+    assert_eq!(
+        session(&shell, cx, PaneId::Main).as_deref(),
+        Some("fresh-1")
+    );
+}
+
+/// GF521: no split comes up later when the new chat didn't start.
+#[test]
+fn a_failed_move_to_the_split_pane_is_over() {
+    let server = Gated::new();
+    let fails = Arc::new(AtomicBool::new(true));
+    let failing = fails.clone();
+    server.answer(move |r| {
+        let new = r.method == "POST"
+            && r.url == "/api/sessions"
+            && r.body["resume"].as_str().is_none()
+            && failing.load(Ordering::SeqCst);
+        new.then(|| (500, json!({"error": "no claude here"})))
+    });
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    only_a(&shell, cx);
+    shell.update(cx, |s, cx| s.open_in_split(A, cx));
+    wait(cx, "the error", |cx| {
+        cx.debug_bounds("session-error").is_some()
+    });
+    settle(cx);
+    fails.store(false, Ordering::SeqCst);
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.new_tab()));
+    wait(cx, "a new chat", |cx| {
+        live(&shell, cx, PaneId::Main).is_some_and(|id| id != A)
+    });
+    a_moment(cx);
+    assert!(!cx.read(|cx| shell.read(cx).split_open()));
+}
+
+/// GF526.
+#[test]
+fn popping_out_a_chat_that_has_a_window_leaves_the_main_one() {
+    let server = Gated::new();
+    held_by_another(&server, B);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    wake(&shell, cx, PaneId::Main, A);
+    let (_, mut own) = pop_out(&shell, cx, B);
+    wait(&mut own, "the window's claim", |_| claims(&server, B) == 1);
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_tab(B)));
+    settle(cx);
+    let windows = cx.cx.update(|cx| cx.windows().len());
+    pop_out(&shell, cx, B);
+    assert_eq!(cx.cx.update(|cx| cx.windows().len()), windows);
+    let tabs = cx.read(|cx| {
+        let strip = shell.read(cx).state().strip(HERE).unwrap();
+        strip.tabs().to_vec()
+    });
+    assert_eq!(tabs, [A]);
+    wait(&mut own, "the lock back", |_| claims(&server, B) == 2);
 }
