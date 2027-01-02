@@ -279,8 +279,13 @@ pub enum Out {
     After { ms: f64, then: Later },
     /// `navigator.clipboard.writeText`.
     Clipboard(String),
-    /// The patch download (`<a download>`): save `text` as `file_name`.
-    SavePatch { file_name: String, text: String },
+    /// The patch download (`<a download>`): save `text` as `file_name`,
+    /// then [`GitPage::patch_saved`] with `done`.
+    SavePatch {
+        file_name: String,
+        text: String,
+        done: String,
+    },
     /// `openGitFileWindow(wsId, sel)`.
     OpenWindow(DiffSelection),
     /// The file window may close now.
@@ -296,6 +301,8 @@ pub enum Later {
     SavedFlashOff(u64),
     /// The console's copy button's ✓ goes (1.2 s).
     CopiedOff,
+    /// A change's "Copied" goes (1.2 s after its path was copied).
+    PathCopiedOff(u64),
 }
 
 /// Why a request is in flight.
@@ -565,6 +572,10 @@ pub struct GitPage {
     pub group_by_directory: bool,
     pub collapsed_dirs: BTreeSet<String>,
     pub deleting_path: Option<String>,
+    /// The change whose path the keys just copied (`copiedPath`), and which
+    /// copy that was.
+    copied_path: Option<(String, u64)>,
+    path_copies: u64,
     pub draft_message: String,
     pub pr_badge: Option<PrBadge>,
     pub base_divergence: Option<BaseDivergence>,
@@ -813,6 +824,8 @@ impl GitPage {
             group_by_directory: false,
             collapsed_dirs: BTreeSet::new(),
             deleting_path: None,
+            copied_path: None,
+            path_copies: 0,
             draft_message: String::new(),
             pr_badge: None,
             base_divergence: None,
@@ -1020,6 +1033,13 @@ impl GitPage {
 
     pub fn groups(&self) -> Grouped {
         changes::group_files(self.data.as_ref().map_or(&[][..], |d| &d.files))
+    }
+
+    /// A patch's file is written: the console says `done` (the TS says it
+    /// when the browser's download starts, GF186).
+    pub fn patch_saved(&mut self, done: &str) -> Vec<Out> {
+        self.console.push("create patch", ConsoleStatus::Info, done);
+        Vec::new()
     }
 
     /// A patch's file couldn't be written.
@@ -2436,6 +2456,28 @@ impl GitPage {
         }
     }
 
+    /// Cmd/Ctrl+C on the selected change (`copyPath`, ChangesList.tsx:417):
+    /// its path, and "Copied" on its row for 1.2 s.
+    pub fn copy_key(&mut self) -> Vec<Out> {
+        let Some(path) = self.selected.as_ref().map(|s| s.path.clone()) else {
+            return Vec::new();
+        };
+        self.path_copies += 1;
+        self.copied_path = Some((path.clone(), self.path_copies));
+        vec![
+            Out::Clipboard(path),
+            Out::After {
+                ms: 1200.,
+                then: Later::PathCopiedOff(self.path_copies),
+            },
+        ]
+    }
+
+    /// Whether `path`'s row shows "Copied".
+    pub fn just_copied(&self, path: &str) -> bool {
+        self.copied_path.as_ref().is_some_and(|(p, _)| p == path)
+    }
+
     /// ⌥⌘Z / Ctrl+Alt+Z on the page (page.tsx:874): Rollback… for the
     /// selection.
     pub fn rollback_key(&mut self) -> Vec<Out> {
@@ -2500,6 +2542,9 @@ impl GitPage {
     pub fn later(&mut self, then: Later) -> Vec<Out> {
         match then {
             Later::CopiedOff => self.console.copied_errors = false,
+            Later::PathCopiedOff(n) => {
+                self.copied_path.take_if(|(_, of)| *of == n);
+            }
             Later::SavedFlashOff(g) => {
                 if let Some(e) = self.editor.as_mut()
                     && e.flash_generation == g
@@ -3099,17 +3144,11 @@ impl GitPage {
                         );
                         vec![Out::Clipboard(text)]
                     }
-                    Ok(text) => {
-                        self.console.push(
-                            "create patch",
-                            ConsoleStatus::Info,
-                            &menu::create_patch_info(&sel.path, sel.mode),
-                        );
-                        vec![Out::SavePatch {
-                            file_name: format!("{}.patch", menu::patch_leaf(&sel.path)),
-                            text,
-                        }]
-                    }
+                    Ok(text) => vec![Out::SavePatch {
+                        file_name: format!("{}.patch", menu::patch_leaf(&sel.path)),
+                        text,
+                        done: menu::create_patch_info(&sel.path, sel.mode),
+                    }],
                 }
             }
             (Purpose::Reveal, Reply::Done(r)) => {

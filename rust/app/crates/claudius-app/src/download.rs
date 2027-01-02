@@ -147,27 +147,15 @@ pub(crate) fn write_new(
     ext: &str,
     bytes: &[u8],
 ) -> std::io::Result<String> {
-    use std::io::{ErrorKind, Write as _};
+    use std::io::ErrorKind;
     for n in 0..1000 {
         let name = match n {
             0 => format!("{stem}.{ext}"),
             n => format!("{stem} ({n}).{ext}"),
         };
-        let path = dir.join(&name);
-        let mut new = std::fs::OpenOptions::new();
-        new.write(true).create_new(true);
         // A backup holds keys and tokens: the owner's alone.
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
-        match new.open(&path) {
-            Ok(mut file) => {
-                if let Err(e) = file.write_all(bytes) {
-                    // Half a backup isn't one.
-                    let _ = std::fs::remove_file(&path);
-                    return Err(e);
-                }
-                return Ok(name);
-            }
+        match claudius_core::save_file::save_new_private(&dir.join(&name), bytes) {
+            Ok(()) => return Ok(name),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
@@ -248,7 +236,7 @@ impl Shell {
                 let body = res.body;
                 let at = path.clone();
                 cx.background_executor()
-                    .spawn(async move { std::fs::write(&at, body) })
+                    .spawn(async move { claudius_core::save_file::save(&at, &body) })
                     .await
                     .map_err(|e| Downloaded::Failed(format!("Export failed: {e}")))?;
                 Ok(path)

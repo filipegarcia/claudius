@@ -384,9 +384,15 @@ fn a_patch_is_copied_or_saved_with_a_console_note() {
         outs,
         vec![Out::SavePatch {
             file_name: "b.ts.patch".into(),
-            text: "x\n".into()
+            text: "x\n".into(),
+            done: "Saved b.ts.patch (unstaged changes in b.ts)".into(),
         }]
     );
+    // It is saved once the file is written, not when it was asked for.
+    let said = |p: &GitPage| p.console.last().map(|e| e.command.clone());
+    assert_eq!(said(&p), Some("copy patch".into()));
+    p.patch_saved("Saved it");
+    assert_eq!(said(&p), Some("create patch".into()));
     let t = ticket(&p.menu_run(MenuAction::CopyPatch(sel)), |r| {
         matches!(r, Req::Diff { .. })
     });
