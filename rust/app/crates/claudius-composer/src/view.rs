@@ -541,6 +541,8 @@ pub struct ComposerView {
     /// place or gave it back.
     end_swap: Option<EndSwap>,
     audio: Option<Arc<dyn AudioSource>>,
+    /// Why this system has no dictation ([`Self::set_no_dictation`]).
+    no_dictation: Option<&'static str>,
     voice_lang: String,
     /// The open event source's reader (dropping it closes the source).
     voice_stream: Option<Task<()>>,
@@ -731,6 +733,7 @@ impl ComposerView {
             voice_link: None,
             end_swap: None,
             audio: None,
+            no_dictation: None,
             voice_lang: crate::voice::language_of(DEFAULT_LANGUAGE),
             voice_stream: None,
             capture: None,
