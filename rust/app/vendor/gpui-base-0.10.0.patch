@@ -1301,15 +1301,17 @@
      /// Suppress values for secret content even when the mask is revealed.
      pub fn with_value_exposed(mut self, exposed: bool) -> Self {
          self.value_exposed = exposed;
-@@ -673,11 +709,70 @@
-         self.accessibility_id.as_ref()
-     }
+@@ -671,13 +707,72 @@
  
+     pub fn accessibility_id(&self) -> Option<&SharedString> {
+         self.accessibility_id.as_ref()
++    }
++
 +    /// Claudius U22h3: see [`Self::with_controls`].
 +    pub fn controls(&self) -> Option<&SharedString> {
 +        self.controls.as_ref()
-+    }
-+
+     }
+ 
      pub fn value_exposed(&self) -> bool {
          self.value_exposed
      }
@@ -1438,20 +1440,17 @@
              enable_context_menu: true,
              completion_inserting: false,
              overlay_action_handler: None,
-@@ -1095,9 +1203,36 @@
-     /// Set placeholder
-     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
-         self.placeholder = placeholder.into();
-+        self
-+    }
-+
+@@ -1098,6 +1206,33 @@
+         self
+     }
+ 
 +    /// Claudius U43a2: the colour this input paints its placeholder in,
 +    /// instead of the app's [`default_placeholder_color`].
 +    pub fn placeholder_color(mut self, color: PlaceholderColor) -> Self {
 +        self.placeholder_color = Some(color);
-         self
-     }
- 
++        self
++    }
++
 +    /// Claudius U43a2: sets (or, with `None`, drops) this input's own
 +    /// placeholder colour. See [`Self::placeholder_color`].
 +    pub fn set_placeholder_color(
@@ -1499,7 +1498,18 @@
      /// Supply the element painted in place of the editor's scrollbar, or
      /// `None` to keep Base's. The renderer is called where the editor paints
      /// its scrollbar, with that frame's [`EditorScrollbarContext`]. Like
-@@ -1436,7 +1584,10 @@
+@@ -1297,6 +1445,10 @@
+         cx: &mut Context<Self>,
+     ) {
+         let content = value.into();
++        // Claudius GF754: the system's half of a composition ends too.
++        if self.ime_marked_range.is_some() {
++            super::end_composition::end_composition(cx);
++        }
+         self.inline_tokens = None;
+         self.undo_manager.set_ignoring(true);
+         self.emit_events = false;
+@@ -1436,7 +1588,10 @@
      /// See also: [`Self::set_disabled`].
      #[allow(unused)]
      pub(crate) fn disabled(mut self, disabled: bool) -> Self {
@@ -1511,7 +1521,7 @@
          self
      }
  
-@@ -1446,6 +1597,7 @@
+@@ -1446,6 +1601,7 @@
          }
  
          self.disabled = disabled;
@@ -1519,7 +1529,7 @@
          if disabled {
              M::hide_context_menu(self, cx);
              M::clear_inline_completion(self, cx);
-@@ -1453,6 +1605,22 @@
+@@ -1453,6 +1609,22 @@
          cx.notify();
      }
  
@@ -1542,12 +1552,10 @@
      /// Set with read-only mode.
      ///
      /// Unlike [`Self::disabled`], a read-only input keeps the normal appearance,
-@@ -1690,10 +1858,35 @@
-     /// nothing. See [`Self::value`] when an owned string is wanted.
-     pub fn text(&self) -> &Rope {
+@@ -1692,8 +1864,33 @@
          &self.text
-+    }
-+
+     }
+ 
 +    /// Claudius U22g1: emit `InputEvent::Change` (and its
 +    /// [`InputEditsEvent`]) for every edit of an IME preedit, as a browser
 +    /// fires `input` for each `insertCompositionText`, so a subscriber sees
@@ -1569,8 +1577,8 @@
 +    /// the `Change` subscriber, as the text is.
 +    pub fn change_is_composing(&self) -> bool {
 +        self.composing_change
-     }
- 
++    }
++
      /// Report the change with its own snapshot before the legacy notification.
      fn emit_change(&mut self, cx: &mut Context<Self>) {
 +        // Claudius U22g1: every `Change` says whether a composition made it.
@@ -1578,7 +1586,7 @@
          if let Some(original) = self.ime_original_text.take() {
              self.last_input_edits = vec![(
                  Self::full_input_edit(&original, &self.text),
-@@ -2602,9 +2795,10 @@
+@@ -2602,9 +2799,10 @@
          }
  
          self.context_menu_offset = Some(offset);
@@ -1592,7 +1600,7 @@
  
          if self.is_code_editor() {
              M::on_hover_definition(self, offset, window, cx);
-@@ -2870,6 +3064,9 @@
+@@ -2870,6 +3068,9 @@
          // Show Mouse context menu
          if event.button == MouseButton::Right {
              if self.enable_context_menu {
@@ -1602,7 +1610,7 @@
                  if !self.active_selection().contains(offset) {
                      self.move_to(offset, None, cx);
                  }
-@@ -3156,7 +3353,7 @@
+@@ -3156,7 +3357,7 @@
          // For Right alignment use 0 margin: the cursor indicator is clamped inside bounds
          // in layout_cursors, so shifting the text here would cause a first-click visual jump.
          let safety_margin = match last_layout.text_align {
@@ -1611,7 +1619,7 @@
              TextAlign::Right => px(0.),
              TextAlign::Center => CURSOR_WIDTH,
          };
-@@ -3320,7 +3517,7 @@
+@@ -3320,7 +3521,7 @@
      }
  
      /// Inserts the clipboard text the way `Paste` does: one atomic edit,
@@ -1620,7 +1628,7 @@
      /// the counts match on a multi-line one. A clipboard without text (an
      /// image, say) is left alone rather than replacing the selection with
      /// nothing.
-@@ -3337,7 +3534,7 @@
+@@ -3337,7 +3538,7 @@
          self.undo_manager.set_pending_intent(EditIntent::Atomic);
  
          if !self.is_multi_line() {
@@ -1629,7 +1637,7 @@
              self.replace_text_in_range_silent(None, &new_text, window, cx);
              return;
          }
-@@ -3422,6 +3619,8 @@
+@@ -3422,6 +3623,8 @@
          selection_after: Option<CursorSelection>,
      ) -> bool {
          self.document_revision = self.document_revision.wrapping_add(1);
@@ -1638,7 +1646,7 @@
          let token_delta = self.edit_tokens(range, new_text.len());
          if self.undo_manager.is_ignoring() {
              return false;
-@@ -3445,6 +3644,8 @@
+@@ -3445,6 +3648,8 @@
              }
          });
  
@@ -1647,7 +1655,7 @@
          let selection_before = Self::collapse_for_intent(intent, selection_before, &range);
          let selection_after =
              selection_after.unwrap_or_else(|| (new_range.end..new_range.end).into());
-@@ -4075,7 +4276,24 @@
+@@ -4075,7 +4280,24 @@
              && window.is_window_active()
      }
  
@@ -1673,7 +1681,7 @@
          self.blink_cursor.update(cx, |cursor, cx| {
              cursor.start(cx);
          });
-@@ -4083,6 +4301,7 @@
+@@ -4083,6 +4305,7 @@
      }
  
      fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1681,7 +1689,7 @@
          self.cancel_mouse_gesture(cx);
          self.revealed_viewport = None;
          if M::is_context_menu_open(self, cx) {
-@@ -4655,7 +4874,13 @@
+@@ -4655,7 +4878,13 @@
      ) -> Option<String> {
          let range = self.range_from_utf16(&range_utf16);
          adjusted_range.replace(self.range_to_utf16(&range));
@@ -1696,7 +1704,7 @@
      }
  
      fn selected_text_range(
-@@ -4721,6 +4946,8 @@
+@@ -4721,6 +4950,8 @@
          if self.ime_original_text.as_ref() == Some(&self.text) {
              self.ime_original_text = None;
          } else if self.ime_original_text.is_some() && self.emit_events {
@@ -1705,7 +1713,7 @@
              self.emit_change(cx);
          }
      }
-@@ -4789,6 +5016,9 @@
+@@ -4789,6 +5020,9 @@
          }
  
          if self.is_multi_line() {
@@ -1715,7 +1723,7 @@
              let multi_cursor = range_utf16.is_none()
                  && self.ime_marked_range.is_none()
                  && !self.selections.is_single();
-@@ -4841,6 +5071,8 @@
+@@ -4841,6 +5075,8 @@
                      );
                  }
              }
@@ -1724,7 +1732,7 @@
              if ends_composition {
                  self.undo_manager.commit_transaction();
              }
-@@ -4979,6 +5211,8 @@
+@@ -4979,6 +5215,8 @@
              M::on_text_typed(self, &range, &new_text, window, cx);
          }
          if self.emit_events {
@@ -1733,7 +1741,7 @@
              self.emit_change(cx);
          }
          cx.notify();
-@@ -5054,7 +5288,10 @@
+@@ -5054,7 +5292,10 @@
              }
          }
  
@@ -1745,7 +1753,7 @@
              self.ime_original_text = Some(old_text.clone());
          }
          M::adjust_annotations(self, &range, new_text.len());
-@@ -5119,6 +5356,13 @@
+@@ -5119,6 +5360,13 @@
          if new_text.is_empty() {
              self.undo_manager.commit_transaction();
          }
@@ -1759,7 +1767,7 @@
          cx.notify();
      }
  
-@@ -5244,6 +5488,13 @@
+@@ -5244,6 +5492,13 @@
              .resolved(&crate::Theme::global(cx).tokens);
          let entity = cx.entity();
          let text_runs = self.accessibility_text_runs(window);
@@ -1773,7 +1781,7 @@
          if self._pending_update {
              self.mode.update_highlighter::<M>(
                  super::mode::HighlighterUpdate {
-@@ -5277,12 +5528,11 @@
+@@ -5277,12 +5532,11 @@
                      .when_some(accessibility.accessibility_id.clone(), |this, id| {
                          this.accessibility_id(id)
                      })
@@ -1791,7 +1799,7 @@
                      .when_some(text_runs, |this, runs| {
                          this.a11y_synthetic_children(move |builder| runs.push(builder))
                      })
-@@ -5320,6 +5570,9 @@
+@@ -5320,6 +5574,9 @@
                      .on_action(window.listener_for(&entity, InputBaseState::cut))
                      .on_action(window.listener_for(&entity, InputBaseState::undo))
                      .on_action(window.listener_for(&entity, InputBaseState::redo))
@@ -1801,7 +1809,7 @@
                      .when(self.is_multi_line(), |this| {
                          this.on_action(window.listener_for(&entity, InputBaseState::indent_inline))
                              .on_action(window.listener_for(&entity, InputBaseState::outdent_inline))
-@@ -5439,8 +5692,11 @@
+@@ -5439,8 +5696,11 @@
  
          // Actions only one mode handles are registered by that mode, where
          // `Self` is concrete enough to name its own entity type.
@@ -1813,7 +1821,7 @@
              .track_focus(&self.focus_handle)
      }
  }
-@@ -9084,7 +9340,7 @@
+@@ -9084,7 +9344,7 @@
              input.update(cx, |state, cx| {
                  state.set_value("", window, cx);
                  state.paste(&Paste, window, cx);
@@ -1822,7 +1830,7 @@
              });
          });
  
-@@ -13179,8 +13435,9 @@
+@@ -13179,8 +13439,9 @@
      }
  
      /// Set the password masked state of the input field.
@@ -1833,7 +1841,7 @@
          cx.notify();
      }
  
-@@ -13304,6 +13561,21 @@
+@@ -13304,6 +13565,21 @@
          }
      }
  
@@ -2176,10 +2184,13 @@
  #[path = "base/kind.rs"]
  mod kind;
  #[path = "editor/language.rs"]
-@@ -68,8 +70,14 @@
+@@ -68,8 +70,17 @@
  mod scrollbar_presentation;
  #[path = "editor/search.rs"]
  mod search;
++// Claudius GF754: ending the system's composition.
++#[path = "base/end_composition.rs"]
++mod end_composition;
 +// Claudius GF132: a masked input's secure keyboard entry.
 +#[path = "base/secure_entry.rs"]
 +mod secure_entry;
@@ -2191,10 +2202,11 @@
  #[path = "base/state.rs"]
  mod state;
  #[path = "base/tab_stops.rs"]
-@@ -131,5 +139,11 @@
+@@ -131,5 +142,12 @@
  pub use rope_ext::{InputEdit, Point, RopeExt, RopeLines};
  pub use ropey::Rope;
  pub use search::{SearchMatcher, SearchSession};
++pub use end_composition::set_end_composition;
 +pub use secure_entry::set_secure_entry;
 +// Claudius U18c1b: the spelling service, actions and underline.
 +pub use spelling::{
@@ -4555,3 +4567,34 @@
          handle.register(registration, window, cx);
          hitbox
      }
+--- /dev/null
++++ b/src/input/base/end_composition.rs
+@@ -0,0 +1,28 @@
++//! Claudius GF754: the app writes a field's text while the user composes in it
++//! with an input method. The field's own preedit ends with the write, but the
++//! system still has it and would put it in again with the next key, so the app
++//! tells the system to drop it, as Chromium does when a page sets the value.
++
++use std::cell::RefCell;
++use std::rc::Rc;
++
++use gpui::App;
++
++type Hook = Rc<dyn Fn()>;
++
++thread_local! {
++    static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
++}
++
++/// Sets what ends the system's composition. It is called with no update of the
++/// app going on: the system may ask the field about its text.
++pub fn set_end_composition(hook: Option<Hook>) {
++    HOOK.with_borrow_mut(|h| *h = hook);
++}
++
++pub(super) fn end_composition(cx: &App) {
++    let Some(hook) = HOOK.with_borrow(Clone::clone) else {
++        return;
++    };
++    cx.spawn(async move |_| hook()).detach();
++}

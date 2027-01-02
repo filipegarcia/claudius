@@ -70,6 +70,9 @@ mod rope_ext;
 mod scrollbar_presentation;
 #[path = "editor/search.rs"]
 mod search;
+// Claudius GF754: ending the system's composition.
+#[path = "base/end_composition.rs"]
+mod end_composition;
 // Claudius GF132: a masked input's secure keyboard entry.
 #[path = "base/secure_entry.rs"]
 mod secure_entry;
@@ -139,6 +142,7 @@ pub use native::{NativeMenu, NativeMenuItem};
 pub use rope_ext::{InputEdit, Point, RopeExt, RopeLines};
 pub use ropey::Rope;
 pub use search::{SearchMatcher, SearchSession};
+pub use end_composition::set_end_composition;
 pub use secure_entry::set_secure_entry;
 // Claudius U18c1b: the spelling service, actions and underline.
 pub use spelling::{

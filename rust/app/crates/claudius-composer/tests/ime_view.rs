@@ -41,7 +41,9 @@
 
 #![cfg(target_os = "macos")]
 
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::probe;
@@ -576,4 +578,29 @@ fn a_dead_key_acute_then_e_types_e_acute() {
     assert_eq!(draft(&view, cx).encode_utf16().count(), 4);
     keys(cx, "enter");
     assert_eq!(sends(&fx), [format!("caf{E_ACUTE}")]);
+}
+
+/// GF754: the app's own write ends the system's composition too, or its next
+/// key would put the preedit in a second time.
+#[test]
+fn a_write_by_the_app_ends_the_composition() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, cx) = open(&mut app, &fx);
+    let ended = Rc::new(Cell::new(0));
+    let count = ended.clone();
+    gpui_kit::base::input::set_end_composition(Some(Rc::new(move || count.set(count.get() + 1))));
+    compose(&view, cx, NIHONGO);
+    assert_eq!((marked(&view, cx), ended.get()), (Some(0..4), 0));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.append("quoted", window, cx)));
+    settle(cx);
+    assert_eq!((marked(&view, cx), ended.get()), (None, 1));
+    let both = format!("{NIHONGO}\nquoted");
+    assert_eq!(editor_text(&view, cx), both);
+    assert_eq!(draft(&view, cx), both);
+    // With nothing composing the system isn't asked.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.append("more", window, cx)));
+    settle(cx);
+    assert_eq!(ended.get(), 1);
+    gpui_kit::base::input::set_end_composition(None);
 }
