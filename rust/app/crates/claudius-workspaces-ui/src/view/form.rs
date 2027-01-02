@@ -16,7 +16,7 @@ use claudius_dialog::FocusLoan;
 use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
-use claudius_gpui_theme::{ThemeName, fonts};
+use claudius_gpui_theme::{ThemeName, density, fonts};
 use claudius_overlays::frame::FrameProps;
 use claudius_overlays::{Dismiss, Overlay};
 use claudius_select::{self as select, Answer, PageSelect};
@@ -113,6 +113,8 @@ struct ProbeState {
 pub struct WorkspaceForm {
     data: Arc<dyn WorkspacesData>,
     model: FormModel,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     focus: FocusHandle,
     body_focus: FocusHandle,
@@ -166,6 +168,7 @@ impl WorkspaceForm {
         let mut f = WorkspaceForm {
             data,
             model,
+            sm: true,
             theme,
             focus: cx.focus_handle(),
             body_focus: cx.focus_handle(),
@@ -995,6 +998,7 @@ fn field(label_text: &str, control: impl IntoElement, c: &Colors) -> Div {
 
 impl Render for WorkspaceForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sm = density::is_sm(window.viewport_size().width);
         if !self.drawn {
             self.drawn = true;
             self.loan = Some(FocusLoan::take(&self.focus, window, cx));
@@ -1200,9 +1204,7 @@ impl WorkspaceForm {
         let defaults = div()
             .child(label("Defaults for new sessions", c))
             .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
+                density::stack_below_sm(div().flex().gap(px(8.)), self.sm)
                     .child(field(
                         "Model",
                         div().relative().child(model_button).children(model_picker),
@@ -1772,9 +1774,7 @@ impl WorkspaceForm {
             .flex_col()
             .gap(px(8.))
             .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
+                density::stack_below_sm(div().flex().gap(px(8.)), self.sm)
                     .child(field(
                         "Spend cap (USD)",
                         self.line(Field::Budget, c, false, cx),
@@ -1787,9 +1787,7 @@ impl WorkspaceForm {
                     )),
             )
             .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
+                density::stack_below_sm(div().flex().gap(px(8.)), self.sm)
                     .child(field(
                         "Token budget (soft)",
                         self.line(Field::TaskBudget, c, false, cx),

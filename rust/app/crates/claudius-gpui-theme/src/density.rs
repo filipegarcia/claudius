@@ -97,6 +97,25 @@ pub fn is_2xl(window_width: Pixels) -> bool {
     f64::from(f32::from(window_width)) >= BREAKPOINT_2XL_REM * tailwind::REM_PX
 }
 
+/// Tailwind's `--breakpoint-sm: 40rem`: the `sm:` variant's 640 px.
+pub const BREAKPOINT_SM_REM: f64 = 40.0;
+
+/// Whether an `sm:` class applies in a window this wide. The window is at
+/// least 640 px wide, but the page zoom makes its viewport narrower.
+pub fn is_sm(window_width: Pixels) -> bool {
+    f64::from(f32::from(window_width)) >= BREAKPOINT_SM_REM * tailwind::REM_PX
+}
+
+/// `grid-cols-1 sm:grid-cols-N`, for a flex `row` of the N columns: one
+/// column under `sm`.
+pub fn stack_below_sm<E: gpui_kit::Styled>(row: E, sm: bool) -> E {
+    if sm {
+        row
+    } else {
+        row.flex_col().items_stretch()
+    }
+}
+
 /// A radius token in whole px, as the theme file's `radius` fields take.
 pub(crate) fn radius_px(name: &str) -> usize {
     let r = radius(name).unwrap_or_else(|| panic!("{name} is not a radius"));

@@ -20,9 +20,7 @@
 //!   sticky position);
 //! - `animate-pulse` (the live run's dot) and `tracking-wide` (the
 //!   upper-cased labels) are `claudius-gpui-theme`'s `motion::pulse` and
-//!   `tracking::tracked`;
-//! - the stats grid is four columns (Tailwind's `sm:` width, which the
-//!   native window always has).
+//!   `tracking::tracked`.
 //!
 //! Accessibility (U22i), through claudius-a11y, with the names page.tsx
 //! and CronEditor.tsx give: Chat is a Link; Refresh, "New job" / Cancel,
@@ -52,7 +50,7 @@ use claudius_gpui_theme::motion::pulse;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::base::TestTextExt as _;
@@ -132,6 +130,8 @@ pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 /// See the module docs.
 pub struct ScheduleScreen {
     data: Arc<dyn ScheduleData>,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     clock: Clock,
     mounted: Option<Mounted>,
@@ -161,6 +161,7 @@ impl ScheduleScreen {
         };
         ScheduleScreen {
             data,
+            sm: true,
             theme: ThemeName::DEFAULT,
             clock,
             mounted: None,
@@ -1019,6 +1020,7 @@ fn preserve_indent(line: &str) -> String {
 impl Render for ScheduleScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prompts.get_mut().clear();
+        self.sm = density::is_sm(window.viewport_size().width);
         self.ensure_inputs(window, cx);
         self.sync_effort(cx);
         // The run the page opened on (`?run=`, U15a4) is scrolled into view
@@ -1781,7 +1783,9 @@ impl ScheduleScreen {
                     cx.listener(|this, _, _, cx| this.act(SchedulePage::ask_delete, cx)),
                 ),
             );
-        let quarter = |d: Div| d.w(gpui_kit::relative(0.25)).pr(px(12.));
+        // `grid-cols-2 sm:grid-cols-4`.
+        let part = if self.sm { 0.25 } else { 0.5 };
+        let quarter = |d: Div| d.w(gpui_kit::relative(part)).pr(px(12.));
         let mut stats = div()
             .mt(px(8.))
             .flex()

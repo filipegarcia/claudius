@@ -555,6 +555,8 @@ pub struct TranscriptView {
     /// Whether the window is at Tailwind's `2xl` (1536 px) as of the row
     /// being drawn: the `2xl:leading-*` classes.
     is_2xl: bool,
+    /// As `is_2xl`, for Tailwind's `sm` (640 px).
+    is_sm: bool,
     opts: ViewOptions,
     builder: RowBuilder,
     /// The source's revision the rows were last built from (U05d).
@@ -771,6 +773,7 @@ impl TranscriptView {
             chat_size: ChatSize::default(),
             chat_text: (claudius_theme::chat::CHAT_TEXT_REM * tailwind::REM_PX) as f32,
             is_2xl: false,
+            is_sm: true,
             opts: ViewOptions::default(),
             builder: RowBuilder::default(),
             seen: None,
@@ -1169,7 +1172,13 @@ impl TranscriptView {
         let (col, text) = density::chat_column(width, self.chat_size);
         self.chat_text = f32::from(text);
         self.is_2xl = density::is_2xl(width);
+        self.is_sm = density::is_sm(width);
         (col, self.chat_text)
+    }
+
+    /// `px-2 sm:px-4`: the transcript's side padding in this window.
+    fn side(&self) -> gpui_kit::Pixels {
+        px(if self.is_sm { 16. } else { 8. })
     }
 
     /// `leading-7 2xl:leading-8`: the replies' and the plan preview's
@@ -2963,8 +2972,8 @@ impl TranscriptView {
                 .debug_selector(|| "pinned-flow".into())
                 .when(covered, |d| d.opacity(0.))
                 .bg(a(c.background, 90.))
-                .mx(px(-16.))
-                .px(px(16.))
+                .mx(-self.side())
+                .px(self.side())
                 .when(ix == g.pills_end - 1, |d| {
                     d.border_b_1().border_color(h(c.border)).mb(px(8.))
                 })
@@ -2999,7 +3008,7 @@ impl TranscriptView {
                     .when_some(time, |d, t| d.aria_description(t))
             })
             .w_full()
-            .px(px(16.))
+            .px(self.side())
             .when(hoverable, |d| {
                 d.on_hover(
                     cx.listener(move |this, on: &bool, _, cx| this.set_hovered(&key, *on, cx)),
@@ -3097,13 +3106,13 @@ impl TranscriptView {
         }
         self.in_pin = false;
         let max_pin = window.viewport_size().height * 0.2;
-        let body = div().max_h(max_pin - px(1.)).px(px(16.)).child(inner);
+        let body = div().max_h(max_pin - px(1.)).px(self.side()).child(inner);
         let copy = div()
             .absolute()
             .top_0()
             .left_0()
             .right_0()
-            .px(px(16.))
+            .px(self.side())
             .on_children_prepainted({
                 // What Tab scrolls into view keeps clear of it (GF614).
                 let covered = self.list.covered();
@@ -3117,7 +3126,7 @@ impl TranscriptView {
                     .debug_selector(|| "sticky-prompt".into())
                     .mx_auto()
                     .w_full()
-                    .max_w(col + px(32.))
+                    .max_w(col + self.side() * 2.)
                     .border_b_1()
                     .border_color(h(c.border))
                     .bg(a(c.background, 90.))

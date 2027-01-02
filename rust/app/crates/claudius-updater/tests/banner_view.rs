@@ -310,6 +310,12 @@ fn the_error_banners_retry_and_open_app_management() {
     assert_eq!(ui.status().kind(), "error");
     assert!(ui.drawn("updater-banner-electron"));
     assert!(ui.drawn("updater-banner-detail"));
+    // `hidden sm:inline` (GF586).
+    ui.cx.simulate_resize(size(px(617.), px(900.)));
+    ui.settle();
+    assert!(!ui.drawn("updater-banner-detail"));
+    ui.cx.simulate_resize(size(px(1200.), px(900.)));
+    ui.settle();
     // Its close hides this message for the launch, nothing stored.
     ui.click("updater-banner-dismiss");
     assert!(!ui.drawn("updater-banner-electron"));

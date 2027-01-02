@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_gpui_theme::clamp::collapse_white_space;
+use claudius_gpui_theme::density::{self, stack_below_sm};
 use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::selectable::{SelectableTabText, selectable};
@@ -142,6 +143,8 @@ struct Mounted {
 /// See the module docs.
 pub struct McpScreen {
     data: Arc<dyn McpData>,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     mounted: Option<Mounted>,
     generation: u64,
@@ -165,6 +168,7 @@ impl McpScreen {
     pub fn new(data: Arc<dyn McpData>, cx: &mut Context<Self>) -> Self {
         McpScreen {
             data,
+            sm: true,
             theme: ThemeName::DEFAULT,
             mounted: None,
             generation: 0,
@@ -860,6 +864,7 @@ const BARE_ELICITATION: &str = "bareElicitationCapability — only if this serve
 impl Render for McpScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sm = density::is_sm(window.viewport_size().width);
         self.forget_unmounted_area();
         self.sync_selects(cx);
         let confirm = self
@@ -1898,9 +1903,7 @@ impl McpScreen {
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
+                stack_below_sm(div().flex().gap(px(8.)), self.sm)
                     .child(field("Scope", scopes, c))
                     .child(field("Transport", transports, c))
                     .child(field("Name", line("name", "Name", &i.name), c)),

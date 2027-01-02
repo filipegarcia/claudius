@@ -51,7 +51,7 @@ use std::sync::Arc;
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::text_box::TextBox;
-use claudius_gpui_theme::{ThemeName, fonts, icons};
+use claudius_gpui_theme::{ThemeName, density, fonts, icons};
 use claudius_status::modes::MODE_META;
 use claudius_theme::{Rgba, color, tailwind};
 use claudius_workspaces_ui::form::PendingImage;
@@ -108,6 +108,8 @@ pub struct WorkspaceScreen {
     data: Arc<dyn WorkspacePageData>,
     ws: Arc<dyn WorkspacesData>,
     page: WorkspacePage,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     inputs: HashMap<Field, Entity<InputState>>,
     picker: Option<(Entity<DirectoryPicker>, Subscription)>,
@@ -162,6 +164,7 @@ impl WorkspaceScreen {
             ws: data.workspaces(),
             data,
             page: WorkspacePage::new(),
+            sm: true,
             theme: ThemeName::Dark,
             inputs: HashMap::new(),
             picker: None,
@@ -1231,21 +1234,25 @@ impl WorkspaceScreen {
             c,
         )
         .mt(px(4.));
-        let mut modes = div().grid().grid_cols(2).gap(px(6.)).child(radio(
-            "ws-page-mode-unset".into(),
-            div()
-                .test_text(MODE_UNSET_LABEL)
-                .child(MODE_UNSET_LABEL)
-                .into_any_element(),
-            MODE_UNSET_DESCRIPTION,
-            format!("{MODE_UNSET_LABEL} {MODE_UNSET_DESCRIPTION}"),
-            self.page.mode.is_empty(),
-            c,
-            cx.listener(|this, _, _, cx| {
-                this.page.mode.clear();
-                cx.notify();
-            }),
-        ));
+        let mut modes = div()
+            .grid()
+            .grid_cols(if self.sm { 2 } else { 1 })
+            .gap(px(6.))
+            .child(radio(
+                "ws-page-mode-unset".into(),
+                div()
+                    .test_text(MODE_UNSET_LABEL)
+                    .child(MODE_UNSET_LABEL)
+                    .into_any_element(),
+                MODE_UNSET_DESCRIPTION,
+                format!("{MODE_UNSET_LABEL} {MODE_UNSET_DESCRIPTION}"),
+                self.page.mode.is_empty(),
+                c,
+                cx.listener(|this, _, _, cx| {
+                    this.page.mode.clear();
+                    cx.notify();
+                }),
+            ));
         for m in MODE_META.iter() {
             let tone = match m.tone.step() {
                 Some(s) => h(step(s)),
@@ -1535,7 +1542,7 @@ impl WorkspaceScreen {
         };
         let clicks = div()
             .grid()
-            .grid_cols(2)
+            .grid_cols(if self.sm { 2 } else { 1 })
             .gap(px(6.))
             .child(click(
                 "jump",
@@ -1549,12 +1556,15 @@ impl WorkspaceScreen {
                 "Click only dismisses; you'll navigate manually from the inbox.",
                 cx,
             ));
-        let mut kinds = div().grid().grid_cols(2).gap(px(6.));
+        let mut kinds = div()
+            .grid()
+            .grid_cols(if self.sm { 2 } else { 1 })
+            .gap(px(6.));
         for k in default_kinds() {
             kinds = kinds.child(self.kind_toggle(k, c, cx));
         }
         let opt_in = (!opt_in_kinds().is_empty()).then(|| {
-            let mut grid = div().grid().grid_cols(2).gap(px(6.));
+            let mut grid = div().grid().grid_cols(if self.sm { 2 } else { 1 }).gap(px(6.));
             for k in opt_in_kinds() {
                 grid = grid.child(self.kind_toggle(k, c, cx));
             }
@@ -1673,6 +1683,7 @@ impl WorkspaceScreen {
 
 impl Render for WorkspaceScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sm = density::is_sm(window.viewport_size().width);
         self.sync_inputs(window, cx);
         let dialog = self.page.confirm_delete.then(|| {
             Spec::confirm(

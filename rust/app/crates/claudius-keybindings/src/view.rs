@@ -11,8 +11,6 @@
 //! keyed by their index, as the TS's `key={i}`.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the rows always take the `sm:` layout (the window is never under
-//!   640px wide);
 //! - the raw JSON is gpui-kit's plain `Textarea` (no spell check either
 //!   way), 28 rows tall.
 //!
@@ -27,6 +25,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use claudius_gpui_theme::density::{self, stack_below_sm};
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -78,6 +77,8 @@ struct Inputs {
 /// See the module docs.
 pub struct KeybindingsScreen {
     data: Arc<dyn KeybindingsData>,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     theme: ThemeName,
     mounted: Option<Mounted>,
     /// The pages left with unsaved text, by workspace (GF375).
@@ -92,6 +93,7 @@ impl KeybindingsScreen {
     pub fn new(data: Arc<dyn KeybindingsData>, _cx: &mut Context<Self>) -> Self {
         KeybindingsScreen {
             data,
+            sm: true,
             theme: ThemeName::DEFAULT,
             mounted: None,
             kept: HashMap::new(),
@@ -456,6 +458,7 @@ fn tag(d: Div, selector: String) -> Div {
 impl Render for KeybindingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sm = density::is_sm(window.viewport_size().width);
         let c = Colors::of(self.theme);
         let root = div()
             .id("keybindings-screen")
@@ -776,7 +779,9 @@ impl KeybindingsScreen {
 
     /// A binding's card (page.tsx:168).
     fn row(&self, p: &KeybindingsPage, i: usize, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let field = |f: Field, size: fn(Div) -> Div| self.field(p, i, f, c, size);
+        let sm = self.sm;
+        let field =
+            |f: Field, size: fn(Div) -> Div| self.field(p, i, f, c, if sm { size } else { |d| d });
         let red = step("red-300");
         let red_500 = step("red-500");
         let amber = h(step("amber-300"));
@@ -799,9 +804,8 @@ impl KeybindingsScreen {
             .child(icon("Trash2", 12., h(red)))
             .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.remove(i), cx)))
             .a11y();
-        let top = div()
-            .flex()
-            .gap(px(8.))
+        // `grid-cols-1 sm:grid-cols-[180px_180px_1fr_auto]`.
+        let top = stack_below_sm(div().flex().gap(px(8.)), sm)
             .child(field(Field::Context, |d| d.w(px(150.)).flex_none()))
             .child(field(Field::Key, |d| d.w(px(210.)).flex_none()))
             .child(field(Field::Command, |d| d.flex_1().min_w_0()))

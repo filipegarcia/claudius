@@ -1809,6 +1809,8 @@ impl TranscriptView {
     ) -> AnyElement {
         let key = t.key.clone();
         let muted = h(c.muted);
+        // The counts are `hidden sm:inline`.
+        let sm = self.is_sm;
         // TaskBlock.tsx:151-210: a button named by its text; the native
         // one also says whether the card is open.
         let header_name = content_name([
@@ -1820,7 +1822,7 @@ impl TranscriptView {
             t.retrying.as_ref().map(|(text, _)| text.clone()),
             t.disconnected.then(|| "disconnected".to_owned()),
             Some(t.chip.label.clone()),
-            t.stats.clone(),
+            t.stats.clone().filter(|_| sm),
         ]);
         let agent_styled = self.pill_find_styled_text(
             &format!("card:{}/title", t.key),
@@ -1887,7 +1889,7 @@ impl TranscriptView {
                         )
                     })
                     .child(chip(c, &t.chip, &t.key))
-                    .when_some(t.stats.clone(), |d, s| {
+                    .when_some(t.stats.clone().filter(|_| sm), |d, s| {
                         d.child(header_text(10.).text_color(muted).child(s))
                     }),
             )
@@ -2188,15 +2190,17 @@ impl TranscriptView {
     ) -> AnyElement {
         let key = w.key.clone();
         let muted = h(c.muted);
+        // The counts are `hidden sm:inline`.
+        let sm = self.is_sm;
         // WorkflowBlock.tsx:133-170: a button named by its text; the native
         // one also says whether the card is open.
         let header_name = content_name([
             Some("Workflow".to_owned()),
             Some(w.name.clone()),
-            w.phases_label.clone(),
-            w.size.clone(),
+            w.phases_label.clone().filter(|_| sm),
+            w.size.clone().filter(|_| sm),
             Some(w.chip.label.clone()),
-            w.stats.clone(),
+            w.stats.clone().filter(|_| sm),
         ]);
         let name_styled = self.pill_find_styled_text(
             &format!("card:{}/title", w.key),
@@ -2223,10 +2227,10 @@ impl TranscriptView {
             .children(icon("Workflow", 14., h(c.accent)))
             .child(div().flex_none().text_color(muted).child("Workflow"))
             .child(accent_pill(c, name_styled).flex_shrink(1.))
-            .when_some(w.phases_label.clone(), |d, l| {
+            .when_some(w.phases_label.clone().filter(|_| sm), |d, l| {
                 d.child(header_text(10.).flex_none().text_color(muted).child(l))
             })
-            .when_some(w.size.clone(), |d, s| {
+            .when_some(w.size.clone().filter(|_| sm), |d, s| {
                 d.child(
                     text_px(div(), 9., 12.)
                         .id("workflow-size")
@@ -2250,7 +2254,7 @@ impl TranscriptView {
                     .gap(px(8.))
                     .whitespace_nowrap()
                     .child(chip(c, &w.chip, &w.key))
-                    .when_some(w.stats.clone(), |d, s| {
+                    .when_some(w.stats.clone().filter(|_| sm), |d, s| {
                         d.child(header_text(10.).text_color(muted).child(s))
                     }),
             )

@@ -2063,22 +2063,25 @@ fn the_model_picker_s_end_is_reached_in_a_short_window() {
         assert!(field.size.width <= px(280.), "{field:?}");
         ui.cx.simulate_resize(size(px(w), px(h)));
         ui.settle();
-        let wheel = |ui: &mut FormUi, at: gpui::Point<gpui::Pixels>| {
+        let wheel = |ui: &mut FormUi, at: gpui::Point<gpui::Pixels>, by: gpui::Pixels| {
             ui.cx.simulate_event(gpui::ScrollEvent {
                 position: at,
-                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-5000.))),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), -by)),
                 ..Default::default()
             });
             ui.settle();
         };
         let body = gpui::point(px(w / 2.), px(h / 2.));
-        wheel(&mut ui, body);
+        // The field at the window's middle.
+        let field = ui.cx.debug_bounds("ws-form-model").unwrap();
+        wheel(&mut ui, body, field.center().y - body.y);
         ui.click("ws-form-model");
         let panel = ui.cx.debug_bounds("model-picker-panel").unwrap();
         assert!(panel.size.height <= px(h * 0.7 + 1.), "{panel:?}");
         wheel(
             &mut ui,
             gpui::point(panel.center().x, panel.top() + px(20.)),
+            px(5000.),
         );
         let last = ui.cx.debug_bounds("model-picker-panel").unwrap();
         assert!(last.bottom() <= px(h), "{w}x{h}: {last:?}");

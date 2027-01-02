@@ -1008,3 +1008,25 @@ fn a_running_workflow_pulses_its_chip_and_live_summary() {
     assert!(drawn(cx, "workflow-live-pulse"));
     assert!(moves(&view, cx, 200) > 0);
 }
+
+/// GF586: below 640 px the counts are hidden and the rows are 8 px in from
+/// the edges (`px-2 sm:px-4`).
+#[test]
+fn a_narrow_window_hides_the_counts_and_the_padding_halves() {
+    let mut app = app();
+    let src = source(
+        "cards",
+        &script::tool_cards("cards", DEMO_START_MS, CARDS_ROOT, false),
+    );
+    let (_, cx) = open(&mut app, &src, "cards", 2400.);
+    let at = |cx: &mut VisualTestContext, w: f32| {
+        cx.simulate_resize(size(px(w), px(2400.)));
+        settle(cx);
+        let chip = cx.debug_bounds("workflow-toggle").unwrap();
+        (chip.left(), drawn(cx, "workflow-size"))
+    };
+    let (wide, _) = at(cx, 640.);
+    let (narrow, size) = at(cx, 639.);
+    assert_eq!(wide - narrow, px(8.));
+    assert!(!size);
+}

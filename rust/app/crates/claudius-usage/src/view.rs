@@ -65,7 +65,7 @@ use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, R
 use claudius_gpui_theme::selectable::SelectableTabText;
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
+use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -274,6 +274,8 @@ pub struct UsageScreen {
     scroll: ScrollHandle,
     /// The window is below Tailwind's `lg`.
     narrow: bool,
+    /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
+    sm: bool,
     /// The URL's `#fragment` the shown page last had ([`Self::sync_hash`]).
     hash: Option<String>,
     /// The hash scroll to the Accounts section is due.
@@ -387,6 +389,7 @@ impl UsageScreen {
             clock: now_ms,
             scroll: ScrollHandle::new(),
             narrow: false,
+            sm: true,
             hash: None,
             hash_scroll: false,
             arriving: false,
@@ -2156,9 +2159,7 @@ impl UsageScreen {
         let auths = self.form_select(FormSelect::Auth, cx);
         let code = h(c.panel);
         let two = |l: Div, r: Div| {
-            div()
-                .flex()
-                .gap(px(8.))
+            density::stack_below_sm(div().flex().gap(px(8.)), self.sm)
                 .child(l.flex_1().min_w_0())
                 .child(r.flex_1().min_w_0())
         };
@@ -2524,7 +2525,7 @@ impl UsageScreen {
         let s = overview::series(data, today, o.range, o.mode, &groups, &tz);
         let tiles = div()
             .grid()
-            .grid_cols(4)
+            .grid_cols(if self.sm { 4 } else { 2 })
             .gap(px(12.))
             .child(tile("Total", fmt_usd(data.total_usd), false, c))
             .child(tile("Today", fmt_usd(data.today_usd), true, c))
@@ -3033,7 +3034,10 @@ impl UsageScreen {
             ("ShieldCheck", "API key source", dash(&acc.api_key_source)),
             ("Database", "Token source", dash(&acc.token_source)),
         ];
-        let mut grid = tagged("usage-account-rows").grid().grid_cols(2).gap(px(8.));
+        let mut grid = tagged("usage-account-rows")
+            .grid()
+            .grid_cols(if self.sm { 2 } else { 1 })
+            .gap(px(8.));
         for (name, label_text, value) in rows {
             grid = grid.child(
                 tagged(format!("usage-row-{label_text}"))
@@ -3072,7 +3076,10 @@ impl UsageScreen {
 
     fn providers(&self, p: &UsagePage, c: &Colors) -> Div {
         let current = p.api_provider().to_owned();
-        let mut grid = div().grid().grid_cols(2).gap(px(12.));
+        let mut grid = div()
+            .grid()
+            .grid_cols(if self.sm { 2 } else { 1 })
+            .gap(px(12.));
         for pr in PROVIDERS {
             let active = pr.id == current;
             grid = grid.child(
@@ -3277,6 +3284,7 @@ fn tile(label_text: &str, value: String, accent: bool, c: &Colors) -> Div {
 
 impl Render for UsageScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sm = density::is_sm(window.viewport_size().width);
         self.narrow = window.viewport_size().width < px(1024.);
         self.ensure_inputs(window, cx);
         self.sync_confirm(window, cx);
