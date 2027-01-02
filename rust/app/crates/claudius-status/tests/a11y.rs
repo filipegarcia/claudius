@@ -367,6 +367,48 @@ fn status_line_cost_chip_is_accessible_and_emits_open_cost() {
     assert_eq!(*events.lock().unwrap(), vec![StatusEvent::OpenCost]);
 }
 
+/// GF276: the context chip is a button that opens `/context`, by a click and
+/// by Enter.
+#[test]
+fn the_context_chip_is_a_button_that_opens_the_context() {
+    let chat = FixtureStatus::new("s1");
+    chat.reply(&picker::context_url("s1"), 200, json!({ "percentage": 62 }));
+    let mut app = app();
+    let (view, mut cx) = open(&mut app, &chat, StatusHost::default());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(
+            picker::CONTEXT_FIRST_POLL_MS,
+        ));
+    settle(&mut cx);
+
+    let chip = node(&mut cx, "status-line-context");
+    assert_eq!(chip.role(), Some(Role::Button));
+    assert!(chip.focusable() && chip.clickable());
+
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &StatusEvent, _| {
+            ev.lock().unwrap().push(e.clone());
+        })
+        .detach();
+    });
+    let b = cx
+        .debug_bounds("status-line-context")
+        .expect("the context chip");
+    cx.simulate_click(b.center(), Modifiers::none());
+    settle(&mut cx);
+    assert_eq!(*events.lock().unwrap(), vec![StatusEvent::OpenContext]);
+
+    // The click left the focus on it: Enter does the same.
+    press(&mut cx, "enter");
+    settle(&mut cx);
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec![StatusEvent::OpenContext, StatusEvent::OpenContext]
+    );
+}
+
 // ---- U21p: cc-parity-2.1.321-fast-mode-label, over the spec's data -----------
 
 const FAST_SID: &str = "aaaaaaaa-bbbb-cccc-dddd-00000321fast";

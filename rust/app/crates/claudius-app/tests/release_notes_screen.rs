@@ -416,3 +416,35 @@ fn whats_new_spec_version_label_window_and_history() {
         .unwrap();
     assert!(second.contains(&maintenance.origin));
 }
+
+/// GF639: the window that opens by itself after an update leaves the caret
+/// where it is; an Escape still closes it, from there.
+#[test]
+fn whats_new_by_itself_does_not_take_the_focus() {
+    let mut app = app();
+    let mut store = LocalStore::in_memory();
+    store.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.324.0");
+    let mut ui = open_with(&mut app, store, FixtureReleaseNotesData::demo());
+    let view = ui
+        .cx
+        .read(|cx| ui.shell.read(cx).whats_new())
+        .expect("it opened");
+    let has_focus = |ui: &mut Ui, view: &gpui::Entity<claudius_release_notes::WhatsNewView>| {
+        ui.cx
+            .update(|window, cx| view.read(cx).focus().contains_focused(window, cx))
+    };
+    assert!(!has_focus(&mut ui, &view));
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(ui.cx.read(|cx| ui.shell.read(cx).whats_new().is_none()));
+    // Asked for, it takes the keys.
+    let shell = ui.shell.clone();
+    ui.cx
+        .update(|window, cx| shell.update(cx, |s, cx| s.open_whats_new(window, cx)));
+    ui.settle();
+    let view = ui.cx.read(|cx| ui.shell.read(cx).whats_new()).unwrap();
+    assert!(has_focus(&mut ui, &view));
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(ui.cx.read(|cx| ui.shell.read(cx).whats_new().is_none()));
+}

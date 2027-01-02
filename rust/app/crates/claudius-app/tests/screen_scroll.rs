@@ -593,3 +593,45 @@ fn tab_scrolls_an_off_screen_focused_control_into_screen() {
         "expected #screen to scroll settings-search up: before={search_before:?} after={search_after:?}"
     );
 }
+
+/// GF613: in a small window, Tab shows the last control of the sessions list
+/// and Shift-Tab the last of the workspaces drawer.
+#[test]
+fn tab_shows_the_last_control_of_the_sessions_list_and_of_the_drawer() {
+    for viewport in [(800., 600.), (617., 395.)] {
+        let mut app = app();
+        let (shell, mut cx, _tmp) = open(&mut app, Mode::Default, viewport);
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url("/sessions", cx)));
+        cx.settle();
+        let last = (0..40)
+            .rev()
+            .map(|i| format!("session-delete-{i}"))
+            .find(|s| cx.drawn(s))
+            .expect("the rows' Delete buttons");
+        let inside = |cx: &mut VisualTestContext, what: &str, area: &str| {
+            let (b, a) = (cx.bounds(what), cx.bounds(area));
+            b.top() >= a.top() && b.bottom() <= a.bottom()
+        };
+        assert!(!inside(&mut cx, &last, "sessions-list"), "{viewport:?}");
+        let mut shown = false;
+        for _ in 0..150 {
+            press_key(&mut cx, "tab");
+            if inside(&mut cx, &last, "sessions-list") {
+                shown = true;
+                break;
+            }
+        }
+        assert!(shown, "{last} at {viewport:?}");
+
+        // The drawer, its hamburger pressed from the keyboard.
+        cx.simulate_resize(size(px(viewport.0), px(260.)));
+        cx.update(|window, cx| window.blur(cx));
+        cx.settle();
+        press_key(&mut cx, "tab");
+        press_key(&mut cx, "enter");
+        assert!(cx.drawn("workspace-drawer"), "{viewport:?}");
+        assert!(!inside(&mut cx, "claudius-version", "workspace-drawer"));
+        press_key(&mut cx, "shift-tab");
+        assert!(inside(&mut cx, "claudius-version", "workspace-drawer"));
+    }
+}

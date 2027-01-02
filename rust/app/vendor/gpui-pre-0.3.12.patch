@@ -5021,16 +5021,18 @@
  use std::{cell::RefCell, ops::Range, rc::Rc};
  use sum_tree::{Bias, Dimensions, SumTree};
  
-@@ -73,6 +74,8 @@
+@@ -73,6 +74,10 @@
      measuring_behavior: ListMeasuringBehavior,
      item_measurement_ready: Option<Box<dyn Fn(usize, &App) -> bool>>,
      follow_state: FollowState,
 +    /// Claudius GF926: see [`ListState::set_a11y_ghosts`].
 +    a11y_ghosts: Range<usize>,
++    /// Claudius GF614: see [`ListState::draw_neighbors`].
++    draw_neighbors: bool,
  }
  
  #[derive(Clone, Copy)]
-@@ -213,12 +216,18 @@
+@@ -213,12 +218,18 @@
      max_item_width: Pixels,
      scroll_top: ListOffset,
      item_layouts: VecDeque<ItemLayout>,
@@ -5049,27 +5051,32 @@
  }
  
  /// Frame state used by the [List] element after layout.
-@@ -325,6 +334,7 @@
+@@ -325,6 +336,8 @@
              measuring_behavior: ListMeasuringBehavior::default(),
              item_measurement_ready: None,
              follow_state: FollowState::default(),
 +            a11y_ghosts: 0..0,
++            draw_neighbors: false,
          })));
          state.splice(0..0, item_count);
          state
-@@ -706,8 +716,52 @@
-         }
- 
+@@ -708,6 +721,56 @@
          state.set_scroll_anchor(Some(scroll_top));
-+    }
-+
+     }
+ 
 +    /// Claudius GF926: rows that are laid out but make no accessibility
 +    /// nodes. The row drawn above the shown ones for a screen reader is the
 +    /// next one outside them.
 +    pub fn set_a11y_ghosts(&self, rows: Range<usize>) {
 +        self.0.borrow_mut().a11y_ghosts = rows;
-     }
- 
++    }
++
++    /// Claudius GF614: whether the rows next to the shown ones are drawn too,
++    /// out of sight, without a screen reader as well: Tab goes on to them.
++    pub fn draw_neighbors(&self, draw: bool) {
++        self.0.borrow_mut().draw_neighbors = draw;
++    }
++
 +    /// Claudius GF925: scrolls `target` into view for a screen reader, by the
 +    /// least; the whole row `row` when that isn't drawn in its place. Returns
 +    /// the part of `target` that shows then.
@@ -5110,7 +5117,7 @@
      /// Get the bounds for the given item in window coordinates, if it's
      /// been rendered.
      pub fn bounds_for_item(&self, ix: usize) -> Option<Bounds<Pixels>> {
-@@ -1039,6 +1093,7 @@
+@@ -1039,6 +1102,7 @@
          available_width: Option<Pixels>,
          available_height: Pixels,
          padding: &Edges<Pixels>,
@@ -5118,7 +5125,7 @@
          render_item: &mut RenderItemFn,
          window: &mut Window,
          cx: &mut App,
-@@ -1110,6 +1165,8 @@
+@@ -1110,6 +1174,8 @@
                          index: item_index,
                          element,
                          size: element_size,
@@ -5127,7 +5134,7 @@
                      });
                      if item.contains_focused(window, cx) {
                          rendered_focused_item = true;
-@@ -1150,6 +1207,8 @@
+@@ -1150,6 +1216,8 @@
                          index: item_index,
                          element,
                          size: element_size,
@@ -5136,13 +5143,10 @@
                      });
                      if item.contains_focused(window, cx) {
                          rendered_focused_item = true;
-@@ -1234,6 +1293,59 @@
-             let scroll_offset = self.scroll_top(&scroll_top);
-             if scroll_offset + available_height >= total_height - px(1.0) {
-                 self.follow_state.start_following();
-+            }
-+        }
-+
+@@ -1237,6 +1305,59 @@
+             }
+         }
+ 
 +        // Claudius GF926: a screen reader steps from node to node, and a row
 +        // that isn't drawn has none. So while one is connected the rows next
 +        // to the shown ones are drawn too, out of sight: the step to one
@@ -5193,10 +5197,13 @@
 +                } else {
 +                    item_layouts.push_back(row);
 +                }
-             }
-         }
- 
-@@ -1254,6 +1366,8 @@
++            }
++        }
++
+         // If none of the visible items are focused, check if an off-screen item is focused
+         // and include it to be rendered after the visible items so keyboard interaction continues
+         // to work for it.
+@@ -1254,6 +1375,8 @@
                          index: item_index,
                          element,
                          size,
@@ -5205,7 +5212,7 @@
                      });
                      break;
                  }
-@@ -1265,11 +1379,13 @@
+@@ -1265,11 +1388,13 @@
              max_item_width,
              scroll_top,
              item_layouts,
@@ -5219,15 +5226,15 @@
          bounds: Bounds<Pixels>,
          padding: Edges<Pixels>,
          autoscroll: bool,
-@@ -1290,6 +1406,7 @@
+@@ -1290,6 +1415,7 @@
                  Some(item_width),
                  bounds.size.height,
                  &padding,
-+                window.is_a11y_active(),
++                self.draw_neighbors || window.is_a11y_active(),
                  render_item,
                  window,
                  cx,
-@@ -1302,13 +1419,24 @@
+@@ -1302,13 +1428,24 @@
              if bounds.size.height > padding.top + padding.bottom {
                  let mut item_origin = bounds.origin + Point::new(padding.left, padding.top);
                  item_origin.y -= layout_response.scroll_top.offset_in_item;
@@ -5254,7 +5261,7 @@
                      {
                          if autoscroll_bounds.top() < bounds.top() {
                              let mut item_ix = item.index;
-@@ -1383,6 +1511,14 @@
+@@ -1383,6 +1520,14 @@
  
              Ok(layout_response)
          })
@@ -5269,7 +5276,7 @@
      }
  
      // Scrollbar support
-@@ -1497,6 +1633,7 @@
+@@ -1497,6 +1642,7 @@
                          None,
                          available_height,
                          &padding,
@@ -5277,7 +5284,7 @@
                          &mut self.render_item,
                          window,
                          cx,
-@@ -1586,6 +1723,7 @@
+@@ -1586,6 +1732,7 @@
          let mut autoscroll = true;
          let layout = loop {
              match state.prepaint_items(

@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, ListRows, Live, Message, Messages as _, Pressable as _, Role};
 use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::clamp::clamped_text;
@@ -120,7 +120,7 @@ pub struct SessionsScreen {
     /// The theme of the last frame.
     theme: ThemeName,
     /// The one-session page's rows on screen (virtualized).
-    transcript: ListState,
+    transcript: ListRows,
     /// The page, rows and theme [`Self::transcript`] was last laid out for.
     transcript_for: Option<(u64, u64, ThemeName)>,
     /// The transcript's texts as `<Markdown>` gets them, by block.
@@ -229,7 +229,7 @@ impl SessionsScreen {
             export_dir: None,
             open: HashSet::new(),
             theme: ThemeName::Dark,
-            transcript,
+            transcript: ListRows::new(transcript),
             transcript_for: None,
             prose: HashMap::new(),
             md: MarkdownBlocks::default(),
@@ -1037,7 +1037,8 @@ impl Render for SessionsScreen {
             .upgrade()
             .map_or(ThemeName::Dark, |s| s.read(cx).theme());
         self.theme = theme;
-        self.sync_transcript();
+        self.sync_transcript(cx);
+        self.transcript.follow_focus(window, cx);
         self.unparsed.borrow_mut().clear();
         // Last frame's rows drew their texts: the rest can go.
         self.md.evict(cx);
@@ -1102,6 +1103,15 @@ impl Render for SessionsScreen {
                     }
                 }))
             })
+            // The one-session page's rows scroll for these keys, wherever in
+            // the page the focus is (GF614).
+            .on_key_down(cx.listener(|this, ev, window, cx| {
+                let rows = matches!(&this.page, Page::Detail(d) if !d.show_raw());
+                if rows && this.dialog.is_none() && this.transcript.scroll_key(ev, window) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             // A focused button or link takes its own Enter, as Space
             // (GF346); the page's opens the selected row.
             .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
@@ -1424,6 +1434,8 @@ impl SessionsScreen {
                         )
                         .a11y()
                 }))
+                .a11y()
+                .keyboard_scroll(c.accent)
         });
 
         let empty = l.empty_state();
@@ -1478,7 +1490,10 @@ impl SessionsScreen {
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(list_body)
-                    .children(load_more),
+                    .children(load_more)
+                    // Tab shows the control it focuses (GF613).
+                    .a11y()
+                    .keyboard_scroll(c.accent),
             )
             .into_any_element()
     }
@@ -2154,9 +2169,12 @@ impl SessionsScreen {
                 .relative()
                 .size_full()
                 .child(
-                    list(self.transcript.clone(), cx.processor(Self::transcript_item))
-                        .size_full()
-                        .py(px(24.)),
+                    list(
+                        self.transcript.state().clone(),
+                        cx.processor(Self::transcript_item),
+                    )
+                    .size_full()
+                    .py(px(24.)),
                 )
                 .child(
                     div()
@@ -2166,7 +2184,7 @@ impl SessionsScreen {
                         .bottom_0()
                         .w(px(12.))
                         .child(gpui_kit::component::scroll::Scrollbar::vertical(
-                            &self.transcript,
+                            self.transcript.state(),
                         )),
                 )
                 .into_any_element()
@@ -2198,13 +2216,13 @@ impl SessionsScreen {
     /// A reload of the same page keeps the reader's place (React re-renders
     /// the same viewer): the rows it had are measured again and new ones
     /// appended; fewer rows start over.
-    fn sync_transcript(&mut self) {
+    fn sync_transcript(&mut self, cx: &App) {
         let Page::Detail(d) = &self.page else {
             return;
         };
         let now = (self.generation, d.revision(), self.theme);
         let Some(was) = self.transcript_for.replace(now) else {
-            self.transcript.reset(d.rows().len());
+            self.transcript.reset(d.rows().len(), cx);
             return;
         };
         if was == now {
@@ -2216,12 +2234,12 @@ impl SessionsScreen {
         }
         // (A splice at 0 would move the scroll top past what it inserts.)
         if was.0 != now.0 || new < old || old == 0 {
-            self.transcript.reset(new);
+            self.transcript.reset(new, cx);
             return;
         }
         self.transcript.remeasure_items(0..old);
         if new > old {
-            self.transcript.splice(old..old, new - old);
+            self.transcript.splice(old..old, new - old, cx);
         }
     }
 
@@ -2254,12 +2272,12 @@ impl SessionsScreen {
         let c = Colors::of(self.theme);
         self.unparsed.borrow_mut().remove(&ix);
         let el = self.transcript_row(ix, row, rewinding.as_deref(), &c, cx);
-        div()
+        let item = div()
             .w_full()
             .px(px(16.))
             .when(ix > 0, |d| d.pt(px(24.)))
-            .child(div().mx_auto().w_full().max_w(px(896.)).child(el))
-            .into_any_element()
+            .child(div().mx_auto().w_full().max_w(px(896.)).child(el));
+        self.transcript.row(ix, item).into_any_element()
     }
 
     /// A `<Markdown>` text of row `ix` (`u:<ix>` / `t:<ix>:<block>`), as

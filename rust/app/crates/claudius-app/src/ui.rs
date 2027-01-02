@@ -951,6 +951,8 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 ),
         )
         .a11y()
+        // The drawer scrolls, and shows what Tab focuses (GF613).
+        .keyboard_scroll(c.accent)
         .into_any_element()
 }
 

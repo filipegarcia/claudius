@@ -82,6 +82,8 @@ pub enum StatusEvent {
     TestNotification { title: String, body: String },
     /// The cost chip (`onOpenCost`, `setOverlay("cost")`, U28b).
     OpenCost,
+    /// The context chip (`onOpenContext`, `setOverlay("context")`, GF276).
+    OpenContext,
 }
 
 impl gpui_kit::EventEmitter<StatusEvent> for StatusLineView {}
@@ -738,9 +740,13 @@ fn wrap_menu(trigger: impl IntoElement, menu: Option<AnyElement>) -> AnyElement 
 fn closes_on_down_out(
     d: gpui_kit::Stateful<Div>,
     popup: Popup,
+    c: &Colors,
     cx: &mut Context<StatusLineView>,
 ) -> AnyElement {
     d.on_mouse_down_out(cx.listener(move |this, _, _, cx| this.down_out(popup, cx)))
+        // One that scrolls shows what Tab focuses in it (GF613).
+        .a11y()
+        .keyboard_scroll(c.accent)
         .into_any_element()
 }
 
@@ -829,6 +835,7 @@ pub(crate) fn workspace_chip(
                 .child(menu_header(seams::WORKSPACE_MENU_HEADER, c))
                 .children(items),
             Popup::Workspace,
+            c,
             cx,
         )
     });
@@ -1025,7 +1032,9 @@ pub(crate) fn session_picker(
                                     .child("No sessions yet."),
                             )
                         })
-                        .children(items),
+                        .children(items)
+                        .a11y()
+                        .keyboard_scroll(c.accent),
                 )
                 .child(
                     div()
@@ -1054,6 +1063,7 @@ pub(crate) fn session_picker(
                         ),
                 ),
             Popup::Session,
+            c,
             cx,
         )
     });
@@ -1142,7 +1152,7 @@ pub(crate) fn agent_menu(
             }
         }
     }
-    closes_on_down_out(frame, Popup::Agent, cx)
+    closes_on_down_out(frame, Popup::Agent, c, cx)
 }
 
 /// The agent pill, now the agent picker's trigger, with its menu.
@@ -1437,7 +1447,7 @@ fn notify_panel(
                 .child(notify::NO_SESSION_NOTE),
         );
     }
-    closes_on_down_out(panel, Popup::Notify, cx)
+    closes_on_down_out(panel, Popup::Notify, c, cx)
 }
 
 /// Copy session ID (StatusLine.tsx:1089): none without a session.
@@ -1596,6 +1606,7 @@ pub(crate) fn verbose_selector(
                         .child(verbose::MENU_NOTE),
                 ),
             Popup::Verbose,
+            c,
             cx,
         )
     });

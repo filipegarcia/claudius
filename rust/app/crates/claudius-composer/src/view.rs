@@ -82,6 +82,7 @@ use claudius_a11y::{A11yExt as _, Live, Message, Messages as _, Pressable as _, 
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
+use claudius_dialog::FocusLoan;
 use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
@@ -508,6 +509,8 @@ pub struct ComposerView {
     /// the clicked `<button>` takes it in the TS), and the window it was
     /// last drawn in (its Escape is that window's).
     lightbox_focus: FocusHandle,
+    /// What had the focus before it: the message box, or the chip.
+    lightbox_loan: Option<FocusLoan>,
     lightbox_window: Option<AnyWindowHandle>,
     /// The chat page the composer is on ([`Self::set_page`], U07n).
     page: Option<String>,
@@ -703,6 +706,7 @@ impl ComposerView {
             lightbox: None,
             lightbox_picture: None,
             lightbox_focus: cx.focus_handle(),
+            lightbox_loan: None,
             lightbox_window: None,
             page: None,
             wide_drop_target: false,
@@ -1647,6 +1651,9 @@ impl ComposerView {
 
     pub fn close_lightbox(&mut self, cx: &mut Context<Self>) {
         if self.lightbox.take().is_some() {
+            if let Some(loan) = self.lightbox_loan.take() {
+                loan.give_back_later(cx);
+            }
             cx.notify();
         }
     }
@@ -3702,7 +3709,8 @@ impl ComposerView {
                         .keeps_focus()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_lightbox(&zoom, cx);
-                            window.focus(&this.lightbox_focus, cx);
+                            this.lightbox_loan =
+                                Some(FocusLoan::take(&this.lightbox_focus, window, cx));
                         }))
                         .a11y(),
                 )

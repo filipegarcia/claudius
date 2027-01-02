@@ -12,6 +12,7 @@ use std::sync::Arc;
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_core::js_string;
 use claudius_core::model_id::is_repick_of_current_model;
+use claudius_dialog::FocusLoan;
 use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::text_box::{self, TextBox};
@@ -32,8 +33,8 @@ use serde_json::Value;
 use super::icon_picker::{IconAction, icon_section};
 use super::picker::{DirectoryPicker, PickerEvent};
 use super::{
-    Colors, a, button, checkbox, error_box, h, hit, icon, image_of, input_frame, label, spinner,
-    step, tag, tooltip,
+    Colors, a, button, checkbox, error_box, h, hit, icon, icon_problem, image_of, input_frame,
+    label, read_icon, spinner, step, tag, tooltip,
 };
 use crate::data::WorkspacesData;
 use crate::form::{
@@ -110,6 +111,9 @@ pub struct WorkspaceForm {
     theme: ThemeName,
     focus: FocusHandle,
     body_focus: FocusHandle,
+    /// What had the focus before the first frame took it (GF319).
+    loan: Option<FocusLoan>,
+    drawn: bool,
     acked: Vec<String>,
     inputs: HashMap<Field, Text>,
     _subscriptions: Vec<Subscription>,
@@ -158,6 +162,8 @@ impl WorkspaceForm {
             theme,
             focus: cx.focus_handle(),
             body_focus: cx.focus_handle(),
+            loan: None,
+            drawn: false,
             acked,
             inputs: HashMap::new(),
             _subscriptions: Vec::new(),
@@ -373,11 +379,19 @@ impl WorkspaceForm {
                     })
                     .detach();
                 }
-                Out::Created(ws) => cx.emit(FormEvent::Created(ws)),
-                Out::Saved(ws) => cx.emit(FormEvent::Saved(ws)),
-                Out::Cancel => cx.emit(FormEvent::Cancel),
+                Out::Created(ws) => self.done(FormEvent::Created(ws), cx),
+                Out::Saved(ws) => self.done(FormEvent::Saved(ws), cx),
+                Out::Cancel => self.done(FormEvent::Cancel, cx),
             }
         }
+    }
+
+    /// The form closes: its host drops it.
+    fn done(&mut self, ev: FormEvent, cx: &mut Context<Self>) {
+        if let Some(loan) = self.loan.take() {
+            loan.give_back_later(cx);
+        }
+        cx.emit(ev);
     }
 
     /// Types `text` into a field (as the user would).
@@ -420,8 +434,13 @@ impl WorkspaceForm {
         self.run(vec![out], cx);
     }
 
-    /// An image picked (the file dialog's, or a test's).
+    /// An image picked (the file dialog's, or a test's). One Save would
+    /// refuse leaves the icon as it was (GF320).
     pub fn pick_image(&mut self, bytes: Vec<u8>, name: &str, cx: &mut Context<Self>) {
+        if let Some(why) = icon_problem(&bytes) {
+            return self.refuse_image(why.into(), cx);
+        }
+        self.model.error = None;
         self.pending_image = image_of(&bytes, cx);
         let img = PendingImage {
             bytes,
@@ -605,19 +624,19 @@ impl WorkspaceForm {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let bytes = cx
-                .background_spawn(async move { std::fs::read(&path) })
-                .await;
-            if let Ok(bytes) = bytes {
-                this.update(cx, |this, cx| this.pick_image(bytes, &name, cx))
-                    .ok();
-            }
+            let (name, read) = cx.background_spawn(async move { read_icon(&path) }).await;
+            this.update(cx, |this, cx| match read {
+                Ok(bytes) => this.pick_image(bytes, &name, cx),
+                Err(why) => this.refuse_image(why, cx),
+            })
+            .ok();
         })
         .detach();
+    }
+
+    fn refuse_image(&mut self, why: String, cx: &mut Context<Self>) {
+        self.model.error = Some(why);
+        cx.notify();
     }
 
     fn on_icon(&mut self, action: IconAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -933,6 +952,10 @@ fn field(label_text: &str, control: impl IntoElement, c: &Colors) -> Div {
 
 impl Render for WorkspaceForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.drawn {
+            self.drawn = true;
+            self.loan = Some(FocusLoan::take(&self.focus, window, cx));
+        }
         self.ensure_inputs(window, cx);
         self.forget_closed_areas();
         if self.letter_stale || self.root_follows {

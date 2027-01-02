@@ -703,7 +703,7 @@ fn body(
                     cx.stop_propagation();
                     let _ = view.update(cx, |this, cx| {
                         this.open_markdown_lightbox(row.clone(), url.clone(), label.clone(), cx);
-                        window.focus(this.lightbox_focus(), cx);
+                        this.focus_lightbox(window, cx);
                     });
                 }
             };

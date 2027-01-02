@@ -34,6 +34,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use claudius_composer::focus::WEB_PAGE;
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::{
     Context, FocusHandle, KeyDownEvent, Pixels, ScrollDelta, ScrollEvent, ScrollHandle,
@@ -634,7 +635,8 @@ impl Shell {
 /// `window` and neither stops the key, so one Escape closes both
 /// (RewindFilesButton.tsx:100-107, ChatSurface.tsx:980-992). An
 /// interceptor, as GPUI runs a key binding's action before any key
-/// listener; it lets the key go on to the dialog.
+/// listener; it lets the key go on to the dialog. And one closes the
+/// "What's new" window, which opens without the focus (GF639).
 pub(crate) fn intercept_dialog_escape(window: &Window, cx: &mut Context<Shell>) -> Subscription {
     let mine = window.window_handle().window_id();
     let shell = cx.entity().downgrade();
@@ -644,7 +646,11 @@ pub(crate) fn intercept_dialog_escape(window: &Window, cx: &mut Context<Shell>) 
         {
             return;
         }
+        if ev.context_stack.iter().any(|c| c.contains(WEB_PAGE)) {
+            return;
+        }
         let Some(shell) = shell.upgrade() else { return };
+        shell.update(cx, |s, cx| s.escape_whats_new(window, cx));
         let s = shell.read(cx);
         let over_find = s.transcript_search_open()
             && s.chat_tab()

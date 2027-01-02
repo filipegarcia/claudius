@@ -241,6 +241,40 @@ pub fn image_of(bytes: &[u8], cx: &mut App) -> Option<Picture> {
     Some(Picture::open(Arc::new(image), CHIP, cx))
 }
 
+/// The largest icon the server takes (`MAX`, app/api/workspaces/[id]/icon).
+const ICON_MAX: usize = 2 * 1024 * 1024;
+
+/// Why the server would refuse `bytes` as an icon, in its own words. The
+/// browser's file dialog offers only the three types (`accept`); this one
+/// offers every file (GF320).
+pub fn icon_problem(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() > ICON_MAX {
+        Some("image too large (>2MB)")
+    } else if sniff_format(bytes).is_none() {
+        Some("unsupported image (PNG/JPEG/WebP only)")
+    } else {
+        None
+    }
+}
+
+/// The name and the bytes of the file picked in the open dialog, no more of
+/// it than shows it is too large; or what to tell the user.
+pub fn read_icon(path: &std::path::Path) -> (String, Result<Vec<u8>, String>) {
+    use std::io::Read as _;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut bytes = Vec::new();
+    let read =
+        std::fs::File::open(path).and_then(|f| f.take(ICON_MAX as u64 + 1).read_to_end(&mut bytes));
+    let read = match read {
+        Ok(_) => Ok(bytes),
+        Err(e) => Err(format!("couldn\u{2019}t read {name}: {e}")),
+    };
+    (name, read)
+}
+
 /// The full-window layer the host draws a dialog in.
 pub fn layer(child: impl IntoElement) -> Div {
     div().absolute().top_0().left_0().size_full().child(child)

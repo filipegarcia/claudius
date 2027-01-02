@@ -361,7 +361,10 @@ fn a_redraw_of_a_long_transcript_builds_the_rows_near_the_view() {
         ..Default::default()
     });
     settle(cx);
-    assert!(!shown(cx, "transcript-viewer-thinking-2-1"));
+    // The clicked one has the focus: it stays drawn, out of sight (GF627).
+    let kept = cx.debug_bounds("transcript-viewer-thinking-2-1").unwrap();
+    assert!(!body.intersects(&kept), "{kept:?} in {body:?}");
+    assert!(!shown(cx, "transcript-viewer-thinking-3-1"));
     // A filter that leaves a few shows those.
     cx.update(|window, cx| view.update(cx, |v, cx| v.set_query("message 999", window, cx)));
     settle(cx);

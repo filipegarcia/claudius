@@ -1990,3 +1990,39 @@ fn an_idle_find_bar_reads_nothing() {
     let streamed = reads(cx) - read;
     assert!((1..=6).contains(&streamed), "{streamed} reads in 2 s");
 }
+
+/// GF638: the bar gives back the focus it took, and only that.
+#[test]
+fn closing_the_find_bar_leaves_a_caret_that_moved_on() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app);
+    let composer = cx.read(|cx| shell.read(cx).composer()).unwrap();
+    let handle = cx.read(|cx| gpui::Focusable::focus_handle(composer.read(cx), cx));
+    let text =
+        |cx: &mut VisualTestContext| cx.read(|cx| composer.read(cx).model().value().to_owned());
+    // Opened with the focus nowhere, then the message box is clicked.
+    cx.update(|window, cx| {
+        window.blur(cx);
+        shell.update(cx, |s, cx| s.open_transcript_search(window, cx));
+    });
+    settle(cx);
+    assert!(shown(cx, "transcript-find"));
+    cx.update(|window, cx| window.focus(&handle, cx));
+    settle(cx);
+    cx.simulate_input("ab");
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!shown(cx, "transcript-find"));
+    assert!(cx.update(|window, _| handle.is_focused(window)));
+    cx.simulate_input("c");
+    settle(cx);
+    assert_eq!(text(cx), "abc");
+    // Opened from the message box and closed from the bar: back to the box.
+    cx.simulate_keystrokes("cmd-f");
+    settle(cx);
+    assert!(!cx.update(|window, _| handle.is_focused(window)));
+    click(cx, "transcript-find-close");
+    assert!(!shown(cx, "transcript-find"));
+    assert!(cx.update(|window, _| handle.is_focused(window)));
+}

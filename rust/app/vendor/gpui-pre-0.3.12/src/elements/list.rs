@@ -76,6 +76,8 @@ struct StateInner {
     follow_state: FollowState,
     /// Claudius GF926: see [`ListState::set_a11y_ghosts`].
     a11y_ghosts: Range<usize>,
+    /// Claudius GF614: see [`ListState::draw_neighbors`].
+    draw_neighbors: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -335,6 +337,7 @@ impl ListState {
             item_measurement_ready: None,
             follow_state: FollowState::default(),
             a11y_ghosts: 0..0,
+            draw_neighbors: false,
         })));
         state.splice(0..0, item_count);
         state
@@ -723,6 +726,12 @@ impl ListState {
     /// next one outside them.
     pub fn set_a11y_ghosts(&self, rows: Range<usize>) {
         self.0.borrow_mut().a11y_ghosts = rows;
+    }
+
+    /// Claudius GF614: whether the rows next to the shown ones are drawn too,
+    /// out of sight, without a screen reader as well: Tab goes on to them.
+    pub fn draw_neighbors(&self, draw: bool) {
+        self.0.borrow_mut().draw_neighbors = draw;
     }
 
     /// Claudius GF925: scrolls `target` into view for a screen reader, by the
@@ -1406,7 +1415,7 @@ impl StateInner {
                 Some(item_width),
                 bounds.size.height,
                 &padding,
-                window.is_a11y_active(),
+                self.draw_neighbors || window.is_a11y_active(),
                 render_item,
                 window,
                 cx,

@@ -2565,4 +2565,59 @@ mod shell {
         });
         assert_eq!(active.as_deref(), Some(W2));
     }
+
+    /// GF319: New workspace and its folder picker take the keys as they
+    /// open, whoever opened the form, and give the caret back.
+    #[test]
+    fn new_workspace_and_its_picker_take_the_keyboard_as_they_open() {
+        let mut app = app();
+        let fixture = FixtureShellData::builtin();
+        let dialogs: Arc<dyn WorkspacesData> = Arc::new(fixture.workspaces_data());
+        let (shell, cx) = open_chat_on(
+            &mut app,
+            fixture,
+            claudius_prompts::FixturePromptSource::new(),
+        );
+        shell.update(cx, |s, cx| s.set_workspaces_data(dialogs, cx));
+        settle(cx);
+        let composer = cx.read(|cx| shell.read(cx).composer()).unwrap();
+        let caret = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                gpui::Focusable::focus_handle(composer.read(cx), cx).is_focused(window)
+            })
+        };
+        let form_up =
+            |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).workspace_form().is_some());
+        cx.update(|window, cx| {
+            let f = gpui::Focusable::focus_handle(composer.read(cx), cx);
+            window.focus(&f, cx);
+        });
+        cx.simulate_input("half a thought");
+        settle(cx);
+
+        // The menu bar's and the welcome page's way, with the caret in the
+        // message box.
+        shell.update(cx, |s, cx| s.open_new_workspace(cx));
+        settle(cx);
+        assert!(form_up(cx) && !caret(cx));
+        // Browse, then Escape: only the picker closes.
+        click(cx, "ws-form-browse");
+        assert!(drawn(cx, "dir-picker"));
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert!(!drawn(cx, "dir-picker") && form_up(cx));
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert!(!form_up(cx));
+        assert!(caret(cx), "the caret is back");
+        let text = cx.read(|cx| composer.read(cx).model().value().to_owned());
+        assert_eq!(text, "half a thought");
+
+        // The rail's tile.
+        click(cx, "new-workspace");
+        assert!(form_up(cx));
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert!(!form_up(cx));
+    }
 }

@@ -720,6 +720,10 @@ pub const UPDATER_REDIRECT: &str = "/settings#self-update";
 /// The `#fragment` naming Settings' "Self-update" card.
 pub const SELF_UPDATE_HASH: &str = "self-update";
 
+/// The `#fragment` naming Settings' rate-limit warning section
+/// (`RateLimitWarningSection`'s `id`).
+pub const RATE_LIMIT_HASH: &str = "rate-limit-warning";
+
 /// [`resolve`], with the `#fragment` the page opens with: the URL's, unless
 /// a redirect names its own (a `Location` with a fragment replaces the
 /// request's, one without keeps it, as the browser follows a redirect).

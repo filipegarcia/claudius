@@ -57,7 +57,7 @@ use claudius_theme::{Rgba, color, tailwind};
 use claudius_workspaces_ui::form::PendingImage;
 use claudius_workspaces_ui::view::icon_picker::{IconAction, icon_section_with};
 use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
-use claudius_workspaces_ui::view::{Colors, h, image_of, layer};
+use claudius_workspaces_ui::view::{Colors, h, icon_problem, image_of, layer, read_icon};
 use claudius_workspaces_ui::{DirectoryPicker, PickerEvent, WorkspacesData};
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Icon;
@@ -66,13 +66,13 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
-    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
-    Subscription, TextRun, Window, div, font, point, px,
+    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    PathPromptOptions, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledText, Subscription, TextRun, Window, div, font, point, px,
 };
 use serde_json::Value;
 
-use claudius_dialog::{Ids, Look, PageDialog, Spec};
+use claudius_dialog::{FocusLoan, Ids, Look, PageDialog, Spec};
 
 use crate::data::WorkspacePageData;
 use crate::page::{
@@ -111,6 +111,11 @@ pub struct WorkspaceScreen {
     theme: ThemeName,
     inputs: HashMap<Field, Entity<InputState>>,
     picker: Option<(Entity<DirectoryPicker>, Subscription)>,
+    /// The move prompt's Move button, focused as the prompt opens
+    /// (MoveSessionsPrompt.tsx), and the prompt's own focus (GF319).
+    move_focus: FocusHandle,
+    move_layer: FocusHandle,
+    move_loan: Option<FocusLoan>,
     acked: Vec<String>,
     pending_image: Option<Picture>,
     current_image: Option<Picture>,
@@ -152,7 +157,7 @@ impl EventEmitter<PageEvent> for WorkspaceScreen {}
 
 impl WorkspaceScreen {
     /// The screen over `data`, showing nothing until [`Self::sync`].
-    pub fn new(data: Arc<dyn WorkspacePageData>, _cx: &mut Context<Self>) -> Self {
+    pub fn new(data: Arc<dyn WorkspacePageData>, cx: &mut Context<Self>) -> Self {
         WorkspaceScreen {
             ws: data.workspaces(),
             data,
@@ -160,6 +165,9 @@ impl WorkspaceScreen {
             theme: ThemeName::Dark,
             inputs: HashMap::new(),
             picker: None,
+            move_focus: cx.focus_handle().tab_stop(true),
+            move_layer: cx.focus_handle(),
+            move_loan: None,
             acked: Vec::new(),
             pending_image: None,
             current_image: None,
@@ -555,6 +563,10 @@ impl WorkspaceScreen {
 
     /// An image picked (the file dialog's, or a test's).
     pub fn pick_image(&mut self, bytes: Vec<u8>, name: &str, cx: &mut Context<Self>) {
+        if let Some(why) = icon_problem(&bytes) {
+            return self.refuse_image(why.into(), cx);
+        }
+        self.page.error = None;
         self.pending_image = image_of(&bytes, cx);
         self.page.pick_image(PendingImage {
             bytes,
@@ -617,23 +629,25 @@ impl WorkspaceScreen {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let bytes = cx
-                .background_spawn(async move { std::fs::read(&path) })
-                .await;
-            if let Ok(bytes) = bytes {
-                this.update(cx, |this, cx| {
-                    if this.picks_for() == asked {
-                        this.pick_image(bytes, &name, cx);
-                    }
-                })
-                .ok();
-            }
+            let (name, read) = cx.background_spawn(async move { read_icon(&path) }).await;
+            this.update(cx, |this, cx| {
+                if this.picks_for() != asked {
+                    return;
+                }
+                match read {
+                    Ok(bytes) => this.pick_image(bytes, &name, cx),
+                    Err(why) => this.refuse_image(why, cx),
+                }
+            })
+            .ok();
         })
         .detach();
+    }
+
+    /// The old icon stays (GF320).
+    fn refuse_image(&mut self, why: String, cx: &mut Context<Self>) {
+        self.page.error = Some(why);
+        cx.notify();
     }
 
     /// The page a picture is chosen for: its workspace and its generation.
@@ -1734,13 +1748,27 @@ impl Render for WorkspaceScreen {
                 )
             });
         let this = cx.entity().downgrade();
+        match (self.page.move_prompt.is_some(), self.move_loan.take()) {
+            (true, None) => {
+                self.move_loan = Some(FocusLoan::note(&self.move_layer, window, cx));
+                window.focus(&self.move_focus, cx);
+            }
+            (true, open) => self.move_loan = open,
+            (false, loan) => {
+                if let Some(loan) = loan {
+                    loan.give_back(window, cx);
+                }
+            }
+        }
+        let confirm = self.move_focus.clone();
         let prompt = self.page.move_prompt.clone().map(|p| {
             let on: claudius_workspaces_ui::view::move_sessions::OnMove =
                 Rc::new(move |answer, _, cx| {
                     this.update(cx, |this, cx| this.move_answer(answer, cx))
                         .ok();
                 });
-            layer(move_sessions_prompt(&p, &c, on, window, cx))
+            layer(move_sessions_prompt(&p, &c, on, Some(&confirm), window, cx))
+                .track_focus(&self.move_layer)
         });
         let picker = self.picker.as_ref().map(|(p, _)| layer(p.clone()));
         let confirm = self.confirm(cx);

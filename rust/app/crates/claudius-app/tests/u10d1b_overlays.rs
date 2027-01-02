@@ -603,6 +603,25 @@ fn worktrees_overlay_lists_refreshes_opens_and_closes() {
     assert_eq!(kind(&h.shell, cx), None);
 }
 
+/// GF290: opened before the session says its folder, the picker lists it once
+/// it does.
+#[test]
+fn an_open_worktrees_lists_the_folder_the_session_comes_up_in() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+    h.composer.set_cwd("");
+    send(&h.shell, cx, "/worktrees");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Worktrees));
+    assert!(cx.debug_bounds("worktree-0").is_none());
+
+    h.composer.set_cwd("/demo");
+    h.shell.update(cx, |_, cx| cx.notify());
+    settle(cx);
+    settle(cx);
+    assert!(cx.debug_bounds("worktree-0").is_some());
+    assert!(cx.debug_bounds("worktree-current-0").is_some());
+}
+
 /// `/mobile` opens the QR overlay with the Claude mobile app URL, renders the
 /// QR code and link, restores composer focus on Escape, and follows theme changes.
 #[test]
