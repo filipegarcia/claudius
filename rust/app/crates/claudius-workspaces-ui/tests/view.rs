@@ -1386,6 +1386,7 @@ impl Render for MoveHost {
             &self.preview,
             &c,
             std::rc::Rc::new(move |a, _, _| answers.lock().unwrap().push(a)),
+            None,
             window,
             cx,
         )
@@ -2027,4 +2028,26 @@ fn the_mode_and_agent_selects_are_the_ts_s() {
     // The Model button is `px-2 py-1.5 font-mono text-xs`, 30 px on
     // `text-xs`'s 16 px line (WorkspaceForm.tsx:512), not the page's.
     assert_eq!(f32::from(model.size.height), 30.);
+}
+
+/// GF320: a file the create would fail on is refused as it is picked.
+#[test]
+fn a_file_that_is_no_icon_is_refused() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.with(|f, _, cx| f.pick_image(png(), "logo.png", cx));
+    let mut big = png();
+    big.resize(2 * 1024 * 1024 + 1, 0);
+    for (bytes, why) in [
+        (
+            b"%PDF-1.7".to_vec(),
+            "unsupported image (PNG/JPEG/WebP only)",
+        ),
+        (big, "image too large (>2MB)"),
+    ] {
+        ui.with(|f, _, cx| f.pick_image(bytes, "x", cx));
+        assert_eq!(ui.read(|f| f.model().error.clone()).as_deref(), Some(why));
+        let kept = ui.read(|f| f.model().icon.pending.clone()).expect("kept");
+        assert_eq!(kept.name, "logo.png");
+    }
 }

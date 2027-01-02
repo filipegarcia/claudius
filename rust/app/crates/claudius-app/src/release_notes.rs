@@ -12,14 +12,13 @@
 
 use std::sync::Arc;
 
+use claudius_dialog::FocusLoan;
 use claudius_release_notes::notes::{SeenVersions, WhatsNewDecision, decide_whats_new};
 use claudius_release_notes::{
     ReleaseNotesData, ReleaseNotesEvent, ReleaseNotesScreen, WhatsNewEvent, WhatsNewState,
     WhatsNewView,
 };
-use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, IntoElement, Subscription, Window,
-};
+use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription, Window};
 
 use crate::route::Route;
 use crate::shell::Shell;
@@ -36,7 +35,7 @@ pub(crate) struct ReleaseNotesSlot {
     data: Option<Arc<dyn ReleaseNotesData>>,
     screen: Option<(Entity<ReleaseNotesScreen>, Subscription)>,
     whats_new: Option<(Entity<WhatsNewView>, Subscription)>,
-    whats_new_restore: Option<FocusHandle>,
+    whats_new_loan: Option<FocusLoan>,
     auto_checked: bool,
 }
 
@@ -53,7 +52,7 @@ impl Shell {
             data: Some(data),
             screen: None,
             whats_new: None,
-            whats_new_restore: None,
+            whats_new_loan: None,
             auto_checked: false,
         };
         cx.notify();
@@ -95,34 +94,46 @@ impl Shell {
                 )
             }),
         };
+        let focus = view.read(cx).focus();
         self.show_whats_new(view, window, cx);
+        window.focus(&focus, cx);
+    }
+
+    /// An Escape in the window closes "What's new" wherever the focus is,
+    /// and goes on (Overlay.tsx's `window` listener). Its own frame's
+    /// Escape is the frame's.
+    pub(crate) fn escape_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let own = self
+            .whats_new()
+            .is_some_and(|v| !v.read(cx).focus().contains_focused(window, cx));
+        if own {
+            self.close_whats_new(window, cx);
+        }
     }
 
     /// Dismisses the "What's new" window, recording the current version as
-    /// last-seen and restoring focus.
+    /// last-seen and giving back the focus if it has it.
     pub fn close_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.release_notes.whats_new.take().is_none() {
             return;
         }
         self.store.remember_whats_new_seen(current_version());
-        let restore = self
-            .release_notes
-            .whats_new_restore
-            .take()
-            .unwrap_or_else(|| self.focus.clone());
-        window.focus(&restore, cx);
+        if let Some(loan) = self.release_notes.whats_new_loan.take() {
+            loan.or(self.focus.clone()).give_back(window, cx);
+        }
         cx.notify();
     }
 
+    /// Draws the window. It leaves the focus where it is: one that opens by
+    /// itself after an update must not take what is being typed (GF639).
     fn show_whats_new(
         &mut self,
         view: Entity<WhatsNewView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.release_notes.whats_new.is_none() {
-            self.release_notes.whats_new_restore = window.focused(cx);
-        }
+        let loan = FocusLoan::note(&view.read(cx).focus(), window, cx);
+        self.release_notes.whats_new_loan = Some(loan);
         let sub = cx.subscribe_in(
             &view,
             window,
@@ -138,9 +149,7 @@ impl Shell {
                 }
             },
         );
-        let focus = view.read(cx).focus();
         self.release_notes.whats_new = Some((view, sub));
-        window.focus(&focus, cx);
         cx.notify();
     }
 }

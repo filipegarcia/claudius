@@ -214,6 +214,15 @@ fn search_ranks_titles_over_prompts_over_ids() {
             "/sessions/{LOGIN_PAGE}?dir={ROOT_Q}"
         ))]
     );
+    // The arrows chose a row (GF349); typing starts over.
+    h.list.move_selection(true);
+    h.list.move_selection(true);
+    let second = h.ids()[1].clone();
+    assert_eq!(h.list.open_best(), h.list.open(&second));
+    assert_ne!(h.list.open_best(), best);
+    h.search("login ");
+    h.search("login");
+    assert_eq!(h.list.open_best(), best);
     h.search("zzz-nothing");
     assert!(h.list.open_best().is_empty());
     assert_eq!(h.list.empty_state(), Some(EmptyState::NoMatch));

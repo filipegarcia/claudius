@@ -11,6 +11,8 @@ publish = false
 # The controls' roles, names and keyboard focus, the pickers' list boxes,
 # the live regions (U22g).
 claudius-a11y.workspace = true
+# The focus the lightbox takes and gives back (`FocusLoan`, GF628).
+claudius-dialog.workspace = true
 # `trim` and `Number::toString` (the list continuation's `Number(n) + 1`).
 claudius-agent.workspace = true
 # The session's `ChatState`, its actions and their `Effect`s.

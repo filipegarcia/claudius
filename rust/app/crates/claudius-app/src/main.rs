@@ -343,7 +343,6 @@ fn main() -> anyhow::Result<()> {
             // Not in `init`: no test asks macOS for anything.
             claudius_app::app_nap::hold(cx);
             claudius_app::secure_entry::install();
-            claudius_app::quit::save_store(cx);
             // The text fields' spelling: macOS's spell checker (U18c1a). Not
             // in `init`, so the tests' screenshots don't depend on the
             // machine's dictionary.
@@ -358,14 +357,6 @@ fn main() -> anyhow::Result<()> {
                 claudius_app::menu_bar::show_standard_about_panel,
                 cx,
             );
-            if let Some(guard) = single_instance_guard {
-                let mut guard = Some(guard);
-                cx.on_app_quit(move |_| {
-                    drop(guard.take());
-                    async {}
-                })
-                .detach();
-            }
             if let Some(mut second_instances) = second_instance_rx {
                 use futures::StreamExt as _;
                 let deep_links_tx = forwarded_deep_links.clone();
@@ -406,9 +397,16 @@ fn main() -> anyhow::Result<()> {
                         .detach(),
                     Err(e) => eprintln!("claudius-app: no SIGINT / SIGTERM handler: {e:#}"),
                 }
-                // Every session ends with the app, its CLI with it.
-                claudius_app::quit::on_quit(move || b.shutdown(Duration::from_secs(5)), cx);
             }
+            // Every session ends with the app, its CLI with it.
+            let engine = backend.clone();
+            let stop = move || {
+                if let Some(b) = engine {
+                    b.quit();
+                }
+            };
+            let hide = claudius_app::quit::hide_windows;
+            claudius_app::quit::on_quit(hide, stop, single_instance_guard, cx);
             // The Git page (U12a): the engine's git routes, or the demo
             // repository over the fixture.
             // The Settings page (U13): the engine's settings routes, or the
@@ -733,9 +731,11 @@ fn main() -> anyhow::Result<()> {
             }
             cx.activate(true);
         });
-    // Linux's and Windows' `run` return once the app quits.
-    if smoke.is_some() {
-        std::process::exit(SMOKE_EXIT.load(Ordering::SeqCst));
-    }
-    Ok(())
+    // Linux's and Windows' `run` return once the app quits. Dropping the
+    // runtime could wait for a stuck file call.
+    let code = match smoke {
+        Some(_) => SMOKE_EXIT.load(Ordering::SeqCst),
+        None => 0,
+    };
+    std::process::exit(code)
 }

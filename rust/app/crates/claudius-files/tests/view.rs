@@ -994,7 +994,8 @@ fn a_new_root_keeps_the_page() {
     assert!(s.drawn("files-row-data/metrics.parquet"));
     assert_eq!(s.requests()[before..], [Request::Roots]);
 
-    // ── Save: the draft to the same path, then the trees remount
+    // ── Save: the draft to the same path; the trees are read again in place
+    // (GF644)
     s.focus_editor();
     s.keys("cmd-s");
     assert_eq!(
@@ -1009,7 +1010,11 @@ fn a_new_root_keeps_the_page() {
         s.data.text("primary", "src/main.rs").as_deref(),
         Some("fn main() {}\n")
     );
-    assert_ne!(s.page(|p| p.trees[0].id), tree);
+    s.wait();
+    assert_eq!(s.page(|p| p.trees[0].id), tree);
+    let asked = s.requests()[before + 2..].to_vec();
+    let src = |r: &Request| matches!(r, Request::List { path, .. } if path == "src/");
+    assert!(asked.iter().any(src), "{asked:?}");
 }
 
 /// U21p6b12: another client edits the workspace list while the Files

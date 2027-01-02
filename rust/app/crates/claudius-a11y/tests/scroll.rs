@@ -930,3 +930,34 @@ fn a_vertical_wheel_over_a_horizontal_area_scrolls_its_vertical_parent() {
     assert_eq!(list_x, 40., "horizontal wheel scrolls sideways");
     assert_eq!(ui.outer_scrolled(), 60., "vertical parent stays put");
 }
+
+/// A wheel turn over an inner list moves the list while it has room, and the
+/// page around it once it has none (GF615).
+#[test]
+fn a_wheel_over_an_inner_area_scrolls_the_page_only_at_its_end() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.nested = true);
+    let turn = |ui: &mut Ui, dy: f32| {
+        let (outer, list) = (ui.bounds("outer"), ui.bounds("list"));
+        let over = point(
+            list.left() + px(20.),
+            (list.top() + px(10.)).max(outer.top() + px(10.)),
+        );
+        assert!(list.contains(&over) && outer.contains(&over));
+        ui.cx.simulate_event(ScrollEvent {
+            position: over,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        ui.settle();
+    };
+    turn(&mut ui, -40.);
+    assert_eq!((ui.scrolled(), ui.outer_scrolled()), (40., 0.));
+    let end = f32::from(ui.page.read_with(&ui.cx, |p, _| p.list.max_offset().y));
+    ui.set_scrolled(end);
+    ui.settle();
+    turn(&mut ui, -30.);
+    assert_eq!((ui.scrolled(), ui.outer_scrolled()), (end, 30.));
+}

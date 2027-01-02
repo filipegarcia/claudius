@@ -211,6 +211,7 @@ mod shots {
                 &p,
                 &Colors::of(self.theme),
                 Rc::new(|_, _, _| {}),
+                None,
                 window,
                 cx,
             )

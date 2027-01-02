@@ -65,7 +65,7 @@ use claudius_agent::{Utf8Decoder, folder, js};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-use crate::js_num;
+use crate::{js_num, process_group};
 
 /// `MAX_BUFFER`: per stream, in decoded UTF-8 bytes.
 pub const MAX_BUFFER: usize = 16 * 1024 * 1024;
@@ -585,6 +585,7 @@ pub(crate) async fn spawn_run_with(
         }
         let mut child = spawn_like_libuv(&mut cmd).map_err(thrown)?;
         let pid = child.id();
+        let _working = pid.map(|pid| process_group::working_on(pid, false));
         let mut stdin = child.stdin.take();
         if let Some(text) = input
             && let Some(mut pipe) = stdin.take()
@@ -860,10 +861,14 @@ mod detached {
         if let Some(dir) = &folder {
             cmd.current_dir(dir);
         }
-        // SAFETY: setsid is async-signal-safe and touches no Rust state.
+        // SAFETY: setsid and signal are async-signal-safe and touch no Rust
+        // state.
         unsafe {
             cmd.pre_exec(|| {
                 libc::setsid();
+                // For the quit's (`process_group::end_work`), also when this
+                // process was started with it ignored.
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
                 Ok(())
             });
         }
@@ -875,10 +880,14 @@ mod detached {
                     .map_err(thrown)?;
                 folder::test_hang(dir);
             }
+            if process_group::work_is_over() {
+                return Err("Claudius is quitting".into());
+            }
             claudius_agent::prepare_fork();
             let mut child = cmd.spawn().map_err(thrown)?;
             drop(cmd);
             let pid = child.id();
+            let _working = pid.map(|pid| process_group::working_on(pid, true));
             let deadline = tokio::time::sleep(timeout);
             tokio::pin!(deadline);
             let mut killed = false;

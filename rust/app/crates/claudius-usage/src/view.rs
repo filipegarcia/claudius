@@ -1426,10 +1426,14 @@ impl UsageScreen {
                 )
             })
             .when_some(p.account_error.clone().filter(|e| !e.is_empty()), |d, e| {
+                let e = format!("account: {e}");
                 d.child(
-                    tagged("usage-account-error")
+                    hit("usage-account-error")
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("amber-400")))
-                        .child(format!("account: {e}")),
+                        .child(e),
                 )
             })
             .child(

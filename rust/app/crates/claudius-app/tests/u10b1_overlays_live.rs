@@ -30,6 +30,7 @@ use claudius_app::store::LocalStore;
 use claudius_git::data::{GitData, TransportGitData};
 use claudius_gpui_theme::ThemeName;
 use claudius_overlays::diff::Body;
+use claudius_overlays::view::help::HelpContent;
 use claudius_overlays::{OverlayData, OverlaySources, TransportOverlayData};
 use claudius_transport::CookieJar;
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
@@ -129,9 +130,29 @@ fn context_reply() -> Value {
 
 #[test]
 fn the_overlays_run_over_the_in_process_engine() {
+    // A session answers `initialize` once this file is there (GF290).
+    let gate_dir = tempfile::tempdir().unwrap();
+    let gate = gate_dir.path().join("ready");
+    let script_file = gate_dir.path().join("script.json");
+    let w = world_env(
+        test_bins::fake_claude(),
+        &["Overlays"],
+        false,
+        &[("FAKE_CLAUDE_SCRIPT", script_file.to_str().unwrap())],
+    );
+    let ws = w.workspaces[0].clone();
+    let root = Path::new(&ws.root_path).to_path_buf();
     let script = json!({
-        "init": { "skills": ["pdf", "notes"], "agents": ["general-purpose"] },
+        "init": false,
         "control": {
+            "initialize": { "$before": [
+                { "$wait_file": gate.to_str().unwrap() },
+                { "type": "system", "subtype": "init", "session_id": "$SESSION_ID",
+                  "model": "$MODEL", "permissionMode": "default", "apiKeySource": "none",
+                  "cwd": &ws.root_path, "tools": ["Bash", "Read"], "mcp_servers": [],
+                  "slash_commands": ["pdf"], "skills": ["pdf", "notes"],
+                  "agents": ["general-purpose"] }
+            ] },
             "get_context_usage": { "$response": context_reply() },
             "get_usage": { "$response": { "behaviors": {
                 "week": { "request_count": 3, "behaviors": [], "skills": [{ "name": "PDF", "pct": 10 }] }
@@ -139,14 +160,7 @@ fn the_overlays_run_over_the_in_process_engine() {
         }
     })
     .to_string();
-    let w = world_env(
-        test_bins::fake_claude(),
-        &["Overlays"],
-        false,
-        &[("FAKE_CLAUDE_SCRIPT", &script)],
-    );
-    let ws = w.workspaces[0].clone();
-    let root = Path::new(&ws.root_path).to_path_buf();
+    std::fs::write(&script_file, script).unwrap();
     // A git repo with one commit, then a change and a new file.
     std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
@@ -187,6 +201,64 @@ fn the_overlays_run_over_the_in_process_engine() {
             cx,
         )
     });
+    // ── GF290: each opened before its session is ready shows the session's
+    // answer once it is. `/help` keeps what was typed.
+    for (i, name) in ["help", "context", "skills", "worktrees"]
+        .iter()
+        .enumerate()
+    {
+        if i > 0 {
+            std::fs::remove_file(&gate).unwrap();
+            cx.update(|window, cx| {
+                shell.update(cx, |s, cx| {
+                    s.close_overlay(window, cx);
+                    s.update_state(cx, |s| s.new_tab());
+                })
+            });
+        }
+        wait(
+            cx,
+            &shell,
+            &format!("{name}: a chat before its init"),
+            |s, _| s.live_chat()?.state().skills.is_empty().then_some(()),
+        );
+        cx.update(|window, cx| {
+            shell.update(cx, |s, cx| match *name {
+                "help" => s.open_help(None, window, cx),
+                _ => assert!(s.open_named_overlay(name, window, cx)),
+            })
+        });
+        if *name == "help" {
+            cx.update(|window, cx| {
+                let help = shell.read(cx).help_overlay().expect("the help");
+                help.update(cx, |v, cx| v.type_filter("pdf", window, cx));
+            });
+        }
+        std::fs::write(&gate, "").unwrap();
+        wait(cx, &shell, name, |s, cx| match *name {
+            "help" => {
+                let v = s.help_overlay()?;
+                let HelpContent::Commands(m) = v.read(cx).content() else {
+                    return None;
+                };
+                (m.filter() == "pdf" && m.all().iter().any(|c| c.name == "pdf")).then_some(())
+            }
+            "context" => {
+                let m = s.context_overlay()?.read(cx).model().clone();
+                (!m.loading && m.data.is_some()).then_some(())
+            }
+            "skills" => {
+                let m = s.skills_overlay()?.read(cx).model().clone();
+                (m.skills.len() == 2).then_some(())
+            }
+            _ => {
+                let v = s.worktrees_overlay()?;
+                (v.read(cx).model().worktrees().len() == 1).then_some(())
+            }
+        });
+    }
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.close_overlay(window, cx)));
+
     let sid = wait(cx, &shell, "the session ready", |s, _| {
         let st = s.live_chat()?.state();
         (st.ready && !st.pending && st.skills.len() == 2).then_some(st.session_id.clone()?)

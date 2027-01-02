@@ -46,14 +46,15 @@ use serde_json::Value;
 // resume-from-summary.ts's (U09s).
 use crate::chat_banners::{RESUME_SUMMARY_MIN_IDLE_MINUTES, RESUME_SUMMARY_MIN_TOKENS};
 use crate::ui::Colors;
+use hash_scroll::Anchor;
 
 mod backup_view;
 mod catalog_view;
+mod hash_scroll;
 mod other_view;
 mod raw_view;
 mod search_view;
 mod select_view;
-mod self_update_anchor;
 mod shortcuts_card;
 mod text_box;
 
@@ -467,7 +468,7 @@ pub struct SettingsScreen {
     /// so shell-level screenshot harnesses can scroll to off-screen cards (U29a1).
     scroll: Option<ScrollHandle>,
     /// U30: `#self-update` (the `/updater` redirect) scrolls to the card.
-    self_update_anchor: self_update_anchor::SelfUpdateAnchor,
+    hash_scroll: hash_scroll::HashScroll,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -534,7 +535,7 @@ impl SettingsScreen {
             select_open: None,
             updater_card: updater_card(cx),
             scroll: None,
-            self_update_anchor: Default::default(),
+            hash_scroll: Default::default(),
         };
         screen.reload(cx);
         screen
@@ -1789,7 +1790,12 @@ impl Render for SettingsScreen {
         // still lands on this full-size scroller.
         let page_scroll = scroll::area_handle("settings-scroll", window, cx);
         self.scroll = Some(page_scroll.clone());
-        self.self_update_scroll(vis.updater, window);
+        let hash_shown = match self.hash_due() {
+            Some(Anchor::SelfUpdate) => vis.updater,
+            Some(Anchor::RateLimit) => vis.rate_limit,
+            None => false,
+        };
+        self.scroll_to_hash(hash_shown, window);
         let wrap = |page: Div, cx: &mut Context<Self>| {
             div()
                 .id("settings-scroll")
@@ -2035,7 +2041,9 @@ impl Render for SettingsScreen {
             page = page.child(self.shortcuts_section(&c, cx));
         }
         if vis.rate_limit {
-            page = page.child(self.rate_limit_section(&c, cx));
+            let section = self.rate_limit_section(&c, cx);
+            let section = section.debug_selector(|| "rate-limit-section".into());
+            page = page.child(self.anchored(Anchor::RateLimit, section));
         }
         if vis.context {
             page = page.child(self.context_section(&c, cx));
@@ -2631,7 +2639,7 @@ impl SettingsScreen {
     /// The React page's "Self-update" (`UpdaterSettingsSection`'s desktop
     /// variant, `ElectronUpdaterSettings`): claudius-updater's card (U19f).
     fn updater_section(&self) -> Div {
-        self.self_update_section()
+        self.anchored(Anchor::SelfUpdate, self.updater_card.0.clone())
     }
 
     /// The React page's "File permissions (macOS)" (`FilePermissionsSection`):

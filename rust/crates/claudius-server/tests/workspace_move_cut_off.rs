@@ -1,6 +1,6 @@
 //! A workspace's chats still being moved when the server stops (GF1112): the
 //! exit waits for the move and for the new folder to be saved. One that takes
-//! longer than the exit waits is completed by asking for it again.
+//! longer than the exit waits is completed by the next start (GF725).
 #![cfg(all(unix, debug_assertions))]
 
 mod common;
@@ -135,7 +135,7 @@ fn the_exit_waits_for_a_move_and_the_new_folder_is_saved() {
 }
 
 #[test]
-fn a_move_that_was_cut_off_is_completed_by_the_next_one() {
+fn a_move_that_was_cut_off_is_completed_by_the_next_start() {
     let mut world = World::new();
     assert!(paths::set_home_override(world.home.clone()));
     // Alone in its folder, and beside another project's chats, where only
@@ -191,14 +191,13 @@ fn a_move_that_was_cut_off_is_completed_by_the_next_one() {
         assert!(m.chats(&m.from).join(format!("{B}.jsonl")).exists());
 
         let server = m.server();
-        assert_eq!(m.root_of(&server, &ws), json!(m.from));
-        let url = format!("/api/workspaces/{ws}/move-sessions");
-        let body = json!({"to": m.to}).to_string();
-        let (st, body) = http(server.port, "POST", &url, &body);
-        assert_eq!(st, 200, "{body}");
-        let v: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(v["workspace"]["rootPath"], json!(m.to), "{body}");
-        assert!(v.get("dataError").is_none(), "{body}");
+        wait_until("the move's end", LONG, || {
+            m.root_of(&server, &ws) == json!(m.to)
+        });
+        let notes = m.world.home.join(".claude/.claudius/workspace-moves");
+        wait_until("its note to go", LONG, || {
+            std::fs::read_dir(&notes).unwrap().next().is_none()
+        });
         drop(server);
         m.assert_moved(A);
         m.assert_moved(B);

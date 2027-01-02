@@ -401,6 +401,7 @@ async fn run(open_files: Option<(u64, u64)>) -> anyhow::Result<()> {
     let state = AppState::new(mgr.clone(), proxy, dev_routes)
         .with_access_token(token)
         .with_ui(ui);
+    claudius_server::move_sessions::finish_cut_off(state.clone());
     if let Some(link) = lan_login {
         tracing::warn!("token mode: requests need the access token; open once per device: {link}");
     }

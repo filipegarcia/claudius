@@ -70,11 +70,12 @@ use std::time::{Duration, Instant};
 
 use claudius_a11y::tab_order::{TabSlot, at_tab_anchor, tab_anchor};
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Ring,
+    A11yExt as _, FocusScroll as _, ListRows, Live, Message, Messages as _, Pressable as _, Ring,
     Role as AxRole,
 };
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
+use claudius_dialog::FocusLoan;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
 use claudius_gpui_theme::motion;
 use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
@@ -91,10 +92,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
     ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
-    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
-    ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, StyledImage as _, Subscription,
-    Task, Window, div, list, point, px, relative,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ListAlignment, ListOffset, ListState,
+    MouseButton, ObjectFit, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _, StyledImage as _,
+    Subscription, Task, Window, div, list, point, px, relative,
 };
 
 use crate::cards::{
@@ -559,7 +560,7 @@ pub struct TranscriptView {
     /// The source's revision the rows were last built from (U05d).
     seen: Option<Revision>,
     transcript: Transcript,
-    list: ListState,
+    list: ListRows,
     md: MarkdownBlocks,
     prose_cols: Option<f32>,
     /// The replies' image cards' disclosures and images (U21p11f2b).
@@ -656,6 +657,8 @@ pub struct TranscriptView {
     /// clicked `<button>` takes it in the TS (so a focused composer doesn't
     /// see the Escape that closes it).
     lightbox_focus: FocusHandle,
+    /// What had the focus before it: the thumbnail, or the message box.
+    lightbox_loan: Option<FocusLoan>,
     /// The window the view last drew in (the lightbox's Escape is that
     /// window's).
     window: Option<AnyWindowHandle>,
@@ -777,7 +780,7 @@ impl TranscriptView {
                 last_user_uuid: String::new(),
                 replaying: false,
             },
-            list,
+            list: ListRows::new(list),
             md: MarkdownBlocks::default(),
             prose_cols: None,
             previews: Default::default(),
@@ -823,6 +826,7 @@ impl TranscriptView {
             lightbox_picture: None,
             focus: cx.focus_handle(),
             lightbox_focus: cx.focus_handle(),
+            lightbox_loan: None,
             window: None,
             spin: Default::default(),
             acts: Default::default(),
@@ -944,9 +948,9 @@ impl TranscriptView {
             (AnyView::from(t), sub)
         });
         if self.list.item_count() == rows + old {
-            self.list.splice(rows..rows + old, self.tail_len());
+            self.list.splice(rows..rows + old, self.tail_len(), cx);
         } else {
-            self.list.reset(rows + self.tail_len());
+            self.list.reset(rows + self.tail_len(), cx);
         }
         cx.notify();
     }
@@ -1558,6 +1562,10 @@ impl TranscriptView {
             preview_view::lock(&self.previews).rest();
             self.md.free_pictures();
             self.thumbs.clear();
+            // Its page or tab unmounted: nothing is left for an Escape to
+            // close (GF640).
+            self.lightbox = None;
+            self.lightbox_loan = None;
             self.lightbox_picture = None;
         }
         self.sync_ticker(cx);
@@ -1753,6 +1761,19 @@ impl TranscriptView {
             }
         }
         None
+    }
+
+    /// Page Up, Page Down, Home and End scroll the transcript the focus is
+    /// in, as they do a page's scroller (GF614).
+    fn scroll_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lightbox.is_none() && self.list.scroll_key(event, window) {
+            self.pending_center = None;
+            self.pending_find = None;
+            self.older.release();
+            self.older.scrolled();
+            cx.stop_propagation();
+            cx.notify();
+        }
     }
 
     /// Scrolls to the bottom and follows the tail again.
@@ -2486,7 +2507,11 @@ impl TranscriptView {
                     if m.role != Role::Assistant {
                         continue;
                     }
-                    if m.streaming == Some(true) {
+                    // Not in a replay, which marks every reply (GF635). One
+                    // still being written when the chat was opened has lost
+                    // its mark.
+                    let writing = || state.scope_message_id.values().any(|id| *id == m.uuid);
+                    if !state.replaying && (m.streaming == Some(true) || writing()) {
                         for i in 0..m.blocks.len() {
                             opts.toggled.insert(Toggle::Fold(m.uuid.clone(), i).key());
                         }
@@ -2552,10 +2577,10 @@ impl TranscriptView {
                 let tail = self.tail_len();
                 let before = self.transcript.rows.len() as isize - net;
                 if self.list.item_count() as isize != before + tail as isize {
-                    self.list.reset(self.transcript.rows.len() + tail);
+                    self.list.reset(self.transcript.rows.len() + tail, cx);
                 } else {
                     for s in &splices {
-                        self.list.splice(s.at..s.at + s.removed, s.inserted);
+                        self.list.splice(s.at..s.at + s.removed, s.inserted, cx);
                     }
                 }
                 for &r in &rows {
@@ -2577,7 +2602,7 @@ impl TranscriptView {
             ),
         };
         self.hold_reading_place(&old.rows);
-        self.splice(&old.rows);
+        self.splice(&old.rows, cx);
         self.after_change(cx);
         (tips, redraw)
     }
@@ -2644,10 +2669,10 @@ impl TranscriptView {
         }
     }
 
-    fn splice(&mut self, old: &[Row]) {
+    fn splice(&mut self, old: &[Row], cx: &App) {
         let (new, tail) = (&self.transcript.rows, self.tail_len());
         if self.list.item_count() != old.len() + tail {
-            self.list.reset(new.len() + tail);
+            self.list.reset(new.len() + tail, cx);
             return;
         }
         let prefix = old.iter().zip(new).take_while(|(a, b)| a.same(b)).count();
@@ -2670,7 +2695,7 @@ impl TranscriptView {
         if same_keys {
             self.list.remeasure_items(old_range);
         } else {
-            self.list.splice(old_range, count);
+            self.list.splice(old_range, count, cx);
         }
     }
 
@@ -2971,8 +2996,8 @@ impl TranscriptView {
         // copy is drawn over the list, so painted after all of them. The
         // first row from the pinned one on takes the place (U22e2a1).
         match self.pin.filter(|g| self.pin_stuck && ix >= g.row) {
-            Some(_) => tab_anchor(&self.tab_slot, row).into_any_element(),
-            None => row.into_any_element(),
+            Some(_) => tab_anchor(&self.tab_slot, self.list.row(ix, row)).into_any_element(),
+            None => self.list.row(ix, row).into_any_element(),
         }
     }
 
@@ -2989,7 +3014,7 @@ impl TranscriptView {
         else {
             return div().into_any_element();
         };
-        let tail = div().w_full().child(tail.clone());
+        let tail = self.list.row(ix, div().w_full().child(tail.clone()));
         match self.pin.filter(|_| self.pin_stuck) {
             Some(_) => tab_anchor(&self.tab_slot, tail).into_any_element(),
             None => tail.into_any_element(),
@@ -3062,6 +3087,13 @@ impl TranscriptView {
             .left_0()
             .right_0()
             .px(px(16.))
+            .on_children_prepainted({
+                // What Tab scrolls into view keeps clear of it (GF614).
+                let covered = self.list.covered();
+                move |boxes, _, _| {
+                    covered.set(boxes.first().map_or(px(0.), |b| b.size.height));
+                }
+            })
             .child(
                 div()
                     .id("sticky-prompt-hover")
@@ -3526,7 +3558,7 @@ impl TranscriptView {
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.open_lightbox(&zoom_uuid, zoom.clone(), cx);
-                                    window.focus(&this.lightbox_focus, cx);
+                                    this.focus_lightbox(window, cx);
                                 }))
                                 .relative()
                                 .size(px(48.))
@@ -4825,6 +4857,7 @@ impl Render for TranscriptView {
             .id("transcript")
             .debug_selector(|| "transcript".into())
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::scroll_key))
             .role(AxRole::Region)
             .aria_label("Transcript")
             // A right press over selected text: Copy, Select All and the
@@ -4853,7 +4886,9 @@ impl Render for TranscriptView {
         self.unparsed.borrow_mut().clear();
         let show_jump =
             !self.list.is_following_tail() && self.list.is_scrolled_to_end() != Some(true);
-        let list_el = list(self.list.clone(), cx.processor(Self::render_row))
+        self.list.follow_focus(window, cx);
+        self.list.covered().set(px(0.));
+        let list_el = list(self.list.state().clone(), cx.processor(Self::render_row))
             .flex_1()
             .min_h_0()
             .w_full()
@@ -4885,7 +4920,9 @@ impl Render for TranscriptView {
                     .right_0()
                     .bottom_0()
                     .w(px(12.))
-                    .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.list)),
+                    .child(gpui_kit::component::scroll::Scrollbar::vertical(
+                        self.list.state(),
+                    )),
             )
             .when(show_jump, |d| {
                 let pending_ask = self.pending_ask;

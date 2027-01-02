@@ -477,7 +477,8 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
             == json!({OPTBOT: {"options": {"constructor": false, "count": 42}}}))
         .then_some(())
     });
-    let listing = rt.block_on(plugins.list(cwd, None)).unwrap();
+    // With the session: the values come with the options they belong to.
+    let listing = rt.block_on(plugins.list(cwd, first.as_deref())).unwrap();
     assert_eq!(
         claudius_plugins::options::read_plugin_options(&listing.scopes[0].plugin_configs, OPTBOT),
         json!({"constructor": false, "count": 42})

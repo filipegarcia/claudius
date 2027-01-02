@@ -114,6 +114,17 @@ impl WorktreesOverlayView {
         cx.emit(WorktreesEvent::Close);
     }
 
+    /// The session's cwd: another one than it shows is listed (the effect
+    /// on `cwd`, GF290).
+    pub fn set_cwd(&mut self, cwd: Option<&str>, cx: &mut Context<Self>) {
+        if self.model.cwd() != cwd {
+            self.model.set_cwd(cwd);
+            let next = self.model.fetch();
+            self.send(next, cx);
+            cx.notify();
+        }
+    }
+
     /// Refresh: loading again, and a new listing (the one out is
     /// aborted).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {

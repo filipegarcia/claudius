@@ -16,7 +16,9 @@ use claudius_chat::fixture::{FixtureTranscripts, ids};
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, FixturePrompts, PromptSource};
-use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, KeyUpEvent, Keystroke, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 use gpui_apple::AppleTextSystem;
 
 fn open<'a>(
@@ -279,4 +281,57 @@ fn an_action_auto_mode_blocked_is_docked_over_the_composer_in_every_pane() {
     main.update(|_, cx| shell.update(cx, |s, cx| s.open_in_split(&others[1], cx)));
     settle(&mut main);
     check(&mut main, &others[1], "split-composer-host", "split-pane");
+}
+
+/// GF347: macOS sends the repeats of a held Escape with `is_held: false`,
+/// as `simulate_keystrokes` does.
+#[test]
+fn a_held_escape_answers_only_the_question_it_was_pressed_on() {
+    let mut app = app();
+    let (shell, demo, cx) = open(&mut app, "");
+    let hold = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            cx.simulate_keystrokes("escape");
+            settle(cx);
+            cx.executor().advance_clock(Duration::from_millis(600));
+        }
+    };
+    let release = |cx: &mut VisualTestContext| {
+        cx.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse("escape").unwrap(),
+        });
+        settle(cx);
+    };
+    for id in ["p1", "p2", "p3"] {
+        demo.event(samples::permission_bash(id));
+    }
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(500));
+    hold(cx);
+    assert_eq!(demo.posts().len(), 1, "{:?}", demo.posts());
+    release(cx);
+    hold(cx);
+    assert_eq!(demo.posts().len(), 2, "a new press answers the next one");
+    release(cx);
+
+    // Pressed to close an overlay over the question.
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| s.toggle_cheatsheet(window, cx));
+    });
+    settle(cx);
+    hold(cx);
+    assert!(cx.read(|cx| shell.read(cx).overlay_kind().is_none()));
+    assert_eq!(demo.posts().len(), 2, "the overlay's own Escape");
+    release(cx);
+    hold(cx);
+    assert_eq!(demo.posts().len(), 3);
+
+    // Still down when the next question comes.
+    demo.event(samples::permission_bash("p4"));
+    settle(cx);
+    hold(cx);
+    assert_eq!(demo.posts().len(), 3, "it came after the press");
+    release(cx);
+    hold(cx);
+    assert_eq!(demo.posts().len(), 4);
 }

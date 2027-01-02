@@ -31,6 +31,7 @@ use claudius_client::state::ChatState;
 use claudius_client::types::DisplayBlock;
 use claudius_composer::SessionCall;
 use claudius_composer::dispatch::{Action, Settled, Then, settle};
+use claudius_dialog::FocusLoan;
 use claudius_overlays::cost::{AccountRef, CostAccount, CostFacts, PlanRateLimits, SessionUsage};
 use claudius_overlays::diff::diff_refresh_token;
 use claudius_overlays::help::{CheatsheetModel, HelpModel};
@@ -223,7 +224,7 @@ pub(crate) struct OverlaySlot {
     search_sub: Option<Subscription>,
     search_obs: Option<Subscription>,
     search_chat_obs: Option<Subscription>,
-    search_restore: Option<FocusHandle>,
+    search_loan: Option<FocusLoan>,
     search_tab: Option<String>,
     search_pane: PaneId,
     search_paging: SearchPaging,
@@ -488,7 +489,7 @@ impl Shell {
             .filter(|_| !self.overlay.search_last_query.trim().is_empty())
             .map(|v| extract_search_entries(v.read(cx), cx))
             .unwrap_or_default();
-        self.overlay.search_restore = window.focused(cx);
+        let before = window.focused(cx);
         let theme = self.theme;
         let last_query = self.overlay.search_last_query.clone();
         let last_match_case = self.overlay.search_last_match_case;
@@ -502,6 +503,8 @@ impl Shell {
                 cx,
             )
         });
+        let loan = FocusLoan::of(&view.read(cx).bar_focus(), before, window);
+        self.overlay.search_loan = Some(loan);
         let tab_for_sub = tab.clone();
         let sub = cx.subscribe_in(
             &view,
@@ -567,10 +570,11 @@ impl Shell {
     }
 
     /// Closes the in-session transcript find bar, clears the highlight on the
-    /// chat transcript, and restores focus.
+    /// chat transcript, and gives the focus back: only if the bar still has
+    /// it, or nothing does (GF638).
     pub fn close_transcript_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(restore) = self.end_search(cx) {
-            window.focus(&restore, cx);
+        if let Some(loan) = self.end_search(cx) {
+            loan.give_back(window, cx);
             cx.notify();
         }
     }
@@ -580,18 +584,15 @@ impl Shell {
         if self.overlay.search_pane != pane {
             return;
         }
-        let window = self.window_of(pane);
-        if let (Some(restore), Some(window)) = (self.end_search(cx), window) {
+        if let Some(loan) = self.end_search(cx) {
             // Deferred: that window may be the one being updated.
-            cx.defer(move |cx| {
-                let _ = window.update(cx, |_, window, cx| window.focus(&restore, cx));
-            });
+            loan.give_back_later(cx);
             cx.notify();
         }
     }
 
-    /// The find bar goes; what had the focus before it, if it was open.
-    fn end_search(&mut self, cx: &mut Context<Self>) -> Option<FocusHandle> {
+    /// The find bar goes; the focus it took, if it was open.
+    fn end_search(&mut self, cx: &mut Context<Self>) -> Option<FocusLoan> {
         let search = self.overlay.search.take()?;
         {
             let m = search.read(cx).model();
@@ -617,8 +618,8 @@ impl Shell {
             PaneId::Window(id) => self.detached_view(id).map(|v| v.read(cx).root_focus()),
             _ => None,
         };
-        let restore = self.overlay.search_restore.take().or(root);
-        Some(restore.unwrap_or_else(|| self.focus.clone()))
+        let loan = self.overlay.search_loan.take()?;
+        Some(loan.or(root.unwrap_or_else(|| self.focus.clone())))
     }
 
     /// Keeps the open find bar's entries in sync with the active chat
@@ -1636,24 +1637,10 @@ impl Shell {
         let Some(pane) = self.pane(at, cx) else {
             return;
         };
-        let (commands, skills, advisor) = match &pane.chat {
-            Some(chat) => {
-                let s = chat.page_state();
-                (
-                    s.slash_commands.clone(),
-                    s.skills.clone(),
-                    s.advisor_offered(),
-                )
-            }
-            None => (
-                Vec::new(),
-                Vec::new(),
-                claudius_core::advisor::offered_here(),
-            ),
-        };
+        let (commands, skills, hidden) = help_lists(&pane);
         let mut model = HelpModel::new(commands, skills, topic);
-        if !advisor {
-            model = model.without("advisor");
+        if let Some(name) = hidden {
+            model = model.without(name);
         }
         let content = HelpContent::Commands(model);
         self.open_help_view(at, OverlayKind::Help, content, window, cx);
@@ -1842,6 +1829,11 @@ impl Shell {
                 });
                 Some(format!("{:?} {lists:?}", pane.awake_session()))
             }
+            OverlayKind::Help => Some(format!(
+                "{:?} {:?}",
+                pane.awake_session(),
+                help_lists(&pane)
+            )),
             // Its route answers once the session is up.
             OverlayKind::OutputStyle => pane
                 .session(cx)
@@ -1853,7 +1845,33 @@ impl Shell {
     /// The chat went to another session under an open Context, Skills or
     /// Output style overlay: it opens again on that one, as the TS's loads
     /// for its new `sessionId` (GF194).
+    /// An open `/help` or `/worktrees` takes what the session says now and
+    /// keeps what was typed in it (GF290).
     fn follow_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, OverlayView::Worktrees(v))) = &self.overlay.view
+            && let Some(pane) = self.pane(self.overlay.pane, cx)
+        {
+            let cwd = pane
+                .read_chat(cx, |s| s.cwd.as_str().map(str::to_owned))
+                .flatten();
+            if cwd.is_some() {
+                v.update(cx, |v, cx| v.set_cwd(cwd.as_deref(), cx));
+            }
+            return;
+        }
+        if let Some((OverlayKind::Help, OverlayView::Help(v))) = &self.overlay.view {
+            let (v, reads) = (v.clone(), self.overlay_reads(cx));
+            if reads.is_some()
+                && reads != self.overlay.reads
+                && let Some(pane) = self.pane(self.overlay.pane, cx)
+            {
+                self.overlay.reads = reads;
+                let (commands, skills, hidden) = help_lists(&pane);
+                v.update(cx, |v, cx| v.set_sdk(commands, skills, hidden, cx));
+                self.load_help_commands(&pane, window, cx);
+            }
+            return;
+        }
         let name = match self.overlay_kind() {
             Some(OverlayKind::Context) => "context",
             Some(OverlayKind::Skills) => "skills",
@@ -1902,6 +1920,27 @@ fn diff_token(pane: &Pane) -> String {
         ),
         None => diff_refresh_token(std::iter::empty()),
     }
+}
+
+/// What `/help` lists from the pane's chat: its commands, its skills and
+/// the command it leaves out.
+fn help_lists(pane: &Pane) -> (Vec<String>, Vec<String>, Option<&'static str>) {
+    let (commands, skills, advisor) = match &pane.chat {
+        Some(chat) => {
+            let s = chat.page_state();
+            (
+                s.slash_commands.clone(),
+                s.skills.clone(),
+                s.advisor_offered(),
+            )
+        }
+        None => (
+            Vec::new(),
+            Vec::new(),
+            claudius_core::advisor::offered_here(),
+        ),
+    };
+    (commands, skills, (!advisor).then_some("advisor"))
 }
 
 /// Why `/context` has nothing to load: the tab's resume failed, or

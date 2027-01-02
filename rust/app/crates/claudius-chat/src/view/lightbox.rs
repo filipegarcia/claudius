@@ -18,6 +18,7 @@
 use std::rc::Rc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
+use claudius_dialog::FocusLoan;
 use claudius_gpui_theme::picture::Picture;
 use claudius_gpui_theme::{fonts, icons};
 use gpui_kit::component::Icon;
@@ -325,8 +326,17 @@ impl TranscriptView {
 
     pub fn close_lightbox(&mut self, cx: &mut Context<Self>) {
         if self.lightbox.take().is_some() {
+            if let Some(loan) = self.lightbox_loan.take() {
+                loan.give_back_later(cx);
+            }
             cx.notify();
         }
+    }
+
+    /// A click opened the lightbox: it takes the focus until it closes
+    /// (GF628).
+    pub(super) fn focus_lightbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.lightbox_loan = Some(FocusLoan::take(&self.lightbox_focus, window, cx));
     }
 
     /// The open lightbox's label (`Image #N` for a prompt thumbnail, or the

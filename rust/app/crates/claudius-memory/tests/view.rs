@@ -356,8 +356,11 @@ fn the_read_only_notices_and_a_refused_save() {
         assert!(p.claude_md.dirty);
         assert_eq!(p.claude_md.draft, "x");
     });
-    // The missing file's tab: the folder notice (and the save error gone).
+    // The missing file's tab, once the unsaved text may go: the folder
+    // notice (and the save error gone).
     ui.click("claudemd-tab-project-claude");
+    assert!(ui.drawn("claudemd-save-error"));
+    ui.click("memory-confirm-ok");
     assert!(ui.drawn("claudemd-readonly-notice"));
     assert!(!ui.drawn("claudemd-save-error"));
     assert_eq!(
@@ -491,8 +494,9 @@ fn a_memory_file_opens_edits_and_saves() {
     ui.type_into(Slot::AutoEditDescription, "other");
     ui.click("auto-edit-save");
     assert!(ui.drawn("auto-edit-error"));
-    // MEMORY.md is plain text.
+    // MEMORY.md is plain text. The unsaved description goes with a yes.
     ui.click("auto-row-MEMORY.md");
+    ui.click("memory-confirm-ok");
     assert!(ui.drawn("auto-index"));
     assert!(!ui.drawn("auto-edit"));
 }
@@ -639,7 +643,13 @@ fn the_type_selects_take_the_browsers_keys() {
     let screen = ui.screen.clone();
     ui.cx.update(|_, cx| {
         screen.update(cx, |s, cx| {
-            s.act(|p| p.select_file(Section::Auto, "MEMORY.md"), cx)
+            s.act(
+                |p| {
+                    p.select_file(Section::Auto, "MEMORY.md");
+                    p.answer_confirm(true)
+                },
+                cx,
+            )
         })
     });
     ui.settle();
@@ -783,7 +793,8 @@ fn route_at(workspace: &str, cwd: &str) -> RouteInfo {
 /// Another workspace over the same root is a new page, as its document is
 /// in the TS (`select`, useWorkspaces.ts:157-181; `createWorkspace` lets
 /// two workspaces share a root, workspaces-store.ts:385-413): the search,
-/// the CLAUDE.md draft and the open file start over, and it reads again.
+/// the CLAUDE.md draft and the open file start over, and it reads again. A
+/// page left with unsaved text is kept for its own workspace.
 /// The same workspace's frames keep it (U21p6i4).
 #[test]
 fn another_workspace_over_the_same_root_is_a_new_page() {
@@ -817,11 +828,18 @@ fn another_workspace_over_the_same_root_is_a_new_page() {
     assert_eq!(ui.data.calls().len(), 3);
     assert!(!ui.drawn("auto-edit"));
 
-    // Back on claudius's: a new page again.
+    // Back on claudius's: its page as it was left, as it has unsaved text
+    // (GF375), and it all read again, the open file too.
     ui.type_into(Slot::Search, "x");
     ui.sync(Some(route_at(DEMO_WORKSPACE, DEMO_CWD)));
+    assert_eq!(shown(&mut ui), mine);
+    assert_eq!(ui.field(Slot::Search).as_deref(), Some("role"));
+    assert_eq!(ui.field(Slot::ClaudeMd).as_deref(), Some("mine"));
+    assert_eq!(ui.data.calls().len(), 7);
+
+    // The twin's had none: a new page again.
+    ui.sync(Some(route_at(TWIN_WORKSPACE, DEMO_CWD)));
     assert_eq!(shown(&mut ui), fresh);
-    assert_eq!(ui.data.calls().len(), 6);
 }
 
 /// The same workspace over a new root keeps the page, as the TS's stays
@@ -2250,8 +2268,9 @@ fn the_spec_s_windows_1252_project_file_opens_read_only_and_local_stays_editable
         assert_eq!(p.claude_md.draft, "x");
         assert!(p.claude_md.can_save());
     });
-    // :146-147
+    // :146-147. The typed "x" goes with a yes.
     ui.click("claudemd-tab-project");
+    ui.click("memory-confirm-ok");
     assert!(ui.drawn("claudemd-encoding-notice"));
     assert_eq!(ui.field(Slot::ClaudeMd).as_deref(), Some(CONTENT));
     assert!(

@@ -769,10 +769,10 @@ fn an_escape_right_after_the_composer_s_enter_does_not_deny() {
     settle(p.cx);
     p.focus_box();
     p.cx.executor().advance_clock(ms(100));
-    p.keys("escape");
+    p.press("escape");
     assert_eq!(p.prompts.posts(), [], "meant for the box");
     p.cx.executor().advance_clock(ms(600));
-    p.keys("escape");
+    p.press("escape");
     assert_eq!(p.prompts.posts().len(), 1, "past the grace");
 
     // Typing, a prompt, a click on it: the next Escape is for the prompt.
@@ -783,7 +783,7 @@ fn an_escape_right_after_the_composer_s_enter_does_not_deny() {
     settle(p.cx);
     let at = p.center("permission-modal");
     p.cx.simulate_click(at, Modifiers::default());
-    p.keys("escape");
+    p.press("escape");
     assert_eq!(p.prompts.posts().len(), 2, "denied at once");
 }
 
@@ -851,4 +851,23 @@ fn a_reopened_question_leaves_the_keys_to_the_dialog_over_it() {
         assert!(p.cx.debug_bounds(card).is_none(), "{card} answered");
         assert!(p.resurrected().is_some(), "{card}");
     }
+}
+
+/// GF221: a reopened question goes with the page, and reopens empty.
+#[test]
+fn a_reopened_question_ends_when_the_chat_page_is_left() {
+    let mut app = app();
+    let mut p = open(&mut app, "");
+    let v = p.reopen();
+    p.click("ask-option-1");
+    assert!(!p.picked(&v).is_empty());
+    let shell = p.shell.clone();
+    let chat = p.cx.read(|cx| shell.read(cx).state().route().clone());
+    for to in [claudius_app::route::Route::Usage, chat] {
+        shell.update(p.cx, |s, cx| s.navigate(to, cx));
+        settle(p.cx);
+        assert!(p.resurrected().is_none());
+    }
+    let v = p.reopen();
+    assert!(p.picked(&v).is_empty());
 }

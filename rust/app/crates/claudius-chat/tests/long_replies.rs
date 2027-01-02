@@ -253,3 +253,123 @@ fn show_more_opens_under_the_readers_line() {
         assert!(now.size.height > was.size.height + px(200.), "it opened");
     }
 }
+
+/// A chat the server holds, as its events come in.
+struct Live {
+    state: Mutex<ChatState>,
+    env: Mutex<FixedEnv>,
+    subscribers: Mutex<Vec<UnboundedSender<TranscriptChange>>>,
+}
+
+impl TranscriptSource for Live {
+    fn read(&self, _: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        f(&self.state.lock().unwrap());
+        true
+    }
+
+    fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+        let (tx, rx) = unbounded();
+        self.subscribers.lock().unwrap().push(tx);
+        rx
+    }
+}
+
+impl Live {
+    fn event(&self, event: serde_json::Value) {
+        let (mut state, mut env) = (self.state.lock().unwrap(), self.env.lock().unwrap());
+        let _ = state.on_message(&event.to_string(), &mut *env);
+        state.session_id = Some("chat".into());
+    }
+
+    fn publish(&self, cx: &mut VisualTestContext) {
+        for tx in self.subscribers.lock().unwrap().iter() {
+            let _ = tx.unbounded_send(TranscriptChange {
+                session_id: "chat".into(),
+            });
+        }
+        cx.run_until_parked();
+        draw(cx);
+    }
+}
+
+/// The folded replies, by uuid.
+fn folded(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> Vec<String> {
+    use claudius_chat::rows::{AssistantBlock, Fold, Row};
+    cx.update(|_, cx| {
+        let rows = &view.read(cx).transcript().rows;
+        let replies = rows.iter().filter_map(|r| match r {
+            Row::Assistant(m) => Some(m),
+            _ => None,
+        });
+        let is_folded = |b: &AssistantBlock| {
+            matches!(
+                b,
+                AssistantBlock::Text {
+                    fold: Fold::Folded { .. },
+                    ..
+                }
+            )
+        };
+        replies
+            .filter(|m| m.blocks.iter().any(is_folded))
+            .map(|m| m.uuid.to_string())
+            .collect()
+    })
+}
+
+/// GF635: a replayed chat's finished replies open folded and the one being
+/// written doesn't, whether the view draws during the replay or after it.
+#[test]
+fn a_replay_folds_the_same_replies_however_it_is_drawn() {
+    let long = "words ".repeat(1000);
+    let sdk = |m: serde_json::Value| json!({ "type": "sdk", "message": m });
+    let part = |e: serde_json::Value| {
+        sdk(
+            json!({ "type": "stream_event", "uuid": "part", "parent_tool_use_id": null, "event": e }),
+        )
+    };
+    let delta = |text: &str| {
+        part(json!({ "type": "content_block_delta", "index": 0,
+            "delta": { "type": "text_delta", "text": text } }))
+    };
+    let mut events = vec![json!({ "type": "ready", "sessionId": "chat" })];
+    for i in 0..20 {
+        events.push(sdk(json!({ "type": "user", "uuid": format!("p{i}"),
+            "message": { "role": "user", "content": "go on" } })));
+        events.push(sdk(json!({ "type": "assistant", "uuid": format!("r{i}"), "message": {
+            "id": format!("r{i}"), "role": "assistant", "content": [{ "type": "text", "text": long }] } })));
+    }
+    events.push(part(
+        json!({ "type": "message_start", "message": { "id": "now" } }),
+    ));
+    events.push(part(json!({ "type": "content_block_start", "index": 0,
+        "content_block": { "type": "text", "text": "" } })));
+    events.push(delta(&long));
+    events.push(json!({ "type": "replay_done" }));
+    let finished: Vec<String> = (0..20).map(|i| format!("r{i}")).collect();
+    for every in [true, false] {
+        let mut app = app();
+        let source = Arc::new(Live {
+            state: Mutex::new(ChatState::new("tab")),
+            env: Mutex::new(FixedEnv::new(1_800_000_000_000.0)),
+            subscribers: Mutex::default(),
+        });
+        let data: Arc<dyn TranscriptSource> = source.clone();
+        let window = app.open_window(size(px(900.), px(500.)), |_, cx| {
+            TranscriptView::new(data, "chat", ThemeName::Dark, cx)
+        });
+        let view = window.root(&mut app).unwrap();
+        let cx = VisualTestContext::from_window(window.into(), &app).into_mut();
+        for e in &events {
+            source.event(e.clone());
+            if every {
+                source.publish(cx);
+            }
+        }
+        source.publish(cx);
+        assert_eq!(folded(&view, cx), finished, "drawn at each event: {every}");
+        source.event(delta("and more "));
+        source.publish(cx);
+        assert_eq!(folded(&view, cx), finished, "drawn at each event: {every}");
+    }
+}

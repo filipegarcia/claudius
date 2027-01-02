@@ -11,6 +11,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-app/tests/support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
@@ -1747,4 +1750,14 @@ fn the_search_icon_and_clear_button_sit_where_the_ts_s_do() {
         (6., 3., 20., 20.),
         "the clear button"
     );
+}
+
+/// GF602: a long load error gives way to the header's buttons.
+#[test]
+fn a_long_error_leaves_the_header_s_buttons_alone() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    data.fail_list(Some(&fits::long_text()));
+    let mut ui = open(&mut app, data);
+    fits::check(&mut ui.cx, "hooks-error", &["hooks-refresh"]);
 }

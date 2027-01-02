@@ -1907,6 +1907,34 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - **Workspaces that share a database, deliberate difference (2027-01-02).** They
   keep each other's tabs, and the Doctor names them (GF714). A worktree is also
   looked up by its real path (GF812).
+- **Helper runs, deliberate difference (2027-01-02).** One-off runs (commit
+  message, description, recap, model check) pass `--strict-mcp-config` and
+  `disableAllHooks`. Text quoted in a reminder's or wrapper's tag is escaped. A
+  subagent's plan approval answers that subagent only.
+- **Messages from other chats, deliberate difference (2027-01-02).** A changed
+  `crossSessionInbound` reaches the open chats as a flag setting; the folder's
+  own value counts when it is stricter (GF241, GF689). Restricted mode also
+  lists PowerShell (GF490).
+- **Private files, deliberate difference (2027-01-02).** Settings, account and
+  import temp files are their owner's alone. At the start, leftovers over an
+  hour old (imports: a day) are removed (GF744, GF1114). Header values,
+  undeclared or sensitive plugin options and credentials in URLs are left out of
+  replies, and a file that can't be parsed is named without its text (GF245).
+- **Saves of lists, deliberate difference (2027-01-02).** Auto mode rules and
+  limits take an optional `base`; only the differences are then saved.
+- **Answers that got lost, deliberate difference (2027-01-02).** A card whose
+  answer failed comes back with `answerFailed`, unless the server says it is
+  settled (GF188). Queued messages keep which part was pasted.
+  `GET /api/sessions?workspaceId=` includes the workspace's worktree chats
+  (GF517). `/input` keeps half an emoji (GF762).
+- **Programs on PATH, deliberate difference (2027-01-02).** git, gh and glab are
+  looked up in PATH's absolute entries only (GF363).
+- **SDK names.** `claudius-core/tests/sdk_names.rs` fails on a new SDK: run it
+  locally, compare the tools, statuses and phrases, then set `CHECKED_ON`. CI
+  can't check those (GF491).
+- **A workspace move that was cut off, deliberate difference (2027-01-02).** Its
+  note in `<claudius root>/workspace-moves/` is Rust-only, and the next start
+  finishes it (GF185).
 - **Native app, deliberate differences (2027-01-02).**
   - Pages prefer the chat last in front; auto-dream goes through unset, on and
     off; `/add-dir` in a chat that isn't running asks for a message first
@@ -1935,6 +1963,24 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
     does every picture under reduced motion; an APNG stays still. An SVG that
     takes much work to draw is drawn smaller, or shows its fallback (GF902,
     GF1124).
+  - Quitting hides the windows, gives running writes 6 s, then ends what still
+    runs, a slow commit, pull or push too (the server lets those finish). Only
+    `quit::on_quit` waits at a quit, and only `Backend::quit` stops things for
+    good; tests use `shutdown`. A write the quit shouldn't wait for needs a row
+    in `waits_at_quit` (`claudius-transport/src/writes.rs`) (GF725).
+  - Code lines and tables scroll sideways, through a change in the vendored
+    gpui-base (GF616). A redraw asked for during a draw is lost: defer it with
+    `ui::redraw_after` (GF657).
+  - Back and Forward show the entry's conversation (`Effect::ShowSession`; an
+    entry whose URL names none remembers its tab). `TabStrip::shown()` is the
+    chat the page draws; `active()` is that one only while its tab is open
+    (GF327, GF328). A pick that wasn't made is said (`LiveChat::tell_or`, GF386).
+  - An app-wide menu item goes in `menu_bar::bind` and runs in the main window
+    through `main_window::run` (GF537). "Move to main window" asks before that
+    window's page loses text (GF523).
+  - Composer drafts belong to their chat, community drafts to their room, and
+    the Plugins forms to their folder. Masked boxes hold macOS's secure
+    keyboard entry while focused, and return marks to assistive tools.
   - HTML previews are shown on macOS only (GF932). `gpui-pre-scheduler` is
     vendored for the order of its locks, tests only (GF1126).
 

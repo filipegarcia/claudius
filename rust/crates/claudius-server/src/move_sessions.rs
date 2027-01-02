@@ -328,9 +328,14 @@ async fn move_sessions(
             // The new folder is saved in the same blocking call: nothing the
             // server does to this request comes between the two (GF1112).
             tokio::task::spawn_blocking(move || {
+                let note = cut_off::note(&id, &from, &to);
                 let mut result = reloc::relocate_workspace_sessions(&from, &to)?;
                 workspace_carry::carry(&id, &from, &to, &mut result);
-                Ok((result, store::update_raw(&id, &json!({ "rootPath": to }))))
+                let updated = store::update_raw(&id, &json!({ "rootPath": to }));
+                if let Some(note) = note {
+                    let _ = std::fs::remove_file(note);
+                }
+                Ok((result, updated))
             })
             .await
             .map_err(|e| e.to_string())
@@ -364,4 +369,84 @@ async fn move_sessions(
     out.insert("workspace".into(), updated);
     out.extend(result.to_json());
     json_text(StatusCode::OK, &Value::Object(out))
+}
+
+/// Completes the moves a quit, a crash or a power cut stopped half way, in
+/// the background: the same request again, which brings over what is left.
+/// One that can't run now (a chat is working, the folder isn't there) is
+/// tried at the next start.
+pub fn finish_cut_off(app: AppState) {
+    tokio::spawn(async move {
+        let found = tokio::task::spawn_blocking(cut_off::found).await;
+        for (note, id, to) in found.unwrap_or_default() {
+            let body = Bytes::from(json!({ "to": to }).to_string());
+            let res = move_sessions(State(app.clone()), Path(id.clone()), body).await;
+            let status = res.status();
+            tracing::info!("the move of workspace {id} to {to}, cut off before, again: {status}");
+            if matches!(status, StatusCode::OK | StatusCode::NOT_FOUND) {
+                let _ = tokio::fs::remove_file(note).await;
+            }
+        }
+    });
+}
+
+/// The moves under way, one file each. Native to the Rust server: the TS
+/// neither writes nor reads them.
+mod cut_off {
+    use std::path::PathBuf;
+
+    use claudius_core::{paths, scheduler, workspaces};
+    use serde_json::{Value, json};
+
+    fn dir() -> PathBuf {
+        paths::claudius_root().join("workspace-moves")
+    }
+
+    /// Writes the move down; removed once it is through.
+    pub fn note(id: &str, from: &str, to: &str) -> Option<PathBuf> {
+        let file = dir().join(format!("{}.json", uuid::Uuid::new_v4()));
+        let text = json!({"id": id, "from": from, "to": to, "pid": std::process::id()});
+        let written =
+            std::fs::create_dir_all(dir()).and_then(|()| std::fs::write(&file, text.to_string()));
+        match written {
+            Ok(()) => Some(file),
+            Err(e) => {
+                tracing::warn!("a workspace move isn't written down: {e}");
+                None
+            }
+        }
+    }
+
+    /// The moves whose process is gone and whose workspace still has its old
+    /// folder: the file, the workspace and the new folder. Other files of
+    /// processes that are gone are removed.
+    pub fn found() -> Vec<(PathBuf, String, String)> {
+        let Ok(files) = std::fs::read_dir(dir()) else {
+            return vec![];
+        };
+        let mut found = Vec::new();
+        for file in files.flatten().map(|f| f.path()) {
+            let Ok(text) = std::fs::read(&file) else {
+                continue;
+            };
+            let v: Value = serde_json::from_slice(&text).unwrap_or_default();
+            if v["pid"].as_f64().is_some_and(scheduler::pid_alive) {
+                continue;
+            }
+            let (Some(id), Some(to)) = (v["id"].as_str(), v["to"].as_str()) else {
+                let _ = std::fs::remove_file(&file);
+                continue;
+            };
+            match workspaces::get_raw(id) {
+                Ok(Some(ws)) if ws["rootPath"] == v["from"] => {
+                    found.push((file, id.to_owned(), to.to_owned()));
+                }
+                Ok(_) => {
+                    let _ = std::fs::remove_file(&file);
+                }
+                Err(_) => {}
+            }
+        }
+        found
+    }
 }

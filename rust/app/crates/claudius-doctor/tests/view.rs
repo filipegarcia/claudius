@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use claudius_doctor::data::DoctorData;
 use claudius_doctor::fixture::{self, Answer, Call, DEMO_WS, FixtureDoctorData};
-use claudius_doctor::page::DoctorPage;
+use claudius_doctor::page::{DoctorPage, Reply};
 use claudius_doctor::view::{DoctorEvent, DoctorScreen};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
@@ -681,4 +681,47 @@ fn cc_parity_2_1_355_memory_sandbox_and_prompt_caching_rows() {
             DoctorEvent::Navigate("/settings".into()),
         ]
     );
+}
+
+/// GF477: the connectivity answer comes up to 10 s later, and leaves a
+/// reader who scrolled away where they are.
+#[test]
+fn a_late_answer_doesn_t_scroll_back_to_the_linked_section() {
+    for moved in [true, false] {
+        let mut app = app();
+        let data = FixtureDoctorData::demo();
+        data.set_connectivity(Answer::Pending);
+        let mut ui = open_at(&mut app, data, Some("config-files"), 520.);
+        let linked = ui.scroll_top();
+        assert!(linked > 0.);
+        if moved {
+            ui.cx
+                .update(|_, cx| ui.screen.update(cx, |s, _| s.scroll_to(0.)));
+            ui.settle();
+        }
+        let screen = ui.screen.clone();
+        ui.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.act(|p| p.reply(Reply::Connectivity(1, Ok(None))), cx)
+            })
+        });
+        ui.settle();
+        if moved {
+            assert_eq!(ui.scroll_top(), 0.);
+        } else {
+            let (body, section) = (
+                ui.bounds("doctor-scroll").unwrap(),
+                ui.bounds("doctor-config-files-section").unwrap(),
+            );
+            let off = f32::from(section.top() - body.top());
+            assert!(off.abs() < 1. || ui.scroll_top() >= linked, "{off}");
+        }
+        // Once the link is gone, a Re-run scrolls nothing.
+        ui.sync(Some(None));
+        ui.cx
+            .update(|_, cx| ui.screen.update(cx, |s, _| s.scroll_to(0.)));
+        ui.data.set_connectivity(Answer::Ready(Ok(json!(null))));
+        ui.click("doctor-rerun");
+        assert_eq!(ui.scroll_top(), 0.);
+    }
 }

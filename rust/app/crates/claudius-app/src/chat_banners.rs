@@ -1062,7 +1062,7 @@ fn panel_el(p: &NoticePanel, wide: bool, h: &NoticeHost, c: &Colors) -> AnyEleme
         let el = if p.detail_truncates {
             el.min_w_0().truncate()
         } else {
-            el
+            el.min_w_0()
         };
         match &p.detail_title {
             Some(title) => el
@@ -1198,6 +1198,8 @@ fn panel_el(p: &NoticePanel, wide: bool, h: &NoticeHost, c: &Colors) -> AnyEleme
                 .child(div().flex_none().child(icon(p.icon, 14., icon_color)))
                 .child(
                     div()
+                        .debug_selector(|| "notice-headline".into())
+                        .min_w_0()
                         .font_weight(FontWeight::MEDIUM)
                         .child(p.headline.clone()),
                 )

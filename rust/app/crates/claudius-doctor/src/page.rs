@@ -118,6 +118,8 @@ impl DoctorPage {
     /// page: nothing runs).
     pub fn set_section(&mut self, section: Option<String>) {
         self.section = section;
+        // Its late scrolls go with it.
+        self.scroll_target = None;
     }
 
     /// `refresh` (Re-run): `setLoading(true)`, then a new run of both

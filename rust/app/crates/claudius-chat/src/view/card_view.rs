@@ -1706,7 +1706,7 @@ impl TranscriptView {
                                     url.clone(),
                                     cx,
                                 );
-                                window.focus(&this.lightbox_focus, cx);
+                                this.focus_lightbox(window, cx);
                             }))
                             .relative()
                             .max_w_full()

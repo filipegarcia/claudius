@@ -1010,11 +1010,10 @@ fn jump_pill_switches_to_pending_question_and_jumps_on_click_and_keyboard() {
         assert!(!read(&view, cx, |v| v.following()));
         let jump_stop = named(cx, Role::Button, "Jump to pending question");
         control(&jump_stop);
-        let n = stops(cx).len();
+        // It is the last stop (Tab goes through the rows below first).
         cx.update(|window, cx| window.blur(cx));
-        for _ in 0..n {
-            tab(cx);
-        }
+        cx.update(|window, cx| window.focus_prev(cx));
+        settle(cx);
         press(cx, key);
         assert!(
             read(&view, cx, |v| v.following()),
@@ -1104,4 +1103,31 @@ fn the_jump_pills_pending_dot_moves_on_the_windows_clock() {
     settle(cx);
     let n = moves(&view, cx, 350);
     assert!((6..=12).contains(&n), "{n} moves after one between frames");
+}
+
+/// GF628: the thumbnail has the focus again when its image closes. GF640:
+/// an image whose page or tab went is closed, and takes no Escape.
+#[test]
+fn a_closed_image_gives_the_focus_back_and_a_hidden_chat_closes_it() {
+    let mut s = Script::new("tab", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user_with_image("See ", THUMB_PNG_B64, " please.");
+    s.text("msg_1", "Seen.");
+    s.result();
+    let src = scripted(s, false);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &src, 700.);
+    tab(cx);
+    let thumb = cx.update(|window, cx| window.focused(cx)).unwrap();
+    press(cx, "enter");
+    assert!(read(&view, cx, |v| v.lightbox()).is_some());
+    press(cx, "escape");
+    assert_eq!(read(&view, cx, |v| v.lightbox()), None);
+    assert!(cx.update(|window, _| thumb.is_focused(window)));
+
+    press(cx, "enter");
+    assert!(read(&view, cx, |v| v.lightbox()).is_some());
+    cx.update(|_, cx| view.update(cx, |v, cx| v.set_shown(false, cx)));
+    settle(cx);
+    assert_eq!(read(&view, cx, |v| v.lightbox()), None);
 }

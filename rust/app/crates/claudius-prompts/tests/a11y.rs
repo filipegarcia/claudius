@@ -297,6 +297,36 @@ fn plan_overlay_and_minimized_pill_expose_buttons() {
     assert!(restore.clickable());
 }
 
+/// GF613: in a small window Tab scrolls a text field of the form into view.
+#[test]
+fn tab_shows_the_mcp_forms_text_field_in_a_small_window() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::elicitation_form("e1"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+    cx.simulate_resize(size(px(617.), px(300.)));
+    settle(&mut cx);
+    let inside = |cx: &mut VisualTestContext| {
+        let body = cx.debug_bounds("mcp-elicitation-body").unwrap();
+        let field = cx.debug_bounds("mcp-elicitation-field-estimate").unwrap();
+        field.top() >= body.top() && field.bottom() <= body.bottom()
+    };
+    assert!(!inside(&mut cx));
+    let shown = (0..12).any(|_| {
+        let keystroke = Keystroke::parse("tab").unwrap();
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        settle(&mut cx);
+        cx.simulate_event(KeyUpEvent { keystroke });
+        settle(&mut cx);
+        inside(&mut cx)
+    });
+    assert!(shown);
+}
+
 #[test]
 fn elicitation_card_checkboxes_and_buttons_are_accessible() {
     let t = FixturePrompts::new("s1");

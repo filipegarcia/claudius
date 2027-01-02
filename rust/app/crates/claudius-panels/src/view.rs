@@ -85,6 +85,9 @@ pub enum RailEvent {
     /// The cost triggers (`onOpenDetails` on the plan usage card,
     /// `onOpenCost` on the session card's metrics row).
     OpenCost,
+    /// The plan usage card's "change threshold" link
+    /// (`/settings#rate-limit-warning`, GF288).
+    OpenThreshold,
     /// The waiting permission's button (`PermissionPending`): its prompt,
     /// or (`true`) the docked card of an action auto mode blocked.
     OpenPermission(bool),
@@ -590,6 +593,15 @@ impl RailPanel {
         } else if add.chat != now {
             self.add = None;
         }
+    }
+
+    /// The rail unmounted (another page or workspace): the form goes, and
+    /// what it knew of the loops being cancelled (GF196).
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.add = None;
+        self.cancelling.clear();
+        self.refresh(cx);
+        cx.notify();
     }
 
     /// "Add" (and ⌘/Ctrl+Enter): `onAddTodos(texts)`, the form closing
@@ -1446,9 +1458,15 @@ fn plan_card(p: &PlanCard, has_usage: bool, c: &Colors, cx: &mut Context<RailPan
                     })
                     .when(*threshold, |d| {
                         d.child(
-                            lever("plan-usage-threshold", "change threshold").tooltip(tip(
-                                "Change the utilization % at which usage warnings fire",
-                            )),
+                            lever("plan-usage-threshold", "change threshold")
+                                .pressable(Role::Link, "change threshold", c.accent)
+                                .tooltip(tip(
+                                    "Change the utilization % at which usage warnings fire",
+                                ))
+                                .on_click(
+                                    cx.listener(|_, _, _, cx| cx.emit(RailEvent::OpenThreshold)),
+                                )
+                                .a11y(),
                         )
                     })
             });

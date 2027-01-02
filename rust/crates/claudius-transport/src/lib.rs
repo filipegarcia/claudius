@@ -45,6 +45,7 @@ pub mod in_process;
 pub mod lanes;
 pub mod remote;
 pub mod sse;
+pub mod writes;
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -65,6 +66,7 @@ pub use event_source::{EventSource, EventSourceEvent, EventSourceOptions, ReadyS
 pub use in_process::InProcessTransport;
 pub use lanes::Lanes;
 pub use remote::RemoteTransport;
+pub use writes::{Writes, Writing};
 
 /// What the page sees when `fetch` rejects: Chromium's text, whatever the
 /// cause (refused, reset, a URL or header `fetch` refuses).
@@ -259,6 +261,12 @@ pub trait Transport: Send + Sync + 'static {
     /// over a network that can lose a connection without a word. `None`:
     /// never.
     fn stream_idle_limit(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Counts a write that waits before it is sent, for the quit
+    /// ([`Writes`]). `send` counts by itself.
+    fn writing(&self, _method: &str, _url: &str) -> Option<Writing> {
         None
     }
 

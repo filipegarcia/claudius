@@ -1782,3 +1782,70 @@ fn the_text_boxes_are_the_ts_s() {
         ui.assert_text_box(sel, 30., 9., 7., 16.);
     }
 }
+
+/// GF319: the picker and the move prompt take the keys as they open.
+#[test]
+fn the_picker_and_the_move_prompt_take_the_keyboard_as_they_open() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    ui.click("ws-page-browse");
+    assert!(ui.read(|v| v.picker().is_some()));
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(ui.read(|v| v.picker().is_none()));
+
+    ui.data.ws.add_dir("/Users/demo/projects/claudius-next");
+    ui.type_into(Field::Root, "/Users/demo/projects/claudius-next");
+    ui.click("workspace-save");
+    assert!(ui.drawn("move-sessions-prompt"));
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(!ui.drawn("move-sessions-prompt"));
+    assert!(ui.page_requests().is_empty());
+
+    ui.click("workspace-save");
+    assert!(ui.drawn("move-sessions-prompt"));
+    let enter = gpui::Keystroke::parse("enter").unwrap();
+    ui.cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: enter.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    ui.cx.simulate_event(gpui::KeyUpEvent { keystroke: enter });
+    ui.settle();
+    assert!(!ui.drawn("move-sessions-prompt"));
+    assert_eq!(
+        ui.page_requests()[0].0,
+        format!("POST /api/workspaces/{DEMO_ID}/move-sessions")
+    );
+}
+
+/// GF320: a file Save would refuse is refused as it is picked.
+#[test]
+fn a_file_that_is_no_icon_is_refused_and_the_old_one_stays() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    ui.click("icon-kind-image");
+    ui.with(|v, _, cx| v.pick_image(png(), "logo.png", cx));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let gif = dir.join("gf320.gif");
+    std::fs::write(&gif, b"GIF89a\x01\x00\x01\x00\x00\x00\x00;").unwrap();
+    for (file, why) in [
+        (gif, "unsupported image (PNG/JPEG/WebP only)".to_owned()),
+        (
+            dir.join("gf320-gone.png"),
+            "couldn\u{2019}t read gf320-gone.png".to_owned(),
+        ),
+    ] {
+        ui.click("icon-choose");
+        ui.cx
+            .simulate_path_prompt_response(move |_| Some(vec![file]));
+        ui.settle();
+        let error = ui.read(|v| v.page().error.clone()).unwrap_or_default();
+        assert!(error.starts_with(&why), "{error:?}");
+        let kept = ui.read(|v| v.page().icon.pending.clone()).expect("kept");
+        assert_eq!(kept.name, "logo.png");
+    }
+    ui.with(|v, _, cx| v.pick_image(png(), "b.png", cx));
+    assert_eq!(ui.read(|v| v.page().error.clone()), None);
+}

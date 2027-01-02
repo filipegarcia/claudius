@@ -10,8 +10,8 @@ use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, FontWeight, HighlightStyle, InteractiveElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px,
+    AnyElement, App, Div, FocusHandle, FontWeight, HighlightStyle, InteractiveElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px,
 };
 
 use super::{Colors, a, h, hit, icon, step, tag};
@@ -53,6 +53,8 @@ pub fn move_sessions_prompt(
     p: &MoveSessionsPreview,
     c: &Colors,
     on: OnMove,
+    // `moveRef`: the Move button, which the host focuses as it opens.
+    confirm: Option<&FocusHandle>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -140,6 +142,7 @@ pub fn move_sessions_prompt(
                 c.foreground,
                 MoveAnswer::Move,
             )
+            .when_some(confirm, |d, f| d.track_focus(f))
             .flex()
             .items_center()
             .gap(px(4.))

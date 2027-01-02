@@ -442,6 +442,11 @@ while the frame is being drawn (`view.rs`, `Window::changed_in_draw` in
 `window.rs`), as an uncached one shows such a change in that frame.
 `crates/claudius-chat/tests/cached_chat.rs` checks it.
 
+GF614 draws a list's rows next to the shown ones without a screen reader as
+well, for a list that asks (`ListState::draw_neighbors`, `elements/list.rs`):
+Tab goes on past the rows on screen. `crates/claudius-a11y/tests/list_rows.rs`
+checks it.
+
 GF924 gives plain texts nodes (`elements/text.rs`, `elements/div.rs`,
 `window.rs`, `window/a11y.rs`): in the part of a window marked with
 `Window::with_a11y_texts`, each text drawn is a label a screen reader reads, in
@@ -775,6 +780,13 @@ Claudius GF132) tells the app when a secret starts and stops being typed
 masked input of the active window, and let go with the focus, the mask, the
 window's activation or the input. Tested in
 `claudius-composer/tests/masked_fields.rs`.
+
+GF616: a code block's long lines scroll sideways, as the web's `<pre>` does.
+`CodeBlock::render` (`src/text/node.rs`) lays its text out unwrapped in the
+tables' `horizontal_scroll_area` when its style's `overflow.x` is `Scroll`;
+any other style wraps as before. `reveal_sideways` scrolls these areas to what a
+`reveal_range` asks for inside them. Tested in
+`claudius-chat/tests/code_block_view.rs` and `find_boxes.rs`.
 
 ### Files
 

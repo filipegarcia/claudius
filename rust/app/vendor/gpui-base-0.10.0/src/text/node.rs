@@ -12,7 +12,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, IsZero as _, LayoutId, ObjectFit, Overflow,
     ParentElement, Pixels, Point, Refineable as _, Rems, ScrollHandle, SharedString, SharedUri,
     StatefulInteractiveElement, StyleRefinement, Styled, StyledImage as _, TextStyleRefinement,
-    WhiteSpace, Window, div, img, prelude::FluentBuilder as _, px, relative, rems,
+    WhiteSpace, Window, div, img, point, prelude::FluentBuilder as _, px, relative, rems,
 };
 use markdown::mdast;
 
@@ -2527,6 +2527,33 @@ impl PartialEq for CodeBlock {
     }
 }
 
+/// Claudius GF616: for the content of a [`horizontal_scroll_area`]: scrolls
+/// `handle` so that what a reveal asks for inside it is in view, and passes
+/// the request on from where it stands then.
+fn reveal_sideways(
+    handle: &ScrollHandle,
+) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
+    let handle = handle.clone();
+    move |_, window, cx| {
+        let Some(mut hit) = window.take_autoscroll() else {
+            return;
+        };
+        let (view, old) = (handle.bounds(), handle.offset());
+        let inside = hit.top() < view.bottom() && hit.bottom() > view.top();
+        if inside && (hit.left() < view.left() || hit.right() > view.right()) {
+            let to = view.left() + (view.size.width - hit.size.width) / 2.;
+            let x = (old.x + to - hit.left()).clamp(-handle.max_offset().x, px(0.));
+            if x != old.x {
+                handle.set_offset(point(x, old.y));
+                hit.origin.x += x - old.x;
+                // Drawn there in the next frame.
+                window.defer(cx, |window, _| window.refresh());
+            }
+        }
+        window.request_autoscroll(hit);
+    }
+}
+
 impl CodeBlock {
     /// Get the language of the code block.
     pub fn lang(&self) -> Option<SharedString> {
@@ -2724,6 +2751,54 @@ impl CodeBlock {
                     .child(lang)
             });
 
+        let code = Inline::new(
+            self.state.clone(),
+            vec![],
+            fade_highlights(
+                node_cx
+                    .code_block_highlighter
+                    .as_ref()
+                    .map(|highlighter| self.highlighted_styles(highlighter))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(range, style)| (range, InlineHighlight::from(style)))
+                    .collect(),
+                node_cx.stream_fades(leaf_key),
+            ),
+            node_cx.link_click_handler.clone(),
+        )
+        .range_backgrounds(node_cx.range_backgrounds(leaf_key).to_vec())
+        .reveal(node_cx.reveal_at(leaf_key, 0, self.code().len()));
+        // Claudius GF616: `style.code_block`'s `overflow.x` set to
+        // `Overflow::Scroll` keeps each line on one row and scrolls the code
+        // sideways inside the block's padding, as a table does.
+        let scroll_x = matches!(style.code_block().overflow.x, Some(Overflow::Scroll));
+        let code = if scroll_x {
+            let scroll_handle = window
+                .use_keyed_state(
+                    block_element_id("codeblock-scroll-x", self.span, options.ix),
+                    cx,
+                    |_, _| ScrollHandle::default(),
+                )
+                .read(cx)
+                .clone();
+            horizontal_scroll_area(
+                block_element_id("codeblock-x", self.span, options.ix),
+                &scroll_handle,
+                &StyleRefinement::default().flex(),
+                div()
+                    .on_children_prepainted(reveal_sideways(&scroll_handle))
+                    .debug_selector(|| "codeblock-track".into())
+                    .flex_none()
+                    .min_w_full()
+                    .whitespace_nowrap()
+                    .child(code),
+            )
+            .into_any_element()
+        } else {
+            code.into_any_element()
+        };
+
         let block = div()
             .w_full()
             .min_w_0()
@@ -2742,30 +2817,12 @@ impl CodeBlock {
             .line_height(relative(1.6))
             .relative()
             .refine_style(&style.code_block())
+            .when(scroll_x, |this| this.overflow_x_hidden())
             // The frame draws them.
             .when(node_cx.code_block_frame.is_some(), |this| {
                 this.border_0().rounded_none()
             })
-            .child(
-                Inline::new(
-                    self.state.clone(),
-                    vec![],
-                    fade_highlights(
-                        node_cx
-                            .code_block_highlighter
-                            .as_ref()
-                            .map(|highlighter| self.highlighted_styles(highlighter))
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|(range, style)| (range, InlineHighlight::from(style)))
-                            .collect(),
-                        node_cx.stream_fades(leaf_key),
-                    ),
-                    node_cx.link_click_handler.clone(),
-                )
-                .range_backgrounds(node_cx.range_backgrounds(leaf_key).to_vec())
-                .reveal(node_cx.reveal_at(leaf_key, 0, self.code().len())),
-            );
+            .child(code);
         let actions = node_cx.code_block_actions.clone().map(|actions| {
             div()
                 .id("actions")
@@ -4387,7 +4444,12 @@ impl BlockNode {
                 // shrink-to-fit (their text wrapping), the definite
                 // `w(min_total_w)` keeps the floors once they are reached,
                 // letting the track exceed the viewport and scroll.
-                div().min_w_full().w(px(min_total_w)).children(rows),
+                div()
+                    .on_children_prepainted(reveal_sideways(&scroll_handle))
+                    .debug_selector(|| "table-track".into())
+                    .min_w_full()
+                    .w(px(min_total_w))
+                    .children(rows),
             )
             .into_any_element()
         } else {

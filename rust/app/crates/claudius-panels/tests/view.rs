@@ -716,6 +716,10 @@ fn a_loop_cancels() {
     // A second click can't send twice.
     o.rail.update(o.cx, |r, cx| r.cancel_loop("c1", cx));
     assert_eq!(chat.held().len(), 1);
+    // Back on the page, it can be tried again (GF196).
+    o.rail.update(o.cx, |r, cx| r.leave(cx));
+    settle(o.cx);
+    assert!(drawn(o.cx, "scheduled-loop-cancel-c1"));
 
     // The agent ran CronDelete.
     update(&chat, |s| {
@@ -1020,6 +1024,10 @@ fn the_plan_usage_bars() {
     // "/model sonnet".
     click(o.cx, "plan-usage-sonnet");
     assert_eq!(posted(&chat, "model").len(), 1);
+
+    // "change threshold" asks for Settings (GF288).
+    click(o.cx, "plan-usage-threshold");
+    assert!(o.events.lock().unwrap().contains(&RailEvent::OpenThreshold));
 
     // Minimize: one line, remembered.
     click(o.cx, "plan-usage-minimize");

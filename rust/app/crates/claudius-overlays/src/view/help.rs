@@ -121,6 +121,20 @@ impl HelpOverlayView {
         }
     }
 
+    /// The session's commands and skills, as [`HelpModel::set_sdk`].
+    pub fn set_sdk(
+        &mut self,
+        commands: Vec<String>,
+        skills: Vec<String>,
+        hidden: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        if let HelpContent::Commands(m) = &mut self.content {
+            m.set_sdk(commands, skills, hidden);
+            cx.notify();
+        }
+    }
+
     /// The session's rich command list arrived (`useSdkCommands`).
     pub fn set_rich_commands(&mut self, rich: Option<Vec<SdkCommandInfo>>, cx: &mut Context<Self>) {
         if let HelpContent::Commands(m) = &mut self.content {

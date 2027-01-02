@@ -20,7 +20,10 @@
 //! - [`RailEvent::OpenCost`]: the plan usage card's "Details" button and
 //!   the session card's metrics row (`setOverlay("cost")`): the `/cost`
 //!   overlay (U10d2, U28b).
+//! - [`RailEvent::OpenThreshold`]: the plan usage card's "change threshold":
+//!   Settings, at its rate-limit section (GF288).
 
+use claudius_chat::rate_limit::THRESHOLD_HREF;
 use claudius_panels::{BashViewerEvent, BashViewerView, RailEvent};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, IntoElement as _, Subscription,
@@ -57,6 +60,7 @@ pub(crate) fn on_link(
         RailEvent::OpenCost => {
             shell.open_named_overlay("cost", window, cx);
         }
+        RailEvent::OpenThreshold => shell.open_url(THRESHOLD_HREF, cx),
         RailEvent::OpenPermission(docked) => {
             if let Some(p) = shell.prompt_tab().and_then(|t| shell.chat_prompts(&t)) {
                 p.focus_permission(*docked, window, cx);

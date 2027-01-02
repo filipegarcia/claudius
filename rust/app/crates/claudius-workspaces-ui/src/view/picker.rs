@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_dialog::FocusLoan;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
@@ -48,6 +49,9 @@ pub struct DirectoryPicker {
     theme: ThemeName,
     focus: FocusHandle,
     tcc_focus: FocusHandle,
+    /// What had the focus before the first frame took it (GF319).
+    loan: Option<FocusLoan>,
+    drawn: bool,
     name_input: Option<(Entity<InputState>, Subscription)>,
     /// The row a click last opened: a double-click's second press picks it
     /// (`onDoubleClick`), whatever the opened listing put under the pointer.
@@ -73,6 +77,8 @@ impl DirectoryPicker {
             theme,
             focus: cx.focus_handle(),
             tcc_focus: cx.focus_handle(),
+            loan: None,
+            drawn: false,
             name_input: None,
             opened_by_click: None,
         };
@@ -160,18 +166,30 @@ impl DirectoryPicker {
     /// "Pick this folder".
     pub fn pick_current(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.model.pick() {
-            cx.emit(PickerEvent::Pick(p));
+            self.done(PickerEvent::Pick(p), cx);
         }
     }
 
+    /// The picker closes: its host drops it.
+    fn done(&mut self, ev: PickerEvent, cx: &mut Context<Self>) {
+        if let Some(loan) = self.loan.take() {
+            loan.give_back_later(cx);
+        }
+        cx.emit(ev);
+    }
+
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
-        cx.emit(PickerEvent::Cancel);
+        self.done(PickerEvent::Cancel, cx);
     }
 
     /// The New-folder field, made when the row opens.
     fn ensure_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.model.creating {
-            self.name_input = None;
+            if let Some((i, _)) = self.name_input.take()
+                && i.focus_handle(cx).is_focused(window)
+            {
+                window.focus(&self.focus, cx);
+            }
             return;
         }
         if self.name_input.is_some() {
@@ -200,7 +218,15 @@ impl DirectoryPicker {
 
 impl Render for DirectoryPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.drawn {
+            self.drawn = true;
+            self.loan = Some(FocusLoan::take(&self.focus, window, cx));
+        }
         self.ensure_input(window, cx);
+        // The heads-up closed with the focus: it goes back to the picker.
+        if self.model.pending_tcc.is_none() && self.tcc_focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
         let c = Colors::of(self.theme);
         let this = cx.entity().downgrade();
         let on_close: claudius_overlays::view::frame::Handler = Rc::new(move |_, cx| {
@@ -252,7 +278,7 @@ impl Render for DirectoryPicker {
                             && this.model.target.as_deref() == Some(p.as_str())
                         {
                             cx.stop_propagation();
-                            cx.emit(PickerEvent::Pick(p));
+                            this.done(PickerEvent::Pick(p), cx);
                         }
                     })),
             )

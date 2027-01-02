@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, rows};
+use claudius_a11y::{A11yExt as _, ListRows, Pressable as _, Role, rows};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -46,7 +46,7 @@ pub struct TranscriptViewerOverlayView {
     shown: Vec<usize>,
     /// Their place when there are too many to build them all in each draw
     /// (GF886).
-    list: ListState,
+    list: ListRows,
     raw: SharedString,
     _subs: Vec<Subscription>,
 }
@@ -65,7 +65,7 @@ impl TranscriptViewerOverlayView {
             if matches!(ev, InputEvent::Change) {
                 let q = input.read(cx).value().to_string();
                 this.model.set_query(q);
-                this.filter();
+                this.filter(cx);
                 cx.notify();
             }
         });
@@ -77,17 +77,17 @@ impl TranscriptViewerOverlayView {
             colors: Colors::of(theme),
             input,
             shown: Vec::new(),
-            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            list: ListRows::new(ListState::new(0, ListAlignment::Top, px(600.))),
             _subs: vec![sub],
         };
-        this.filter();
+        this.filter(cx);
         this
     }
 
-    fn filter(&mut self) {
+    fn filter(&mut self, cx: &App) {
         let shown = self.model.filtered_rows();
         self.shown = shown.into_iter().map(|(i, _)| i).collect();
-        self.list.reset(self.shown.len());
+        self.list.reset(self.shown.len(), cx);
     }
 
     pub fn model(&self) -> &TranscriptViewerModel {
@@ -114,13 +114,13 @@ impl TranscriptViewerOverlayView {
         self.input
             .update(cx, |s, cx| s.set_value(query.to_owned(), window, cx));
         self.model.set_query(query);
-        self.filter();
+        self.filter(cx);
         cx.notify();
     }
 
     pub fn set_role_filter(&mut self, filter: RoleFilter, cx: &mut Context<Self>) {
         self.model.set_role_filter(filter);
-        self.filter();
+        self.filter(cx);
         cx.notify();
     }
 
@@ -158,12 +158,12 @@ impl TranscriptViewerOverlayView {
 
     /// Item `ix` of the list, with the column's padding and gap.
     fn item(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        div()
+        let item = div()
             .px(px(16.))
             .pt(px(14.))
             .when(ix + 1 == self.shown.len(), |d| d.pb(px(14.)))
-            .children(self.shown.get(ix).map(|i| self.render_row(*i, cx)))
-            .into_any_element()
+            .children(self.shown.get(ix).map(|i| self.render_row(*i, cx)));
+        self.list.row(ix, item).into_any_element()
     }
 
     fn render_row(&self, idx: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -563,7 +563,8 @@ impl Render for TranscriptViewerOverlayView {
 
         let long = !show_raw && self.shown.len() > rows::ALL;
         let body_content: AnyElement = if long {
-            list(self.list.clone(), cx.processor(Self::item))
+            self.list.follow_focus(window, cx);
+            list(self.list.state().clone(), cx.processor(Self::item))
                 .size_full()
                 .into_any_element()
         } else if show_raw {
@@ -605,7 +606,7 @@ impl Render for TranscriptViewerOverlayView {
         } else {
             body.flex_1().overflow_y_scroll().px(px(16.)).py(px(14.))
         };
-        let body = body.child(body_content);
+        let body = body.child(body_content).a11y().keyboard_scroll(c.accent);
 
         let this = cx.entity().downgrade();
         let on_close = Rc::new(move |_: &mut Window, cx: &mut App| {

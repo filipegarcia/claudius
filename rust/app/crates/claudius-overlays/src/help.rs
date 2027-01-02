@@ -93,6 +93,21 @@ impl HelpModel {
         self
     }
 
+    /// The session's commands and skills changed under the open overlay
+    /// (GF290): the filter and the topic stay.
+    pub fn set_sdk(
+        &mut self,
+        commands: Vec<String>,
+        skills: Vec<String>,
+        hidden: Option<&'static str>,
+    ) {
+        self.sdk_slash_commands = commands;
+        self.sdk_skills = skills;
+        self.hidden = hidden;
+        let rich = self.rich.take();
+        self.set_rich(rich);
+    }
+
     /// The rich command list arrived (`useSdkCommands`); `None` while it
     /// loads or when the fetch failed.
     pub fn set_rich(&mut self, rich: Option<Vec<SdkCommandInfo>>) {

@@ -949,10 +949,10 @@ fn a_refused_toggle_shows_its_error_until_a_toggle_succeeds() {
             after: After::Toggled
         }]
     );
-    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    assert_eq!(p.toggle_error.as_deref(), Some("lost"));
     // A plain read doesn't clear it (the parse error didn't change).
     p.list_settled(CWD, Ok(p_listing(&p)), After::Nothing);
-    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    assert_eq!(p.toggle_error.as_deref(), Some("lost"));
     // The toggle's read does, whatever it answered.
     p.list_settled(CWD, Err("HTTP 500".into()), After::Toggled);
     assert_eq!(p.toggle_error, None);
@@ -1240,13 +1240,14 @@ fn a_catalog_install_sends_its_ref_and_shows_sending_until_any_answer() {
         p.install_from_catalog("x@y").is_empty(),
         "disabled while sending"
     );
-    // A refusal is dropped (the result is ignored), "Sending…" goes.
+    // A refusal says so, by its plugin, and "Sending…" goes.
     assert!(
         p.install_settled(Origin::Catalog, Reply::Failed("nope".into()))
             .is_empty()
     );
     assert_eq!(p.installing, None);
-    assert_eq!(p.status, None);
+    let status = p.status.clone().unwrap();
+    assert_eq!((status.ok, status.msg.as_str()), (false, "x@y: nope"));
     p.install_from_catalog("x@y");
     assert_eq!(p.install_settled(Origin::Catalog, Reply::Ok).len(), 3);
     assert_eq!(p.installing, None);
