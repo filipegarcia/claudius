@@ -37,7 +37,7 @@ use std::sync::Arc;
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::{
     Context, FocusHandle, KeyDownEvent, Pixels, ScrollDelta, ScrollEvent, ScrollHandle,
-    Subscription, Task, Window, point, px,
+    Subscription, Task, Window, px,
 };
 
 use crate::motion::{C_INDEX, GLYPH_STEP, OsMotion, next_glyph, should_force_reduced_motion};
@@ -89,7 +89,8 @@ pub(crate) struct OverflowFocus {
     pub(crate) first: FocusHandle,
 }
 
-/// Horizontal scroll state for the scrollable session tab strip (`SessionTabs.tsx`).
+/// Scroll state, along its axis, of the session tab strip (`SessionTabs.tsx`):
+/// `view_left` and `view_width` are a column's top and height.
 #[derive(Default)]
 pub(crate) struct TabStripScroll {
     pub(crate) handle: ScrollHandle,
@@ -101,6 +102,10 @@ pub(crate) struct TabStripScroll {
     pub(crate) last_active: Option<String>,
     pub(crate) fade_left: bool,
     pub(crate) fade_right: bool,
+    /// The state is the column's.
+    pub(crate) vertical: bool,
+    /// Each tab's measured height in the column.
+    pub(crate) heights: BTreeMap<String, f32>,
 }
 
 /// The chrome's state on the shell.
@@ -487,17 +492,17 @@ impl Shell {
         }
         let tabs = self.strip_ids();
         let mut changed = self.chrome.pointer.moved(pos, &tabs);
-        // Drag-to-edge auto-scroll on the horizontal strip: when dragging a tab
-        // near either end of the viewport, nudge scroll_x so off-screen slots
-        // become reachable.
-        if self.chrome.pointer.drag().is_some()
-            && !self.tab_placement().vertical()
-            && self.chrome.tab_scroll.view_width > 0.
-        {
+        // Drag-to-edge auto-scroll: when dragging a tab near either end of
+        // the viewport, nudge scroll_x so off-screen slots become reachable.
+        if self.chrome.pointer.drag().is_some() && self.chrome.tab_scroll.view_width > 0. {
             let view_start = self.chrome.tab_scroll.view_left;
             let view_end = view_start + self.chrome.tab_scroll.view_width;
             let step = crate::tabs::edge_auto_scroll_step(
-                pos.0,
+                if self.tab_placement().vertical() {
+                    pos.1
+                } else {
+                    pos.0
+                },
                 view_start,
                 view_end,
                 crate::tabs::EDGE_SCROLL_ZONE_PX,
@@ -551,7 +556,7 @@ impl Shell {
     /// Marks `manual_scroll = true` so active-tab auto-scroll pauses until
     /// another tab is selected.
     pub fn scroll_tab_strip_by(&mut self, delta: f32, cx: &mut Context<Self>) {
-        if self.tab_placement().vertical() || delta == 0. {
+        if delta == 0. {
             return;
         }
         let max_scroll =
@@ -560,10 +565,6 @@ impl Shell {
         self.chrome.tab_scroll.manual_scroll = true;
         if (next - self.chrome.tab_scroll.scroll_x).abs() > 0.01 {
             self.chrome.tab_scroll.scroll_x = next;
-            self.chrome
-                .tab_scroll
-                .handle
-                .set_offset(point(px(-next), px(0.)));
             self.refit();
             cx.notify();
         }
@@ -579,15 +580,20 @@ impl Shell {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tab_placement().vertical() {
-            return;
-        }
         // GPUI ScrollDelta uses negative y/x for scrolling towards the end
         // (down / right); negate to match DOM WheelEvent sign conventions.
         let (dom_dx, dom_dy, delta_mode) = match e.delta {
             ScrollDelta::Pixels(p) => (-f32::from(p.x), -f32::from(p.y), 0u8),
             ScrollDelta::Lines(p) => (-p.x, -p.y, 1u8),
         };
+        let unit = if delta_mode == 1 { 16. } else { 1. };
+        if self.tab_placement().vertical() {
+            if !e.modifiers.control && dom_dy != 0. {
+                self.scroll_tab_strip_by(dom_dy * unit, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         let page = self.chrome.tab_scroll.view_width.max(1.);
         if let Some(dx) = crate::tabs::wheel_to_horizontal_delta(
             dom_dx,
@@ -599,7 +605,6 @@ impl Shell {
             self.scroll_tab_strip_by(dx, cx);
             cx.stop_propagation();
         } else if !e.modifiers.control && dom_dx != 0. {
-            let unit = if delta_mode == 1 { 16. } else { 1. };
             self.scroll_tab_strip_by(dom_dx * unit, cx);
             cx.stop_propagation();
         }
@@ -698,7 +703,7 @@ pub(crate) fn on_key(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    if shell.state.on_chat() && shell.main_overlay_kind().is_none() {
+    if shell.state.on_chat() && shell.main_overlay_kind().is_none() && !shell.confirm_open(cx) {
         let at = PaneId::from(shell.focused_pane());
         let open = shell.transcript_search_open() && shell.transcript_search_pane() == at;
         if let Some(key) = find_key(e, open)

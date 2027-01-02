@@ -2831,14 +2831,20 @@ impl Shell {
             self.strip_width = w;
             changed = true;
         }
+        let vertical = self.tab_placement().vertical();
         for (id, w) in widths {
-            if w > 0.
-                && self
-                    .tab_widths
-                    .get(&id)
-                    .is_none_or(|old| (old - w).abs() > 0.5)
-            {
-                self.tab_widths.insert(id, w);
+            let heights = &mut self.chrome.tab_scroll.heights;
+            let old = if vertical {
+                heights.get(&id)
+            } else {
+                self.tab_widths.get(&id)
+            };
+            if w > 0. && old.is_none_or(|old| (old - w).abs() > 0.5) {
+                if vertical {
+                    heights.insert(id, w);
+                } else {
+                    self.tab_widths.insert(id, w);
+                }
                 changed = true;
             }
         }
@@ -2847,18 +2853,18 @@ impl Shell {
         }
     }
 
-    /// Recomputes the horizontal strip's scroll position, edge fades, and
+    /// Recomputes the strip's scroll position along its axis, edge fades, and
     /// out-of-view tab ids (the overflow chevron's jump list); returns whether
     /// any of them changed.
     pub(crate) fn refit(&mut self) -> bool {
-        // The column scrolls vertically: no tab hides behind the chevron.
-        if self.tab_placement().vertical() {
+        let vertical = self.tab_placement().vertical();
+        if self.chrome.tab_scroll.vertical != vertical {
+            // Another axis: nothing measured holds, and the active tab shows.
             let s = &mut self.chrome.tab_scroll;
-            let changed = !self.hidden.is_empty() || s.fade_left || s.fade_right;
-            self.hidden.clear();
-            s.fade_left = false;
-            s.fade_right = false;
-            return changed;
+            s.vertical = vertical;
+            s.view_width = 0.;
+            s.scroll_x = 0.;
+            s.manual_scroll = false;
         }
         let (tabs, active) = match self.state.chat_workspace() {
             Some(ws) => match self.state.strip(&ws.id) {
@@ -2869,7 +2875,7 @@ impl Shell {
         };
         let view_width = if self.chrome.tab_scroll.view_width > 0. {
             self.chrome.tab_scroll.view_width
-        } else if self.strip_width > 0. {
+        } else if !vertical && self.strip_width > 0. {
             (self.strip_width - crate::tabs::TRAILER_PX).max(0.)
         } else {
             0.
@@ -2886,19 +2892,21 @@ impl Shell {
             return changed;
         }
 
-        // Lay out all tabs horizontally (`gap(1px)`) to compute content width
+        // Lay out all tabs (`gap(1px)` in the top strip) to compute content width
         // and each tab's `[start, start + size)` along the scroll axis.
         let mut cursor = 0.0f32;
         let mut items: Vec<(&str, f32, f32)> = Vec::with_capacity(tabs.len());
         for (i, id) in tabs.iter().enumerate() {
-            if i > 0 {
+            if i > 0 && !vertical {
                 cursor += 1.0;
             }
-            let w = self
-                .tab_widths
-                .get(id)
-                .copied()
-                .unwrap_or(crate::tabs::UNMEASURED_PX);
+            let w = if vertical {
+                let heights = &self.chrome.tab_scroll.heights;
+                heights.get(id).copied().unwrap_or(32.)
+            } else {
+                let w = self.tab_widths.get(id).copied();
+                w.unwrap_or(crate::tabs::UNMEASURED_PX)
+            };
             items.push((id.as_str(), cursor, w));
             cursor += w;
         }
@@ -2936,8 +2944,13 @@ impl Shell {
         s.scroll_x = scroll_x;
         s.fade_left = fade_left;
         s.fade_right = fade_right;
+        let (x, y) = if vertical {
+            (0., -scroll_x)
+        } else {
+            (-scroll_x, 0.)
+        };
         s.handle
-            .set_offset(gpui_kit::point(gpui_kit::px(-scroll_x), gpui_kit::px(0.)));
+            .set_offset(gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)));
         self.hidden = hidden;
         changed
     }
