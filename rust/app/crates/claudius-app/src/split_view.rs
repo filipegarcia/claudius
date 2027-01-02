@@ -151,6 +151,9 @@ pub(crate) struct SplitPaneState {
     /// True while a freshly opened split (with no second tab) is booting a new
     /// session on its own [`LiveChat`].
     pub(crate) new_pending: bool,
+    /// The session the status line's Clear left: its tab goes once the new
+    /// one is here.
+    pub(crate) cleared: Option<String>,
     /// The main pane's only tab, on its way here: until the main pane has its
     /// new session, both would show it (GF521).
     pub(crate) moving: Option<String>,
@@ -205,6 +208,7 @@ impl SplitPaneState {
             l.set_chat(None);
         }
         self.status.set_chat(None);
+        self.cleared = None;
         self.new_pending = false;
         self.moving = None;
         self.claim = None;
@@ -644,6 +648,7 @@ impl Shell {
         {
             let seq = slot.chat.switch_to(&id);
             slot.sync.switching(seq);
+            self.split.cleared = None;
         }
     }
 
@@ -712,6 +717,14 @@ impl Shell {
                     self.store.set_split_session(ws, Some(&id));
                     let effects = self.state.add_split_tab(ws, &id);
                     self.run(effects, cx);
+                    let main = self.chat_tab();
+                    if let Some(old) = self.split.cleared.take()
+                        && old != id
+                        && main.as_ref() != Some(&old)
+                    {
+                        let effects = self.state.drop_tab(&old);
+                        self.run(effects, cx);
+                    }
                 }
                 if let Some(l) = &self.split.live_transcripts {
                     l.changed();

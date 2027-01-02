@@ -455,9 +455,9 @@ impl Shell {
         self.clear_confirmed_in(PaneId::Main, window, cx);
     }
 
-    /// [`Self::clear_confirmed`] in `at`, whose window is `window`. Off the
-    /// main pane the cleared session keeps its tab, as after a typed
-    /// `/clear`.
+    /// [`Self::clear_confirmed`] in `at`, whose window is `window`. The split
+    /// pane's tab goes once its new session is here; a pop-out has no tabs,
+    /// and the main window's stay.
     pub(crate) fn clear_confirmed_in(
         &mut self,
         at: PaneId,
@@ -471,9 +471,13 @@ impl Shell {
         composer.update(cx, |c, cx| c.clear_session(window, cx));
         if let Some(old) = old {
             self.mark_session_read(&old, cx);
-            if at == PaneId::Main {
-                let effects = self.state.drop_tab(&old);
-                self.run(effects, cx);
+            match at {
+                PaneId::Main => {
+                    let effects = self.state.drop_tab(&old);
+                    self.run(effects, cx);
+                }
+                PaneId::Split => self.split.cleared = Some(old),
+                PaneId::Window(_) => {}
             }
         }
         cx.notify();

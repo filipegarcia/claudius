@@ -141,7 +141,15 @@ impl StatusTarget for LiveStatus {
                 let unsent = self.inner.lock().unwrap().unsent.clone();
                 chat.tell_or(&id, move |s, env| f(s, env), unsent)
             }
-            None => chat.act(move |s, env| f(s, env)),
+            None => {
+                // No session yet, as while it opens: nothing would be made
+                // of it, so the page says so (GF386).
+                let unsent = self.inner.lock().unwrap().unsent.clone();
+                if let Some(n) = unsent.filter(|_| chat.state().resting_id.is_none()) {
+                    return n.send();
+                }
+                chat.act(move |s, env| f(s, env))
+            }
         };
     }
 

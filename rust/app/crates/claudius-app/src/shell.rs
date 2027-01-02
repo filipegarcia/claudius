@@ -1024,7 +1024,7 @@ impl Shell {
     }
 
     /// The status line of `at`, while it shows a session.
-    pub(crate) fn pane_status(
+    pub fn pane_status(
         &self,
         at: PaneId,
         cx: &App,

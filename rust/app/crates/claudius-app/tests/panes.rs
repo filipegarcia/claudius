@@ -36,6 +36,7 @@ use claudius_notifications::fixture::{FixtureNotificationsData, row as note};
 use claudius_overlays::{OverlaySources, TransportOverlayData};
 use claudius_prompts::target::samples;
 use claudius_settings::TransportSettingsData;
+use claudius_status::picker::Pick;
 use claudius_status::view::Popup;
 use gpui::{
     Entity, ExternalPaths, FileDropEvent, Focusable as _, TestAppContext, VisualTestContext,
@@ -1415,6 +1416,103 @@ fn a_pop_out_warns_of_its_own_context() {
     warns_of_its_own_context(&server, &shell, &mut own_cx, own);
 }
 
+/// A message of `at`'s chat, `ago` ms old, as all it holds.
+fn holds_a_message(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: PaneId, ago: f64) {
+    let chat = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap().chat.unwrap());
+    wait(cx, "the chat read", |_| {
+        let s = chat.state();
+        s.ready && !s.replaying && !s.pending
+    });
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as f64;
+    let message = serde_json::from_value(json!({
+        "uuid": "old",
+        "role": "assistant",
+        "blocks": [{"kind": "text", "text": "hi"}],
+        "createdAt": now - ago,
+    }));
+    let message = Arc::new(message.unwrap());
+    chat.act(move |s, _| {
+        s.messages = vec![message];
+        Vec::new()
+    });
+    settle(cx);
+}
+
+/// The split pane, and a pop-out: each with B in it.
+fn each_pane(
+    server: &Gated,
+    f: impl Fn(&Entity<Shell>, &mut VisualTestContext, &mut VisualTestContext, PaneId),
+) {
+    for window in [false, true] {
+        let mut app = app();
+        let (_data, shell, cx) = split(&mut app, server);
+        if window {
+            let (own, mut own_cx) = pop_out(&shell, cx, B);
+            wake(&shell, &mut own_cx, own, B);
+            f(&shell, cx, &mut own_cx, own);
+        } else {
+            let mut own = cx.clone();
+            f(&shell, cx, &mut own, PaneId::Split);
+        }
+    }
+}
+
+/// GF1125: an old, large session offers its summary in its own pane.
+#[test]
+fn each_pane_offers_its_own_summary() {
+    let server = Gated::new();
+    nearly_full(&server);
+    each_pane(&server, |shell, _, own, at| {
+        let before = server.inputs(B).iter().filter(|t| *t == "/compact").count();
+        holds_a_message(shell, own, at, 3. * 3_600_000.);
+        wait(own, "the offer", |cx| {
+            cx.debug_bounds("resume-summary-offer").is_some()
+        });
+        click(own, "resume-summary-compact");
+        wait(own, "the compaction", |_| {
+            server.inputs(B).iter().filter(|t| *t == "/compact").count() == before + 1
+        });
+        assert!(own.debug_bounds("resume-summary-offer").is_none());
+        assert!(!server.inputs(A).iter().any(|t| t == "/compact"));
+    });
+}
+
+/// GF1125: a pane's Clear asks, then starts over in that pane alone.
+#[test]
+fn each_pane_clears_its_own_chat() {
+    let server = Gated::new();
+    each_pane(&server, |shell, cx, own, at| {
+        let tabs = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                let state = shell.read(cx).state();
+                let ws = state.chat_workspace().unwrap().id.clone();
+                state.strip(&ws).unwrap().tabs().to_vec()
+            })
+        };
+        holds_a_message(shell, own, at, 1000.);
+        for yes in [false, true] {
+            click(own, "status-line-clear");
+            settle(cx);
+            assert!(cx.read(|cx| shell.read(cx).confirm().is_some()), "{at:?}");
+            shell.update_in(cx, |s, window, cx| s.answer_confirm(yes, window, cx));
+            settle(own);
+            if !yes {
+                assert_eq!(session(shell, own, at).as_deref(), Some(B));
+            }
+        }
+        wait(own, "the new chat", |cx| {
+            live(shell, cx, at).is_some_and(|id| id.starts_with("fresh-"))
+        });
+        settle(cx);
+        assert_eq!(session(shell, cx, PaneId::Main).as_deref(), Some(A));
+        let tabs = tabs(cx);
+        assert!(tabs.iter().any(|t| t == A), "{tabs:?}");
+        if at == PaneId::Split {
+            assert!(!tabs.iter().any(|t| t == B), "{tabs:?}");
+        }
+    });
+}
+
 /// Files dropped on `at`'s transcript, and its dictation, land in its own
 /// box (GF49). `cx` is its window's.
 fn takes_drops_and_speech(
@@ -1884,7 +1982,8 @@ fn an_answer_queued_from_any_pane_is_announced() {
 #[test]
 fn a_pick_in_a_pane_whose_session_opens_is_reported() {
     for window in [false, true] {
-        for closes in [false, true] {
+        for way in ["typed", "picked", "closes"] {
+            let closes = way == "closes";
             let server = Gated::new();
             let gate = server.hold_wake(B);
             let mut app = app();
@@ -1896,7 +1995,7 @@ fn a_pick_in_a_pane_whose_session_opens_is_reported() {
                 shell.update(cx, |s, cx| s.open_in_split(B, cx));
                 (PaneId::Split, cx.clone())
             };
-            let what = format!("{at:?} closes: {closes}");
+            let what = format!("{at:?} {way}");
             wait(&mut own, "the pane's box", |cx| {
                 let pane = cx.read(|cx| shell.read(cx).pane(at, cx).unwrap());
                 cx.read(|cx| {
@@ -1928,7 +2027,14 @@ fn a_pick_in_a_pane_whose_session_opens_is_reported() {
                 assert_eq!(picks(), 0, "{what}");
                 continue;
             }
-            say(&shell, &mut own, at, pick);
+            if way == "picked" {
+                let status = own.read(|cx| shell.read(cx).pane_status(at, cx));
+                status.expect("its status line").update(&mut own, |v, cx| {
+                    v.pick(Pick::Model("claude-sonnet-5-6".into()), cx);
+                });
+            } else {
+                say(&shell, &mut own, at, pick);
+            }
             wait(&mut own, &what, |cx| {
                 toast(&shell, cx, at).as_deref() == Some(PICK_NOT_SENT)
             });
