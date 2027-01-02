@@ -135,8 +135,9 @@ async fn a_turn_elsewhere_restarts_the_cli_once() {
         assert_eq!(answer["queued"], json!(false));
         let next = live(&c);
         assert!(!Arc::ptr_eq(&before, &next), "{by:?}");
-        assert!(c.argv().contains("--resume"));
         sent(&c, 3 + 2 * n).await;
+        // Its reply is there, so it has written its own argv.
+        assert!(c.argv().contains("--resume"));
         c.send("and on").await;
         sent(&c, 4 + 2 * n).await;
         assert!(same(&c, &next), "{by:?}");
