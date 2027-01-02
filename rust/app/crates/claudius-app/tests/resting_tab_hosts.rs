@@ -569,3 +569,156 @@ fn an_empty_restored_tabs_suggestions_work() {
     wait(cx, "the prompt", |_| server.inputs(A) == ["my own"]);
     assert_eq!(starts(&server), [resumed(A)]);
 }
+
+/// Lists A and B as sessions the server has.
+fn lists_both(server: &Gated) {
+    server.answer(|r| {
+        let list = r.method == "GET" && r.url.split('?').next() == Some("/api/sessions");
+        list.then(|| {
+            let row = |id| json!({"id": id, "status": "idle"});
+            (200, json!([row(A), row(B)]))
+        })
+    });
+}
+
+/// GF327: with both awake on the server, and with both only on disk.
+#[test]
+fn back_and_forward_switch_the_chat() {
+    for held in [false, true] {
+        let server = server(None);
+        if held {
+            lists_both(&server);
+        }
+        let mut app = app();
+        let (shell, cx) = open(&mut app, Data::new(&server));
+        type_in(&shell, cx, "x");
+        submit(&shell, cx);
+        awake(&shell, cx, A);
+        let link = format!("claudius://workspace/{HERE}?session={B}");
+        shell.update(cx, |s, cx| s.open_deep_links(vec![link], cx));
+        awake(&shell, cx, B);
+        for (forward, id) in [(false, A), (true, B), (false, A)] {
+            shell.update(cx, |s, cx| {
+                s.update_state(cx, |s| if forward { s.forward() } else { s.back() })
+            });
+            wait(cx, "the other chat", |cx| {
+                cx.read(|cx| {
+                    let s = shell.read(cx);
+                    let shown = s.live_chat().unwrap().shown_session();
+                    shown.as_deref() == Some(id) && box_of(s, cx).0.as_deref() == Some(id)
+                })
+            });
+            a_moment(cx);
+            let (tab, route) = cx.read(|cx| {
+                let s = shell.read(cx);
+                (s.chat_tab(), s.state().route().clone())
+            });
+            assert_eq!(tab.as_deref(), Some(id), "held: {held}");
+            let Route::Workspace {
+                page: WorkspacePage::Chat { session },
+                ..
+            } = route
+            else {
+                panic!("the chat's page")
+            };
+            assert!(
+                session.is_none() || session.as_deref() == Some(id),
+                "held: {held}, {session:?}"
+            );
+        }
+        let expected = if held {
+            vec![A, B, A, B, A]
+        } else {
+            vec![A, B]
+        };
+        let starts: Vec<String> = starts(&server).into_iter().flatten().collect();
+        assert_eq!(starts, expected, "one switch each");
+    }
+}
+
+/// GF328.
+#[test]
+fn close_all_keeps_the_chat_while_a_pinned_tab_stays() {
+    for pinned in [true, false] {
+        let server = server(None);
+        let mut app = app();
+        let (shell, cx) = open(&mut app, Data::new(&server));
+        type_in(&shell, cx, "x");
+        submit(&shell, cx);
+        awake(&shell, cx, A);
+        shell.update(cx, |s, cx| {
+            if pinned {
+                s.update_state(cx, |st| st.toggle_pin(B));
+            }
+            s.update_state(cx, |st| st.close_all_confirmed(HERE));
+        });
+        settle(cx);
+        let strip = cx.read(|cx| {
+            let strip = shell.read(cx).state().strip(HERE).unwrap();
+            strip.tabs().to_vec()
+        });
+        assert_eq!(strip, if pinned { vec![B] } else { vec![] });
+        assert_eq!(cx.debug_bounds("chat-empty").is_some(), !pinned);
+        let bound = cx.read(|cx| box_of(shell.read(cx), cx).0);
+        assert_eq!(bound.as_deref(), pinned.then_some(A));
+    }
+}
+
+/// GF385.
+#[test]
+fn a_tab_owned_elsewhere_says_so_on_every_return() {
+    let server = server(None);
+    server.answer(|r| {
+        let wake = r.url == "/api/sessions" && r.body["resume"] == A;
+        let owner = json!({"pid": 7, "host": "elsewhere", "takenAt": 1});
+        wake.then(|| (409, json!({"error": "owned", "owner": owner})))
+    });
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    type_in(&shell, cx, "x");
+    submit(&shell, cx);
+    let banner = |cx: &mut VisualTestContext, when: &str| {
+        wait(cx, when, |cx| {
+            cx.debug_bounds("tab-claim-take-over").is_some()
+        })
+    };
+    banner(cx, "the first answer");
+    tab(&shell, cx, 2);
+    wait(cx, "B", |cx| cx.debug_bounds("tab-claim-banner").is_none());
+    tab(&shell, cx, 1);
+    banner(cx, "back from B");
+    go(&shell, cx, Route::page(HERE, WorkspacePage::Git));
+    go(&shell, cx, chat_page(HERE));
+    banner(cx, "back from Git");
+    let taken = server.seen("POST", "/api/sessions");
+    assert!(taken.iter().all(|r| r.body["takeover"] != true));
+}
+
+/// GF396.
+#[test]
+fn closing_the_last_tab_resets_the_box() {
+    let server = server(None);
+    let _held = server.hold(|r| r.url.ends_with("/bash"));
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    type_in(&shell, cx, "x");
+    submit(&shell, cx);
+    awake(&shell, cx, A);
+    type_in(&shell, cx, "!sleep 60");
+    submit(&shell, cx);
+    let running = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let c = shell.read(cx).composer().unwrap();
+            c.read(cx).model().bash_running()
+        })
+    };
+    assert!(running(cx));
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.close_all_confirmed(HERE))
+    });
+    settle(cx);
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.new_tab()));
+    awake(&shell, cx, "fresh-1");
+    assert!(!running(cx));
+    assert_eq!(cx.read(|cx| box_of(shell.read(cx), cx).1), "");
+}

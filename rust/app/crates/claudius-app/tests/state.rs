@@ -92,6 +92,10 @@ impl Harness {
                     self.run(next);
                 }
                 Effect::DocumentLoad => {}
+                Effect::ShowSession(id) => {
+                    let next = self.state.select_tab(&id);
+                    self.run(next);
+                }
             }
         }
     }

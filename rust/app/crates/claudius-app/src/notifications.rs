@@ -159,7 +159,7 @@ impl Shell {
         state
             .chat_workspace()
             .and_then(|w| state.strip(&w.id))
-            .and_then(|s| s.active())
+            .and_then(|s| s.shown())
             == Some(session_id)
     }
 
@@ -327,7 +327,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let strip = chat.as_deref().and_then(|ws| state.strip(ws));
     let session = state
         .on_chat()
-        .then(|| strip.and_then(|s| s.active()).map(str::to_owned))
+        .then(|| strip.and_then(|s| s.shown()).map(str::to_owned))
         .flatten();
     let tabs: Vec<String> = strip.map(|s| s.tabs().to_vec()).unwrap_or_default();
     let names: BTreeMap<String, String> = state

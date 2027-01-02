@@ -80,6 +80,13 @@ impl TabStrip {
             .filter(|b| self.tabs.iter().any(|t| t == b))
     }
 
+    /// The session the chat page draws: the bound one, its tab closed or not
+    /// ("Close all" with pinned tabs, GF328). None with no tabs left
+    /// (ChatSurface's `openTabs.length === 0`).
+    pub fn shown(&self) -> Option<&str> {
+        self.bound().filter(|_| !self.tabs.is_empty())
+    }
+
     pub fn is_hydrated(&self) -> bool {
         self.hydrated
     }

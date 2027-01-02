@@ -231,6 +231,12 @@ pub struct Shell {
     /// Over a live chat, the mounted chat for the status line (U09a), and
     /// its view once the chat route showed it.
     live_status: Option<LiveStatus>,
+    /// A pick wasn't made ([`LiveStatus::unsent`]), and the page is yet to
+    /// say so.
+    pick_not_sent: bool,
+    /// The sessions another Claudius process had when this window last showed
+    /// them: going back to one asks again (GF385).
+    owned_elsewhere: std::collections::HashSet<String>,
     /// Without a live chat, the status line's target (U09e: the fixture's).
     pub(crate) status_target: Option<Arc<dyn claudius_status::StatusTarget>>,
     status_view: Option<Entity<claudius_status::StatusLineView>>,
@@ -607,6 +613,8 @@ impl Shell {
             cards: Default::default(),
             row_host: Default::default(),
             live_status,
+            pick_not_sent: false,
+            owned_elsewhere: Default::default(),
             status_target: None,
             status_view: None,
             live_rail,
@@ -700,6 +708,19 @@ impl Shell {
                 crate::chrome::intercept_dialog_escape(window, cx),
             ],
         };
+        if let Some(mut unsent) = shell.live_status.as_ref().map(LiveStatus::unsent) {
+            shell._tasks.push(cx.spawn(async move |this, cx| {
+                while unsent.next().await.is_some() {
+                    let told = this.update(cx, |this, cx| {
+                        this.pick_not_sent = true;
+                        cx.notify();
+                    });
+                    if told.is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
         shell.load_workspaces(cx);
         shell.load_customizations(cx);
         shell
@@ -1292,7 +1313,11 @@ impl Shell {
         crate::composer_host::sync_composer_host(self, &composer, cx);
         let tab = self.chat_tab();
         let host = self.composer_host_facts(PaneId::Main, cx);
-        let page = self.chat_page();
+        // With no tabs the page draws no box: the next one is a new one
+        // (GF396).
+        let page = self.chat_page().filter(|ws| {
+            !self.state.is_loaded(ws) || self.state.strip(ws).is_none_or(|s| !s.tabs().is_empty())
+        });
         let gone = self.take_page_gone();
         let chat_size = self.chat_size();
         composer.update(cx, |v, cx| {
@@ -1307,6 +1332,11 @@ impl Shell {
             v.set_page(page.as_deref(), window, cx);
             v.set_session(tab.as_deref(), window, cx);
         });
+        if tab.is_some() && std::mem::take(&mut self.pick_not_sent) {
+            composer.update(cx, |c, cx| {
+                c.show_toast(crate::status::PICK_NOT_SENT, cx);
+            });
+        }
     }
 
     /// A reopened question's answers go out from the box, as ChatSurface's
@@ -1817,6 +1847,10 @@ impl Shell {
     /// its overlay and the goal being typed go with it (GF193, GF194).
     fn chat_left(&mut self, cx: &mut Context<Self>) {
         self.drop_chat_overlay(cx);
+        // The split pane goes too: back on the page the main pane is the
+        // active one, and a chat that never started isn't asked for again
+        // (GF395, GF525).
+        self.split.page_left();
         if let Some(goal) = self.goal_view.clone() {
             goal.update(cx, |g, cx| g.leave(cx));
         }
@@ -1984,6 +2018,14 @@ impl Shell {
                     .detach();
                 }
                 Effect::DocumentLoad => self.apply_document_load(cx),
+                Effect::ShowSession(id) => {
+                    // One in a window of its own stays there.
+                    if self.split_session_id().as_ref() == Some(&id) {
+                        self.focus_pane(crate::split_view::SplitPaneId::Split, cx);
+                    } else if !self.detached_chats.contains(&id) {
+                        self.update_state(cx, |s| s.select_tab(&id));
+                    }
+                }
             }
         }
         let chat = self.chat_page();
@@ -2435,7 +2477,9 @@ impl Shell {
         let Some(id) = switched else {
             return;
         };
-        let held = self.is_handed_over(&id, cx) || self.is_session_held(&ws, &id);
+        let held = self.is_handed_over(&id, cx)
+            || self.owned_elsewhere.contains(&id)
+            || self.is_session_held(&ws, &id);
         let Some(slot) = self.chat.as_mut() else {
             return;
         };
@@ -2509,11 +2553,12 @@ impl Shell {
         let new_chat = self.new_chat.take().filter(|(at, _)| at == ws);
         // A session a pop-out just handed back is named: the boot would read
         // the saved tabs, and the save with it may still be on its way.
+        // So is one another process has: the boot asks for it again (GF385).
         let handed_over = self
             .state
             .strip(ws)
             .and_then(|s| s.active())
-            .filter(|id| self.is_handed_over(id, cx));
+            .filter(|id| self.is_handed_over(id, cx) || self.owned_elsewhere.contains(*id));
         let href = match (&new_chat, handed_over) {
             (Some((_, query)), _) => format!("{PAGE_ORIGIN}{}?{query}", route.pathname()),
             (None, Some(id)) => format!("{PAGE_ORIGIN}{}?session={id}", route.pathname()),
@@ -2523,7 +2568,10 @@ impl Shell {
         // A restored tab the server doesn't hold rests (U23).
         let rest = match new_chat {
             Some(_) => None,
-            None => self.state.restored_tab(ws),
+            None => self
+                .state
+                .restored_tab(ws)
+                .filter(|id| !self.owned_elsewhere.contains(id)),
         };
         let opened = match &rest {
             Some(id) => self
@@ -2589,7 +2637,16 @@ impl Shell {
         };
         match effect {
             None => {
-                if let Some(id) = slot.sync.on_snapshot(&slot.chat.snapshot()) {
+                let snap = slot.chat.snapshot();
+                // At rest the machine has none, and nothing new is known.
+                if let Some(id) = snap.state.session_id.clone() {
+                    if snap.state.is_owned_elsewhere() {
+                        self.owned_elsewhere.insert(id);
+                    } else {
+                        self.owned_elsewhere.remove(&id);
+                    }
+                }
+                if let Some(id) = slot.sync.on_snapshot(&snap) {
                     let effects = self.state.chat_bound(ws, &id);
                     self.run(effects, cx);
                 }
