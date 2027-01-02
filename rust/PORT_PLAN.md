@@ -46,7 +46,7 @@ A big-bang rewrite would mean months with nothing to test against. Instead:
 | `claudius-agents-page` (workspace `rust/app/`) | ~3.1k lines | The native Agents page (U13d): `types` (AgentFile, the labels, meta badges, search, the create rule and the template), `frontmatter` (the ported `hasIsolationWorktree` / `setIsolationWorktree`), `page::AgentsPage` (pure model), `data::AgentsData` (5 fetches) with `TransportAgentsData` / `FixtureAgentsData`, `view::AgentsScreen`. U22i: roles, names and keyboard access on `claudius-a11y`. | `app/[workspaceId]/agents/page.tsx`, `lib/client/agent-frontmatter.ts`, `components/nav/ScopeToggle.tsx` |
 | `claudius-cost` (workspace `rust/app/`) | ~3.4k lines | The native Cost page (U14a): `page::CostPage` (pure model), `format` (the JS number and date formats), `data::CostData` with `TransportCostData` / `FixtureCostData` (6 fetches), `view::CostScreen` (tiles, the `BarChart` chart, the session table, the model and loops breakdowns, the limits panel). U22i: roles, names and keyboard access on `claudius-a11y`. | `app/[workspaceId]/cost/page.tsx`, `components/cost/{CostChart,ModelBreakdown,SessionCostTable,LimitsPanel,LoopsBreakdown}.tsx`, `components/nav/ScopeToggle.tsx`, `lib/client/{useCost,useLimits,useActiveCwd}.ts` |
 | `claudius-usage` (workspace `rust/app/`) | ~5.8k lines | The native Account / Usage page (U14b): `types` (the wire shapes, the kind / auth / provider tables, the profile merge), `format` (fmtUsd as ICU rounds it, fmtAxisUsd, trailingDays, fmtDay, recharts' `getNiceTickValues`), `overview` (buildGroups, the series and range totals, the tables' order, the stacked segments), `page::UsagePage` (pure model), `data::UsageData` (11 fetches) with `TransportUsageData` / `FixtureUsageData`, `view::UsageScreen` (the hand-drawn stacked chart). R14z12c: `sign_in` (`OAuthError` and `SignInErrorText`'s split, CC 2.1.330), shared with claudius-workspaces-ui's welcome sign-in. U22i: roles, names and keyboard access on `claudius-a11y`. | `app/usage/page.tsx`, `components/cost/SpendOverview.tsx`, `lib/client/useCostOverview.ts` |
-| `claudius-schedule` (workspace `rust/app/`) | ~7k lines | The native Schedule page (U14c): `page::SchedulePage` (pure model with the clocks), `types` (Job / Run / loop readers, fmtRel / fmtUsd / activeSkip / isScheduleDue / the cadence, en-US `toLocale*`), `describe` (cronstrue 3.14 English: `describeCron`; an over-range minute or hour step (CC 2.1.334) is described in cron-parser's normalized form through `claudius_core::cron::stringify`), `data::ScheduleData` with `TransportScheduleData` / `FixtureScheduleData` (8 fetches and the run's EventSource), `view::ScheduleScreen`. U22i: roles, names and keyboard access on `claudius-a11y`. | `app/[workspaceId]/schedule/page.tsx`, `components/schedule/CronEditor.tsx`, `lib/shared/{cron,schedule-form,schedule-due,schedule-skip,session-loops}.ts`, cronstrue |
+| `claudius-schedule` (workspace `rust/app/`) | ~7k lines | The native Schedule page (U14c): `page::SchedulePage` (pure model with the clocks), `types` (Job / Run / loop readers, fmtRel / fmtUsd / activeSkip / isScheduleDue / the cadence, `toLocale*` through `claudius-locale`), `describe` (cronstrue 3.14 English: `describeCron`; an over-range minute or hour step (CC 2.1.334) is described in cron-parser's normalized form through `claudius_core::cron::stringify`), `data::ScheduleData` with `TransportScheduleData` / `FixtureScheduleData` (8 fetches and the run's EventSource), `view::ScheduleScreen`. U22i: roles, names and keyboard access on `claudius-a11y`. | `app/[workspaceId]/schedule/page.tsx`, `components/schedule/CronEditor.tsx`, `lib/shared/{cron,schedule-form,schedule-due,schedule-skip,session-loops}.ts`, cronstrue |
 | `claudius-doctor` (workspace `rust/app/`) | ~1.2k lines | The native Doctor page (U14d): `types` (the report read as the JSX reads it), `page::DoctorPage` (pure model), `data::DoctorData` (2 fetches) with `TransportDoctorData` / `FixtureDoctorData`, `view::DoctorScreen` (header, stats, Checks, Prompt audit, the deep-link scroll). U22i: roles, names and keyboard access on `claudius-a11y`. | `app/doctor/page.tsx` |
 | `claudius-release-notes` (workspace `rust/app/`) | ~1.5k lines | The native Release notes page (U14e): `notes` (isVersion, compareVersions, toReleaseNote, parseReleaseNotes, releasesInRange, decideWhatsNew, laterVersion; classifying through `claudius_core::updater::release_changelog`), `page::ReleasesPage` (pure model, labels, formatReleaseDate), `data::ReleaseNotesData` (1 fetch, a shared answer) with `TransportReleaseNotesData` / `FixtureReleaseNotesData`, `view::ReleaseNotesScreen`. U22i: roles, names and keyboard access on `claudius-a11y`. | `app/release-notes/page.tsx`, `lib/shared/release-notes.ts`, `lib/client/whats-new.ts` (useReleaseNotes, loadReleaseNotes), `components/updater/{ReleaseNoteSection,ChangelogGroups}.tsx` |
 | `claudius-files` (workspace `rust/app/`) | ~5.9k lines | The native Files page (U12c): `rules` (URLs, sizes, labels, key match, the find matchers, `languageForPath`; TS golden), `data::FilesData` with `live` / `fixture`, `model::FilesPage` (a pure state machine returning effects), `view::FilesScreen`. U22k: roles, names and keyboard access on `claudius-a11y`. R14z2d-app-recorders: `rules::ancestor_dirs` includes a trailing-`/` folder itself (CC 2.1.332); `editReplace` URLs carry `&line=N`. | `app/[workspaceId]/files/page.tsx`, `components/files/{FileTree,HighlightedEditor,BinaryFilePlaceholder,FindInFile,FindInFolder,FilePathContextMenu}.tsx`, `lib/client/{files-last-open,file-paths,key-match}.ts`, shiki's `languageForPath` |
@@ -1380,7 +1380,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Gaps: none known.
 - A return to `/usage` opens the body at the top, as the browser mounts a fresh page (U21p6: the kept scroll handle resets on a new page's first render, except an `#accounts` arrival, which the hash scroll places). Release notes, the workspace page and Cost (on a return or onto another workspace's page), Schedule's aside (U21p6a-d) and Files' aside (U21p6e) reset theirs when a new page mounts the same way, and a frame of the shown page keeps it; so do Git's changes list and console (U21p6f), the session page's transcript onto another workspace's page (U21p6k), and the Permissions and Hooks bodies, whose handles are keyed by the page's mount (U21p6i, U21p6j). `claudius-app/tests/screen_scroll.rs` checks every `#screen` route's returns by a link, by Back and onto another workspace's page (U21p6h).
 - `/usage#accounts` scrolls the Accounts section to the top of the body on arrival or on a fragment-only change (U21p4): the shell's history keeps a URL's `#fragment` beside its route (`route::fragment`, decoded as `decodeURIComponent`; `ShellState::hash`), and a hash-only change pushes an entry with no arrival effects, as Next's `onlyHashChange`.
-- Deliberate differences: the kind, AWS-auth and prefix `<select>`s are claudius-select's (U37a), 38 px tall like the page's native inputs (the TS's are 26 px), and the checkbox is drawn; `window.confirm` is an in-window dialog; `window.open` and `target=_blank` open the system browser; the chart is hand-drawn with recharts' exact ticks (bars 60% of their band capped at 24 px, not floored to whole pixels; a band tint and a card following the pointer; no grow-in animation); dates are en-US in the local zone; a non-string `error` in a refusal is shown stringified (React would throw); `title`s are GPUI tooltips; no SideNav. The on-hold notice's appeal link (R14z12c) is a run of the error box's text, so the paragraph is the Link's node and Tab stop (Enter opens it, the mouse only on the URL's words), as with the footer's dashboard link; the URL wraps at GPUI's break points (`/`, `?`) instead of `break-all`'s any character.
+- Deliberate differences: the kind, AWS-auth and prefix `<select>`s are claudius-select's (U37a), 38 px tall like the page's native inputs (the TS's are 26 px), and the checkbox is drawn; `window.confirm` is an in-window dialog; `window.open` and `target=_blank` open the system browser; the chart is hand-drawn with recharts' exact ticks (bars 60% of their band capped at 24 px, not floored to whole pixels; a band tint and a card following the pointer; no grow-in animation); dates are in the user's language (`claudius-locale`), in the local zone; a non-string `error` in a refusal is shown stringified (React would throw); `title`s are GPUI tooltips; no SideNav. The on-hold notice's appeal link (R14z12c) is a run of the error box's text, so the paragraph is the Link's node and Tab stop (Enter opens it, the mouse only on the URL's words), as with the footer's dashboard link; the URL wraps at GPUI's break points (`/`, `?`) instead of `break-all`'s any character.
 - Mirrored TS quirks: "No accounts configured" shows while the accounts load; the session's `/api/account` answer replaces `account` whole (whichever lands last wins); the active provider card's `<pre>` has the card's own background; an unknown `apiProvider` shows the default label with no card active; a failed `/api/sessions` keeps the previous session silently; a rejected switch / delete / auto-rotate changes nothing and shows nothing; the overview's `today` stays pinned across Refresh; a failed code exchange drops the flow; low-contrast amber / red text on light themes. A refused sign-in's `appealUrl` outlives later errors and `reset()`, and is linked only where the shown error contains it (R14z12c).
 
 **Native Keybindings page (U13h)**
@@ -1422,7 +1422,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 
 **Native Release notes page (U14e)**
 - Gaps: the What's new window, so "Open What's new" is a no-op (U14e1); in-process, `/release-notes.json` is the copy built in when the tree had `public/release-notes.json`; CI's native release jobs don't generate it yet (U14e3).
-- Deliberate differences: the checkbox is drawn; a paragraph's inline link is a wrapping row of text pieces; a scope pill sits beside its entry text, which wraps in its own column; no `tracking-*` letter spacing; no SideNav; the Diff `title` is a gpui-kit tooltip; dates always print en-US in local time (a date past chrono's range prints `""`); "this version" compares against the rail's `VERSION_DISPLAY`, not a computed `CLAUDIUS_VERSION`.
+- Deliberate differences: the checkbox is drawn; a paragraph's inline link is a wrapping row of text pieces; a scope pill sits beside its entry text, which wraps in its own column; no `tracking-*` letter spacing; no SideNav; the Diff `title` is a gpui-kit tooltip; dates print in the user's language in local time (a date past chrono's range prints `""`); "this version" compares against the rail's `VERSION_DISPLAY`, not a computed `CLAUDIUS_VERSION`.
 - Mirrored TS quirks: 3-part release tags are accepted; `compareVersions` treats a NaN difference (two Infinity parts) as greater and parses `"1e3"` as 1; commits whose `sha` or `subject` isn't a string drop out of `total`; a duplicate subject keeps the newest; the page step survives toggling the maintenance checkbox; a success is cached for the process while a failure is retried; a remount starts Loading, then reuses the cached answer.
 
 **Native Assets page (U12d)**
@@ -1782,7 +1782,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - After a turn by another program the idle CLI is started again with `--resume` before the next message. While that program has the chat open, or a loop or agent runs here, the message waits and the chat says so; "Send now" goes past an open terminal, never over a loop or agent. The event `open_elsewhere` (`info` or null, looked at every 5 s) is shown only by the native app (GF1033, GF1034).
   - Subagent and web search limits are counted in a PreToolUse hook that blocks on failure, in every mode. Denied calls don't count, and the count survives a restart in place.
   - Output styles are default, Proactive, Concise, Explanatory and Learning, plus custom ones; a PATCH ignores case and answers 400 for an unknown one, and old lowercase values are corrected when a chat starts.
-  - On macOS a start with only the system's PATH takes the login shell's (4 s at most, then the usual folders); `CLAUDIUS_LOGIN_PATH=0` turns it off.
+  - On macOS a start with only the system's PATH takes the login shell's (4 s at most, then the usual folders); `CLAUDIUS_LOGIN_PATH=0` turns it off. The answer is kept in `login-path.json` and used while the shell's start files and the folders are unchanged; it is asked again after the start, so a change in a file that `.zshrc` only sources counts one start later (GP04).
   - Cost, search, Move sessions, the asset scan and Memory look in Claude Code's folder and in the TS's; new memories go where Claude Code reads them, and `autoMemoryDirectory` in the project's file is ignored. The prompt audit finds the memories of a folder spelled another way, which the TS doesn't.
   - Worktree forks count as the workspace's chats in Move sessions, and `git worktree repair` runs after one. In the native app `chat_<session id>` is accepted as the root, repo or workspace of files, preview, status and diff. A worktree may be accepted from a list up to 5 s old, but is never refused from one; when git is silent for 5 s a start in an unknown folder is refused.
 - **Memory index, backup and resume, deliberate differences (2027-01-01).**
@@ -2039,9 +2039,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - A panic leaves its time, version, source line and first line in
     `native-app/panic.log` (owner only, 50 entries a run, set aside at 64 KB),
     without quoted text or paths (GF853).
-  - A link to a file outside the workspace is one unbreakable plain text;
-    reference links still look like links (GF277). Right-to-left text covers
-    the question card only (GF134).
+  - A link to a file outside the workspace is one unbreakable plain text
+    (GF277). Right-to-left text: the question card, its Other field, replies,
+    sent prompts, headings, lists, table cells and the message box start at
+    the side of their first strong letter. Left, as limits of GPUI: the row
+    order of a wrapped paragraph, the order around inline code, the caret
+    inside such text, and one direction per field (GF134).
   - The running cue puts its section at the top of the rail, without an
     animation (GF289). One Restore files dialog shows at a time, in the order
     they settled; the web stacks them (GF322).
@@ -2092,6 +2095,48 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
     (GF754).
   - HTML previews are shown on macOS only (GF932). `gpui-pre-scheduler` is
     vendored for the order of its locks, tests only (GF1126).
+  - Dates, clock times and numbers are in the user's language (GF492):
+    `claudius-locale` holds tables recorded from Node's `Intl` for Chromium's
+    interface languages. Persian is left out (the next preferred language is
+    taken). Money, `toFixed`, cron texts and day keys stay as in the TS.
+  - An MCP server can be signed in to from the MCP page. `POST
+    /api/mcp/{name}/sign-in` and `.../sign-in/callback` have no TS counterpart
+    (GF505).
+  - Logging out, shutting down or quitting from the Dock while a chat runs
+    asks, or says so at the next start; with a remote server nothing is asked
+    (GF854).
+  - Off macOS the app says that system notifications (GF11), HTML previews
+    (GF608) and dictation (GF12) aren't available; on Wayland links open in the
+    system browser.
+  - A card's Escape guard starts when its session comes on screen, and typing
+    in a window counts in all its chats (GF400). The app's own CLI gets
+    `--await-initialize` on a resume, as the SDK's own copy does; one chosen
+    with `CLAUDIUS_CLAUDE_BIN` doesn't (GF91). Invisible controls are hidden
+    from the accessibility tree, and the stuck prompt is read where its row is
+    (GF935).
+  - Kept with a limit where the TS keeps all: the last input of 4,096 chats,
+    What's New for 16 version pairs, the thinking-rebuild counts of 256 chats
+    (GP09). Pictures past 128 MB in a chat that are scrolled away are fetched
+    again when they show; a deleted one shows as broken (GP08). Relative times
+    in the sessions list update when the list changes (GP06).
+  - The goal editor has no microphone (GF30). Text in clickable rows can be
+    selected by dragging, which a browser's button text can't (GF269).
+  - The split pane and each pop-out have their own status line, context
+    warning, resume offer and survey; the skipped-session notice is in the main
+    pane only. Clear in one of them asks in the main window; the split pane's
+    old tab goes once the new session is there, and a pop-out's Clear leaves
+    the main window's tabs alone (GF1125). A pick made while a pane's session
+    is opening is reported there, not queued, or in the main window once the
+    pane is gone (GF386).
+  - A slash command or alias typed in full is the picker's first row; the TS
+    ranks it equal to longer names, so `/status` and Enter runs `/statusline`
+    (GA103).
+  - A settings import asks every question before it writes. While it asks,
+    `processed` is 0, `log` is empty and the answer has an extra
+    `"nothingWritten": true`; the TS writes up to each question. `DELETE
+    /api/settings/import/<id>` waits for a running step (GF698).
+  - Known gap, both versions: a message the CLI has taken but not started is
+    only in memory, so a killed host loses it (GA121).
 
 ## Phases
 
