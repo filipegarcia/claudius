@@ -204,9 +204,9 @@ fn is_executable_file(path: &Path) -> bool {
 }
 
 /// Resolve the binary: `$CLAUDIUS_CLAUDE_BIN` when it names a file, else
-/// [`set_own_cli`]'s, else the SDK's lookup over `node_modules` up from [`set_sdk_dir`]'s folder, or from
-/// this executable's when none was set. It takes no folder on purpose (see
-/// the module docs).
+/// [`set_own_cli`]'s, else the SDK's lookup over `node_modules` up from
+/// [`set_sdk_dir`]'s folder, or from this executable's when none was set. It
+/// takes no folder on purpose (see the module docs).
 pub fn locate() -> Option<PathBuf> {
     if let Some(v) = std::env::var_os(ENV_OVERRIDE)
         && let Ok(Some(p)) = explicit(&v)

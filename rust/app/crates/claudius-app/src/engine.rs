@@ -502,7 +502,8 @@ mod tests {
         fs::write(&plain, b"app").unwrap();
         assert_eq!(bundled_claude_bin(&plain), None);
 
-        // The user's choice. An absolute path is kept; `/custom/claude` isn't one on Windows (it has no drive).
+        // The user's choice. An absolute path is kept; `/custom/claude` isn't
+        // one on Windows (it has no drive).
         let custom = tmp.path().join("custom").join("claude");
         assert_eq!(chosen_claude_bin(Some(custom.as_os_str())), Some(custom));
         // A relative one is taken from this process's cwd
