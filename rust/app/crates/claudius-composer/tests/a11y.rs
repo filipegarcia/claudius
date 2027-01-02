@@ -1396,3 +1396,37 @@ fn a_rows_focus_follows_its_message() {
     press(cx, "enter");
     assert_eq!(queued(&fx), ["gamma"], "its row is gone");
 }
+
+/// GF282: the bash chip, the slash picker's badge and the sudo card's command
+/// have the web's `title`s.
+#[test]
+fn the_bash_chip_the_built_in_badge_and_the_sudo_command_explain_themselves() {
+    let mut app = app();
+    let fx = fixture();
+    fx.set_sdk_commands(serde_json::json!([
+        { "name": "zz-built", "description": "d", "builtin": true }
+    ]));
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    // Queued rows push the box down: the picker opens above it.
+    for text in ["running", "q1", "q2", "q3"] {
+        send(cx, text);
+    }
+    typed(cx, "/zz-built");
+    hover(cx, "composer-slash-builtin-badge");
+    assert!(tooltip_shown(cx, "Built into Claude Code"));
+    view.update_in(cx, |v, window, cx| v.inject("!ls", window, cx));
+    settle(cx);
+    hover(cx, "composer-bash-chip");
+    assert!(tooltip_shown(
+        cx,
+        "Bash mode \u{2014} Enter runs locally, not as a prompt"
+    ));
+    view.update_in(cx, |v, window, cx| {
+        v.inject("!sudo whoami", window, cx);
+        v.submit(window, cx);
+    });
+    settle(cx);
+    hover(cx, "composer-sudo-command");
+    assert!(tooltip_shown(cx, "Command to run with sudo"));
+}

@@ -2391,3 +2391,24 @@ fn a_retry_over_an_old_prompt_brings_the_draft_back() {
     // The browsing is over: ↓ has nowhere to go.
     assert!(!press(&mut c, with("ArrowDown", |k| k.meta = true), &v).handled);
 }
+
+/// GF75: a file dropped into a `!` command gets one space on each side, and
+/// none where whitespace is already there.
+#[test]
+fn a_drop_into_a_bash_command_adds_only_the_missing_spaces() {
+    for (text, caret, want, at) in [
+        ("!cat | wc", 4, "!cat /x | wc", 7),
+        ("!ls\n", 4, "!ls\n/x ", 7),
+        ("!cat", 4, "!cat /x ", 8),
+        ("!catwc", 4, "!cat /x wc", 8),
+    ] {
+        let mut c = seeded();
+        typed(&mut c, text);
+        let file = Incoming::File {
+            path: Some("/x".into()),
+            name: "x".into(),
+        };
+        c.ingest(vec![file], caret, &mut env());
+        assert_eq!((c.value(), c.caret()), (want, at), "{text:?}");
+    }
+}

@@ -85,6 +85,7 @@ use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchOutcome, TimerId};
 use claudius_dialog::FocusLoan;
+use claudius_gpui_theme::motion::spinning;
 use claudius_gpui_theme::picture::{CHIP, Picture, picture_format};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
@@ -1487,13 +1488,15 @@ impl ComposerView {
     /// Attaches files already read (a host that read them itself).
     pub fn ingest(&mut self, incoming: Vec<Incoming>, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.model.images().len();
+        let bash = self.model.is_bash_mode();
+        let text = self.model.value().to_owned();
         let caret = self.editor.read(cx).cursor();
         let outs = self
             .model
             .ingest(incoming, caret, &mut claudius_client::env::SystemEnv);
         self.run(outs, window, cx);
-        // The image branch's `el.focus()`.
-        if self.model.images().len() > before {
+        // The `!` branch's and the image branch's `el.focus()`.
+        if self.model.images().len() > before || (bash && self.model.value() != text) {
             let focus = self.focus_handle(cx);
             window.focus(&focus, cx);
         }
@@ -2657,6 +2660,9 @@ impl ComposerView {
             )
             .child(
                 div()
+                    .id("composer-sudo-command")
+                    .debug_selector(|| "composer-sudo-command".into())
+                    .tooltip(tip("Command to run with sudo".into()))
                     .rounded(px(6.))
                     .border_1()
                     .border_color(h(c.border))
@@ -2852,6 +2858,7 @@ impl ComposerView {
         let amber400 = h(step("amber-400"));
         let chip = bash.then(|| {
             div()
+                .id("composer-bash-chip")
                 .debug_selector(|| "composer-bash-chip".into())
                 .h(px(28.))
                 .flex_none()
@@ -2868,9 +2875,14 @@ impl ComposerView {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(amber400)
                 .when(self.model.bash_running(), |d| {
-                    d.children(icon("Hourglass", 12., amber400))
+                    d.children(
+                        icon("Hourglass", 12., amber400).map(|i| spinning(i, "composer-bash-spin")),
+                    )
                 })
                 .child("BASH")
+                .tooltip(tip(
+                    "Bash mode \u{2014} Enter runs locally, not as a prompt".into(),
+                ))
         });
         let weak = cx.entity().downgrade();
         // A `<textarea>` with no label: named by its placeholder.
@@ -3262,7 +3274,9 @@ impl ComposerView {
                 .when(s.builtin, |d| {
                     d.child(
                         div()
+                            .id("composer-slash-builtin-badge")
                             .debug_selector(|| "composer-slash-builtin-badge".into())
+                            .tooltip(tip("Built into Claude Code".into()))
                             .rounded(px(4.))
                             .bg(h(c.panel_2))
                             .px(px(4.))

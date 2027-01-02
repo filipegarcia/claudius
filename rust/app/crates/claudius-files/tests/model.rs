@@ -2001,3 +2001,25 @@ fn a_write_keeps_the_open_folders_and_lists_them_again() {
     let rows = r.row_paths();
     assert!(rows.iter().any(|(_, p)| p == "src/deep/new.rs"), "{rows:?}");
 }
+
+/// GF293: a remembered file that is gone leaves the pane empty and is
+/// forgotten; a link's file that is gone says so.
+#[test]
+fn a_remembered_file_that_is_gone_is_forgotten() {
+    let key = "claudius.files.lastOpen.w1";
+    let gone = r#"{"root":"primary","relPath":"gone.txt"}"#;
+    let mut r = Run::new(demo());
+    r.store.insert(key.into(), gone.into());
+    r.mount(None, None);
+    assert_eq!((&r.page.open, &r.page.error), (&None, &None));
+    assert!(!r.store.contains_key(key));
+
+    let mut r = Run::new(demo());
+    r.store.insert(key.into(), gone.into());
+    r.mount(None, Some("gone.txt"));
+    assert!(r.page.error.is_some());
+    assert!(
+        r.store.contains_key(key),
+        "a link's failure forgets nothing"
+    );
+}

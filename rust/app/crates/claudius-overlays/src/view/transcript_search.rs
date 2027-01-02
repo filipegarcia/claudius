@@ -8,6 +8,7 @@
 //! Escape closes.
 
 use claudius_a11y::{A11yExt as _, Live, Messages as _, Pressable as _, Role};
+use claudius_gpui_theme::motion::spin;
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -418,6 +419,21 @@ impl Render for TranscriptSearchView {
                                     .aria_label(INPUT_LABEL),
                             ),
                     )
+                    .when(self.model.loading_older(), |d| {
+                        d.child(
+                            tagged("transcript-find-loading")
+                                .id("transcript-find-loading")
+                                .role(Role::Image)
+                                .aria_label("Loading older messages")
+                                .flex_none()
+                                .size(px(14.))
+                                .children(
+                                    icon("Loader2", 14., h(c.muted))
+                                        .map(|i| spin(i, "transcript-find-loading-spin")),
+                                )
+                                .a11y(),
+                        )
+                    })
                     .child(
                         // `<span aria-live="polite">`.
                         tagged("transcript-find-count")

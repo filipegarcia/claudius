@@ -594,6 +594,22 @@ fn checkout_from_the_switcher() {
     assert!(ui.drawn("branch-row-local-feat/4715-add-search-filter"));
     assert!(ui.drawn("branch-row-local-main"));
     assert!(ui.drawn("branch-row-remote-origin/main"));
+    // GF292: the upstream's own tooltip, not the row's.
+    let (name, up) = ui.page(|p| {
+        let mut local = p.branches.branches.iter().filter(|b| b.is_local());
+        local
+            .find_map(|b| Some((b.name.clone(), b.upstream.clone()?)))
+            .expect("an upstream")
+    });
+    let sel: &'static str = format!("branch-upstream-{name}").leak();
+    let at = ui.cx.debug_bounds(sel).unwrap().center();
+    ui.cx.simulate_mouse_move(at, None, Modifiers::none());
+    ui.settle();
+    ui.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    ui.settle();
+    assert!(ui.drawn(&format!("tooltip: tracks {up}")));
     ui.data.clear_calls();
     ui.click("branch-row-local-main");
     assert_eq!(

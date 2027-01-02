@@ -1794,3 +1794,72 @@ fn turning_the_panels_nodes_on_moves_nothing() {
     assert_eq!(on, off);
     assert!(off.iter().flatten().count() > rows * 2);
 }
+
+/// GF282: a `title` the cards and pills only spoke, or lacked.
+#[test]
+fn the_cards_and_pills_titles_show_on_hover() {
+    fn check(vcx: &mut VisualTestContext, rows: &[(&'static str, &str)]) {
+        for (selector, title) in rows {
+            hover(vcx, selector);
+            let tooltip = leak(format!("tooltip: {title}"));
+            assert!(vcx.debug_bounds(tooltip).is_some(), "{selector}: {title}");
+        }
+    }
+    let mut chrome = chrome_state();
+    chrome.messages.truncate(4);
+    chrome.pending = false;
+    chrome.messages[0] = Arc::new(message(
+        "u1",
+        Who::User,
+        "<bash-input>ls</bash-input>\n<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>",
+        1_000.,
+    ));
+    let mut cx = test_app();
+    let src = StateSource::new(chrome);
+    let (_, vcx) = open(&mut cx, &src, "chrome");
+    check(
+        vcx,
+        &[
+            ("bash-header", "Collapse output"),
+            ("reminder-toggle", "Show reminder text"),
+            ("hook-failure-toggle", "Show all of the hook output"),
+        ],
+    );
+
+    let mut s = Script::new("titles", DEMO_START_MS);
+    s.ready().replay_done();
+    s.tool(
+        "msg_1",
+        "toolu_K",
+        "Task",
+        json!({"subagent_type": "Explore", "description": "Wait", "prompt": "Wait."}),
+    );
+    s.tool(
+        "msg_1",
+        "toolu_W",
+        "Workflow",
+        json!({"script": "export default 1"}),
+    );
+    s.tool_result(
+        "toolu_W",
+        "Workflow launched in background. Task ID: w1\nTranscript dir: /tmp/t\nScript file: /tmp/s.js\nRun ID: wf_abc123\n",
+        false,
+    );
+    let mut state = fixture::replay("titles", &s.lines());
+    state.pending = true;
+    state.stream_status = "reconnecting";
+    let mut cx = test_app();
+    let src = StateSource::new(state);
+    let (_, vcx) = open(&mut cx, &src, "titles");
+    check(
+        vcx,
+        &[
+            (
+                "subagent-disconnected-badge",
+                "Lost the live connection to this session \u{2014} reconnecting. This subagent's progress will show again once the connection is back.",
+            ),
+            ("workflow-run-id", "wf_abc123"),
+            ("workflow-transcripts", "/tmp/t"),
+        ],
+    );
+}

@@ -30,7 +30,7 @@ use claudius_workspaces_ui::{DirectoryPicker, PickerEvent};
 
 use super::catalog_view::tint;
 use super::{SettingsEvent, SettingsScreen, TextBox, card_plain, section_title};
-use crate::ui::Colors;
+use crate::ui::{Colors, tooltip};
 
 /// The paste box's placeholder (`PASTE_HINT`).
 pub(super) const PASTE_HINT: &str =
@@ -780,7 +780,9 @@ impl SettingsScreen {
                         .child("Cancel import");
                     // ImportHealDialog.tsx:129-137: `disabled` while a step runs;
                     // the `title` describes it.
-                    let b = b.aria_description(CANCEL_KEEPS);
+                    let b = b
+                        .aria_description(CANCEL_KEEPS)
+                        .tooltip(tooltip(CANCEL_KEEPS.into()));
                     let b = if busy {
                         b.opacity(0.4)
                     } else {

@@ -3404,6 +3404,12 @@ impl TranscriptView {
                     } else {
                         "Expand output"
                     })
+                    .tooltip(tip(if open {
+                        "Collapse output"
+                    } else {
+                        "Expand output"
+                    }
+                    .into()))
                     .disclosure(open)
                     .flex()
                     .items_center()
@@ -4352,6 +4358,12 @@ impl TranscriptView {
                             } else {
                                 "Show reminder text"
                             })
+                            .tooltip(tip(if *expanded {
+                                "Hide reminder text"
+                            } else {
+                                "Show reminder text"
+                            }
+                            .into()))
                             .disclosure(*expanded)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)),
@@ -4470,6 +4482,12 @@ impl TranscriptView {
                                 } else {
                                     "Show all of the hook output"
                                 })
+                                .tooltip(tip(if *expanded {
+                                    "Show less of the hook output"
+                                } else {
+                                    "Show all of the hook output"
+                                }
+                                .into()))
                                 .disclosure(*expanded)
                                 .hover(|s| s.bg(a(step("red-500"), 10.)))
                             })
@@ -4801,7 +4819,11 @@ fn thinking(
 ) -> AnyElement {
     let id = SharedString::from(format!("thinking-{key}"));
     let body_key = format!("{key}/body");
-    let redacted = label.starts_with("Redacted");
+    let lead = if label == crate::cards::ENCRYPTED_THINKING {
+        "Lock"
+    } else {
+        "Brain"
+    };
     // `my-2`: its column puts the collapsed margins (U21p11j).
     div()
         .debug_selector(|| "thinking-card".into())
@@ -4826,18 +4848,19 @@ fn thinking(
                 .px(px(12.))
                 .py(px(6.))
                 .text_color(h(c.muted))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
                 .children(icon(
                     if open { "ChevronDown" } else { "ChevronRight" },
                     14.,
                     h(c.muted),
                 ))
-                .children(icon(
-                    if redacted { "Lock" } else { "Brain" },
-                    14.,
-                    h(c.muted),
-                ))
+                .child(
+                    div()
+                        .debug_selector(move || format!("thinking-icon-{lead}"))
+                        .flex_none()
+                        .children(icon(lead, 14., h(c.muted))),
+                )
                 .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
                 .a11y(),
         )
         .when(open, |d| {

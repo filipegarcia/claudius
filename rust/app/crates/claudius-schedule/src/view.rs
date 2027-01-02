@@ -1430,7 +1430,14 @@ impl ScheduleScreen {
             ));
         }
         if let Some(q) = l.quiet_hold() {
-            top = top.child(chip(format!("schedule-loop-noop-{key}"), q));
+            let sel = format!("schedule-loop-noop-{key}");
+            top = top.child(
+                chip(sel.clone(), q)
+                    .id(gpui_kit::SharedString::from(sel))
+                    .tooltip(tooltip(
+                        "The agent reported this tick changed nothing \u{2014} it checked and had nothing to report.".into(),
+                    )),
+            );
         }
         top = top.child(div().flex_1());
         if is_muted {

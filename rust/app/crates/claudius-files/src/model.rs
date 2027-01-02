@@ -620,6 +620,8 @@ pub struct FilesPage {
     pick_seq: u64,
     /// The number of the last created file's pick.
     created_pick: u64,
+    /// The number of the remembered file's pick (no link named a file).
+    restored_pick: Option<u64>,
 }
 
 impl Default for FilesPage {
@@ -664,6 +666,7 @@ impl FilesPage {
             roots_ticket: 0,
             pick_seq: 0,
             created_pick: u64::MAX,
+            restored_pick: None,
         }
     }
 
@@ -1037,6 +1040,7 @@ impl FilesPage {
             return Vec::new();
         }
         self.deep_linked = true;
+        let linked = self.url_path.is_some();
         let (path, root, highlight) = match (&self.url_path, &self.last_open) {
             (Some(p), _) if !p.is_empty() => (
                 p.clone(),
@@ -1047,6 +1051,7 @@ impl FilesPage {
             _ => return Vec::new(),
         };
         let mut fx = self.pick_path_with_highlight(&root, &path, None, highlight);
+        self.restored_pick = (!linked && !fx.is_empty()).then_some(self.pick_seq);
         if root != "primary" {
             self.open_groups.insert(root, true);
             fx.extend(self.sync_trees());
@@ -1247,6 +1252,20 @@ impl FilesPage {
             });
         }
         true
+    }
+
+    /// The remembered file couldn't be read (deleted or moved since): the
+    /// pane stays empty and the next visit doesn't try it again.
+    fn forget_last_open(&mut self) -> Vec<Effect> {
+        self.restored_pick = None;
+        self.last_open = None;
+        self.ws()
+            .map(|ws| Effect::Store {
+                key: last_open::key_for(ws),
+                value: None,
+            })
+            .into_iter()
+            .collect()
     }
 
     fn picked(
@@ -2051,6 +2070,9 @@ impl FilesPage {
                         let root = f.root.clone();
                         self.walk_again(&root);
                     }
+                }
+                if r.is_err() && self.restored_pick == Some(seq) {
+                    return self.forget_last_open();
                 }
                 self.picked(r, line, highlight)
             }

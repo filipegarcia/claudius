@@ -345,6 +345,7 @@ fn more_models_spins_while_probing_and_shows_a_failed_probe() {
     });
     assert!(drawn(cx, "model-picker-more-spinner"));
     assert!(drawn(cx, "model-picker-more-probing"));
+    assert!(drawn(cx, "model-picker-more-spin"));
     // The fetch fails (`.catch`: the error's message).
     settle(cx);
     assert!(!view.read_with(cx, |v, _| v.probe().probing()));

@@ -6,7 +6,6 @@ use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked_text};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
@@ -325,7 +324,7 @@ pub fn titled(
         more => format!("{title}. {more}").into(),
     };
     button
-        .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+        .tooltip(claudius_gpui_theme::title::title(title))
         .aria_description(description)
 }
 
@@ -335,7 +334,7 @@ pub fn hinted(el: Stateful<Div>, title: impl Into<SharedString>) -> Stateful<Div
     if title.is_empty() {
         return el;
     }
-    el.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+    el.tooltip(claudius_gpui_theme::title::title(title))
 }
 
 /// `el` read out as `text`, the text drawn in it: one static text, whatever the

@@ -31,6 +31,7 @@ use claudius_a11y::{
     Rows, area_handle,
 };
 use claudius_context_menu::MenuKeys as _;
+use claudius_gpui_theme::motion::spinning;
 use claudius_gpui_theme::picture::{Picture, picture_format};
 use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::text_box::TextBox;
@@ -2303,7 +2304,9 @@ impl FilesScreen {
                     .gap(px(4.))
                     .text_size(px(10.))
                     .text_color(c.muted)
-                    .when(f.loading, |d| d.child(icon("Loader2", 12., muted)))
+                    .when(f.loading, |d| {
+                        d.child(spinning(icon("Loader2", 12., muted), "files-folder-spin"))
+                    })
                     .child(status),
             );
         let error = f.error.clone().map(|e| {

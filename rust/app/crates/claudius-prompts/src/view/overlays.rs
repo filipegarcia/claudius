@@ -509,8 +509,9 @@ impl PromptOverlays {
                         match e.clone() {
                             ElicitationEvent::Resolve(d) => this.resolve_elicitation(id, d),
                             ElicitationEvent::Open(url) => {
-                                // Vetted http(s) already (`safe_elicitation_url`).
-                                claudius_context_menu::open_external(&url, cx);
+                                // Vetted http(s) already (`safe_elicitation_url`);
+                                // it opens where Settings > Link target says.
+                                claudius_context_menu::click_link(&url, cx);
                                 this.opened.push(url);
                             }
                         }

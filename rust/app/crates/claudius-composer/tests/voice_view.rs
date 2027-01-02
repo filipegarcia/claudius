@@ -807,3 +807,17 @@ fn dictation_ends_after_thirty_seconds_in_a_hidden_window() {
     hidden_time(cx, 0.2);
     assert!(!held(cx));
 }
+
+/// GF281: the loader turns until the microphone is there.
+#[test]
+fn a_starting_microphones_loader_turns() {
+    let mut app = app();
+    let (_, cx, rig) = open(&mut app, FakeAudio::holding(), true);
+    assert!(!drawn(cx, "composer-mic-spin"));
+    click(cx, "composer-mic");
+    assert_eq!(tone(cx), "starting");
+    assert!(drawn(cx, "composer-mic-spin"));
+    rig.audio.grant();
+    emit(cx, &rig, ready());
+    assert!(!drawn(cx, "composer-mic-spin"));
+}

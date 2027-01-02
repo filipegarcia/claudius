@@ -6,7 +6,6 @@
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{AnyView, App, Div, ElementId, Hsla, SharedString, Styled as _, Window, div, px};
 
 use crate::look::{Ink, Look, Paint};
@@ -120,8 +119,7 @@ pub fn id(name: impl Into<String>) -> ElementId {
 }
 
 pub fn tip(text: impl Into<String>) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    let text = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    claudius_gpui_theme::title::title(text.into())
 }
 
 /// CSS `text-transform: uppercase` (the section labels).

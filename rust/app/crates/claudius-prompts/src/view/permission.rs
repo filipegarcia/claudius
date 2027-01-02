@@ -316,18 +316,23 @@ impl PermissionView {
         if let Some(d) = &card.description {
             body = body.child(
                 div()
+                    .id("permission-nonblocking-description-box")
                     .debug_selector(|| "permission-nonblocking-description".into())
                     .mt(px(2.))
                     .max_h(px(64.))
-                    .overflow_hidden()
+                    .overflow_y_scroll()
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(h(c.muted))
                     .child(said(
-                        div().child(d.clone()),
+                        div()
+                            .debug_selector(|| "permission-nonblocking-description-text".into())
+                            .child(d.clone()),
                         "permission-nonblocking-description",
                         d.clone(),
-                    )),
+                    ))
+                    .a11y()
+                    .keyboard_scroll(c.accent),
             );
         }
         // CC 2.1.353: `<div className="mt-1 text-xs [overflow-wrap:anywhere]">

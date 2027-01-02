@@ -176,7 +176,7 @@ impl Field {
     /// The `<input type>` the TS picks for a text field
     /// (McpElicitationPrompt.tsx:315): `number`, `email`, `url`, `date`,
     /// else `text` (`date-time` stays free text). The native field is a
-    /// text input either way; this is its hint.
+    /// text input either way; a `date` is checked at the submit.
     pub fn input_type(&self) -> &'static str {
         match &self.kind {
             FieldKind::Number { .. } => "number",
@@ -533,6 +533,33 @@ pub fn build_elicitation_content(
     }
 }
 
+/// The error under a `date` field whose text isn't a date.
+pub const DATE_ERROR: &str = "Enter a date as yyyy-mm-dd";
+
+/// Whether `s` is a day of the calendar written `yyyy-mm-dd`, as an
+/// `<input type="date">`'s value is (HTML's "valid date string").
+fn is_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    if !(digits(0..4) && digits(5..7) && digits(8..10)) {
+        return false;
+    }
+    let n = |r: std::ops::Range<usize>| s[r].parse::<u32>().unwrap_or(0);
+    let (year, month, day) = (n(0..4), n(5..7), n(8..10));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    year > 0 && (1..=days).contains(&day)
+}
+
 /// `s.slice(0, n)` over UTF-16 units (a cut astral pair keeps its lone
 /// first half, as JS does).
 fn slice16(s: &str, n: usize) -> String {
@@ -708,17 +735,43 @@ impl ElicitationForm {
         self.set(key, FieldValue::Multi(picked));
     }
 
-    /// "Submit" / "Accept" (`submitForm`).
+    /// "Submit" / "Accept" (`submitForm`). A `date` field's text must be a
+    /// date here: the web's `<input type="date">` can't hold anything else.
     pub fn submit(&mut self, card: &ElicitationCard) -> ElicitationStep {
-        match build_elicitation_content(&card.fields, &self.values) {
-            Ok(content) => ElicitationStep::Resolve(ElicitationDecision::Accept(Some(content))),
-            Err(errors) => {
-                self.errors = errors
-                    .into_iter()
-                    .map(|(k, v)| (k, v.as_str().unwrap_or_default().to_owned()))
-                    .collect();
-                ElicitationStep::Stay
+        let built = build_elicitation_content(&card.fields, &self.values);
+        let no_errors = Map::new();
+        let (content, errors) = match &built {
+            Ok(content) => (Some(content), &no_errors),
+            Err(errors) => (None, errors),
+        };
+        self.errors = card
+            .fields
+            .iter()
+            .filter_map(|f| {
+                let error = match errors.get(&f.key) {
+                    Some(e) => e.as_str().unwrap_or_default(),
+                    None if f.input_type() == "date" && !self.holds_date(&f.key) => DATE_ERROR,
+                    None => return None,
+                };
+                Some((f.key.clone(), error.to_owned()))
+            })
+            .collect();
+        match content {
+            Some(content) if self.errors.is_empty() => {
+                ElicitationStep::Resolve(ElicitationDecision::Accept(Some(content.clone())))
             }
+            _ => ElicitationStep::Stay,
+        }
+    }
+
+    /// Whether `key`'s text is empty or a date (`yyyy-mm-dd`).
+    fn holds_date(&self, key: &str) -> bool {
+        match self.value(key) {
+            Some(FieldValue::Text(s)) => {
+                let s = js::trim(s);
+                s.is_empty() || is_date(s)
+            }
+            _ => true,
         }
     }
 
@@ -1136,5 +1189,58 @@ mod tests {
         }}));
         let types: Vec<_> = f.iter().map(Field::input_type).collect();
         assert_eq!(types, ["email", "url", "date", "text", "number", "text"]);
+    }
+
+    /// GF279: a `date` field takes a day of the calendar or nothing; a
+    /// `date-time` stays free text, and the fields' own errors come first.
+    #[test]
+    fn a_date_field_takes_only_a_date() {
+        let request = |required: bool| {
+            json!({ "requestId": "e", "serverName": "s", "mode": "form", "requestedSchema": {
+                "type": "object",
+                "required": if required { vec!["day"] } else { vec![] },
+                "properties": {
+                    "day": { "type": "string", "format": "date" },
+                    "at": { "type": "string", "format": "date-time" },
+                },
+            }})
+        };
+        let submit = |required: bool, day: &str| {
+            let card = ElicitationCard::new(&request(required), None, None);
+            let mut form = ElicitationForm::new(&card);
+            form.set("day", FieldValue::Text(day.into()));
+            form.set("at", FieldValue::Text("tomorrow".into()));
+            let step = form.submit(&card);
+            (step, form.error("day").map(str::to_owned))
+        };
+        for bad in [
+            "tomorrow",
+            "2027-02-29",
+            "2027-13-01",
+            "2027-1-2",
+            "2027-04-31",
+            "0000-01-01",
+            "01/02/2027",
+        ] {
+            let got = submit(false, bad);
+            assert_eq!(
+                got,
+                (ElicitationStep::Stay, Some(DATE_ERROR.into())),
+                "{bad}"
+            );
+        }
+        for good in ["2027-01-02", "2028-02-29", " 2027-12-31 "] {
+            let (step, error) = submit(true, good);
+            let ElicitationStep::Resolve(ElicitationDecision::Accept(Some(c))) = step else {
+                panic!("{good}: {error:?}");
+            };
+            assert_eq!(c["day"], json!(good.trim()));
+            assert_eq!(c["at"], json!("tomorrow"));
+        }
+        assert!(matches!(
+            submit(false, ""),
+            (ElicitationStep::Resolve(_), None)
+        ));
+        assert_eq!(submit(true, "").1.as_deref(), Some("Required"));
     }
 }

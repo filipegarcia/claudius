@@ -37,7 +37,6 @@ use claudius_gpui_theme::picture::{CHIP, Picture};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Hsla, Image, ImageFormat, InteractiveElement as _,
@@ -108,7 +107,7 @@ pub(crate) fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
 }
 
 pub(crate) fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    claudius_gpui_theme::title::title(text)
 }
 
 /// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear

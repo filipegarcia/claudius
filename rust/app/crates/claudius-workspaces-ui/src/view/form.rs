@@ -23,11 +23,11 @@ use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, Entity, EventEmitter,
-    FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, PathPromptOptions, Pixels,
-    Point, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored,
-    deferred, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, Entity,
+    EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, PathPromptOptions,
+    Pixels, Point, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    anchored, deferred, div, px,
 };
 use serde_json::Value;
 
@@ -417,6 +417,14 @@ impl WorkspaceForm {
         }
     }
 
+    /// What a one-line field shows.
+    pub fn line_text(&self, field: Field, cx: &App) -> Option<String> {
+        match self.inputs.get(&field)? {
+            Text::Line(i) => Some(i.read(cx).value().to_string()),
+            Text::Area(_) => None,
+        }
+    }
+
     /// Types `text` into a field (as the user would).
     pub fn type_into(
         &mut self,
@@ -520,15 +528,17 @@ impl WorkspaceForm {
         self.model.show_model_picker = true;
         if !self.models.loaded && !self.models.loading {
             self.models.loading = true;
+            self.models.error = None;
             let fut = self.data.models();
             cx.spawn(async move |this, cx| {
                 let r = fut.await;
                 this.update(cx, |this, cx| {
                     this.models.loading = false;
-                    this.models.loaded = true;
+                    // A failed list is asked for again at the next opening,
+                    // as the web's picker asks at every one.
+                    this.models.loaded = r.is_ok();
                     match r {
                         Ok(list) => {
-                            this.models.error = None;
                             this.models.list = list;
                         }
                         Err(e) => {
@@ -730,7 +740,9 @@ impl WorkspaceForm {
                     let t = i.read(cx).value().to_string();
                     if js_string::lossy(this.model.field(field)) != t {
                         this.act(|m| m.set_field(field, &t), cx);
-                        if field == Field::Name {
+                        // The letter box shows what was kept of it, as the
+                        // web's does (WorkspaceForm.tsx:405).
+                        if matches!(field, Field::Name | Field::Letter) {
                             this.letter_stale = true;
                         }
                     }

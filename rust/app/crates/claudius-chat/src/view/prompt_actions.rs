@@ -59,7 +59,9 @@ pub(super) struct Acts {
     copied: Vec<(String, Task<()>)>,
     /// `rewindingUuid`: the record a fork is on its way from.
     forking: Option<String>,
-    rewind: Option<Rewind>,
+    /// Each prompt's own flow (the web keeps one per button), the one that
+    /// settled last at the end: an open dialog stays until it is answered.
+    rewinds: Vec<Rewind>,
     /// The open Restore files modal dialog (`claudius-dialog`, U27b).
     dialog: Option<Modal>,
     seq: u64,
@@ -169,14 +171,20 @@ impl TranscriptView {
         self.acts.forking.as_deref()
     }
 
-    /// The Restore files flow, if one is open or loading.
+    /// The Restore files flow whose dialog shows, else the latest loading.
     pub fn rewind(&self) -> Option<&Rewind> {
-        self.acts.rewind.as_ref()
+        self.shown_rewind().or(self.acts.rewinds.last())
+    }
+
+    /// The flow whose dialog shows: the first that settled. The others'
+    /// dialogs follow, one at a time.
+    fn shown_rewind(&self) -> Option<&Rewind> {
+        self.acts.rewinds.iter().find(|r| r.phase.dialog_open())
     }
 
     /// Whether the Restore files modal dialog is open.
     pub fn restore_dialog_open(&self) -> bool {
-        self.rewind().is_some_and(|r| r.phase.dialog_open())
+        self.shown_rewind().is_some()
     }
 
     /// Whether the Restore files modal dialog (or one of its buttons) has focus.
@@ -304,7 +312,8 @@ impl TranscriptView {
         self.acts.seq += 1;
         let seq = self.acts.seq;
         let target = acts::forkable_uuid(uuid).to_owned();
-        self.acts.rewind = Some(Rewind {
+        self.acts.rewinds.retain(|r| r.uuid != uuid);
+        self.acts.rewinds.push(Rewind {
             uuid: uuid.to_owned(),
             target: target.clone(),
             phase: RewindPhase::Loading,
@@ -323,10 +332,18 @@ impl TranscriptView {
         );
     }
 
-    /// The preview's "Restore files" (`confirm`).
+    /// The shown preview's "Restore files" (`confirm`).
     pub fn confirm_restore(&mut self, cx: &mut Context<Self>) {
-        let (Some(session), Some(r)) = (self.acts.session.clone(), self.acts.rewind.as_mut())
-        else {
+        if let Some(uuid) = self.shown_rewind().map(|r| r.uuid.clone()) {
+            self.confirm_restore_of(&uuid, cx);
+        }
+    }
+
+    /// `uuid`'s preview confirmed: the button names its own prompt, so a
+    /// second press can't answer the dialog that came after it.
+    fn confirm_restore_of(&mut self, uuid: &str, cx: &mut Context<Self>) {
+        let flow = self.acts.rewinds.iter_mut().find(|r| r.uuid == uuid);
+        let (Some(session), Some(r)) = (self.acts.session.clone(), flow) else {
             return;
         };
         if !matches!(r.phase, RewindPhase::Preview(_)) {
@@ -350,29 +367,37 @@ impl TranscriptView {
     }
 
     fn rewind_settled(&mut self, seq: u64, phase: RewindPhase, cx: &mut Context<Self>) {
-        if let Some(r) = self.acts.rewind.as_mut().filter(|r| r.seq == seq) {
+        if let Some(at) = self.acts.rewinds.iter().position(|r| r.seq == seq) {
+            let mut r = self.acts.rewinds.remove(at);
             r.phase = phase;
+            self.acts.rewinds.push(r);
             cx.notify();
         }
     }
 
-    /// Cancel, Close, Done, Escape or the backdrop (`setPhase(idle)`).
+    /// Escape or the backdrop: the shown dialog closes (`setPhase(idle)`).
     pub fn close_restore(&mut self, cx: &mut Context<Self>) {
-        if self.acts.rewind.take().is_some() {
-            cx.notify();
+        if let Some(uuid) = self.shown_rewind().map(|r| r.uuid.clone()) {
+            self.close_restore_of(&uuid, cx);
         }
     }
 
-    /// The flow's prompt left the rows (its component unmounted).
+    /// Cancel, Close or Done on `uuid`'s dialog.
+    fn close_restore_of(&mut self, uuid: &str, cx: &mut Context<Self>) {
+        self.acts
+            .rewinds
+            .retain(|r| r.uuid != uuid || !r.phase.dialog_open());
+        cx.notify();
+    }
+
+    /// A flow's prompt left the rows (its component unmounted).
     pub(super) fn drop_gone_actions(&mut self) {
         let rows = &self.transcript.rows;
         let shown = |uuid: &str| {
             rows.iter()
                 .any(|r| matches!(r, Row::User(u) if u.uuid == uuid))
         };
-        if self.acts.rewind.as_ref().is_some_and(|r| !shown(&r.uuid)) {
-            self.acts.rewind = None;
-        }
+        self.acts.rewinds.retain(|r| shown(&r.uuid));
     }
 
     /// The footer: Copy, the time, Restore files, Rewind here.
@@ -420,9 +445,9 @@ impl TranscriptView {
         if u.actions && self.row_actions_enabled && self.acts.session.is_some() {
             let loading = self
                 .acts
-                .rewind
-                .as_ref()
-                .is_some_and(|r| r.uuid == u.uuid && r.phase == RewindPhase::Loading);
+                .rewinds
+                .iter()
+                .any(|r| r.uuid == u.uuid && r.phase == RewindPhase::Loading);
             let uuid = u.uuid.clone();
             let focus = self.pin_focus_handle(format!("restore:{}", u.uuid), cx);
             el = el.child(footer_button(
@@ -478,12 +503,10 @@ impl TranscriptView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let phase = self
-            .acts
-            .rewind
-            .as_ref()
-            .map(|r| r.phase.clone())
-            .filter(RewindPhase::dialog_open);
+        let (uuid, phase) = self
+            .shown_rewind()
+            .map(|r| (r.uuid.clone(), r.phase.clone()))
+            .unzip();
         let spec = phase.as_ref().map(|p| {
             let stops = match p {
                 RewindPhase::Preview(r) if !r.files_changed.is_empty() => 2,
@@ -501,11 +524,12 @@ impl TranscriptView {
             }
         });
         claudius_dialog::sync_modal(&mut self.acts.dialog, spec, window, cx);
-        let (phase, modal) = (phase?, self.acts.dialog.as_ref()?);
+        let (uuid, phase, modal) = (uuid?, phase?, self.acts.dialog.as_ref()?);
         let c = Colors::of(self.theme);
         let this = cx.entity().downgrade();
+        let own = uuid.clone();
         let close: Rc<dyn Fn(&mut App)> = Rc::new(move |cx: &mut App| {
-            let _ = this.update(cx, |v, cx| v.close_restore(cx));
+            let _ = this.update(cx, |v, cx| v.close_restore_of(&own, cx));
         });
         let amber_warning = |sel: &'static str, text: String| {
             div()
@@ -571,7 +595,8 @@ impl TranscriptView {
                                 modal.stop(1),
                                 &c,
                                 Rc::new(move |cx: &mut App| {
-                                    let _ = this.update(cx, |v, cx| v.confirm_restore(cx));
+                                    let _ =
+                                        this.update(cx, |v, cx| v.confirm_restore_of(&uuid, cx));
                                 }),
                             )),
                     )

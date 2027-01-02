@@ -21,7 +21,8 @@ use claudius_theme::chat::ChatSize;
 
 use super::preview::HtmlPreview;
 use super::style::{
-    Colors, Look, a, button, caps, clickable, h, header_button, icon, step, tint, white,
+    Colors, Look, a, button, caps, clickable, h, header_button, hinted, icon, step, tint, titled,
+    white,
 };
 use crate::arm::should_dismiss_on_backdrop_click;
 use crate::ask::{
@@ -743,7 +744,7 @@ impl AskView {
                 let o = cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .rows(2)
-                        .placeholder("Type your answer\u{2026}")
+                        .placeholder("Type your answer\u{2026} (\u{2318}/Ctrl+Enter to continue)")
                 });
                 let sub = cx.subscribe(&o, |this: &mut Self, o, e: &InputEvent, cx| match e {
                     InputEvent::Focus => {
@@ -882,8 +883,9 @@ impl AskView {
                     .child("QUESTION"),
             );
         if let Some(label) = session_chip(self.session_label.as_deref()) {
-            row = row.child(
+            row = row.child(hinted(
                 div()
+                    .id("ask-session-label")
                     .debug_selector(|| "ask-session-label".into())
                     .max_w(px(256.))
                     .min_w_0()
@@ -895,7 +897,8 @@ impl AskView {
                     .px(px(8.))
                     .py(px(2.))
                     .child(label.to_owned()),
-            );
+                format!("From session: {label}"),
+            ));
         }
         row = row.child(
             div()
@@ -905,8 +908,9 @@ impl AskView {
                 .child(self.form.position()),
         );
         if q.multi_select {
-            row = row.child(
+            row = row.child(hinted(
                 div()
+                    .id("ask-multiselect-badge")
                     .debug_selector(|| "ask-multiselect-badge".into())
                     .flex()
                     .flex_none()
@@ -923,7 +927,8 @@ impl AskView {
                     .text_color(green)
                     .children(icon("CheckSquare", 12., green))
                     .child("MULTIPLE CHOICE"),
-            );
+                "This question accepts multiple answers",
+            ));
         }
         let chips = self.form.chips();
         if !chips.is_empty() {
@@ -984,23 +989,27 @@ impl AskView {
         let mut first_right = true;
         if self.has_minimize {
             first_right = false;
-            row = row.child(
+            row = row.child(titled(
                 header_button("ask-minimize", "Minus", &c)
                     .ml_auto()
                     .flex_none()
                     .pressable(Role::Button, "Minimize", c.accent)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Dismiss)))
                     .a11y(),
-            );
+                "Hide for now (Esc) \u{2014} the question stays pending",
+                "",
+            ));
         }
-        row.child(
+        row.child(titled(
             header_button("ask-cancel", "X", &c)
                 .when(first_right, |d| d.ml_auto())
                 .flex_none()
                 .pressable(Role::Button, "Cancel", c.accent)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Cancel)))
                 .a11y(),
-        )
+            "Cancel \u{2014} declines the question",
+            "",
+        ))
     }
 
     /// The options column (`flex w-full min-w-0 shrink-0 flex-col

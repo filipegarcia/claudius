@@ -1164,3 +1164,59 @@ fn the_preview_pane_follows_the_picked_option() {
         )]
     );
 }
+
+/// GF144: "Open link" goes through the app's routing for link clicks
+/// (Settings > Link target), once, and the prompt still answers or waits.
+#[test]
+fn open_link_goes_through_the_apps_link_routing() {
+    for (id, posted) in [(Some("el-1"), 1), (None, 0)] {
+        let t = FixturePrompts::new("s1");
+        t.event(samples::elicitation_url("e1", id));
+        let mut app = app();
+        let (_, cx) = open(&mut app, t.clone());
+        let routed: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let log = routed.clone();
+        cx.update(|_, cx| {
+            claudius_context_menu::set_click_opener(
+                Some(std::rc::Rc::new(move |url: &str, _: &mut gpui::App| {
+                    log.borrow_mut().push(url.to_owned())
+                })),
+                cx,
+            )
+        });
+        click(cx, "mcp-elicitation-open");
+        assert_eq!(
+            *routed.borrow(),
+            ["https://github.com/login/oauth/authorize?client_id=abc"]
+        );
+        assert_eq!(cx.opened_url(), None);
+        assert_eq!(posts(&t).len(), posted);
+        assert_eq!(drawn(cx, "mcp-elicitation-done"), id.is_none());
+    }
+}
+
+/// GF282: the question card's small parts have the web's `title`s.
+#[test]
+fn the_question_card_explains_its_parts() {
+    fn says(cx: &mut VisualTestContext, selector: &'static str, title: &str) {
+        let at = cx.debug_bounds(selector).expect(selector).center();
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        settle(cx);
+        cx.executor().advance_clock(Duration::from_millis(600));
+        settle(cx);
+        let tooltip: &'static str = format!("tooltip: {title}").leak();
+        assert!(drawn(cx, tooltip), "{selector}");
+    }
+    let t = FixturePrompts::with("s1", false, Some("Port the shell"));
+    t.event(samples::ask_two("a1"));
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+    says(cx, "ask-session-label", "From session: Port the shell");
+    says(cx, "ask-cancel", "Cancel \u{2014} declines the question");
+    click(cx, "ask-tab-1");
+    says(
+        cx,
+        "ask-multiselect-badge",
+        "This question accepts multiple answers",
+    );
+}

@@ -40,6 +40,7 @@ use claudius_client::ClientEnv;
 use claudius_client::effect::Effect;
 use claudius_client::state::ChatState;
 use claudius_client::types::Role;
+use claudius_gpui_theme::motion::spinning;
 use claudius_gpui_theme::{ThemeName, density, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1635,15 +1636,15 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
         .py(px(2.))
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
-        .child(icon(
-            if b.compacting {
-                IconName::LoaderCircle
-            } else {
-                IconName::Shrink
-            },
-            12.,
-            text,
-        ))
+        .child(if b.compacting {
+            spinning(
+                icon(IconName::LoaderCircle, 12., text),
+                "context-warning-spin",
+            )
+            .into_any_element()
+        } else {
+            icon(IconName::Shrink, 12., text).into_any_element()
+        })
         .child(b.button)
         .tooltip(tooltip(b.title.to_owned()))
         .map(|d| {

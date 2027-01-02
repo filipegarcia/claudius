@@ -371,3 +371,34 @@ fn a_redraw_of_a_long_transcript_builds_the_rows_near_the_view() {
     assert!(shown(cx, "transcript-viewer-thinking-999-1"));
     assert_eq!(redraws(cx), 11);
 }
+
+/// GF280: the "Loading older messages" icon shows while an older page loads,
+/// also beside a match, and goes when it is there.
+#[test]
+fn the_find_bar_says_that_older_messages_load() {
+    claudius_a11y::probe::enable();
+    let mut app = app();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        claudius_overlays::bind(cx);
+    });
+    let entries = vec![SearchEntry::new("m1", "user", "Alpha")];
+    let (view, cx) = app.add_window_view(move |window, cx| {
+        TranscriptSearchView::with_initial(entries, "alpha", false, ThemeName::Dark, window, cx)
+    });
+    cx.simulate_resize(size(px(1000.), px(200.)));
+    settle(cx);
+    assert!(!shown(cx, "transcript-find-loading"));
+    view.update(cx, |v, cx| v.set_loading_older(true, cx));
+    settle(cx);
+    assert_eq!(cx.read(|cx| view.read(cx).model().count()), 1);
+    assert!(shown(cx, "transcript-find-loading"));
+    let icon = cx
+        .update(|window, _| claudius_a11y::probe::find(window, "transcript-find-loading"))
+        .expect("the icon is named");
+    assert_eq!(icon.name(), Some("Loading older messages"));
+    view.update(cx, |v, cx| v.set_loading_older(false, cx));
+    settle(cx);
+    assert!(!shown(cx, "transcript-find-loading"));
+}
