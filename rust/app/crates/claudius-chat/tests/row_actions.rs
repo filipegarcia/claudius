@@ -1171,3 +1171,89 @@ fn a_view_that_is_not_shown_rests() {
         }]
     );
 }
+
+/// GF322: each prompt's Restore files keeps its own state, and their dialogs
+/// show one after the other.
+#[test]
+fn two_restores_keep_their_own_results() {
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    let (view, cx) = open(&mut app, &src, vec![]);
+    src.set(|s| s.messages = vec![user("u1", "one"), reply("a1", "hi"), user("u2", "two")]);
+    settle(cx);
+    let shown = |view: &Entity<TranscriptView>, cx: &mut VisualTestContext| {
+        cx.read(|cx| view.read(cx).rewind().map(|r| r.uuid.clone()))
+    };
+    let preview = r#"{"result":{"canRewind":true,"filesChanged":["a.ts"]}}"#;
+    // u1's preview, confirmed: its restore is out.
+    view.update(cx, |v, cx| v.restore_files("u1", cx));
+    src.reply(200, preview);
+    settle(cx);
+    click(cx, "restore-confirm");
+    // u2's starts meanwhile and shows its preview first.
+    view.update(cx, |v, cx| v.restore_files("u2", cx));
+    settle(cx);
+    let u1 = src.held.lock().unwrap().pop_front().unwrap();
+    src.reply(200, preview);
+    settle(cx);
+    assert!(drawn(cx, "restore-files-preview"));
+    assert_eq!(shown(&view, cx).as_deref(), Some("u2"));
+    // u1's result doesn't take u2's place under the pointer.
+    let _ = u1.send(FetchOutcome::Response {
+        status: 200,
+        body: preview.into(),
+    });
+    settle(cx);
+    assert!(drawn(cx, "restore-files-preview"));
+    assert_eq!(shown(&view, cx).as_deref(), Some("u2"));
+    // u2 confirmed: u1's result shows, then u2's.
+    click(cx, "restore-confirm");
+    assert!(drawn(cx, "restore-files-done"));
+    assert_eq!(shown(&view, cx).as_deref(), Some("u1"));
+    assert_eq!(
+        src.requests().last().unwrap().1.as_deref(),
+        Some(r#"{"userMessageId":"u2","dryRun":false}"#)
+    );
+    src.reply(500, r#"{"error":"boom"}"#);
+    settle(cx);
+    assert_eq!(shown(&view, cx).as_deref(), Some("u1"));
+    click(cx, "restore-done");
+    assert!(drawn(cx, "restore-files-error"));
+    assert_eq!(shown(&view, cx).as_deref(), Some("u2"));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(shown(&view, cx), None);
+    assert!(!drawn(cx, "restore-files-dialog"));
+}
+
+/// GF284: the lock on an encrypted thinking block only.
+#[test]
+fn only_an_encrypted_thinking_block_has_the_lock() {
+    for (text, redacted, lock) in [
+        ("", Some(true), true),
+        ("", None, false),
+        ("hm", None, false),
+    ] {
+        let mut app = app();
+        let src = Arc::new(Source::default());
+        let (view, cx) = open(&mut app, &src, vec![]);
+        // The default level leaves thinking out.
+        view.update(cx, |v, cx| {
+            v.set_verbose(claudius_chat::verbose::Verbose::Verbose, cx)
+        });
+        let block = DisplayBlock::Thinking {
+            text: text.into(),
+            redacted,
+        };
+        src.set(|s| {
+            s.messages = vec![Arc::new(DisplayMessage::new(
+                "a1",
+                Role::Assistant,
+                vec![block],
+            ))]
+        });
+        settle(cx);
+        assert_eq!(drawn(cx, "thinking-icon-Lock"), lock, "{text:?}");
+        assert_eq!(drawn(cx, "thinking-icon-Brain"), !lock, "{text:?}");
+    }
+}

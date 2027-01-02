@@ -1688,6 +1688,9 @@ fn task_card(
     }
 }
 
+/// An encrypted thinking block's label (ThinkingBlock.tsx:63).
+pub(crate) const ENCRYPTED_THINKING: &str = "Thinking (encrypted)";
+
 /// The thinking card's label and body (`ThinkingBlock`).
 pub(crate) fn thinking_parts(
     text: &str,
@@ -1697,7 +1700,7 @@ pub(crate) fn thinking_parts(
 ) -> (&'static str, ThinkingBody) {
     let has_body = !text::js_trim(text).is_empty();
     let label = if redacted {
-        "Thinking (encrypted)"
+        ENCRYPTED_THINKING
     } else if !has_body && !streaming {
         "Thinking (no trace)"
     } else {
