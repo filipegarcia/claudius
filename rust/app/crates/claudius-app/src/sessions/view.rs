@@ -1218,7 +1218,6 @@ impl SessionsScreen {
             .rounded(px(4.))
             .text_color(c.muted)
             .hover(move |d| d.text_color(fg))
-            .cursor_pointer()
             .tooltip(tooltip("Clear search".into()))
             .child(Icon::new(IconName::X).size(px(12.)))
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1567,6 +1566,7 @@ impl SessionsScreen {
         div()
             .id("sessions-search-transcripts")
             .pressable(Role::CheckBox, "Search in transcripts", c.accent)
+            .cursor_pointer()
             .toggle(on)
             .debug_selector(|| "sessions-search-transcripts".into())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2427,7 +2427,6 @@ impl SessionsScreen {
                         .bg(c.panel_2)
                         .map(text_px(11., 16.))
                         .text_color(c.muted)
-                        .cursor_pointer()
                         .hover(move |s| s.text_color(foreground))
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -2520,7 +2519,6 @@ impl SessionsScreen {
                                                 .border_color(c.border)
                                                 .bg(c.panel_2)
                                                 .map(text_px(10., 14.))
-                                                .cursor_pointer()
                                                 .hover(|d| d.bg(c.panel))
                                                 .child(if expanded {
                                                     "▾ hide summary"

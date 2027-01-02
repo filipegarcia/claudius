@@ -121,7 +121,7 @@ pub fn plain_icon(name: &str, size: f32) -> Option<Icon> {
 pub fn clickable(id: impl Into<SharedString>) -> Stateful<Div> {
     let id: SharedString = id.into();
     let sel = id.to_string();
-    div().id(id).debug_selector(move || sel).cursor_pointer()
+    div().id(id).debug_selector(move || sel)
 }
 
 /// A card header's icon button (`rounded p-1 text-[var(--muted)]

@@ -1089,7 +1089,6 @@ impl WorkspaceForm {
                     .px(px(8.))
                     .py(px(6.))
                     .text_size(px(12.))
-                    .cursor_pointer()
                     .hover(move |d| d.bg(panel_2))
                     .child(icon("FolderOpen", 12., fg))
                     .child("Browse\u{2026}")
@@ -1135,7 +1134,6 @@ impl WorkspaceForm {
             // under the Permission mode `<select>` beside it (U21p13n1).
             .text_size(px(12.))
             .line_height(px(SELECT_BOX.line))
-            .cursor_pointer()
             .hover(move |d| d.bg(panel))
             .child(icon("CircuitBoard", 12., h(c.accent)))
             .child(
@@ -1176,7 +1174,6 @@ impl WorkspaceForm {
             .gap(px(4.))
             .text_size(px(10.))
             .text_color(muted)
-            .cursor_pointer()
             .hover(move |d| d.text_color(fg))
             .child(icon(
                 if m.show_advanced {
@@ -1367,7 +1364,6 @@ impl WorkspaceForm {
                     .gap(px(8.))
                     .px(px(12.))
                     .py(px(8.))
-                    .cursor_pointer()
                     .when(inherit_selected, |d| {
                         d.bg(a(c.panel_2, 40.)).hover(move |d| d.bg(panel_2))
                     })
@@ -1446,7 +1442,6 @@ impl WorkspaceForm {
                         .gap(px(8.))
                         .px(px(12.))
                         .py(px(8.))
-                        .cursor_pointer()
                         .when(is_current, |d| {
                             d.bg(a(c.panel_2, 40.)).hover(move |d| d.bg(panel_2))
                         })
@@ -1591,7 +1586,6 @@ impl WorkspaceForm {
                 .gap(px(6.))
                 .px(px(12.))
                 .py(px(8.))
-                .cursor_pointer()
                 .hover(|d| d.bg(a(c.panel_2, 40.)))
                 .child(icon(
                     if self.probe.expanded {
@@ -1661,9 +1655,9 @@ impl WorkspaceForm {
                         .px(px(8.))
                         .py(px(6.))
                         .when(r.ok && !is_current, |d| {
-                            d.cursor_pointer().hover(|d| d.bg(a(c.panel_2, 60.)))
+                            d.hover(|d| d.bg(a(c.panel_2, 60.)))
                         })
-                        .when(is_current, |d| d.cursor_pointer().bg(a(c.panel_2, 40.)))
+                        .when(is_current, |d| d.bg(a(c.panel_2, 40.)))
                         .when(!r.ok, |d| d.opacity(0.5))
                         .child(div().mt(px(2.)).flex_none().child(status_icon))
                         .child(
