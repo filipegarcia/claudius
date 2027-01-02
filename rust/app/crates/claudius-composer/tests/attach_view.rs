@@ -577,6 +577,15 @@ fn a_chip_click_opens_the_lightbox_and_escape_the_x_or_outside_closes_it() {
     settle(cx);
     assert!(cx.debug_bounds("composer-lightbox").is_none());
     assert_eq!(images(&view, cx).len(), 1, "closing removes nothing");
+    // Another tab, or another page, closes it too (GF640).
+    let here = cx.read(|cx| view.read(cx).model().session_id().map(str::to_owned));
+    open_one(cx);
+    cx.update(|window, cx| view.update(cx, |v, cx| v.set_session(Some("other"), window, cx)));
+    settle(cx);
+    assert!(cx.debug_bounds("composer-lightbox").is_none());
+    cx.update(|window, cx| view.update(cx, |v, cx| v.set_session(here.as_deref(), window, cx)));
+    settle(cx);
+    assert!(cx.debug_bounds("composer-lightbox").is_none());
 }
 
 #[test]

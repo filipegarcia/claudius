@@ -502,3 +502,40 @@ fn split_divider_drag_double_click_arrow_keys_and_persistence_across_reload() {
     assert!(rcx.drawn("split-pane"));
     assert!(rcx.drawn("split-divider"));
 }
+
+/// GF640: a zoomed image goes with its tab (another one selected) and with
+/// its split pane (closed), so no Escape is left to close it unseen.
+#[test]
+fn a_zoomed_image_closes_with_its_tab_and_with_its_pane() {
+    let mut app = app();
+    let (_, shell, cx) = open(&mut app);
+    let ids = tabs(&shell, cx);
+    let here = primary_tab(&shell, cx).unwrap();
+    let mut others = ids.iter().filter(|id| **id != here).cloned();
+    let (split, next) = (others.next().unwrap(), others.next().unwrap());
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.open_in_split(&split, cx)));
+    cx.settle();
+    let (main, side) = cx.read(|cx| {
+        let s = shell.read(cx);
+        (
+            s.chat_view(&here).unwrap(),
+            s.split_chat_view(&split).unwrap(),
+        )
+    });
+    let zoom = |view: &Entity<claudius_chat::TranscriptView>, cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| {
+            v.open_markdown_lightbox("row".into(), "x.png".into(), "x".into(), cx)
+        });
+        cx.settle();
+        assert!(cx.read(|cx| view.read(cx).lightbox().is_some()));
+    };
+    zoom(&side, cx);
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.close_split(cx)));
+    cx.settle();
+    assert!(cx.read(|cx| side.read(cx).lightbox().is_none()));
+
+    zoom(&main, cx);
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.select_tab_routed(&next, cx)));
+    cx.settle();
+    assert!(cx.read(|cx| main.read(cx).lightbox().is_none()));
+}
