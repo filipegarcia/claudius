@@ -117,6 +117,15 @@ pub enum WindowButton {
 /// A button's width (`w-11`).
 pub const BUTTON_WIDTH_PX: f32 = 44.;
 
+/// What the buttons' sizes are multiplied by at a window's `zoom`. On
+/// Windows they are the OS's own in Electron (the title bar overlay draws
+/// them), which the page zoom doesn't reach; a bar zoomed far out would
+/// also leave them inside the window's resize edge, where a press resizes
+/// (GF611). On Linux they are the page's, and zoom with it.
+pub(crate) fn button_scale(zoom: f32, windows: bool) -> f32 {
+    if windows { 1. / zoom } else { 1. }
+}
+
 /// Whether the OS takes a pointer's press on a control area itself
 /// (gpui-pre-windows' `handle_nc_mouse_up_msg`), so the click must leave it
 /// alone, or the window would be maximized and restored again by one press.
@@ -215,10 +224,13 @@ pub fn thin_drawing(path: &str) -> Vec<u8> {
 /// the strip's drags there). They are the first Tab stops of the window's
 /// page, as the `TitleBar` is first in the layout's DOM (app/layout.tsx:115):
 /// painted where the bar is first, or at the place of the page's first stop
-/// when the bar is drawn over the page (the shell's).
+/// when the bar is drawn over the page (the shell's). At a `scale`
+/// ([`button_scale`]) other than 1 they are that much larger, and hang over
+/// the bar's lower edge when it is the smaller.
 pub(crate) fn element(
     style: TitleBarStyle,
     c: &Colors,
+    scale: f32,
     each: impl Fn(Stateful<Div>) -> Stateful<Div>,
 ) -> Option<Div> {
     let buttons = style.buttons();
@@ -233,7 +245,7 @@ pub(crate) fn element(
             .flex()
             .h_full()
             .flex_none()
-            .items_stretch()
+            .items_start()
             .children(buttons.iter().map(|&b| {
                 let (hover_bg, hover_fg) = if b == WindowButton::Close {
                     (red, white)
@@ -246,8 +258,12 @@ pub(crate) fn element(
                     .debug_selector(move || group.into())
                     .group(group)
                     .flex()
-                    .h_full()
-                    .w(px(BUTTON_WIDTH_PX))
+                    .flex_none()
+                    .map(|d| match scale {
+                        1. => d.h_full(),
+                        s => d.h(px(crate::ui::TITLE_BAR_PX * s)),
+                    })
+                    .w(px(BUTTON_WIDTH_PX * scale))
                     .items_center()
                     .justify_center()
                     .hover(move |s| s.bg(hover_bg))
@@ -257,7 +273,7 @@ pub(crate) fn element(
                         svg()
                             .data(b.drawing())
                             .flex_none()
-                            .size(px(b.icon_px()))
+                            .size(px(b.icon_px() * scale))
                             .text_color(c.muted)
                             .group_hover(group, move |s| s.text_color(hover_fg)),
                     )
@@ -363,4 +379,15 @@ fn linux_bar_moves_once_per_drag_and_keeps_double_click_for_zoom() {
     assert!(!bar.press(1, false));
     assert!(!bar.motion(false));
     assert!(!bar.motion(true));
+}
+
+/// GF611: on Windows a button is 44 by 32 window points at every zoom.
+#[test]
+fn windows_buttons_keep_their_size_at_every_zoom() {
+    for zoom in [0.25, 0.5, 1., 1.5, 5.] {
+        let s = button_scale(zoom, true);
+        assert_eq!(BUTTON_WIDTH_PX * s * zoom, 44.);
+        assert_eq!(crate::ui::TITLE_BAR_PX * s * zoom, 32.);
+        assert_eq!(button_scale(zoom, false), 1.);
+    }
 }

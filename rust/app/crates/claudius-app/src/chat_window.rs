@@ -1046,7 +1046,8 @@ impl Render for DetachedChatWindow {
         // `TrafficLights` off macOS (U21c2w2): `pl-3`, the buttons at the
         // right edge.
         let style = crate::traffic_lights::TitleBarStyle::of(cx);
-        let lights = crate::traffic_lights::element(style, &c, |b| b);
+        let scale = crate::traffic_lights::button_scale(window.zoom_factor(), cfg!(windows));
+        let lights = crate::traffic_lights::element(style, &c, scale, |b| b);
         let titlebar = div()
             .id("chat-window-titlebar")
             .debug_selector(|| "chat-window-titlebar".into())
