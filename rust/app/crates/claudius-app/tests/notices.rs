@@ -10,6 +10,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -975,5 +978,23 @@ fn notice_and_cap_controls_have_roles_names_and_keyboard_activation() {
             .requests()
             .iter()
             .any(|(_, _, body)| body.as_ref().is_some_and(|b| b["action"] == "override"))
+    );
+}
+
+/// GF602: a notice's long text wraps before its buttons.
+#[test]
+fn a_long_notice_stays_clear_of_its_buttons() {
+    let mut app = app();
+    let (notes, fx) = fixture();
+    let (_shell, cx) = open(&mut app, &notes, fx);
+    notes.set(
+        NoticeKind::ModelSwitch,
+        json!({"uuid": "1", "attempted": "claude-x", "error": fits::long_text()}),
+    );
+    cx.settle();
+    fits::check(
+        cx,
+        "notice-headline",
+        &[NoticeKind::ModelSwitch.dismiss_selector()],
     );
 }

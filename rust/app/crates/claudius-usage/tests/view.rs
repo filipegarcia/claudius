@@ -9,6 +9,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-app/tests/support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
@@ -954,4 +957,17 @@ fn the_add_form_s_fields_are_the_ts_s_boxes() {
     for sel in ["account-bedrock-region", "account-bedrock-model"] {
         ui.assert_text_box(sel, 26., 9., 5., 16.);
     }
+}
+
+/// GF602: a long load error gives way to the header's buttons.
+#[test]
+fn a_long_error_leaves_the_header_s_buttons_alone() {
+    let mut app = app();
+    let data = FixtureUsageData::demo();
+    data.set_sessions(Answer::Ready(Ok(Some(serde_json::json!({"id": "s1"})))));
+    data.set_account(Answer::Ready(Err(fits::long_text())));
+    // An account that is read would take its place.
+    data.set_accounts(Some(Answer::Ready(Err("HTTP 500".into()))));
+    let mut ui = open(&mut app, data);
+    fits::check(&mut ui.cx, "usage-account-error", &["usage-refresh"]);
 }

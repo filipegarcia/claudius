@@ -12,6 +12,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-app/tests/support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
@@ -1711,4 +1714,58 @@ fn the_add_rule_field_is_the_ts_s_box() {
     for sel in ["permission-rule-input-allow", "permission-rule-input-deny"] {
         ui.assert_text_box(sel, 26., 9., 5., 16.);
     }
+}
+
+/// GF574: the text of a checkbox toggles it, once, as its `<label>` does.
+#[test]
+fn a_checkbox_text_toggles_it_once() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    let text = |ui: &mut Ui, id: &str| {
+        let label: &'static str = Box::leak(format!("{id}-label").into_boxed_str());
+        let b = ui.cx.debug_bounds(label).expect(label);
+        // Beside the box, on the last line.
+        let at = gpui::point(b.left() + gpui::px(40.), b.bottom() - gpui::px(4.));
+        ui.cx.simulate_click(at, Modifiers::none());
+        ui.settle();
+    };
+    use claudius_permissions::types::Flag;
+    for flag in [Flag::BlockReads, Flag::BlockWrites] {
+        let was = ui.page(|p| p.flag(flag));
+        text(&mut ui, flag.id());
+        assert_eq!(ui.page(|p| p.flag(flag)), !was, "{flag:?}");
+        // The box itself still toggles once.
+        ui.click(flag.id());
+        assert_eq!(ui.page(|p| p.flag(flag)), was, "{flag:?}");
+    }
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    let keeps = |ui: &mut Ui| ui.page(|p| p.auto.as_ref().unwrap().keep_defaults(Section::Allow));
+    let was = keeps(&mut ui);
+    text(&mut ui, "auto-mode-allow-keep-defaults");
+    assert_eq!(keeps(&mut ui), !was);
+    ui.click("auto-mode-allow-keep-defaults");
+    assert_eq!(keeps(&mut ui), was);
+    let shell = |ui: &mut Ui| {
+        ui.page(|p| {
+            claudius_permissions::types::classify_all_shell(&p.auto.as_ref().unwrap().config)
+        })
+    };
+    let was = shell(&mut ui);
+    text(&mut ui, "auto-mode-classify-all-shell");
+    assert_eq!(shell(&mut ui), !was);
+}
+
+/// GF602: a long load error gives way to the header's buttons.
+#[test]
+fn a_long_error_leaves_the_header_s_buttons_alone() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.fail_rules(Some(&fits::long_text()));
+    let mut ui = open(&mut app, data);
+    fits::check(
+        &mut ui.cx,
+        "permissions-error",
+        &["permissions-scope-account"],
+    );
 }

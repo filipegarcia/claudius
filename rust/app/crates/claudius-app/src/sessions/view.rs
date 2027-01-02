@@ -1256,7 +1256,16 @@ impl SessionsScreen {
                 d.child(muted("searching transcripts…".into()))
             })
             .when_some(l.error(), |d, e| {
-                d.child(div().flex_none().text_color(red).child(e.to_owned()))
+                d.child(
+                    div()
+                        .id("sessions-error")
+                        .debug_selector(|| "sessions-error".into())
+                        .min_w_0()
+                        .truncate()
+                        .text_color(red)
+                        .child(e.to_owned())
+                        .tooltip(tooltip(e.to_owned())),
+                )
             })
             .when_some(l.action_error(), |d, e| {
                 d.child(

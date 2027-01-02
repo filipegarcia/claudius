@@ -47,10 +47,11 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
-    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled,
-    StyledText, Subscription, TextRun, Window, div, font, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
+    EventEmitter, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement as _, Render, Stateful,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, div, font,
+    px,
 };
 
 use claudius_a11y::{
@@ -580,6 +581,17 @@ fn checkbox(id: &str, checked: bool, disabled: bool, c: &Colors) -> Stateful<Div
         .when(!disabled, |d| d.cursor_pointer())
 }
 
+/// A checkbox's `<label>`: a click on it, outside the box, is a click on the
+/// box, which keeps its own click (and stops it there), focus and Tab stop
+/// (GF574).
+fn label(
+    of: &str,
+    disabled: bool,
+    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    hit(format!("{of}-label")).when(!disabled, |d| d.on_click(toggle))
+}
+
 /// A flag's accessible name: its `<label>`'s whole text, the title then
 /// the note (page.tsx:220-229).
 fn flag_name(flag: types::Flag) -> String {
@@ -967,10 +979,11 @@ impl PermissionsScreen {
             .child(toggle)
             .when_some(p.error.clone(), |d, e| {
                 d.child(
-                    div()
-                        .debug_selector(|| "permissions-error".into())
+                    hit("permissions-error")
                         .ml(px(12.))
-                        .flex_none()
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
                         .child(e),
                 )
@@ -1051,49 +1064,54 @@ impl PermissionsScreen {
             let on = p.flag(flag);
             let disabled = p.loading;
             box_ = box_.child(
-                div()
-                    .when(i > 0, |d| d.mt(px(12.)))
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .child(
-                        checkbox(flag.id(), on, disabled, c)
-                            .mt(px(2.))
-                            // page.tsx:206-230, :235-256, :261-283: a
-                            // checkbox in a `<label>`, named by the label's
-                            // whole text; `disabled={loading}` (no tab stop).
-                            .toggle(on)
-                            .clickable_or_disabled(
-                                disabled,
-                                Role::CheckBox,
-                                flag_name(flag),
-                                box_ring(on, c),
-                                cx.listener(move |this, _, _, cx| {
-                                    this.act(|p| p.set_flag(flag, !on), cx)
-                                }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(h(c.foreground))
-                                    .child(flag.title()),
-                            )
-                            .child(
-                                div()
-                                    .mt(px(2.))
-                                    .text_size(px(10.))
-                                    .line_height(px(14.))
-                                    .text_color(muted)
-                                    .child(flag.note()),
-                            ),
-                    ),
+                label(
+                    flag.id(),
+                    disabled,
+                    cx.listener(move |this, _, _, cx| this.act(|p| p.set_flag(flag, !on), cx)),
+                )
+                .when(i > 0, |d| d.mt(px(12.)))
+                .flex()
+                .items_start()
+                .gap(px(8.))
+                .child(
+                    checkbox(flag.id(), on, disabled, c)
+                        .mt(px(2.))
+                        // page.tsx:206-230, :235-256, :261-283: a
+                        // checkbox in a `<label>`, named by the label's
+                        // whole text; `disabled={loading}` (no tab stop).
+                        .toggle(on)
+                        .clickable_or_disabled(
+                            disabled,
+                            Role::CheckBox,
+                            flag_name(flag),
+                            box_ring(on, c),
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.act(|p| p.set_flag(flag, !on), cx)
+                            }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(h(c.foreground))
+                                .child(flag.title()),
+                        )
+                        .child(
+                            div()
+                                .mt(px(2.))
+                                .text_size(px(10.))
+                                .line_height(px(14.))
+                                .text_color(muted)
+                                .child(flag.note()),
+                        ),
+                ),
             );
         }
         box_
@@ -1441,7 +1459,14 @@ impl PermissionsScreen {
             )
             .child(div().child(runs(&intro)));
         let classify = types::classify_all_shell(&auto.config);
-        let classify_row = tag(card(c), "auto-mode-classify-all-shell-row")
+        let classify_row = tag(card(c), "auto-mode-classify-all-shell-row").child(
+            label(
+                "auto-mode-classify-all-shell",
+                false,
+                cx.listener(move |this, _, _, cx| {
+                    this.act(|p| p.set_classify_all_shell(!classify), cx)
+                }),
+            )
             .flex()
             .items_start()
             .gap(px(8.))
@@ -1463,6 +1488,7 @@ impl PermissionsScreen {
                     )
                     .toggle(classify)
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         this.act(|p| p.set_classify_all_shell(!classify), cx)
                     }))
                     .a11y(),
@@ -1487,7 +1513,8 @@ impl PermissionsScreen {
                             .text_color(muted)
                             .child(types::CLASSIFY_ALL_SHELL_NOTE),
                     ),
-            );
+            ),
+        );
         let mut col = div()
             .flex()
             .flex_col()
@@ -1540,28 +1567,32 @@ impl PermissionsScreen {
                             .child(tracked(s.title().to_uppercase(), TRACKING_WIDE)),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(10.))
-                            .text_color(muted)
-                            .child(
-                                checkbox(&format!("auto-mode-{id}-keep-defaults"), keep, false, c)
-                                    // page.tsx:505-513: named by its
-                                    // `<label>`'s text.
-                                    .pressable(
-                                        Role::CheckBox,
-                                        "Keep built-in rules",
-                                        box_ring(keep, c),
-                                    )
-                                    .toggle(keep)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.act(|p| p.set_keep_defaults(s, !keep), cx)
-                                    }))
-                                    .a11y(),
-                            )
-                            .child("Keep built-in rules"),
+                        label(
+                            &format!("auto-mode-{id}-keep-defaults"),
+                            false,
+                            cx.listener(move |this, _, _, cx| {
+                                this.act(|p| p.set_keep_defaults(s, !keep), cx)
+                            }),
+                        )
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .child(
+                            checkbox(&format!("auto-mode-{id}-keep-defaults"), keep, false, c)
+                                // page.tsx:505-513: named by its
+                                // `<label>`'s text.
+                                .pressable(Role::CheckBox, "Keep built-in rules", box_ring(keep, c))
+                                .toggle(keep)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.act(|p| p.set_keep_defaults(s, !keep), cx)
+                                }))
+                                .a11y(),
+                        )
+                        .child("Keep built-in rules"),
                     ),
             )
             .child(

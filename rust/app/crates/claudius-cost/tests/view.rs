@@ -9,6 +9,9 @@
 
 #![cfg(target_os = "macos")]
 
+#[path = "../../claudius-app/tests/support/fits.rs"]
+mod fits;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -789,4 +792,18 @@ fn the_limits_are_the_ts_s_boxes() {
     ] {
         ui.assert_text_box(sel, 30., 9., 5., 20.);
     }
+}
+
+/// GF602: a long load error gives way to the header's buttons.
+#[test]
+fn a_long_error_leaves_the_header_s_buttons_alone() {
+    let mut app = app();
+    let data = FixtureCostData::empty();
+    data.set_cost(Answer::Ready(Err(fits::long_text())));
+    let mut ui = open(&mut app, data);
+    fits::check(
+        &mut ui.cx,
+        "cost-error",
+        &["cost-account-usage", "cost-refresh"],
+    );
 }

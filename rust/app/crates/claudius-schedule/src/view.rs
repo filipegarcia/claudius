@@ -1235,7 +1235,10 @@ impl ScheduleScreen {
             })
             .when_some(p.error.clone(), |d, e| {
                 d.child(
-                    tagged("schedule-error")
+                    hit("schedule-error")
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
                         .child(e),
                 )

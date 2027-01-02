@@ -848,6 +848,12 @@ fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView 
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
+/// A text in a row that wraps. Without it a text's least width is its whole
+/// line, and it runs past the row (GF602).
+fn wraps(text: &'static str) -> Div {
+    div().min_w_0().child(text)
+}
+
 /// A clickable element with a test selector.
 fn hit(id: impl Into<String>) -> Stateful<Div> {
     let id: String = id.into();
@@ -1234,9 +1240,10 @@ impl HooksScreen {
             })
             .when_some(p.error.clone(), |d, e| {
                 d.child(
-                    div()
-                        .debug_selector(|| "hooks-error".into())
-                        .flex_none()
+                    hit("hooks-error")
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
                         .child(e),
                 )
@@ -1617,15 +1624,21 @@ impl HooksScreen {
                     .items_center()
                     .gap(px(8.))
                     .text_size(px(11.))
-                    .child(div().text_color(muted).child("matcher:"))
+                    .child(div().flex_none().text_color(muted).child("matcher:"))
                     .child(
                         tag(div(), format!("hook-matcher-{event}-{index}"))
+                            .min_w_0()
                             .font_family(fonts::MONO)
                             .child(types::matcher_text(g)),
                     )
                     .when_some(types::matcher_problem(event, g), |d, (text, why)| {
                         let id = format!("hook-matcher-problem-{event}-{index}");
-                        d.child(hit(id).tooltip(tooltip(why)).child(warn_badge(text.into())))
+                        d.child(
+                            hit(id)
+                                .flex_none()
+                                .tooltip(tooltip(why))
+                                .child(warn_badge(text.into())),
+                        )
                     })
                     .child(
                         hit(format!("hook-remove-{event}-{index}"))
@@ -1633,6 +1646,7 @@ impl HooksScreen {
                             // its `title`.
                             .pressable(Role::Button, "Remove", c.accent)
                             .ml_auto()
+                            .flex_none()
                             .rounded(px(4.))
                             .p(px(2.))
                             .cursor_pointer()
@@ -1941,7 +1955,7 @@ impl HooksScreen {
                             .child(code("async"))
                             .child("\u{a0}/\u{a0}")
                             .child(code("asyncRewake"))
-                            .child(") hook can't block the action \u{2014} it has already proceeded by the time the hook fails."),
+                            .child(wraps(") hook can't block the action \u{2014} it has already proceeded by the time the hook fails.")),
                     );
                 }
                 Some(OnFailureIgnored::Event) => {
@@ -1956,7 +1970,9 @@ impl HooksScreen {
                             .child(code("onFailure: block"))
                             .child("\u{a0}on\u{a0}")
                             .child(code(f.event))
-                            .child("\u{a0}\u{2014} a failure here is reported but never blocks."),
+                            .child(wraps(
+                                "\u{a0}\u{2014} a failure here is reported but never blocks.",
+                            )),
                     );
                 }
                 None => {}
@@ -2010,7 +2026,7 @@ impl HooksScreen {
                     note = note.child(if is_code {
                         code(text)
                     } else {
-                        div().child(edge(text))
+                        div().min_w_0().child(edge(text))
                     });
                 }
                 let text: String = form::MCP_DEFAULT_NOTE.iter().map(|p| p.0).collect();
@@ -2029,7 +2045,9 @@ impl HooksScreen {
                             .child(code("onFailure: block"))
                             .child("\u{a0}on\u{a0}")
                             .child(code(f.event))
-                            .child("\u{a0}\u{2014} a failure here is reported but never blocks."),
+                            .child(wraps(
+                                "\u{a0}\u{2014} a failure here is reported but never blocks.",
+                            )),
                     );
                 } else {
                     d = d.child(
@@ -2041,9 +2059,9 @@ impl HooksScreen {
                             .text_color(muted)
                             .child("With\u{a0}")
                             .child(code("block"))
-                            .child(", the tool must answer with a hook's JSON output,\u{a0}")
+                            .child(wraps(", the tool must answer with a hook's JSON output,\u{a0}"))
                             .child(code("{}"))
-                            .child("\u{a0}or nothing \u{2014} plain text or an image also counts as a failure (except on PreCompact and WorktreeCreate, where text is the answer)."),
+                            .child(wraps("\u{a0}or nothing \u{2014} plain text or an image also counts as a failure (except on PreCompact and WorktreeCreate, where text is the answer).")),
                     );
                 }
             }

@@ -744,6 +744,12 @@ fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView 
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
+/// A text in a row that wraps. Without it a text's least width is its whole
+/// line, and it runs past the row (GF602).
+fn wraps(text: &'static str) -> Div {
+    div().min_w_0().child(text)
+}
+
 /// A clickable element with a test selector.
 fn hit(id: impl Into<String>) -> Stateful<Div> {
     let id: String = id.into();
@@ -1048,18 +1054,23 @@ impl McpScreen {
             })
             .when_some(p.error.clone(), |d, e| {
                 d.child(
-                    div()
-                        .debug_selector(|| "mcp-error".into())
+                    hit("mcp-error")
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("red-400")))
                         .child(e),
                 )
             })
             .when_some(p.status_error.clone(), |d, e| {
+                let e = format!("live status: {e}");
                 d.child(
-                    div()
-                        .debug_selector(|| "mcp-status-error".into())
+                    hit("mcp-status-error")
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(tooltip(e.clone()))
                         .text_color(h(step("amber-400")))
-                        .child(format!("live status: {e}")),
+                        .child(e),
                 )
             })
             .child(div().flex_1())
@@ -1488,7 +1499,7 @@ impl McpScreen {
                     .text_color(muted)
                     .child("Rejected in")
                     .child(settings_link(format!("mcp-rejected-settings-{key}"), cx))
-                    .child("(disabledMcpjsonServers). To use it, remove its name from that list, then start a new chat."),
+                    .child(wraps("(disabledMcpjsonServers). To use it, remove its name from that list, then start a new chat.")),
             );
         } else if !server.config_errors.is_empty() && status.is_none() {
             // CC 2.1.349 — malformed entry skipped by engine; do not also show
@@ -1529,16 +1540,18 @@ impl McpScreen {
                         .flex_wrap()
                         .items_center()
                         .gap_x(px(3.))
-                        .child("Not approved in the settings. Chats in Claudius start a project's .mcp.json servers without asking; to keep this one off, add it to disabledMcpjsonServers under MCP in")
+                        .min_w_0()
+                        .child(wraps("Not approved in the settings. Chats in Claudius start a project's .mcp.json servers without asking; to keep this one off, add it to disabledMcpjsonServers under MCP in"))
                         .child(settings_link(format!("mcp-pending-settings-{key}"), cx))
                         .child(", then start a new chat."),
                 );
             } else {
-                hint_row =
-                    hint_row.child("Not loaded in this session. Start a new chat to connect it.");
+                hint_row = hint_row.child(wraps(
+                    "Not loaded in this session. Start a new chat to connect it.",
+                ));
                 if server.scope == "project" {
                     hint_row = hint_row
-                        .child("If it still doesn't load, approve it under MCP in")
+                        .child(wraps("If it still doesn't load, approve it under MCP in"))
                         .child(settings_link(format!("mcp-not-loaded-settings-{key}"), cx))
                         .child(".");
                 }
