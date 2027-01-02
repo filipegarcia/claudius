@@ -87,7 +87,7 @@ impl Ui {
                 })
             })
             .unwrap();
-        let mut cx = VisualTestContext::from_window(handle, &app);
+        let cx = VisualTestContext::from_window(handle, &app);
         cx.simulate_resize(size(px(600.), px(400.)));
         let mut ui = Ui { cx, scroll };
         ui.draw();

@@ -49,6 +49,50 @@ struct Inner {
     subscribers: Vec<UnboundedSender<()>>,
     /// Who hears of a pick that wasn't made.
     unsent: Option<UnboundedSender<()>>,
+    /// The resting tab's state as the page reads it, until either part of it
+    /// is another one: each draw reads it several times (GP05).
+    resting: Option<Resting>,
+}
+
+/// A restored tab's picture with the page's list of sessions.
+struct Resting {
+    picture: Arc<ChatState>,
+    page: Arc<ChatState>,
+    merged: Arc<ChatState>,
+}
+
+thread_local! {
+    static RESTING_MERGES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread copied a resting tab's state (tests).
+#[doc(hidden)]
+pub fn resting_merges() -> u64 {
+    RESTING_MERGES.with(std::cell::Cell::get)
+}
+
+/// `picture` with `page`'s list of sessions, which it has none of.
+fn merged(
+    kept: &mut Option<Resting>,
+    picture: &Arc<ChatState>,
+    page: &Arc<ChatState>,
+) -> Arc<ChatState> {
+    if let Some(r) = kept.as_ref()
+        && Arc::ptr_eq(&r.picture, picture)
+        && Arc::ptr_eq(&r.page, page)
+    {
+        return r.merged.clone();
+    }
+    RESTING_MERGES.with(|n| n.set(n.get() + 1));
+    let mut s = ChatState::clone(picture);
+    s.sessions = page.sessions.clone();
+    let merged = Arc::new(s);
+    *kept = Some(Resting {
+        picture: picture.clone(),
+        page: page.clone(),
+        merged: merged.clone(),
+    });
+    merged
 }
 
 /// What the page says of a model, mode or other pick made in a tab that was
@@ -81,6 +125,7 @@ impl LiveStatus {
                 return;
             }
             inner.chat = chat;
+            inner.resting = None;
         }
         self.changed();
     }
@@ -122,11 +167,10 @@ impl StatusTarget for LiveStatus {
             return false;
         };
         if snap.resting.is_some() && !snap.state.sessions.is_empty() {
-            // The page's list, which the picture has none of.
-            let mut s = ChatState::clone(&state);
-            s.sessions = snap.state.sessions.clone();
+            let s = merged(&mut self.inner.lock().unwrap().resting, &state, &snap.state);
             f(&s);
         } else {
+            self.inner.lock().unwrap().resting = None;
             f(&state);
         }
         true
@@ -189,8 +233,19 @@ fn resumes(url: &str) -> bool {
 
 // ------------------------------------------------------------ the seams
 
+thread_local! {
+    static ENTRIES_MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many [`workspace_entry`]s this thread made (tests).
+#[doc(hidden)]
+pub fn workspace_entries_made() -> u64 {
+    ENTRIES_MADE.with(std::cell::Cell::get)
+}
+
 /// A workspace as the status line's chip reads it (`WorkspaceIcon`).
 pub fn workspace_entry(w: &Workspace) -> WorkspaceEntry {
+    ENTRIES_MADE.with(|n| n.set(n.get() + 1));
     let mark = match w.icon() {
         _ if w.is_customization() => Mark::Wand {
             color: match w.icon() {
@@ -244,7 +299,7 @@ pub(crate) fn host_of(
         .collect();
     StatusHost {
         workspace: ws.map(workspace_entry),
-        workspaces: state.workspaces().iter().map(workspace_entry).collect(),
+        workspaces: state.status_entries(),
         active_id: state.active_workspace().map(|w| w.id.clone()),
         icons,
         focus: match state.focus() {
@@ -892,6 +947,29 @@ mod tests {
         let mut seen = None;
         assert!(status.read(&mut |s| seen = Some((s.ready, s.replaying))));
         assert_eq!(seen, Some((true, false)));
+    }
+
+    #[test]
+    fn a_resting_tabs_state_is_copied_once_until_a_part_changes() {
+        let mut picture = ChatState::new("t");
+        picture.session_id = Some("s".into());
+        let picture = Arc::new(picture);
+        let page = Arc::new(ChatState::new("t"));
+        let mut kept = None;
+        let before = resting_merges();
+        let first = merged(&mut kept, &picture, &page);
+        assert_eq!(first.session_id.as_deref(), Some("s"));
+        for _ in 0..10 {
+            assert!(Arc::ptr_eq(&first, &merged(&mut kept, &picture, &page)));
+        }
+        assert_eq!(resting_merges() - before, 1);
+        for (picture, page) in [
+            (Arc::new(ChatState::clone(&picture)), page.clone()),
+            (picture.clone(), Arc::new(ChatState::new("t"))),
+        ] {
+            assert!(!Arc::ptr_eq(&first, &merged(&mut kept, &picture, &page)));
+        }
+        assert_eq!(resting_merges() - before, 3);
     }
 
     // ---- following the transcripts (T07b2c)

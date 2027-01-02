@@ -36,7 +36,7 @@ pub enum Mark {
 }
 
 /// A workspace as the chip and its menu read it (`Workspace`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceEntry {
     pub id: String,
     pub name: String,

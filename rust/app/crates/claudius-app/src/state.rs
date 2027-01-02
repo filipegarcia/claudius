@@ -5,6 +5,7 @@
 //! [`crate::data::ShellData`].
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::data::{ActiveSessionState, OpenTabs, SessionSummary, Workspace, WorkspaceList};
 use crate::nav::{self, FocusLevel, NavItem};
@@ -247,6 +248,8 @@ pub struct ShellState {
     /// byte-identical (useWorkspaces.ts:104-109). An optimistic edit keeps
     /// them ([`Self::workspaces_edited`]).
     workspaces_stamp: u64,
+    /// [`Self::status_entries`], of the list held now.
+    status_entries: std::cell::OnceCell<Arc<Vec<claudius_status::seams::WorkspaceEntry>>>,
 }
 
 impl Default for ShellState {
@@ -278,6 +281,7 @@ impl Default for ShellState {
             guard: None,
             asks: 0,
             workspaces_stamp: 0,
+            status_entries: Default::default(),
         }
     }
 }
@@ -368,6 +372,15 @@ impl ShellState {
     /// optimistic edit ([`Self::workspaces_edited`]) keep it.
     pub fn workspaces_stamp(&self) -> u64 {
         self.workspaces_stamp
+    }
+
+    /// The workspaces as the status line lists them, made once per list: it
+    /// asks at every draw (GP05).
+    pub fn status_entries(&self) -> Arc<Vec<claudius_status::seams::WorkspaceEntry>> {
+        let make = || self.workspaces.iter().map(crate::status::workspace_entry);
+        self.status_entries
+            .get_or_init(|| Arc::new(make().collect()))
+            .clone()
     }
 
     /// The workspace the rails and shortcuts act on.
@@ -589,13 +602,7 @@ impl ShellState {
         };
         TAB_VIEW_BUILDS.with(|n| n.set(n.get() + 1));
         d.strip
-            .tabs()
-            .iter()
-            .map(|id| {
-                d.strip
-                    .view_titled(id, &d.sessions, bound_state, live_title, now_year)
-            })
-            .collect()
+            .views_titled(&d.sessions, bound_state, live_title, now_year)
     }
 
     /// The nav-icon rail's tiles for the active workspace.
@@ -715,6 +722,7 @@ impl ShellState {
         let was_withheld = self.is_checking_workspace();
         let prev_active = self.store_active.clone();
         self.workspaces = list.workspaces;
+        self.status_entries.take();
         self.store_active = list.active_id;
         self.workspaces_loading = false;
         let failed_before = self.workspaces_error.take().is_some();

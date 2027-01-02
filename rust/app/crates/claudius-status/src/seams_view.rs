@@ -14,6 +14,7 @@
 //! `fetch`; the chat's actions (`setAgent`, `refreshSessions`) through its
 //! `act`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
@@ -41,8 +42,9 @@ pub struct StatusHost {
     /// The chat's workspace (`activeWorkspace`): the chip, the session
     /// picker's root, the verbosity's and the notifications' workspace.
     pub workspace: Option<WorkspaceEntry>,
-    /// `useWorkspaces().items`, the switcher's rows.
-    pub workspaces: Vec<WorkspaceEntry>,
+    /// `useWorkspaces().items`, the switcher's rows. Shared: the page hands
+    /// them over at every draw.
+    pub workspaces: Arc<Vec<WorkspaceEntry>>,
     /// `useWorkspaces().activeId`.
     pub active_id: Option<String>,
     /// Uploaded workspace icons the host has read, by workspace id.

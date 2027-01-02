@@ -729,3 +729,27 @@ fn closing_the_last_tab_resets_the_box() {
     assert!(!running(cx));
     assert_eq!(cx.read(|cx| box_of(shell.read(cx), cx).1), "");
 }
+
+/// GP05: each draw and each key reads a resting tab's state several times; it
+/// is copied once, not at each read.
+#[test]
+fn keys_and_draws_dont_copy_a_resting_tabs_state_again() {
+    use claudius_app::status::resting_merges;
+    let server = server(None);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, Data::new(&server));
+    assert!(is_resting(&shell, cx));
+    a_moment(cx);
+    let before = resting_merges();
+    assert!(before > 0, "the page reads it");
+    for _ in 0..10 {
+        cx.simulate_keystrokes("x");
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    assert!(is_resting(&shell, cx));
+    let copies = resting_merges() - before;
+    assert!(copies <= 1, "{copies} copies");
+}
