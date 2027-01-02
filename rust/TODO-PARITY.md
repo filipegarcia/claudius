@@ -811,7 +811,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Done 2027-01-01 in 24003b873 and cd3f13716. Full check: fmt and clippy clean in both workspaces, 2,391 backend and 7,343 native tests passed.
 - [ ] **GF424** Two `claudiusd up` runs at once leave the app running but unknown to `status`, `down` and the updater, because the loser deletes the state files. Medium priority; GF401 can cause it. In `bin/claudiusd`, so also without Rust. The user decides. Found by GA63.
   - GA146: `down` during another `up`'s build says "not running", and that `up` then starts anyway.
-- [ ] **GF425** With Next's port between 3100 and 3199 (for example `PORT=3100`), a customization preview can be given that port and stop Next, and with it the whole app. Medium priority. Default daemon only. Do it with GF225. Found by GA63.
+- [~] **GF425** With Next's port between 3100 and 3199 (for example `PORT=3100`), a customization preview can be given that port and stop Next, and with it the whole app. Medium priority. Default daemon only. Do it with GF225. Found by GA63.
   - Rust: only the server's own port is reserved (`claudius-server/src/main.rs`, `claudius-core/src/preview_server.rs`). Accept: with Next inside the range, its port is never offered, killed or swept.
 - [~] **GF426** In both versions, two Claudius apps changing the same JSON file at the same moment lose one of the changes: workspaces, accounts, jobs, customizations, settings. Medium priority. The user decides. Found by GA63.
   - A short lock across processes, like `scheduler.lock`, would fix it; `bin/claudius-revert` must take it too. Accept: two processes make 200 different changes each to one file, and all 400 survive.
@@ -2419,7 +2419,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF09** Dead ends for the deferred Customize UI: the rail's Customizations tile does nothing when clicked, and the palette's "Customize" opens a placeholder. Either hide both or say that customizing is web-only. Building the UI itself stays deferred (TODO.md U17).
   - Rust: `claudius-app/src/ui.rs`, `claudius-app/src/screens.rs` (`placeholder`), `claudius-overlays/src/palette.rs`.
   - GA50: the palette's Docker, Tracker, Database and Notebooks rows open the developer placeholder too. Leaving those pages out is deliberate (U14g), so hide the rows.
-- [ ] **GF10** The permission card lacks many of the TS explanatory tooltips, such as why a hook or safety check asked. The reasons themselves are drawn. List the missing ones first.
+- [~] **GF10** The permission card lacks many of the TS explanatory tooltips, such as why a hook or safety check asked. The reasons themselves are drawn. List the missing ones first.
   - TS: `components/chat/PermissionPrompt.tsx`. Rust: `claudius-prompts`.
   - From GA22: the queue count's tooltip ("2 more waiting after this one"); `PermissionCard::queue_title` is set but only a test reads it.
   - From GA02: the worktree-removal tooltip, and the one saying auto mode could not run its safety check.
@@ -2474,7 +2474,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF55 to GF114; Rust only, tests that fail without the fix.
   - Fixed in f439ce2fc and b2a875bab, with tests.
   - Done 2026-12-31 in f439ce2fc and b2a875bab. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF19** Split and pop-out panes don't show the sign-in-ending banner. deps: GF02. Found by GA01.
+- [~] **GF19** Split and pop-out panes don't show the sign-in-ending banner. deps: GF02. Found by GA01.
   - TS: `TokenExpiringPanel` in `ChatSurface.tsx`, with no check on the pane type.
   - Rust: `token_expiring_el` is mounted only in the main pane (`claudius-app/src/screens.rs`); `split_chat` and `chat_window.rs` lack it.
   - Confirmed: by reading both layouts.
@@ -2500,21 +2500,21 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 2 lane, one batch on the split pane and pop-outs; GF35 first, the others build on it.
   - Already closed by 79eb0f845 and c6ef87f15 (no context poll at rest or for a session another process owns); a test was added in d11901725.
   - Done 2026-12-31 in d11901725. Full check: fmt and clippy clean in both workspaces, 2,352 backend and 7,327 native tests passed. Two backend tests were behind the change and were corrected, a third (`bash_golden`) ran out of time under load; all three passed when run again.
-- [ ] **GF30** The goal editor in the banner takes no images or @-mentions; `/goal` in the main composer does support images. Found by GA03.
+- [~] **GF30** The goal editor in the banner takes no images or @-mentions; `/goal` in the main composer does support images. Found by GA03.
   - TS: `GoalBanner.tsx` mounts a full `PromptInput`; `handleGoalSubmit` in `ChatSurface.tsx` uses `planGoalSubmit`.
   - Rust: `GoalBannerView::submit` in `claudius-panels/src/goal_view.rs` is a plain one-line input; `plan_goal_submit` (`claudius-composer/src/dispatch/helpers.rs`) is ported but only tests call it.
   - Confirmed: by reading both sides.
   - Accept: images can be pasted or dropped and @-mentions work. An image alone is sent and leaves the goal unchanged. Text plus an image sets the goal without image tokens, then sends both once.
   - GA13: the native goal editor is single-line too; the web's is multi-line.
   - GA125: the native goal box joins the lines of a multi-line goal when it opens, and Enter then stores and sends that.
-- [ ] **GF31** Switching to or resuming a session never shows "Catching up…": until the first replayed message arrives, a long conversation shows the empty-session splash. "Disconnected, reconnecting" is missing from the same spot. Found by GA02.
+- [~] **GF31** Switching to or resuming a session never shows "Catching up…": until the first replayed message arrives, a long conversation shows the empty-session splash. "Disconnected, reconnecting" is missing from the same spot. Found by GA02.
   - TS: `ChatSurface.tsx` passes `session.catchingUp` to `MessageList`; `transcriptPlaceholder` uses it (`00f818e02`, `64d27fde3`).
   - Rust: `claudius-chat/src/rows.rs` reads `opts.catching_up`, not `state.catching_up`, and `TranscriptView::set_catching_up` is called only from a test. The client state and the drawing are right.
   - Confirmed: by reading, and a grep of every caller.
   - Hint: `ViewOptions` change tracking and `changed_between` (`transcripts.rs`) treat the flag as irrelevant, and a test asserts that. Clearing the flag must redraw even when the replay was empty.
   - Accept: an app-level test (main and split pane) with `replay_done` held back shows `catching-up`, or `catching-up-disconnected` while reconnecting; afterwards the messages, or the splash for an empty session. Also hold back the `POST /api/sessions` reply: the developer card ("CHAT · SESSION") must not show (unconfirmed).
   - GA52: the developer card shows on every restored tab until its transcript answers, and during any switch until the bind; the composer isn't drawn, so keys are lost.
-- [ ] **GF32** On macOS, Ctrl+F in the message box opens the find bar instead of moving the caret forward. Found by GA02.
+- [~] **GF32** On macOS, Ctrl+F in the message box opens the find bar instead of moving the caret forward. Found by GA02.
   - TS: `isFindChord` in `lib/client/composer-keys.ts` (CC 2.1.330, `b8fbbece9`).
   - Rust: `is_find_chord` (`claudius-composer/src/rules.rs`) is ported but only tests call it; the handler in `claudius-app/src/chrome.rs` accepts Cmd or Ctrl with no typing check, and refuses Shift, which the TS allows.
   - Confirmed: by reading, not at runtime.
@@ -2525,7 +2525,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Rust: `bind` in `claudius-git/src/view.rs` has no copy binding; `CopyPath` is only in the context menu.
   - Confirmed: by reading and grep.
   - Accept: Cmd/Ctrl+C (no Shift or Alt) puts the relative path on the clipboard and shows the marker for 1.2 s; an existing text selection is copied instead.
-- [ ] **GF34** Unconfirmed: letter shortcuts may fail on non-Latin keyboard layouts (Russian, Greek, Hebrew). Found by GA02.
+- [~] **GF34** Unconfirmed: letter shortcuts may fail on non-Latin keyboard layouts (Russian, Greek, Hebrew). Found by GA02.
   - TS: `isLetterKey` also accepts the physical key (`79291fe36`, `ebf4a5f12`).
   - Rust: the helper is ported (`claudius-composer/src/rules.rs`, `claudius-files/src/rules.rs`), but no real physical key reaches it.
   - To settle: read how gpui's macOS code fills `Keystroke.key`, or try Ctrl+C in the composer, Cmd+S in Files and Cmd+F in chat on a Russian layout.
@@ -2581,12 +2581,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [ ] **GF61** Cleanup, low priority: about 25 unused duplicates with no user effect. The list is under GA22. Remove each one or mark it test-only, after checking that its tests carry no unique parity case. Found by GA22.
   - GA31: `mark_navigating` and `nav_intent_seq` in the client have no caller in the app either.
   - GA56, also unused: `GitPage::refresh_diff`, `set_prompt_suggestion_enabled`; in the client `set_location`, `set_pathname`, `navigation_intent`, `jump_to_uuid`, `start_sessions_poll`, `set_fast_with_model`, `clear_streaming`.
-- [ ] **GF68** The notice says the session "refused" a permission mode when it switched to another one instead. Found by GA02.
+- [~] **GF68** The notice says the session "refused" a permission mode when it switched to another one instead. Found by GA02.
   - TS: `modeChangeRefusedText(requested, mode, kind)` in `components/chat/ModeChangeRefusedNoticePanel.tsx`.
   - Rust: `mode_change_refused_text` in `claudius-app/src/chat_banners.rs` takes no `kind`; the client does set `kind: "substituted"` (`claudius-client/src/prompts.rs`).
   - Confirmed: by reading.
   - Accept: `kind: "substituted"`, requested `plan`, mode `acceptEdits` reads "Asked for Plan: the session switched to Accept edits instead."; without a `kind`, today's text stays.
-- [ ] **GF69** The Skills overlay doesn't say why a toggle wasn't saved: the switch keeps its old state with no message. Found by GA02.
+- [~] **GF69** The Skills overlay doesn't say why a toggle wasn't saved: the switch keeps its old state with no message. Found by GA02.
   - TS: `toggle` and `toggleError` in `components/overlays/SkillsOverlay.tsx`, with `settingsRequestFailedMessage`.
   - Rust: `set_skill_override` in `claudius-overlays/src/data.rs` returns an `Option`, so the reason is lost; `view/skills.rs` draws no error. The backend sends the message.
   - Confirmed: by reading and grep.
@@ -2718,7 +2718,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 2 lane, one batch with GF193 to GF101; Rust only, tests that fail without the fix.
   - Fixed in f2da0eef2, with tests.
   - Done 2026-12-31 in f2da0eef2. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF102** The workspace form's model picker has no search box above 25 models. Found by GA02.
+- [~] **GF102** The workspace form's model picker has no search box above 25 models. Found by GA02.
   - TS: `WorkspaceForm.tsx` uses the shared `ModelPicker`. Rust: `model_picker` in `claudius-workspaces-ui/src/view/form.rs` never uses `needs_model_search`.
   - Accept: 26 models show a focused search box that matches name, value and resolved model, keeps "Inherit machine default" and is empty on reopening; 25 show none.
 - [ ] **GF103** Text and tooltips, low priority. Settings describes the context warning as a share of the window, but it counts toward auto-compact (`claudius-app/src/settings.rs`). A running tool's tooltip in the Activity rail lacks the call's description (`tool_row` in `claudius-panels/src/rows.rs`). Found by GA02.
@@ -2779,16 +2779,16 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF08 to GF97; Rust only, tests that fail without the fix.
   - Fixed in 8b1d66d74.
   - Done 2026-12-31 in 8b1d66d74. Full check: fmt and clippy clean in both workspaces, 2,202 backend tests plus `bash_golden` on its own (its timing limit is tight on a loaded machine), 7,209 native tests.
-- [ ] **GF116** The `/diff` overlay draws every row of a very large diff. Found by GA02; see also GP06.
+- [~] **GF116** The `/diff` overlay draws every row of a very large diff. Found by GA02; see also GP06.
   - TS: the paged `DiffViewer` (2,000 rows, then "Show more" and "Show all"; `f0dd86a27`). Rust: `diff_viewer` in `claudius-git/src/view.rs`, used by `claudius-overlays/src/view/diff.rs`; only the Git page calls `page_diff_rows`.
   - Accept: a 5,000-row diff in the overlay draws 2,000 rows and the footer, both buttons work, and another file starts at 2,000 again.
   - GA101: `diff_view` in `claudius-git/src/diff.rs` parses the whole diff at every drawing, where the web keeps the result; the Git page's read-only pane uses it too.
   - GA149: `pane()` also copies the whole diff at each draw.
-- [ ] **GF117** The native updater shows a red error when GitHub answers 5xx or 429, instead of treating it as offline. Found by GA02.
+- [~] **GF117** The native updater shows a red error when GitHub answers 5xx or 429, instead of treating it as offline. Found by GA02.
   - TS: `classifyCheckFailure` and `isTransientNetworkError` in `electron/ipc/updater.ts` (`ff74abcf1`). Rust: `is_transient_network_error` in `claudius-self-update/src/updater.rs`, `classify_check_error` in `feed.rs`, and the old text in `claudius-updater/src/card.rs`.
   - Accept: 504 on the release lookup, 503 on the manifest and 429 on either give `offline` with no banner; 404 stays `feed-unavailable`; the card shows the current TS text.
   - GA132: the TS checks for a network error before a missing manifest; the Rust the other way round.
-- [ ] **GF118** The native updater never checks again while running, and a missing download ends at "manual download". It matters once releases ship the native app. Found by GA02.
+- [~] **GF118** The native updater never checks again while running, and a missing download ends at "manual download". It matters once releases ship the native app. Found by GA02.
   - TS: `PERIODIC_CHECK_MS` (6 h) and `recheckAfterMissingAsset` in `electron/ipc/updater.ts` (`ad6bc9304`). Rust: `claudius-updater/src/updater.rs`, `claudius-self-update/src/stage.rs`.
   - Accept, with a test clock: a check runs at 6 h, but not while an update is pending, downloading or staged; a 404 with a newer tag re-checks once and resumes; the same tag, or a second 404, falls back to manual download.
   - GA12: a download cut half way ends at "manual download" with no retry on the banner.
@@ -2816,7 +2816,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Plan (claimed 2026-12-31): Native 1 lane, one batch with GF55 to GF114; Rust only, tests that fail without the fix.
   - Fixed in f439ce2fc, with tests.
   - Done 2026-12-31 in f439ce2fc. Full check: fmt and clippy clean in both workspaces, 2,275 backend and 7,271 native tests passed. Six others failed: five tests or a document that were behind the change, corrected and run again, and `client_acceptance`, which timed out under load and passed alone.
-- [ ] **GF126** In `/diff`, repository tabs past the panel's edge can't be reached with the mouse. Found by GA02.
+- [~] **GF126** In `/diff`, repository tabs past the panel's edge can't be reached with the mouse. Found by GA02.
   - TS: the tab strip in `components/overlays/DiffOverlay.tsx` scrolls sideways and is a tab list named "Repositories" (`e0962c06c`, `cd90f425d`). Rust: `repo_strip` in `claudius-overlays/src/view/diff.rs` does neither.
   - Confirmed: by reading.
   - Accept: with 20 long repo names, the last tab can be scrolled to and clicked, focusing it with Tab reveals it, and the strip reads as a tab list named "Repositories".
@@ -2841,7 +2841,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
   - Confirmed: by reading.
   - Accept: with "Work" active, the button shows "W" and is named `Account — Work`; switching to "Personal" on `/usage` and leaving the page shows "P"; with no active account the icon is bare; a failed read keeps the last label.
 - [~] **GF132** Security fix. Details are held locally until it is fixed. Found by GA10.
-- [ ] **GF134** Right-to-left text (Hebrew, Arabic) starts at the left edge in replies, sent prompts, questions and the composer. Found by GA24.
+- [~] **GF134** Right-to-left text (Hebrew, Arabic) starts at the left edge in replies, sent prompts, questions and the composer. Found by GA24.
   - TS: `dir="auto"` in `Markdown.tsx`, `UserMessage.tsx`, `AskUserQuestionPrompt.tsx` and `PromptInput.tsx`: each block takes its direction from its first strong character. Rust: nothing in `claudius-chat`, `claudius-prompts` or `claudius-composer` picks a direction.
   - Confirmed: by reading. Unconfirmed: whether lines mixing both directions draw in the right order.
   - Accept: a Hebrew question starts at the right edge and its English option at the left; the same for a reply paragraph, a list, a sent prompt, the "Other" field and a composer line. Correct row 300 of `parity/native-ui-status.md`.
@@ -3482,7 +3482,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked, `[?]` needs a
 - [~] **GF493** When a rename from the chat header fails, the native app closes the box, shows no error and loses the typed title. Medium to low priority; do it with GF384 and GF308. Found by GA49.
   - TS: `commitEdit` in `RecapBanner.tsx` keeps the box open with the text and the error. Rust: `commit_recap_edit` in `claudius-app/src/chat_surface_banners.rs`.
   - Accept: hold the reply, then fail it: the box is open with the text and the error, and the message box doesn't take the focus; on success it closes.
-- [ ] **GF518** The prompt of a Git conflict's new chat is lost when its request gets no reply at all; only a refusal keeps it as that session's draft. Low priority. Found while fixing GF317.
+- [~] **GF518** The prompt of a Git conflict's new chat is lost when its request gets no reply at all; only a refusal keeps it as that session's draft. Low priority. Found while fixing GF317.
   - Rust: `LifeThen::SeedInput` in `claudius-client/src/lifecycle.rs`. Accept: with the connection cut, the prompt is in the new session's message box after a reconnect.
 - [~] **GF563** Keyboard focus in the native queue moves to another message: with the focus on the second row's Remove, sending the first makes Enter remove the wrong one. Medium to low priority. Found by GA66.
   - Rust: the row ids are positions (`("queue-remove", i)` in `claudius-composer/src/view.rs`); key them by message id, as the web does. PORT_PLAN.md says nothing has the focus after a keyboard Remove, which holds only for the last row.
