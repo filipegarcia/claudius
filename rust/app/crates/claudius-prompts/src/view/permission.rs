@@ -18,7 +18,8 @@ use gpui_kit::{
 use super::feedback;
 use super::style::{
     Colors, Look, PAGE_LEADING, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable,
-    h, icon, inner_radius, panel, pill, plain_icon, said, step, tint, titled, wrapping_button,
+    h, hinted, icon, inner_radius, panel, pill, plain_icon, said, step, tint, titled,
+    wrapping_button,
 };
 use crate::permission::{
     AUTO_MODE_UNCHECKED_TEXT, AlwaysRule, CLAUDE_LEAD, Decision, PermissionAction, PermissionCard,
@@ -30,6 +31,10 @@ const DENY_BUTTON_PX: f32 = 12.;
 const DENY_BUTTON_PY: f32 = 6.;
 
 const AUTO_MODE_TIP: &str = "Tip: Auto mode runs safe commands like this without asking each time.";
+
+const SYMLINK_TITLE: &str =
+    "The path in this request is a symbolic link \u{2014} this is the file it actually resolves to";
+const MCP_TITLE: &str = "Which MCP server is serving this tool, and where its definition came from";
 
 /// The description's `max-h-32`.
 const DESCRIPTION_MAX_H: f32 = 128.;
@@ -222,8 +227,14 @@ impl PermissionView {
         let approves = SharedString::from(card.approval_description());
         let amber_fg = tint(&c, "amber-200", "amber-700");
         let amber_icon = tint(&c, "amber-300", "amber-700");
-        let row = |sel: &'static str, icon_name: &str, fg, border, bg, body: SharedString| {
-            div()
+        let row = |sel: &'static str,
+                   title: &'static str,
+                   icon_name: &str,
+                   fg,
+                   border,
+                   bg,
+                   body: SharedString| {
+            hinted(div().id(SharedString::from(format!("{sel}-row"))), title)
                 .debug_selector(move || sel.into())
                 .mt(px(4.))
                 .flex()
@@ -239,11 +250,11 @@ impl PermissionView {
                 .line_height(px(15.))
                 .text_color(fg)
                 .children(icon(icon_name, 12., fg))
-                .child(said(
-                    div().min_w_0().flex_1().child(body.clone()),
-                    sel,
-                    body,
-                ))
+                .child(
+                    said(div().min_w_0().flex_1().child(body.clone()), sel, body)
+                        .when(!title.is_empty(), |d| d.aria_description(title))
+                        .a11y(),
+                )
         };
 
         const HEADING: &str =
@@ -368,6 +379,7 @@ impl PermissionView {
         if let Some(t) = card.hook_text() {
             body = body.child(row(
                 "permission-nonblocking-hook-reason",
+                "A PreToolUse hook answered 'ask' for this call",
                 "Webhook",
                 tint(&c, "sky-200", "sky-700"),
                 a(step("sky-500"), 30.),
@@ -378,6 +390,7 @@ impl PermissionView {
         if let Some(t) = card.safety_reason_text() {
             body = body.child(row(
                 "permission-nonblocking-safety-reason",
+                "One of Claude Code's safety checks flagged this call",
                 "ShieldAlert",
                 amber_fg,
                 a(step("amber-500"), 40.),
@@ -388,6 +401,7 @@ impl PermissionView {
         if let Some(t) = card.worktree_removal_text() {
             body = body.child(row(
                 "permission-nonblocking-worktree-removal",
+                "",
                 "GitBranch",
                 amber_fg,
                 a(step("amber-500"), 40.),
@@ -398,6 +412,7 @@ impl PermissionView {
         if let Some(s) = &card.symlink {
             body = body.child(row(
                 "permission-nonblocking-symlink-target",
+                SYMLINK_TITLE,
                 "Link2",
                 amber_fg,
                 a(step("amber-500"), 40.),
@@ -608,14 +623,19 @@ impl Render for PermissionView {
                 )
                 .debug_selector(|| "permission-caps".into()),
             );
-        if let Some(q) = &card.queue_label {
+        if let (Some(q), Some(title)) = (&card.queue_label, &card.queue_title) {
             badges = badges.child(
-                said(
-                    pill(q.clone(), h(c.foreground), h(c.border), h(c.panel_2)),
-                    "permission-queue-count",
-                    q.clone(),
+                hinted(
+                    said(
+                        pill(q.clone(), h(c.foreground), h(c.border), h(c.panel_2)),
+                        "permission-queue-count",
+                        q.clone(),
+                    )
+                    .aria_description(title.clone()),
+                    title.clone(),
                 )
-                .debug_selector(|| "permission-queue-count".into()),
+                .debug_selector(|| "permission-queue-count".into())
+                .a11y(),
             );
         }
         if let Some(agent) = &card.agent_badge {
@@ -644,16 +664,27 @@ impl Render for PermissionView {
                 )
             };
             badges = badges.child(
-                said(
-                    pill(m.text.clone(), fg, border, bg),
-                    "permission-mcp-source-badge",
-                    m.text.clone(),
+                hinted(
+                    said(
+                        pill(m.text.clone(), fg, border, bg),
+                        "permission-mcp-source-badge",
+                        m.text.clone(),
+                    )
+                    .aria_description(MCP_TITLE),
+                    MCP_TITLE,
                 )
-                .debug_selector(|| "permission-mcp-source-badge".into()),
+                .debug_selector(|| "permission-mcp-source-badge".into())
+                .a11y(),
             );
         }
-        let note = |sel: &'static str, icon_name: &str, fg, border, bg, body: SharedString| {
-            div()
+        let note = |sel: &'static str,
+                    title: &'static str,
+                    icon_name: &str,
+                    fg,
+                    border,
+                    bg,
+                    body: SharedString| {
+            hinted(div().id(SharedString::from(format!("{sel}-row"))), title)
                 .debug_selector(move || sel.into())
                 .mt(px(6.))
                 .flex()
@@ -669,11 +700,11 @@ impl Render for PermissionView {
                 .line_height(px(16.))
                 .text_color(fg)
                 .children(icon(icon_name, 12., fg))
-                .child(said(
-                    div().min_w_0().flex_1().child(body.clone()),
-                    sel,
-                    body,
-                ))
+                .child(
+                    said(div().min_w_0().flex_1().child(body.clone()), sel, body)
+                        .when(!title.is_empty(), |d| d.aria_description(title))
+                        .a11y(),
+                )
         };
         let mut head = div().min_w_0().flex_1().child(badges).child(said(
             div()
@@ -716,6 +747,7 @@ impl Render for PermissionView {
         if let Some(t) = card.hook_text() {
             head = head.child(note(
                 "permission-hook-reason",
+                "A PreToolUse hook answered 'ask' for this call, so Claude Code is asking you",
                 "Webhook",
                 tint(&c, "sky-200", "sky-700"),
                 a(step("sky-500"), 30.),
@@ -726,6 +758,7 @@ impl Render for PermissionView {
         if card.auto_mode_unchecked {
             head = head.child(note(
                 "permission-auto-mode-unchecked",
+                "Auto mode could not run its safety check for this call, so it is asking you instead of refusing",
                 "ShieldAlert",
                 tint(&c, "amber-200", "amber-700"),
                 a(step("amber-500"), 40.),
@@ -736,6 +769,7 @@ impl Render for PermissionView {
         if let Some(t) = card.safety_reason_text() {
             head = head.child(note(
                 "permission-safety-reason",
+                "One of Claude Code's safety checks flagged this call, so it is asking you",
                 "ShieldAlert",
                 tint(&c, "amber-200", "amber-700"),
                 a(step("amber-500"), 40.),
@@ -746,6 +780,7 @@ impl Render for PermissionView {
         if let Some(t) = card.worktree_removal_text() {
             head = head.child(note(
                 "permission-worktree-removal",
+                "Removing a worktree deletes its folder and branch checkout; uncommitted files and unmerged commits in it can be lost",
                 "GitBranch",
                 tint(&c, "amber-200", "amber-700"),
                 a(step("amber-500"), 40.),
@@ -756,6 +791,7 @@ impl Render for PermissionView {
         if let Some(s) = &card.symlink {
             head = head.child(note(
                 "permission-symlink-target",
+                SYMLINK_TITLE,
                 "Link2",
                 tint(&c, "amber-200", "amber-700"),
                 a(step("amber-500"), 40.),
@@ -818,6 +854,7 @@ impl Render for PermissionView {
             input = input.child(
                 note(
                     "permission-hidden-chars",
+                    "",
                     "Shield",
                     amber_fg,
                     a(step("amber-500"), 40.),

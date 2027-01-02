@@ -329,6 +329,15 @@ pub fn titled(
         .aria_description(description)
 }
 
+/// A `title` on what is no button (none when empty).
+pub fn hinted(el: Stateful<Div>, title: impl Into<SharedString>) -> Stateful<Div> {
+    let title: SharedString = title.into();
+    if title.is_empty() {
+        return el;
+    }
+    el.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+}
+
 /// `el` read out as `text`, the text drawn in it: one static text, whatever the
 /// element's lines and highlights. `id` is its own within the card.
 pub fn said(el: Div, id: &'static str, text: impl Into<SharedString>) -> Stateful<Div> {

@@ -205,6 +205,34 @@ fn permission_card_tab_to_allow_and_enter_approves() {
     );
 }
 
+/// GF10: why it asks, and what waits, explained as the TS's `title`s do.
+#[test]
+fn permission_card_explains_its_notes() {
+    let t = FixturePrompts::new("s1");
+    let mut request = samples::permission_bash("r1");
+    let card = request.as_object_mut().unwrap();
+    card.insert("hookAsk".into(), json!({ "reason": "policy" }));
+    card.insert("safetyReason".into(), json!("it looks odd"));
+    card.insert("worktreeRemoval".into(), json!({ "reason": "2 files" }));
+    card.insert("autoModeUnchecked".into(), json!(true));
+    t.event(request);
+    t.event(samples::permission_bash("r2"));
+    t.event(samples::permission_bash("r3"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+    for (id, title) in [
+        ("permission-queue-count", "2 more waiting after this one"),
+        ("permission-hook-reason", "A PreToolUse hook answered"),
+        ("permission-safety-reason", "One of Claude Code's safety"),
+        ("permission-worktree-removal", "Removing a worktree deletes"),
+        ("permission-auto-mode-unchecked", "Auto mode could not run"),
+    ] {
+        let said = node(&mut cx, id);
+        let description = said.description().unwrap_or_default();
+        assert!(description.starts_with(title), "{id}: {description}");
+    }
+}
+
 #[test]
 fn permission_card_deny_panel_exposes_disclosure_and_buttons() {
     let t = FixturePrompts::new("s1");
