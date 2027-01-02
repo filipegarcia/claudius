@@ -231,7 +231,7 @@ pub struct DetachedChatWindow {
     /// The user is in this window: what happens in its session is seen.
     active: bool,
     hidden: bool,
-    _window_subs: [Subscription; 2],
+    _window_subs: [Subscription; 3],
     /// The open overlay, which the shell owns ([`crate::overlays`]).
     overlay: Option<AnyView>,
     /// The find bar, the shell's while it is open here.
@@ -293,6 +293,17 @@ impl DetachedChatWindow {
             }),
             cx.observe_window_visibility(window, |this, v, _, cx| {
                 this.set_hidden(v == WindowVisibility::Hidden, cx);
+            }),
+            // As the main window's ([`crate::overlays::sync`], GF476).
+            cx.on_focus_lost(window, |this, window, cx| {
+                let pane = PaneId::Window(window.window_handle().window_id());
+                let overlay = this
+                    .main_shell
+                    .update(cx, |s, cx| s.refocus_overlay(pane, window, cx))
+                    .unwrap_or(false);
+                if !overlay {
+                    window.focus(&this.focus, cx);
+                }
             }),
         ];
         let mut view = Self {
@@ -934,6 +945,9 @@ impl DetachedChatWindow {
                         },
                     },
                 ));
+                if let Some(live) = &self.live_composer {
+                    crate::composer_host::answers_from_the_box(live, &view, window, cx);
+                }
                 self.composer = Some(view);
             }
         }
@@ -1203,6 +1217,7 @@ impl Render for DetachedChatWindow {
         claudius_dialog::follow_keys(div(), window, cx)
             .id("claudius-chat-window")
             .debug_selector(|| "claudius-chat-window".into())
+            .key_context(crate::shortcuts::WINDOW_CONTEXT)
             .track_focus(&self.focus)
             .size_full()
             .flex()
@@ -1418,6 +1433,7 @@ impl Shell {
                     .is_some_and(|c| c.chat.session_id().as_deref() == Some(id)) =>
             {
                 self.chat = None;
+                self.emptied = Some(ws.to_owned());
                 if let Some(l) = &self.live_transcripts {
                     l.set_chat(None);
                 }

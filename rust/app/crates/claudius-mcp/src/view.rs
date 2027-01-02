@@ -22,6 +22,8 @@ use std::time::Duration;
 use claudius_gpui_theme::clamp::collapse_white_space;
 use claudius_gpui_theme::part::Part;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::selectable::{SelectableTabText, selectable};
+use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::text_box::{self, TextBox};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -37,7 +39,10 @@ use gpui_kit::{
     Subscription, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Message, Messages as _, Pressable as _, Role, scroll,
+    tab_leaves,
+};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -785,6 +790,7 @@ fn chip_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
 /// A colored box (`rounded-md border border-<c>-500/30 bg-<c>-500/10`).
 fn tone_box(selector: impl Into<String>, palette: &str, text: String) -> Div {
     let sel: String = selector.into();
+    let id = SharedString::from(format!("{sel}-text"));
     div()
         .debug_selector(move || sel.clone())
         .mb(px(8.))
@@ -796,7 +802,7 @@ fn tone_box(selector: impl Into<String>, palette: &str, text: String) -> Div {
         .py(px(4.))
         .text_size(px(11.))
         .text_color(h(step(&format!("{palette}-300"))))
-        .child(text)
+        .child(selectable(id, text))
 }
 
 /// A checkbox (`h-3 w-3`, the accent when checked).
@@ -904,6 +910,7 @@ impl Render for McpScreen {
         }
         if !p.config_file_errors.is_empty() {
             let mut banner = div()
+                .id("mcp-config-file-error")
                 .debug_selector(|| "mcp-config-file-error".into())
                 .mb(px(12.))
                 .rounded(px(6.))
@@ -917,20 +924,25 @@ impl Render for McpScreen {
                 .flex()
                 .flex_col()
                 .gap(px(4.));
+            let mut said = Vec::new();
             for e in &p.config_file_errors {
+                let text = format!(
+                    "{} couldn't be read ({}). The servers in this file aren't loaded until it's fixed.",
+                    e.display_path, e.reason
+                );
+                said.push(text.clone());
                 banner = banner.child(
                     div()
                         .flex()
                         .items_start()
                         .gap(px(6.))
                         .child(icon("AlertTriangle", 14., h(step("red-400"))))
-                        .child(div().flex_1().min_w_0().child(format!(
-                            "{} couldn't be read ({}). The servers in this file aren't loaded until it's fixed.",
-                            e.display_path, e.reason
-                        ))),
+                        .child(div().flex_1().min_w_0().child(text)),
                 );
             }
-            inner = inner.child(banner);
+            // `role="alert"`.
+            inner =
+                inner.child(banner.a11y_message(Message::Alert, Live::Assertive, said.join(" ")));
         }
         if p.session_id().is_none() {
             inner = inner.child(
@@ -1592,7 +1604,10 @@ impl McpScreen {
                     .font_family(fonts::MONO)
                     .text_size(px(11.))
                     .text_color(muted)
-                    .child(types::collapse_whitespace(&target)),
+                    .child(selectable(
+                        SharedString::from(format!("mcp-target-{key}-text")),
+                        types::collapse_whitespace(&target),
+                    )),
             );
         }
         if let Some(err) = p.reconnect_attempt(&key).and_then(|r| r.error.as_deref()) {
@@ -1681,12 +1696,14 @@ impl McpScreen {
                     .font_family(fonts::MONO)
                     .text_size(px(11.))
                     .whitespace_normal()
-                    .children(
-                        types::raw_config(&server.config)
-                            .lines()
-                            .map(|l| div().child(preserve_indent(l)))
-                            .collect::<Vec<_>>(),
-                    ),
+                    .child({
+                        let raw = types::raw_config(&server.config);
+                        SelectableTabText::from_tab_text(
+                            SharedString::from(format!("mcp-raw-config-{key}-text")),
+                            raw.clone(),
+                            tab_text(raw).break_words(),
+                        )
+                    }),
             );
         }
         let tools = status.map(|s| s.listed_tools()).unwrap_or(&[]);
@@ -2007,11 +2024,4 @@ impl McpScreen {
             this.act(|p| p.answer_remove(ok), cx)
         }))
     }
-}
-
-/// A `<pre>` line: leading spaces kept (GPUI collapses none, but a
-/// non-breaking space keeps the indent from wrapping away).
-fn preserve_indent(line: &str) -> String {
-    let indent = line.len() - line.trim_start_matches(' ').len();
-    format!("{}{}", "\u{a0}".repeat(indent), &line[indent..])
 }

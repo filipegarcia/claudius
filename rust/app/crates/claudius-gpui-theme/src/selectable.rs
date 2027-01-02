@@ -1,4 +1,9 @@
-//! `white-space: pre` / `pre-wrap` text drawn as Chromium draws it and
+//! Read-only text the user can select and copy, as every text of a web page is
+//! (GF269): [`selectable`] for a plain text, [`SelectableTabText`] for a
+//! `<pre>`'s. Both take their place in reading order by where they are painted,
+//! with the Markdown around them.
+//!
+//! [`SelectableTabText`] is `white-space: pre` / `pre-wrap` text drawn as Chromium draws it and
 //! selectable in the window's text selection (U36c2q, U36c2aa):
 //! - the read-only diff's text cell (DiffViewer.tsx:105, `<td
 //!   className="whitespace-pre px-2">{l.text}</td>`, in `font-mono text-[12px]
@@ -42,14 +47,193 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
-use gpui_kit::base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
+use crate::tab_text::{TabText, TabTextLayout, tab_text};
+use gpui_kit::base::{
+    SelectableText, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun,
+};
 use gpui_kit::{
     AnyElement, App, AvailableSpace, BorderStyle, Bounds, Corners, Edges, Element, ElementId,
     GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, PaintQuad,
     ParentElement as _, Pixels, SharedString, Style, Styled as _, StyledText, Subscription,
     TextLayout, Window, div, point, px, size, transparent_black,
 };
+
+/// `text` in the window's selection, drawn in the parent's text style. `id` is
+/// its own among its siblings (it keeps the selection between frames).
+pub fn selectable(id: impl Into<ElementId>, text: impl Into<SharedString>) -> SelectableText {
+    SelectableText::new(id, text).in_paint_order()
+}
+
+/// [`selectable`] for a text that `truncate()` cuts at its box's edge: a
+/// selection that reaches the ellipsis copies the rest of the text too, as in
+/// a browser.
+pub fn selectable_line(id: impl Into<ElementId>, text: impl Into<SharedString>) -> SelectableLine {
+    let text = text.into();
+    SelectableLine {
+        id: id.into(),
+        styled: StyledText::new(text.clone()),
+        text,
+    }
+}
+
+/// The bytes of `text` that `selected`, a range of what is `shown` of it,
+/// stands for.
+fn cut_range(text: &str, shown: &str, selected: Range<usize>) -> Range<usize> {
+    if text == shown {
+        return selected;
+    }
+    let kept = shown.strip_suffix('\u{2026}').unwrap_or(shown).len();
+    let end = if selected.end > kept {
+        text.len()
+    } else {
+        selected.end
+    };
+    selected.start.min(kept)..end
+}
+
+/// See [`selectable_line`].
+pub struct SelectableLine {
+    id: ElementId,
+    text: SharedString,
+    styled: StyledText,
+}
+
+impl IntoElement for SelectableLine {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for SelectableLine {
+    type RequestLayoutState = (TextSelectionHandle, Rc<RefCell<Option<String>>>);
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let state = retained(
+            id.expect("SelectableLine has an id"),
+            &self.text,
+            window,
+            cx,
+        );
+        let (layout, ()) = self.styled.request_layout(id, inspector, window, cx);
+        (layout, state)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (handle, _): &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.styled
+            .prepaint(id, inspector, bounds, &mut (), window, cx);
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let registration = TextSelectionRegistration::new(hitbox, bounds)
+            .with_text_bounds(vec![bounds])
+            .with_rendered_element(handle, window, cx)
+            .in_paint_order();
+        handle.register(registration, window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (handle, copied): &mut Self::RequestLayoutState,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let layout = self.styled.layout().clone();
+        let shown = SharedString::from(layout.text());
+        let projection = handle.update_runs(
+            &[TextSelectionRun::new(shown.clone(), layout.clone(), bounds)],
+            cx,
+        );
+        let selected = projection
+            .ranges()
+            .first()
+            .cloned()
+            .flatten()
+            .filter(|r| !r.is_empty());
+        let participates = handle.snapshot(cx).is_some() || handle.has_local_selection(cx);
+        let copy = participates.then(|| {
+            selected.clone().map_or_else(String::new, |r| {
+                self.text[cut_range(&self.text, &shown, r)].to_owned()
+            })
+        });
+        if *copied.borrow() != copy {
+            *copied.borrow_mut() = copy;
+            window.refresh();
+        }
+        if let Some(range) = selected
+            && let (Some(start), Some(end)) = (
+                layout.position_for_index(range.start),
+                layout.position_for_index(range.end),
+            )
+        {
+            let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
+            window.paint_quad(gpui_kit::fill(
+                Bounds::from_corners(start, point(end.x, end.y + layout.line_height())),
+                color,
+            ));
+        }
+        self.styled
+            .paint(id, inspector, bounds, &mut (), &mut (), window, cx);
+    }
+}
+
+/// The selection handle the element `id` keeps between frames, and the text
+/// it gives the copy.
+fn retained(
+    id: &GlobalElementId,
+    text: &SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> (TextSelectionHandle, Rc<RefCell<Option<String>>>) {
+    window.with_element_state(id, |retained: Option<Retained>, window| {
+        let retained = retained.unwrap_or_else(|| {
+            let handle = TextSelectionHandle::new(text.clone(), cx);
+            let copied: Rc<RefCell<Option<String>>> = Rc::default();
+            let copied_for_copy = copied.clone();
+            handle.copy_with(
+                move |_| copied_for_copy.borrow().clone().unwrap_or_default(),
+                cx,
+            );
+            let refresh = handle.refresh_window_on_change(window, cx);
+            Retained {
+                handle,
+                copied,
+                _refresh: refresh,
+            }
+        });
+        ((retained.handle.clone(), retained.copied.clone()), retained)
+    })
+}
+
+/// A text of more visual lines than this is in the selection's hit test only
+/// where it shows, until something in it is selected.
+const MANY_LINES: usize = 100;
 
 /// `text` at Chromium's tab stops and line breaks, selectable in the window's
 /// selection (`order` its place in reading order). The parent's text style
@@ -59,7 +243,8 @@ use gpui_kit::{
 pub struct SelectableTabText {
     id: ElementId,
     text: SharedString,
-    order: u64,
+    /// Its place in reading order; `None`: where it is painted.
+    order: Option<u64>,
     tab: Option<TabText>,
     console: bool,
     layout: TabTextLayout,
@@ -70,12 +255,22 @@ impl SelectableTabText {
     /// the selection).
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
         let text = text.into();
-        let tab = tab_text(text.clone());
+        Self::from_tab_text(id, text.clone(), tab_text(text))
+    }
+
+    /// [`Self::new`] for a [`TabText`] of `text` already set up (highlights,
+    /// its layout's handle).
+    pub fn from_tab_text(
+        id: impl Into<ElementId>,
+        text: impl Into<SharedString>,
+        tab: TabText,
+    ) -> Self {
+        let text = text.into();
         let layout = tab.layout().clone();
         Self {
             id: id.into(),
             text,
-            order: 0,
+            order: None,
             tab: Some(tab),
             console: false,
             layout,
@@ -84,7 +279,7 @@ impl SelectableTabText {
 
     /// Places the text in the window selection's reading order.
     pub fn document_order(mut self, order: u64) -> Self {
-        self.order = order;
+        self.order = Some(order);
         self
     }
 
@@ -115,6 +310,8 @@ struct Retained {
 
 /// A visual line as the selection sees it: laid out, never painted.
 struct Row {
+    /// Which visual line.
+    line: usize,
     /// Its first byte in the source text.
     start: usize,
     text: SharedString,
@@ -158,26 +355,11 @@ impl Element for SelectableTabText {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Laid) {
-        let (handle, copied) = window.with_element_state(
+        let (handle, copied) = retained(
             global_id.expect("SelectableTabText has an id"),
-            |retained: Option<Retained>, window| {
-                let retained = retained.unwrap_or_else(|| {
-                    let handle = TextSelectionHandle::new(self.text.clone(), cx);
-                    let copied: Rc<RefCell<Option<String>>> = Rc::default();
-                    let copied_for_copy = copied.clone();
-                    handle.copy_with(
-                        move |_| copied_for_copy.borrow().clone().unwrap_or_default(),
-                        cx,
-                    );
-                    let refresh = handle.refresh_window_on_change(window, cx);
-                    Retained {
-                        handle,
-                        copied,
-                        _refresh: refresh,
-                    }
-                });
-                ((retained.handle.clone(), retained.copied.clone()), retained)
-            },
+            &self.text,
+            window,
+            cx,
         );
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
@@ -217,33 +399,45 @@ impl Element for SelectableTabText {
         cx: &mut App,
     ) -> Hitbox {
         laid.drawn.prepaint(window, cx);
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
+            .with_text_bounds(vec![bounds])
+            .with_rendered_element(&laid.handle, window, cx);
+        let registration = match self.order {
+            Some(order) => registration.with_document_order(order),
+            None => registration.in_paint_order(),
+        };
+        laid.handle.register(registration, window, cx);
+
         let origin = laid.layout.origin().unwrap_or(bounds.origin);
         let lines = laid.layout.lines().unwrap_or_default();
+        let whole = lines.len() <= MANY_LINES
+            || laid.handle.snapshot(cx).is_some()
+            || laid.handle.has_local_selection(cx);
+        let shown = window.content_mask().bounds;
         laid.rows.clear();
         let max_space = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
         // Each visual line, laid out and prepainted where `TabText` drew it
         // (never painted): out of the flow, so it sizes nothing, and
         // `whitespace_nowrap` so GPUI never wraps it.
         for (row, line_range) in lines.iter().enumerate() {
+            let y = origin.y + laid.line_height * row;
+            if !whole && (y + laid.line_height < shown.top() || y > shown.bottom()) {
+                continue;
+            }
             let text = SharedString::from(self.text[line_range.clone()].to_owned());
             let styled = StyledText::new(text.clone());
             let layout = styled.layout().clone();
             let x = laid.layout.x_for(row, 0).unwrap_or(0.);
-            let y = origin.y + laid.line_height * row;
             let mut element = div().whitespace_nowrap().child(styled).into_any_element();
             element.prepaint_as_root(point(origin.x + px(x), y), max_space, window, cx);
             laid.rows.push(Row {
+                line: row,
                 start: line_range.start,
                 text,
                 layout,
             });
         }
-        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
-            .with_document_order(self.order)
-            .with_text_bounds(vec![bounds])
-            .with_rendered_element(&laid.handle, window, cx);
-        laid.handle.register(registration, window, cx);
         hitbox
     }
 
@@ -267,8 +461,10 @@ impl Element for SelectableTabText {
         };
         // Each visual line's hard line, as the visual lines it spans: one
         // starts where the byte before a visual line is its `\n`.
+        let lines = laid.layout.lines().unwrap_or_default();
+        let order = self.order.unwrap_or(0);
         let mut hard: Vec<Range<usize>> = Vec::new();
-        for (row, r) in laid.rows.iter().enumerate() {
+        for (row, r) in lines.iter().enumerate() {
             match hard.last_mut() {
                 Some(line) if !self.text[..r.start].ends_with('\n') => line.end = row + 1,
                 _ => hard.push(row..row + 1),
@@ -278,12 +474,16 @@ impl Element for SelectableTabText {
         // line's, if wider): a click past a short line's end still finds it.
         // Three clicks on any of a hard line's visual lines select the whole
         // hard line, as Chromium selects a paragraph (U36c2y1).
-        let runs: Vec<TextSelectionRun> = hard
+        let mut hard = hard.iter().peekable();
+        let runs: Vec<TextSelectionRun> = laid
+            .rows
             .iter()
-            .flat_map(|line| {
+            .map(|r| {
+                while hard.next_if(|line| line.end <= r.line).is_some() {}
+                let line = hard.peek().expect("every line is in a hard one");
                 let first = line.start;
                 let last = line.end - 1;
-                let end = laid.rows[last].text.len();
+                let end = lines[last].len();
                 // In the console, Chromium's paragraph runs on to the next
                 // one's start (U36c2y3): the row after the line's `\n`, or,
                 // after the output's last line, the next entry or the
@@ -293,13 +493,10 @@ impl Element for SelectableTabText {
                 let edges = if self.console {
                     Some((caret(first, 0), caret(line.end, 0)))
                 } else {
-                    (laid.rows[first].start < laid.rows[last].start + end)
+                    (lines[first].start < lines[last].end)
                         .then(|| (caret(first, 0), caret(last, end)))
                 };
-                line.clone().map(move |row| (row, edges))
-            })
-            .map(|(row, edges)| {
-                let r = &laid.rows[row];
+                let row = r.line;
                 let top = origin.y + laid.line_height * row;
                 let left = origin.x + x(row, 0);
                 let right = (origin.x + x(row, r.text.len())).max(bounds.right());
@@ -308,17 +505,14 @@ impl Element for SelectableTabText {
                     point(right.max(left), top + laid.line_height),
                 );
                 let run = TextSelectionRun::new(r.text.clone(), r.layout.clone(), span)
-                    .with_document_order(self.order);
+                    .with_document_order(order);
                 // A visual line that goes on from the one before it, a soft
                 // wrap apart: a double click takes in a word the wrap broke
                 // (`break-words`) from either part, as Chromium's word does
                 // (U36c2y3a; the kit's word was the run's own part of it).
-                let prev = row.checked_sub(1).map(|p| &laid.rows[p]);
+                let prev = row.checked_sub(1).map(|p| &lines[p]);
                 let run = match prev {
-                    Some(p)
-                        if p.start + p.text.len() == r.start
-                            && !self.text[..r.start].ends_with('\n') =>
-                    {
+                    Some(p) if p.end == r.start && !self.text[..r.start].ends_with('\n') => {
                         run.with_soft_wrap_before()
                     }
                     _ => run,
@@ -353,7 +547,7 @@ impl Element for SelectableTabText {
         {
             let a = points.anchor().y;
             let b = points.cursor().y;
-            for (row, next) in laid.rows.iter().enumerate().skip(1) {
+            for (row, next) in lines.iter().enumerate().skip(1) {
                 let top = origin.y + laid.line_height * row;
                 if a.min(b) < top && top <= a.max(b) && self.text[..next.start].ends_with('\n') {
                     let span = selected.get_or_insert(next.start - 1..next.start);
@@ -367,7 +561,7 @@ impl Element for SelectableTabText {
             // text, copies one, as Chromium's runs on to the next block. A
             // selection reaching further takes in the next entry's text,
             // which the kit's copy puts a line apart already.
-            let below = caret(laid.rows.len(), 0).origin;
+            let below = caret(lines.len(), 0).origin;
             let (lower, upper) = if (b, points.cursor().x) > (a, points.anchor().x) {
                 (points.cursor(), points.anchor())
             } else {
@@ -397,7 +591,6 @@ impl Element for SelectableTabText {
         }
         if let Some(range) = selected {
             let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
-            let lines = laid.layout.lines().unwrap_or_default();
             for (row, line_range) in lines.iter().enumerate() {
                 let s = range.start.max(line_range.start);
                 let e = range.end.min(line_range.end);
@@ -421,5 +614,22 @@ impl Element for SelectableTabText {
             }
         }
         laid.drawn.paint(window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut_range;
+
+    #[test]
+    fn a_cut_line_copies_its_rest_from_the_ellipsis_on() {
+        let (text, shown) = ("/home/\u{e9}t\u{e9}/project", "/home/\u{e9}\u{2026}");
+        assert_eq!(&text[cut_range(text, shown, 0..shown.len())], text);
+        assert_eq!(&text[cut_range(text, shown, 1..5)], "home");
+        assert_eq!(
+            &text[cut_range(text, shown, 8..shown.len())],
+            "t\u{e9}/project"
+        );
+        assert_eq!(&text[cut_range(text, text, 0..5)], "/home");
     }
 }

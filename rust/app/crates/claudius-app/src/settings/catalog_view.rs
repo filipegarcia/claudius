@@ -271,6 +271,10 @@ fn icon_button(id: String, glyph: IconName, title: &'static str, c: &Colors) -> 
         .child(Icon::new(glyph).size(px(12.)))
 }
 
+/// The `title` of the advisor row's "custom" tag (page.tsx's
+/// `AdvisorModelField`).
+const ADVISOR_CUSTOM_TITLE: &str = "A non-standard advisor model is persisted in settings.json. Pick one of the options above to overwrite it, or edit settings.json directly to keep it.";
+
 /// An icon button's side: its border, `p-1` and the 12 px icon.
 const ICON_BUTTON: f32 = 22.;
 
@@ -614,6 +618,8 @@ impl SettingsScreen {
                     )
                     .child(
                         div()
+                            .id("advisor-setting-custom-tag")
+                            .debug_selector(|| "advisor-setting-custom-tag".into())
                             .rounded(px(3.))
                             .border_1()
                             .border_color(tint("amber-500", 0.3))
@@ -621,6 +627,7 @@ impl SettingsScreen {
                             .px(px(6.))
                             .text_size(px(9.))
                             .text_color(Colors::step("amber-200"))
+                            .tooltip(tooltip(ADVISOR_CUSTOM_TITLE.to_owned()))
                             .child("custom"),
                     ),
             );

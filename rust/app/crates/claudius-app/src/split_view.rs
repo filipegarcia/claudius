@@ -877,6 +877,9 @@ impl Shell {
                     }),
                 );
             self.watch_box_focus(&view, SplitPaneId::Split, window, cx);
+            if let Some(live) = &self.split.live_composer {
+                crate::composer_host::answers_from_the_box(live, &view, window, cx);
+            }
             self.split.composer = Some(view);
         }
         let composer = self.split.composer.clone().expect("made above");

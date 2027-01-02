@@ -122,8 +122,14 @@ gpui_kit::actions!(
 
 /// The screen's key context.
 pub const CONTEXT: &str = "GitScreen";
+
+/// The key context of a file window ([`GitScreen::open_file_window`]), where the
+/// app binds the chords every window has.
+pub const WINDOW_CONTEXT: &str = "ClaudiusWindow";
 /// The commit box's key context (⌘⇧⏎).
 pub const COMMIT_CONTEXT: &str = "GitCommitBox";
+/// The key context of the changes list's checkboxes (GF480).
+const CHECKBOX_CONTEXT: &str = "GitCheckbox";
 /// The editor's key context (⌘S).
 pub const EDITOR_CONTEXT: &str = "GitFileEditor";
 /// The open context menu's key context (the arrows, Enter).
@@ -493,6 +499,7 @@ fn shown_ring(
 fn checkbox(id: String, state: Option<bool>, enabled: bool, c: &Colors) -> Stateful<Div> {
     let on = state != Some(false);
     hit(id)
+        .key_context(CHECKBOX_CONTEXT)
         .flex()
         .flex_none()
         .items_center()
@@ -1568,6 +1575,20 @@ impl GitScreen {
         asks
     }
 
+    /// Closes `window` if it is a Git file window; unsaved text asks first, as
+    /// the window's own close button does.
+    pub fn close_file_window(window: &mut Window, cx: &mut App) {
+        let Some(root) = window.root::<gpui_kit::base::Root>().flatten() else {
+            return;
+        };
+        let Ok(screen) = root.read(cx).view().clone().downcast::<GitScreen>() else {
+            return;
+        };
+        if screen.read(cx).file_view && !screen.update(cx, |s, cx| s.ask_close(cx)) {
+            window.remove_window();
+        }
+    }
+
     /// The editor's unsaved text, taken from a file page that goes.
     pub fn take_unsaved(&mut self) -> Option<Unsaved> {
         self.mounted.as_mut()?.page.take_unsaved()
@@ -1619,6 +1640,14 @@ impl GitScreen {
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             let screen = cx.new(|cx| GitScreen::file_window(data, scope, sel, theme, prefs, cx));
+            // A control that goes with the focus leaves it to the screen, so
+            // the window's keys go on (GF476).
+            screen.update(cx, |_, cx| {
+                cx.on_focus_lost(window, |this: &mut Self, window, cx| {
+                    this.focus_root(window, cx)
+                })
+                .detach();
+            });
             let asks = screen.downgrade();
             window.on_window_should_close(cx, move |_, cx| {
                 !asks.update(cx, |s, cx| s.ask_close(cx)).unwrap_or_default()
@@ -2039,11 +2068,12 @@ impl GitScreen {
             .child(div().font_weight(FontWeight::MEDIUM).child("Git"))
             .child(
                 // Shrinks (with an ellipsis) before the buttons do.
-                div()
+                hit("git-root-path")
                     .min_w_0()
                     .truncate()
                     .font_family(fonts::MONO)
                     .text_color(muted)
+                    .tooltip(tooltip(p.scope().root_path.clone()))
                     .child(p.scope().root_path.clone()),
             );
         if repo {
@@ -4497,7 +4527,11 @@ impl Render for GitScreen {
             .debug_selector(|| "git-screen".into())
             // The pop-out window has none of the page's keys
             // (GitFileWindow.tsx mounts no key handler).
-            .when(!self.file_view, |d| d.key_context(CONTEXT))
+            .key_context(if self.file_view {
+                WINDOW_CONTEXT
+            } else {
+                CONTEXT
+            })
             .track_focus(&focus)
             .relative()
             .flex()
@@ -4522,13 +4556,13 @@ impl Render for GitScreen {
                 this.act(|p| p.step(false), cx);
                 this.reveal_selected();
             }))
-            .on_action(Self::page_key(cx, |this, _: &DeleteSelected, cx| {
+            .on_action(Self::file_key(cx, |this, _: &DeleteSelected, cx| {
                 this.act(GitPage::delete_key, cx);
             }))
-            .on_action(Self::page_key(cx, |this, _: &JumpToSource, cx| {
+            .on_action(Self::file_key(cx, |this, _: &JumpToSource, cx| {
                 this.act(GitPage::jump_key, cx);
             }))
-            .on_action(Self::page_key(cx, |this, _: &RollbackSelected, cx| {
+            .on_action(Self::file_key(cx, |this, _: &RollbackSelected, cx| {
                 this.act(GitPage::rollback_key, cx);
             }))
             .on_action(cx.listener(|this, _: &CopySelectedPath, window, cx| {
@@ -5296,6 +5330,23 @@ impl GitScreen {
         }
     }
 
+    /// [`Self::page_key`] for the keys that act on the selected file: a
+    /// focused checkbox is an `<input>`, which page.tsx's two listeners
+    /// leave alone, though ↑/↓ still walk the list from it
+    /// (`arrowKeysBelongToTarget`; GF480).
+    fn file_key<A: Action, F: Fn(&mut Self, &A, &mut Context<Self>) + 'static>(
+        cx: &Context<Self>,
+        f: F,
+    ) -> impl Fn(&A, &mut Window, &mut App) + use<A, F> {
+        let run = Self::page_key(cx, f);
+        move |a, window, cx| {
+            let stack = window.context_stack();
+            if !stack.iter().any(|c| c.contains(CHECKBOX_CONTEXT)) {
+                run(a, window, cx);
+            }
+        }
+    }
+
     /// Whether the page's own keys apply (page.tsx:791-805 and :905-920,
     /// `arrowKeysBelongToTarget` in ChangesList.tsx): the focus is on the
     /// page or on one of its controls (Tab moves it there, U22k), not in a
@@ -5315,6 +5366,12 @@ impl GitScreen {
         let typing = || window.context_stack().iter().any(|c| c.contains("Input"));
         let ours = |f: &FocusHandle| f.contains_focused(window, cx);
         !covered && self.focus.as_ref().is_some_and(ours) && !typing()
+    }
+
+    /// The screen's own focus, where its keys are heard. None while it isn't
+    /// shown.
+    pub fn focus_handle(&self) -> Option<FocusHandle> {
+        self.mounted.as_ref().and(self.focus.clone())
     }
 
     /// Focuses the screen itself, as a click on its background does

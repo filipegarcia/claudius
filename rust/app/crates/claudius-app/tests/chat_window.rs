@@ -897,3 +897,66 @@ fn docking_asks_before_the_main_windows_text_goes() {
     assert_eq!(app.update(|cx| cx.windows()), [k.main]);
     assert_eq!(primary_tab(&k.shell, &mut k.main_cx), Some(k.chat.clone()));
 }
+
+/// GF348: with no menu bar (Linux, Windows), the window chords work in a
+/// pop-out, and a changed Close chord too.
+#[test]
+fn a_pop_out_has_the_window_chords_without_a_menu_bar() {
+    use claudius_app::{menu_bar, shortcuts, zoom};
+    let mut app = app();
+    app.update(|cx| {
+        let mut keys = menu_bar::bindings_in(shortcuts::WINDOW_CONTEXT, false, cx);
+        keys.extend(shortcuts::window_bindings(false, &Default::default(), cx));
+        cx.bind_keys(keys);
+        assert!(shortcuts::window_bindings(true, &Default::default(), cx).is_empty());
+    });
+    let (shell, _, mut main_cx) = open(&mut app);
+    let id = primary_tab(&shell, &mut main_cx).unwrap();
+    main_cx
+        .update(|window, cx| shell.update(cx, |s, cx| assert!(s.pop_out_session(&id, window, cx))));
+    let entry = main_cx
+        .read(|cx| shell.read(cx).detached_window(&id).cloned())
+        .unwrap();
+    let mut child = VisualTestContext::from_window(entry.window, &app);
+    child.settle();
+    let level = |cx: &mut VisualTestContext| cx.read(zoom::level);
+    let before = level(&mut child);
+    child.simulate_keystrokes("ctrl--");
+    assert!(level(&mut child) < before, "zoomed out");
+    child.simulate_keystrokes("ctrl-w");
+    main_cx.settle();
+    assert!(main_cx.read(|cx| shell.read(cx).detached_windows().is_empty()));
+}
+
+/// GF150: an icon that couldn't be read is asked for again with the next list.
+#[test]
+fn an_icon_that_failed_is_read_again() {
+    use claudius_workspaces_ui::WorkspacesData as _;
+    use futures::FutureExt as _;
+    const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+    let data = Arc::new(FixtureShellData::builtin());
+    let id = data.snapshot().workspaces.active_id.clone().unwrap();
+    let png = claudius_core::asset_ingest::buffer_from_base64(RED);
+    let workspaces = data.workspaces_data();
+    let uploaded = workspaces.upload_icon(&id, png.clone()).now_or_never();
+    assert!(uploaded.unwrap());
+    // It can't be read at first.
+    data.set_icon_file(&id, None);
+    let mut app = app();
+    let (shell, _main, mut cx) = open_with(&mut app, data.clone());
+    let drawn = |cx: &VisualTestContext| {
+        cx.read(|cx| {
+            shell
+                .read(cx)
+                .icon_image(&id)
+                .and_then(|icon| icon.drawn())
+                .is_some()
+        })
+    };
+    assert!(!drawn(&cx));
+    data.set_icon_file(&id, Some(png));
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    cx.settle();
+    assert!(drawn(&cx));
+}

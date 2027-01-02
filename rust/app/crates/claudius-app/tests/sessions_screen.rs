@@ -26,7 +26,7 @@ use futures::FutureExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
+    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -1734,4 +1734,62 @@ fn the_search_s_clear_button_sits_where_the_ts_s_does() {
     ui.click("sessions-search-clear");
     assert!(!ui.drawn("sessions-search-clear"));
     assert!(ui.listed().len() > 2, "the whole list again");
+}
+
+/// Drags over the first lines of the padded text `selector`, then Cmd+C: what
+/// is copied.
+fn drag_copy(cx: &mut VisualTestContext, selector: &'static str) -> String {
+    let b = cx.debug_bounds(selector).expect("on screen");
+    let end = b.origin + point(px(300.), px(24. + 16. * 3.5));
+    cx.simulate_mouse_down(
+        b.origin + point(px(17.), px(26.)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("cmd-c");
+    cx.read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default()
+}
+
+/// GF269: the Raw view's text is selected by a drag and copied.
+#[test]
+fn the_raw_view_is_selected_and_copied() {
+    let mut app = app();
+    let mut ui = on_session(&mut app);
+    ui.click("session-raw");
+    let raw = ui.screen(|s| s.detail().unwrap().raw());
+    let copied = drag_copy(&mut ui.cx, "session-raw-text");
+    assert!(copied.len() > 40 && raw.contains(&copied), "{copied}");
+}
+
+/// GF476: the page hears its keys after the control that had the focus went
+/// away with its press.
+#[test]
+fn the_page_s_keys_work_after_its_button_disappears() {
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    ui.click("sessions-search");
+    ui.type_text("login");
+    press_key(&mut ui, "tab");
+    press_key(&mut ui, "enter");
+    assert!(
+        !ui.drawn("sessions-search-clear"),
+        "cleared by the keyboard"
+    );
+    ui.keys("cmd-f");
+    ui.type_text("fork");
+    assert_eq!(ui.screen(|s| s.list().unwrap().filter().to_owned()), "fork");
+
+    let mut app = self::app();
+    let mut ui = on_list(&mut app);
+    ui.click("session-delete-2");
+    ui.click("sessions-confirm-yes");
+    assert_eq!(ui.listed().len(), 15);
+    ui.keys("cmd-f");
+    ui.type_text("fork");
+    assert_eq!(ui.screen(|s| s.list().unwrap().filter().to_owned()), "fork");
 }

@@ -378,3 +378,68 @@ fn a_theme_change_reaches_the_git_page_and_its_file_windows() {
     assert_eq!(cx.read(|cx| git.read(cx).theme()), ThemeName::Paper);
     assert_eq!(cx.read(|cx| child.read(cx).theme()), ThemeName::Paper);
 }
+
+/// GF476: the change list hears its keys after the branch switcher goes, by
+/// Escape or by a checkout.
+#[test]
+fn the_arrows_work_after_the_branch_switcher() {
+    let mut app = app();
+    let (shell, cx, _) = open(&mut app);
+    go(&shell, cx, &Route::page(W1, WorkspacePage::Git).path());
+    let git = cx.read(|cx| shell.read(cx).git_screen().cloned()).unwrap();
+    let selected =
+        |cx: &mut VisualTestContext| cx.read(|cx| git.read(cx).page().unwrap().selected.clone());
+    let row = format!("change-row-staged-{BOTH}");
+    click(cx, &row);
+    let first = selected(cx);
+    assert!(first.is_some());
+    click(cx, "branch-switcher-button");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!drawn(cx, "branch-switcher-popover"));
+    cx.simulate_keystrokes("down");
+    settle(cx);
+    assert_ne!(selected(cx), first, "after Escape");
+
+    click(cx, &row);
+    click(cx, "branch-switcher-button");
+    click(cx, "branch-row-local-main");
+    assert!(!drawn(cx, "branch-switcher-popover"));
+    let before = selected(cx);
+    cx.simulate_keystrokes("down");
+    settle(cx);
+    assert_ne!(selected(cx), before, "after a checkout");
+}
+
+/// GF348: the Close chord of Linux and Windows closes a Git file window, and
+/// asks about unsaved text first.
+#[test]
+fn ctrl_w_closes_a_git_file_window() {
+    let mut app = app();
+    app.update(|cx| {
+        let keys = claudius_app::shortcuts::window_bindings(false, &Default::default(), cx);
+        cx.bind_keys(keys);
+    });
+    let (shell, cx, _) = open(&mut app);
+    go(&shell, cx, &Route::page(W1, WorkspacePage::Git).path());
+    let git = cx.read(|cx| shell.read(cx).git_screen().cloned()).unwrap();
+    let sel = DiffSelection::new(LIST, DiffMode::Worktree);
+    git.update(cx, |s, cx| s.open_file_window(sel, cx));
+    settle(cx);
+    let (handle, child) = cx.read(|cx| git.read(cx).file_windows())[0].clone();
+    let mut own = VisualTestContext::from_window(handle, cx);
+    own.update(|window, _| window.activate_window());
+    settle(&mut own);
+    click(&mut own, "git-file-editor-textarea");
+    own.simulate_input("x");
+    settle(&mut own);
+    own.simulate_keystrokes("ctrl-w");
+    settle(&mut own);
+    assert!(own.read(|cx| child.read(cx).page().unwrap().question.is_some()));
+    own.simulate_keystrokes("escape");
+    settle(&mut own);
+    child.update(&mut own, |s, _| drop(s.take_unsaved()));
+    own.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+}

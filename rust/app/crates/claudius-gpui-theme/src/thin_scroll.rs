@@ -589,6 +589,45 @@ fn pad_px(pad: Option<DefiniteLength>, window: &Window) -> Pixels {
     }
 }
 
+thread_local! {
+    static HAS_BARS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the scroll box being built is a [`ThinScroll`]'s, which draws its
+/// own scrollbars.
+pub fn has_bars() -> bool {
+    HAS_BARS.get()
+}
+
+/// The thin scrollbar of a plain scroll box that `handle` scrolls, to draw
+/// over its right (or bottom) edge: it takes no room from the content, so the
+/// box lays out as it does without one (GF617). `selector` names it in tests.
+pub fn overlay_bar(
+    handle: &ScrollHandle,
+    vertical: bool,
+    selector: impl FnOnce() -> String,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let (bar, id) = if vertical {
+        (Scrollbar::vertical(handle), "overlay-bar")
+    } else {
+        (Scrollbar::horizontal(handle), "overlay-bar-x")
+    };
+    let bar = thin_bar(
+        bar,
+        id.into(),
+        theme.scrollbar_thumb,
+        theme.scrollbar_thumb_hover,
+    );
+    div()
+        .relative()
+        .size_full()
+        .debug_selector(selector)
+        .child(bar)
+        .into_any_element()
+}
+
 /// A scrollbar with the stylesheet's thumb and no track.
 fn thin_bar(bar: Scrollbar, id: ElementId, thumb: Hsla, hover: Hsla) -> Scrollbar {
     bar.id(id)
@@ -751,7 +790,13 @@ impl RenderOnce for ThinScroll {
         };
         let body = body.track_scroll(&handle);
         let body = match self.wrap_scroller {
-            Some(wrap) => wrap(body, &handle),
+            Some(wrap) => {
+                // It draws its own bars, here.
+                let was = HAS_BARS.replace(true);
+                let body = wrap(body, &handle);
+                HAS_BARS.set(was);
+                body
+            }
             None => body.into_any_element(),
         };
         let body = Scrolled {

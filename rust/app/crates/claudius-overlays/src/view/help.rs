@@ -15,14 +15,14 @@
 
 use std::rc::Rc;
 
-use claudius_a11y::{A11yExt as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use super::frame::{Overlay, caps};
@@ -484,10 +484,15 @@ impl Render for HelpOverlayView {
                     .min_w_0()
                     .child(Input::new(&self.input).appearance(false).text_size(px(14.))),
             );
+        let scroll = window
+            .use_keyed_state("help-body-scroll", cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
         let body = tagged("help-body")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&scroll)
             .flex()
             .flex_col()
             .child(

@@ -21,6 +21,18 @@ use crate::shell::Shell;
 pub(crate) struct UsageSlot {
     data: Option<Arc<dyn UsageData>>,
     screen: Option<(Entity<UsageScreen>, Subscription)>,
+    active: ActiveAccount,
+}
+
+/// `activeAccountLabel` (WorkspaceSwitcher.tsx): the account in use, for the
+/// rail's tile (GF131).
+#[derive(Default)]
+struct ActiveAccount {
+    label: Option<String>,
+    /// Whether the last read was made on `/usage`: going there and leaving
+    /// read again, as an account is switched only there.
+    asked_on_usage: Option<bool>,
+    read: u64,
 }
 
 impl Shell {
@@ -29,7 +41,7 @@ impl Shell {
     pub fn set_usage_data(&mut self, data: Arc<dyn UsageData>, cx: &mut Context<Self>) {
         self.usage = UsageSlot {
             data: Some(data),
-            screen: None,
+            ..Default::default()
         };
         cx.notify();
     }
@@ -40,11 +52,63 @@ impl Shell {
     }
 }
 
+/// Reads the account in use when it may have changed. A failed read keeps the
+/// last label.
+fn read_active(shell: &mut Shell, data: &dyn UsageData, on_usage: bool, cx: &mut Context<Shell>) {
+    let active = &mut shell.usage.active;
+    if active.asked_on_usage.replace(on_usage) == Some(on_usage) {
+        return;
+    }
+    active.read += 1;
+    let read = active.read;
+    let accounts = data.accounts();
+    cx.spawn(async move |this, cx| {
+        let Ok(Some(state)) = accounts.await else {
+            return;
+        };
+        let _ = this.update(cx, |this, cx| {
+            let active = &mut this.usage.active;
+            if active.read != read {
+                return;
+            }
+            let id = state.active_profile_id.as_deref();
+            let profile = state.profiles.iter().find(|p| Some(p.id.as_str()) == id);
+            let label = profile.map(|p| p.label.clone()).filter(|l| !l.is_empty());
+            if active.label != label {
+                active.label = label;
+                cx.notify();
+            }
+        });
+    })
+    .detach();
+}
+
+/// The Account tile's name and tooltip.
+pub(crate) fn tile_label(shell: &Shell) -> String {
+    match &shell.usage.active.label {
+        Some(label) => format!("Account \u{2014} {label}"),
+        None => "Account".into(),
+    }
+}
+
+/// The initial of the account in use on the tile (`systemtile-corner-char`).
+pub(crate) fn tile_initial(shell: &Shell, c: &crate::ui::Colors) -> Option<AnyElement> {
+    let label = shell.usage.active.label.as_deref()?;
+    let first = label.trim().chars().next()?;
+    Some(crate::notifications::corner_char(
+        first.to_uppercase().to_string(),
+        c.accent,
+        c.background,
+    ))
+}
+
 /// Makes the screen if it's due and tells it the route (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.usage.data.clone() else {
         return;
     };
+    let on_usage = matches!(shell.state().route(), Route::Usage);
+    read_active(shell, &*data, on_usage, cx);
     let screen = match &shell.usage.screen {
         Some((s, _)) => s.clone(),
         None => {
@@ -63,7 +127,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         }
     };
     let state = shell.state();
-    let shown = matches!(state.route(), Route::Usage);
+    let shown = on_usage;
     // The URL's `#fragment` while the route shows the page: `#accounts`
     // (the auth and token panels' "Open accounts") scrolls to Accounts.
     let hash = state.hash().filter(|_| shown).map(str::to_owned);

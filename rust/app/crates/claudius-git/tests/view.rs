@@ -1498,3 +1498,28 @@ fn a_switch_drops_the_waiting_question() {
     ui.click("git-question-cancel");
     assert!(!ui.drawn("git-question"), "nothing waited behind it");
 }
+
+/// GF480: on a row's checkbox, as on the web, the list's keys don't act on
+/// the file; the arrows still walk the list.
+#[test]
+fn the_file_keys_do_nothing_on_a_checkbox() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    ui.check("worktree", LIST);
+    let before = ui.page(|p| p.selected.clone());
+    for key in ["delete", "backspace", "f4", "cmd-alt-z"] {
+        ui.keys(key);
+        assert!(ui.page(|p| p.question.is_none()), "{key}");
+    }
+    assert!(
+        ui.events
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|e| !matches!(e, GitEvent::Navigate(_)))
+    );
+    assert_eq!(ui.page(|p| p.selected.clone()), before);
+    ui.keys("down");
+    assert_ne!(ui.page(|p| p.selected.clone()), before);
+}

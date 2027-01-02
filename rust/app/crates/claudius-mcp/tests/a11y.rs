@@ -791,3 +791,26 @@ fn a_disabled_reconnect_all_leaves_the_tab_order_and_keeps_its_place() {
     assert!(!ui.find("mcp-reconnect-all").disabled());
     assert_eq!(ui.back_tab_from(&add), Some(all));
 }
+
+/// GF128: a configuration file that can't be read is an alert.
+#[test]
+fn a_config_file_error_is_an_alert() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_config_file_errors(vec![claudius_mcp::types::McpConfigFileError {
+        display_path: ".mcp.json".into(),
+        reason: "bad JSON".into(),
+    }]);
+    let mut ui = open(&mut app, data);
+    let alert = ui
+        .cx
+        .update(|window, _| probe::find(window, "mcp-config-file-error"));
+    let alert = alert.expect("the banner");
+    assert_eq!(alert.role(), Some(Role::Alert));
+    assert!(
+        alert
+            .value()
+            .unwrap()
+            .starts_with(".mcp.json couldn't be read (bad JSON).")
+    );
+}

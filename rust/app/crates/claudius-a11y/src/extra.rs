@@ -34,13 +34,14 @@
 
 use std::rc::Rc;
 
+use claudius_gpui_theme::thin_scroll;
 use gpui_kit::{
-    AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, MouseDownEvent, Overflow,
-    ParentElement, Pixels, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    AnyElement, App, AvailableSpace, Bounds, Element, ElementId, FocusHandle, GlobalElementId,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, MouseDownEvent,
+    Overflow, ParentElement, Pixels, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
     StyleRefinement, Styled, Window,
     accesskit::{self, Invalid, Live},
-    px,
+    point, px,
 };
 
 use crate::{Ring, hold, probe, scroll, scroller};
@@ -172,6 +173,57 @@ struct ScrollArea {
     state: Option<Rc<scroll::AreaState>>,
     /// The [`crate::held_row`]s laid out in it this frame.
     rows: hold::Marks,
+    /// It draws scrollbars over its content (a `ThinScroll` has its own).
+    bars: bool,
+    /// This frame's, prepainted.
+    drawn: Vec<AnyElement>,
+}
+
+impl ScrollArea {
+    /// The scrollbars of an area that scrolls up and down, over `bounds`'
+    /// edges, for the ways it has more than it shows (GF617). A strip that
+    /// only scrolls sideways has none.
+    fn prepaint_bars(
+        &mut self,
+        id: Option<ElementId>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if !self.bars || !self.axes.y {
+            return;
+        }
+        let max = self.handle.max_offset();
+        let down = scroller::overflows(max.y);
+        let across = self.axes.x && scroller::overflows(max.x);
+        let thin = px(thin_scroll::THIN_PX);
+        let corner = if down && across { thin } else { px(0.) };
+        for (shown, vertical) in [(down, true), (across, false)] {
+            if !shown {
+                continue;
+            }
+            let at = if vertical {
+                Bounds::from_corners(
+                    point(bounds.right() - thin, bounds.top()),
+                    point(bounds.right(), bounds.bottom() - corner),
+                )
+            } else {
+                Bounds::from_corners(
+                    point(bounds.left(), bounds.bottom() - thin),
+                    point(bounds.right() - corner, bounds.bottom()),
+                )
+            };
+            let id = id.clone();
+            let axis = if vertical { "" } else { "-x" };
+            let name = move || match id {
+                Some(id) => format!("scrollbar-{id}{axis}"),
+                None => format!("scrollbar{axis}"),
+            };
+            let mut bar = thin_scroll::overlay_bar(&self.handle, vertical, name, cx);
+            bar.prepaint_as_root(at.origin, at.size.map(AvailableSpace::Definite), window, cx);
+            self.drawn.push(bar);
+        }
+    }
 }
 
 /// A keyboard scroller's configuration on [`A11yExtra`]
@@ -394,6 +446,8 @@ impl<E> A11yExtra<E> {
             press,
             state: None,
             rows: hold::Marks::new(),
+            bars: !thin_scroll::has_bars(),
+            drawn: Vec::new(),
         });
         self
     }
@@ -519,6 +573,8 @@ impl<E: Element> A11yExtra<E> {
                 press: scroll::PressSlot::default(),
                 state: None,
                 rows: hold::Marks::new(),
+                bars: true,
+                drawn: Vec::new(),
             });
         }
         let was_stop = state.stop() || shared.as_ref().is_some_and(|f| f.is_focused(window));
@@ -839,6 +895,10 @@ impl<E: Element> Element for A11yExtra<E> {
             ),
             None => element(window),
         };
+        let own = Element::id(self);
+        if let Some(area) = self.area.as_mut() {
+            area.prepaint_bars(own, bounds, window, cx);
+        }
         if let Some(id) = id
             && (self.always_record || probe::enabled())
         {
@@ -925,6 +985,11 @@ impl<E: Element> Element for A11yExtra<E> {
         }
         if let Some((anchor, own)) = scan {
             self.key_found(window.has_tab_stop_since(anchor, own), window, cx);
+        }
+        if let Some(area) = self.area.as_mut() {
+            for bar in &mut area.drawn {
+                bar.paint(window, cx);
+            }
         }
     }
 

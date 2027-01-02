@@ -353,6 +353,14 @@ pub fn tool_row(
             },
             primary.map(|a| format!(" \u{b7} {a}")).unwrap_or_default()
         ))
+    } else if let Some(said) = live
+        .and_then(|l| l.description.as_deref())
+        .filter(|d| !d.is_empty() && !done)
+    {
+        Some(match primary {
+            Some(a) => format!("{said} \u{b7} {a}"),
+            None => said.to_owned(),
+        })
     } else {
         primary.map(str::to_owned)
     };

@@ -115,5 +115,25 @@ fn disable_auto_mode_hides_the_tip_over_the_live_chat() {
     });
     assert!(cx.debug_bounds("permission-modal").is_none());
 
+    // ── GF111: the setting taken away on Settings counts on the way back
+    std::fs::write(user.join("settings.json"), "{}").unwrap();
+    let chat_url = cx.read(|cx| shell.read(cx).state().route().path());
+    for url in [format!("/{}/settings", w.workspaces[0].id), chat_url] {
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url(&url, cx)));
+        settle(cx);
+    }
+    wait(cx, "the chat again", |cx| {
+        let st = chat(&shell, cx)?;
+        (st.ready && !st.pending).then_some(())?;
+        cx.debug_bounds("composer-frame").map(|_| ())
+    });
+    let frame = cx.debug_bounds("composer-frame").unwrap();
+    cx.simulate_click(frame.center(), Modifiers::none());
+    cx.simulate_input("tool: ls -la");
+    cx.simulate_keystrokes("enter");
+    wait(cx, "the card, with the auto-mode tip", |cx| {
+        cx.debug_bounds("permission-auto-mode-tip").map(|_| ())
+    });
+
     w.shutdown();
 }

@@ -39,6 +39,6 @@ pub mod page;
 pub mod poll;
 pub mod pr_badge;
 pub mod resize;
-pub mod selectable_tab_text;
+pub use claudius_gpui_theme::selectable as selectable_tab_text;
 pub mod types;
 pub mod view;

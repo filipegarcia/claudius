@@ -1769,3 +1769,36 @@ fn a_long_error_leaves_the_header_s_buttons_alone() {
         &["permissions-scope-account"],
     );
 }
+
+/// Drags over `selector` from its first character past its last, then Cmd+C:
+/// what is copied.
+fn drag_copy(cx: &mut VisualTestContext, selector: &'static str) -> String {
+    let b = cx.debug_bounds(selector).expect("on screen");
+    let end = b.bottom_right() - point(px(1.), px(2.));
+    cx.simulate_mouse_down(
+        b.origin + point(px(0.), px(2.)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("cmd-c");
+    cx.read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default()
+}
+
+/// GF269: a rule cut at the column's edge is copied whole.
+#[test]
+fn a_rule_is_selected_by_a_drag_and_copied_whole() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    let rule = ui.data.permissions(Scope::Project)["allow"][1].clone();
+    assert_eq!(drag_copy(&mut ui.cx, "permission-rule-text-allow-1"), rule);
+    let long = format!("Bash(npm run {})", "long ".repeat(60).trim_end());
+    ui.type_into("permission-rule-input-allow", &long);
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(drag_copy(&mut ui.cx, "permission-rule-text-allow-4"), long);
+}

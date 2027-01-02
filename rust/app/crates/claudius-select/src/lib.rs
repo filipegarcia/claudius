@@ -92,7 +92,7 @@ pub mod type_ahead;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, clipped_fill, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens};
 use gpui_kit::component::Icon;
@@ -746,10 +746,10 @@ impl PageSelect {
                         .role(Role::ListBox)
                         .when_some(list_label, |d, l| d.aria_label(l))
                         .track_focus(&list_focus)
-                        .track_scroll(&scroll)
                         .occlude()
                         .min_w(px(look.list_min_width))
                         .overflow_y_scroll()
+                        .scroll_focus_into_view(&scroll)
                         .rounded(px(6.))
                         .border_1()
                         .border_color(h(c.border))
@@ -833,7 +833,6 @@ impl PageSelect {
                             .update(cx, |view, cx| on_answer(view, Answer::Close, window, cx))
                             .ok();
                     })
-                    .a11y()
                 },
                 px(look.list_max_height),
                 px(LIST_GAP),

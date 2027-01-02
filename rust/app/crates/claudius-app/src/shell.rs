@@ -277,6 +277,9 @@ pub struct Shell {
     /// The Git page's new chat until it mounts ([`Shell::open_git_url`]):
     /// its workspace and its URL's query.
     new_chat: Option<(String, String)>,
+    /// The workspace whose only tab went to a window of its own: its page
+    /// shows no chat until one is asked for or the page is left (GF329).
+    pub(crate) emptied: Option<String>,
     /// Each tab's last measured width, px (kept while it's hidden).
     pub(crate) tab_widths: HashMap<String, f32>,
     pub(crate) strip_width: f32,
@@ -646,6 +649,7 @@ impl Shell {
             confirm_dialog: None,
             tab_retries: HashMap::new(),
             new_chat: None,
+            emptied: None,
             tab_widths: HashMap::new(),
             strip_width: 0.,
             hidden: Vec::new(),
@@ -925,8 +929,13 @@ impl Shell {
     /// Makes the bound tab's transcript view (and keeps the recent ones),
     /// and hands it what its cards read from the host (U06a).
     fn sync_chat_view(&mut self, cx: &mut Context<Self>) {
-        if !self.state.on_chat() {
+        let on_chat = self.state.on_chat();
+        if !on_chat {
             crate::card_host::left_chat(self);
+        }
+        let split = &self.split.prompt_source;
+        for source in self.prompt_source.iter().chain(split) {
+            source.set_shown(on_chat);
         }
         let Some(tab) = self.chat_tab() else { return };
         let theme = self.theme;
@@ -1793,14 +1802,18 @@ impl Shell {
             );
             let fut = self.data.workspace_icon(&id);
             cx.spawn(async move |this, cx| {
-                let Ok(Some(icon)) = fut.await else {
-                    return;
-                };
-                let Some(format) = picture_format(&icon.bytes, &[&icon.content_type, &ext]) else {
-                    return;
-                };
-                let image = Arc::new(Image::from_bytes(format, icon.bytes));
+                let image = fut.await.ok().flatten().and_then(|icon| {
+                    let format = picture_format(&icon.bytes, &[&icon.content_type, &ext])?;
+                    Some(Arc::new(Image::from_bytes(format, icon.bytes)))
+                });
                 this.update(cx, |this, cx| {
+                    let Some(image) = image else {
+                        // Not read: the next list asks again (GF150).
+                        if this.icons.get(&id).is_some_and(|e| e.key == key) {
+                            this.icons.remove(&id);
+                        }
+                        return;
+                    };
                     let image = Picture::open(image, CHIP, cx);
                     if let Some(e) = this.icons.get_mut(&id).filter(|e| e.key == key) {
                         e.image = Some(image);
@@ -2018,6 +2031,10 @@ impl Shell {
                     if let Some(slot) = &self.chat {
                         slot.chat.start_fresh();
                     }
+                }
+                Effect::CreateSession(id) if self.emptied.as_ref() == Some(&id) => {
+                    // The page mounts on a new chat ([`Self::sync_chat`]).
+                    self.new_chat = Some((id, "new=1".into()));
                 }
                 Effect::CreateSession(id) => {
                     let fut = self.data.create_session(&id);
@@ -2472,6 +2489,14 @@ impl Shell {
             }
             _ => None,
         };
+        // Its only session has a window of its own: nothing mounts there.
+        let still = |ws: &String| {
+            want.as_ref() == Some(ws)
+                && self.new_chat.is_none()
+                && self.state.strip(ws).is_none_or(|s| s.tabs().is_empty())
+        };
+        self.emptied = self.emptied.take().filter(still);
+        let want = want.filter(|_| self.emptied.is_none());
         // Another workspace's page is a page load (U04f).
         self.tab.visit(match self.state.route() {
             Route::Workspace { id, .. } => Some(id.as_str()),
@@ -2589,7 +2614,19 @@ impl Shell {
     fn mount_chat(&mut self, ws: &str, cx: &mut Context<Self>) {
         let route = self.state.route();
         // The Git page's new chat boots its own session over any tab.
-        let new_chat = self.new_chat.take().filter(|(at, _)| at == ws);
+        let mut new_chat = self.new_chat.take().filter(|(at, _)| at == ws);
+        // No tab, and a pop-out has a session here: the boot could pick that
+        // one (GF329).
+        let bare = matches!(
+            route,
+            Route::Workspace {
+                page: WorkspacePage::Chat { session: None },
+                ..
+            }
+        ) && self.state.strip(ws).is_some_and(|s| s.tabs().is_empty());
+        if bare && self.detached_chats.values().any(|e| e.workspace_id == ws) {
+            new_chat.get_or_insert_with(|| (ws.to_owned(), "new=1".to_owned()));
+        }
         // A session a pop-out just handed back is named: the boot would read
         // the saved tabs, and the save with it may still be on its way.
         // So is one another process has, unless the URL names one: the boot

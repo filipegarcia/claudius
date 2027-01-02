@@ -78,7 +78,7 @@ mod compact;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use claudius_gpui_theme::tab_text::tab_text;
+use claudius_gpui_theme::selectable::{SelectableTabText, selectable, selectable_line};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -1105,7 +1105,10 @@ fn pre_text(selector: String, text: String, c: &Colors) -> Stateful<Div> {
         .child(
             tag(format!("{selector}-text"))
                 .flex_none()
-                .child(tab_text(text)),
+                .child(SelectableTabText::new(
+                    SharedString::from(format!("{selector}-copy")),
+                    text,
+                )),
         )
 }
 
@@ -1136,7 +1139,10 @@ fn segment_pre(selector: String, text: String) -> Stateful<Div> {
         .child(
             tag(format!("{selector}-text"))
                 .flex_none()
-                .child(tab_text(text)),
+                .child(SelectableTabText::new(
+                    SharedString::from(format!("{selector}-copy")),
+                    text,
+                )),
         )
 }
 
@@ -1348,7 +1354,7 @@ impl MemoryScreen {
                         .truncate()
                         .font_family(fonts::MONO)
                         .text_color(muted)
-                        .child(cwd),
+                        .child(selectable_line("memory-cwd-text", cwd)),
                 )
             })
             .child(search_box)
@@ -1527,7 +1533,10 @@ impl MemoryScreen {
                     .flex_1()
                     .truncate()
                     .when_some(active_full_path, |d, full| d.tooltip(tooltip(full)))
-                    .child(cm.active_path_display()),
+                    .child(selectable_line(
+                        "claudemd-path-text",
+                        cm.active_path_display(),
+                    )),
             )
             .when(file.is_some_and(|f| f.using_agents_fallback), |d| {
                 d.child(
@@ -1724,7 +1733,10 @@ impl MemoryScreen {
                     div()
                         .font_family(fonts::MONO)
                         .text_color(muted)
-                        .child(s.path.clone()),
+                        .child(selectable(
+                            SharedString::from(format!("segment-path-{}", s.path)),
+                            s.path.clone(),
+                        )),
                 );
             // page.tsx:234, :236: `px-3 py-2 text-[11px] italic`: 32.5 px
             // (U13f6).
@@ -1956,7 +1968,10 @@ impl MemoryScreen {
             .text_size(px(10.))
             .line_height(px(LINE_10))
             .text_color(muted)
-            .child(f.dir.clone().unwrap_or_else(|| types::DASH.into()));
+            .child(selectable(
+                SharedString::from(format!("{}-dir-text", pre(section))),
+                f.dir.clone().unwrap_or_else(|| types::DASH.into()),
+            ));
         let create = f
             .create
             .as_ref()
@@ -2474,7 +2489,7 @@ impl MemoryScreen {
                         .child(
                             tag("auto-edit-raw-text")
                                 .flex_none()
-                                .child(tab_text(e.raw.clone())),
+                                .child(SelectableTabText::new("auto-edit-raw-copy", e.raw.clone())),
                         )
                         // Chromium's keyboard scroller (U22k2d1b).
                         .a11y()

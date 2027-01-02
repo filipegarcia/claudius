@@ -55,11 +55,12 @@ use claudius_overlays::{
 };
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClipboardItem, Context, Entity,
-    EntityId, FocusHandle, IntoElement, Subscription, Task, Window,
+    EntityId, FocusHandle, Focusable as _, IntoElement, Subscription, Task, Window,
 };
 
 use crate::chrome::FindKey;
 use crate::pane::{Pane, PaneId};
+use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 use crate::split_view::SplitPaneId;
 
@@ -285,9 +286,12 @@ impl Shell {
     /// overlay of the pane the user is in. Another pane's and a pop-out's
     /// don't.
     pub(crate) fn main_overlay_kind(&self) -> Option<OverlayKind> {
+        self.main_overlay().map(|o| o.kind)
+    }
+
+    fn main_overlay(&self) -> Option<&OpenOverlay> {
         let at = PaneId::from(self.focused_pane());
-        let open = self.layout_overlay().or_else(|| self.open_in(at));
-        open.map(|o| o.kind)
+        self.layout_overlay().or_else(|| self.open_in(at))
     }
 
     /// The newest open overlay that `f` takes.
@@ -1836,6 +1840,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// Focuses the overlay open in `pane`; whether there is one.
+    pub(crate) fn refocus_overlay(
+        &self,
+        pane: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let focus = self.open_in(pane).map(|o| o.view.focus(cx));
+        if let Some(focus) = &focus {
+            window.focus(focus, cx);
+        }
+        focus.is_some()
+    }
+
     /// Closes the chat's overlays in the main window (`ChatSurface`
     /// unmounted). The focus goes to the shell as their field leaves the tree
     /// ([`sync`]'s fallback).
@@ -2049,6 +2067,19 @@ fn follow(shell: &mut Shell, at: PaneId, window: &mut Window, cx: &mut Context<S
     }
 }
 
+/// The screen of the page on screen, if it has keys of its own.
+fn page_focus(shell: &Shell, cx: &App) -> Option<FocusHandle> {
+    let Route::Workspace { page, .. } = shell.state().route() else {
+        return None;
+    };
+    match page {
+        WorkspacePage::Git => shell.git.as_ref()?.read(cx).focus_handle(),
+        WorkspacePage::Sessions => Some(shell.sessions.as_ref()?.read(cx).focus_handle()),
+        WorkspacePage::Files { .. } => Some(shell.files_screen()?.read(cx).focus_handle(cx)),
+        _ => None,
+    }
+}
+
 /// [`sync`] for a pop-out: its chat changed.
 pub(crate) fn sync_window(
     shell: &mut Shell,
@@ -2071,14 +2102,18 @@ pub(crate) fn sync_window(
 
 /// Registers the shell as the window's focus-lost fallback (once): when
 /// the focused element leaves the tree (the composer as the chat route
-/// unmounts it, an overlay's field), the shell's root takes the focus, so
-/// its chords (⌘K, ⌘/, the nav shortcuts) keep answering. GPUI dispatches
-/// an unrendered focus from the window's root view, outside the shell's
-/// key context.
+/// unmounts it, an overlay's field), the open overlay, else the page on
+/// screen, else the shell's root takes the focus, so their keys and the
+/// chords (⌘K, ⌘/, the nav shortcuts) keep answering, as the TS's
+/// listeners on `window` do (GF476). GPUI dispatches an unrendered focus
+/// from the window's root view, outside the shell's key context.
 pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     if shell.overlay.focus_lost.is_none() {
         let sub = cx.on_focus_lost(window, |this: &mut Shell, window, cx| {
-            window.focus(&this.focus, cx);
+            let at = (this.main_overlay().map(|o| o.view.focus(cx)))
+                .or_else(|| page_focus(this, cx))
+                .unwrap_or_else(|| this.focus.clone());
+            window.focus(&at, cx);
             // A prompt card that just closed with the focus: the composer
             // (U22l3).
             crate::composer_host::land_after_cards(this, window, cx, false);

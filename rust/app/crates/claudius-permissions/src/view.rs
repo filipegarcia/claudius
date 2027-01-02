@@ -38,6 +38,7 @@
 use std::sync::Arc;
 
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::selectable::selectable_line;
 use claudius_gpui_theme::text_box::TextBox;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -49,7 +50,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
     EventEmitter, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, Render, Stateful,
+    MouseButton, MouseDownEvent, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, div, font,
     px,
 };
@@ -1217,7 +1218,7 @@ impl PermissionsScreen {
             }
             row = row
                 .child(
-                    div()
+                    tag(div(), format!("permission-rule-text-{k}-{i}"))
                         .flex_1()
                         .min_w_0()
                         .truncate()
@@ -1225,7 +1226,10 @@ impl PermissionsScreen {
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(fg)
-                        .child(r.clone()),
+                        .child(selectable_line(
+                            SharedString::from(format!("permission-rule-text-{k}-{i}")),
+                            r.clone(),
+                        )),
                 )
                 .child(
                     // Named by its rule (`key={r}`, page.tsx:627), so that a

@@ -12,9 +12,12 @@ use std::ops::Range;
 
 use crate::find_highlight::styled_highlight;
 use claudius_gpui_theme::clamp::{line_advance, wrap_line_by};
+use claudius_gpui_theme::selectable::SelectableTabText;
 pub use claudius_gpui_theme::tab_text::laid_out;
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout};
-use gpui_kit::{HighlightStyle, IntoElement, Pixels, Point, SharedString, Size};
+use gpui_kit::{
+    AnyElement, ElementId, HighlightStyle, IntoElement, Pixels, Point, SharedString, Size,
+};
 
 /// The visual lines of one hard line `hard` (no `\n`): each one's byte
 /// range (the breaking spaces kept at the end of the line before) and its
@@ -84,11 +87,34 @@ impl PreWrapHandle {
 
 /// `white-space: pre-wrap` text in the window's text style, with
 /// `highlights` over it. Backed by [`TabText`].
-pub struct PreWrapText(TabText);
+pub struct PreWrapText {
+    tab: TabText,
+    text: SharedString,
+    /// The id it is selectable under.
+    selectable: Option<ElementId>,
+}
 
 impl PreWrapText {
     pub fn new(text: impl Into<SharedString>) -> Self {
-        Self(TabText::new(text))
+        let text = text.into();
+        Self {
+            tab: TabText::new(text.clone()),
+            text,
+            selectable: None,
+        }
+    }
+
+    /// The text is in the window's selection (GF269), under `id`.
+    pub fn selectable(mut self, id: impl Into<ElementId>) -> Self {
+        self.selectable = Some(id.into());
+        self
+    }
+
+    fn map(self, f: impl FnOnce(TabText) -> TabText) -> Self {
+        Self {
+            tab: f(self.tab),
+            ..self
+        }
     }
 
     pub fn with_highlights(self, highlights: Vec<(Range<usize>, HighlightStyle)>) -> Self {
@@ -97,27 +123,38 @@ impl PreWrapText {
         let found = (highlights.iter())
             .find(|(_, style)| style.background_color == current)
             .map(|(range, _)| range.clone());
-        Self(self.0.with_highlights(highlights).reveal(found))
+        self.map(|tab| tab.with_highlights(highlights).reveal(found))
     }
 
     /// Lays out into `handle` (a test reads the lines back).
     pub fn with_handle(self, handle: PreWrapHandle) -> Self {
-        Self(self.0.with_layout(handle.0))
+        self.map(|tab| tab.with_layout(handle.0))
+    }
+
+    /// A run that doesn't fit its line breaks between graphemes
+    /// (`overflow-wrap: break-word`).
+    pub fn break_words(self) -> Self {
+        self.map(TabText::break_words)
     }
 
     /// The box is `white-space: pre` (a `<pre>` with no `whitespace-*`
     /// class): every line whole, however wide, its tabs at Chromium's
     /// stops.
     pub fn no_wrap(self) -> Self {
-        Self(self.0.no_wrap())
+        self.map(TabText::no_wrap)
     }
 }
 
 impl IntoElement for PreWrapText {
-    type Element = TabText;
+    type Element = AnyElement;
 
-    fn into_element(self) -> TabText {
-        self.0
+    fn into_element(self) -> AnyElement {
+        match self.selectable {
+            Some(id) => {
+                SelectableTabText::from_tab_text(id, self.text, self.tab).into_any_element()
+            }
+            None => self.tab.into_any_element(),
+        }
     }
 }
 

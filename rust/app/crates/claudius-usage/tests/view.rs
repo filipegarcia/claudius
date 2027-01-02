@@ -986,3 +986,35 @@ fn the_two_tables_stack_below_1024_px() {
         assert!(projects.size.width > px(390.), "{w}: {projects:?}");
     }
 }
+
+/// Drags over `selector` from its first character past its last, then Cmd+C:
+/// what is copied.
+fn drag_copy(cx: &mut VisualTestContext, selector: &'static str) -> String {
+    let b = cx.debug_bounds(selector).expect("on screen");
+    let end = b.bottom_right() - point(px(1.), px(2.));
+    cx.simulate_mouse_down(
+        b.origin + point(px(0.), px(2.)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("cmd-c");
+    cx.read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default()
+}
+
+/// GF269: the page's commands are copied as they are, line breaks included.
+#[test]
+fn the_commands_are_selected_by_a_drag_and_copied() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureUsageData::demo());
+    assert_eq!(
+        drag_copy(&mut ui.cx, "usage-env-bedrock"),
+        "export CLAUDE_CODE_USE_BEDROCK=1\nexport AWS_REGION=us-east-1"
+    );
+    let logout = drag_copy(&mut ui.cx, "usage-logout-commands");
+    assert!(logout.contains("claude auth logout"), "{logout}");
+}
