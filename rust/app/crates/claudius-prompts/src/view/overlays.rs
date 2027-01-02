@@ -30,8 +30,9 @@ use super::elicitation::{ElicitationEvent, ElicitationView};
 use super::permission::{PermissionEvent, PermissionView};
 use super::plan::{PlanEvent, PlanView};
 use super::style::{Colors, h};
+use super::typing::WindowTyping;
 use crate::announce::WaitingPromptTracker;
-use crate::arm::{PROMPT_ARM_GRACE_MS, PromptArmTracker};
+use crate::arm::PROMPT_ARM_GRACE_MS;
 use crate::ask::{
     AskKey, AskMode, Reopen, ResurrectedAsk, answer_digit_index, answers_json,
     format_ask_as_prompt, questions_of, reopen_ask,
@@ -127,7 +128,8 @@ pub struct PromptOverlays {
     resurrected_view: Option<Entity<AskView>>,
     toast: Option<String>,
     toast_task: Option<Task<()>>,
-    /// When each shown request armed (ms on the executor's clock).
+    /// When each request on screen came up (ms on the executor's clock):
+    /// none while another tab is in front of the session.
     armed: Vec<(String, f64)>,
     /// The last press in the window (ms on the executor's clock).
     pressed_at: Option<f64>,
@@ -135,14 +137,13 @@ pub struct PromptOverlays {
     quiet_until: Option<f64>,
     /// CC 2.1.327 — tracks recent field keystrokes so deliberate Esc denies
     /// a newly appeared prompt while mid-typing Esc is still held back.
-    arm_tracker: PromptArmTracker,
+    typing: WindowTyping,
     /// CC 2.1.337 — screen-reader live region announcing waiting prompts on
     /// arrival and on return to the session.
     waiting_tracker: WaitingPromptTracker,
     /// [`Self::set_visible`].
     visible: bool,
     announcer: Entity<Announcer>,
-    epoch: Instant,
     /// A `defaultToNo` permission card waiting to take focus.
     focus_decline: bool,
     /// The resurrected modal waiting to take focus (its first option's,
@@ -167,8 +168,6 @@ pub struct PromptOverlays {
     /// resurrected ask and draws only the `z-50` prompt cards (U21c2x).
     split_ask: bool,
     subs: Vec<(String, Subscription)>,
-    /// The window these draw in: only its typing counts.
-    window: Option<WindowId>,
     _typing: Subscription,
     _listen: Task<()>,
 }
@@ -182,7 +181,7 @@ impl PromptOverlays {
         let weak = cx.entity().downgrade();
         let typing = cx.intercept_keystrokes(move |ev, window, cx| {
             let _ = weak.update(cx, |this, cx| {
-                if this.window == Some(window.window_handle().window_id()) {
+                if this.typing.window() == Some(window.window_handle().window_id()) {
                     this.note_field_key(&ev.keystroke.key, window, cx);
                 }
             });
@@ -202,11 +201,10 @@ impl PromptOverlays {
             armed: Vec::new(),
             pressed_at: None,
             quiet_until: None,
-            arm_tracker: PromptArmTracker::new(),
+            typing: WindowTyping::new(cx),
             waiting_tracker: WaitingPromptTracker::new(),
             visible: true,
             announcer,
-            epoch: cx.background_executor().now(),
             focus_decline: false,
             focus_ask: false,
             field_probe: None,
@@ -216,7 +214,6 @@ impl PromptOverlays {
             enter_taken: false,
             split_ask: false,
             subs: Vec::new(),
-            window: None,
             _typing: typing,
             _listen: listen,
         };
@@ -231,12 +228,30 @@ impl PromptOverlays {
 
     /// A key as the window's capture listener sees it (`noteFieldKeydown`),
     /// before the field it goes to takes it.
-    fn note_field_key(&mut self, key: &str, window: &Window, cx: &App) {
+    fn note_field_key(&mut self, key: &str, window: &Window, cx: &mut App) {
+        if !self.visible {
+            return;
+        }
         let in_field = self.focused_field(window, cx).is_some();
-        let open = usize::from(self.permission.is_some()) + usize::from(self.elicitation.is_some());
         let now = self.now_ms(cx);
-        self.arm_tracker
-            .note_field_keydown(key, in_field, open, now);
+        let id = window.window_handle().window_id();
+        self.typing.with(id, cx, |t, open| {
+            t.note_field_keydown(key, in_field, open, now)
+        });
+    }
+
+    /// Whether this Escape is the field's the user was typing in.
+    fn escape_is_the_fields(
+        &self,
+        request_id: &str,
+        now: f64,
+        window: &Window,
+        cx: &mut App,
+    ) -> bool {
+        let armed_at = self.armed_at(request_id);
+        let id = window.window_handle().window_id();
+        self.typing
+            .with(id, cx, |t, _| t.should_ignore_escape(now, armed_at))
     }
 
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
@@ -380,6 +395,12 @@ impl PromptOverlays {
             return;
         }
         self.visible = visible;
+        // Its cards come up with it, as the web's do.
+        self.armed.clear();
+        for id in self.card_ids(cx) {
+            self.arm(&id, cx);
+        }
+        self.count_cards(cx);
         self.waiting_tracker.reset();
         let state = PromptState::read(&*self.target);
         self.announce_waiting(&state, cx);
@@ -398,14 +419,15 @@ impl PromptOverlays {
     /// Records a pointer press while a prompt is open (`notePointerdown`,
     /// CC 2.1.327), clearing earlier typing evidence; and when it was, for
     /// the card that comes up next. Whether the cards take it.
-    pub fn note_pointer_down(&mut self, cx: &App) -> bool {
+    pub fn note_pointer_down(&mut self, cx: &mut App) -> bool {
         let now = self.now_ms(cx);
         if self.quiet_until.is_some_and(|until| now < until) {
             return false;
         }
         self.pressed_at = Some(now);
-        let open = usize::from(self.permission.is_some()) + usize::from(self.elicitation.is_some());
-        self.arm_tracker.note_pointer_down(open);
+        if let Some(id) = self.typing.window() {
+            self.typing.with(id, cx, |t, open| t.note_pointer_down(open));
+        }
         true
     }
 
@@ -420,10 +442,29 @@ impl PromptOverlays {
     }
 
     fn now_ms(&self, cx: &App) -> f64 {
-        (cx.background_executor().now() - self.epoch).as_secs_f64() * 1000.
+        self.typing.now_ms(cx)
+    }
+
+    /// What the shown cards are armed as.
+    fn card_ids(&self, cx: &App) -> Vec<String> {
+        let permission = self.permission.as_ref();
+        let elicitation = self.elicitation.as_ref();
+        permission
+            .map(|v| v.read(cx).card.request_id.clone())
+            .into_iter()
+            .chain(elicitation.map(|v| format!("elicitation:{}", v.read(cx).card.request_id)))
+            .collect()
+    }
+
+    fn count_cards(&self, cx: &App) {
+        let cards = if self.visible { self.card_ids(cx).len() } else { 0 };
+        self.typing.set_cards(cards);
     }
 
     fn arm(&mut self, request_id: &str, cx: &App) {
+        if !self.visible {
+            return;
+        }
         let at = self.now_ms(cx);
         self.armed.retain(|(id, _)| id != request_id);
         self.armed.push((request_id.to_owned(), at));
@@ -571,14 +612,9 @@ impl PromptOverlays {
         }
 
         // Only the shown cards' arm times are kept.
-        let mut live = Vec::new();
-        if let Some(v) = &self.permission {
-            live.push(v.read(cx).card.request_id.clone());
-        }
-        if let Some(v) = &self.elicitation {
-            live.push(format!("elicitation:{}", v.read(cx).card.request_id));
-        }
+        let live = self.card_ids(cx);
         self.armed.retain(|(id, _)| live.contains(id));
+        self.count_cards(cx);
 
         // CC 2.1.337 — announce a waiting prompt on arrival or session change.
         self.announce_waiting(&state, cx);
@@ -734,16 +770,15 @@ impl PromptOverlays {
             }
             if let Some(v) = self.permission.clone() {
                 let id = v.read(cx).card.request_id.clone();
-                let armed_at = self.armed_at(&id);
-                if !self.arm_tracker.should_ignore_escape(now, armed_at) {
+                if !self.escape_is_the_fields(&id, now, window, cx) {
                     v.update(cx, |v, cx| v.resolve(Decision::Deny(None), cx));
                     handled = true;
                 }
             }
             if let Some(v) = self.elicitation.clone() {
                 let id = v.read(cx).card.request_id.clone();
-                let armed_at = self.armed_at(&format!("elicitation:{id}"));
-                if !self.arm_tracker.should_ignore_escape(now, armed_at) {
+                let armed = format!("elicitation:{id}");
+                if !self.escape_is_the_fields(&armed, now, window, cx) {
                     v.update(cx, |v, cx| v.resolve(ElicitationDecision::Cancel, cx));
                     handled = true;
                 }
@@ -797,7 +832,7 @@ impl PromptOverlays {
 
 impl Render for PromptOverlays {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.window = Some(window.window_handle().window_id());
+        self.typing.set_window(window.window_handle().window_id());
         // `defaultToNo`: the decline takes focus once, unless the user is
         // typing in a field.
         if self.focus_decline {
