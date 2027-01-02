@@ -4,16 +4,20 @@
 //! until told otherwise. A view holds a [`Picture`]; when the last clone of
 //! it goes (its tab, page or chip closed), both are freed. Equal pictures
 //! share one.
+//!
+//! An SVG is drawn again, larger, when a window shows it at a higher scale
+//! (the page zoom, a denser display), so it stays sharp (GF612).
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
     App, Asset, AssetLogger, Global, Image, ImageCacheError, ImageFormat, ImageSource, Img,
-    PictureFit, RenderImage, Window, img, picture_is_turned,
+    PictureFit, RenderImage, SvgLimits, Window, img, picture_is_turned,
 };
 
 /// For a small box a picture is cropped to: a chip, a prompt's thumbnail.
@@ -87,6 +91,8 @@ pub struct Picture(Arc<Shown>);
 
 struct Shown {
     load: Load,
+    /// The largest scale it was asked for at ([`svg_scale`]); 0 before.
+    scale: AtomicU32,
     /// What a window drew.
     drawn: Mutex<Option<Arc<RenderImage>>>,
     turned: OnceLock<bool>,
@@ -95,6 +101,7 @@ struct Shown {
 
 struct Gone {
     load: Load,
+    scale: u32,
     drawn: Option<Arc<RenderImage>>,
 }
 
@@ -104,6 +111,7 @@ impl Drop for Shown {
         // No receiver: the app is gone.
         let _ = self.gone.unbounded_send(Gone {
             load: self.load.clone(),
+            scale: self.scale.load(Relaxed),
             drawn: drawn.take(),
         });
     }
@@ -133,7 +141,12 @@ impl Picture {
             return Self(shown);
         }
         let shown = Arc::new(Shown {
-            load: Load { key, image },
+            load: Load {
+                key,
+                image,
+                scale: 1,
+            },
+            scale: AtomicU32::new(0),
             drawn: Mutex::default(),
             turned: OnceLock::new(),
             gone: pictures.gone.clone(),
@@ -183,12 +196,41 @@ impl Picture {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
-        let got = window.use_asset::<AssetLogger<Decode>>(&self.0.load, cx);
-        if let Some(Ok(drawn)) = &got {
-            *self.0.lock() = Some(drawn.clone());
+        let want = match picture_format(self.0.load.image.bytes(), &[]) {
+            Some(ImageFormat::Svg) => svg_scale(window.scale_factor()),
+            _ => 1,
+        };
+        let scale = self.0.scale.fetch_max(want, Relaxed).max(want);
+        let load = self.0.load.at(scale);
+        let got = window.use_asset::<AssetLogger<Decode>>(&load, cx);
+        let mut shown = self.0.lock();
+        match &got {
+            Some(Ok(drawn)) => {
+                let old = shown.replace(drawn.clone());
+                // Another window may show it still: it draws anew.
+                if let Some(old) = old.filter(|old| old.id != drawn.id) {
+                    let load = self.0.load.clone();
+                    cx.defer(move |cx| {
+                        for s in 1..scale {
+                            cx.remove_asset::<AssetLogger<Decode>>(&load.at(s));
+                        }
+                        cx.drop_image(old, None);
+                        cx.refresh_windows();
+                    });
+                }
+                got
+            }
+            // The smaller one until then.
+            _ => shown.clone().map(Ok).or(got),
         }
-        got
     }
+}
+
+/// How many times its own size an SVG is drawn for a window's scale factor,
+/// halved as GPUI draws it at twice that. Whole, so that few zoom steps draw
+/// it again.
+fn svg_scale(scale_factor: f32) -> u32 {
+    (scale_factor / 2.).ceil().clamp(1., 8.) as u32
 }
 
 impl Shown {
@@ -226,13 +268,16 @@ impl Pictures {
         // Opened again meanwhile: the new one frees it.
         if let Some(shown) = by_key.get(&gone.load.key).and_then(Weak::upgrade) {
             let mut drawn = shown.lock();
+            shown.scale.fetch_max(gone.scale, Relaxed);
             if drawn.is_none() {
                 *drawn = gone.drawn;
             }
             return;
         }
         by_key.remove(&gone.load.key);
-        cx.remove_asset::<AssetLogger<Decode>>(&gone.load);
+        for s in 1..=gone.scale.max(1) {
+            cx.remove_asset::<AssetLogger<Decode>>(&gone.load.at(s));
+        }
         if let Some(drawn) = gone.drawn {
             cx.drop_image(drawn, None);
         }
@@ -243,11 +288,23 @@ impl Pictures {
 struct Load {
     key: Key,
     image: Arc<Image>,
+    /// See [`svg_scale`]; 1 for any other format.
+    scale: u32,
+}
+
+impl Load {
+    fn at(&self, scale: u32) -> Self {
+        Self {
+            scale,
+            ..self.clone()
+        }
+    }
 }
 
 impl Hash for Load {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.key.hash(state);
+        self.scale.hash(state);
     }
 }
 
@@ -260,6 +317,16 @@ impl Asset for Decode {
     fn load(source: Load, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let renderer = cx.svg_renderer();
         async move {
+            if source.scale > 1 {
+                return renderer
+                    .render_limited(
+                        source.image.bytes(),
+                        source.scale as f32,
+                        source.key.1,
+                        SvgLimits::DEFAULT,
+                    )
+                    .map_err(Into::into);
+            }
             source
                 .image
                 .to_image_data_within(renderer, source.key.1)

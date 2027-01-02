@@ -221,7 +221,7 @@ impl SvgRenderer {
             SvgSize::ExactSize(size) => (SvgSize::ExactSize(size), 1.0),
             SvgSize::ScaleFactor(scale_factor) => (
                 SvgSize::ScaleFactor(scale_factor * SMOOTH_SVG_SCALE_FACTOR),
-                SMOOTH_SVG_SCALE_FACTOR,
+                scale_factor * SMOOTH_SVG_SCALE_FACTOR,
             ),
         };
         let (width, height) = pixel_size(&svg.0, size);

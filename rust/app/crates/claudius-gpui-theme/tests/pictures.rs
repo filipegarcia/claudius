@@ -234,3 +234,50 @@ fn bytes_without_a_signature_are_what_they_are_declared_as() {
         assert_eq!(picture_format(b"", &[ct, ext]), f, "{ct:?} {ext:?}");
     }
 }
+
+/// GF612: at a higher scale an SVG is drawn again with more pixels, in the
+/// same place and size, and what was drawn before goes.
+#[gpui::test]
+fn an_svg_is_drawn_larger_for_a_zoomed_window(cx: &mut TestAppContext) {
+    struct Natural(Picture);
+    impl Render for Natural {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            use gpui::InteractiveElement as _;
+            div().flex().child(
+                div()
+                    .debug_selector(|| "box".into())
+                    .flex_none()
+                    .child(self.0.img()),
+            )
+        }
+    }
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60"/>"#;
+    let svg = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into()));
+    let p = cx.update(|cx| Picture::open(svg, PictureFit::FULL, cx));
+    let held = p.clone();
+    let (page, cx) = cx.add_window_view(|_, _| Natural(p));
+    cx.update(|window, _| window.set_scale_factor(2.));
+    cx.run_until_parked();
+    let small = held.drawn().unwrap();
+    assert_eq!(small.size(0).width.0, 200);
+    let shown = cx.debug_bounds("box").unwrap();
+    assert_eq!(shown.size.width, px(100.));
+
+    cx.update(|window, _| window.set_scale_factor(6.));
+    page.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let large = held.drawn().unwrap();
+    assert_eq!(large.size(0).width.0, 600);
+    assert_eq!(cx.debug_bounds("box").unwrap(), shown);
+    assert!(has_tile(cx, &large) && !has_tile(cx, &small));
+
+    // Back down it stays as it is.
+    cx.update(|window, _| window.set_scale_factor(2.));
+    cx.run_until_parked();
+    assert_eq!(held.drawn().unwrap().id, large.id);
+
+    page.update(cx, |_, _| ());
+    cx.update(|window, _| window.remove_window());
+    drop((page, held));
+    cx.run_until_parked();
+}

@@ -403,6 +403,10 @@ layers, patterns and filters take at the size it is drawn at (`SvgLimits`). One
 that takes more is drawn at a half, a quarter or an eighth of the size, and one
 that still does shows its fallback. Large ones are drawn one at a time.
 
+GF612 counts the scale an SVG is asked for at in its own one, so that one
+drawn larger for a zoomed page keeps its size
+(`crates/claudius-gpui-theme/tests/pictures.rs`).
+
 GF902 plays GIF and WebP animations (`RenderImage::moving`, `assets.rs`;
 `picture.rs`, `elements/img.rs`) on GF836's clock: the finished scene shows the
 next frame's texture, without a new draw, for as often as the file says. A
