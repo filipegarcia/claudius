@@ -1072,7 +1072,11 @@ impl Shell {
         self.surface_banners.recap_save_err = None;
         self.surface_banners.recap_reveal.pencil_hovered = false;
         self.surface_banners.recap_reveal.goal_hovered = false;
-        input.update(cx, |e, cx| e.focus(window, cx));
+        // The old title selected, so typing replaces it (GF278).
+        input.update(cx, |e, cx| {
+            e.focus(window, cx);
+            e.select_all(window, cx);
+        });
         cx.notify();
     }
 

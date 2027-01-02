@@ -48,6 +48,9 @@ use crate::chat_banners::{RESUME_SUMMARY_MIN_IDLE_MINUTES, RESUME_SUMMARY_MIN_TO
 use crate::ui::Colors;
 use hash_scroll::Anchor;
 
+/// The catalog section `/settings#mcp` names (page.tsx:881).
+const MCP_SECTION: &str = "MCP";
+
 mod backup_view;
 mod catalog_view;
 mod hash_scroll;
@@ -1593,7 +1596,7 @@ pub fn set_choice(settings: &Value, key: &str, choice: Option<&str>) -> Option<V
     let mut next = settings.as_object()?.clone();
     match choice {
         Some(value) => next.insert(key.to_owned(), Value::String(value.to_owned())),
-        None => next.remove(key),
+        None => next.shift_remove(key),
     };
     Some(Value::Object(next))
 }
@@ -1602,7 +1605,7 @@ pub fn set_choice(settings: &Value, key: &str, choice: Option<&str>) -> Option<V
 pub fn set_status_command(settings: &Value, text: &str) -> Option<Value> {
     let mut next = settings.as_object()?.clone();
     if text.is_empty() {
-        next.remove("statusLine");
+        next.shift_remove("statusLine");
     } else {
         let mut line = next
             .get("statusLine")
@@ -1623,7 +1626,7 @@ pub fn set_status_refresh(settings: &Value, text: &str) -> Option<Value> {
     let mut line = next.get("statusLine")?.as_object()?.clone();
     let text = text.trim();
     if text.is_empty() {
-        line.remove("refreshInterval");
+        line.shift_remove("refreshInterval");
     } else {
         let seconds: f64 = text.parse().ok()?;
         if !seconds.is_finite() || seconds < 0.0 {
@@ -1642,7 +1645,7 @@ pub fn set_flag(settings: &Value, key: &str, on: bool) -> Option<Value> {
     if on {
         next.insert(key.to_owned(), Value::Bool(true));
     } else {
-        next.remove(key);
+        next.shift_remove(key);
     }
     Some(Value::Object(next))
 }
@@ -1655,7 +1658,7 @@ pub fn next_auto_dream(settings: &Value) -> Option<Value> {
     match next.get("autoDreamEnabled").and_then(Value::as_bool) {
         None => next.insert("autoDreamEnabled".into(), Value::Bool(true)),
         Some(true) => next.insert("autoDreamEnabled".into(), Value::Bool(false)),
-        Some(false) => next.remove("autoDreamEnabled"),
+        Some(false) => next.shift_remove("autoDreamEnabled"),
     };
     Some(Value::Object(next))
 }
@@ -1665,7 +1668,7 @@ pub fn next_auto_dream(settings: &Value) -> Option<Value> {
 pub fn set_default_on(settings: &Value, key: &str, on: bool) -> Option<Value> {
     let mut next = settings.as_object()?.clone();
     if on {
-        next.remove(key);
+        next.shift_remove(key);
     } else {
         next.insert(key.to_owned(), Value::Bool(false));
     }
@@ -1678,7 +1681,7 @@ pub fn set_asap(settings: &Value, key: &str, on: bool) -> Option<Value> {
     if on {
         next.insert(key.to_owned(), Value::String("asap".to_owned()));
     } else {
-        next.remove(key);
+        next.shift_remove(key);
     }
     Some(Value::Object(next))
 }
@@ -1701,9 +1704,9 @@ pub fn set_env(settings: &Value, name: &str, value: &str) -> Option<Value> {
 pub fn remove_env(settings: &Value, name: &str) -> Option<Value> {
     let mut next = settings.as_object()?.clone();
     let mut env = next.get("env")?.as_object()?.clone();
-    env.remove(name);
+    env.shift_remove(name);
     if env.is_empty() {
-        next.remove("env");
+        next.shift_remove("env");
     } else {
         next.insert("env".to_owned(), Value::Object(env));
     }
@@ -1726,12 +1729,12 @@ pub fn set_worktree_list(settings: &Value, field: &str, text: &str) -> Option<Va
         .map(|s| Value::String(s.to_owned()))
         .collect();
     if items.is_empty() {
-        worktree.remove(field);
+        worktree.shift_remove(field);
     } else {
         worktree.insert(field.to_owned(), Value::Array(items));
     }
     if worktree.is_empty() {
-        next.remove("worktree");
+        next.shift_remove("worktree");
     } else {
         next.insert("worktree".to_owned(), Value::Object(worktree));
     }
@@ -1749,7 +1752,7 @@ pub fn set_list(settings: &Value, key: &str, text: &str) -> Option<Value> {
         .map(|s| Value::String(s.to_owned()))
         .collect();
     if items.is_empty() {
-        next.remove(key);
+        next.shift_remove(key);
     } else {
         next.insert(key.to_owned(), Value::Array(items));
     }
@@ -1793,6 +1796,10 @@ impl Render for SettingsScreen {
         let hash_shown = match self.hash_due() {
             Some(Anchor::SelfUpdate) => vis.updater,
             Some(Anchor::RateLimit) => vis.rate_limit,
+            // Raw JSON stands in for the catalog.
+            Some(Anchor::Mcp) => {
+                !self.show_raw && vis.catalog.iter().any(|(s, _)| *s == MCP_SECTION)
+            }
             None => false,
         };
         self.scroll_to_hash(hash_shown, window);
@@ -1902,7 +1909,8 @@ impl Render for SettingsScreen {
             Some(Value::String(text)) => text.clone(),
             _ => String::new(),
         };
-        let mut env_values: Vec<(String, String)> = match draft.get("env") {
+        // As the file has them.
+        let env_values: Vec<(String, String)> = match draft.get("env") {
             Some(Value::Object(map)) => map
                 .iter()
                 .map(|(k, v)| {
@@ -1914,7 +1922,6 @@ impl Render for SettingsScreen {
                 .collect(),
             _ => Vec::new(),
         };
-        env_values.sort();
         for (name, value) in &env_values {
             self.editor_for(
                 scope,

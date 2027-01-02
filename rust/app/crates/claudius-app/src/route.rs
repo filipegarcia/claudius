@@ -724,6 +724,9 @@ pub const SELF_UPDATE_HASH: &str = "self-update";
 /// (`RateLimitWarningSection`'s `id`).
 pub const RATE_LIMIT_HASH: &str = "rate-limit-warning";
 
+/// The `#fragment` naming Settings' "MCP" section (the MCP page's links).
+pub const MCP_HASH: &str = "mcp";
+
 /// [`resolve`], with the `#fragment` the page opens with: the URL's, unless
 /// a redirect names its own (a `Location` with a fragment replaces the
 /// request's, one without keeps it, as the browser follows a redirect).

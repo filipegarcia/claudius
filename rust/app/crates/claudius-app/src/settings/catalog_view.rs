@@ -442,6 +442,10 @@ impl SettingsScreen {
                 for meta in metas {
                     card = card.child(self.catalog_field(scope, draft, meta, c, cx));
                 }
+                if *section == super::MCP_SECTION {
+                    let card = card.debug_selector(|| "mcp-section".into());
+                    return self.anchored(super::Anchor::Mcp, card);
+                }
                 card
             })
             .collect()
