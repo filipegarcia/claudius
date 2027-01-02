@@ -25,8 +25,8 @@ use claudius_app::shortcuts::{self, Binding, NewTab, Overrides};
 use claudius_gpui_theme::ThemeName;
 use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use gpui::{
-    Action, Entity, Focusable as _, Keystroke, TestAppContext, TestDispatcher, VisualTestContext,
-    px, size,
+    Action, AppContext as _, Entity, Focusable as _, Keystroke, TestAppContext, TestDispatcher,
+    VisualTestContext, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -612,4 +612,41 @@ fn the_window_items_act_on_a_window_of_any_kind() {
     cx.simulate_keystrokes("home");
     click(&mut cx, &DeleteSelection);
     assert_eq!(text(&mut cx), "asted");
+}
+
+/// GF350: Close in the menu (⌘W) closes the in-app browser's window. Its page
+/// has the keyboard, so nothing in the window has GPUI's focus.
+#[test]
+fn close_closes_the_browser_window() {
+    use claudius_webview::browser::BrowserView;
+    let mut app = app();
+    let (_shell, cx) = open(&mut app);
+    let close: [&dyn Action; 2] = [&menu_bar::CloseWindow, &shortcuts::CloseTab];
+    for action in close {
+        let browser = cx.update(|_, cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| BrowserView::blank_in(claudius_app::webview_host::chrome(), cx))
+            })
+            .expect("the window")
+        });
+        cx.run_until_parked();
+        cx.cx.update(|cx| {
+            browser
+                .update(cx, |_, window, cx| {
+                    window.activate_window();
+                    assert!(window.focused(cx).is_none());
+                })
+                .unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.cx.update(|cx| cx.windows().len()), 2);
+        cx.cx.update(|cx| cx.dispatch_action(action));
+        cx.run_until_parked();
+        assert_eq!(
+            cx.cx.update(|cx| cx.windows().len()),
+            1,
+            "{}",
+            action.name()
+        );
+    }
 }

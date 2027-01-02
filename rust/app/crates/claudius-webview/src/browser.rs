@@ -221,6 +221,15 @@ impl BrowserView {
         }
     }
 
+    /// [`Self::blank`] with the app's `chrome`.
+    #[doc(hidden)]
+    pub fn blank_in(chrome: Chrome, cx: &mut App) -> Self {
+        Self {
+            chrome,
+            ..Self::blank(cx)
+        }
+    }
+
     /// [`Self::blank`], `take` standing in for the page's own.
     #[doc(hidden)]
     pub fn blank_with_keyboard(
