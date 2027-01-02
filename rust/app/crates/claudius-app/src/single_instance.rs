@@ -6,11 +6,12 @@
 //! SQLite). Electron avoids this with `app.requestSingleInstanceLock()` and the
 //! `second-instance` event (`electron/main.ts`, `electron/ipc/deep-links.ts`).
 //!
-//! This module implements the native equivalent using only the standard library
-//! plus `serde`/`serde_json`/`futures`/`uuid` (zero new crate dependencies):
 //! An app that is quitting ([`InstanceGuard::quitting`]) answers
 //! `"quitting\n"` instead of taking the launch: the second one waits until
 //! the lock is free, then starts as usual (GF851).
+//!
+//! This module implements the native equivalent using only the standard library
+//! plus `serde`/`serde_json`/`futures`/`uuid` (zero new crate dependencies):
 //!
 //! - **Linux (and Unix tests on macOS)**: a Unix domain socket
 //!   (`UnixListener`/`UnixStream`). A primary binds the socket and spawns a
@@ -542,6 +543,7 @@ pub fn acquire_tcp_at(lock_path: &Path, urls: Vec<String>) -> io::Result<Acquire
 
     let mut attempts = 0;
     let mut wait = QuitWait::default();
+    let mut unanswered = 0;
     loop {
         if let Ok(raw) = std::fs::read_to_string(lock_path) {
             let reply = serde_json::from_str::<WindowsLockFile>(&raw)
@@ -551,9 +553,16 @@ pub fn acquire_tcp_at(lock_path: &Path, urls: Vec<String>) -> io::Result<Acquire
                 Ok(Reply::Taken) => return Ok(Acquire::Secondary),
                 Ok(Reply::Quitting) => {
                     wait.begin();
+                    unanswered = 0;
                     if wait.goes_on() == Some(false) {
                         return Ok(given_up());
                     }
+                    std::thread::sleep(RETRY);
+                    continue;
+                }
+                // A quitting app can be too busy to answer once.
+                Err(_) if wait.goes_on() == Some(true) && unanswered < 2 => {
+                    unanswered += 1;
                     std::thread::sleep(RETRY);
                     continue;
                 }

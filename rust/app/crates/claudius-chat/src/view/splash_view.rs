@@ -554,7 +554,8 @@ impl TranscriptView {
         if !anchor_focused {
             self.splash.anchor_at = None;
         }
-        let placeholder = splash::name_placeholder(&self.splash.data);
+        let placeholder =
+            js_string::lossy(&splash::name_placeholder(&self.splash.data)).into_owned();
         let Some(edit) = &mut self.splash.edit else {
             return;
         };
