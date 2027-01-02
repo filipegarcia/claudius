@@ -13,6 +13,7 @@
 
 use chrono::TimeZone;
 use claudius_core::image_size::js_round;
+use claudius_locale::Style;
 use serde_json::Value;
 
 use crate::context::to_fixed;
@@ -469,7 +470,10 @@ where
         return String::new();
     };
     match tz.timestamp_millis_opt(ms).single() {
-        Some(dt) => format!(" · resets {}", dt.format("%b %-d, %I:%M %p")),
+        Some(dt) => format!(
+            " · resets {}",
+            claudius_locale::format(&dt, Style::DayHourMinute)
+        ),
         None => String::new(),
     }
 }
@@ -483,7 +487,7 @@ where
         return String::new();
     };
     match tz.timestamp_millis_opt(ms as i64).single() {
-        Some(dt) => dt.format("%b %-d, %I:%M %p").to_string(),
+        Some(dt) => claudius_locale::format(&dt, Style::DayHourMinute),
         None => String::new(),
     }
 }

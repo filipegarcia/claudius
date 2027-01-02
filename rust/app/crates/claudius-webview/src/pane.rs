@@ -202,6 +202,11 @@ pub enum Edit {
 /// Makes the native web views. The app installs the wry one ([`crate::native`]);
 /// the tests a fake; without one no web view is made.
 pub trait PaneFactory: 'static {
+    /// Why no preview can show here at all, for the user ([`PaneNotice`]).
+    fn unavailable(&self) -> Option<&'static str> {
+        None
+    }
+
     fn create(
         &self,
         spec: &PaneSpec,
@@ -222,6 +227,35 @@ pub fn set_factory(factory: Option<Rc<dyn PaneFactory>>, cx: &mut App) {
 
 fn factory(cx: &App) -> Option<Rc<dyn PaneFactory>> {
     cx.try_global::<Factory>().and_then(|f| f.0.clone())
+}
+
+/// What stands over a pane's place where previews can't show (GF608); nothing
+/// where they can.
+#[derive(gpui_kit::IntoElement)]
+pub struct PaneNotice;
+
+impl gpui_kit::RenderOnce for PaneNotice {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_kit::{
+            InteractiveElement as _, ParentElement as _, div, prelude::FluentBuilder as _, px,
+            white,
+        };
+        let why = factory(cx).and_then(|f| f.unavailable());
+        div().when_some(why, |d, why| {
+            d.debug_selector(|| "html-preview-unavailable".into())
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(white())
+                .px(px(16.))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(gpui_kit::rgb(0x52525b))
+                .child(why)
+        })
+    }
 }
 
 /// Where a pane is against its clip (`LazyPreview`'s intersection, and the overlap

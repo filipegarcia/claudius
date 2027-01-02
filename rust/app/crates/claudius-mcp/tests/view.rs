@@ -19,10 +19,10 @@ use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_mcp::McpData;
 use claudius_mcp::RouteInfo;
 use claudius_mcp::fixture::{
-    Call, DEMO_CWD, DEMO_SESSION, DEMO_WORKSPACE, FixtureMcpData, Gate, demo_route,
+    Call, DEMO_CWD, DEMO_SESSION, DEMO_SIGN_IN, DEMO_WORKSPACE, FixtureMcpData, Gate, demo_route,
 };
 use claudius_mcp::form::Transport;
-use claudius_mcp::page::McpPage;
+use claudius_mcp::page::{McpPage, SIGN_IN_CHECK_MS};
 use claudius_mcp::types::{ConfiguredServer, McpConfigFileError, Scope};
 use claudius_mcp::view::{Field, FormSelect, McpEvent, McpScreen};
 use gpui::{
@@ -1472,4 +1472,117 @@ fn a_long_name_leaves_the_row_s_buttons_in_the_window() {
     let sel: &'static str = Box::leak(format!("mcp-row-name-{name}").into_boxed_str());
     let name = ui.cx.debug_bounds(sel).unwrap();
     assert!(name.right() <= remove.left(), "{name:?} {remove:?}");
+}
+
+/// GF618: a raw configuration's long line scrolls sideways.
+#[test]
+fn a_long_raw_config_line_scrolls_sideways() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    let config = json!({"command": "long/".repeat(80)});
+    data.set_servers(vec![ConfiguredServer::new("user", "github", config)]);
+    let mut ui = open(&mut app, data);
+    ui.click("mcp-row-github");
+    ui.click("mcp-raw-github");
+    let frame = ui.cx.debug_bounds("mcp-raw-config-github").unwrap();
+    let was = ui.cx.debug_bounds("mcp-raw-config-github-line").unwrap();
+    assert!(was.right() > frame.right(), "{was:?} in {frame:?}");
+    ui.cx.simulate_event(gpui::ScrollEvent {
+        position: frame.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(-10_000.), px(0.))),
+        ..Default::default()
+    });
+    ui.settle();
+    let end = ui.cx.debug_bounds("mcp-raw-config-github-line").unwrap();
+    assert!((end.right() - frame.right()).abs() < px(1.), "{end:?}");
+}
+
+/// "Sign in" on a server that wants one (GF505): the page opens in the
+/// browser, and the row follows the server until it is connected.
+#[test]
+fn signing_in_opens_the_page_and_ends_when_the_server_connects() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    assert!(!ui.drawn("mcp-sign-in-docs"), "only where one is wanted");
+    ui.click("mcp-sign-in-linear");
+    let call = Call::SignIn {
+        name: "linear".into(),
+        session: DEMO_SESSION.into(),
+    };
+    assert!(ui.data.calls().contains(&call));
+    assert_eq!(
+        *ui.events.lock().unwrap(),
+        [McpEvent::SignIn(DEMO_SIGN_IN.into())]
+    );
+    assert!(ui.drawn("mcp-sign-in-address"));
+    ui.data
+        .set_status(vec![json!({"name": "linear", "status": "connected"})]);
+    ui.cx
+        .executor()
+        .advance_clock(Duration::from_millis(SIGN_IN_CHECK_MS + 10));
+    ui.settle();
+    assert!(!ui.drawn("mcp-sign-in"), "done");
+}
+
+/// The box takes the address the browser ended on, and only a web address.
+#[test]
+fn the_address_the_browser_ended_on_finishes_a_sign_in() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-sign-in-linear");
+    let type_address = |ui: &mut Ui, text: &'static str| {
+        let input = ui.cx.read(|cx| {
+            let input = ui.screen.read(cx).callback_input();
+            input.expect("the box").clone()
+        });
+        ui.cx
+            .update(|window, cx| input.update(cx, |i, cx| i.set_value(text, window, cx)));
+        ui.click("mcp-sign-in-send");
+    };
+    let sent = |ui: &Ui| {
+        let calls = ui.data.calls();
+        let sent = calls.iter().filter_map(|c| match c {
+            Call::FinishSignIn { callback, .. } => Some(callback.clone()),
+            _ => None,
+        });
+        sent.collect::<Vec<_>>()
+    };
+    type_address(&mut ui, "file:///tmp/x");
+    assert!(ui.drawn("mcp-sign-in-error"));
+    assert!(sent(&ui).is_empty());
+
+    ui.data.set_finish_sign_in(Err("No active OAuth flow"));
+    type_address(&mut ui, " http://localhost:4000/callback?a=1 ");
+    assert_eq!(sent(&ui), ["http://localhost:4000/callback?a=1"]);
+    assert!(ui.drawn("mcp-sign-in-error") && ui.drawn("mcp-sign-in-address"));
+
+    ui.data.set_finish_sign_in(Ok(()));
+    type_address(&mut ui, "http://localhost:4000/callback?a=2");
+    assert!(!ui.drawn("mcp-sign-in"));
+    let reconnect = Call::Reconnect {
+        name: "linear".into(),
+        session: DEMO_SESSION.into(),
+    };
+    assert!(ui.data.calls().contains(&reconnect));
+}
+
+#[test]
+fn a_sign_in_opens_only_web_pages_and_says_why_it_failed() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    for reply in [Ok(Some("vscode://x")), Err("Server not found: linear")] {
+        ui.data.set_sign_in(reply);
+        ui.click("mcp-sign-in-linear");
+        assert!(ui.drawn("mcp-sign-in-error"), "{reply:?}");
+        assert!(!ui.drawn("mcp-sign-in-address"));
+    }
+    assert!(ui.events.lock().unwrap().is_empty());
+    // It has one that works: the server is only connected again.
+    ui.data.set_sign_in(Ok(None));
+    ui.click("mcp-sign-in-linear");
+    assert!(!ui.drawn("mcp-sign-in"));
+    assert!(matches!(
+        ui.data.calls().last(),
+        Some(Call::Reconnect { .. })
+    ));
 }

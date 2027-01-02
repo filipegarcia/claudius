@@ -30,8 +30,8 @@ use std::rc::Rc;
 use gpui_kit::App;
 
 pub use pane::{
-    Edit, HtmlPane, KEY_CONTEXT, LinkHandler, NativePane, PaneFactory, PaneSpec, Presence,
-    PressHandler, PreviewServer, RemoteHandler, serve, set_factory,
+    Edit, HtmlPane, KEY_CONTEXT, LinkHandler, NativePane, PaneFactory, PaneNotice, PaneSpec,
+    Presence, PressHandler, PreviewServer, RemoteHandler, serve, set_factory,
 };
 pub use sandbox::Served;
 

@@ -3,6 +3,7 @@
 //! timestamps (U22f4a3) and the status line's done time (U09c). No GPUI.
 
 use claudius_agent::js;
+use claudius_locale::{Cycle, Style};
 use serde_json::Value;
 
 /// `ClockOptions.hourCycle` (time-format.ts:20).
@@ -131,20 +132,24 @@ pub fn resolve_clock_options(
 }
 
 /// The clock's text for an hour and minute (`Intl.DateTimeFormat([], {
-/// hour: "numeric", minute: "2-digit", hourCycle })` in en-US): `h:mm AM`
+/// hour: "numeric", minute: "2-digit", hourCycle })` in the user's language, en-US): `h:mm AM`
 /// on the 12-hour clock (the locale's), `HH:mm` on the 24-hour one.
 pub fn clock_text(hour: u32, minute: u32, cycle: Option<HourCycle>) -> String {
-    match cycle {
-        Some(HourCycle::H23) => format!("{hour:02}:{minute:02}"),
-        Some(HourCycle::H12) | None => {
-            let h = match hour % 12 {
-                0 => 12,
-                h => h,
-            };
-            let ap = if hour < 12 { "AM" } else { "PM" };
-            format!("{h}:{minute:02} {ap}")
-        }
-    }
+    let t = chrono::NaiveDate::default().and_hms_opt(hour, minute, 0);
+    styled(&t.unwrap_or_default().and_utc(), Style::HourMinute, cycle)
+}
+
+/// `t` in the user's language, on the clock the settings ask for.
+fn styled<Tz: chrono::TimeZone>(
+    t: &chrono::DateTime<Tz>,
+    style: Style,
+    cycle: Option<HourCycle>,
+) -> String {
+    let cycle = cycle.map(|c| match c {
+        HourCycle::H12 => Cycle::H12,
+        HourCycle::H23 => Cycle::H23,
+    });
+    claudius_locale::current().format(t, style, cycle)
 }
 
 /// `new Date(at)` is a valid date: finite and within ±8.64e15 ms.
@@ -221,17 +226,8 @@ fn to_fixed_offset<Tz: chrono::TimeZone>(
     Some(at.with_timezone(&at.offset().fix()))
 }
 
-fn time_fmt(cycle: Option<HourCycle>, seconds: bool) -> &'static str {
-    match (cycle, seconds) {
-        (Some(HourCycle::H23), true) => "%H:%M:%S",
-        (Some(HourCycle::H23), false) => "%H:%M",
-        (Some(HourCycle::H12) | None, true) => "%I:%M:%S %p",
-        (Some(HourCycle::H12) | None, false) => "%I:%M %p",
-    }
-}
-
 /// `formatMessageTime`'s `short` / `shortWithSeconds` (format-message-time.ts:121)
-/// in en-US, using `opts` (`hourCycle` / `timeZone`) with `local` as fallback.
+/// in the user's language, en-US, using `opts` (`hourCycle` / `timeZone`) with `local` as fallback.
 /// Same-day comparison happens in the target zone so an explicit `timeZone`
 /// never omits the date when the local date differs from the target zone's.
 pub fn message_stamp_in<Tz: chrono::TimeZone>(
@@ -243,16 +239,16 @@ pub fn message_stamp_in<Tz: chrono::TimeZone>(
 ) -> Option<String> {
     let at = to_fixed_offset(at_ms, opts, local)?;
     let now = to_fixed_offset(now_ms, opts, local)?;
-    let time = time_fmt(opts.hour_cycle, seconds);
-    let fmt = if at.date_naive() == now.date_naive() {
-        time.to_owned()
-    } else {
-        format!("%b %-d, {time}")
+    let style = match (at.date_naive() == now.date_naive(), seconds) {
+        (true, false) => Style::HourMinute2,
+        (true, true) => Style::HourMinuteSecond2,
+        (false, false) => Style::DayHourMinute,
+        (false, true) => Style::DayHourMinuteSecond,
     };
-    Some(at.format(&fmt).to_string())
+    Some(styled(&at, style, opts.hour_cycle))
 }
 
-/// `formatMessageTime`'s `full` (format-message-time.ts:135) in en-US,
+/// `formatMessageTime`'s `full` (format-message-time.ts:135) in the user's language, en-US,
 /// using `opts` (`hourCycle` / `timeZone`) with `local` as fallback.
 pub fn message_full_stamp_in<Tz: chrono::TimeZone>(
     at_ms: f64,
@@ -260,8 +256,7 @@ pub fn message_full_stamp_in<Tz: chrono::TimeZone>(
     local: &Tz,
 ) -> Option<String> {
     let at = to_fixed_offset(at_ms, opts, local)?;
-    let time = time_fmt(opts.hour_cycle, true);
-    Some(at.format(&format!("%b %-d, %Y, {time}")).to_string())
+    Some(styled(&at, Style::DayYearTime, opts.hour_cycle))
 }
 
 /// [`message_stamp_in`] with [`chrono::Local`] as the fallback zone.

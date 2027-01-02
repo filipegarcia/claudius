@@ -648,20 +648,25 @@ pub fn short_id(id: &str) -> String {
     String::from_utf16_lossy(&units)
 }
 
-/// `readableSessionLabel` in en-US, local time: `Jun 30 at 2:15 PM`, with
-/// the year when it isn't this one (`Jun 30, 2024 at 2:15 PM`). ICU puts a
-/// narrow no-break space (U+202F) before the day period, as Chromium does.
+/// `readableSessionLabel` in the user's language and local time, en-US:
+/// `Jun 30 at 2:15 PM`, with the year when it isn't this one (`Jun 30, 2024 at
+/// 2:15 PM`). The space before AM and PM is ICU's narrow one (U+202F) here,
+/// where V8's `format()` writes a plain one.
 pub fn readable_session_label(created_at_ms: f64, now_year: i32) -> String {
     use chrono::{Datelike, Local, TimeZone};
+    use claudius_locale::Style;
     let Some(d) = Local.timestamp_millis_opt(created_at_ms as i64).single() else {
         return String::new();
     };
     let date = if d.year() == now_year {
-        d.format("%b %-d").to_string()
+        Style::Day
     } else {
-        d.format("%b %-d, %Y").to_string()
+        Style::DayYear
     };
-    format!("{date} at {}", d.format("%-I:%M\u{202f}%p"))
+    let time = claudius_locale::format(&d, Style::HourMinute)
+        .replace(" AM", "\u{202f}AM")
+        .replace(" PM", "\u{202f}PM");
+    format!("{} at {time}", claudius_locale::format(&d, date))
 }
 
 /// The local year, for [`readable_session_label`].

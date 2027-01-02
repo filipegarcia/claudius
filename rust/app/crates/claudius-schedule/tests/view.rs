@@ -1609,3 +1609,31 @@ fn a_long_error_leaves_the_header_s_buttons_alone() {
         &["schedule-refresh", "schedule-new"],
     );
 }
+
+/// GF618: an event is one line that scrolls sideways, and the box takes at
+/// most 60% of the window's height.
+#[test]
+fn a_runs_events_scroll_both_ways() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-job-job-deps");
+    ui.click("schedule-run-run-p2");
+    for _ in 0..100 {
+        let text = "word ".repeat(300);
+        ui.data
+            .push(&format!(r#"{{"type":"text","text":"{text}"}}"#));
+    }
+    ui.settle();
+    let frame = ui.cx.debug_bounds("schedule-transcript-pre").unwrap();
+    let lines = ui.cx.debug_bounds("schedule-transcript-lines").unwrap();
+    assert_eq!(frame.size.height, px(720.));
+    assert_eq!(lines.size.height, px(100. * 16. + 16.), "a line each");
+    ui.cx.simulate_event(gpui::ScrollEvent {
+        position: frame.origin + gpui::point(px(50.), px(50.)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(-1_000_000.), px(0.))),
+        ..Default::default()
+    });
+    ui.settle();
+    let end = ui.cx.debug_bounds("schedule-transcript-lines").unwrap();
+    assert!((end.right() - frame.right()).abs() < px(2.), "{end:?}");
+}

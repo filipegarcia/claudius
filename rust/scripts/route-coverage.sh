@@ -143,7 +143,9 @@ for ts in ts_routes:
 
 # The 501 guard stays mounted with no TS route left under it: a `/:id/*`
 # route TS adds later must not reach Next (which would resume a second CLI).
-RUST_ONLY_OK = {"/api/rust/health", "/api/sessions/{id}/{*rest}", "/api/sessions/{id}/restart"}
+# The sign-in to an MCP server is the native app's (GF505).
+RUST_ONLY_OK = {"/api/rust/health", "/api/sessions/{id}/{*rest}", "/api/sessions/{id}/restart",
+                "/api/mcp/{name}/sign-in", "/api/mcp/{name}/sign-in/callback"}
 orphans = [r for r in rust_routes if r["path"] not in used and r["path"] not in RUST_ONLY_OK]
 
 # ── Report ───────────────────────────────────────────────────────────────────

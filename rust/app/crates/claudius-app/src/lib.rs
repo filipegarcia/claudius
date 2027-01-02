@@ -10,6 +10,7 @@ pub mod a11y_dump;
 mod agents;
 pub mod app_nap;
 mod assets;
+pub mod at_work;
 pub mod away_recap;
 mod card_host;
 pub mod chat;
@@ -131,6 +132,9 @@ pub fn init(theme: ThemeName, cx: &mut App) {
     claudius_files::view::bind(cx);
     claudius_git::view::bind(cx);
     cx.set_global(claudius_git::view::WindowNotice(menu_bar::quit_hud));
+    cx.set_global(claudius_webview::browser::WindowNotice(|cx| {
+        menu_bar::quit_hud(ThemeName::Light, cx)
+    }));
     claudius_overlays::bind(cx);
     claudius_dialog::bind(cx);
     menu_bar::install(cx);

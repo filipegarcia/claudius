@@ -178,6 +178,43 @@ fn near_bounds(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
         && near(a.size.height, b.size.height)
 }
 
+/// GF609: the edges of a frame the app draws itself (Linux on Wayland) are
+/// where the zoomed window draws them.
+#[test]
+fn a_zoomed_windows_edges_are_where_it_draws_them() {
+    use gpui::{ResizeEdge, Tiling};
+    let mut app = claudius_ui_driver::app();
+    let mut ui = probe(&mut app);
+    let mut edge = |x: f32, y: f32| {
+        ui.cx.update(|window, _| {
+            gpui_kit::component::window_resize_edge(
+                point(px(x), px(y)),
+                px(20.),
+                &Tiling::default(),
+                window,
+            )
+        })
+    };
+    assert_eq!(edge(980., 400.), Some(ResizeEdge::Right));
+    assert_eq!(edge(500., 780.), Some(ResizeEdge::Bottom));
+    ui.zoom(2.);
+    // 500 x 400 logical pixels now.
+    let mut edge = |x: f32, y: f32| {
+        ui.cx.update(|window, _| {
+            gpui_kit::component::window_resize_edge(
+                point(px(x), px(y)),
+                px(20.),
+                &Tiling::default(),
+                window,
+            )
+        })
+    };
+    assert_eq!(edge(480., 200.), Some(ResizeEdge::Right));
+    assert_eq!(edge(250., 380.), Some(ResizeEdge::Bottom));
+    assert_eq!(edge(20., 200.), Some(ResizeEdge::Left));
+    assert_eq!(edge(250., 200.), None);
+}
+
 #[test]
 fn a_zoomed_window_lays_out_at_its_content_size_over_the_zoom() {
     let mut app = claudius_ui_driver::app();

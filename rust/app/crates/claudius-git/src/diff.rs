@@ -350,16 +350,7 @@ impl ParsedDiff {
 
 /// `n.toLocaleString()` for row counts (`2000` -> `"2,000"`).
 pub fn format_row_count(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, ch) in digits.chars().enumerate() {
-        let rem = digits.len() - i;
-        if i > 0 && rem.is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
+    claudius_locale::number(n as f64)
 }
 
 /// A paged slice of [`Line`]s and the footer metadata (`DiffViewer.tsx:42-129`,

@@ -66,6 +66,10 @@ pub fn keep(
             .filter(|m| m.closed)
             .map(|m| m.window);
         if cx.windows().iter().all(|w| Some(*w) == main) {
+            // The hidden main window comes back with its question.
+            if main.is_some() && unsaved::ask(Leaving::CloseWindow, cx) {
+                return;
+            }
             quit(cx);
         }
     })

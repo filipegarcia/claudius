@@ -35,6 +35,9 @@ impl Shell {
             McpEvent::External(url) => {
                 crate::link_target::open(url, cx);
             }
+            McpEvent::SignIn(url) => {
+                claudius_context_menu::open_external(url, cx);
+            }
         });
         self.mcp = McpSlot {
             screen: Some((screen, sub)),

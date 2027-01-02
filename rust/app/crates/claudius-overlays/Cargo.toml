@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # `CostOverlay`'s `fmtResetsAt` / `fmtAsOf` local timestamps (U10d2).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Accessibility (U22h): `pressable` controls, `A11yExtra` (modal), the probe.

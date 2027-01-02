@@ -1033,3 +1033,30 @@ fn the_commands_are_selected_by_a_drag_and_copied() {
     let logout = drag_copy(&mut ui.cx, "usage-logout-commands");
     assert!(logout.contains("claude auth logout"), "{logout}");
 }
+
+/// GF618: a command longer than its box scrolls sideways to its end.
+#[test]
+fn a_long_command_scrolls_sideways() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureUsageData::demo());
+    ui.cx.simulate_resize(size(px(700.), px(6000.)));
+    ui.settle();
+    for id in ["usage-env-vertex", "usage-logout-commands"] {
+        let boxed: &'static str = Box::leak(format!("{id}-box").into_boxed_str());
+        let frame = ui.cx.debug_bounds(boxed).unwrap();
+        let was = ui.cx.debug_bounds(id).unwrap();
+        assert!(was.size.width + px(16.) >= frame.size.width, "{id}");
+        if id == "usage-env-vertex" {
+            assert!(was.right() > frame.right(), "{was:?} in {frame:?}");
+        }
+        ui.cx.simulate_event(gpui::ScrollEvent {
+            position: frame.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(-10_000.), px(0.))),
+            ..Default::default()
+        });
+        ui.settle();
+        // The box's padding is after it.
+        let end = ui.cx.debug_bounds(id).unwrap().right() + px(8.);
+        assert!((end - frame.right()).abs() < px(1.), "{id}: {end:?}");
+    }
+}

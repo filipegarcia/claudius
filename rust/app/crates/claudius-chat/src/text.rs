@@ -107,24 +107,9 @@ pub fn system_reminder_title(body: &str) -> &'static str {
         .map_or("System reminder", |(_, title)| title)
 }
 
-/// `n.toLocaleString()` in en-US for an integer-valued count (grouped by
-/// thousands); other values print as JS would.
+/// `n.toLocaleString()` in the user's language, en-US: `1,234.5`.
 pub fn locale_number(n: f64) -> String {
-    if !n.is_finite() || n.fract() != 0.0 || n.abs() >= 1e21 {
-        return claudius_core::js_num(n).to_string();
-    }
-    let digits = format!("{}", n.abs() as u128);
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0.0 {
-        out.insert(0, '-');
-    }
-    out
+    claudius_locale::number(n)
 }
 
 /// `formatCompactStats`: `pre→post tokens · Ns`, the duration only from a

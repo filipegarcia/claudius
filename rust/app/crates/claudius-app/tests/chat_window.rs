@@ -608,6 +608,28 @@ fn a_closed_main_window_comes_back_for_a_link_and_the_menu() {
     assert_eq!(k.quits.get(), 1);
 }
 
+/// GF854: the last window on screen is a pop-out; the hidden main one comes
+/// back with the question.
+#[test]
+fn closing_the_last_pop_out_asks_while_claude_is_at_work() {
+    let mut app = app();
+    let mut k = kept(&mut app);
+    app.update(|cx| claudius_app::at_work::watch(Arc::new(|| vec!["A".into()]), cx));
+    k.main_cx.dispatch_action(CloseWindow);
+    app.run_until_parked();
+    k.popped.dispatch_action(CloseWindow);
+    app.run_until_parked();
+    assert_eq!(k.quits.get(), 0);
+    assert!(!app.update(|cx| main_window::is_closed(cx)));
+    let shell = k.shell.clone();
+    shell.update(&mut k.main_cx, |s, _| assert!(s.confirm().is_some()));
+    k.main_cx.settle();
+    let yes = k.main_cx.debug_bounds("confirm-yes").unwrap();
+    k.main_cx.simulate_click(yes.center(), Modifiers::none());
+    app.run_until_parked();
+    assert_eq!(k.quits.get(), 1);
+}
+
 /// GF49 (GA100): each visit to a tab says which prompt it waits on.
 #[test]
 fn going_to_a_tab_announces_its_waiting_prompt() {

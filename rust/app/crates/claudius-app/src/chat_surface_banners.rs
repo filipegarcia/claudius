@@ -267,7 +267,7 @@ fn format_short_date(epoch_ms: f64) -> String {
         return String::new();
     }
     DateTime::from_timestamp_millis(epoch_ms as i64)
-        .map(|dt| dt.with_timezone(&Local).format("%b %-d").to_string())
+        .map(|dt| claudius_locale::format(&dt.with_timezone(&Local), claudius_locale::Style::Day))
         .unwrap_or_default()
 }
 

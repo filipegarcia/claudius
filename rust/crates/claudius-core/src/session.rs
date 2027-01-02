@@ -6857,6 +6857,23 @@ impl Session {
         Ok(())
     }
 
+    /// Starts a sign-in to an MCP server that wants one: the CLI's reply
+    /// (`authUrl`, `requiresUserAction`, ..). Once the browser comes back,
+    /// the CLI connects the server by itself.
+    pub async fn sign_in_mcp(&self, name: &str) -> Result<Value, String> {
+        let h = self.handle().ok_or_else(|| "no active query".to_owned())?;
+        h.mcp_authenticate(name).await.map_err(|e| e.to_string())
+    }
+
+    /// Ends that sign-in with the address the browser was sent to, for a
+    /// browser that can't reach the CLI itself.
+    pub async fn finish_mcp_sign_in(&self, name: &str, url: &str) -> Result<(), String> {
+        let h = self.handle().ok_or_else(|| "no active query".to_owned())?;
+        h.mcp_submit_oauth_callback_url(name, url)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
     /// `toggleMcp(name, enabled)`: the reminder names the server available
     /// again, or disabled by the user.
     pub async fn toggle_mcp(&self, name: &str, enabled: bool) -> Result<(), String> {

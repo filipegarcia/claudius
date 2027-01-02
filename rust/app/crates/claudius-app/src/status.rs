@@ -253,7 +253,12 @@ pub(crate) fn host_of(
             FocusLevel::Zen => Focus::Zen,
         },
         cycle_focus: true,
-        notifications: Some(Permission::Granted),
+        // The other platforms show none yet (GF11).
+        notifications: Some(if cfg!(target_os = "macos") {
+            Permission::Granted
+        } else {
+            Permission::Unsupported
+        }),
         verbose_cache: ws.and_then(|w| {
             shell
                 .store()

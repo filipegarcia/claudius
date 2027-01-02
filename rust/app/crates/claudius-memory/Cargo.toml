@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # Roles, names, tab stops and the focus ring of the page's controls (U22j).
 claudius-a11y.workspace = true
 # `String(n)`, `JSON.parse` / `JSON.stringify`, JS `trim` and truthiness.

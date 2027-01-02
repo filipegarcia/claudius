@@ -173,6 +173,8 @@ fn main() -> anyhow::Result<()> {
     claudius_core::advisor::follow_clock();
     // Before any thread or child: the engine's chats run in this process.
     claudius_agent::fd_limit::raise();
+    // The language dates and numbers are written in (GF492).
+    claudius_locale::set(&claudius_locale::system());
     // `--smoke` (U21c2w2c): CI's launch check, over the fixture; never on
     // macOS, where its window would open on the user's screen.
     let smoke = match claudius_app::smoke::parse(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
@@ -421,6 +423,22 @@ fn main() -> anyhow::Result<()> {
                         .detach(),
                     Err(e) => eprintln!("claudius-app: no SIGINT / SIGTERM handler: {e:#}"),
                 }
+            }
+            // What a quit cuts off (GF854).
+            if let Some(mgr) = backend
+                .as_ref()
+                .and_then(|b| b.engine())
+                .map(|e| e.state().mgr.clone())
+            {
+                let untitled = || "Untitled chat".to_owned();
+                let at_work = move || {
+                    let chats = mgr.list_with_starting();
+                    let busy = chats.iter().filter(|s| s.is_at_work());
+                    busy.map(|s| s.title().unwrap_or_else(untitled)).collect()
+                };
+                claudius_app::at_work::watch(Arc::new(at_work), cx);
+                #[cfg(target_os = "macos")]
+                claudius_app::at_work::dock_quit::listen(cx);
             }
             // Every session ends with the app, its CLI with it.
             let engine = backend.clone();
@@ -741,6 +759,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_hooks_data(hooks, cx);
                     s.set_memory_data(memory, cx);
                     s.set_agents_data(agents, cx);
+                    s.tell_cut_off(cx);
                     s.set_pill_settings(settings.clone(), cx);
                     s.set_deep_links(deep_links_rx, cx);
                     s.set_settings_data(settings.clone(), String::new(), cx);

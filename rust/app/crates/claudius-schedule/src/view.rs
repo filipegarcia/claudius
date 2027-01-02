@@ -132,6 +132,8 @@ pub struct ScheduleScreen {
     data: Arc<dyn ScheduleData>,
     /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
     sm: bool,
+    /// The window's height as of this frame (`vh`).
+    height: gpui_kit::Pixels,
     theme: ThemeName,
     clock: Clock,
     mounted: Option<Mounted>,
@@ -162,6 +164,7 @@ impl ScheduleScreen {
         ScheduleScreen {
             data,
             sm: true,
+            height: px(0.),
             theme: ThemeName::DEFAULT,
             clock,
             mounted: None,
@@ -1018,6 +1021,7 @@ impl Render for ScheduleScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prompts.get_mut().clear();
         self.sm = density::is_sm(window.viewport_size().width);
+        self.height = window.viewport_size().height;
         self.ensure_inputs(window, cx);
         self.sync_effort(cx);
         // The run the page opened on (`?run=`, U15a4) is scrolled into view
@@ -2133,22 +2137,41 @@ impl ScheduleScreen {
             tagged("schedule-transcript-empty")
                 .text_color(h(c.muted))
                 .child("No captured events.")
+                .into_any_element()
         } else {
+            // `max-h-[60vh] overflow-auto`, and no wrap: an event is one line
+            // and scrolls sideways (GF618). GPUI counts only the box of the
+            // text, so that one is as wide as its longest line.
             tagged("schedule-transcript-pre")
+                .id("schedule-transcript-pre")
+                .overflow_scroll()
+                .flex_none()
+                .max_h(self.height * 0.6)
+                .flex()
+                .items_start()
                 .rounded(px(6.))
                 .border_1()
                 .border_color(h(c.border))
                 .bg(h(c.panel_2))
-                .p(px(8.))
                 .font_family(fonts::MONO)
                 .text_size(px(11.))
                 .line_height(px(16.))
-                .children(
-                    p.transcript_text()
-                        .lines()
-                        .map(|l| div().child(preserve_indent(l)))
-                        .collect::<Vec<_>>(),
+                .child(
+                    tagged("schedule-transcript-lines")
+                        .flex_none()
+                        .min_w_full()
+                        .whitespace_nowrap()
+                        .p(px(8.))
+                        .children(
+                            p.transcript_text()
+                                .lines()
+                                .map(|l| div().child(preserve_indent(l)))
+                                .collect::<Vec<_>>(),
+                        ),
                 )
+                .a11y()
+                .keyboard_scroll(self.theme)
+                .into_any_element()
         };
         tagged("schedule-transcript")
             .flex()

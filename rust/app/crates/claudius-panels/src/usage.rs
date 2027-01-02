@@ -8,6 +8,7 @@
 
 use claudius_agent::js;
 use claudius_client::types::RateLimitInfo;
+use claudius_locale::Style;
 use indexmap::IndexMap;
 use serde_json::Value;
 
@@ -229,34 +230,15 @@ pub fn countdown(resets_at_sec: Option<f64>, now_ms: f64) -> Option<String> {
 }
 
 /// `formatReset(sec)` (PlanUsageCard.tsx:101): `toLocaleString` with a
-/// short weekday and the time, en-US: `Sun 3:00 AM`.
-pub fn format_reset<Tz: chrono::TimeZone>(resets_at_sec: f64, tz: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let ms = resets_at_sec * 1000.0;
-    if !ms.is_finite() {
-        return "Invalid Date".into();
-    }
-    match tz.timestamp_millis_opt(ms as i64).single() {
-        Some(at) => at.format("%a %-I:%M %p").to_string(),
-        None => "Invalid Date".into(),
-    }
+/// short weekday and the time in the user's language, en-US: `Sun 3:00 AM`.
+pub fn format_reset<Tz: chrono::TimeZone>(resets_at_sec: f64, tz: &Tz) -> String {
+    claudius_locale::at(resets_at_sec * 1000.0, tz, Style::WeekdayTime)
 }
 
 /// `toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })`:
 /// `3:00 AM`.
-pub fn format_clock<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    if !ms.is_finite() {
-        return "Invalid Date".into();
-    }
-    match tz.timestamp_millis_opt(ms as i64).single() {
-        Some(at) => at.format("%-I:%M %p").to_string(),
-        None => "Invalid Date".into(),
-    }
+pub fn format_clock<Tz: chrono::TimeZone>(ms: f64, tz: &Tz) -> String {
+    claudius_locale::at(ms, tz, Style::HourMinute)
 }
 
 /// `useRateLimitWarningPct()`'s read of `claudius.rateLimitWarningPct`:

@@ -1,12 +1,13 @@
 //! The JSON the Schedule page reads (`Job`, `Run` with its `attached`,
 //! `SessionLoopListItem`), and the page's small pure rules: `fmtRel`,
 //! `fmtUsd`, the run line, `isScheduleDue`, `activeSkip`, the loop chip's
-//! cadence, `CRON_PRESETS` and the en-US `toLocale…` texts.
+//! cadence, `CRON_PRESETS` and the `toLocale…` texts.
 
-use chrono::{DateTime, Datelike as _, TimeZone, Timelike as _};
+use chrono::TimeZone;
 use claudius_agent::js;
 use claudius_core::schedule_skip::SKIP_PREVIOUS_RUN;
 use claudius_core::session_loops::{LoopKind, SessionLoop, is_stale_wakeup};
+use claudius_locale::Style;
 use claudius_status::line::to_fixed;
 use serde_json::Value;
 
@@ -533,50 +534,22 @@ pub fn next_long<Tz: TimeZone>(next: Option<f64>, now: f64, tz: &Tz) -> String {
     }
 }
 
-fn at<Tz: TimeZone>(tz: &Tz, ms: f64) -> Option<DateTime<Tz>> {
-    if !ms.is_finite() || ms.abs() > 8.64e15 {
-        return None;
-    }
-    tz.timestamp_millis_opt(ms as i64).single()
-}
-
-/// `new Date(ms).toLocaleDateString()` in en-US: `11/26/2026`.
+/// `new Date(ms).toLocaleDateString()` in the user's language, en-US: `11/26/2026`.
 pub fn locale_date<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    match at(tz, ms) {
-        Some(d) => format!("{}/{}/{}", d.month(), d.day(), d.year()),
-        None => "Invalid Date".into(),
-    }
+    claudius_locale::at(ms, tz, Style::Date)
 }
 
-/// `new Date(ms).toLocaleTimeString()` in en-US: `8:00:00 PM`.
+/// `new Date(ms).toLocaleTimeString()` in the user's language, en-US: `8:00:00 PM`.
 pub fn locale_time<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    let Some(d) = at(tz, ms) else {
-        return "Invalid Date".into();
-    };
-    let (pm, h) = d.hour12();
-    format!(
-        "{h}:{:02}:{:02} {}",
-        d.minute(),
-        d.second(),
-        if pm { "PM" } else { "AM" }
-    )
+    claudius_locale::at(ms, tz, Style::Time)
 }
 
-/// `new Date(ms).toLocaleString()` in en-US: `11/26/2026, 8:00:00 PM`.
+/// `new Date(ms).toLocaleString()` in the user's language, en-US: `11/26/2026, 8:00:00 PM`.
 pub fn locale_string<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    match at(tz, ms) {
-        Some(d) => format!(
-            "{}/{}/{}, {}",
-            d.month(),
-            d.day(),
-            d.year(),
-            locale_time(tz, ms)
-        ),
-        None => "Invalid Date".into(),
-    }
+    claudius_locale::at(ms, tz, Style::DateTime)
 }
 
-/// `n.toLocaleString()` in en-US (the token counts), as the rail ports it.
+/// `n.toLocaleString()` in the user's language, en-US (the token counts), as the rail ports it.
 pub fn locale_number(n: f64) -> String {
     claudius_panels::format::locale_number(n)
 }

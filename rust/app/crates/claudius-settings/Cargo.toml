@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # `js::to_number` / `number_to_string` / `json_parse` (the TS's `Number`,
 # `String` and `JSON.parse`) for the catalog fields and Raw JSON.
 claudius-agent.workspace = true

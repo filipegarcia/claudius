@@ -21,7 +21,7 @@ use std::rc::Rc;
 
 use crate::markdown_preview::{MarkdownPreview, PreviewSource};
 use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
-use claudius_webview::{HtmlPane, PaneSpec, PreviewServer, RemoteHandler};
+use claudius_webview::{HtmlPane, PaneNotice, PaneSpec, PreviewServer, RemoteHandler};
 use gpui_kit::{
     AnyElement, App, Div, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px, rgb, white,
@@ -159,7 +159,8 @@ pub(super) fn html_frame(
             HtmlPane::new(SharedString::from(format!("html-pane:{key}")), spec)
                 .absolute()
                 .inset_0(),
-        );
+        )
+        .child(PaneNotice);
     let load = gate.load;
     let blocked = (gate.state == Some(Remote::Asked)).then(|| {
         text_px(div(), 11., 16.)

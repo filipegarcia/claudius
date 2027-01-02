@@ -141,7 +141,7 @@ pub fn compact_arg(name: &str, arg: &str) -> String {
     arg.to_owned()
 }
 
-/// `n.toLocaleString()` in en-US (grouped by thousands).
+/// `n.toLocaleString()` in the user's language, en-US: `1,234.5`.
 pub fn locale_number(n: f64) -> String {
     claudius_chat::text::locale_number(n)
 }

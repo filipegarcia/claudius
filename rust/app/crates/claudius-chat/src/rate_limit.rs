@@ -302,7 +302,7 @@ pub fn details(
 
 /// `formatResetClock(resetsAtSec)` (`lib/client/use-countdown.ts:66`):
 /// `toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })`
-/// in en-US, local time ("6:30 PM").
+/// in the user's language, en-US, local time ("6:30 PM").
 pub fn format_reset_clock(resets_at_sec: f64) -> Option<String> {
     format_reset_clock_in(resets_at_sec, &chrono::Local)
 }
@@ -318,7 +318,10 @@ where
         return Some("Invalid Date".into());
     }
     let at = tz.timestamp_millis_opt(ms as i64).single()?;
-    Some(at.format("%-I:%M %p").to_string())
+    Some(claudius_locale::format(
+        &at,
+        claudius_locale::Style::HourMinute,
+    ))
 }
 
 /// `String(n)`: JS's number text (`NaN`, `Infinity` included).

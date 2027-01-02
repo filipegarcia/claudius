@@ -2,11 +2,12 @@
 //! the four `fmtUsd`s (page.tsx, ModelBreakdown / SessionCostTable,
 //! CostChart's `fmtUsdShort`), `fmtTok`, `fmtRel`, the chart's day window,
 //! the limits inputs' `toInputStr` / `parseUsd` / `parseCount`, and the
-//! footer's price line. Dates are en-US in the local zone (`toLocale…` with
+//! footer's price line. Dates are in the local zone (`toLocale…` with
 //! no locale, as the desktop app runs).
 
-use chrono::{DateTime, Datelike as _, Days, NaiveDate, TimeZone, Timelike as _};
+use chrono::{DateTime, Datelike as _, Days, NaiveDate, TimeZone};
 use claudius_agent::js;
+use claudius_locale::Style;
 
 use crate::types::{ByDay, PricingStatus};
 
@@ -101,29 +102,14 @@ fn at<Tz: TimeZone>(tz: &Tz, ms: f64) -> Option<DateTime<Tz>> {
     tz.timestamp_millis_opt(ms as i64).single()
 }
 
-/// `new Date(ms).toLocaleDateString()` in en-US: `11/26/2026`.
+/// `new Date(ms).toLocaleDateString()` in the user's language, en-US: `11/26/2026`.
 pub fn locale_date<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    match at(tz, ms) {
-        Some(d) => format!("{}/{}/{}", d.month(), d.day(), d.year()),
-        None => "Invalid Date".into(),
-    }
+    claudius_locale::at(ms, tz, Style::Date)
 }
 
-/// `new Date(ms).toLocaleString()` in en-US: `11/26/2026, 8:00:00 PM`.
+/// `new Date(ms).toLocaleString()` in the user's language, en-US: `11/26/2026, 8:00:00 PM`.
 pub fn locale_string<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    let Some(d) = at(tz, ms) else {
-        return "Invalid Date".into();
-    };
-    let (pm, h) = d.hour12();
-    format!(
-        "{}/{}/{}, {h}:{:02}:{:02} {}",
-        d.month(),
-        d.day(),
-        d.year(),
-        d.minute(),
-        d.second(),
-        if pm { "PM" } else { "AM" }
-    )
+    claudius_locale::at(ms, tz, Style::DateTime)
 }
 
 /// `new Date(iso)`'s time value for the ISO strings the server writes

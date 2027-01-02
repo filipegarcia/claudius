@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Dates, clock times and numbers in the user's language (GF492).
+claudius-locale.workspace = true
 # `ChatHttp` implements claudius-transport's `Transport`.
 async-trait = "0.1"
 bytes = "1"

@@ -37,9 +37,9 @@ use std::time::{Duration, Instant};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, TitlebarOptions,
-    Window, WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
+    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, FocusHandle, Global,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
+    Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div, px, size, white,
 };
 
 use crate::sandbox::{Nav, NewWindow};
@@ -93,6 +93,12 @@ pub fn browser_config(url: &str) -> Option<BrowserConfig> {
         size: (WIDTH, HEIGHT),
         min_size: (MIN_WIDTH, MIN_HEIGHT),
     })
+}
+
+/// Whether the viewer can show a page on this display server
+/// (`App::compositor_name`): wry can't put one in a Wayland window (GF608).
+pub fn can_show(compositor: &str) -> bool {
+    !compositor.eq_ignore_ascii_case("wayland")
 }
 
 /// Where a URL a page inside the viewer asks to open goes.
@@ -197,10 +203,38 @@ pub struct BrowserView {
 /// Gives the page its window's keyboard.
 type TakeKeyboard = Rc<dyn Fn()>;
 
+/// What the app shows in a strip under the page for a moment (the quit
+/// warning, GF538). The page is a native view over all the window draws, so
+/// it makes room instead.
+#[derive(Clone, Copy)]
+pub struct WindowNotice(pub fn(&App) -> Option<AnyElement>);
+
+impl Global for WindowNotice {}
+
+/// The strip's height.
+const NOTICE: f32 = 128.;
+
 impl Render for BrowserView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        (self.chrome)(div().size_full().bg(white()).children(self.webview.clone()))
-            .track_focus(&self.focus)
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let notice = cx.try_global::<WindowNotice>().copied();
+        let notice = notice.and_then(|WindowNotice(el)| el(cx));
+        let page = div()
+            .debug_selector(|| "browser-page".into())
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .children(self.webview.clone());
+        let root = div().size_full().flex().flex_col().bg(white()).child(page);
+        (self.chrome)(root.children(notice.map(|el| {
+            div()
+                .debug_selector(|| "browser-notice".into())
+                .relative()
+                .flex_none()
+                .w_full()
+                .h(px(NOTICE))
+                .child(el)
+        })))
+        .track_focus(&self.focus)
     }
 }
 
@@ -293,8 +327,9 @@ impl BrowserView {
 }
 
 /// Opens `url` in a new viewer window (`openInAppBrowser`); `None` for a URL that
-/// isn't `http(s)` (the caller opens it externally) or when no window or web view
-/// could be made. `route` takes the URLs pages inside ask to open; `chrome` decorates
+/// isn't `http(s)` (the caller opens it externally), where no page can show
+/// ([`can_show`]) or when no window could be made. A page that fails to come up goes to
+/// the OS's browser. `route` takes the URLs pages inside ask to open; `chrome` decorates
 /// the root (the app's ⌘W).
 pub fn open(
     url: &str,
@@ -302,7 +337,7 @@ pub fn open(
     chrome: Chrome,
     cx: &mut App,
 ) -> Option<WindowHandle<BrowserView>> {
-    let config = browser_config(url)?;
+    let config = browser_config(url).filter(|_| can_show(cx.compositor_name()))?;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -339,6 +374,7 @@ pub fn open(
                 Err(e) => {
                     eprintln!("[in-app-browser] no web view for {}: {e:#}", config.url);
                     window.remove_window();
+                    claudius_context_menu::open_external(&config.url, cx);
                     None
                 }
             };
@@ -442,6 +478,12 @@ pub fn page_requests(events: mpsc::UnboundedSender<PageEvent>) -> crate::page_ui
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wayland_window_shows_no_page() {
+        assert!(!can_show("Wayland"));
+        assert!(can_show("X11") && can_show(""));
+    }
 
     #[test]
     fn the_viewer_opens_at_most_one_link_a_second() {

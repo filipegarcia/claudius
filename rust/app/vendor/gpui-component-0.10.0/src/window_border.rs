@@ -105,6 +105,25 @@ fn client_frame_insets(shadow_size: Pixels, tiling: &Tiling) -> Edges<Pixels> {
     insets
 }
 
+/// The size the frame is laid out in, and the pointer's place is told in.
+///
+/// Claudius GF609: the window's own bounds are in points, which a zoomed
+/// window's logical pixels are not.
+fn frame_size(window: &Window) -> Size<Pixels> {
+    window.viewport_size()
+}
+
+/// The edge of the client-drawn frame that a press at `pos` resizes.
+pub fn window_resize_edge(
+    pos: Point<Pixels>,
+    shadow_size: Pixels,
+    tiling: &Tiling,
+    window: &Window,
+) -> Option<ResizeEdge> {
+    let insets = client_frame_insets(shadow_size, tiling);
+    resize_edge(pos, frame_size(window), insets, tiling, RESIZE_HIT_SIZE)
+}
+
 /// Get the window paddings.
 pub fn window_paddings(window: &Window) -> Edges<Pixels> {
     let shadow_size = window.client_inset().unwrap_or(SHADOW_SIZE);
@@ -196,7 +215,7 @@ impl RenderOnce for WindowBorder {
         let radii = window_corner_radii(window, cx);
         // Lets the compositor treat the rounded corners as transparent.
         window.set_client_corner_radii(radii);
-        let window_size = window.window_bounds().get_bounds().size;
+        let window_size = frame_size(window);
         let is_window_active = window.is_window_active();
         let border_color = cx.theme().window_border;
 
@@ -224,7 +243,7 @@ impl RenderOnce for WindowBorder {
                 if tiling.top && tiling.bottom && tiling.left && tiling.right {
                     return;
                 }
-                let size = window.window_bounds().get_bounds().size;
+                let size = frame_size(window);
                 let pos = window.mouse_position();
                 let insets = client_frame_insets(platform_inset, &tiling);
 

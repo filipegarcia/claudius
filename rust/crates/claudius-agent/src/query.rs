@@ -1736,6 +1736,31 @@ impl QueryHandle {
             .map(|_| ())
     }
 
+    /// `mcpAuthenticate(name)`: starts a sign-in to a server that wants one.
+    /// The reply has the page to open (`authUrl`) and whether the user has to
+    /// (`requiresUserAction`). The SDK's other two arguments are left out of
+    /// the message when they aren't given, as here.
+    pub async fn mcp_authenticate(&self, name: &str) -> Result<Value, AgentError> {
+        self.request(json!({"subtype": "mcp_authenticate", "serverName": name}))
+            .await
+    }
+
+    /// `mcpSubmitOAuthCallbackUrl(name, url)`: the address the browser was
+    /// sent to at the end of that sign-in.
+    pub async fn mcp_submit_oauth_callback_url(
+        &self,
+        name: &str,
+        url: &str,
+    ) -> Result<(), AgentError> {
+        self.request(json!({
+            "subtype": "mcp_oauth_callback_url",
+            "serverName": name,
+            "callbackUrl": url,
+        }))
+        .await
+        .map(|_| ())
+    }
+
     pub async fn toggle_mcp_server(&self, name: &str, enabled: bool) -> Result<(), AgentError> {
         self.request(json!({"subtype": "mcp_toggle", "serverName": name, "enabled": enabled}))
             .await

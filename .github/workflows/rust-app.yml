@@ -128,6 +128,19 @@ jobs:
           DF=$!
           trap 'kill $DF 2>/dev/null || true' EXIT
           cargo test --workspace --no-fail-fast
+      # Real WebKit pages, which the tests can't make: in windows that are
+      # never shown, with WebKit's mock camera and microphone. Each prints
+      # what it saw and ends with `ok`, or exits with another code.
+      - name: web pages (WebKit)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          for guard in preview_guard browser_guard; do
+            cargo run -p claudius-webview --example "$guard" > "$RUNNER_TEMP/$guard.log" || code=$?
+            cat "$RUNNER_TEMP/$guard.log"
+            test "${code:-0}" -eq 0
+            test "$(tail -n 1 "$RUNNER_TEMP/$guard.log")" = ok
+          done
 
   # U21c2w2c: GPUI's X11 / Wayland platform. Not required until green once.
   rust-app-linux:

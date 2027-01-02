@@ -313,6 +313,23 @@ fn the_click_radios_are_radios_that_say_which_is_checked() {
     );
 }
 
+/// GF11: Windows and Linux.
+#[test]
+fn the_notifications_switch_says_when_this_os_shows_none() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let screen = ui.view.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.set_os_notifications(false, cx)));
+    let notify = ui.find("ws-page-notify-enabled");
+    assert_eq!(
+        notify.name(),
+        Some(
+            "Enable notifications for this workspace This app can't show system notifications on Windows and Linux yet. They still arrive in the inbox."
+        )
+    );
+}
+
 #[test]
 fn the_checkboxes_are_named_by_their_labels_and_say_whether_they_are_checked() {
     let mut app = app();

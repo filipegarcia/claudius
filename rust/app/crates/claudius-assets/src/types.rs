@@ -1,12 +1,13 @@
 //! The Assets page's data as it reads it (`AssetRow`, `UseRow`, `Scope`,
 //! `TypeFilter` of `lib/server/asset-list.ts`), and the page's formats:
 //! `fmtSize` (FileGrid.tsx:13, FileDetail.tsx:17), `fmtTime`
-//! (FileDetail.tsx:23: `toLocaleString()`, en-US in the local zone, as the
+//! (FileDetail.tsx:23: `toLocaleString()`, in the local zone, as the
 //! desktop app runs), the Dimensions row (FileDetail.tsx:93) and the URL
 //! encodings the requests use (`URLSearchParams`, `encodeURIComponent`).
 
-use chrono::{DateTime, Datelike as _, TimeZone, Timelike as _};
+use chrono::TimeZone;
 use claudius_agent::js;
+use claudius_locale::Style;
 use serde_json::Value;
 
 /// `Scope` (asset-list.ts:19): the list's `scope` param.
@@ -289,28 +290,9 @@ pub fn fmt_size(n: f64) -> String {
     }
 }
 
-fn at<Tz: TimeZone>(tz: &Tz, ms: f64) -> Option<DateTime<Tz>> {
-    if !ms.is_finite() || ms.abs() > 8.64e15 {
-        return None;
-    }
-    tz.timestamp_millis_opt(ms as i64).single()
-}
-
-/// `new Date(ms).toLocaleString()` in en-US: `11/26/2026, 8:00:00 PM`.
+/// `new Date(ms).toLocaleString()` in the user's language, en-US: `11/26/2026, 8:00:00 PM`.
 pub fn locale_string<Tz: TimeZone>(tz: &Tz, ms: f64) -> String {
-    let Some(d) = at(tz, ms) else {
-        return "Invalid Date".into();
-    };
-    let (pm, h) = d.hour12();
-    format!(
-        "{}/{}/{}, {h}:{:02}:{:02} {}",
-        d.month(),
-        d.day(),
-        d.year(),
-        d.minute(),
-        d.second(),
-        if pm { "PM" } else { "AM" }
-    )
+    claudius_locale::at(ms, tz, Style::DateTime)
 }
 
 /// `encodeURIComponent` (a lone surrogate can't be in a Rust string).

@@ -270,21 +270,6 @@ fn is_task_notification(text: &str) -> bool {
         .is_some_and(|c| c == '>' || c.is_whitespace())
 }
 
-fn format_commas(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 {
-        out.insert(0, '-');
-    }
-    out
-}
-
 fn compact_stats(b: &Value) -> Option<String> {
     let mut parts = Vec::new();
     if let (Some(pre), Some(post)) = (
@@ -293,8 +278,8 @@ fn compact_stats(b: &Value) -> Option<String> {
     ) {
         parts.push(format!(
             "{}\u{2192}{} tokens",
-            format_commas(pre as i64),
-            format_commas(post as i64)
+            claudius_locale::number(pre),
+            claudius_locale::number(post)
         ));
     }
     if let Some(d) = b.get("durationMs").and_then(Value::as_f64)

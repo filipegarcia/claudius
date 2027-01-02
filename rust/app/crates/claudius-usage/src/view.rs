@@ -1081,6 +1081,30 @@ fn pre(id: impl Into<SharedString>, text: &str, size: f32, line: f32) -> Div {
         .child(SelectableTabText::new(id, text.to_owned()))
 }
 
+/// A `<pre>` in its `overflow-x-auto` box, 8 px of padding around the text: a
+/// long line scrolls sideways (GF618). GPUI counts only the box of the text,
+/// so that one is as wide as its longest line.
+fn pre_scroll(id: &str, text: &str, size: f32, line: f32, c: &Colors) -> A11yExtra<Stateful<Div>> {
+    let sel = format!("{id}-box");
+    div()
+        .id(SharedString::from(sel.clone()))
+        .debug_selector(move || sel)
+        .overflow_x_scroll()
+        .restrict_scroll_to_axis()
+        .flex()
+        .items_start()
+        .bg(h(c.panel_2))
+        .child(
+            div()
+                .flex_none()
+                .min_w_full()
+                .p(px(8.))
+                .child(pre(id.to_owned(), text, size, line)),
+        )
+        .a11y()
+        .keyboard_scroll(h(c.accent))
+}
+
 /// The drawn checkbox.
 fn checkbox(checked: bool, c: &Colors) -> Div {
     div()
@@ -3112,19 +3136,13 @@ impl UsageScreen {
                             }),
                     )
                     .child(div().mb(px(8.)).text_color(h(c.muted)).child(pr.helper))
-                    .child(
-                        div()
-                            .overflow_hidden()
-                            .rounded(px(4.))
-                            .bg(h(c.panel_2))
-                            .p(px(8.))
-                            .child(pre(
-                                SharedString::from(format!("usage-env-{}", pr.id)),
-                                pr.env_snippet,
-                                10.5,
-                                16.,
-                            )),
-                    ),
+                    .child(div().overflow_hidden().rounded(px(4.)).child(pre_scroll(
+                        &format!("usage-env-{}", pr.id),
+                        pr.env_snippet,
+                        10.5,
+                        16.,
+                        c,
+                    ))),
             );
         }
         section(c)
@@ -3197,9 +3215,13 @@ impl UsageScreen {
                     .rounded(px(6.))
                     .border_1()
                     .border_color(h(c.border))
-                    .bg(h(c.panel_2))
-                    .p(px(8.))
-                    .child(pre("usage-logout-commands", LOGOUT_SNIPPET, 11., 16.)),
+                    .child(pre_scroll(
+                        "usage-logout-commands",
+                        LOGOUT_SNIPPET,
+                        11.,
+                        16.,
+                        c,
+                    )),
             )
     }
 

@@ -1101,7 +1101,8 @@ fn quit_pressed(cx: &mut App) {
     match state.chord.press(now) {
         QuitStep::Quit => {
             state.hud = None;
-            if !crate::unsaved::ask(crate::unsaved::Leaving::Quit, cx) {
+            if !crate::unsaved::ask(crate::unsaved::Leaving::QuitKeys, cx) {
+                crate::at_work::answered(cx);
                 quit(cx);
             }
         }

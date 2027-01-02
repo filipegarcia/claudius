@@ -111,6 +111,8 @@ pub struct WorkspaceScreen {
     page: WorkspacePage,
     /// Whether the window is at Tailwind's `sm` (640 px) as of this frame.
     sm: bool,
+    /// Whether the app shows system notifications on this OS.
+    os_notifications: bool,
     theme: ThemeName,
     inputs: HashMap<Field, Entity<InputState>>,
     picker: Option<(Entity<DirectoryPicker>, Subscription)>,
@@ -166,6 +168,7 @@ impl WorkspaceScreen {
             data,
             page: WorkspacePage::new(),
             sm: true,
+            os_notifications: cfg!(target_os = "macos"),
             theme: ThemeName::Dark,
             inputs: HashMap::new(),
             picker: None,
@@ -183,6 +186,13 @@ impl WorkspaceScreen {
             left: HashMap::new(),
             _subscriptions: Vec::new(),
         }
+    }
+
+    /// Another OS's answer (tests).
+    #[doc(hidden)]
+    pub fn set_os_notifications(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.os_notifications = shown;
+        cx.notify();
     }
 
     /// The model (tests).
@@ -820,6 +830,8 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
 /// drawn, and the end of the checkbox's name.
 const PREFIX_ENABLED_HINT: &str = "When the current branch matches the pattern, the empty commit textarea starts with the rendered prefix and the cursor is placed at the end.";
 const NOTIFY_ENABLED_HINT: &str = "Requires browser permission. The inbox writes rows even when this is off \u{2014} turning it off only suppresses OS notifications.";
+/// The same line where the app can't show notifications (GF11).
+const NOTIFY_UNSUPPORTED_HINT: &str = "This app can't show system notifications on Windows and Linux yet. They still arrive in the inbox.";
 /// The "Show previews in notifications" row's note (page.tsx:837-841, CC
 /// 2.1.353).
 pub const NOTIFY_PREVIEWS_HINT: &str = "\u{201c}Long task finished\u{201d} notifications show the session name and the start of Claude's reply. Turn off to show only the session name \u{2014} in OS notifications and the inbox.";
@@ -1452,6 +1464,11 @@ impl WorkspaceScreen {
             "Browser notifications and the in-app inbox surface attention-worthy events from sessions and scheduled jobs in this workspace. Per-session block / snooze is in the session header.",
             c,
         );
+        let enabled_hint = if self.os_notifications {
+            NOTIFY_ENABLED_HINT
+        } else {
+            NOTIFY_UNSUPPORTED_HINT
+        };
         let enabled = hit("ws-page-notify-enabled")
             .flex()
             .items_start()
@@ -1467,13 +1484,13 @@ impl WorkspaceScreen {
                             .font_weight(FontWeight::MEDIUM)
                             .child("Enable notifications for this workspace"),
                     )
-                    .child(hint(NOTIFY_ENABLED_HINT, c)),
+                    .child(hint(enabled_hint, c)),
             )
             // page.tsx:804-820: a checkbox in a `<label>`, named by the
             // label's whole text.
             .pressable(
                 Role::CheckBox,
-                format!("Enable notifications for this workspace {NOTIFY_ENABLED_HINT}"),
+                format!("Enable notifications for this workspace {enabled_hint}"),
                 c.accent,
             )
             .toggle(self.page.notify_enabled)
