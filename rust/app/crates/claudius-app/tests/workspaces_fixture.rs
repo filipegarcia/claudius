@@ -1872,7 +1872,8 @@ mod shell {
         );
         if image {
             let form = cx.read(|cx| shell.read(cx).workspace_form()).unwrap();
-            form.update(cx, |f, cx| f.pick_image(vec![1, 2, 3], "logo.png", cx));
+            let png = b"\x89PNG\r\n\x1a\n".to_vec();
+            form.update(cx, |f, cx| f.pick_image(png, "logo.png", cx));
         }
     }
 
