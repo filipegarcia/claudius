@@ -2654,3 +2654,44 @@ fn the_rail_spins_what_runs_and_explains_its_texts() {
         assert!(drawn(o.cx, &format!("tooltip: {title}")), "{selector}");
     }
 }
+
+/// A page that hands the rail its unread count as it draws, as the shell
+/// does, with the rail cached beside it.
+struct Page {
+    rail: Entity<RailPanel>,
+    unread: usize,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let unread = self.unread;
+        self.rail
+            .update(cx, |r, cx| r.set_unread_notifications(unread, cx));
+        let style = gpui::StyleRefinement::default().w(px(36.)).h_full();
+        div()
+            .size_full()
+            .child(gpui::AnyView::from(self.rail.clone()).cached(style))
+    }
+}
+
+/// GF657: the collapsed rail's badge follows by the page's own redraws.
+#[test]
+fn a_count_given_while_drawing_reaches_the_collapsed_rail() {
+    let mut app = app();
+    let target: Arc<dyn RailTarget> = chat();
+    let (page, cx) = app.add_window_view(|_, cx| {
+        let rail = cx.new(|cx| RailPanel::new(target, None, ThemeName::Dark, Prefs::new(), cx));
+        rail.update(cx, |r, cx| r.set_collapsed(true, cx));
+        Page { rail, unread: 0 }
+    });
+    cx.run_until_parked();
+    assert!(drawn(cx, "activity-panel-collapsed"));
+    assert!(!drawn(cx, "activity-panel-collapsed-unread"));
+    page.update(cx, |p, cx| {
+        p.unread = 5;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(drawn(cx, "activity-panel-collapsed-unread"));
+    claudius_a11y::redraw::assert_shown(cx, "the badge");
+}

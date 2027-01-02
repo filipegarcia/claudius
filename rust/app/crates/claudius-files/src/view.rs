@@ -1854,8 +1854,15 @@ impl FilesScreen {
                                             .max(px(0.));
                                         let target_offset =
                                             point(scroll_offset.x, -target_scroll_top);
-                                        editor.update(cx, |state, cx| {
-                                            state.set_scroll_offset(target_offset, cx);
+                                        // Once this frame is done: a redraw asked
+                                        // for while drawing is lost (GF657).
+                                        let editor = editor.downgrade();
+                                        cx.defer(move |cx| {
+                                            editor
+                                                .update(cx, |state, cx| {
+                                                    state.set_scroll_offset(target_offset, cx);
+                                                })
+                                                .ok();
                                         });
                                     }
                                     let band_top =
