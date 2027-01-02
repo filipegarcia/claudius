@@ -5,8 +5,6 @@
 
 use serde_json::Value;
 
-use crate::catalog::update_key;
-
 /// The `settings.json` key for the Settings → Chat prompt-suggestion toggle.
 pub const PROMPT_SUGGESTION_KEY: &str = "promptSuggestionEnabled";
 
@@ -27,15 +25,4 @@ pub const PROMPT_SUGGESTION_DESCRIPTION: &str = "Show AI-predicted follow-up pro
 /// explicit `false` disables them).
 pub fn is_prompt_suggestion_enabled(draft: &Value) -> bool {
     draft.get(PROMPT_SUGGESTION_KEY) != Some(&Value::Bool(false))
-}
-
-/// Apply the Settings → Chat `promptSuggestionEnabled` toggle to `draft`:
-/// turning it off writes `false`, turning it on removes the key
-/// (`update({ promptSuggestionEnabled: b ? undefined : false })`).
-pub fn set_prompt_suggestion_enabled(draft: &Value, on: bool) -> Option<Value> {
-    update_key(
-        draft,
-        PROMPT_SUGGESTION_KEY,
-        (!on).then_some(Value::Bool(false)),
-    )
 }

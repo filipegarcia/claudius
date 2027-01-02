@@ -224,6 +224,7 @@ fn outgoing_prompt_text_is_the_ts_table() {
     let table = [
         ("    const x = 1;\n    y()", "    const x = 1;\n    y()"),
         ("\n\n  \n    indented\n  ", "    indented"),
+        ("  // comment\n  code()", "  // comment\n  code()"),
         ("  /compact  ", "/compact"),
         ("  /", "  /"),
         ("/ x", "/ x"),

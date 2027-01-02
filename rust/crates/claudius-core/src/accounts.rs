@@ -49,9 +49,6 @@ use crate::node_path;
 /// Env var that moves the store (TS `accountsDir()`'s override).
 pub const ACCOUNTS_DIR_ENV: &str = "CLAUDIUS_ACCOUNTS_DIR";
 
-/// `TOKEN_EXPIRY_WARNING_WINDOW_MS`: warn 3 days ahead of an expiry.
-pub const TOKEN_EXPIRY_WARNING_WINDOW_MS: f64 = 3.0 * 24.0 * 60.0 * 60.0 * 1000.0;
-
 /// The variables every profile's env starts without.
 pub const SCRUBBED_ENV: [&str; 11] = [
     "ANTHROPIC_API_KEY",
@@ -208,7 +205,7 @@ impl AccountProfile {
 
     /// `expiresAt` when it's a number: the session's
     /// `activeProfileExpiresAt`, which only a number can trigger
-    /// ([`should_warn_token_expiring`]).
+    /// ([`crate::detectors::should_warn_token_expiring`]).
     pub fn expires_at(&self) -> Option<f64> {
         self.raw.get("expiresAt").and_then(Value::as_f64)
     }
@@ -404,16 +401,6 @@ pub fn normalize_bedrock_config(
         cfg.insert("baseUrl".into(), url.into());
     }
     Ok(cfg)
-}
-
-/// `shouldWarnTokenExpiring(expiresAt, now)`: a finite expiry less than 3
-/// days ahead (and not past). `None` is any non-number.
-pub fn should_warn_token_expiring(expires_at: Option<f64>, now: f64) -> bool {
-    let Some(e) = expires_at.filter(|e| e.is_finite()) else {
-        return false;
-    };
-    let remaining = e - now;
-    remaining > 0.0 && remaining <= TOKEN_EXPIRY_WARNING_WINDOW_MS
 }
 
 /// `AccountsState`.

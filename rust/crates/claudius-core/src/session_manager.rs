@@ -1947,8 +1947,11 @@ pub fn has_missing_parent_above(links: &TranscriptLinks, first_loaded_uuid: &str
     row.pos > links.first_turn_pos
 }
 
-/// `transcriptHasMissingParent(file, firstLoadedUuid, projectsBase)`.
-pub fn transcript_has_missing_parent(
+/// `transcriptHasMissingParent(file, firstLoadedUuid, projectsBase)`, read on
+/// its own: what `transcript_index` answers from its one pass is checked
+/// against it.
+#[cfg(test)]
+pub(crate) fn transcript_has_missing_parent(
     file: &str,
     first_loaded_uuid: &str,
     projects_base: Option<&std::path::Path>,

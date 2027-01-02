@@ -1434,7 +1434,8 @@ impl GitPage {
     }
 
     /// Refetch the currently selected diff without resetting its paged-in
-    /// [`DiffState::row_limit`] (`5b8a6057`).
+    /// [`DiffState::row_limit`] (`5b8a6057`). Nothing in the app asks for it
+    /// (neither does the web page): the tests read a diff again with it.
     pub fn refresh_diff(&mut self) -> Vec<Out> {
         let Some(sel) = self.diff.key.clone() else {
             return Vec::new();

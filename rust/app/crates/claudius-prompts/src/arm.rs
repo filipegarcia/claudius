@@ -17,15 +17,6 @@ pub const PROMPT_ARM_GRACE_MS: f64 = 400.0;
 /// armed a keystroke in a text field still counts as "the user was typing".
 pub const FIELD_TYPING_LOOKBACK_MS: f64 = 1000.0;
 
-/// `isBeforePromptArmed(eventTimeStamp, armedAt)` (CC 2.1.318): a keystroke at
-/// `event_ms` is within [`PROMPT_ARM_GRACE_MS`] of `armed_at`.
-pub fn is_before_prompt_armed(event_ms: f64, armed_at: Option<f64>) -> bool {
-    match armed_at {
-        None => true,
-        Some(at) => event_ms - at < PROMPT_ARM_GRACE_MS,
-    }
-}
-
 /// `isEscapeMeantForField(eventTimeStamp, armedAt, lastFieldKeyAt)`
 /// (prompt-arm.ts:48, CC 2.1.327): true when an Escape at `event_ms` should be
 /// left alone because it was most likely meant for the field the user was
@@ -154,16 +145,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn is_before_prompt_armed_holds_the_grace_window() {
-        assert!(is_before_prompt_armed(0.0, None));
-        assert!(is_before_prompt_armed(1_399.9, Some(1_000.0)));
-        assert!(!is_before_prompt_armed(1_400.0, Some(1_000.0)));
-        assert!(!is_before_prompt_armed(9_000.0, Some(1_000.0)));
-        // A keystroke stamped before the arm (a queued event) is too soon.
-        assert!(is_before_prompt_armed(900.0, Some(1_000.0)));
-    }
-
-    #[test]
     fn is_typing_in_field_needs_non_whitespace_text() {
         assert!(!is_typing_in_field(None));
         assert!(!is_typing_in_field(Some("")));
@@ -193,6 +174,10 @@ mod tests {
             Some(2_000.0),
             Some(999.0)
         ));
+        // To the end of the window, and an event stamped before the arm.
+        for at in [1_399.9, 900.0] {
+            assert!(is_escape_meant_for_field(at, Some(1_000.0), Some(900.0)));
+        }
         // Past grace window -> always allow even with recent typing.
         assert!(!is_escape_meant_for_field(
             1_400.0,

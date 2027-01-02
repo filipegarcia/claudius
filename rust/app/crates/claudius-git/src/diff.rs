@@ -348,21 +348,6 @@ impl ParsedDiff {
     }
 }
 
-/// `countDiffLines` (`lib/shared/unified-diff.ts`): added / removed line
-/// totals matching `git diff --numstat` for text diffs.
-pub fn count_diff_lines(diff: &str) -> (usize, usize) {
-    let mut added = 0usize;
-    let mut removed = 0usize;
-    for row in parse_unified_diff(diff) {
-        match row {
-            Line::Add { .. } => added += 1,
-            Line::Del { .. } => removed += 1,
-            _ => {}
-        }
-    }
-    (added, removed)
-}
-
 /// `n.toLocaleString()` for row counts (`2000` -> `"2,000"`).
 pub fn format_row_count(n: usize) -> String {
     let digits = n.to_string();

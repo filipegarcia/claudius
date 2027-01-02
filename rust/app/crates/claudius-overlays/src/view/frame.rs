@@ -1,7 +1,8 @@
 //! [`Overlay`]: the frame every overlay sits in (`Overlay.tsx`): the
 //! full-window layer (dimmed, or click-through without a backdrop), the
 //! panel hanging 8vh down, its header (the subtitle over the title, the
-//! minimize and close buttons) and the scrolling body.
+//! close button) and the scrolling body. The TS's minimize button isn't
+//! here: no overlay uses it.
 //!
 //! Escape closes through the layer's key context ([`Dismiss`], bound in
 //! [`CONTEXT`]): give the frame the focus handle of what it shows
@@ -19,9 +20,9 @@
 //! non-modal). A modal panel is also gpui-base's focus trap, so Tab and
 //! Shift-Tab (gpui-base `Root`'s) cycle through its own tab stops and never
 //! reach the page under it; the TS has no trap (Overlay.tsx:125-132 only
-//! handles Escape). The header's minimize and close buttons are
-//! `pressable` Buttons named "Minimize" and "Close" (Overlay.tsx:174,
-//! :183), with a 2 px inset accent ring on a keyboard focus.
+//! handles Escape). The header's close button is a
+//! `pressable` Button named "Close" (Overlay.tsx:183), with a 2 px inset
+//! accent ring on a keyboard focus.
 
 use std::any::Any;
 use std::rc::Rc;
@@ -44,7 +45,7 @@ gpui_kit::actions!(overlay, [Dismiss]);
 /// The key context of the frame's layer.
 pub const CONTEXT: &str = "ClaudiusOverlay";
 
-/// A frame callback (close, minimize).
+/// A frame callback (close).
 pub type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// An overlay's frame, built per render: `Overlay::new(…).title(…)
@@ -60,7 +61,6 @@ pub struct Overlay {
     /// A subtitle drawn as given (`subtitle` as a node, U28a).
     subtitle_element: Option<AnyElement>,
     on_close: Handler,
-    on_minimize: Option<Handler>,
     focus: Option<FocusHandle>,
     children: Vec<AnyElement>,
 }
@@ -83,7 +83,6 @@ impl Overlay {
             subtitle: None,
             subtitle_element: None,
             on_close,
-            on_minimize: None,
             focus: None,
             children: Vec::new(),
         }
@@ -122,13 +121,6 @@ impl Overlay {
         self
     }
 
-    /// `onMinimize`: the header's minimize button.
-    pub fn on_minimize(mut self, f: Handler) -> Self {
-        self.on_minimize = Some(f);
-        self.props.minimizable = true;
-        self
-    }
-
     /// The focus the panel tracks, so Escape reaches the frame while
     /// nothing inside it has focus.
     pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
@@ -151,7 +143,6 @@ impl Overlay {
             subtitle,
             subtitle_element,
             on_close,
-            on_minimize,
             focus,
             children,
         } = self;
@@ -162,7 +153,7 @@ impl Overlay {
             div()
                 .id(id.clone())
                 .debug_selector(move || id.to_string())
-                // Overlay.tsx:174, :183: `aria-label="Minimize"` / "Close".
+                // Overlay.tsx:183: `aria-label="Close"`.
                 .pressable(Role::Button, label, c.accent)
                 .flex_none()
                 .rounded(px(4.))
@@ -217,16 +208,6 @@ impl Overlay {
                             .children(title),
                     ),
             )
-            .when_some(on_minimize, |d, f| {
-                // `title="Minimize"`: the close button has no tooltip.
-                d.child(
-                    button("Minus", "Minimize", format!("{id}-minimize"), f).tooltip(
-                        |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new("Minimize").build(window, cx)
-                        },
-                    ),
-                )
-            })
             .child(button(
                 "X",
                 "Close",

@@ -105,9 +105,6 @@ use crate::clock::{self, ClockOptions};
 use crate::find_highlight::{self, CompiledFind, FindHighlight, PaintedFindHit, SearchableRow};
 pub use crate::markdown::{TOO_COSTLY_NOTE, TOO_DEEP_NOTE, UNFORMATTABLE_NOTE};
 
-/// CC 2.1.334 (`MessageRowErrorBoundary.tsx`): muted placeholder copy when a
-/// transcript message cannot be rendered.
-pub const UNRENDERABLE_MESSAGE_NOTE: &str = "This message couldn't be displayed.";
 use crate::inline_code::{InlineCodeLink, InlineLinkBase};
 use crate::markdown::{A11yCache, A11yStats, MarkdownBlocks, MarkdownStats, Shown};
 use crate::markdown_a11y::Plan;
@@ -1348,16 +1345,6 @@ impl TranscriptView {
             file_name,
             self.preview_server.clone(),
         )
-    }
-
-    /// A reply HTML preview card's pane spec over this view's preview server
-    /// ([`html_frame::reply_pane_spec`]: only while the card is open, and only
-    /// for a workspace page).
-    pub fn reply_html_pane_spec(
-        &self,
-        preview: &crate::markdown_preview::MarkdownPreview,
-    ) -> Option<claudius_webview::PaneSpec> {
-        html_frame::reply_pane_spec(preview, self.preview_server.clone())
     }
 
     /// The Workflow card's Resume was clicked.

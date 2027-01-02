@@ -367,12 +367,10 @@ fn the_cert_hint_matches_the_ts() {
         let trust = tls_cert_hint::is_ca_trust_failure(spec);
         assert_eq!(trust, row[1].as_bool().unwrap(), "{spec}");
         let text = |t: Option<&str>| t.map_or(Value::Null, Value::from);
-        let hint = tls_cert_hint::own_request_cert_failure_hint(spec);
-        assert_eq!(text(hint), row[2], "{spec}");
         let cause = tls_cert_hint::cert_failure_cause(spec);
+        let hint = tls_cert_hint::own_request_hint_for(cause);
+        assert_eq!(text(hint), row[2], "{spec}");
         assert_eq!(text(cause.map(CertFailureCause::as_str)), row[3], "{spec}");
-        // The classified form the HTTPS client's verdict goes through.
-        assert_eq!(tls_cert_hint::own_request_hint_for(cause), hint, "{spec}");
         for (i, configured) in [(4, false), (5, true)] {
             let got = tls_cert_hint::tls_cert_failure_hint(spec, configured);
             assert_eq!(text(got), row[i], "{spec} (configured: {configured})");

@@ -5855,8 +5855,14 @@ async fn a_queued_message_keeps_what_was_pasted_apart() {
     queue("u1", "first: from a page, cut out");
     queue("u2", "second: from a page, cut out");
     assert!(
-        s.edit_queued("u1", Some("first: from a page"), None)
-            .unwrap()
+        claudius_core::queue_db::update_by_uuid(
+            &f.cwd(),
+            &id,
+            "u1",
+            Some("first: from a page"),
+            None
+        )
+        .unwrap()
     );
     s.interrupt().await;
     until(&mut sub, |e| {

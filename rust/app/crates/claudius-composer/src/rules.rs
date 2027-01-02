@@ -381,64 +381,6 @@ pub fn step_prompt_history(
 }
 
 // ------------------------------------------------------------------------
-// outgoing-prompt-text.ts (CC 2.1.347, CC 2.1.348)
-
-/// `outgoingPromptText` (outgoing-prompt-text.ts:31): keep first-line
-/// indentation for code/prose (dropping only leading blank lines and
-/// trailing whitespace), trim fully for slash command heads (`/^\/[^\s/*]/`)
-/// and `!` commands, and drop stray horizontal spaces after `[Image #N]`
-/// before a line break.
-pub fn outgoing_prompt_text(text: &str) -> String {
-    let trimmed = trim(text);
-    if trimmed.starts_with('!') {
-        return trimmed.to_owned();
-    }
-    if let Some(rest) = trimmed.strip_prefix('/')
-        && let Some(first) = rest.chars().next()
-        && !is_js_space(first)
-        && first != '/'
-        && first != '*'
-    {
-        return trimmed.to_owned();
-    }
-    // `text.replace(/(\[Image #\d+\])[ \t]+(?=\r?\n)/g, "$1")`
-    let mut cleaned = String::with_capacity(text.len());
-    let mut last = 0;
-    for (range, _) in image_tokens(text) {
-        cleaned.push_str(&text[last..range.end]);
-        let after = &text[range.end..];
-        let spaces = after
-            .bytes()
-            .take_while(|&b| b == b' ' || b == b'\t')
-            .count();
-        if spaces > 0 && (after[spaces..].starts_with('\n') || after[spaces..].starts_with("\r\n"))
-        {
-            last = range.end + spaces;
-        } else {
-            last = range.end;
-        }
-    }
-    cleaned.push_str(&text[last..]);
-    // `.replace(/^(?:[ \t]*\r?\n)+/, "")`
-    let mut rest = cleaned.as_str();
-    loop {
-        let ws = rest
-            .bytes()
-            .take_while(|&b| b == b' ' || b == b'\t')
-            .count();
-        if let Some(after) = rest[ws..].strip_prefix("\r\n") {
-            rest = after;
-        } else if let Some(after) = rest[ws..].strip_prefix('\n') {
-            rest = after;
-        } else {
-            break;
-        }
-    }
-    // `.trimEnd()` (JS whitespace)
-    rest.trim_end_matches(is_js_space).to_owned()
-}
-
-// ------------------------------------------------------------------------
 // sendBash.ts
 
 pub use claudius_chat::bang::command_needs_sudo;

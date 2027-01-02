@@ -400,7 +400,7 @@ impl ChatState {
             replaying: self.replaying,
             badges_gen: 0,
         });
-        self.set_timer(&mut cx.out, TimerFn::SessionsPoll, 30_000.0, true);
+        cx.out.extend(self.start_sessions_poll());
         self.boot(&mut cx);
         self.commit(&mut cx);
         cx.out

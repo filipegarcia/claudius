@@ -4,11 +4,10 @@
 //! search filtering, default-on toggle semantics, and user-scope precedence.
 
 use claudius_settings::Scope;
-use claudius_settings::catalog::{KNOWN_KEYS, is_catalog_key, is_other_key};
+use claudius_settings::catalog::{KNOWN_KEYS, is_catalog_key, is_other_key, update_key};
 use claudius_settings::chat::{
     PROMPT_SUGGESTION_DESCRIPTION, PROMPT_SUGGESTION_ENV_OVERRIDE, PROMPT_SUGGESTION_KEY,
     PROMPT_SUGGESTION_LABEL, PROMPT_SUGGESTION_THROTTLE_TURNS, is_prompt_suggestion_enabled,
-    set_prompt_suggestion_enabled,
 };
 use claudius_settings::override_note::{
     ScopeSettings, USER_SCOPE_WINS_SETTING_KEYS, setting_overridden_by,
@@ -76,12 +75,13 @@ fn prompt_suggestion_toggle_is_default_on_and_omits_redundant_true() {
     let empty = json!({});
     assert!(is_prompt_suggestion_enabled(&empty));
 
-    let disabled = set_prompt_suggestion_enabled(&empty, false).expect("object draft");
+    let disabled =
+        update_key(&empty, PROMPT_SUGGESTION_KEY, Some(json!(false))).expect("object draft");
     assert_eq!(disabled, json!({ "promptSuggestionEnabled": false }));
     assert!(!is_prompt_suggestion_enabled(&disabled));
 
     // Re-enabling removes the key instead of writing redundant `true`.
-    let reenabled = set_prompt_suggestion_enabled(&disabled, true).expect("object draft");
+    let reenabled = update_key(&disabled, PROMPT_SUGGESTION_KEY, None).expect("object draft");
     assert_eq!(reenabled, json!({}));
     assert!(is_prompt_suggestion_enabled(&reenabled));
 

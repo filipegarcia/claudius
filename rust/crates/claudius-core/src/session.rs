@@ -5125,22 +5125,6 @@ impl Session {
         Ok(ok)
     }
 
-    pub fn edit_queued(
-        &self,
-        uuid: &str,
-        text: Option<&str>,
-        images: Option<Option<&[ImageInput]>>,
-    ) -> anyhow::Result<bool> {
-        let order = self.ordered();
-        self.load_queue(&order);
-        let ok = queue_db::update_by_uuid(&self.cwd, &self.id, uuid, text, images)?;
-        if ok {
-            self.refresh_queue(&order);
-            self.queue_changed();
-        }
-        Ok(ok)
-    }
-
     pub fn move_queued(&self, uuid: &str, up: bool) -> anyhow::Result<bool> {
         let order = self.ordered();
         self.load_queue(&order);
