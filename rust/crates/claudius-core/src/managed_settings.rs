@@ -852,8 +852,10 @@ pub enum RegRead {
     /// Exit 1 with `reg.exe`'s "unable to find the specified registry key or
     /// value" ([`REG_NOT_FOUND`]): there's no such key or value, an answer.
     NotFound,
-    /// Any other failure: exit 1 without that message, or a spawn failure
-    /// such as a missing `reg.exe`.
+    /// Exit 1 with any other text, as `reg.exe` in another language writes:
+    /// no answer, but no sign of a value it missed either (GF165).
+    Exited1,
+    /// A spawn failure such as a missing `reg.exe`.
     Failed,
 }
 
@@ -869,7 +871,8 @@ fn reg_read_of(run: Run) -> RegRead {
         Run::Ok(stdout) => RegRead::Ok(stdout),
         Run::Overflow => RegRead::Overflow,
         Run::Exited(1, stderr) if stderr.contains(REG_NOT_FOUND) => RegRead::NotFound,
-        Run::Exited(1, _) | Run::NoSpawn(false) => RegRead::Failed,
+        Run::Exited(1, _) => RegRead::Exited1,
+        Run::NoSpawn(false) => RegRead::Failed,
         Run::Exited(..) | Run::NoSpawn(true) | Run::NotFinished => RegRead::Unanswered,
     }
 }
@@ -891,7 +894,7 @@ impl RegRead {
         RegOutcome {
             answered: matches!(self, Self::Ok(_) | Self::NotFound),
             unread: *self == Self::Unanswered,
-            exited_1: matches!(self, Self::NotFound),
+            exited_1: matches!(self, Self::NotFound | Self::Exited1),
         }
     }
 }
@@ -952,14 +955,16 @@ pub fn reg_value(stdout: &str) -> Option<String> {
 
 /// `Yp(value, …, {userWritable: true})` for HKCU: keys only honored from
 /// admin-controlled sources are dropped (`Oy`: `managedMcpServers`,
-/// `isolation`, `attributionProjectPolicy` (new in 0.3.312); `V4e`:
-/// `prependPlugins`, `appendPlugins`), and `enabledPlugins` keeps only
+/// `isolation`, `attributionProjectPolicy` (new in 0.3.312),
+/// `lockedEffortLevel` (0.3.358); `V4e`: `prependPlugins`,
+/// `appendPlugins`), and `enabledPlugins` keeps only
 /// entries that disable a non-built-in plugin.
 fn strip_user_writable(raw: &mut Map<String, Value>) {
     for key in [
         "managedMcpServers",
         "isolation",
         "attributionProjectPolicy",
+        "lockedEffortLevel",
         "prependPlugins",
         "appendPlugins",
     ] {
@@ -1134,7 +1139,7 @@ pub fn registry_policy(
             },
         ),
         RegRead::Overflow => Some(Tier::failed()),
-        RegRead::Unanswered | RegRead::NotFound | RegRead::Failed => None,
+        RegRead::Unanswered | RegRead::NotFound | RegRead::Exited1 | RegRead::Failed => None,
     };
     let mut unreadable = false;
     if let Some(windows) = windows_dir {
@@ -2317,7 +2322,7 @@ mod tests {
         assert_eq!(
             strip(json!({
                 "managedMcpServers": {}, "isolation": 1, "prependPlugins": [], "appendPlugins": [],
-                "attributionProjectPolicy": {"commit": "x"},
+                "attributionProjectPolicy": {"commit": "x"}, "lockedEffortLevel": "high",
                 "enabledPlugins": {"a@m": false, "b@m": true, "c@builtin": false}, "deniedModels": ["x"]
             })),
             json!({"enabledPlugins": {"a@m": false}, "deniedModels": ["x"]})
@@ -2399,8 +2404,9 @@ mod tests {
         assert_eq!(reg_read_of(Run::Ok("x".into())), RegRead::Ok("x".into()));
         assert_eq!(reg_read_of(Run::Overflow), RegRead::Overflow);
         assert_eq!(reg_read_of(exited(1, not_found)), RegRead::NotFound);
-        assert_eq!(reg_read_of(exited(1, "")), RegRead::Failed);
-        assert_eq!(reg_read_of(exited(1, "unable to find")), RegRead::Failed);
+        assert_eq!(reg_read_of(exited(1, "")), RegRead::Exited1);
+        let german = "FEHLER: Der angegebene Registrierungsschl\u{fc}ssel wurde nicht gefunden.";
+        assert_eq!(reg_read_of(exited(1, german)), RegRead::Exited1);
         assert_eq!(reg_read_of(Run::NoSpawn(false)), RegRead::Failed);
         for run in [
             exited(2, not_found),
@@ -2419,6 +2425,7 @@ mod tests {
             (RegRead::Ok(String::new()), outcome(true, false, false)),
             (RegRead::NotFound, outcome(true, false, true)),
             (RegRead::Overflow, outcome(false, false, false)),
+            (RegRead::Exited1, outcome(false, false, true)),
             (RegRead::Failed, outcome(false, false, false)),
             (RegRead::Unanswered, outcome(false, true, false)),
         ] {
@@ -2440,6 +2447,7 @@ mod tests {
         for (hklm, unread) in [
             (RegRead::Unanswered, true),
             (RegRead::Failed, false),
+            (RegRead::Exited1, false),
             (RegRead::NotFound, false),
             (RegRead::Overflow, false),
         ] {
@@ -2699,6 +2707,36 @@ mod tests {
             (tag(&st.in_force()), st.unanswered()),
             (Some("h".into()), 1)
         );
+    }
+
+    /// GF165: a `reg.exe` that says "not found" in another language: five
+    /// reads, as for any that gave no answer, then one every six hours.
+    #[test]
+    fn a_registry_without_policy_is_read_every_six_hours_in_any_language() {
+        for (read, often) in [
+            (RegRead::NotFound, 0),
+            (RegRead::Exited1, 4),
+            (RegRead::Failed, 4),
+        ] {
+            let none = || OsPolicy {
+                hklm_read: Some(read.outcome()),
+                hkcu_read: Some(read.outcome()),
+                ..OsPolicy::default()
+            };
+            let mut st = OsPolicyState::loaded(none(), 0, false);
+            for _ in 0..often {
+                let now = st.last_read_at() + REREAD_UNANSWERED_MS;
+                reread(&mut st, now, Some(none()));
+            }
+            let rest = if read == RegRead::Failed {
+                REREAD_EVERY_MS
+            } else {
+                REREAD_ABSENT_MS
+            };
+            let at = st.last_read_at();
+            assert!(st.begin(at + rest - 1).is_none(), "{read:?}");
+            assert!(st.begin(at + rest).is_some(), "{read:?}");
+        }
     }
 
     /// `replace`: a reading in force is answered when HKLM answered (or
